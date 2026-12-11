@@ -1046,7 +1046,10 @@ export function createMockTerminals(
 			}
 			return structuredClone(acted.session);
 		},
-		readTerminal: async id => sessions.get(id)?.scrollback.snapshot() ?? null,
+		readTerminal: async id => {
+			const acted = sessions.get(id);
+			return acted ? { ...acted.scrollback.snapshot(), ...acted.size } : null;
+		},
 		drawnTerminal(id, seq) {
 			const acted = sessions.get(id);
 			if (acted) acted.drawn = Math.max(acted.drawn, seq);

@@ -368,6 +368,10 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		await run(two.id, "echo second-$((40+2))", "second-42");
 		await run(three.id, "echo third-$((40+3))", "third-43");
 		const read = (id: string) => sessions.read(id)!.data;
+		// A read says the size the pseudo terminal has now (issue 782), as resized since it opened.
+		expect(sessions.read(one.id)).toMatchObject({ cols: 80, rows: 24 });
+		sessions.resize(one.id, 120, 40);
+		expect(sessions.read(one.id)).toMatchObject({ cols: 120, rows: 40 });
 		expect(read(one.id)).toContain("first-41");
 		expect(read(one.id)).not.toContain("second-42");
 		expect(read(two.id)).toContain("second-42");

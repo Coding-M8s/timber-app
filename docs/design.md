@@ -783,7 +783,10 @@ change them here first when they change.
   instead of the branch, and its agent's state as any row does. A worktree
   belongs to an arena only when Timber lists it at that path and Git still
   has it as Timber created it, never because of its branch or folder name.
-  Clicking the header opens Compare. With a Timber that has `--take-name`,
+  Clicking the header shows the arena's dashboard in the main pane (see
+  Arena dashboard under Workspace), and the header stays selected while it
+  shows; no worktree row is selected meanwhile. Compare is on the
+  dashboard. With a Timber that has `--take-name`,
   Keep gives the winner the arena's name (issue 530): the confirm step shows
   that command, says the branch becomes the arena's name and the folder
   moves, and lists the winner's sessions, which stop first and start again
@@ -1800,6 +1803,49 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Workspace
 
+- **Arena dashboard (Beta, issue 782).** An arena's header in the sidebar
+  shows it in place of the selected worktree, as the issues board does; the
+  selected worktree's sessions keep running behind it, and the title bar
+  reads "<repository> / Arena <name>". Its header has "Arena <name>", the
+  Beta tag, the sidebar's detail, a "Compare…" button that opens the
+  Compare dialog as before, a summary of the attempts, the most urgent
+  first ("1 needs you, 1 working, 2 not started"), and the read-only
+  command that counts their changes, `timber arena pick <arena> --inspect
+  --json`. Under it, one tile per attempt Timber lists, in Timber's order,
+  wrapping at 300 pixels and up; only the tiles scroll, never the window.
+  Each tile has:
+  - the attempt's label, and what it runs ("codex, gpt-5, high effort",
+    "manual");
+  - its agent's status, from its newest agent session, in the sidebar's
+    shape, color, and words (Working, Needs you: approval, Done, Stopped),
+    "Running" for one that reports nothing, "Not started" with no agent
+    session, and quiet once a Done was seen. A tile that needs you has an
+    amber border;
+  - a live, read-only view of that session's screen, at the session's own
+    size, shrunk to the tile's width, with the rows down to its cursor in
+    sight. It takes no keys and draws only while the tile is on screen.
+    A click on it does what Open does;
+  - how it differs from the arena's base, as Compare counts it ("2
+    commits: 3 files, +84 -12", then uncommitted and untracked). Until the
+    count is read, or when it cannot be, the uncommitted files the list
+    has ("2 modified, 1 untracked"). The count is read when the dashboard
+    opens, when Compare closes, and a moment after an attempt's files or
+    commits change;
+  - "Open", which selects the attempt and shows its Workspace tab with
+    that session chosen and taking the keyboard, and "Start agent" where
+    Compare offers it: for a tool Timber names, while nothing runs in the
+    attempt. Start agent starts it with Timber's command and the dashboard
+    stays, so it can be watched there.
+  A manual attempt says "A manual attempt has no agent. Open it to work in
+  it yourself." and offers only Open. An attempt whose worktree Git no
+  longer has as Timber made it keeps its tile, dimmed, with why ("Worktree
+  missing", "Something else is at its folder", or "Removed; its work is
+  saved under <ref>" after a pick) and the path Timber made it at, and
+  offers nothing. Choosing a worktree, a session, a worktree's tab, or the
+  issues board puts the dashboard away. A pick from the dashboard whose
+  winner took the arena's name leaves the arena no header, so the winner
+  is selected and shows. Sessions watched in tiles still count as unseen
+  until their worktree shows, as for any session off screen.
 - Two tabs, Workspace (panes) and Pull request, then a diff tab while a
   changed file's diff is open, and a File tab while a file is. The changed
   files are in the side panel's Changes view, so the agent stays in sight
@@ -2966,7 +3012,7 @@ logins. The app never reads a tracker login and never signs in.
   a key typed by hand: an issue marked "Has a worktree" has one. With two
   or more such branches Timber refuses, names them, and asks for Start
   from, and the dialog shows that as the failure.
-- **Compare (Beta):** one row per attempt, from `timber arena pick <arena>
+- **Compare (Beta):** opened by "Compare…" on the arena's dashboard. One row per attempt, from `timber arena pick <arena>
   --inspect --json`, shown in the footer: the agent's state in this app and
   Timber's, commits, committed and uncommitted changes against the arena's
   base, and untracked files as their own count. "Open in Changes" selects the

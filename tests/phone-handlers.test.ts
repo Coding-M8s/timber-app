@@ -30,7 +30,7 @@ describe("the phone's handlers", () => {
 			commit: async request => (writesAsked.push(["commit", request]), { outcome: "committed", command: "git commit", commit: "abc", short: "abc" }),
 		},
 		terminals: {
-			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3 } : null),
+			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3, cols: 80, rows: 24 } : null),
 			write: (id, data) => void typed.push([id, data]),
 			open: async request => (actionsAsked.push(["open", request]), { outcome: "not-listed", message: "none" }),
 		},
@@ -72,7 +72,7 @@ describe("the phone's handlers", () => {
 		expect(changesAsked).toEqual([list, { ...list, file }]);
 	});
 	test("read a terminal and type into it through the sessions' own read and write, the write before anything is awaited", async () => {
-		expect(await handlers.readTerminal("s1")).toEqual({ data: "hello", seq: 3 });
+		expect(await handlers.readTerminal("s1")).toEqual({ data: "hello", seq: 3, cols: 80, rows: 24 });
 		expect(await handlers.readTerminal("gone")).toBeNull();
 		expect(terminalsRead).toEqual(["s1", "gone"]);
 		void handlers.writeTerminal({ id: "s1", data: "a" });

@@ -40,7 +40,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Start wor
 		await page.until(`${DIALOG} == null`, "the dialog closed");
 		await page.until(`${START} == null && ${TITLE} != null`, "the board, read again, offers Open worktree");
 		await page.until(`document.activeElement === ${TITLE}`, "the issue's title has the keyboard");
-		expect(await page.evaluate<string | null>(`${STORE}.getState().board`)).toBe("/work/timber");
+		expect(await page.evaluate<unknown>(`${STORE}.getState().main`)).toEqual({ kind: "board", repository: "/work/timber" });
 		expect(await page.evaluate<string | null>(`${STORE}.getState().selection?.worktree ?? null`)).toBe(before);
 		await page.evaluate(`${STORE}.savePreferences({ focusAfterStartWork: true })`);
 	}, 30_000);

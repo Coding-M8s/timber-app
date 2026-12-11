@@ -11,7 +11,7 @@ import type { AgentSetting } from "../src/shared/agent";
 import type { KeptWorktree } from "../src/mainview/components/worktree-modes/existing-branch-form";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { sampleWorkflows } from "../src/mainview/engine/mock-workflows";
-import { selectedWorktree } from "../src/mainview/store/state";
+import { boardShown, selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { LinkedPullRequest, SuggestedIssue } from "../src/shared/issue-search";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
@@ -174,7 +174,7 @@ describe("Check out PR on the board", () => {
 		const outcome = await runCheckOut(store, checkOutRequest(TIMBER, choice, choice.options[0]!.pullRequest), choice.options[0]!.pullRequest);
 		expect(outcome).toEqual({ ok: true, toast: "Checked out #48 in feat/linked-issue-header." });
 		const state = store.getState();
-		expect(state.board).toBeNull();
+		expect(boardShown(state)).toBeNull();
 		expect(state.tab).toBe("pull-request");
 		// Passed no base, Timber saves its default, so the row is not flagged as not from Timber.
 		expect(selectedWorktree(state)?.worktree).toMatchObject({ branch: "feat/linked-issue-header", issue: { kind: "linked", tracker: "github", key: "42" }, base: { kind: "assigned", ref: "refs/remotes/origin/main" } });
@@ -202,7 +202,7 @@ describe("Check out PR on the board", () => {
 		await settle();
 		const outcome = await runCheckOut(store, { repository: TIMBER, selector: "feat/gone", issue: "github:42" }, pr(48, "feat/gone"));
 		expect(outcome).toMatchObject({ ok: false, failure: { diagnostic: expect.stringContaining('No existing branch or worktree matches "feat/gone"') } });
-		expect(store.getState().board).toBe(TIMBER);
+		expect(boardShown(store.getState())).toBe(TIMBER);
 		expect(store.getState().terminals).toEqual([]);
 	});
 
@@ -214,7 +214,7 @@ describe("Check out PR on the board", () => {
 		engine.failTimber(TIMBER, "Timber could not list the worktrees.");
 		const outcome = await runCheckOut(store, { repository: TIMBER, selector: "feat/linked-issue-header", issue: "github:42" }, pr(48, "feat/linked-issue-header"));
 		expect(outcome).toEqual({ ok: true, toast: `Checked out #48 in feat/linked-issue-header. ${describeUnlisted(true)}` });
-		expect(store.getState().board).toBe(TIMBER);
+		expect(boardShown(store.getState())).toBe(TIMBER);
 		expect(store.getState().tab).not.toBe("pull-request");
 		expect(store.getState().terminals).toEqual([]);
 	});

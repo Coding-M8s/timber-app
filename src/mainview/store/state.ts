@@ -36,6 +36,7 @@ import type { IssueTracker } from "../../shared/model";
 import type { Backup, BackupList } from "../../shared/backups";
 import type { AgentWorktreeParents } from "../../shared/agent-worktrees";
 import type { ArenaList } from "../../shared/arenas";
+import { groupArenaRows } from "../arena-format";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { Repository, TimberFailure, TimberStatus, Worktree } from "../../shared/model";
 import { type TurnStarts, editedThisTurn } from "../turn-edits";
@@ -597,6 +598,11 @@ export type SettingsSection = typeof SETTINGS_SECTIONS[number];
 export const WORKSPACE_TABS = ["workspace", "pull-request", "review", "diff", "file"] as const;
 export type WorkspaceTab = typeof WORKSPACE_TABS[number];
 
+/** What the main pane can show in place of the selected worktree: a repository's issues board, or an arena's dashboard (issue 782). */
+export type MainView =
+	| { kind: "board"; repository: string }
+	| { kind: "arena"; repository: string; arena: string };
+
 /** Why the layout could not be read on start, or could not be saved. What is on screen stays as it is. */
 export interface LayoutProblem {
 	action: "read" | "save";
@@ -978,11 +984,13 @@ export interface AppState {
 	 */
 	issues: Readonly<Record<string, IssueEntry>>;
 	/**
-	 * The repository, by the path of its primary checkout, whose issues board
-	 * shows in place of the selected worktree, or null. Choosing a worktree
-	 * puts it away. The selected worktree and its sessions stay as they were.
+	 * What shows in the main pane in place of the selected worktree, or null
+	 * for the worktree: a repository's issues board, or an arena's dashboard
+	 * (issue 782). Choosing a worktree puts it away. The selected worktree and
+	 * its sessions stay as they were. Read it through `mainShown`, which
+	 * drops one whose repository or arena is gone.
 	 */
-	board: string | null;
+	main: MainView | null;
 	/** Each repository's issues board as last read, by the path of its primary checkout (./issue-board.ts). Kept for the run. */
 	issueBoards: Readonly<Record<string, IssueBoard>>;
 	/**
@@ -1123,7 +1131,7 @@ export const initialState: AppState = {
 	fetches: {},
 	pullRequests: {},
 	issues: {},
-	board: null,
+	main: null,
 	issueBoards: {},
 	backups: {},
 	arenas: {},
@@ -1226,7 +1234,7 @@ export function shownDiffTab(state: AppState): DiffTab | null {
  * view shows, or its diff tab does.
  */
 export function changesWanted(state: AppState): boolean {
-	return changesPanelShown(state) || (state.tab === "diff" && state.board === null && shownDiffTab(state) !== null);
+	return changesPanelShown(state) || (state.tab === "diff" && mainShown(state) === null && shownDiffTab(state) !== null);
 }
 
 /**
@@ -1531,9 +1539,42 @@ export function shownSession(state: Pick<AppState, "terminals" | "savedChips" | 
 	return chip?.kind === "session" ? chip.session : null;
 }
 
-/** The session on screen right now: the chosen one of the selected worktree, while the Workspace tab shows. */
-export function sessionOnScreen(state: Pick<AppState, "tab" | "selection" | "terminals" | "savedChips" | "settledChips" | "shownSessions">): TerminalSession | null {
-	if (state.tab !== "workspace" || !state.selection) return null;
+/**
+ * What shows in the main pane in place of the selected worktree, or null
+ * when the worktree does: the issues board of a repository in the list, or
+ * the dashboard of an arena the sidebar still has a header for
+ * (`groupArenaRows`). An arena whose attempts are gone, as after a pick
+ * whose winner took the arena's name, leaves the worktree showing.
+ */
+export function mainShown(state: Pick<AppState, "main" | "repositories" | "arenas">): MainView | null {
+	const { main } = state;
+	if (main === null) return null;
+	const repository = state.repositories.find(candidate => candidate.path === main.repository);
+	if (!repository) return null;
+	if (main.kind === "board") return main;
+	return groupArenaRows(repository.worktrees, state.arenas[repository.path]).arenas.some(arena => arena.name === main.arena) ? main : null;
+}
+
+/** What the main pane keeps showing after the list was read again: nothing of a repository that left the list. */
+export function keptMain(main: MainView | null, repositories: readonly Repository[]): MainView | null {
+	return main !== null && repositories.some(repository => repository.path === main.repository) ? main : null;
+}
+
+/** The repository whose issues board shows in the main pane, or null. */
+export function boardShown(state: Pick<AppState, "main" | "repositories" | "arenas">): string | null {
+	const shown = mainShown(state);
+	return shown?.kind === "board" ? shown.repository : null;
+}
+
+/** The arena whose dashboard shows in the main pane, or null. */
+export function arenaShown(state: Pick<AppState, "main" | "repositories" | "arenas">): Extract<MainView, { kind: "arena" }> | null {
+	const shown = mainShown(state);
+	return shown?.kind === "arena" ? shown : null;
+}
+
+/** The session on screen right now: the chosen one of the selected worktree, while its Workspace tab shows and no board or dashboard covers it. */
+export function sessionOnScreen(state: Pick<AppState, "tab" | "selection" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "main" | "repositories" | "arenas">): TerminalSession | null {
+	if (state.tab !== "workspace" || !state.selection || mainShown(state) !== null) return null;
 	return shownSession(state, state.selection.worktree);
 }
 

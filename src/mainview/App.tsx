@@ -27,7 +27,7 @@ import { BotsPanel, BotsShortcut } from "./components/BotsPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
-import { type AppState, isRunning, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
+import { type AppState, isRunning, mainShown, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { bodyWidths, panelWidthStyle, zoomStepOf } from "./app-parts";
 import type { AppStore } from "./store/store";
@@ -182,13 +182,13 @@ function FocusReturn() {
 		},
 		shownEditor: () => {
 			const state = store.getState();
-			if (state.tab !== "file" || state.board !== null) return null;
+			if (state.tab !== "file" || mainShown(state) !== null) return null;
 			// The text of a file in Source or Edit, or a rendered Markdown file, which scrolls by keyboard.
 			return document.querySelector<HTMLElement>("#workspace-panel .cm-content, #workspace-panel .file-viewer-rendered");
 		},
 		sessionShows: () => {
 			const state = store.getState();
-			return state.board === null && sessionOnScreen(state) !== null;
+			return sessionOnScreen(state) !== null;
 		},
 		focusTerminal: () => {
 			const worktree = store.getState().selection?.worktree;

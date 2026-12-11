@@ -21,7 +21,7 @@ import { QuickFiltersBar } from "./QuickFiltersBar";
 import { MilestoneSelect } from "./MilestoneSelect";
 import { describeGoneMilestone, describeMilestonesNotRead, emptyInMilestone } from "../milestone-format";
 import { useAppState, useStore } from "../store/react";
-import type { AppState } from "../store/state";
+import { type AppState, boardShown } from "../store/state";
 import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
 import { CustomFiltersMenu } from "./CustomFiltersMenu";
@@ -48,7 +48,7 @@ export function IssuesRow({ repository }: { repository: string }) {
 	const store = useStore();
 	const state = useAppState();
 	const view = useBoard(repository);
-	const selected = state.board === repository;
+	const selected = boardShown(state) === repository;
 	const found = view.list !== null && isSprintList(view.list) && view.good?.result.outcome === "found" ? view.good.result.sprint : null;
 	const label = sprintLabel(found);
 	return (

@@ -61,7 +61,7 @@ import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SessionsSlept, SleepOutcome, SleepRequest } from "./sleep";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
-import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalChange, TerminalOutput, TerminalSession, TerminalSnapshot } from "./terminal";
+import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalChange, TerminalOutput, TerminalSession, TerminalReading } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
 import type { SyncActionRequest, SyncActionResult } from "./sync-actions";
@@ -1568,10 +1568,10 @@ export interface Engine {
 	renameTerminal(id: string, name: string): Promise<TerminalSession | null>;
 	/**
 	 * The end of what a session printed, to draw it again, with the number of
-	 * the last part it holds (see `onTerminalOutput`). Null for a session that
-	 * is gone.
+	 * the last part it holds (see `onTerminalOutput`) and the size its pseudo
+	 * terminal has now. Null for a session that is gone.
 	 */
-	readTerminal(id: string): Promise<TerminalSnapshot | null>;
+	readTerminal(id: string): Promise<TerminalReading | null>;
 	/**
 	 * Say that the window drew a session's parts up to and including `seq`, or
 	 * will not draw them. The machine sends a session only so far ahead of

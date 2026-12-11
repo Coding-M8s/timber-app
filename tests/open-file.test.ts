@@ -130,14 +130,14 @@ describe("reopened", () => {
 
 describe("fileFrom", () => {
 	test("is the tab that shows in the worktree, unless it is the File tab", () => {
-		expect(fileFrom({ selection: { repository: "/repo", worktree: "w" }, board: null, tab: "pull-request" }, "w", undefined)).toBe("pull-request");
+		expect(fileFrom({ selection: { repository: "/repo", worktree: "w" }, main: null, repositories: [], arenas: {}, tab: "pull-request" }, "w", undefined)).toBe("pull-request");
 	});
 
 	test("otherwise keeps the open file's, or the Workspace tab", () => {
-		const shown = { selection: { repository: "/repo", worktree: "w" }, board: null, tab: "file" as const };
+		const shown = { selection: { repository: "/repo", worktree: "w" }, main: null, repositories: [], arenas: {}, tab: "file" as const };
 		expect(fileFrom(shown, "w", view({ from: "pull-request" }))).toBe("pull-request");
 		expect(fileFrom(shown, "w", undefined)).toBe("workspace");
-		expect(fileFrom({ selection: { repository: "/repo", worktree: "other" }, board: null, tab: "pull-request" }, "w", undefined)).toBe("workspace");
+		expect(fileFrom({ selection: { repository: "/repo", worktree: "other" }, main: null, repositories: [], arenas: {}, tab: "pull-request" }, "w", undefined)).toBe("workspace");
 	});
 });
 

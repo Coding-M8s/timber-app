@@ -1,7 +1,7 @@
 import type { FileChangeTarget } from "../shared/file-changes";
 import { describeNoteCount } from "./review-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
-import { type AppState, canToggleSidePanel, shownDiffTab } from "./store/state";
+import { type AppState, canToggleSidePanel, mainShown, shownDiffTab } from "./store/state";
 
 /**
  * Words and keys of the side panel's Changes view and of the diff tab it
@@ -39,7 +39,7 @@ export function fileStepOf(event: Keys): 1 | -1 | null {
 export function takesFileStepKey(event: Keys, state: AppState, inTextField: boolean): 1 | -1 | null {
 	const step = fileStepOf(event);
 	if (step === null || inTextField || state.dialog !== null || state.quitRequest !== null) return null;
-	if (state.tab !== "diff" || state.board !== null || shownDiffTab(state) === null) return null;
+	if (state.tab !== "diff" || mainShown(state) !== null || shownDiffTab(state) === null) return null;
 	return step;
 }
 

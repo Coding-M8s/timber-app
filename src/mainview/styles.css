@@ -9151,7 +9151,7 @@ pre:focus-visible {
 
 /* Words for a screen reader only, such as the number of review notes beside a count. */
 
-/* Arenas (beta). In the sidebar, an arena's attempts sit together under a header that opens Compare. */
+/* Arenas (beta). In the sidebar, an arena's attempts sit together under a header that shows the arena's dashboard. */
 .arena-rows {
 	display: flex;
 	flex-direction: column;
@@ -9197,11 +9197,181 @@ pre:focus-visible {
 	font-size: 11px;
 }
 
-.arena-compare-label {
-	margin-left: auto;
+.arena-head.selected {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/*
+ * An arena's dashboard (issue 782), in place of the selected worktree: a
+ * header, then the tiles, which wrap at 300px and up. Only the tiles scroll;
+ * the window never does. Each tile's screen is the session's own size,
+ * shrunk to the tile by a transform, in a box of fixed height that clips it,
+ * since a transform does not shrink the space a box takes.
+ */
+.arena-dashboard {
+	min-height: 0;
+}
+
+.arena-dashboard-header {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 12px 18px 10px;
+	border-bottom: 1px solid var(--line);
+}
+
+.arena-dashboard-title {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+}
+
+.arena-dashboard-title h2 {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.arena-dashboard-compare {
+	margin: 0 0 0 auto;
+}
+
+.arena-dashboard-summary,
+.arena-dashboard-command {
+	margin: 0;
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.arena-dashboard-command {
 	color: var(--text-3);
-	font-size: 11px;
-	text-decoration: underline;
+	overflow-wrap: anywhere;
+}
+
+.arena-tiles {
+	position: relative;
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: auto;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+	align-content: start;
+	gap: 12px;
+	margin: 0;
+	padding: 14px;
+	list-style: none;
+}
+
+.arena-tile {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	overflow: hidden;
+}
+
+.arena-tile.bucket-needs-you {
+	border-color: var(--behind);
+}
+
+.arena-tile.missing {
+	opacity: 0.6;
+}
+
+.arena-tile-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px 2px;
+}
+
+.arena-tile-label {
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.arena-tile-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	margin-left: auto;
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.arena-tile-status.seen {
+	color: var(--text-3);
+}
+
+.arena-tile-tool {
+	margin: 0;
+	padding: 0 10px 6px;
+	color: var(--text-3);
+	font-size: 12px;
+}
+
+.arena-tile-screen {
+	border-block: 1px solid var(--line);
+	background: var(--bg-pane);
+	cursor: pointer;
+}
+
+.arena-tile-frame {
+	position: relative;
+	height: 160px;
+	overflow: hidden;
+}
+
+.arena-tile-terminal {
+	position: absolute;
+	top: 0;
+	left: 0;
+	transform-origin: top left;
+	pointer-events: none;
+}
+
+.arena-tile-terminal .xterm-viewport {
+	background-color: var(--bg-pane) !important;
+}
+
+.arena-tile-note {
+	display: grid;
+	place-items: center;
+	height: 162px;
+	margin: 0;
+	padding: 10px;
+	border-block: 1px solid var(--line);
+	color: var(--text-3);
+	font-size: 12px;
+	text-align: center;
+}
+
+.arena-tile-foot {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	padding: 6px 10px 8px;
+	font-size: 12px;
+}
+
+.arena-tile-changes {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	color: var(--text-2);
+}
+
+.arena-tile-actions {
+	display: flex;
+	gap: 10px;
+	margin-left: auto;
 }
 
 /*

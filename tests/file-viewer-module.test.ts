@@ -35,7 +35,7 @@ type OnDisk = { text: string } | { link: string };
 
 function setup() {
 	const worktreePaths: Record<string, string> = { [W]: "/repo/w", [OTHER]: "/repo/other" };
-	const state: Pick<AppState, "files" | "tab" | "board" | "selection"> = { files: {}, tab: "file", board: null, selection: { repository: REPO, worktree: W } };
+	const state: Pick<AppState, "files" | "tab" | "main" | "repositories" | "arenas" | "selection"> = { files: {}, tab: "file", main: null, repositories: [], arenas: {}, selection: { repository: REPO, worktree: W } };
 	// The pretend disk, by worktree path and path, and outside every worktree by complete path.
 	const disk = new Map<string, OnDisk>();
 	const keyOf = (request: WorktreeFileRequest | OutsideFileRequest) => ("worktree" in request ? `${request.worktree}:${request.path}` : request.path);

@@ -287,6 +287,16 @@ export interface TerminalSnapshot {
 	seq: number;
 }
 
+/**
+ * What reading a session answers: the end of what it printed, and the size
+ * its pseudo terminal has now, so a read-only view such as an arena
+ * dashboard's tile (issue 782) draws it at the size it was printed for.
+ */
+export interface TerminalReading extends TerminalSnapshot {
+	cols: number;
+	rows: number;
+}
+
 /** A session that started, changed state, or is gone (`session` null). */
 export interface TerminalChange {
 	id: string;
