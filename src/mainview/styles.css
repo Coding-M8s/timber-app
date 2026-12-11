@@ -10389,6 +10389,25 @@ pre:focus-visible {
 	flex-wrap: nowrap;
 }
 
+/*
+ * An open List row (issue 765) puts the rest of its labels and Show less on
+ * lines of their own below the first ones. Their box takes the cell's width
+ * and adds none of its own, and the first labels keep one line, so the
+ * Labels column keeps room for them and only that row grows taller.
+ */
+.issue-row .label-chips.open {
+	flex-wrap: wrap;
+	min-width: max-content;
+}
+
+.issue-row .label-chips-rest.open {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	width: 0;
+	min-width: 100%;
+}
+
 /* Label chips (issue 629): a dot in the label's tag color, then its name, which carries the label. */
 .label-chips {
 	display: flex;
@@ -10424,9 +10443,21 @@ pre:focus-visible {
 	white-space: nowrap;
 }
 
+/* "+N more" (issue 765): a button in a chip's shape that shows the rest of an issue's labels, then reads "Show less". */
 .label-chip-more {
+	flex: none;
+	background: none;
 	color: var(--text-3);
-	cursor: default;
+	cursor: pointer;
+}
+
+.label-chip-more:hover {
+	color: var(--text);
+}
+
+/* The rest of the labels and the button flow with the first ones, except in an open List row: below. */
+.label-chips-rest {
+	display: contents;
 }
 
 .issue-card-worktree,

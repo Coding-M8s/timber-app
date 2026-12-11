@@ -13877,3 +13877,36 @@ Run on 2026-12-11, Linux with Bun 1.4.5:
   The longer verify limits (five minutes in the main process, six for the
   window's `verifyBot` and seven for `finishBot`) were not timed against a
   slow Bitbucket.
+
+## A few labels per issue, with "+N more" for the rest (issue 765)
+
+Run on 2026-12-11, Linux with Bun 1.4.5:
+
+- `bun run test tests/issue-labels-more-browser.test.ts`: 3 passed, 0
+  failed, four runs in a row. #41 is given ten labels through the mock
+  engine's `updateIssue`. In a 1600px window its List row shows four chips
+  and "+6 more" (named "Show 6 more labels"), and the table does not scroll
+  sideways; a click shows all ten in that row only, the first four still on
+  one line, the other rows as tall as before, and the button named "Show
+  less" with the keyboard still on it; Enter and Space close and open it
+  again. Dropping to four labels takes the button away, and labels added
+  back start hidden. Its Board card shows three and "+7 more", opens on
+  that card only, starts no drag, and opens no details. In a 1270 by 400
+  window, with a card and then a row open, the card list and the List
+  scroll inside their panels and the page stays the window's height.
+  Taking out the rule that keeps the first labels on one line
+  (`min-width: max-content`), or the one that puts the rest below them,
+  makes this file fail.
+- `bun run test tests/issue-board-views.test.tsx
+  tests/issues-board-views-browser.test.ts tests/issue-details-browser.test.ts
+  tests/issue-details-view.test.tsx tests/issue-fields-view.test.tsx
+  tests/issue-move-format.test.ts tests/issue-create-parse.test.ts
+  tests/quick-filters-browser.test.ts tests/issue-labels-more-browser.test.ts`:
+  89 passed, 0 failed.
+- `bun run typecheck`: exited 0.
+- `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
+  origin/main`: passed, nothing introduced.
+- Not run: the desktop app, Windows, and macOS. At the test page's 1300px
+  the List already scrolls sideways before any label is added, as its
+  other columns need more than the panel's 991px; four long labels (each
+  chip up to 160px) still add to that in a narrow window.

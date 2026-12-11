@@ -8,7 +8,8 @@ import { parseSettings, serializeSettings } from "../src/shared/settings";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import type { AllowedStatus } from "../src/shared/issue-statuses";
 import type { IssueTrackers } from "../src/shared/issue-trackers";
-import { describeSprintProgress, initialsOf, labelColor, projectColumns, projectIssueKey, shownIssueView, shownLabels, sprintProgress, issueStatusShown } from "../src/mainview/issue-view-format";
+import { CARD_LABEL_LIMIT, ROW_LABEL_LIMIT, describeSprintProgress, initialsOf, labelColor, moreLabelsName, projectColumns, projectIssueKey, shownIssueView, shownLabels, sprintProgress, issueStatusShown } from "../src/mainview/issue-view-format";
+import { LabelChips } from "../src/mainview/components/IssueParts";
 
 describe("the remembered Board or List in the layout", () => {
 	test("is read, kept per repository, compared, and forgotten with the repository", () => {
@@ -96,6 +97,27 @@ describe("the parts of a card", () => {
 		expect(shownLabels(["a", "b"])).toEqual({ shown: ["a", "b"], more: 0 });
 		expect(shownLabels(["a", "b", "c", "d", "e"])).toEqual({ shown: ["a", "b", "c"], more: 2 });
 		expect(shownLabels(null)).toEqual({ shown: [], more: 0 });
+	});
+
+	test("of ten labels a List row shows four and a card three, and at the cap or under there are no more (issue 765)", () => {
+		const ten = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+		expect(shownLabels(ten, ROW_LABEL_LIMIT)).toEqual({ shown: ["a", "b", "c", "d"], more: 6 });
+		expect(shownLabels(ten, CARD_LABEL_LIMIT)).toEqual({ shown: ["a", "b", "c"], more: 7 });
+		expect(shownLabels(ten.slice(0, 4), ROW_LABEL_LIMIT)).toEqual({ shown: ["a", "b", "c", "d"], more: 0 });
+		expect(shownLabels(ten.slice(0, 3), CARD_LABEL_LIMIT)).toEqual({ shown: ["a", "b", "c"], more: 0 });
+		expect(moreLabelsName(6)).toBe("Show 6 more labels");
+		expect(moreLabelsName(1)).toBe("Show 1 more label");
+	});
+
+	test("labels past the cap are behind a \"+N more\" button named by its count, and the chips still name every label", () => {
+		const ten = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+		const markup = renderToStaticMarkup(<LabelChips labels={ten} limit={ROW_LABEL_LIMIT} />);
+		expect(markup).toContain('<span class="label-chips" aria-label="Labels: a, b, c, d, e, f, g, h, i, j">');
+		expect(markup.match(/class="label-chip"/g)?.length).toBe(4);
+		expect(markup).toContain('<button type="button" class="label-chip label-chip-more" aria-expanded="false" aria-label="Show 6 more labels" title="e, f, g, h, i, j">+6 more</button>');
+		// At the cap, or with no cap as in the details panel, every label shows and no button.
+		expect(renderToStaticMarkup(<LabelChips labels={ten.slice(0, 4)} limit={ROW_LABEL_LIMIT} />)).not.toContain("<button");
+		expect(renderToStaticMarkup(<LabelChips labels={ten} />)).not.toContain("<button");
 	});
 
 	test("the status shown is the Project's when the issue has one, colored by its option's category, else the tracker's", () => {

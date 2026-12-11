@@ -149,13 +149,21 @@ export function issueStatusShown(issue: Pick<SuggestedIssue, "projectStatus" | "
 	return { name: issue.projectStatus, category: optionNamed(options, issue.projectStatus)?.category ?? issue.status.category };
 }
 
-/** How many labels a card shows before "+N". The List shows them all. */
+/** How many labels a Board card shows before "+N more": a card can be as narrow as 240px. */
 export const CARD_LABEL_LIMIT = 3;
 
-/** The labels a card shows, and how many more it has. Unknown labels show none. */
+/** How many labels a List row shows before "+N more", so many labels never widen the table. */
+export const ROW_LABEL_LIMIT = 4;
+
+/** The labels a card or row shows, and how many more it has. Unknown labels show none. */
 export function shownLabels(labels: readonly string[] | null, limit = CARD_LABEL_LIMIT): { shown: string[]; more: number } {
 	const all = labels ?? [];
 	return { shown: all.slice(0, limit), more: Math.max(0, all.length - limit) };
+}
+
+/** The accessible name of the "+N more" button, which shows the rest of an issue's labels. */
+export function moreLabelsName(more: number): string {
+	return `Show ${more} more ${more === 1 ? "label" : "labels"}`;
 }
 
 /**

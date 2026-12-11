@@ -1329,9 +1329,10 @@ logins. The app never reads a tracker login and never signs in.
   mark and the control that opens it in the browser, the title, the
   status, the assignee as a button that opens the Assign to menu (below),
   the milestone (a small flag and its name, or a quieter "No milestone";
-  empty when the Timber found does not say), every label, kept on one line
-  so the table scrolls sideways when they are many, and the same Open
-  worktree, Check out PR, and Start work as a card. Its head stays in view
+  empty when the Timber found does not say), its first four labels on one
+  line with a "+N more" button for the rest (below), so many labels never
+  widen the table, and the same Open worktree, Check out PR, and Start
+  work as a card. Its head stays in view
   while it scrolls. A priority mark waits for Timber to list it.
 - On a sprint, the line under the title shows how much of it is done
   beside the summary: a thin bar and "3 of 12 done" ("12+" when the sprint
@@ -1379,7 +1380,7 @@ logins. The app never reads a tracker login and never signs in.
   has one, else the tracker's; blue while in progress, always with its
   words; a Project's options between the first and the last are in
   progress), a control that opens the issue in the browser, the title, its
-  first three labels with "+N" for the rest, its milestone as a small flag
+  first three labels with a "+N more" button for the rest, its milestone as a small flag
   and the name when it has one (issue 636), and the assignee as initials
   in a circle and the name, or, when nobody has it, "Assign to me" (issue
   633), which runs `timber __app-issue-update --tracker=<tracker>
@@ -1387,7 +1388,18 @@ logins. The app never reads a tracker login and never signs in.
   runs. A label is a chip: a dot in
   one of the theme's five tag colors, always the same for a name in any
   case, then the name, which carries the label. Timber sends label names
-  only, so the colors are not the tracker's. A label chip and the initials
+  only, so the colors are not the tracker's. "+N more" (issue 765), whose
+  tooltip names the rest and whose name for screen readers is "Show 6 more
+  labels", shows the rest of that one issue's labels in place, wrapped onto
+  lines of their own (in a List row, below the first four, which keep
+  their line, so the Labels column keeps room for them and the other
+  columns hardly move), and becomes "Show less", which hides them again, the
+  keyboard still on it. Only that card or row grows; its column or the
+  List scrolls inside its own panel. The chips still name every label to
+  screen readers. Whether they are shown is not saved: they are hidden
+  again when the app starts, the view changes, a card moves to another
+  column, or the labels fall to the cap. The details panel shows every
+  label. A label chip and the initials
   are their own parts, for the issue's details and menus to use again. A card whose issue is
   blocked, by an open issue the tracker links as blocking it or by a
   `blocked` label, has a Blocked mark beside its key, in words and not only
