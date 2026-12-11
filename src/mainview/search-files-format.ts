@@ -112,6 +112,28 @@ export function searchFilesModel(query: string, answer: SearchFilesAnswer | null
 	return { rows, empty, note: searching ? "Searching..." : searchFilesCutNote(result.cut) };
 }
 
+/** What was selected where Ctrl+Shift+F was pressed, read by `selectedForSearch` (./search-files-start.ts). */
+export interface SearchFilesSelection {
+	/** The selected text, exactly as selected; empty when nothing is selected. */
+	selection: string;
+	/** The word at the cursor, in the text editor only; null elsewhere or with no word there. */
+	word: string | null;
+	/** Whether the selection runs across several lines. */
+	multiLine: boolean;
+}
+
+/**
+ * The text search in files starts with (issue 760), or null for an empty
+ * box: a selection on one line, exactly as selected; with nothing selected,
+ * the word at the cursor. A selection across several lines, or text the
+ * search rejects (`textQueryProblem`), starts empty, and never falls back
+ * to the word.
+ */
+export function searchFilesStart({ selection, word, multiLine }: SearchFilesSelection): string | null {
+	const start = selection === "" ? word : multiLine ? null : selection;
+	return start !== null && textQueryProblem(start) === null ? start : null;
+}
+
 /** The line under the list for the highlighted line: what Enter does. */
 export function describeSearchFilesRow(row: SearchFilesRow | undefined): string {
 	return row === undefined ? "" : `Enter opens ${row.path} at line ${row.line}.`;

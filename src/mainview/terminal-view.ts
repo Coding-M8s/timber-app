@@ -54,6 +54,12 @@ export const tilingKeyHook: { current: ((event: KeyboardEvent) => boolean) | nul
 /** The xterm Terminal of a session, once its view exists. */
 export const sessionTerminal = (id: string): Terminal | undefined => terminals.get(id);
 
+/** The xterm Terminal of the session whose terminal holds `element`, such as the focused one, or undefined. */
+export function terminalHolding(element: Element): Terminal | undefined {
+	for (const terminal of terminals.values()) if (terminal.element?.contains(element)) return terminal;
+	return undefined;
+}
+
 /** How long a terminal waits for its font before it draws with whatever is there. */
 const FONT_WAIT_MILLISECONDS = 1500;
 

@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { NO_WORKTREE_SELECTED, paletteEntries } from "../src/mainview/palette";
 import {
-	type SearchFilesAnswer, describeSearchFilesRow, markedRuns, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, takesSearchFilesKey,
+	type SearchFilesAnswer, describeSearchFilesRow, markedRuns, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, searchFilesStart, takesSearchFilesKey,
 } from "../src/mainview/search-files-format";
 import { terminalLeavesToApp } from "../src/mainview/terminal-app-keys";
 import { createAppStore } from "../src/mainview/store/store";
-import { MAX_TEXT_MATCHES, type TextMatch } from "../src/shared/worktree-text-search";
+import { MAX_TEXT_MATCHES, MAX_TEXT_QUERY, type TextMatch } from "../src/shared/worktree-text-search";
 
 /**
  * Search in files without a window: where the query is marked in a line,
@@ -97,6 +97,31 @@ describe("what the box says", () => {
 	});
 });
 
+describe("the text the box starts with", () => {
+	test("a selection on one line, exactly as selected, spaces and all", () => {
+		expect(searchFilesStart({ selection: "retries", word: null, multiLine: false })).toBe("retries");
+		expect(searchFilesStart({ selection: " retries = 5 ", word: "other", multiLine: false })).toBe(" retries = 5 ");
+	});
+
+	test("with nothing selected, the word at the cursor, or nothing when there is none", () => {
+		expect(searchFilesStart({ selection: "", word: "computeTotal", multiLine: false })).toBe("computeTotal");
+		expect(searchFilesStart({ selection: "", word: null, multiLine: false })).toBeNull();
+	});
+
+	test("a selection across several lines starts empty, and never falls back to the word", () => {
+		expect(searchFilesStart({ selection: "one\ntwo", word: "one", multiLine: true })).toBeNull();
+		expect(searchFilesStart({ selection: "one two", word: "one", multiLine: true })).toBeNull();
+		expect(searchFilesStart({ selection: "one\n", word: null, multiLine: false })).toBeNull();
+	});
+
+	test("text the search rejects starts empty: only spaces, too long, or a NUL", () => {
+		expect(searchFilesStart({ selection: "   ", word: "word", multiLine: false })).toBeNull();
+		expect(searchFilesStart({ selection: "x".repeat(MAX_TEXT_QUERY + 1), word: null, multiLine: false })).toBeNull();
+		expect(searchFilesStart({ selection: "a\0b", word: null, multiLine: false })).toBeNull();
+		expect(searchFilesStart({ selection: "", word: "x".repeat(MAX_TEXT_QUERY + 1), multiLine: false })).toBeNull();
+	});
+});
+
 describe("the search in files shortcut and the store", () => {
 	test("Ctrl+Shift+F is taken only with a worktree selected and no other dialog open, and then from a terminal too", async () => {
 		const { store } = await startedStore();
@@ -128,6 +153,10 @@ describe("the search in files shortcut and the store", () => {
 		expect(store.getState().dialog).toEqual({ kind: "search-files", worktree: FEATURE.id });
 		expect(takesSearchFilesKey(CTRL_SHIFT_F, store.getState(), false)).toBe(true);
 		store.toggleSearchFiles();
+		expect(store.getState().dialog).toBeNull();
+		store.toggleSearchFiles("retries");
+		expect(store.getState().dialog).toEqual({ kind: "search-files", worktree: FEATURE.id, initialQuery: "retries" });
+		store.toggleSearchFiles("other");
 		expect(store.getState().dialog).toBeNull();
 		store.openDialog({ kind: "settings" });
 		store.toggleSearchFiles();

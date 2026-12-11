@@ -1007,9 +1007,10 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	listWorktreeFiles(worktreeId: string): Promise<WorktreeFilesResult>;
 	/**
 	 * Open search in files over the selected worktree, or close it when it
-	 * is open. It opens only when quick open could (`quickOpenBlockedReason`).
+	 * is open. It opens only when quick open could (`quickOpenBlockedReason`),
+	 * with `initialQuery` in the box when given (issue 760).
 	 */
-	toggleSearchFiles(): void;
+	toggleSearchFiles(initialQuery?: string): void;
 	/**
 	 * The lines of a worktree's files that hold a text, for search in files.
 	 * A new search stops the one before, which answers `stopped`. Read-only.
@@ -7050,10 +7051,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		listWorktreeFiles: worktreeId => listFilesOf(worktreeId, quickOpenShowsIgnored(state)),
-		toggleSearchFiles() {
+		toggleSearchFiles(initialQuery) {
 			if (state.dialog?.kind === "search-files") update({ dialog: null });
 			else if (state.dialog === null && state.quitRequest === null && state.selection !== null && quickOpenBlockedReason(state) === null) {
-				update({ dialog: { kind: "search-files", worktree: state.selection.worktree } });
+				const { worktree } = state.selection;
+				update({ dialog: initialQuery === undefined ? { kind: "search-files", worktree } : { kind: "search-files", worktree, initialQuery } });
 			}
 		},
 		searchWorktreeText,

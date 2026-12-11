@@ -6,6 +6,7 @@ import {
 	SEARCH_FILES_LABEL, SEARCH_FILES_PAUSE_MILLISECONDS, SEARCH_FILES_PLACEHOLDER, type SearchFilesAnswer, type SearchFilesModel, type SearchFilesRow,
 	describeSearchFilesRow, searchFilesKeys, searchFilesModel, takesSearchFilesKey,
 } from "../search-files-format";
+import { searchFilesStartFrom } from "../search-files-start";
 import { useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { useDialogDismiss } from "./dialog-dismiss";
@@ -85,12 +86,14 @@ function useBoxElements() {
 	return { dialog, input, pointer, id, rowId: (index: number) => `${id}-row-${index}` };
 }
 
-/** The box's state, and the focus and scrolling that follow it. */
-function useSearchFiles(worktree: string): SearchFilesParts {
+/** The box's state, and the focus and scrolling that follow it. It starts with `initialQuery`, selected, so typing replaces it. */
+function useSearchFiles(worktree: string, initialQuery: string): SearchFilesParts {
 	const store = useStore();
 	const name = useWorktreeName(worktree);
 	const { dialog, input, pointer, id, rowId } = useBoxElements();
-	const [query, setQuery] = useState("");
+	// After the box took the keyboard (`useModalSearch`, declared before).
+	useEffect(() => input.current?.select(), []);
+	const [query, setQuery] = useState(initialQuery);
 	const [active, setActive] = useState(0);
 	const { answer, searching } = useSearch(store, worktree, query);
 	const label = name ?? "the worktree";
@@ -183,10 +186,11 @@ const MatchRow = memo(function MatchRow({ row, index, active, elementId, pointer
  * still running. Each row is a matching line, the query marked, with its
  * file and line. Enter, or a click, opens the file in the File tab at the
  * line through the store's `openFile`, after the box closes, so a file with
- * unsaved edits asks first.
+ * unsaved edits asks first. It may start with `initialQuery`, selected, and
+ * searches it as if it were typed.
  */
-export function SearchFilesDialog({ worktree }: { worktree: string }) {
-	const parts = useSearchFiles(worktree);
+export function SearchFilesDialog({ worktree, initialQuery = "" }: { worktree: string; initialQuery?: string | undefined }) {
+	const parts = useSearchFiles(worktree, initialQuery);
 	const { store, dialog, model, highlighted, id } = parts;
 	const dismiss = useDialogDismiss(() => store.closeDialog());
 	return (
@@ -216,7 +220,9 @@ export function SearchFilesDialog({ worktree }: { worktree: string }) {
  * nothing. It listens on the window in the capture phase, so it hears the
  * keys of a focused terminal too. The key is taken only while the box can
  * open or is open (`takesSearchFilesKey`); otherwise it goes on as if the
- * app had no such key.
+ * app had no such key. Opening, it starts with the text selected where the
+ * keyboard is (`searchFilesStartFrom`), read before the box takes the
+ * keyboard.
  */
 export function SearchFilesShortcut() {
 	const store = useStore();
@@ -225,7 +231,8 @@ export function SearchFilesShortcut() {
 			if (!takesSearchFilesKey(event, store.getState(), isMac())) return;
 			event.preventDefault();
 			// A held chord opens or closes it once.
-			if (!event.repeat) store.toggleSearchFiles();
+			if (event.repeat) return;
+			store.toggleSearchFiles(store.getState().dialog === null ? searchFilesStartFrom(document) : undefined);
 		};
 		window.addEventListener("keydown", onKeyDown, true);
 		return () => window.removeEventListener("keydown", onKeyDown, true);

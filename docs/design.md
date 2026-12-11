@@ -520,12 +520,20 @@ change them here first when they change.
   any focus, also from a terminal and the text editor. Pressed again, or
   Escape, it closes. "Search in files" in the command palette opens it
   too, and with no worktree selected says to select one first; with none
-  selected, the key goes on to the program, as Ctrl+P does. Typing
-  searches once it pauses for a moment, and each keystroke stops the search
-  still running. The text is literal, not a pattern, and case is ignored
-  unless it has a capital letter. Binary files and files Git ignores are
-  skipped; untracked files Git does not ignore are searched. Each row is
-  one matching line: the line, its leading spaces left out and every match
+  selected, the key goes on to the program, as Ctrl+P does. Opened with
+  the key, the box starts with the text selected where the keyboard is
+  (issue 760): text selected on one line in the editor, a diff, a
+  terminal, or rendered Markdown, exactly as selected; in the editor with
+  nothing selected, the word at the cursor, as VS Code does. A selection
+  across several lines, text the search cannot take, no word at the
+  cursor, or opening from the command palette starts with an empty box.
+  The starting text is selected, so typing replaces it, and it is
+  searched as if typed. Typing searches once it pauses for a moment, and
+  each keystroke stops the search still running. The text is literal,
+  not a pattern, and case is ignored unless it has a capital letter.
+  Binary files and files Git ignores are skipped; untracked files Git
+  does not ignore are searched. Each row is one matching line: the line,
+  its leading spaces left out and every match
   marked, in the monospaced font, then the file's path and line number,
   dimmed ("docs/plan.md:6"). A very long line shows the part around its
   first match, with "..." where it was cut. While a newer search runs, the
