@@ -4,6 +4,7 @@ import { App } from "../src/mainview/App";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { MOCK_REVIEW_WORKTREE, sampleReviewRound } from "../src/mainview/engine/mock-review-artifacts";
 import { createAppStore } from "../src/mainview/store/store";
+import { boardShown } from "../src/mainview/store/state";
 
 /**
  * A new review round's mark on a sidebar row (issue 731), over the mock
@@ -157,9 +158,9 @@ describe("a click on the new round's chip", () => {
 	test("on the selected worktree, puts the issues board away and shows the Review tab", async () => {
 		const { store, id } = await marked();
 		store.openBoard(TIMBER);
-		expect(store.getState().board).toBe(TIMBER);
+		expect(boardShown(store.getState())).toBe(TIMBER);
 		store.showReview(id);
-		expect(store.getState().board).toBeNull();
+		expect(boardShown(store.getState())).toBeNull();
 		expect(store.getState().tab).toBe("review");
 	});
 

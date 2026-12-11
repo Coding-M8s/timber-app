@@ -149,7 +149,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, boardShown, keptMain, mainShown, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -300,6 +300,12 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * reads by itself: there is no timer.
 	 */
 	openBoard(repository: string): void;
+	/**
+	 * Show an arena's dashboard (issue 782) in place of the selected worktree,
+	 * whose sessions keep running. Choosing a worktree puts it away. A
+	 * repository that is not listed is ignored.
+	 */
+	showArena(repository: string, arena: string): void;
 	/** Read the board's trackers and the list it shows again, and each list that was not set up, and the issue in the details panel. */
 	refreshBoard(repository: string): Promise<void>;
 	/**
@@ -1190,10 +1196,13 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	pickArena(request: PickArenaRequest): Promise<PickArenaResult>;
 	/**
 	 * Start an arena attempt's agent in its own session, with the command
-	 * Timber gives for it, and show it, as `openTerminalIn` does. The
-	 * worktree must be listed. Never throws.
+	 * Timber gives for it, and show it, as `openTerminalIn` does. With
+	 * `stay`, as from an arena's dashboard, nothing else changes: what shows
+	 * stays, and the session starts at 80 by 24, as the attempts of a new
+	 * arena after the first do, until its worktree shows. The worktree must
+	 * be listed. Never throws.
 	 */
-	startAttemptAgent(request: { repository: string; worktree: string; arena: string; attempt: string }): void;
+	startAttemptAgent(request: { repository: string; worktree: string; arena: string; attempt: string }, stay?: boolean): void;
 	/**
 	 * Start a plain shell session in a worktree and show it: select the
 	 * worktree and show the Workspace tab, as `startSessionsIn` does.
@@ -1337,9 +1346,11 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * Draw what a session printed: first what the engine kept, then every new
 	 * part, each once and in order. `draw` calls `done` once it has drawn, so
 	 * the engine sends no more than the pane keeps up with. Returns a
-	 * function that stops drawing.
+	 * function that stops drawing. `sized` hears the size the session's
+	 * pseudo terminal had when what the engine kept was read, before it is
+	 * drawn, for a view that draws at that size rather than fitting it.
 	 */
-	watchTerminal(id: string, draw: (draw: Draw, done: () => void) => void): () => void;
+	watchTerminal(id: string, draw: (draw: Draw, done: () => void) => void, sized?: (size: { cols: number; rows: number }) => void): () => void;
 	/** Pass typed or pasted text on to a session. */
 	writeTerminal(id: string, data: string): void;
 	resizeTerminal(id: string, cols: number, rows: number): void;
@@ -1571,7 +1582,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** The round the selected worktree's Review tab shows now, while its row is marked with a new one, or null. */
 	function reviewShownNow(): ReviewSeen | null {
-		const marked = state.tab === "review" && state.board === null ? markedSelection() : null;
+		const marked = state.tab === "review" && mainShown(state) === null ? markedSelection() : null;
 		if (marked === null) return null;
 		const { selected, branch } = marked;
 		const shown = state.reviewTabs[selected.worktree.id];
@@ -2111,7 +2122,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				...(picks && picksBefore === pickAnswers ? { repositoryAgents: picks } : {}),
 				loaded: true,
 				selection: reconcileSelection(repositories, state.selection),
-				board: state.board !== null && repositories.some(repository => repository.path === state.board) ? state.board : null,
+				main: keptMain(state.main, repositories),
 				error: null,
 			});
 			endOrphanTerminals();
@@ -2202,7 +2213,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		else await reloadAll("all");
 		// The open Issues board reads its trackers and lists again, so a sprint just set up shows. Another board does so when it opens.
 		// A read already running when the save landed is not repeated: Refresh reads again.
-		const shown = state.board;
+		const shown = boardShown(state);
 		if (shown !== null && (request.scope === "machine" || shown === request.repository)) void refreshBoard(shown);
 		// A Bitbucket login saved or removed is the one every repository's pull requests are read with (issue 661): read them again.
 		if (credentials.bitbucket !== "unchanged") refreshEveryPullRequestList();
@@ -2409,7 +2420,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			update({
 				repositories,
 				selection: reconcileSelection(repositories, state.selection),
-				board: state.board !== null && repositories.some(repository => repository.path === state.board) ? state.board : null,
+				main: keptMain(state.main, repositories),
 				error: state.error?.repository === path ? null : state.error,
 			});
 			endOrphanTerminals();
@@ -2911,7 +2922,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!view || !hasUnsavedEdits(view)) return true;
 		if (state.dialog === null) {
 			const selection = selectionFor(state.repositories, worktreeId);
-			update({ ...(selection ? { selection, board: null, tab: "file" as const } : {}), dialog: { kind: "unsaved-file", worktree: worktreeId, then } });
+			update({ ...(selection ? { selection, main: null, tab: "file" as const } : {}), dialog: { kind: "unsaved-file", worktree: worktreeId, then } });
 		}
 		return false;
 	}
@@ -3001,13 +3012,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const { goTo, mode } = reopened(open, place);
 			const files = goTo !== open.goTo || mode !== open.mode ? { files: { ...state.files, [worktreeId]: { ...open, goTo, mode } } } : {};
 			editorJumps.opened(worktreeId, jump);
-			update({ selection, board: null, tab: "file", ...files });
+			update({ selection, main: null, tab: "file", ...files });
 			return;
 		}
 		if (!mayDropDraft(worktreeId, { kind: "open", path, ...(place !== null ? { at: place } : {}), jump })) return;
 		const view = newFileView({ repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, from: fileFrom(state, worktreeId, open), place });
 		editorJumps.opened(worktreeId, jump);
-		update({ selection, board: null, files: { ...state.files, [worktreeId]: view }, tab: "file" });
+		update({ selection, main: null, files: { ...state.files, [worktreeId]: view }, tab: "file" });
 		if (wanted !== null) void fileViewer.read(worktreeId);
 	}
 
@@ -3841,10 +3852,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const pending = inView === null ? null : state.reviews[inView.worktree]?.find(note => note.id === inView.id);
 		if (inView !== null && (inView.worktree !== view.worktree || !pending || !sameFileChange(pending.file, selected))) update({ noteInView: null });
 		const before = state.diffs[view.worktree];
-		const shownHere = state.selection?.worktree === view.worktree && state.board === null;
+		const shownHere = state.selection?.worktree === view.worktree && mainShown(state) === null;
 		const from = shownHere && state.tab !== "diff" ? state.tab : before?.from ?? "workspace";
 		const selection = selectionFor(state.repositories, view.worktree);
-		const tab = { ...(selection ? { selection, board: null } : {}), tab: "diff" as const, diffs: { ...state.diffs, [view.worktree]: { file: selected, from } } };
+		const tab = { ...(selection ? { selection, main: null } : {}), tab: "diff" as const, diffs: { ...state.diffs, [view.worktree]: { file: selected, from } } };
 		if (view.selected && sameFileChange(view.selected, selected) && view.diff !== null) {
 			update(tab);
 			return;
@@ -4077,7 +4088,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	function selectRepository(path: string): void {
 		const selection = selectionForRepository(state.repositories, path);
-		if (selection && (selection.worktree !== state.selection?.worktree || state.board !== null)) update({ selection, board: null });
+		if (selection && (selection.worktree !== state.selection?.worktree || state.main !== null)) update({ selection, main: null });
 		wakeShown(selectedId());
 	}
 
@@ -4442,9 +4453,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function select(worktreeId: string): void {
 		const selection = selectionFor(state.repositories, worktreeId);
 		if (!selection) return;
-		// Choosing a worktree puts the issues board away, even the worktree that was selected under it.
-		if (selection.worktree !== state.selection?.worktree) update({ selection, board: null, noteInView: null });
-		else if (state.board !== null) update({ board: null });
+		// Choosing a worktree puts the issues board or an arena's dashboard away, even the worktree that was selected under it.
+		if (selection.worktree !== state.selection?.worktree) update({ selection, main: null, noteInView: null });
+		else if (state.main !== null) update({ main: null });
 		openAgentListOf(selection);
 		wakeShown(selection.worktree);
 	}
@@ -4983,7 +4994,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await reloadOne(repository);
 		if (stay) {
 			// The board stays open, so it is read again: the card then offers its worktree, not Start work.
-			if (state.board === repository) void refreshBoard(repository);
+			if (boardShown(state) === repository) void refreshBoard(repository);
 		} else if (result.outcome !== "cancelled" && result.worktree) selectReported(repository, result.worktree);
 		return result;
 	}
@@ -5854,11 +5865,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * once it took the arena's name, else where it was. A winner the list lost has nowhere to start them.
 	 */
 	async function wakeWinner(request: PickArenaRequest, result: PickArenaResult, before: Worktree, selected: boolean): Promise<void> {
-		const listed = state.repositories.find(candidate => candidate.path === request.repository)?.worktrees ?? [];
-		// Where Timber's list says the winner is, else where the pick said it went, as when the arenas could not be read again.
-		const after = attemptWorktree(request.repository, request.arena, request.winner)
-			?? listed.find(candidate => candidate.path === result.pick?.rename?.toPath)
-			?? listed.find(candidate => candidate.id === before.id) ?? null;
+		const after = winnerWorktree(request, result, before.id);
 		if (after === null) {
 			movingChips.delete(before.id);
 			dropSleepingChips(chip => chip.worktree === before.id);
@@ -5872,6 +5879,23 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// Only now: a reload while the saved sessions moved must not drop the chips still under the old worktree.
 		movingChips.delete(before.id);
 		await wakeWorktree(after.id);
+	}
+
+	/** Where Timber's list says the winner is, else where the pick said it went, as when the arenas could not be read again, else the worktree it was. */
+	function winnerWorktree(request: PickArenaRequest, result: PickArenaResult, before: string | null): Worktree | null {
+		const listed = state.repositories.find(candidate => candidate.path === request.repository)?.worktrees ?? [];
+		return attemptWorktree(request.repository, request.arena, request.winner)
+			?? listed.find(candidate => candidate.path === result.pick?.rename?.toPath)
+			?? listed.find(candidate => candidate.id === before) ?? null;
+	}
+
+	/** After a pick made from the arena's dashboard (issue 782) left the arena no header, as when the winner took its name: the winner shows. */
+	function showWinnerAfterDashboard(request: PickArenaRequest, result: PickArenaResult): void {
+		const { main } = state;
+		if (main?.kind !== "arena" || main.repository !== request.repository || main.arena !== request.arena || mainShown(state) !== null) return;
+		const winner = result.outcome === "picked" ? winnerWorktree(request, result, null) : null;
+		if (winner !== null) select(winner.id);
+		else update({ main: null });
 	}
 
 	async function pickArena(request: PickArenaRequest): Promise<PickArenaResult> {
@@ -5890,15 +5914,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		await Promise.all([reloadOne(request.repository), refreshArenas(request.repository)]);
 		if (winner !== null) await wakeWinner(request, result, winner, selected);
+		showWinnerAfterDashboard(request, result);
 		return result;
 	}
 
-	function startAttemptAgent(request: { repository: string; worktree: string; arena: string; attempt: string }): void {
+	function startAttemptAgent(request: { repository: string; worktree: string; arena: string; attempt: string }, stay = false): void {
 		const worktree = state.repositories.find(repository => repository.path === request.repository)?.worktrees.find(candidate => candidate.path === request.worktree);
 		if (!worktree) return;
-		wantTerminalFocus(worktree.id);
-		update({ tab: "workspace" });
-		select(worktree.id);
+		if (!stay) {
+			wantTerminalFocus(worktree.id);
+			update({ tab: "workspace" });
+			select(worktree.id);
+		}
 		void openTerminal({ repository: request.repository, worktree: worktree.path, cols: 80, rows: 24, arenaAttempt: { arena: request.arena, attempt: request.attempt } });
 	}
 
@@ -6141,9 +6168,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!session || !selection) return;
 		wantTerminalFocus(session.worktree);
 		const { layout, opened } = layoutRevealing(selection);
-		// Showing a session puts any issues board away, so the session is what shows.
+		// Showing a session puts any issues board or arena's dashboard away, so the session is what shows.
 		// One update, so the sidebar draws the selection and the opened layout together.
-		update({ selection, board: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, layout });
+		update({ selection, main: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, layout });
 		if (opened) void saveLayout("layout");
 	}
 
@@ -6187,7 +6214,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	// Sessions whose parts a pane draws. The engine hears at once about every other part, so it never waits on one.
 	const watched = new Map<string, number>();
 
-	function watchTerminal(id: string, draw: (draw: Draw, done: () => void) => void): () => void {
+	function watchTerminal(id: string, draw: (draw: Draw, done: () => void) => void, sized?: (size: { cols: number; rows: number }) => void): () => void {
 		const feed = createTerminalFeed();
 		let watching = true;
 		watched.set(id, (watched.get(id) ?? 0) + 1);
@@ -6199,7 +6226,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const stop = engine.onTerminalOutput(part => {
 			if (part.id === id) show(feed.receive(part));
 		});
-		engine.readTerminal(id).then(snapshot => show(feed.begin(snapshot)), () => show(feed.begin(null)));
+		engine.readTerminal(id).then(reading => {
+			// The size comes first, so the screen is drawn at the size it was printed for.
+			if (reading !== null && watching) sized?.({ cols: reading.cols, rows: reading.rows });
+			show(feed.begin(reading));
+		}, () => show(feed.begin(null)));
 		return () => {
 			if (!watching) return;
 			watching = false;
@@ -6502,11 +6533,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function showTab(tab: WorkspaceTab): void {
-		// A worktree's tab is asked for, so the worktree shows in place of any issues board.
+		// A worktree's tab is asked for, so the worktree shows in place of any issues board or arena's dashboard.
 		if (tab === "file" && (state.selection === null || state.files[state.selection.worktree] === undefined)) return;
 		if (tab === "diff" && (state.selection === null || state.diffs[state.selection.worktree] === undefined)) return;
 		if (tab === "review" && (state.selection === null || state.reviewTabs[state.selection.worktree]?.record?.round == null)) return;
-		if (tab !== state.tab || state.board !== null) update({ tab, board: null });
+		if (tab !== state.tab || state.main !== null) update({ tab, main: null });
 		// The Workspace tab shows the chosen chip, which starts if it sleeps.
 		wakeShown(selectedId());
 	}
@@ -6653,9 +6684,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		select,
 		showReview,
+		showArena(repository, arena) {
+			if (!state.repositories.some(candidate => candidate.path === repository)) return;
+			if (state.main?.kind !== "arena" || state.main.repository !== repository || state.main.arena !== arena) update({ main: { kind: "arena", repository, arena } });
+		},
 		openBoard(repository) {
 			if (!state.repositories.some(candidate => candidate.path === repository)) return;
-			if (state.board !== repository) update({ board: repository });
+			if (state.main?.kind !== "board" || state.main.repository !== repository) update({ main: { kind: "board", repository } });
 			void refreshBoard(repository);
 		},
 		refreshBoard,
@@ -6943,7 +6978,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 			// The person asked for it: the worktree shows. The agent and its prompt are the main process's to find.
 			const selection = selectionFor(state.repositories, worktree.id);
-			if (selection) update({ selection, board: null, tab: "workspace" });
+			if (selection) update({ selection, main: null, tab: "workspace" });
 			const started = await startBotAgentIn(repository, worktree.path, bot.settings.agent);
 			if (!started.ok) {
 				showToast(started.message, true);

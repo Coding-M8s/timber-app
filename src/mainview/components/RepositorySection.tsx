@@ -5,7 +5,7 @@ import { REMOVE_REPOSITORY_HINT, TIMBER_LIST_FAILURE_TITLE, worktreeLabel } from
 import { describeRepository } from "../shell";
 import { MOVE_REPOSITORY_HINT, MOVE_REPOSITORY_SHORTCUTS, canMoveWorktrees } from "../repository-drag";
 import { mostUrgent } from "../../shared/session-status";
-import { type AppState, type Removal, botOfWorktree, chipsOf, editedThisTurnOf, isBeingRemoved, isSnoozed, removalAt, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
+import { type AppState, type Removal, arenaShown, botOfWorktree, chipsOf, editedThisTurnOf, isBeingRemoved, isSnoozed, removalAt, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
 import { snoozeEntry } from "../sleep-format";
 import type { AppStore } from "../store/store";
 import { describeRemovalFailed } from "../done-format";
@@ -324,23 +324,24 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 	);
 }
 
-/** An arena's attempts together under its header, which opens the comparison. */
+/** An arena's attempts together under its header, which shows the arena's dashboard (issue 782) and stays selected while it shows. */
 function arenaRows(props: RepositorySectionProps, arena: ArenaRows) {
-	const { store, repository } = props;
+	const { store, state, repository } = props;
 	const header = describeArenaHeader(arena);
+	const shown = arenaShown(state);
+	const selected = shown !== null && shown.repository === repository.path && shown.arena === arena.name;
 	return (
 		<section key={arena.name} className="arena-rows" aria-label={header.title}>
 			<button
 				type="button"
-				className="arena-head"
-				aria-haspopup="dialog"
-				title={`Compare the attempts of ${arena.name} and keep one. ${ARENA_BETA_NOTE}`}
-				onClick={() => store.openDialog({ kind: "arena-compare", repository: repository.path, arena: arena.name })}
+				className={selected ? "arena-head selected" : "arena-head"}
+				aria-current={selected}
+				title={`Show every attempt of ${arena.name} and its agent, and compare them from there. ${ARENA_BETA_NOTE}`}
+				onClick={() => store.showArena(repository.path, arena.name)}
 			>
 				<span className="arena-name">{header.title}</span>
 				<span className="arena-beta">{BETA}</span>
 				<span className="arena-detail">{header.detail}</span>
-				<span className="arena-compare-label">Compare</span>
 			</button>
 			<ul className="rows">{arena.rows.map(({ worktree, attempt }) => <li key={worktree.id}>{rowOf(props, worktree, attempt.label)}</li>)}</ul>
 		</section>

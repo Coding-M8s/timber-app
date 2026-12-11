@@ -4816,8 +4816,10 @@ Each repository's board lists issues that Timber reads with its own logins.
   card and the List's Milestone column draw it with `IssueMilestone`
   (`IssueParts.tsx`).
 - **Showing.** `IssuesBoard` and `IssuesRow` in
-  `src/mainview/components/IssuesBoard.tsx`; `state.board` names the
-  repository whose board replaces the workspace, and `select` clears it.
+  `src/mainview/components/IssuesBoard.tsx`; `state.main` holds `{ kind:
+  "board", repository }` for the repository whose board replaces the
+  workspace (`boardShown` reads it), and `select` clears it. An arena's
+  dashboard uses the same field (see Arenas).
   A list not set up (its hint under the toggles, or the board's own line
   when no list is), and a first read that failed because Timber cannot
   find the list's board, project, milestone, or team, or has no usable
@@ -5262,6 +5264,51 @@ run from `src/bun/arenas.ts`.
   (`agentByExecutable`), as for any agent that was not picked in Settings:
   Timber starts `gemini`, `grok`, `opencode`, `copilot`, and Cursor's
   `cursor-agent`, never the shared `agent`.
+- **The dashboard** (issue 782). `state.main` names what the main pane
+  shows in place of the selected worktree: null for the worktree, `{ kind:
+  "board", repository }`, or `{ kind: "arena", repository, arena }`, set by
+  `store.showArena` from the arena's header. Every choice of a worktree,
+  session, tab, or file writes `main: null`, so the board and the dashboard
+  never show together, and the compiler finds every place that must. Read
+  it through `mainShown` in `src/mainview/store/state.ts`, which drops a
+  repository that left the list and an arena that `groupArenaRows` no
+  longer gives a header, as after a pick whose winner took the arena's
+  name, so no store step has to clear it when the arenas are read again.
+  A pick made while the arena's dashboard showed, which left it no header,
+  selects the winner (`showWinnerAfterDashboard`), so the dashboard never
+  comes back unasked and a removed loser never shows. While the arenas are
+  read again after Timber changed, the dashboard gives way to the selected
+  worktree until they are back.
+  `sessionOnScreen` is null while a board or a dashboard shows, so a
+  session behind one is not marked seen and gets its unseen mark (the
+  board did neither before). `ArenaDashboard` in
+  `src/mainview/components/ArenaDashboard.tsx` draws it; its tiles' words
+  are pure, in `src/mainview/arena-dashboard-format.ts` (`arenaTiles`,
+  `describeArenaSummary`), which match attempts to worktrees by path as
+  the sidebar does and keep a tile for an attempt with none. A tile's
+  status is `shownStatus` of the attempt's newest agent session, as the
+  sidebar's. The changes are `inspectArena`'s counts, read when the
+  dashboard opens, when Compare closes, and 1.5 seconds after an attempt's
+  head or changed files in the list change; only the newest answer is
+  kept. Open is `revealSession`, or `select` and the Workspace tab for an
+  attempt with no session. Start agent is `startAttemptAgent` with `stay`:
+  the session starts at 80 by 24 and nothing else changes, as for the
+  attempts of a new arena after the first, until its worktree shows and its
+  pane fits it.
+  A tile's screen is `createTerminalPreview` in
+  `src/mainview/terminal-preview.ts`, loaded only in a window as the
+  session terminals are: an xterm of its own beside the session's, with no
+  input and no `onData`, every part drawn muted (`createDrawWriter` with
+  replay), no scrollback, drawn with elements so it takes no WebGL
+  context, and fed by `store.watchTerminal`, which counts each watcher and
+  whose acknowledgements are up to a part and may repeat, so the engine
+  never waits on it. It draws only while its tile is on screen
+  (`createShownDraws` with an `IntersectionObserver`). It is never fitted,
+  since fitting would resize the session: `readTerminal` answers the size
+  the session's pseudo terminal has now with what it kept
+  (`TerminalReading`), `watchTerminal`'s `sized` hands it over before the
+  first draw, and the tile shrinks the screen to its width with a
+  transform in a clipping box of fixed height.
 - **Comparing.** `inspectArena` runs `timber arena pick <arena> --inspect
   --json`, which changes nothing, and the Compare dialog shows its counts as
   they are: committed and uncommitted apart, untracked as a count. "Open in
@@ -8105,7 +8152,8 @@ each starts when it is shown.
 - **Output.** Gathered for 16 ms, one frame, or until 64 KiB, and sent in
   parts numbered per session. The main process keeps the last 512 KiB
   (`SCROLLBACK_LIMIT`) so the interface can draw a session again, for
-  example after the window reloads. What it keeps starts with the sequences
+  example after the window reloads; `readTerminal` answers it with the
+  size the session's pseudo terminal has now (`TerminalReading`). What it keeps starts with the sequences
   that set the terminal modes the dropped text left on, such as bracketed
   paste, the mouse, focus reports, or the alternate screen
   (`createModeTracker` in `src/shared/terminal-modes.ts`), so a terminal

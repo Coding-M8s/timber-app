@@ -43,7 +43,7 @@ const diffed: FileDiffResult = { outcome: "read", file: null, diff: { kind: "bin
 const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed,
-	readTerminal: { data: "hello", seq: 4 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, writeTerminal: null,
+	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, writeTerminal: null,
 	readPullSetting: { ask: true, skip: [] },
 	stageFiles: { outcome: "written", command: "git add -- a.txt" },
 	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
@@ -498,7 +498,7 @@ describe("terminals (issue 450)", () => {
 		const { engine } = await connected();
 		asked.length = 0;
 		methodsAsked.length = 0;
-		expect(await engine.readTerminal("s1")).toEqual({ data: "hello", seq: 4 });
+		expect(await engine.readTerminal("s1")).toEqual({ data: "hello", seq: 4, cols: 120, rows: 40 });
 		expect(await engine.subscribeTerminal("s1")).toEqual(subscribed as never);
 		engine.writeTerminal("s1", "ls\r");
 		engine.unsubscribeTerminal("s1");

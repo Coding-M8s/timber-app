@@ -12,7 +12,7 @@ import { type EnvCommand, readEnvCommand, startsWithEnv } from "../shared/env-co
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
-	type TerminalSnapshot, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
+	type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark,
 } from "../shared/terminal";
 import { recordsForWindow, withWorkingSince } from "../shared/session-status";
@@ -230,8 +230,8 @@ export interface TerminalSessions {
 	hookLine(id: string, line: StatusLine): void;
 	/** Give a session another name. Null for a session that is gone, or a name with nothing in it. */
 	rename(id: string, name: string): TerminalSession | null;
-	/** The end of what a session printed. Null for a session that is gone. */
-	read(id: string): TerminalSnapshot | null;
+	/** The end of what a session printed, with its size now. Null for a session that is gone. */
+	read(id: string): TerminalReading | null;
 	/** The window drew a session's parts up to and including `seq`. Only the window's acknowledgements come here. */
 	drawn(id: string, seq: number): void;
 	/** The size a session's pseudo terminal has now. Null for a session that is gone. */
@@ -1665,7 +1665,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const live = sessions.get(id);
 			if (!live) return null;
 			flush(live);
-			return live.scrollback.snapshot();
+			return { ...live.scrollback.snapshot(), cols: live.cols, rows: live.rows };
 		},
 		drawn(id, seq) {
 			const live = sessions.get(id);

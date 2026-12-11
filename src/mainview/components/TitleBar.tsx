@@ -4,7 +4,8 @@ import { paletteHint } from "../palette";
 import { ISSUES_ROW_LABEL } from "../issue-board-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
-import { type AppState, finishedSessions, selectedWorktree, timberReady, waitingSessions } from "../store/state";
+import { type AppState, finishedSessions, mainShown, selectedWorktree, timberReady, waitingSessions } from "../store/state";
+import { arenaTitle } from "../arena-format";
 import { describeFinished, describeToVisit, describeWaiting, waitingHint } from "../waiting";
 import { StatusGlyph } from "./StatusGlyph";
 import { PlanLimits } from "./PlanLimits";
@@ -14,15 +15,18 @@ import { isMac } from "../platform";
 
 /**
  * What the title names: the repository, and the selected worktree's branch.
- * While a repository's issues board shows, the title names it and the board
- * instead of the selected worktree.
+ * While a repository's issues board or an arena's dashboard shows, the title
+ * names its repository and the board or the arena instead of the selected
+ * worktree.
  */
 export function titleBarNames(state: AppState) {
 	const selection = selectedWorktree(state);
-	const boardRepository = state.board === null ? null : state.repositories.find(repository => repository.path === state.board) ?? null;
-	const repository = boardRepository ?? selection?.repository ?? null;
-	const branch = boardRepository !== null ? ISSUES_ROW_LABEL : selection && worktreeLabel(selection.worktree);
-	return { repository, branch };
+	const shown = mainShown(state);
+	if (shown !== null) {
+		const repository = state.repositories.find(candidate => candidate.path === shown.repository) ?? null;
+		return { repository, branch: shown.kind === "board" ? ISSUES_ROW_LABEL : arenaTitle(shown.arena) };
+	}
+	return { repository: selection?.repository ?? null, branch: selection && worktreeLabel(selection.worktree) };
 }
 
 function breadcrumb({ repository, branch }: ReturnType<typeof titleBarNames>) {

@@ -12,7 +12,7 @@ import {
 	START_ELSEWHERE_REFUSAL, START_KEY_REFUSAL, assigneeRefusal, branchPrefix, describeAssigneeRefusal, describeAssignment, describeBlock, describeQuestion, describeReassign,
 	initialQuestion, startWorkChoice, startWorkRequest, startWorkSubmitLabel,
 } from "../src/mainview/start-work-format";
-import { selectedWorktree } from "../src/mainview/store/state";
+import { boardShown, selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { createSubmission } from "../src/mainview/store/submission";
 import { ISSUE_LISTS, type IssueList } from "../src/shared/issue-lists";
@@ -555,7 +555,7 @@ describe("Start work with the board left open (issue 701)", () => {
 		expect(await dialog.submit()).toBe(true);
 		await settle();
 		const state = dialog.store.getState();
-		expect(state.board).toBe(TIMBER);
+		expect(boardShown(state)).toBe(TIMBER);
 		expect(state.selection).toEqual(dialog.before.selection);
 		expect(state.tab).toBe(dialog.before.tab);
 		const created = createdFor(dialog, "TIM-91")!;
@@ -582,7 +582,7 @@ describe("Start work with the board left open (issue 701)", () => {
 		dialog.controller.pickAgent(null);
 		expect(await dialog.submit()).toBe(true);
 		await settle();
-		expect(dialog.store.getState().board).toBe(TIMBER);
+		expect(boardShown(dialog.store.getState())).toBe(TIMBER);
 		expect(dialog.store.getState().selection).toEqual(dialog.before.selection);
 		const created = createdFor(dialog, "TIM-91")!;
 		expect(dialog.toasts.at(-1)!.toast).toStartWith(`Created worktree ${created.branch}. `);
@@ -619,7 +619,7 @@ describe("Start work with the board left open (issue 701)", () => {
 		expect(await dialog.submit()).toBe(false);
 		expect(await dialog.submit()).toBe(true);
 		await settle();
-		expect(dialog.store.getState().board).toBe(TIMBER);
+		expect(boardShown(dialog.store.getState())).toBe(TIMBER);
 		expect(dialog.store.getState().selection).toEqual(dialog.before.selection);
 		expect(dialog.toasts.at(-1)!.toast).toStartWith("Setup started in ");
 	});
@@ -630,7 +630,7 @@ describe("Start work with the board left open (issue 701)", () => {
 		await settle();
 		const state = dialog.store.getState();
 		const created = createdFor(dialog, "TIM-91")!;
-		expect(state.board).toBeNull();
+		expect(boardShown(state)).toBeNull();
 		expect(state.selection?.worktree).toBe(created.id);
 		expect(state.tab).toBe("workspace");
 		expect(takeTerminalFocus(created.id)).toBe(true);
@@ -642,7 +642,7 @@ describe("Start work with the board left open (issue 701)", () => {
 		const result = await dialog.store.newWorktree({ repository: TIMBER, name: "plain-new", base: null });
 		if (result.outcome !== "succeeded") throw new Error("not created");
 		expect(dialog.store.getState().selection?.worktree).toBe(result.worktree!.id);
-		expect(dialog.store.getState().board).toBeNull();
+		expect(boardShown(dialog.store.getState())).toBeNull();
 	});
 });
 

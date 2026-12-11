@@ -1,6 +1,6 @@
 import { type WorktreeFileResult, isMarkdownPath } from "../../shared/worktree-files";
 import { canEditFile, editableFileText, fileText, hasUnsavedEdits, openFileMode, outsideResult, sameFileResult } from "../file-view-format";
-import type { AppState, FileMode, FilePlace, FileView } from "./state";
+import { type AppState, type FileMode, type FilePlace, type FileView, mainShown } from "./state";
 
 /** Whether a change to the state may open, close, or move files and diffs, so the File and diff tabs are settled again. */
 export function movesOpenFiles(change: Partial<AppState>): boolean {
@@ -87,8 +87,8 @@ export function reopened(open: FileView, place: FilePlace | null): { goTo: FileP
 }
 
 /** The tab a file opened in a worktree goes back to when it closes. */
-export function fileFrom(state: Pick<AppState, "selection" | "board" | "tab">, worktreeId: string, open: FileView | undefined): FileView["from"] {
-	const shownHere = state.selection?.worktree === worktreeId && state.board === null;
+export function fileFrom(state: Pick<AppState, "selection" | "main" | "repositories" | "arenas" | "tab">, worktreeId: string, open: FileView | undefined): FileView["from"] {
+	const shownHere = state.selection?.worktree === worktreeId && mainShown(state) === null;
 	return shownHere && state.tab !== "file" ? state.tab : open?.from ?? "workspace";
 }
 

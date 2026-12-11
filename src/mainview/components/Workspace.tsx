@@ -9,7 +9,8 @@ import { fileTabLabel, fileTabTitle, hasUnsavedEdits } from "../file-view-format
 import { FileViewer } from "./FileViewer";
 import { CENTER_ID } from "../copy-on-select";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, type FileView, type WorkspaceTab, isBeingRemoved, isRunning, selectedWorktree, timberReady } from "../store/state";
+import { type AppState, type FileView, type WorkspaceTab, isBeingRemoved, isRunning, mainShown, selectedWorktree, timberReady } from "../store/state";
+import { ArenaDashboard } from "./ArenaDashboard";
 import type { AppStore } from "../store/store";
 import { DiffTab } from "./DiffTab";
 import { DiffLayoutSwitch } from "./DiffView";
@@ -276,10 +277,10 @@ export function Workspace() {
 	const store = useStore();
 	const state = useAppState();
 	const selection = selectedWorktree(state);
-	// A repository's issues board shows in place of the selected worktree, whose sessions keep running.
-	if (state.board !== null && state.repositories.some(repository => repository.path === state.board)) {
-		return <IssuesBoard key={state.board} repository={state.board} />;
-	}
+	// A repository's issues board, or an arena's dashboard, shows in place of the selected worktree, whose sessions keep running.
+	const main = mainShown(state);
+	if (main?.kind === "board") return <IssuesBoard key={main.repository} repository={main.repository} />;
+	if (main?.kind === "arena") return <ArenaDashboard key={`${main.repository}\0${main.arena}`} repository={main.repository} arena={main.arena} />;
 	if (!selection) return emptyWorkspace(store, state);
 
 	const { repository, worktree } = selection;

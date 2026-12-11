@@ -305,12 +305,15 @@ export function groupArenaRows(worktrees: readonly Worktree[], list: ArenaList |
 	return { plain: worktrees.filter(worktree => !taken.has(worktree.path)), arenas };
 }
 
+/** An arena's name as its header, its dashboard, and the title bar say it. */
+export const arenaTitle = (name: string) => `Arena ${name}`;
+
 /** The sidebar's words for an arena's header. */
 export function describeArenaHeader(arena: ArenaRows): { title: string; detail: string } {
 	const { winner, base } = arena.arena;
 	const attempts = plural(arena.rows.length, "attempt");
 	return {
-		title: `Arena ${arena.name}`,
+		title: arenaTitle(arena.name),
 		detail: winner ? `${attempts}, ${winner} kept` : `${attempts} from ${base.ref.replace(/^refs\/heads\//, "")} @ ${base.commit.slice(0, 7)}`,
 	};
 }

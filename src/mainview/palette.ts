@@ -320,8 +320,8 @@ function sessionEntries(state: AppState, { repository, worktree }: Selection, ma
 		entries.push(actionEntry(inWorktree("agent", repository), `agent:${agent.name}`, `Start ${agent.name}`, `Starts ${agent.name} in ${worktree.path}.`, sessionReason, session(agent.name), ["agent", "session"], "",
 			agent.name === fallback ? shortcutKeys(keys, "new-agent-session", mac) : undefined));
 	}
-	// Only while a session's terminal is on screen, as it is the one redrawn; the issues board covers it.
-	const shown = state.board === null ? sessionOnScreen(state) : null;
+	// Only while a session's terminal is on screen, as it is the one redrawn; an issues board or an arena's dashboard covers it.
+	const shown = sessionOnScreen(state);
 	if (shown !== null) entries.push(redrawEntry(shown, repository, worktree.id));
 	return entries;
 }

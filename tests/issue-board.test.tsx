@@ -10,6 +10,7 @@ import {
 import { draftsOf, valuesWith } from "../src/mainview/timber-settings-format";
 import { type IssueBoard, boardKey, boardToggles, boardView, emptyBoard, hiddenDiagnostic, hiddenLists, listsToRead, withRead } from "../src/mainview/store/issue-board";
 import { createAppStore } from "../src/mainview/store/store";
+import { boardShown } from "../src/mainview/store/state";
 import type { IssueListResult } from "../src/shared/issue-lists";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import { chooseIssueList, defaultLayout, forgetRepository, readLayout, sameLayout } from "../src/shared/layout";
@@ -675,13 +676,13 @@ describe("the board in the window", () => {
 		const { store } = await startedStore();
 		store.openBoard(TIMBER);
 		store.showTab("workspace");
-		expect(store.getState().board).toBeNull();
+		expect(boardShown(store.getState())).toBeNull();
 		const worktree = store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees[0]!;
 		await store.openTerminal({ repository: TIMBER, worktree: worktree.path, cols: 80, rows: 24 });
 		await settle();
 		store.openBoard(TIMBER);
 		store.revealSession(store.getState().terminals[0]!.id);
-		expect(store.getState().board).toBeNull();
+		expect(boardShown(store.getState())).toBeNull();
 	});
 
 	test("trackers that could not be read on Refresh keep the last list on screen", async () => {
@@ -701,7 +702,7 @@ describe("the board in the window", () => {
 		const selected = store.getState().selection!.worktree;
 		store.openBoard(TIMBER);
 		store.select(selected);
-		expect(store.getState().board).toBeNull();
+		expect(boardShown(store.getState())).toBeNull();
 		expect(store.getState().selection!.worktree).toBe(selected);
 	});
 });

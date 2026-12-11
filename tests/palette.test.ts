@@ -611,7 +611,7 @@ describe("Redraw terminal (issue 709)", () => {
 		const { store } = await withSessionOnScreen();
 		expect(redrawOf({ ...store.getState(), tab: "review" })).toBeUndefined();
 		// The issues board covers the terminal.
-		expect(redrawOf({ ...store.getState(), board: {} as unknown as AppState["board"] })).toBeUndefined();
+		expect(redrawOf({ ...store.getState(), main: { kind: "board", repository: store.getState().selection!.repository } })).toBeUndefined();
 		const { state } = await sampleState();
 		expect(redrawOf(state)).toBeUndefined();
 	});
