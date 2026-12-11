@@ -168,7 +168,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 					const found = [];
 					for (const row of document.querySelectorAll("#chops-panel .side-panel-head, #chops-panel .side-panel-toolbar, #chops-panel .side-panel-toolbar > *, .side-panel-rail")) {
 						const outer = row.getBoundingClientRect();
-						const children = [...row.children].filter(child => getComputedStyle(child).display !== "none" && !child.classList.contains("visually-hidden")).map(child => [child, child.getBoundingClientRect()]).filter(([, box]) => box.width > 0);
+						// A filter's search icon and clear button sit inside its box on purpose.
+						const children = [...row.children].filter(child => getComputedStyle(child).display !== "none" && getComputedStyle(child).position !== "absolute" && !child.classList.contains("visually-hidden")).map(child => [child, child.getBoundingClientRect()]).filter(([, box]) => box.width > 0);
 						for (const [child, box] of children) if (box.left < outer.left - 0.5 || box.right > outer.right + 0.5) found.push("outside: " + (child.className || child.tagName));
 						for (const [index, [one, a]] of children.entries()) for (const [other, b] of children.slice(index + 1)) {
 							if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) found.push((one.className || one.tagName) + " over " + (other.className || other.tagName));

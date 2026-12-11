@@ -34,9 +34,15 @@ export function describeTreeEntry(entry: FolderEntry, marks: TreeMarks | undefin
 	};
 }
 
+/** How far a row at `level` (1 at the top) is indented: 12 pixels a level for 5 levels, then 5, so a deep file keeps room for its name. */
+export function treeIndent(level: number): number {
+	const depth = level - 1;
+	return 8 + Math.min(depth, 5) * 12 + Math.max(0, depth - 5) * 5;
+}
+
 /** A row's tab stop, only on the focused row, and its indent by level. */
 export function treeRowPlace(row: Pick<TreeRow, "id" | "level">, current: string | null): { tabIndex: number; indent: { paddingInlineStart: string } } {
-	return { tabIndex: row.id === current ? 0 : -1, indent: { paddingInlineStart: `${8 + (row.level - 1) * 14}px` } };
+	return { tabIndex: row.id === current ? 0 : -1, indent: { paddingInlineStart: `${treeIndent(row.level)}px` } };
 }
 
 /** Whether a key comes with Alt, Ctrl, or Cmd, which the tree leaves to others. */

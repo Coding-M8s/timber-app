@@ -68,8 +68,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`window.timberTestEngine.botCalls().some(call => call.method === "listBots" && call.repository === "/work/timber")`, "the bots were listed");
 		await page.press("E", "ctrlShift");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "the tree was read");
-		// Tab goes through Close and Collapse all folders, then reaches the tree's one tab stop: its first row.
-		for (const expected of ["Hide the files panel", COLLAPSE_FOLDERS_LABEL, ".timber"]) {
+		// Tab goes through Collapse all folders, Close, and the filter, then reaches the tree's one tab stop: its first row.
+		for (const expected of [COLLAPSE_FOLDERS_LABEL, "Hide the files panel", "Filter files", ".timber"]) {
 			await page.press("Tab");
 			expect(await page.evaluate<string>(ACTIVE)).toBe(expected);
 		}
@@ -142,6 +142,28 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(ROW("node_modules"))}) !== null`)).toBe(true);
 	}, 30_000);
 
+	test("Filter files lists the files that match under their folders; Escape clears it, and no match says so", async () => {
+		const FILTER = `document.querySelector('#chops-panel input[aria-label="Filter files"]')`;
+		const MATCHES = `[...document.querySelectorAll("[data-filtered-row]")].map(row => row.dataset.filteredRow)`;
+		await page.click(BUTTON);
+		await page.until(`document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "the tree was read");
+		await page.evaluate(`${FILTER}.focus()`);
+		await page.type("plan");
+		await page.until(`${MATCHES}.includes("docs/plan.md")`, "the matching file showed");
+		expect(await page.evaluate<string[]>(MATCHES)).toEqual(["docs", "docs/plan.md"]);
+		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(ROW("docs"))}) === null`)).toBe(true);
+		// Enter on a matching file opens it in the File tab.
+		await page.evaluate(`document.querySelector('[data-filtered-row="docs/plan.md"]').focus()`);
+		await page.press("Enter");
+		await page.until(`${OPEN_FILE} === "docs/plan.md"`, "the file opened");
+		await page.evaluate(`${FILTER}.focus()`);
+		await page.type("zzz");
+		await page.until(`document.querySelector("#chops-panel .side-panel-empty h3")?.textContent === "No files match"`, "the filter said nothing matches");
+		await page.press("Escape");
+		await page.until(`${FILTER}.value === "" && document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "Escape cleared the filter and the tree came back");
+		expect(await page.evaluate<boolean>(`document.getElementById("chops-panel") !== null`)).toBe(true);
+	}, 30_000);
+
 	test("each row's icon is drawn from the app's own files, only the ones that show load, and a light theme takes its light drawings", async () => {
 		const ICON = (path: string) => `document.querySelector(${JSON.stringify(`${ROW(path)} .files-tree-icon`)})`;
 		const LOADED = `[...document.querySelectorAll(".files-tree-icon")].every(icon => icon.complete && icon.naturalWidth > 0)`;
@@ -199,7 +221,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`${NESTED_ROWS} === 0`, "every folder closed");
 		expect(await page.evaluate<boolean>(COLLAPSE_OFF)).toBe(true);
 		expect(await page.evaluate<string[]>(TAB_STOPS)).toEqual(["node_modules"]);
-		await page.press("Tab");
+		// From Collapse all folders in the header, past Close and the filter.
+		for (let step = 0; step < 3; step += 1) await page.press("Tab");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("node_modules");
 		await page.press("ArrowRight");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("node_modules/left-pad"))}) !== null`, "the folder opened again");
@@ -255,14 +278,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		for (const theme of ["timber-light", "timber-dark"]) {
 			await page.evaluate(`${STORE}.savePreferences({ theme: { mode: "fixed", theme: ${JSON.stringify(theme)} } })`);
 			await page.until(theme === "timber-light" ? `${BRIGHTNESS} > 600` : `${BRIGHTNESS} < 200`, `${theme} showed`);
-			// The header holds the switch and Close only, side by side inside it, with no Ignored button.
+			// The header holds Collapse all folders and Close, side by side inside it, with no Ignored button.
 			const parts = await page.evaluate<{ head: { left: number; right: number }; children: { left: number; right: number; top: number; bottom: number }[]; buttons: string[] }>(`(() => {
 				const head = document.querySelector(".files-panel .chops-panel-head");
 				const box = element => { const { left, right, top, bottom } = element.getBoundingClientRect(); return { left, right, top, bottom }; };
 				return { head: box(head), children: [...head.children].map(box), buttons: [...head.querySelectorAll("button")].map(button => button.textContent.trim() || button.getAttribute("aria-label")) };
 			})()`);
-			expect(parts.buttons).not.toContain("Ignored");
-			expect(parts.buttons.at(-1)).toBe("Hide the files panel");
+			expect(parts.buttons).toEqual([COLLAPSE_FOLDERS_LABEL, "Hide the files panel"]);
 			for (const [index, child] of parts.children.entries()) {
 				expect(child.left).toBeGreaterThanOrEqual(parts.head.left);
 				expect(child.right).toBeLessThanOrEqual(parts.head.right);
@@ -274,19 +296,17 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 				const button = box("${COLLAPSE}");
 				const reached = document.elementFromPoint((button.left + button.right) / 2, (button.top + button.bottom) / 2);
 				return {
-					panel: box("#chops-panel"), head: box(".files-panel .chops-panel-head"), tools: box(".files-panel-tools"), button,
+					panel: box("#chops-panel"), head: box(".files-panel .chops-panel-head"), tools: box(".files-panel .side-panel-toolbar"), button,
 					close: box(".files-panel .chops-panel-close"), body: box(".files-panel-body"), reached: document.querySelector("${COLLAPSE}").contains(reached),
 				};
 			})()`);
 			expect(drawn.panel.right - drawn.panel.left).toBe(MIN_CHOPS_WIDTH);
 			expect(drawn.head.bottom).toBeLessThanOrEqual(drawn.tools.top);
 			expect(drawn.tools.bottom).toBeLessThanOrEqual(drawn.body.top);
-			expect(drawn.close.bottom).toBeLessThanOrEqual(drawn.button.top);
-			expect(drawn.button.top).toBeGreaterThanOrEqual(drawn.tools.top);
-			expect(drawn.button.bottom).toBeLessThanOrEqual(drawn.tools.bottom);
-			expect(drawn.button.left).toBeGreaterThanOrEqual(drawn.panel.left);
-			// At the row's right edge, inside the panel.
-			expect(drawn.panel.right - drawn.button.right).toBe(10);
+			// In the header, before Close.
+			expect(drawn.button.top).toBeGreaterThanOrEqual(drawn.head.top);
+			expect(drawn.button.bottom).toBeLessThanOrEqual(drawn.head.bottom);
+			expect(drawn.button.right).toBeLessThanOrEqual(drawn.close.left);
 			expect(drawn.reached).toBe(true);
 		}
 	}, 30_000);

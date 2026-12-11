@@ -1,4 +1,5 @@
-import { hasOpenFolder, treeRows } from "./file-tree";
+import type { ListedFile } from "../shared/worktree-file-list";
+import { type WorktreeTree, hasOpenFolder, treeRows } from "./file-tree";
 import { worktreeLabel } from "./format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/state";
@@ -10,8 +11,7 @@ import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/sta
 
 export const FILES_CLOSE_LABEL = "Hide the files panel";
 export const FILES_IGNORED_LABEL = "Show ignored files";
-/** How a screen reader names the row of controls under the panel's header. */
-export const FILES_TOOLS_LABEL = "File actions";
+export const FILES_FILTER_LABEL = "Filter files";
 export const COLLAPSE_FOLDERS_LABEL = "Collapse all folders";
 export const NO_FOLDER_OPEN = "No folder is open.";
 export const FILES_NOT_READ = "The files are not read yet.";
@@ -56,4 +56,84 @@ export function collapseUnavailable(state: AppState): string | null {
 	const root = tree?.listings[""];
 	if (!tree || !root || root.entries === null) return root?.failure ?? FILES_NOT_READ;
 	return hasOpenFolder(treeRows(tree)) ? null : NO_FOLDER_OPEN;
+}
+
+/** A row of the files that match the filter: a folder on the way to one, or a file whose name matches. */
+export interface FilteredFileRow {
+	path: string;
+	name: string;
+	/** 1 at the top of the worktree. */
+	level: number;
+	folder: boolean;
+	ignored: boolean;
+}
+
+/** At most this many matching files show; the filter says to narrow it past that. */
+export const MAX_FILTERED_FILES = 500;
+
+interface FolderNode { folders: Map<string, FolderNode>; files: ListedFile[] }
+
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+
+/**
+ * The files whose name holds the filter's text, case ignored, each with
+ * every folder above it, open: folders first, then files, by name, as the
+ * tree lists them. A path that matches only in a folder's name is not
+ * listed, so the rows stay the files being looked for.
+ */
+export function filteredFileRows(files: readonly ListedFile[], text: string): { rows: FilteredFileRow[]; more: boolean } {
+	const query = text.trim().toLowerCase();
+	const root: FolderNode = { folders: new Map(), files: [] };
+	let count = 0;
+	for (const file of files) {
+		const name = file.path.slice(file.path.lastIndexOf("/") + 1);
+		if (query === "" || !name.toLowerCase().includes(query)) continue;
+		count += 1;
+		if (count > MAX_FILTERED_FILES) break;
+		let node = root;
+		for (const part of file.path.split("/").slice(0, -1)) {
+			const next = node.folders.get(part) ?? { folders: new Map(), files: [] };
+			node.folders.set(part, next);
+			node = next;
+		}
+		node.files.push(file);
+	}
+	const rows: FilteredFileRow[] = [];
+	const walk = (node: FolderNode, prefix: string, level: number) => {
+		for (const name of [...node.folders.keys()].sort(byName)) {
+			const path = prefix + name;
+			rows.push({ path, name, level, folder: true, ignored: false });
+			walk(node.folders.get(name)!, `${path}/`, level + 1);
+		}
+		for (const file of [...node.files].sort((a, b) => byName(a.path, b.path))) {
+			rows.push({ path: file.path, name: file.path.slice(file.path.lastIndexOf("/") + 1), level, folder: false, ignored: file.ignored });
+		}
+	};
+	walk(root, "", 1);
+	return { rows, more: count > MAX_FILTERED_FILES };
+}
+
+/** What the filter says when no file matches. */
+export function describeNoFilteredFiles(worktree: string, text: string): string {
+	return `Nothing in ${worktree} is named like "${text.trim()}".`;
+}
+
+/** What the Files view shows in its body, in the shell's states (issue 757). */
+export type FilesBody =
+	| { kind: "no-worktree" }
+	| { kind: "missing"; text: string }
+	| { kind: "loading" }
+	| { kind: "error"; reason: string }
+	| { kind: "empty" }
+	| { kind: "tree" };
+
+/** Which state the Files view is in, from the selected worktree and its tree as read. */
+export function filesBody(selected: { name: string; pathExists: boolean } | null, tree: WorktreeTree | undefined): FilesBody {
+	if (selected === null) return { kind: "no-worktree" };
+	const missing = describeFilesPanelEmpty(selected);
+	if (missing !== null) return { kind: "missing", text: missing };
+	const root = tree?.listings[""];
+	if (!root || (root.entries === null && root.failure === null)) return { kind: "loading" };
+	if (root.entries === null) return { kind: "error", reason: root.failure ?? "" };
+	return root.entries.length === 0 ? { kind: "empty" } : { kind: "tree" };
 }

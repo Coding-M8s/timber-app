@@ -125,19 +125,19 @@ describe("collapsing all folders", () => {
 		return started;
 	}
 
-	test("the row is under the header in the Files view only, with the button named and off while nothing is open", async () => {
+	test("Collapse all folders is in the header, before Close, in the Files view only, named, and dimmed while nothing is open", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("files");
 		await settle();
 		const markup = render(store);
-		expect(markup.match(/class="files-panel-tools"/g)).toHaveLength(1);
-		const order = ['class="chops-panel-head', 'class="files-panel-tools" role="group" aria-label="File actions"', 'class="chops-panel-body side-panel-body files-panel-body"'].map(part => markup.indexOf(part));
+		expect(markup.match(/files-panel-collapse/g)).toHaveLength(1);
+		const order = ['class="chops-panel-head', 'files-panel-collapse', 'class="side-panel-divider"', 'chops-panel-close', 'class="side-panel-toolbar"', `aria-label="Filter files"`, 'class="chops-panel-body side-panel-body files-panel-body"'].map(part => markup.indexOf(part));
 		expect(order.every(at => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);
 		expect(button(store)).toContain(`aria-label="${COLLAPSE_FOLDERS_LABEL}"`);
 		expect(button(store)).toContain(`title="${COLLAPSE_FOLDERS_LABEL}. ${NO_FOLDER_OPEN}"`);
 		expect(isOff(store)).toBe(true);
-		// The row is not in the header, and stays reachable: never `disabled`, only said to be.
+		// Reachable while off: never `disabled`, only said to be.
 		expect(button(store)).not.toContain(" disabled");
 		store.setFolderOpen(PRIMARY.id, "docs", true);
 		expect(isOff(store)).toBe(false);
@@ -145,7 +145,7 @@ describe("collapsing all folders", () => {
 		for (const view of ["chops", "changes"] as const) {
 			store.switchSidePanel(view);
 			expect(render(store)).toContain(`data-view="${view}"`);
-			expect(render(store)).not.toContain("files-panel-tools");
+			expect(render(store)).not.toContain("files-panel-collapse");
 		}
 	});
 

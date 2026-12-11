@@ -23,7 +23,7 @@ import { SidePanelPlace, hideSidePanel, toggleSidePanel } from "./SidePanel";
  */
 
 /** The icon of each view, drawn in the current color. Chops is Lucide's "axe" (ISC, licenses/lucide.txt). */
-const RAIL_ICONS: Readonly<Record<SidePanelView, ReactNode>> = {
+export const RAIL_ICONS: Readonly<Record<SidePanelView, ReactNode>> = {
 	files: (
 		<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
 			<path d="M2 4.6c0-.6.4-1.1 1-1.1h3.2l1.5 1.6H13c.6 0 1 .4 1 1v5.8c0 .6-.4 1.1-1 1.1H3c-.6 0-1-.5-1-1.1z" />

@@ -7412,8 +7412,8 @@ wrote and never mentioned can be found.
   the store's `openFile`, the path every other way of opening a file takes,
   so unsaved edits are asked about first. The keyboard stays in the tree.
   The open file's row is `aria-current`. Ignored entries are dimmed.
-- **Collapse all folders.** A button in the row under the panel's header
-  (`files-panel-tools`), and an entry of the command palette while the Files
+- **Collapse all folders.** A button in the panel's header, before Close,
+  and an entry of the command palette while the Files
   view shows. Both ask `collapseUnavailable`, in `files-panel-format.ts`,
   whether it can be done and why not. It goes by the rows that show
   (`hasOpenFolder`): a folder left open among ignored entries that are
@@ -7444,6 +7444,18 @@ wrote and never mentioned can be found.
   app, so nothing loads from the network and a browser fetches only the
   icons of the rows that show. The lookup takes a bare name, so the File
   tab and the Changes list can use it later.
+- **The side panel's body states** (issue 757). `SidePanelStates.tsx` draws
+  what every view shows when it has no rows: `PanelLoading` (grey rows after
+  `LOADING_DELAY`, 200 ms, and a status a screen reader hears at once),
+  `PanelEmpty` (icon, heading, sentence, and the one action), `PanelError`
+  (a red note with the reason and Retry, marked `data-side-panel-focus="state"`
+  so a view shown by its key gives Retry the keyboard), and `PanelFilter`, the
+  toolbar's filter with its clear button, which Escape also clears. Which
+  state a view is in is pure: `filesBody` in `files-panel-format.ts` for the
+  Files view. The Files filter (`FilesFilter.tsx`) asks
+  `store.listWorktreeFiles`, quick open's list, once per worktree while it
+  has text, and `filteredFileRows` turns it into the matching files under
+  their folders, at most `MAX_FILTERED_FILES`.
 - **One side panel, four views** (issue 757). `chopsOpen` and `chopsWidth` in the
   layout are the side panel's, whichever view it shows, and `sidePanel`
   ("chops", "files", "changes", or "bots", written only when it is not "chops") is
