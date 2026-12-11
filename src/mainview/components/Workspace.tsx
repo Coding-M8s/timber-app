@@ -26,6 +26,7 @@ import { SetupPrompt } from "./SetupPrompt";
 import { TerminalPanel } from "./TerminalPanel";
 import { type WorkspacePull, describeWorkspacePull, isClosableTab, pullMarkerClass } from "./workspace-parts";
 import { OPEN_BITBUCKET_LOGIN } from "../pull-request-format";
+import { keyboardToTerminal } from "../palette-run";
 
 const tabId = (tab: WorkspaceTab) => `tab-${tab}`;
 /** The center's tab panel, which copy on select watches (../copy-on-select.ts). */
@@ -174,8 +175,18 @@ function tabName({ file, diff }: WorkspaceParts, tab: WorkspaceTab) {
 	return tab === "diff" && diff ? diffTabName(diff) : TAB_LABELS[tab];
 }
 
+/**
+ * A click on a tab shows it. On the Workspace tab, also when it already
+ * shows, the shown session's terminal then takes the keyboard, so typing
+ * goes to it at once (issue 747). The arrows in the tab row do not come
+ * here: they keep the keyboard on the tabs.
+ */
+function clickTab({ store, worktree }: WorkspaceParts, tab: WorkspaceTab): void {
+	store.showTab(tab);
+	if (tab === "workspace") keyboardToTerminal(store, worktree.id);
+}
+
 function tabButton(parts: WorkspaceParts, tab: WorkspaceTab) {
-	const { store } = parts;
 	const shown = parts.tab;
 	return (
 		<button
@@ -188,7 +199,7 @@ function tabButton(parts: WorkspaceParts, tab: WorkspaceTab) {
 			aria-controls={PANEL_ID}
 			// Only the tab that shows is a tab stop. The arrows reach the others.
 			tabIndex={tab === shown ? 0 : -1}
-			onClick={() => store.showTab(tab)}
+			onClick={() => clickTab(parts, tab)}
 		>
 			{tabName(parts, tab)}
 		</button>

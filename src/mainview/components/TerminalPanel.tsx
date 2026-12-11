@@ -13,7 +13,7 @@ import { terminalAppearance } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
-import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, sessionsOf, shownChip, staysAsleep } from "../store/state";
+import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, sessionsOf, shownChip, shownSession, staysAsleep } from "../store/state";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
 import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
@@ -91,11 +91,20 @@ export function TerminalPathDrops() {
 	return null;
 }
 
+/**
+ * Whether this session's terminal is the one a wish for its worktree's
+ * keyboard is for, and uses it up: the shown session, which with several
+ * panes is the focused pane's. Another pane's terminal leaves the wish to it.
+ */
+function takesWish(store: AppStore, session: TerminalSession): boolean {
+	return shownSession(store.getState(), session.worktree)?.id === session.id && takeTerminalFocus(session.worktree);
+}
+
 /** Whether a terminal drawn now takes the keyboard: it was asked for, or nothing else has the keyboard. */
-function takesKeyboardOnShow(worktree: TerminalSession["worktree"]): boolean {
+function takesKeyboardOnShow(store: AppStore, session: TerminalSession): boolean {
 	const active = document.activeElement;
 	// Taken even when the keyboard is free, so an old wish does not move it later.
-	const chosen = takeTerminalFocus(worktree);
+	const chosen = takesWish(store, session);
 	const free = active === null || active === document.body || active.id === ADD_SESSION_ID;
 	return chosen || free;
 }
@@ -119,10 +128,11 @@ export function TerminalScreen({ session }: { session: TerminalSession }) {
 			// Only take the keyboard when nothing else has it, such as right after a new session or a switch from inside a terminal,
 			// or when it was asked for (./terminal-focus.ts): a click on its chip or its worktree's row, or a session the app started there.
 			// Moving through the sidebar by keyboard keeps the keyboard there, and arrows on the chips keep it on the chips.
-			if (takesKeyboardOnShow(session.worktree)) view.focus();
-			// Asked for while it shows, such as by a click on the row of the worktree already selected.
+			if (takesKeyboardOnShow(store, session)) view.focus();
+			// Asked for while it shows, such as by a click on the row of the worktree already selected, or on the Workspace tab.
+			// With several panes, only the focused pane's terminal answers.
 			const stopListening = onTerminalFocusWish(() => {
-				if (takeTerminalFocus(session.worktree)) view.focus();
+				if (takesWish(store, session)) view.focus();
 			});
 			// The pane changes size with the window, the sidebar, and the header's notes. A drag would resize on every frame, so wait for it to rest.
 			let timer: ReturnType<typeof setTimeout> | undefined;

@@ -4,7 +4,10 @@ import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/e
 import { sleepingChipName } from "../src/mainview/sleeping-chip";
 import { goneSavedWorktrees, restoreJobs } from "../src/mainview/store/restore";
 import { type Chip, chipsOf, runningSessionCount, sessionsOf, shownChip, shownSession } from "../src/mainview/store/state";
+import { renderToStaticMarkup } from "react-dom/server";
+import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
+import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import type { Attention } from "../src/shared/attention";
 import type { Repository } from "../src/shared/model";
 import { type SavedSessions, parseSavedSessions, serializeSavedSessions } from "../src/shared/saved-sessions";
@@ -457,6 +460,40 @@ describe("sessions after a restart", () => {
 		expect(sessionsOf(store.getState(), featureId)).toHaveLength(1);
 		store.showTab("workspace");
 		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+	});
+
+	test("a click on the Workspace tab wakes a sleeping shown chip, and its terminal, once started, takes the keyboard", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		store.showTab("pull-request");
+		store.showSession(sleeping(store, featureId)[0]!.chip.id, false);
+		await settle(20);
+		// The wish is the window's one: forget any an earlier step left.
+		takeTerminalFocus(featureId);
+		const { Workspace } = await import("../src/mainview/components/Workspace");
+		let tab: { props: { onClick: () => void } } | undefined;
+		function Probe() {
+			const find = (node: unknown): typeof tab => {
+				if (Array.isArray(node)) return node.map(find).find(Boolean);
+				if (typeof node !== "object" || node === null || !("props" in node)) return undefined;
+				const props = (node as { props: Record<string, unknown> }).props;
+				return props.id === "tab-workspace" ? node as typeof tab : find(props.children);
+			};
+			tab = find(Workspace());
+			return null;
+		}
+		renderToStaticMarkup(<StoreProvider store={store}><Probe /></StoreProvider>);
+		tab!.props.onClick();
+		expect(store.getState().tab).toBe("workspace");
+		// The chip starts, and the terminal it becomes is the shown one, which a wish is for.
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+		const woken = shownSession(store.getState(), featureId);
+		expect(woken?.state.kind).toBe("running");
+		await Bun.sleep(5);
+		expect(takeTerminalFocus(featureId)).toBe(true);
 	});
 
 	test("a chip never shown survives two restarts, and its miss count does not grow", async () => {

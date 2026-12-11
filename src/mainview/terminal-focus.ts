@@ -1,10 +1,11 @@
 /**
  * The worktree whose shown terminal should take the keyboard, because the
- * person asked for it: they clicked the worktree's row or a session chip, or
- * the app started a session for them there, such as the agent of a new
- * worktree. A terminal otherwise takes the keyboard only when nothing else
- * has it, and a click on a row, or a dialog that closes, leaves it on a
- * button in the sidebar.
+ * person asked for it: they clicked the worktree's row, a session chip, or
+ * the Workspace tab, or the app started a session for them there, such as
+ * the agent of a new worktree. With several panes, the focused pane's
+ * terminal is the one that takes it. A terminal otherwise takes the
+ * keyboard only when nothing else has it, and a click on a row, or a dialog
+ * that closes, leaves it on a button in the sidebar.
  *
  * The wish is for one showing only: the terminal that takes it clears it,
  * and a worktree that ends up with no session to show drops it, so that it

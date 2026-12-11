@@ -6226,11 +6226,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const session = state.terminals.find(candidate => candidate.id === id);
 		const selection = session && selectionFor(state.repositories, session.worktree);
 		if (!session || !selection) return;
-		wantTerminalFocus(session.worktree);
 		const { layout, opened } = layoutRevealing(selection);
 		// Showing a session puts any issues board or arena's dashboard away, so the session is what shows.
 		// One update, so the sidebar draws the selection and the opened layout together.
 		update({ selection, main: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, layout });
+		// After it shows: with several panes, only the shown session's terminal takes the keyboard, so asked before, another pane's would.
+		wantTerminalFocus(session.worktree);
 		if (opened) void saveLayout("layout");
 	}
 
