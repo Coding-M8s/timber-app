@@ -144,23 +144,27 @@ export async function highlightDiff(path: string, sections: readonly DiffSection
 	return colorDiff(language, sections);
 }
 
-/** One piece of a line as it is drawn: its text, the class that colors it, and whether it is a changed word. */
+/** One piece of a line as it is drawn: its text, the class that colors it, whether it is a changed word, and whether the diff's search found it. */
 export interface LineSegment {
 	text: string;
 	className: string | null;
 	word: boolean;
+	/** The index in `found` of the search's match the piece is in, so one mark can go around the match's pieces. Null outside any. */
+	found: number | null;
 }
 
-/** A line cut into pieces wherever its color or its changed words begin or end. */
-export function lineSegments(text: string, spans: readonly CodeSpan[], word: WordRange | null): LineSegment[] {
+/** The index of the search's match a piece from `from` to `to` lies in, or null. */
+function foundAt(found: readonly { from: number; to: number }[], from: number, to: number): number | null {
+	const index = found.findIndex(candidate => from >= candidate.from && to <= candidate.to);
+	return index < 0 ? null : index;
+}
+
+/** A line cut into pieces wherever its color, its changed words, or a match of the diff's search begin or end. */
+export function lineSegments(text: string, spans: readonly CodeSpan[], word: WordRange | null, found: readonly { from: number; to: number }[] = []): LineSegment[] {
 	const cuts = new Set<number>([0, text.length]);
-	for (const span of spans) {
-		cuts.add(span.from);
-		cuts.add(span.to);
-	}
-	if (word !== null) {
-		cuts.add(word.from);
-		cuts.add(word.to);
+	for (const range of [...spans, ...(word === null ? [] : [word]), ...found]) {
+		cuts.add(range.from);
+		cuts.add(range.to);
 	}
 	const points = [...cuts].filter(point => point >= 0 && point <= text.length).sort((one, other) => one - other);
 	const segments: LineSegment[] = [];
@@ -171,9 +175,10 @@ export function lineSegments(text: string, spans: readonly CodeSpan[], word: Wor
 		while (span < spans.length && spans[span]!.to <= from) span++;
 		const color = span < spans.length && spans[span]!.from <= from ? spans[span]!.className : null;
 		const changed = word !== null && from >= word.from && to <= word.to;
+		const match = foundAt(found, from, to);
 		const last = segments[segments.length - 1];
-		if (last !== undefined && last.className === color && last.word === changed) last.text += text.slice(from, to);
-		else segments.push({ text: text.slice(from, to), className: color, word: changed });
+		if (last !== undefined && last.className === color && last.word === changed && last.found === match) last.text += text.slice(from, to);
+		else segments.push({ text: text.slice(from, to), className: color, word: changed, found: match });
 	}
 	return segments;
 }

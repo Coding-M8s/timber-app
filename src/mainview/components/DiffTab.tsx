@@ -8,11 +8,8 @@ import { changesPanelShown, fileViewed } from "../store/state";
 import type { AppStore } from "../store/store";
 import { FOLDER_MISSING_CHANGES } from "./ChangesList";
 import { DiffView } from "./DiffView";
+import { inTextField } from "../diff-search";
 import { toggleSidePanel } from "./SidePanel";
-
-/** Whether a key goes to a field that edits text, where Alt+Up and Alt+Down move the cursor. */
-const inTextField = (target: EventTarget | null) =>
-	target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=\"false\"]), .cm-editor") !== null;
 
 /** What a screen reader is told once a step opened `opened`: where the keyboard went, among the files the list shows. */
 export function describeOpened(store: AppStore, opened: FileChange | null): string {

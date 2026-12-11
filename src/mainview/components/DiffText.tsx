@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { StyleModule } from "style-mod";
 import type { DiffLineKind, DiffSection } from "../../shared/file-changes";
-import { type CodeSpan, type DiffColors, colorDiff, diffLanguage, lineSegments } from "../diff-highlight";
+import { type CodeSpan, type DiffColors, type LineSegment, colorDiff, diffLanguage, lineSegments } from "../diff-highlight";
 import { type WordRange, changedWords } from "../diff-words";
 import { codeHighlightStyle } from "../editor-language";
 
@@ -39,14 +39,54 @@ export function useDiffMarks(path: string, sections: readonly DiffSection[]): Di
 	return { colors, words };
 }
 
-/** A diff line's text, colored as code, with its changed words marked. */
-export const DiffText = memo(function DiffText({ text, kind, spans, word }: { text: string; kind: DiffLineKind; spans: readonly CodeSpan[] | undefined; word: WordRange | null }) {
-	if (kind === "note" || ((spans === undefined || spans.length === 0) && word === null)) return <span className="diff-text">{text}</span>;
+const NOT_FOUND: readonly { from: number; to: number }[] = [];
+
+/** The classes of a piece of a line: its color, and a changed word. */
+function segmentClass(segment: LineSegment): string | null {
+	if (!segment.word) return segment.className;
+	return segment.className === null ? "diff-word" : `diff-word ${segment.className}`;
+}
+
+function Segment({ segment }: { segment: LineSegment }) {
+	const className = segmentClass(segment);
+	return className === null ? <>{segment.text}</> : <span className={className}>{segment.text}</span>;
+}
+
+/** The pieces of a line, the pieces of each match of the search together in one mark. */
+function grouped(segments: readonly LineSegment[]): (LineSegment | { found: number; pieces: LineSegment[] })[] {
+	const groups: (LineSegment | { found: number; pieces: LineSegment[] })[] = [];
+	for (const segment of segments) {
+		const last = groups[groups.length - 1];
+		if (segment.found === null) groups.push(segment);
+		else if (last !== undefined && "pieces" in last && last.found === segment.found) last.pieces.push(segment);
+		else groups.push({ found: segment.found, pieces: [segment] });
+	}
+	return groups;
+}
+
+/**
+ * A diff line's text, colored as code, with its changed words and the
+ * matches of the diff's search (`found`) marked. `current` is where the
+ * match stepped to starts, when it is in this line, so stepping draws again
+ * only the lines it leaves and reaches.
+ */
+export const DiffText = memo(function DiffText({ text, kind, spans, word, found = NOT_FOUND, current = null }: {
+	text: string;
+	kind: DiffLineKind;
+	spans: readonly CodeSpan[] | undefined;
+	word: WordRange | null;
+	found?: readonly { from: number; to: number }[] | undefined;
+	current?: number | null;
+}) {
+	const plain = kind === "note" || spans === undefined || spans.length === 0;
+	if (found.length === 0 && plain && (kind === "note" || word === null)) return <span className="diff-text">{text}</span>;
+	const segments = lineSegments(text, kind === "note" ? [] : spans ?? [], kind === "note" ? null : word, found);
 	return (
 		<span className="diff-text">
-			{lineSegments(text, spans ?? [], word).map((segment, index) => {
-				const className = segment.word ? `diff-word${segment.className === null ? "" : ` ${segment.className}`}` : segment.className;
-				return className === null ? segment.text : <span key={index} className={className}>{segment.text}</span>;
+			{grouped(segments).map((group, index) => {
+				if (!("pieces" in group)) return <Segment key={index} segment={group} />;
+				const className = found[group.found]!.from === current ? "diff-match current" : "diff-match";
+				return <mark key={index} className={className}>{group.pieces.map((piece, at) => <Segment key={at} segment={piece} />)}</mark>;
 			})}
 		</span>
 	);
