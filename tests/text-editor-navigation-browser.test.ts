@@ -21,6 +21,9 @@ const BOX = `document.querySelector('dialog.search-files[open]')`;
 const ROWS = `[...document.querySelectorAll("dialog.search-files .search-files-row")].map(row => row.querySelector(".search-files-place").textContent).join(",")`;
 const WHOLE_WORD = `${BOX}?.querySelector(".search-files-word input").checked`;
 
+/** A keyword of the open file drawn in a color of its own, so its grammar has loaded. */
+const COLORED = `[...document.querySelectorAll(".cm-line span")].some(span => span.textContent === "function")`;
+
 const USE = "import { helper } from \"./helper\";\n\nfunction local(count: number) {\n\treturn count + 1;\n}\n\nlocal(helper(2));\nhelperish();\n";
 const HELPER = "// helper and helperish\nexport function helper(n: number) {\n\treturn n;\n}\n";
 
@@ -38,6 +41,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("finding a
 			${STORE}.openFile(feature.id, "src/use.ts");
 		})()`);
 		await opened.until(`document.querySelector(".cm-content") === document.activeElement`, "the editor took the keyboard");
+		// F12 reads the syntax tree, which comes once TypeScript's grammar has loaded, as its coloring shows.
+		await opened.until(COLORED, "TypeScript's coloring loaded");
 	});
 
 	/** Put the caret in the text, at a line and a column counted from 1. */
