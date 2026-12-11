@@ -89,7 +89,7 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 }
 
 /** One of the dialogs about a worktree. */
-const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "send-review", "send-decisions", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
+const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
 
 type WorktreeDialogRequest = Extract<DialogRequest, { kind: (typeof WORKTREE_DIALOG_KINDS)[number] }>;
 
@@ -133,6 +133,9 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 		case "send-decisions":
 			// The same dialog, for the decisions on a branch's review (issue 662); the notes stay.
 			return <SendReviewDialog key={`decisions ${dialog.worktree}`} worktree={dialog.worktree} source="decisions" />;
+		case "send-rebase-conflicts":
+			// The same dialog, for a paused rebase's conflicts, sent only once Timber backed the worktree up (issue 779).
+			return <SendReviewDialog key={`rebase ${dialog.worktree}`} worktree={dialog.worktree} source="rebase" rebase={dialog} />;
 		case "send-prompt":
 			// A key per chop and worktree, so another prompt starts from nothing.
 			return <SendPromptDialog key={`${dialog.worktree}\n${dialog.chop}`} request={dialog} />;

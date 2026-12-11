@@ -1,6 +1,6 @@
 import { type AgentSkillAction, type AgentSkillResult, type AgentSkillView, agentSkillCommand } from "../../shared/agent-skill";
 import { createReviewComments } from "./review-comments";
-import { RESOLVE_ALREADY_RUNNING } from "../rebase-format";
+import { CONFLICTS_SEND_TEXT, type PastedWords, RESOLVE_ALREADY_RUNNING, backupNotMade, conflictsWords, describeBackupMade, describeBackupWarning } from "../rebase-format";
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
 import { type AgentUsage, type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
@@ -66,7 +66,7 @@ import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { IssueLookup } from "../../shared/issues";
-import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
+import type { BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
 import { type ArenaCreation, type ArenaInspection, type ArenaList, type ArenaModelList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
@@ -79,7 +79,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
+import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, pasteProblem } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
@@ -149,7 +149,7 @@ import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
+	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, boardShown, keptMain, mainShown, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
@@ -165,6 +165,50 @@ export interface RunChopOptions {
 
 /** How `newArena` ended: Timber's result, and whether the attempts' agents start (false after a failure). */
 export type NewArenaOutcome = NewArenaResult & { agentsStart: boolean };
+
+/** What `sendRebaseConflicts` sends, from the Send dialog. */
+export interface RebaseConflictsSend {
+	/** `Worktree.id`. */
+	worktree: string;
+	/** The running agent picked, or null for a new one, the default agent. */
+	session: string | null;
+	/** The prompt exactly as the dialog showed it. */
+	message: string;
+	/** A backup an earlier try from the same dialog made, or null to make one. */
+	backup: string | null;
+	size: { cols: number; rows: number };
+}
+
+/** How a send of rebase conflicts ended: why nothing was sent, or null when it went. */
+export interface RebaseConflictsSent {
+	problem: string | null;
+	/** Timber's failure when the backup was not made, for its details. */
+	failure: TimberFailure | null;
+	/** The backup made for this send, by this try or an earlier one; null when none was made. */
+	backup: string | null;
+}
+
+/**
+ * The text a new agent pastes once ready, as the store remembers it until
+ * pasted or not: its worktree, the notes it holds (none for decisions or
+ * rebase conflicts), the dialog it closes, and the words of its toasts.
+ */
+interface PasteGiven {
+	worktree: string;
+	notes: readonly ReviewNote[];
+	dialog: DialogRequest["kind"];
+	words?: PastedWords;
+}
+
+/** Where `sendRebaseConflicts` pastes: a running agent, or the new agent `newPasteAgent` found to start. */
+type ConflictsTarget = { session: TerminalSession } | { found: { listed: { repository: string; worktree: Worktree }; agent: AgentSetting } };
+
+/**
+ * A review's toasts, the words a new agent's paste has unless it was given
+ * others. The main process's words do not say what is kept, which differs
+ * by sender: a review's notes stay until it is pasted.
+ */
+const REVIEW_WORDS: PastedWords = { started: describeReviewAgentStarted, sent: describeReviewSent, notPasted: message => describeReviewNotPasted(`${message} The notes are kept.`) };
 
 /**
  * Whether a worktree Start work opened stays in the background (issue 701):
@@ -1239,6 +1283,18 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * and a toast says so. Never throws.
 	 */
 	resolveRebaseConflicts(repository: string, worktreePath: string, note: string): Promise<void>;
+	/**
+	 * Send a paused rebase's conflicts to an agent of the worktree, or a new
+	 * one, the default agent (issue 779), for a repository whose Timber has no
+	 * resolve handoff. The target is checked first. Then Timber backs the
+	 * worktree up (`backupPausedRebase`), and the backups are read again. Only
+	 * once the backup is made is the prompt pasted, with no Enter, into the
+	 * agent picked, or into the new agent once it is ready. Nothing is sent
+	 * when the backup is not made, and the answer says why. Once pasted or
+	 * started, the dialog closes, the session shows, and a toast names the
+	 * backup. Never throws.
+	 */
+	sendRebaseConflicts(request: RebaseConflictsSend): Promise<RebaseConflictsSent>;
 	/**
 	 * Start the sessions the New worktree dialog asks for in a worktree it
 	 * opened, as `openTerminal` does: select the worktree and show the
@@ -2889,7 +2945,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * added or changed meanwhile stays. A reloaded window has none, and
 	 * neither has it the notes, which live in the window only.
 	 */
-	const reviewsGiven = new Map<string, { worktree: string; notes: readonly ReviewNote[] }>();
+	const reviewsGiven = new Map<string, PasteGiven>();
 	/** The worktrees whose new review agent's answer is on its way: what it did meanwhile is settled once the answer comes. */
 	const startingReview = new Set<string>();
 	/** Review agents, by session, whose review went or did not while the answer that started them was on its way, with their worktree. */
@@ -2897,20 +2953,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** Sessions that went while a review agent's answer was on its way, so a late answer does not bring one back. */
 	const goneWhileStarting = new Set<string>();
 
-	/** A new agent's review was pasted, or was not: drop the notes it was given, or say why. */
-	function reviewSettled(session: TerminalSession, given: { worktree: string; notes: readonly ReviewNote[] } | null): void {
+	/** A new agent's review was pasted, or was not: drop the notes it was given, or say why, in the words it was given. */
+	function reviewSettled(session: TerminalSession, given: PasteGiven | null): void {
 		reviewsGiven.delete(session.id);
 		const prompt = session.prompt;
+		const words = given?.words ?? REVIEW_WORDS;
 		if (prompt?.state === "sent") {
-			const notes = given === null ? undefined : state.reviews[given.worktree];
-			if (given !== null && notes) {
-				const sent = new Map(given.notes.map(note => [note.id, note.text]));
-				changeNotes(given.worktree, notes.filter(note => sent.get(note.id) !== note.text));
-			}
-			showToast(describeReviewSent(session.name));
+			if (given !== null) dropSentNotes(given);
+			showToast(words.sent(session.name));
 		} else if (prompt?.state === "not-sent") {
-			showToast(describeReviewNotPasted(prompt.message), true);
+			showToast(words.notPasted(prompt.message), true);
 		}
+	}
+
+	/** Drop the notes a pasted review held, unless they changed meanwhile. Rebase conflicts hold none. */
+	function dropSentNotes(given: PasteGiven): void {
+		const notes = state.reviews[given.worktree];
+		if (!notes) return;
+		const sent = new Map(given.notes.map(note => [note.id, note.text]));
+		changeNotes(given.worktree, notes.filter(note => sent.get(note.id) !== note.text));
 	}
 
 	let lastNote = 0;
@@ -6460,7 +6521,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/** Start a new agent with a review of a worktree, given the notes it holds, and show it. Why it did not start, or null. */
-	async function openReviewAgent(listed: { repository: string; worktree: Worktree }, agent: string, given: { worktree: string; notes: readonly ReviewNote[] }, message: string, size: { cols: number; rows: number }, notes = true): Promise<string | null> {
+	async function openReviewAgent(listed: { repository: string; worktree: Worktree }, agent: string, given: PasteGiven, message: string, size: { cols: number; rows: number }): Promise<string | null> {
 		let result: OpenTerminalResult;
 		try {
 			result = await engine.openTerminal({ repository: listed.repository, worktree: listed.worktree.path, ...size, agent, review: message });
@@ -6476,13 +6537,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({
 			terminals: known ? state.terminals : withTerminal(state.terminals, result.session.id, result.session),
 			unseenSessions: state.unseenSessions.filter(id => id !== result.session.id),
-			...(state.dialog?.kind === (notes ? "send-review" : "send-decisions") ? { dialog: null } : {}),
+			...(state.dialog?.kind === given.dialog ? { dialog: null } : {}),
 		});
 		revealSession(result.session.id);
 		const session = known ?? result.session;
 		if (session.prompt?.state === "pending") {
 			reviewsGiven.set(session.id, given);
-			showToast(describeReviewAgentStarted(session.name));
+			showToast((given.words ?? REVIEW_WORDS).started(session.name));
 		} else {
 			reviewSettled(session, given);
 		}
@@ -6490,7 +6551,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/** The answer that started a review agent in a worktree came, or was lost. */
-	function reviewStartEnded(worktreeId: string, notes: readonly ReviewNote[]): void {
+	function reviewStartEnded(worktreeId: string, given: PasteGiven): void {
 		startingReview.delete(worktreeId);
 		if (startingReview.size === 0) goneWhileStarting.clear();
 		// The answer was lost, but the agent was heard: settle what it did with the notes it was given.
@@ -6498,7 +6559,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (worktree !== worktreeId) continue;
 			reviewHeardEarly.delete(id);
 			const session = state.terminals.find(candidate => candidate.id === id);
-			if (session) reviewSettled(session, { worktree: worktreeId, notes });
+			if (session) reviewSettled(session, given);
 		}
 	}
 
@@ -6527,33 +6588,120 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
-	/** Start the default agent with a review. With `notes`, the notes it holds go once it pasted them; decisions give it none, so none go. */
-	async function startReviewAgentWith(worktreeId: string, message: string, size: { cols: number; rows: number }, withNotes: boolean): Promise<string | null> {
-		// The default agent, looked for again now: never a missing one ahead of one that is there.
+	/**
+	 * The default agent (the one the repository names, or the first saved
+	 * agent found, looked for again now) and the worktree to start it in with
+	 * text to paste, or why none can start there now: a check made before
+	 * anything else is done, such as a backup.
+	 */
+	async function newPasteAgent(worktreeId: string, instead?: string): Promise<{ listed: { repository: string; worktree: Worktree }; agent: AgentSetting } | string> {
+		// Never a missing agent ahead of one that is there.
 		if (state.preferences.agents.length > 0) await locateAgents();
 		const listed = listedWorktree(worktreeId);
 		if (listed === null) return "The worktree is no longer listed.";
 		const pick = repositoryPick(state, listed.repository);
 		const agent = defaultAgent(state.preferences.agents, state.agentLocations, pick);
-		if (agent === null) return noNewReviewAgent(whyNoDefaultAgent(state.preferences.agents, state.agentLocations, pick));
+		if (agent === null) return noNewReviewAgent(whyNoDefaultAgent(state.preferences.agents, state.agentLocations, pick), instead);
 		if (isBeingRemoved(state, listed.repository, listed.worktree.path)) return BEING_REMOVED_REASON;
 		if (startingReview.has(worktreeId) || state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktreeId)) {
-			return "Another session is starting there. Send the review again in a moment.";
+			return "Another session is starting there. Send again in a moment.";
 		}
 		const waiting = reviewWaiting(state.terminals, worktreeId);
 		if (waiting !== null) return reviewAlreadyWaiting(waiting.name);
-		// The notes as they are now are the ones the message holds.
-		const notes = withNotes ? state.reviews[worktreeId] ?? [] : [];
+		return { listed, agent };
+	}
+
+	/** Start a new agent found by `newPasteAgent` with text to paste once it is ready, settled as `given` says. */
+	async function startPasteAgent(found: { listed: { repository: string; worktree: Worktree }; agent: AgentSetting }, given: PasteGiven, message: string, size: { cols: number; rows: number }): Promise<string | null> {
 		let problem: string | null = null;
-		startingReview.add(worktreeId);
+		startingReview.add(given.worktree);
 		try {
-			await track({ kind: "open-terminal", worktree: worktreeId, agent: agent.name }, async () => {
-				problem = await openReviewAgent(listed, agent.name, { worktree: worktreeId, notes }, message, size, withNotes);
+			await track({ kind: "open-terminal", worktree: given.worktree, agent: found.agent.name }, async () => {
+				problem = await openReviewAgent(found.listed, found.agent.name, given, message, size);
 			});
 		} finally {
-			reviewStartEnded(worktreeId, notes);
+			reviewStartEnded(given.worktree, given);
 		}
 		return problem;
+	}
+
+	/** Start the default agent with a review. With `notes`, the notes it holds go once it pasted them; decisions give it none, so none go. */
+	async function startReviewAgentWith(worktreeId: string, message: string, size: { cols: number; rows: number }, withNotes: boolean): Promise<string | null> {
+		const found = await newPasteAgent(worktreeId);
+		if (typeof found === "string") return found;
+		// The notes as they are now are the ones the message holds.
+		const notes = withNotes ? state.reviews[worktreeId] ?? [] : [];
+		return startPasteAgent(found, { worktree: worktreeId, notes, dialog: withNotes ? "send-review" : "send-decisions" }, message, size);
+	}
+
+	/** Where rebase conflicts go: a running agent of the worktree, or the new agent to start there. Why not, as text. */
+	async function conflictsTarget(worktreeId: string, sessionId: string | null): Promise<ConflictsTarget | string> {
+		if (sessionId === null) {
+			const found = await newPasteAgent(worktreeId, CONFLICTS_SEND_TEXT.insteadOfNew);
+			return typeof found === "string" ? found : { found };
+		}
+		const session = state.terminals.find(candidate => candidate.id === sessionId);
+		if (!session || session.worktree !== worktreeId || session.kind !== "agent") return "That session is not an agent of this worktree.";
+		return { session };
+	}
+
+	/** Timber's backup of the paused rebase, listed again after, whatever came of it. */
+	async function backUpPausedRebase(repository: string, worktree: string): Promise<BackupCreateResult> {
+		let made: BackupCreateResult;
+		try {
+			made = await engine.backupPausedRebase({ repository, worktree });
+		} catch (error) {
+			made = { outcome: "failed", ran: true, failure: notHeardFailure("whether the backup was made", error, ". Look at Settings, Backups before you send again.") };
+		}
+		void refreshBackups(repository);
+		if (made.outcome === "created" && made.warning !== null) showToast(describeBackupWarning(made.id), true);
+		return made;
+	}
+
+	/** Paste the conflicts into a running agent, with no Enter. Why not, or null once pasted. */
+	async function pasteConflicts(session: TerminalSession, message: string, backup: string): Promise<string | null> {
+		let result: PasteResult;
+		try {
+			result = await engine.pasteTerminal(session.id, message);
+		} catch (error) {
+			return notHeard("back about the paste", error, `. It may have been pasted: look at the agent before you send it again. ${describeBackupMade(backup)}`);
+		}
+		if (result.outcome !== "pasted") return `${result.message} ${describeBackupMade(backup)}`;
+		if (state.dialog?.kind === "send-rebase-conflicts") update({ dialog: null });
+		showToast(conflictsWords(backup).sent(session.name));
+		revealSession(session.id);
+		return null;
+	}
+
+	/**
+	 * Send a paused rebase's conflicts to an agent (issue 779): check the
+	 * target, back the worktree up with Timber, read the backups again, and
+	 * only once the backup is made, paste the prompt into the agent picked or
+	 * start the default agent with it. `backup` is a backup made by an earlier
+	 * try from the same dialog, so a retry makes no second one. Never throws.
+	 */
+	async function sendRebaseConflicts(request: RebaseConflictsSend): Promise<RebaseConflictsSent> {
+		const { worktree: worktreeId, message } = request;
+		let backup = request.backup;
+		const why = (problem: string): RebaseConflictsSent => ({ problem, failure: null, backup });
+		const unpastable = pasteProblem(message);
+		if (unpastable !== null) return why(unpastable);
+		const target = await conflictsTarget(worktreeId, request.session);
+		if (typeof target === "string") return why(target);
+		const listed = listedWorktree(worktreeId);
+		if (listed === null) return why("The worktree is no longer listed.");
+		if (backup === null) {
+			const made = await backUpPausedRebase(listed.repository, listed.worktree.path);
+			if (made.outcome !== "created") return { problem: backupNotMade(made), failure: made.failure, backup: null };
+			backup = made.id;
+		}
+		if ("session" in target) {
+			const problem = await pasteConflicts(target.session, message, backup);
+			return problem === null ? { problem: null, failure: null, backup } : why(problem);
+		}
+		const given: PasteGiven = { worktree: worktreeId, notes: [], dialog: "send-rebase-conflicts", words: conflictsWords(backup) };
+		const problem = await startPasteAgent(target.found, given, message, request.size);
+		return problem === null ? { problem: null, failure: null, backup } : why(`${problem} ${describeBackupMade(backup)}`);
 	}
 
 	async function copyReviewText(message: string): Promise<boolean> {
@@ -7193,7 +7341,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		closeDialog() {
-			if (state.dialog) update({ dialog: null });
+			// Send to agent and the Settings its link opened give the paused Rebase dialog back (issue 779).
+			if (state.dialog) update({ dialog: dialogBack(state.dialog) });
 		},
 		openPalette,
 		closePalette,
@@ -7254,6 +7403,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		copyWorktreePath,
 		showInFileManager,
 		resolveRebaseConflicts,
+		sendRebaseConflicts,
 		showSession,
 		startSavedChip: wakeChip,
 		checkSleepable,

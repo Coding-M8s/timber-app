@@ -1,0 +1,104 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { HandoffForm, HandoffSelect, REBASE_CONFLICTS_TEXT } from "../src/mainview/components/settings/RebaseConflictsGroup";
+import { StoreProvider } from "../src/mainview/store/react";
+import { createMockEngine, sampleMergedRepository, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
+import { createAppStore } from "../src/mainview/store/store";
+import { handoffFieldOf, withResolveHandoff } from "../src/mainview/timber-settings-format";
+import type { TimberSettingsSnapshot, TimberValues } from "../src/shared/timber-config";
+
+/** Settings, Agents' Rebase conflicts (issue 779): Timber's [agent].resolve_handoff, for the machine and one repository. */
+
+const settle = async () => {
+	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
+};
+const STOREFRONT = "/work/storefront";
+
+async function started() {
+	const engine = createMockEngine([...structuredClone(sampleRepositories), structuredClone(sampleMergedRepository)], sampleTimberStatuses.ready);
+	const store = createAppStore(engine, () => () => {});
+	store.start();
+	await settle();
+	return { engine, store };
+}
+
+describe("the handoff field", () => {
+	const agent = { command: "claude", args: ["--x"], enabled: true };
+
+	test("a scope with its own [agent] can set it, offering Not set and each handoff Timber knows", () => {
+		const field = handoffFieldOf("machine", { agent: { ...agent, resolve_handoff: "codex" } } as TimberValues, {});
+		expect(field.off).toBeNull();
+		expect(field.value).toBe("codex");
+		expect(field.choices.map(choice => choice.label)).toEqual(["Not set", "Claude", "Codex", "Cursor", "Wrapper"]);
+	});
+
+	test("a handoff this app does not know is offered as saved, so saving never drops it unasked", () => {
+		const field = handoffFieldOf("machine", { agent: { ...agent, resolve_handoff: "future" } } as TimberValues, {});
+		expect(field.value).toBe("future");
+		expect(field.choices.at(-1)).toEqual({ value: "future", label: "future (as saved)" });
+	});
+
+	test("with no [agent] of its own the field is off, with why", () => {
+		expect(handoffFieldOf("machine", {}, {}).off).toContain("Settings, Machine, Coding assistant");
+		expect(handoffFieldOf("machine", { agent: false }, {}).off).toContain("turned off on this machine");
+		expect(handoffFieldOf("repository", { agent: false }, {}).off).toContain("turned off for this repository");
+		const inherited = handoffFieldOf("repository", {}, { agent: { ...agent, resolve_handoff: "claude" } } as TimberValues);
+		expect(inherited).toMatchObject({ value: "claude", off: expect.stringContaining("machine's coding assistant, with its handoff: Claude") });
+	});
+
+	test("saving changes only resolve_handoff, and Not set leaves it out", () => {
+		const values = { base_branch: "main", agent: { ...agent, wait_for_setup: true, resolve_handoff: "codex" } } as TimberValues;
+		expect(withResolveHandoff(values, "cursor")).toEqual({ base_branch: "main", agent: { ...agent, wait_for_setup: true, resolve_handoff: "cursor" } } as TimberValues);
+		expect(withResolveHandoff(values, "")).toEqual({ base_branch: "main", agent: { ...agent, wait_for_setup: true } } as TimberValues);
+		expect(values.agent).toMatchObject({ resolve_handoff: "codex" });
+	});
+
+	test("a handoff saved through Timber reads back, and every other key is kept", async () => {
+		const { store } = await started();
+		const read = await store.readTimberSettings({ scope: "repository", repository: STOREFRONT });
+		if (read.outcome !== "read") throw new Error("expected a read");
+		const saved = await store.saveTimberSettings({ scope: "repository", repository: STOREFRONT, revision: read.settings.revision, values: withResolveHandoff(read.settings.values, "claude"), editTracked: false });
+		expect(saved.outcome).toBe("saved");
+		const again = await store.readTimberSettings({ scope: "repository", repository: STOREFRONT });
+		expect(again).toMatchObject({ settings: { values: { agent: { command: "claude", args: [], enabled: false, resolve_handoff: "claude" } } } });
+	});
+});
+
+describe("the Rebase conflicts group, drawn", () => {
+	const snapshot = (values: TimberValues, tracked = false): TimberSettingsSnapshot => ({
+		scope: "repository", path: "/work/storefront/.timber.toml", exists: true, tracked, revision: "r1", values, effective: values, credentials: {} as never,
+	});
+	const drawn = async (props: Partial<Parameters<typeof HandoffForm>[0]> & { settings: TimberSettingsSnapshot }) => {
+		const { store } = await started();
+		return renderToStaticMarkup(
+			<StoreProvider store={store}>
+				<HandoffForm scope="repository" repository={STOREFRONT} name="storefront" title={REBASE_CONFLICTS_TEXT.repositoryTitle} focus={false} readAgain={async () => {}} {...props} />
+			</StoreProvider>,
+		);
+	};
+
+	test("a repository with its own [agent] shows its handoff, the save command, and, for a tracked file, that it reaches teammates", async () => {
+		const markup = await drawn({ settings: snapshot({ agent: { command: "claude", args: [], enabled: false, resolve_handoff: "cursor" } }, true) });
+		expect(markup).toContain(">Rebase conflicts in this repository</h");
+		expect(markup).toContain("storefront. For a repository with its own coding assistant");
+		expect(markup).toMatch(/<option value="cursor" selected="">Cursor<\/option>/);
+		expect(markup).toContain("timber __app-config apply");
+		expect(markup).toContain(REBASE_CONFLICTS_TEXT.shared.replaceAll("'", "&#x27;"));
+	});
+
+	test("the machine with no coding assistant draws the field off, with why", async () => {
+		const markup = await drawn({ scope: "machine", repository: null, name: null, title: "Rebase conflicts", settings: snapshot({}) });
+		expect(markup).toContain(REBASE_CONFLICTS_TEXT.machine.replaceAll("'", "&#x27;"));
+		expect(markup).toContain("disabled");
+		expect(markup).toContain("Settings, Machine, Coding assistant");
+	});
+
+	test("the field shows Timber's words about it, marked invalid", () => {
+		const field = handoffFieldOf("machine", { agent: { command: "claude", args: [], enabled: true } } as TimberValues, {});
+		const markup = renderToStaticMarkup(<HandoffSelect field={field} value="" messages={["agent.resolve_handoff is invalid"]} onChange={() => {}} />);
+		expect(markup).toContain('aria-invalid="true"');
+		expect(markup).toContain("agent.resolve_handoff is invalid");
+		const off = renderToStaticMarkup(<HandoffSelect field={{ ...field, off: "Why not." }} value="" messages={[]} onChange={() => {}} />);
+		expect(off).toContain("Why not.");
+	});
+});

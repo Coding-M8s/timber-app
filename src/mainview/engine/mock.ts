@@ -1549,6 +1549,10 @@ export function createMockEngine(
 	const { addRebaseBackup, ...backups } = createMockBackups({
 		listed: path => current.find(repository => repository.path === path && repository.available),
 		timber: () => currentTimber(),
+		// As Git's rebase state names it: the branch of a worktree whose pretend rebase stopped on conflicts.
+		pausedBranch: (repositoryPath, worktreePath) => pausedRebases.has(worktreePath)
+			? current.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.path === worktreePath)?.branch ?? null
+			: undefined,
 		// As `git worktree add -b` would: the recovery worktree is listed from now on, in Timber's order.
 		addWorktree: (repositoryPath, path, branch) => {
 			current = current.map(repository => repository.path !== repositoryPath ? repository : {

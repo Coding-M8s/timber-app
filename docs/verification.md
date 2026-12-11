@@ -14469,3 +14469,59 @@ On 2026-12-11, on Linux x64 with Bun 1.4.5 and Google Chrome:
   315 pass, 0 fail. `bun run typecheck`, `bun run check:fallow:quick`, and
   `bunx --no-install fallow audit --base origin/main` pass.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs it).
+
+## Send rebase conflicts to an agent, and the handoff in Settings, Agents (issue 779)
+
+On 2026-12-11, on Linux x64 with Bun 1.4.5:
+
+- With Timber built from `main` after PR 315 (unreleased; the app's pin is
+  still 0.5.0), in a temporary repository whose rebase stopped on a
+  conflict, `timber backup create --paused-rebase --result-file <file> --
+  <worktree>` made a backup of the paused rebase, left the rebase paused,
+  and wrote a record that `readBackupCreateResult` reads as `created` with
+  its ID, branch, and commit.
+- With the installed Timber 0.5.2, the same command prints `error: unknown
+  option '--paused-rebase'` and exits 1 with no record, which the app reads
+  as `unsupported`: nothing is sent, and the dialog says to update Timber
+  or set a handoff. Until the pin moves to a release with the option, the
+  bundled Timber gives this answer, and `created` is covered by the
+  fixtures and the mock engine only.
+- `tests/backups-parse.test.ts`, "readBackupCreateResult (issue 779)": the
+  arguments, `created` with and without the cleanup warning, `refused`,
+  `unsupported`, and records about another worktree, not a paused rebase,
+  or with no backup.
+- `tests/rebase-send.test.tsx`: the prompt with hostile file names and
+  note; the sample `/work/storefront`, with its own `[agent]` and no
+  handoff, offers Send to agent; through the mock engine the backup runs
+  before the paste, the paste has no Enter, the toast names the backup,
+  and it is listed after; a refused or unsupported backup sends nothing; a
+  wrong target or a prompt that cannot be pasted is refused before any
+  backup; a second Send reuses the backup; the backup runs before the
+  paste; a new agent gets the prompt once ready; a cleanup warning still
+  sends; a failed paste names the backup made; an engine that does not
+  answer sends nothing; Cancel and Settings give the paused Rebase dialog
+  back; the link opens the scope in effect; the Send dialog shows the
+  prompt and the backup command with no Copy.
+- `tests/backups.test.ts`, "create, a backup of a paused rebase": with a
+  stand-in Timber, the main process runs the exact arguments in the
+  repository, reads `unsupported`, and runs nothing for an incomplete
+  request or a worktree Timber does not list.
+- `tests/rebase-dialog.test.tsx`: `resolveChoice` answers Send to agent,
+  with the reason, with no `[agent]` and with no handoff; the conflicts
+  view in send mode shows the backup command, not the resolve, the reason
+  and its link, and no note limit.
+- `tests/rebase-conflicts-settings.test.tsx`: `handoffFieldOf` for a scope
+  with and without its own `[agent]`, a value the app does not know, and
+  `withResolveHandoff` keeping every other key; a save through the mock
+  reads back.
+- `tests/rebase-conflicts-settings-browser.test.ts`, in Chrome: Settings,
+  Agents opened at Rebase conflicts focuses the group asked for, shows the machine's
+  and the repository's handoff with the save command, and a save keeps the
+  rest of `[agent]`. `tests/settings-search-browser.test.ts` finds both
+  headings and the field.
+- `bun run test` on the 44 test files that import the changed modules:
+  1061 pass, 1 skip, 0 fail. `bun run typecheck` and
+  `bun run typecheck:desktop`: exited 0. `bun run check:fallow:quick` and
+  `bunx --no-install fallow audit --base origin/main`: passed.
+- Not run: the desktop app; the real Timber through the app's main
+  process with a released Timber that has the option; Windows and macOS.

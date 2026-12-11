@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { RebaseDialogView, type RebaseDialogViewProps, rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
-import { REBASE_DIRTY_NOTE, RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, type RebaseConflicts, resolveChoice } from "../src/mainview/rebase-format";
+import {
+	REBASE_DIRTY_NOTE, RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, SEND_NOTE_HINT, SEND_TO_AGENT, SEND_TO_AGENT_TITLE, SEND_TO_AGENT_WHY,
+	type RebaseConflicts, type SendReason, resolveChoice,
+} from "../src/mainview/rebase-format";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeCommandLine } from "../src/shared/command-line";
@@ -159,20 +162,25 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 	});
 
 	test("the button names Timber's [agent], by the agent its command is, or else by its executable", () => {
-		expect(resolveChoice(true, read({ command: "claude", args: [], enabled: false, resolve_handoff: "claude" }))).toEqual({ label: "Resolve with Claude Code", blocked: null });
-		expect(resolveChoice(true, read({ command: "/opt/bin/my-wrapper", args: [], resolve_handoff: "wrapper" }))).toEqual({ label: "Resolve with my-wrapper", blocked: null });
+		expect(resolveChoice(true, read({ command: "claude", args: [], enabled: false, resolve_handoff: "claude" }))).toEqual({ label: "Resolve with Claude Code", blocked: null, send: null });
+		expect(resolveChoice(true, read({ command: "/opt/bin/my-wrapper", args: [], resolve_handoff: "wrapper" }))).toEqual({ label: "Resolve with my-wrapper", blocked: null, send: null });
 	});
 
 	test("the button is off, with the reason, when Timber cannot resolve", () => {
-		const off = (blocked: string) => ({ label: RESOLVE_WITH_AI, blocked });
+		const off = (blocked: string) => ({ label: RESOLVE_WITH_AI, blocked, send: null });
 		expect(resolveChoice(false, read({ command: "claude", resolve_handoff: "claude" }))).toEqual(off(RESOLVE_BLOCKED.timber));
 		expect(resolveChoice(true, null)).toEqual(off(RESOLVE_BLOCKED.reading));
-		expect(resolveChoice(true, read(undefined))).toEqual(off(RESOLVE_BLOCKED.noAgent));
-		expect(resolveChoice(true, read(false))).toEqual(off(RESOLVE_BLOCKED.noAgent));
-		expect(resolveChoice(true, read({ command: "claude" }))).toEqual(off(RESOLVE_BLOCKED.noHandoff));
-		expect(resolveChoice(true, read({ command: "claude", resolve_handoff: "auto" }))).toEqual(off(RESOLVE_BLOCKED.noHandoff));
 		const failed: TimberSettingsReadResult = { outcome: "failed", failure: { command: null, diagnostic: "Timber did not answer.", output: null } };
 		expect(resolveChoice(true, failed).blocked).toBe("Timber's settings for this repository could not be read: Timber did not answer.");
+	});
+
+	test("with no handoff, or no [agent] at all, the button is Send to agent, with why", () => {
+		const send = (reason: SendReason) => ({ label: SEND_TO_AGENT, blocked: null, send: reason });
+		expect(resolveChoice(true, read(undefined))).toEqual(send("no-agent"));
+		expect(resolveChoice(true, read(false))).toEqual(send("no-agent"));
+		expect(resolveChoice(true, read({ command: "" }))).toEqual(send("no-agent"));
+		expect(resolveChoice(true, read({ command: "claude" }))).toEqual(send("no-handoff"));
+		expect(resolveChoice(true, read({ command: "claude", resolve_handoff: "auto" }))).toEqual(send("no-handoff"));
 	});
 
 	const view = (change: Partial<RebaseDialogViewProps>) => renderToStaticMarkup(
@@ -180,24 +188,35 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 	);
 
 	test("the conflicts view shows the optional note, the command it runs, and the agent button beside Open a terminal here", () => {
-		const markup = view({ resolve: { label: "Resolve with Claude Code", blocked: null } });
+		const markup = view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null } });
 		expect(markup).toContain(RESOLVE_NOTE_LABEL);
 		expect(markup).toContain(`<textarea`);
 		expect(markup).toContain(`maxLength="${RESOLVE_NOTE_LIMIT}"`);
 		expect(markup).toContain(`timber rebase --resolve -- ${FEATURE}`);
 		expect(markup).toMatch(/>Resolve with Claude Code<\/button><button type="button" class="button primary">Open a terminal here</);
 		expect(markup).toContain(`aria-disabled="false" title="${RESOLVE_WITH_AGENT_TITLE}"`);
-		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null }, note: "Keep the tests" })).toContain(`timber rebase --resolve &#x27;--resolve-note=Keep the tests&#x27; -- ${FEATURE}`);
+		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null }, note: "Keep the tests" })).toContain(`timber rebase --resolve &#x27;--resolve-note=Keep the tests&#x27; -- ${FEATURE}`);
 	});
 
 	test("an agent button that is off stays focusable, with its reason as the tooltip, and Open a terminal here still works", () => {
-		const markup = view({ resolve: { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.noAgent } });
-		expect(markup).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.noAgent}">Resolve with AI</button>`);
+		const markup = view({ resolve: { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.timber, send: null } });
+		expect(markup).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.timber}">Resolve with AI</button>`);
 		expect(markup).toContain('<button type="button" class="button primary">Open a terminal here</button>');
 		// Before the dialog has read Timber's settings, it is off too.
 		expect(view({})).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.reading.replaceAll("'", "&#x27;")}">Resolve with AI</button>`);
 		// A note Timber would refuse keeps it off.
-		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) })).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.note}"`);
+		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) })).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.note}"`);
+	});
+
+	test("in send mode the view shows Timber's backup command instead of the resolve, why, and the link, with no note limit", () => {
+		const markup = view({ resolve: { label: SEND_TO_AGENT, blocked: null, send: "no-handoff" }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) });
+		expect(markup).toContain(`timber backup create --paused-rebase --result-file &lt;temporary file&gt; -- ${FEATURE}`);
+		expect(markup).not.toContain("timber rebase --resolve");
+		expect(markup).not.toContain("maxLength=");
+		expect(markup).toContain(SEND_NOTE_HINT);
+		expect(markup).toContain(SEND_TO_AGENT_WHY["no-handoff"].link);
+		expect(markup).toContain(`aria-disabled="false" title="${SEND_TO_AGENT_TITLE.replaceAll("'", "&#x27;")}">${SEND_TO_AGENT}</button>`);
+		expect(view({ resolve: { label: SEND_TO_AGENT, blocked: null, send: "no-agent" } })).toContain(SEND_TO_AGENT_WHY["no-agent"].link);
 	});
 
 	/** The sample repositories, with the feature worktree clean, so the pretend rebase runs and stops on conflicts. */
@@ -214,7 +233,7 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 
 	test("the sample repository's [agent] can resolve, so the button names it", async () => {
 		const { store } = await pausedStore();
-		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: TIMBER }))).toEqual({ label: "Resolve with Claude Code", blocked: null });
+		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: TIMBER }))).toEqual({ label: "Resolve with Claude Code", blocked: null, send: null });
 	});
 
 	test("Resolve opens a terminal running timber rebase --resolve in the worktree, and Timber's backup is listed after", async () => {

@@ -1326,12 +1326,12 @@ sleep 5
 				startWithAgents({ promptWaitMilliseconds: 300 });
 				const late = await openedWithReview("Claude Code");
 				expect(await until(() => promptOf(late.id)?.state === "not-sent")).toBe(true);
-				expect(promptOf(late.id)).toMatchObject({ what: "review", message: expect.stringContaining("Claude Code was not ready for the review") });
+				expect(promptOf(late.id)).toMatchObject({ what: "review", message: expect.stringContaining("Claude Code was not ready for the text") });
 				const ended = await openedWithReview("Codex");
 				await seen(ended.id, "fake-codex in");
 				sessions.write(ended.id, "\x04");
 				expect(await until(() => promptOf(ended.id)?.state === "not-sent")).toBe(true);
-				expect(promptOf(ended.id)).toMatchObject({ what: "review", message: expect.stringContaining("ended before it was ready for the review") });
+				expect(promptOf(ended.id)).toMatchObject({ what: "review", message: expect.stringContaining("ended before it was ready for the text") });
 			});
 
 			test("goes to a new agent from Settings only, never with text a paste must not hold", async () => {

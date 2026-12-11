@@ -10,6 +10,7 @@ import { type AgentId, agentById } from "../../../shared/agent-registry";
 import { AgentUsageKeyField, type UsageKeyProps, keyAgentsOf } from "./AgentUsageKeyField";
 import { GENERATE_INSTRUCTIONS } from "../../../shared/generate-text";
 import { useAppState, useStore } from "../../store/react";
+import { RebaseConflictsGroups } from "./RebaseConflictsGroup";
 import type { AppStore } from "../../store/store";
 import { type SectionSave, SettingsCard, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 import { SettingsSavingContext } from "./settings-saving";
@@ -616,6 +617,7 @@ export function AgentsSection() {
 	};
 
 	return (
+		<>
 		<AgentsSectionView
 			drafts={drafts}
 			saved={saved}
@@ -637,5 +639,8 @@ export function AgentsSection() {
 			agentSkill={{ view: agentSkill, onRun: action => store.changeAgentSkill(action) }}
 			multiplexerNames={multiplexerNames}
 		/>
+		{/* Timber's handoff for timber rebase --resolve (issue 779): read and saved through Timber with its own Save, so outside the agents' form. */}
+		<RebaseConflictsGroups />
+		</>
 	);
 }

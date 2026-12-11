@@ -254,7 +254,7 @@ const themeFiles = createThemeFiles({ pickFolder, pickFile });
 const turns = createRepositoryTurns();
 const worktrees = createWorktreeCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns });
 // Timber's recovery backups. Names and paths are the person's own, and what Timber printed is private: never log either (see ./backups.ts).
-const backups = createBackupCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), turns });
+const backups = createBackupCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns });
 // Which session's worktree made an agent worktree, from Claude Code's transcripts, read only (see ./agent-worktrees.ts).
 const agentWorktreeParents = createAgentWorktreeParents({
 	isListed: path => repositories.includes(path),
@@ -1022,6 +1022,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readBackups: ({ repository }) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
 			restoreBackup: request => backups.restore(request),
+			// Backs up a listed worktree's paused rebase before the app sends its conflicts to an agent (see ./backups.ts).
+			backupPausedRebase: request => backups.create(request),
 			// Deletes one backup, only as the person confirmed it: Timber checks its digest first.
 			deleteBackup: request => backups.remove(request),
 			listArenas: ({ repository }) => arenas.list(repository),

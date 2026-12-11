@@ -74,20 +74,21 @@ export const PROMPT_STILL_STARTING = "The agent is still starting, and has not h
 
 /**
  * Which text a new agent waits for: a prompt chop's or a bot's, or a review,
- * which is pasted with no Enter.
+ * decisions, or rebase conflicts, which are pasted with no Enter.
  */
 export type DeliveredText = "prompt" | "review";
 
 /** Why a new agent's prompt or review was not sent: it was not ready in time. */
 export function promptNotReadyMessage(agent: string, milliseconds: number, what: DeliveredText = "prompt"): string {
 	const seconds = Math.round(milliseconds / 1000);
-	if (what === "review") return `${agent} was not ready for the review within ${seconds} seconds, so it was not pasted. The notes are kept: send the review again.`;
+	// A review, decisions, or rebase conflicts (issue 779), pasted with no Enter: what is kept is the sender's to say.
+	if (what === "review") return `${agent} was not ready for the text within ${seconds} seconds, so it was not pasted. Send it again.`;
 	return `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. Run the chop again, or copy the prompt from Settings, Chops.`;
 }
 
 /** Why a new agent's prompt or review was not sent: it ended first. */
 export function promptEndedMessage(agent: string, what: DeliveredText = "prompt"): string {
 	return what === "review"
-		? `${agent} ended before it was ready for the review, so it was not pasted. The notes are kept.`
+		? `${agent} ended before it was ready for the text, so it was not pasted.`
 		: `${agent} ended before it was ready for the prompt, so it was not sent.`;
 }

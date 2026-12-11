@@ -3,7 +3,7 @@ import { describeCommandLine } from "../shared/command-line";
 import type { TimberFailure } from "../shared/model";
 import {
 	type ConnectionCheck, type Integration, type TimberConfigScope, type TimberConnectionCheckResult, type TimberCredentialStates, type TimberCredentialsDraft,
-	type TimberSettingsSaveResult, type TimberValues, type Tracker, REPOSITORY_CONFIG_FILE, invalidFieldsAt,
+	type TimberSettingsSaveResult, type TimberValues, type Tracker, REPOSITORY_CONFIG_FILE, RESOLVE_HANDOFFS, invalidFieldsAt,
 } from "../shared/timber-config";
 
 /**
@@ -637,4 +637,61 @@ export function outcomeOfSave(answer: TimberSettingsSaveResult): GroupOutcome {
 /** Whether typing puts a past outcome away: all but Timber's field messages and a conflict, which still need answering, and a save still running. */
 export function typingPutsAway(outcome: GroupOutcome): boolean {
 	return outcome.state !== "invalid" && outcome.state !== "conflict" && outcome.state !== "saving";
+}
+
+/**
+ * Settings, Agents' Rebase conflicts (issue 779): `[agent].resolve_handoff`
+ * of one scope, the only key it changes. The choice "" is Not set, which
+ * leaves the key out. A value this app does not know is offered as it was
+ * read, so saving another key never drops it unasked.
+ */
+export const HANDOFF_LABELS: Record<string, string> = { "": "Not set", claude: "Claude", codex: "Codex", cursor: "Cursor", wrapper: "Wrapper" };
+
+/** The Rebase conflicts field of one scope: the handoff as read, the choices, and why it cannot be set here, or null. */
+export interface HandoffField {
+	value: string;
+	choices: readonly { value: string; label: string }[];
+	off: string | null;
+}
+
+const agentTable = (agent: unknown): Record<string, unknown> | null => typeof agent === "object" && agent !== null && !Array.isArray(agent) ? agent as Record<string, unknown> : null;
+
+/** What a handoff is called, as the field names it. */
+export function describeHandoff(value: unknown): string {
+	if (typeof value !== "string" || value === "") return HANDOFF_LABELS[""]!;
+	return HANDOFF_LABELS[value] ?? value;
+}
+
+/**
+ * The field for one scope's handoff. Timber takes `[agent]` whole from one
+ * scope: a repository with its own table replaces the machine's. So the
+ * machine's field is off with no coding assistant there, and a repository's
+ * is off when it has no table of its own, where it shows the machine's, as
+ * `effective` has it.
+ */
+export function handoffFieldOf(scope: TimberConfigScope, values: TimberValues, effective: TimberValues): HandoffField {
+	const own = agentTable(values.agent);
+	const read = own?.resolve_handoff;
+	const value = typeof read === "string" ? read : "";
+	const known = [{ value: "", label: HANDOFF_LABELS[""]! }, ...RESOLVE_HANDOFFS.map(handoff => ({ value: handoff, label: HANDOFF_LABELS[handoff]! }))];
+	const choices = known.some(choice => choice.value === value) ? known : [...known, { value, label: `${value} (as saved)` }];
+	if (own !== null) return { value, choices, off: null };
+	if (scope === "machine") {
+		return { value, choices, off: values.agent === false
+			? "The coding assistant is turned off on this machine. Turn it on in Settings, Machine, Coding assistant, first."
+			: "No coding assistant is set on this machine. Set one in Settings, Machine, Coding assistant, first." };
+	}
+	if (values.agent === false) return { value, choices, off: "The coding assistant is turned off for this repository, so Timber cannot resolve its rebases." };
+	return {
+		value: typeof agentTable(effective.agent)?.resolve_handoff === "string" ? agentTable(effective.agent)!.resolve_handoff as string : "",
+		choices,
+		off: `This repository takes the machine's coding assistant, with its handoff: ${describeHandoff(agentTable(effective.agent)?.resolve_handoff)}. Set it under Machine above, or give this repository its own coding assistant in Settings, Repository.`,
+	};
+}
+
+/** The scope's settings with only `[agent].resolve_handoff` changed: "" leaves it out. Every other key, in `[agent]` and outside it, stays as read. */
+export function withResolveHandoff(values: TimberValues, handoff: string): TimberValues {
+	const next: TimberValues = { ...values };
+	put(next, "agent", tableValue("set", values.agent, { resolve_handoff: handoff === "" ? undefined : handoff }));
+	return next;
 }

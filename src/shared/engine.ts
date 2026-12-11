@@ -13,7 +13,7 @@ import type { SlackActivity, SlackAddCallersResult, SlackConfigTokens, SlackConn
 import type { SlackCall } from "./slack-events";
 import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
-import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
+import type { BackupCreateRequest, BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
@@ -890,6 +890,18 @@ export interface Engine {
 	 * runs once and is never retried here. Read the list after every outcome.
 	 */
 	restoreBackup(request: BackupRestoreRequest): Promise<BackupRestoreResult>;
+	/**
+	 * Back up a worktree whose rebase is paused by running `timber backup
+	 * create --paused-rebase --result-file` in a repository from the list
+	 * (issue 779), before the app sends the conflicts to an agent. The
+	 * worktree must be listed at exactly that path. Timber decides whether a
+	 * rebase is paused there, and makes the backup `timber rebase --resolve`
+	 * makes. The command is `backupPausedRebaseArguments` in ./backups.ts, so
+	 * the interface can show it first. `unsupported` when the Timber found has
+	 * no such option. Runs once and is never retried here. Read the backups
+	 * again after every outcome.
+	 */
+	backupPausedRebase(request: BackupCreateRequest): Promise<BackupCreateResult>;
 	/**
 	 * Delete one backup with `timber __app-backup delete`, approving the
 	 * backup as the person saw it by its record's digest from `readBackups`.

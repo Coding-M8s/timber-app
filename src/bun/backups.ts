@@ -1,9 +1,11 @@
 import { isAbsolute } from "node:path";
 import {
-	BACKUP_LIST_ARGUMENTS, BACKUP_LIST_COMMAND, type BackupDeleteRequest, type BackupDeleteResult, type BackupList, type BackupRestoreRequest, type BackupRestoreResult,
-	backupDeleteArguments, backupRestoreArguments, isAbsoluteFolder, readBackupDeleteResult, readBackupList, readBackupRestoreResult,
+	BACKUP_LIST_ARGUMENTS, BACKUP_LIST_COMMAND, type BackupCreateRequest, type BackupCreateResult, type BackupDeleteRequest, type BackupDeleteResult, type BackupList,
+	type BackupRestoreRequest, type BackupRestoreResult, backupDeleteArguments, backupPausedRebaseArguments, backupRestoreArguments, isAbsoluteFolder,
+	readBackupCreateResult, readBackupDeleteResult, readBackupList, readBackupRestoreResult,
 } from "../shared/backups";
 import type { TimberStatus } from "../shared/model";
+import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import { runTimberWithResultFile } from "./timber-run";
 import { runTimberRecord, withReadyTimber } from "./timber-record";
@@ -22,6 +24,8 @@ export interface BackupCommandsOptions {
 	timber: () => Promise<TimberStatus>;
 	/** Whether a path is the primary checkout of a repository in the app's list. */
 	isListed: (repository: string) => Promise<boolean>;
+	/** The repository in the app's list whose primary checkout is a path, read again. Needed by `create`, which checks the worktree is listed. */
+	findRepository?: FindRepository;
 	/** The turns shared with the other commands that change a repository (see ./repository-turns.ts). */
 	turns?: RepositoryTurns;
 	environment?: Record<string, string | undefined>;
@@ -43,6 +47,8 @@ export interface BackupCommands {
 	list(repository: string): Promise<BackupList>;
 	/** `timber backup restore --result-file`, in the repository's turn. */
 	restore(request: BackupRestoreRequest): Promise<BackupRestoreResult>;
+	/** `timber backup create --paused-rebase --result-file`, in the repository's turn, for a worktree Timber lists there. */
+	create(request: BackupCreateRequest): Promise<BackupCreateResult>;
 	/** `timber __app-backup delete`, in the repository's turn. */
 	remove(request: BackupDeleteRequest): Promise<BackupDeleteResult>;
 }
@@ -79,7 +85,7 @@ const isFilled = (value: unknown): value is string => typeof value === "string" 
  * logged here, and neither is the result.
  */
 export function createBackupCommands(options: BackupCommandsOptions): BackupCommands {
-	const { timber, isListed, environment, timeoutMs, temporaryRoot } = options;
+	const { timber, isListed, findRepository, environment, timeoutMs, temporaryRoot } = options;
 	const turns = options.turns ?? createRepositoryTurns();
 
 	/** Checks shared by restore and delete, then the run, in the repository's turn. */
@@ -119,6 +125,22 @@ export function createBackupCommands(options: BackupCommandsOptions): BackupComm
 				command: "backup-restore",
 				arguments: resultFile => backupRestoreArguments({ id, destination }, resultFile),
 			}), id));
+		},
+
+		async create(request) {
+			const { repository, worktree } = (request ?? {}) as Partial<BackupCreateRequest>;
+			if (!isFilled(repository) || !isFilled(worktree)) return notRun("The request for timber backup create is not complete.");
+			if (!findRepository) return notRun("This app cannot check the worktree, so timber backup create was not started.");
+			return inTurn(repository, "timber backup create", async executable => {
+				// Only a worktree Timber lists at exactly that path is backed up. Whether its rebase is paused is Timber's to say.
+				const listed = await findListedWorktree(findRepository, repository, worktree, "Nothing was backed up.");
+				if (!listed.ok) return notRun(listed.message);
+				return readBackupCreateResult(await runTimberWithResultFile({
+					...where(executable, repository),
+					command: "backup-create",
+					arguments: resultFile => backupPausedRebaseArguments(listed.worktree.path, resultFile),
+				}), listed.worktree.path);
+			});
 		},
 
 		async remove(request) {

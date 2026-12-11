@@ -3322,8 +3322,16 @@ the private login stores stay Timber's.
   is held in the window as typed (`src/mainview/timber-settings-format.ts`)
   and saved as the whole scope: its own keys replaced in the settings as last
   read, every other key sent back as it was read. Inside a table the group
-  sets, only the keys it draws are replaced: hand-set keys such as
-  `[agent].resolve_handoff` stay as read.
+  sets, only the keys it draws are replaced: keys such as
+  `[agent].resolve_handoff` stay as read. Settings, Agents' Rebase
+  conflicts (`src/mainview/components/settings/RebaseConflictsGroup.tsx`,
+  issue 779) is the one place that sets that key, through the same read
+  (`useTimberRead`), save (`saveTimberSettings`), and form
+  (`TimberGroupForm` with the group `rebase-conflicts`):
+  `withResolveHandoff` changes it alone, and `handoffFieldOf` says when the
+  scope has no `[agent]` of its own. Timber takes `[agent]` whole from one
+  scope, so a repository without its own table shows the machine's handoff
+  and cannot set one.
 - **Sprint source and tracker scope.** Issue tracking also draws
   `[jira].board` or `[jira].sprint_jql` (a "Current sprint from" choice of
   Not set, Scrum board, or JQL; only the chosen one is sent, so the app
@@ -9037,9 +9045,11 @@ notice instead.
   (`resolveChoice`): by the agent its command is (`agentByExecutable`), else
   by its executable. It is off, focusable with `aria-disabled` and the reason
   as its tooltip, while Timber is not ready, while the settings are read or
-  when they cannot be, with no `[agent]` (left out or `false`), or with no
-  `resolve_handoff` of `codex`, `claude`, `cursor`, or `wrapper`, the cases
-  where Timber refuses `--resolve`. A click closes the dialog and calls the
+  when they cannot be. With no `[agent]` (left out or `false`), or with no
+  `resolve_handoff` of `codex`, `claude`, `cursor`, or `wrapper`
+  (`RESOLVE_HANDOFFS` in `src/shared/timber-config.ts`), the cases where
+  Timber refuses `--resolve`, `resolveChoice` answers `send` with the
+  reason, and the button is Send to agent (see below). A click on Resolve closes the dialog and calls the
   store's `resolveRebaseConflicts` with the note, which selects the worktree,
   shows the Workspace tab, and opens a session with
   `OpenTerminalRequest.timberRebaseResolve`. As for a worktree's setup, the
@@ -9066,6 +9076,37 @@ notice instead.
   while its pretend rebase is paused, printing what would run and adding
   Timber's protected recovery backup to the pretend backups. Its sample
   machine `[agent]` has `resolve_handoff = "claude"`.
+- **Send to agent (issue 779).** With no handoff, the conflicts view opens
+  the `send-rebase-conflicts` dialog, which is `SendReviewDialog` with the
+  source `rebase` (`src/mainview/components/ReviewNotes.tsx`). The prompt
+  is `rebaseConflictsPrompt` in `src/mainview/rebase-format.ts`, made once
+  from the dialog's files and note: each file `JSON.stringify`d on its own
+  line, the note as typed with only `\r\n` made `\n`, as a paste must
+  not hold a carriage return. The store's `sendRebaseConflicts` checks the
+  paste (`pasteProblem`) and the target (a running agent of the worktree,
+  or the default agent via `newPasteAgent`) before anything runs, then
+  calls `Engine.backupPausedRebase`, then pastes (`pasteTerminal`, no
+  Enter) or starts the agent (`startPasteAgent`, which pastes once ready,
+  as a review does). A backup that is not `created` sends nothing. The
+  answer carries the backup ID, which the dialog hands back on a retry so a
+  second Send does not back up again. The Rebase dialog keeps its files and
+  note only while open, so the Send dialog and the Settings its link opens
+  (`sendSettingsRequest`, at the scope whose `[agent]` is in effect) carry
+  the paused dialog as `back` (`RebaseWorktreeRequest.paused`), and
+  `closeDialog` opens it again (`dialogBack` in `src/mainview/store/state.ts`). In the main process,
+  `src/bun/backups.ts` `create` runs in the repository's turn on a
+  worktree Timber lists (`findListedWorktree`), runs `timber backup create
+  --paused-rebase --result-file <file> -- <worktree>`
+  (`backupPausedRebaseArguments` in `src/shared/backups.ts`), and reads the
+  record with `readBackupCreateResult`: `created` needs `pausedRebase:
+  true`, the same worktree, an ID, and a commit, and exit 1 after it is a
+  warning (expired backups not cleaned up); `refused` is Timber's refusal;
+  a run with no record whose output is `error: unknown option
+  '--paused-rebase'` is `unsupported`, a Timber released before that
+  option. The mock engine acts it out in
+  `src/mainview/engine/mock-backups.ts` (`endPausedRebaseBackups` picks
+  `works`, `refused`, `unsupported`, or `cleanup-partial`), and its sample
+  `/work/storefront` has its own `[agent]` with no handoff.
 - **Afterwards.** The store reads the repository again before it answers,
   whatever the outcome, even when the engine does not answer.
 - **In the browser.** The mock engine acts out Timber and writes the record

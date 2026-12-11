@@ -3,6 +3,7 @@ import type { CommentsRead } from "../review-comments-format";
 import type { ReportDecision, ReviewDocument, ReviewRecord } from "../../shared/review-artifact";
 import type { SessionsSlept } from "../../shared/sleep";
 import type { TimberConfigScope } from "../../shared/timber-config";
+import type { RebaseResult } from "../../shared/timber-rebase";
 import type { IndexAction } from "../../shared/index-writes";
 import type { GitOperation } from "../../shared/commit-staged";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
@@ -444,7 +445,7 @@ export type DialogRequest =
 	/** Remove a worktree. `repository` is the path of the primary checkout, `worktree` is `Worktree.id`. */
 	| { kind: "done-worktree"; repository: string; worktree: string }
 	/** Rebase a worktree with Timber, in a new session. Named as for Done. */
-	| { kind: "rebase-worktree"; repository: string; worktree: string }
+	| RebaseWorktreeRequest
 	/**
 	 * Run a sync action such as Pull in a worktree, after showing its Git
 	 * commands. Named as for Done. `ended` is set when a pull ran without the
@@ -473,7 +474,7 @@ export type DialogRequest =
 	 * as Issue tracking from the Issues board. The Machine section can be
 	 * opened at its Bitbucket login, from "PRs need Bitbucket sign-in".
 	 */
-	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: "tracking" | "bitbucket" }
+	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: SettingsFocusGroup; back?: RebaseWorktreeRequest }
 	/** The command palette: every worktree and action, searched by typing. */
 	| { kind: "palette" }
 	/**
@@ -523,6 +524,14 @@ export type DialogRequest =
 	| { kind: "send-review"; worktree: string }
 	/** Preview the findings the person decided to fix on a branch's review (issue 662) as one message, and paste it into one of the worktree's agents or copy it. `worktree` is `Worktree.id`. */
 	| { kind: "send-decisions"; worktree: string }
+	/**
+	 * Send a paused rebase's conflicts to one of the worktree's agents or a new
+	 * one, once Timber has backed the worktree up (issue 779). `worktree` is
+	 * `Worktree.id`; `path` is its registered path, which the backup command
+	 * names. `conflicts` and `note` are as the Rebase dialog had them, and
+	 * `back` reopens that dialog on Cancel.
+	 */
+	| { kind: "send-rebase-conflicts"; repository: string; worktree: string; path: string; conflicts: readonly string[]; note: string; back?: RebaseWorktreeRequest }
 	/** Compare an arena's attempts and keep one. `arena` is the arena's name as Timber lists it. */
 	| { kind: "arena-compare"; repository: string; arena: string }
 	/**
@@ -588,7 +597,34 @@ export type DialogRequest =
 
 /** The sections of the Settings dialog, in the order they are listed. */
 export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "multiplexers", "chops", "shortcuts", "phone", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
+/**
+ * Rebase a worktree. `paused` opens it on a rebase already stopped on
+ * conflicts, with its files, worktree name, and note, as the Send dialog and
+ * Settings give it back when they close (issue 779), since the dialog keeps
+ * them only while it is open.
+ */
+export interface RebaseWorktreeRequest {
+	kind: "rebase-worktree";
+	repository: string;
+	worktree: string;
+	paused?: { conflicts: Extract<RebaseResult, { outcome: "conflicts" }>; label: string; note: string };
+}
+
+/** The dialog a closed one gives back, such as the paused Rebase dialog after Send to agent's Cancel or the Settings its link opened. */
+export function dialogBack(dialog: DialogRequest | null): DialogRequest | null {
+	if (dialog?.kind === "settings" || dialog?.kind === "send-rebase-conflicts") return dialog.back ?? null;
+	return null;
+}
+
 export type SettingsSection = typeof SETTINGS_SECTIONS[number];
+
+/**
+ * The groups Settings can be opened at, which take the focus once read:
+ * Issue tracking from the Issues board, the Bitbucket login, the Coding
+ * assistant, and Agents' Rebase conflicts from the Rebase dialog (issue 779),
+ * the machine's or the repository's, whichever `[agent]` is in effect.
+ */
+export type SettingsFocusGroup = "tracking" | "bitbucket" | "agent" | "rebase-conflicts" | "rebase-conflicts-repository";
 
 /**
  * Every view of a worktree, in the order of their tabs. "diff" is a tab only

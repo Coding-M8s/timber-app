@@ -577,7 +577,7 @@ describe("sending a review to a new agent", () => {
 		await settle();
 		expect(engine.pastedInto(agent!.id)).toEqual([]);
 		expect(store.getState().reviews[FEATURE.id]).toHaveLength(2);
-		expect(store.getState().toasts.map(toast => toast.text)).toContain(describeReviewNotPasted(promptEndedMessage("Claude Code", "review")));
+		expect(store.getState().toasts.map(toast => toast.text)).toContain(describeReviewNotPasted(`${promptEndedMessage("Claude Code", "review")} The notes are kept.`));
 	});
 
 	test("an agent that does not start says why, and the notes and the dialog stay", async () => {

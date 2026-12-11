@@ -14,22 +14,26 @@ export const REVIEW_WAITS_WARNING =
 export const NEW_REVIEW_AGENT_NOTE = "Starts it here, then pastes the review once it is ready. Command:";
 
 /** What the Send review dialog says with no agent running in the worktree and no default agent to start, by why there is none. */
-export function noReviewAgent(why: NoDefaultAgent): string {
-	if (typeof why === "object") return `No agent runs in this worktree, and ${describeMissingPick(why)}. Copy the review and paste it where you want it.`;
+export function noReviewAgent(why: NoDefaultAgent, next = "Copy the review and paste it where you want it."): string {
+	if (typeof why === "object") return `No agent runs in this worktree, and ${describeMissingPick(why)}. ${next}`;
 	switch (why) {
-		case "none-saved": return "No agent runs in this worktree, and none is saved in Settings, Agents. Copy the review and paste it where you want it.";
-		case "none-found": return "No agent runs in this worktree, and none of the agents in Settings, Agents was found. Copy the review and paste it where you want it.";
-		case "not-known": return "No agent runs in this worktree, and the app has not found out yet which agents are installed. Copy the review and paste it where you want it.";
+		case "none-saved": return `No agent runs in this worktree, and none is saved in Settings, Agents. ${next}`;
+		case "none-found": return `No agent runs in this worktree, and none of the agents in Settings, Agents was found. ${next}`;
+		case "not-known": return `No agent runs in this worktree, and the app has not found out yet which agents are installed. ${next}`;
 	}
 }
 
-/** Why a review starts no new agent, as `startReviewAgent` answers, by why there is no default agent. */
-export function noNewReviewAgent(why: NoDefaultAgent): string {
-	if (typeof why === "object") return `${describeMissingPick(why)}. Copy the review instead.`;
+/**
+ * Why text starts no new agent, as `startReviewAgent` answers, by why there
+ * is no default agent, and what to do `instead`: copy the review, or for
+ * rebase conflicts, which go only after a backup, pick a running agent.
+ */
+export function noNewReviewAgent(why: NoDefaultAgent, instead = "Copy the review instead"): string {
+	if (typeof why === "object") return `${describeMissingPick(why)}. ${instead}.`;
 	switch (why) {
-		case "none-saved": return "No agent is saved in Settings, Agents. Copy the review instead.";
-		case "none-found": return "None of the agents in Settings, Agents was found. Copy the review instead.";
-		case "not-known": return "The app could not find out which agents are installed. Copy the review instead, or send it again.";
+		case "none-saved": return `No agent is saved in Settings, Agents. ${instead}.`;
+		case "none-found": return `None of the agents in Settings, Agents was found. ${instead}.`;
+		case "not-known": return `The app could not find out which agents are installed. ${instead}, or send it again.`;
 	}
 }
 
@@ -52,7 +56,7 @@ export function describeReviewAgentStarted(name: string): string {
 
 /** Why a review does not start a second agent while another waits to paste one. */
 export function reviewAlreadyWaiting(name: string): string {
-	return `${name} is still waiting to paste a review here. Wait until it has, or close it.`;
+	return `${name} is still waiting to paste text here. Wait until it has, or close it.`;
 }
 
 /** Why a new agent's review was not pasted, in a toast. */
