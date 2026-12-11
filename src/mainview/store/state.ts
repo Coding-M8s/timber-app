@@ -1410,6 +1410,15 @@ export function chipsOf(state: Pick<AppState, "terminals" | "savedChips" | "sett
 }
 
 /**
+ * Whether a worktree has a sleeping chip of an agent: one from Settings, or
+ * one typed into a Terminal chip, such as an arena attempt's agent saved at
+ * quit (issue 791), which Start brings back in its conversation.
+ */
+export function sleepsAnAgent(state: Pick<AppState, "terminals" | "savedChips" | "settledChips">, worktreeId: string): boolean {
+	return chipsOf(state, worktreeId).some(chip => chip.kind === "sleeping" && (chip.chip.saved.kind === "agent" || chip.chip.saved.typed !== undefined));
+}
+
+/**
  * The worktrees where an agent's turn runs (issue 559), less the selected
  * one, which the main process checks for edits already: it checks these too,
  * so their rows' editing marks keep up. As the part of `Attention` that says

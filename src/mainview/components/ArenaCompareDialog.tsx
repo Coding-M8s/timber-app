@@ -6,7 +6,7 @@ import {
 	ARENA_BETA_NOTE, BETA, PICK_NOTE, PICK_NO_RENAME_NOTE, describeAttemptSession, describeCarried, pickFailure, pickRenameNote, pickRunningLabel, pickTakesArenaName, offersAttemptAgent, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor,
 } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
-import { sessionsOf } from "../store/state";
+import { sessionsOf, sleepsAnAgent } from "../store/state";
 import { OperationDialog } from "./OperationDialog";
 
 /** One attempt's row: what Timber compared, and what the app knows of it. */
@@ -15,6 +15,8 @@ export interface CompareRow {
 	/** The listed worktree at the attempt's path, or null when it is gone. */
 	worktree: Worktree | null;
 	sessions: readonly TerminalSession[];
+	/** Whether a chip of an agent sleeps in its worktree (`sleepsAnAgent`). */
+	asleep: boolean;
 	/** What the last pick did to it, or null. */
 	outcome: PickedAttempt | null;
 }
@@ -80,7 +82,7 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 					<tbody>
 						{rows.map(row => {
 							const { attempt, worktree, outcome } = row;
-							const session = describeAttemptSession(row.sessions);
+							const session = describeAttemptSession(row.sessions, row.asleep);
 							const counts = attempt.comparison ? describeAttemptComparison(attempt.comparison) : null;
 							const usable = worktree !== null && !attempt.removed;
 							return (
@@ -170,7 +172,7 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 	const attempts = inspection?.state === "inspected" ? inspection.attempts : [];
 	const rows: CompareRow[] = attempts.map(attempt => {
 		const worktree = listed.find(candidate => candidate.path === attempt.path) ?? null;
-		return { attempt, worktree, sessions: worktree ? sessionsOf(state, worktree.id) : [], outcome: outcomes.find(outcome => outcome.label === attempt.label) ?? null };
+		return { attempt, worktree, sessions: worktree ? sessionsOf(state, worktree.id) : [], asleep: worktree !== null && sleepsAnAgent(state, worktree.id), outcome: outcomes.find(outcome => outcome.label === attempt.label) ?? null };
 	});
 	// As the main process does: every session in the other attempts ends, and the chosen one's stay.
 	const chosenPath = attempts.find(attempt => attempt.label === choosing)?.path;

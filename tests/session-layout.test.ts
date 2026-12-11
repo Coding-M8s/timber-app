@@ -48,7 +48,7 @@ function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
 }
 
 const session = (id: string, worktree: string, more: Partial<RunningSession> = {}): RunningSession => ({
-	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, workflow: null, ...more,
+	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, label: null, workflow: null, ...more,
 });
 const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: CLAUDE, conversationFolder: "/home/a/.claude", ...more });
 const codex = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Codex", resumable: "codex", program: "codex", conversationFolder: "/home/a/.codex", ...more });
@@ -895,8 +895,8 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 
 	describe("an arena attempt's agent, before its winner takes the arena's name (issue 530)", () => {
 		/** The agent Timber started for an attempt: the session's own process, with Timber's arguments and the task after `--`. */
-		const attempt = (id: string, pid: number, program: "claude" | "codex") => session(id, "w1", {
-			kind: "agent", agent: null, pid, attempt: true, program, resumable: null, conversationFolder: `${HOME}/.${program}`,
+		const attempt = (id: string, pid: number, program: "claude" | "codex", label: string | null = null, worktree = "w1") => session(id, worktree, {
+			kind: "agent", agent: null, pid, attempt: true, label, program, resumable: null, conversationFolder: `${HOME}/.${program}`,
 		});
 
 		test("sleeps only when asked to, as its agent typed into a Terminal chip, in the conversation of its own process", () => {
@@ -916,6 +916,45 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			}).sleep(["a"], { attempts: true });
 			expect(outcomes).toMatchObject([{ id: "a", outcome: "asleep", saved: { ...typed("codex", FOUND), asleep: true } }]);
 			expect(found).toMatchObject([{ store: "codex-sessions", cwd: "/r/w1", folder: `${HOME}/.codex` }]);
+		});
+
+		test("at quit a running one is saved as its agent typed into a Terminal chip, under its chip's name, without the task (issue 791)", async () => {
+			live = [attempt("a", 300, "claude", "claude-1")];
+			typedLayout({ 300: [program(300, ["claude", "--model", "opus", "--", "the task"])] }, { byProcess: () => CLAUDE }).save();
+			const sessions = (await saved())?.w1?.sessions;
+			expect(sessions).toEqual([{ ...typed("claude", CLAUDE), name: "claude-1" }]);
+			expect(JSON.stringify(sessions)).not.toContain("the task");
+			// Its own process is read alone, never as a terminal's foreground.
+			expect(seen.at(-1)).toEqual({ leaders: [], self: [300] });
+		});
+
+		test("at quit one whose conversation cannot be found, or that is not the agent Timber named, is left out", async () => {
+			live = [attempt("a", 300, "codex"), attempt("b", 301, "claude", "claude-1", "w2")];
+			typedLayout({ 300: [program(300, ["codex"])], 301: [program(301, ["vim"], { cwd: "/r/w2" })] }, { findTyped: () => null }).save();
+			expect(await saved()).toBeUndefined();
+		});
+
+		test("at quit two of the same program in different worktrees each keep their own conversation", async () => {
+			const other = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a12";
+			live = [attempt("a", 300, "claude", "claude-1"), attempt("b", 301, "claude", "claude-2", "w2")];
+			const processes = { 300: [program(300, ["claude"])], 301: [program(301, ["claude"], { cwd: "/r/w2" })] };
+			typedLayout(processes, { byProcess: (_store, process) => process.pid === 300 ? CLAUDE : other }).save();
+			const worktrees = await saved();
+			expect(worktrees?.w1?.sessions).toEqual([{ ...typed("claude", CLAUDE), name: "claude-1" }]);
+			expect(worktrees?.w2?.sessions).toEqual([{ ...typed("claude", other), name: "claude-2" }]);
+		});
+
+		test("at quit one the person renamed keeps the name they gave", async () => {
+			live = [attempt("a", 300, "claude", "claude-1")];
+			live[0] = { ...live[0]!, name: "the fast one" };
+			typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).save();
+			expect((await saved())?.w1?.sessions).toEqual([{ ...typed("claude", CLAUDE), name: "the fast one" }]);
+		});
+
+		test("asleep it keeps no name, so Pick's winner does not keep the attempt's label", () => {
+			live = [attempt("a", 300, "claude", "claude-1")];
+			const outcomes = typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).sleep(["a"], { attempts: true });
+			expect(outcomes).toEqual([{ id: "a", outcome: "asleep", tag: { worktree: "w1", index: 0 }, saved: { ...typed("claude", CLAUDE), asleep: true } }]);
 		});
 
 		test("one whose process is not the agent Timber named, or runs elsewhere, stays awake", () => {
@@ -1052,13 +1091,6 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			// A prompt among the workflow's arguments may pick a conversation; a wrapper that runs no agent Timber knows.
 			typedLayout({ 300: [program(300, ["codex", "/review"])], 301: [program(301, ["vim"])] }, { findTyped: () => FOUND }).save();
 			expect(await saved()).toBeUndefined();
-		});
-
-		test("at quit an arena attempt's agent is still not read", async () => {
-			live = [session("a", "w1", { kind: "agent", agent: null, pid: 300, attempt: true, program: "claude", resumable: null, conversationFolder: `${HOME}/.claude` })];
-			typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).save();
-			expect(await saved()).toBeUndefined();
-			expect(seen).toEqual([]);
 		});
 	});
 });

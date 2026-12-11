@@ -74,7 +74,7 @@ export interface SleepMarks {
 const IDLE_LIMIT = 24 * 60;
 
 export type SavedSession = SleepMarks & (
-	/** A shell, or one an agent was typed into (`typed`). `name` only when the person renamed the chip. An older version reads it as a shell. */
+	/** A shell, or one an agent was typed into (`typed`). `name` only when the person renamed the chip, or it is the chip of an agent from Timber's own command read as typed (issues 640, 791). An older version reads it as a shell. */
 	| { kind: "terminal"; name?: string; missed?: number; typed?: SavedTyped }
 	/**
 	 * An agent by its name in Settings. `conversation` is a UUID, only when one is known.
@@ -245,7 +245,7 @@ export interface LiveSession {
 	agent: string | null;
 	/** The agent's own conversation id, when one is known. */
 	conversation: string | null;
-	/** Only when the person renamed the chip. */
+	/** When the person renamed the chip; also the chip's name of a workflow's own agent (issue 640), and of an arena attempt's agent at quit (issue 791), read as typed. */
 	name: string | null;
 	/** The saved session it opened again, when it did. */
 	restored?: RestoreTag | null;

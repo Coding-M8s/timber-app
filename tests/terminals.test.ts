@@ -1594,8 +1594,8 @@ sleep 5
 				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
 				expect(asked).toEqual([{ repository, worktree, ...wanted }]);
 				expect(result.session).toMatchObject({ kind: "agent", name: "codex-1", path: worktree, shell: script });
-				// Running, it is an attempt's agent, which a pick that moves the winner puts to sleep as typed.
-				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ attempt: true });
+				// Running, it is an attempt's agent, which a pick that moves the winner puts to sleep as typed, and which the save at quit keeps under its label (issue 791).
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ attempt: true, label: "codex-1", name: null });
 				await seen(result.session.id, "workflow=unset");
 				expect(printed(result.session.id)).toContain(`fake-arena-agent in ${worktree} args [--task file] [/private/task.txt]`);
 				expect(printed(result.session.id)).toContain("arena=demo attempt=codex-1 workflow=unset");
@@ -1711,7 +1711,7 @@ sleep 5
 				expect(sessions.list()[0]).toMatchObject({ id: result.session.id, name: "Terminal", state: { kind: "running" }, endedAgent: { name: "codex-1", agent: null, exitCode: 3 } });
 				expect(printed(result.session.id)).toContain("codex-1 exited with code 3.");
 				// The shell left is no attempt's agent.
-				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ attempt: false });
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ attempt: false, label: null });
 				// The shell does not get the attempt's own environment changes.
 				sessions.write(result.session.id, "echo arena=${TIMBER_ARENA-unset}\r");
 				expect(await until(() => printed(result.session.id).includes("arena=unset\r\n"))).toBe(true);
@@ -1811,7 +1811,7 @@ sleep 5
 			const session = await openWith({ agent: "Claude Code" });
 			await shows(session.id, `ARGS:--session-id ${NEW} --model opus`);
 			expect(session.command).toBe(`'${join(root, "resume bin", "claude")}' --session-id ${NEW} --model opus`);
-			expect(sessions.running()).toEqual([{ id: session.id, worktree: `id:${worktree}`, path: worktree, kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude"), startedAt: 1234, name: null, restored: null, pid: expect.any(Number), typed: null, attempt: false, workflow: null }]);
+			expect(sessions.running()).toEqual([{ id: session.id, worktree: `id:${worktree}`, path: worktree, kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude"), startedAt: 1234, name: null, restored: null, pid: expect.any(Number), typed: null, attempt: false, label: null, workflow: null }]);
 		});
 
 		test("Claude Code goes back to a conversation that is there", async () => {

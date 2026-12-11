@@ -1819,8 +1819,12 @@ logins. The app never reads a tracker login and never signs in.
   - its agent's status, from its newest agent session, in the sidebar's
     shape, color, and words (Working, Needs you: approval, Done, Stopped),
     "Running" for one that reports nothing, "Not started" with no agent
-    session, and quiet once a Done was seen. A tile that needs you has an
-    amber border;
+    session, and quiet once a Done was seen. An agent the person typed
+    into a Terminal chip counts as its agent too. While an agent's chip
+    sleeps there, as after a restart, and no agent session is open, the
+    tile says "Asleep" and "Its agent is asleep. Open the attempt and
+    Start brings it back in its conversation." (issue 791).
+    A tile that needs you has an amber border;
   - a live, read-only view of that session's screen, at the session's own
     size, shrunk to the tile's width, with the rows down to its cursor in
     sight. It takes no keys and draws only while the tile is on screen.
@@ -1834,7 +1838,7 @@ logins. The app never reads a tracker login and never signs in.
   - "Open", which selects the attempt and shows its Workspace tab with
     that session chosen and taking the keyboard, and "Start agent" where
     Compare offers it: for a tool Timber names, while nothing runs in the
-    attempt. Start agent starts it with Timber's command and the dashboard
+    attempt and no agent's chip sleeps there. Start agent starts it with Timber's command and the dashboard
     stays, so it can be watched there.
   A manual attempt says "A manual attempt has no agent. Open it to work in
   it yourself." and offers only Open. An attempt whose worktree Git no
@@ -3017,7 +3021,10 @@ logins. The app never reads a tracker login and never signs in.
   Timber's, commits, committed and uncommitted changes against the arena's
   base, and untracked files as their own count. "Open in Changes" selects the
   attempt and shows its changes in the side panel; "Start agent" starts its agent when none
-  runs. "Keep this one" compares again, then shows the exact `timber arena
+  runs. An attempt whose agent's chip sleeps, as after a restart, reads
+  "Agent asleep" and counts as running, so Start agent is not offered and
+  the task does not run again beside it (issue 791).
+  "Keep this one" compares again, then shows the exact `timber arena
   pick <arena> --winner <label>`, which attempts it removes, which of the
   app's sessions it ends first (every one in the other attempts, agents and
   shells), and which it keeps open (the chosen attempt's), behind a button
@@ -4159,7 +4166,15 @@ workflow's own agent always stays awake with that reason. A workflow's
 own agent that is still running when the app quits comes back after a
 restart the same way, as a sleeping chip under its chip's name that Start
 brings back in its conversation; one whose conversation is not found does
-not come back. For
+not come back. An arena attempt's agent still running at quit comes back
+the same way (issue 791): as its agent typed into a Terminal chip under
+its label, such as codex-1, in the attempt's worktree, never with the task
+or Timber's other arguments, so Start resumes its conversation and never
+reruns the task. One whose conversation is not found, such as a one-turn
+Amp mid-turn, does not come back, as before. Put to sleep for Keep, it
+keeps no name, as before, unless it came back from a restart, whose chip
+keeps its label as a name. On macOS and Windows finding it reads /proc, so
+nothing changes there. For
 a session that is working or waits for the person it says "It is working:
 sleeping stops it." and asks nothing more. Snooze sits before Done in a
 worktree's menu and reads Wake while the worktree is snoozed. A snoozed row

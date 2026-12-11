@@ -5287,7 +5287,17 @@ run from `src/bun/arenas.ts`.
   `describeArenaSummary`), which match attempts to worktrees by path as
   the sidebar does and keep a tile for an attempt with none. A tile's
   status is `shownStatus` of the attempt's newest agent session, as the
-  sidebar's. The changes are `inspectArena`'s counts, read when the
+  sidebar's; a session is an agent's by `isAgentSession` in
+  `src/mainview/arena-format.ts`, which Compare uses too: started as an
+  agent (an attempt's agent started again after a restart is one), ended
+  leaving a shell (`endedAgent`), or typed into a Terminal chip by the
+  person (`typed`, issue 791). Both read `sleepsAnAgent` from
+  `src/mainview/store/state.ts`: with nothing running, a sleeping chip of
+  an agent in the attempt makes `describeAttemptSession` say "Agent
+  asleep" and count as running, so `offersAttemptAgent` does not offer
+  Start agent beside it; with no agent session, the tile is "Asleep"
+  (bucket `asleep`).
+  The changes are `inspectArena`'s counts, read when the
   dashboard opens, when Compare closes, and 1.5 seconds after an attempt's
   head or changed files in the list change; only the newest answer is
   kept. Open is `revealSession`, or `select` and the Workspace tab for an
@@ -5367,6 +5377,11 @@ run from `src/bun/arenas.ts`.
   conversation. It comes back by the agent's own name in that conversation,
   without Timber's arguments, so not with the attempt's model or other
   options. One whose conversation is not found keeps the pick from running.
+  Asleep it keeps no name, as any typed agent (`RunningSession.label` is
+  used only at quit, issue 791), so the moved chip does not keep the
+  attempt's label. One that came back from a restart is a chip saved
+  under its label, which it keeps as a name the person gave, so it keeps
+  the label through a later Keep.
   Finding it reads /proc, so on macOS and Windows an attempt's agent still
   running in the winner keeps Keep from running until it is closed.
   Checked on 2026-12-04 by moving a folder and going back by id from the
@@ -8769,8 +8784,22 @@ each starts when it is shown.
     conversation comes back after a restart as its agent typed into a
     Terminal chip under its chip's name; one not found is left out of the
     file, as an agent with no name always was. An arena attempt's agent is
-    still read only when asked to sleep. Finding it reads /proc, so on
-    macOS and Windows it stays awake and is not saved at quit.
+    read at quit too (issue 791), though only with `attempts` when asked to
+    sleep: found in its conversation, it is saved as its agent typed into
+    a Terminal chip under its chip's name, its label such as codex-1
+    (`RunningSession.label`, set from the chip's name while it runs an
+    attempt's agent; `underLabels` in `session-layout.ts` puts it in
+    `name` at quit only), and Start brings it back by the agent's own name
+    without the task or Timber's other arguments. Not found, as for a
+    one-turn tool such as Amp mid-turn or an agent with no resume recipe,
+    it is left out of the file, as before. The mock engine saves both as
+    they would sleep (`savedAtQuit` in `mock-terminals.ts`). All the typed
+    agents read at quit share one search deadline
+    (`CONVERSATION_SEARCH_MILLISECONDS`): Claude Code is found by its
+    process at once, while a Codex attempt is searched for, so with many
+    attempts some may run out of time and be left out. Finding them reads
+    /proc, so on macOS and Windows they stay awake and are not saved at
+    quit.
   - *How.* `createSessionSleep` (`src/bun/session-sleep.ts`) takes one
     request at a time. The layout keeps each slept session in the carry
     (`SavedCarry.put`, `src/shared/saved-sessions.ts`) with `asleep`, at the

@@ -60,6 +60,23 @@ describe("an arena's tiles in words", () => {
 		expect(describeArenaSummary(tiles)).toBe("1 needs you, 1 working, 1 running, 1 ended, 1 not started");
 	});
 
+	test("an attempt whose agent's chip sleeps counts and offers no Start agent, and an agent typed into a Terminal chip is its agent (issue 791)", () => {
+		const attempts = [attempt("codex-1"), attempt("codex-2")];
+		const worktrees = attempts.map(each => worktree(each.path));
+		const typed = session("t", "/w/codex-2", { kind: "terminal", typed: { program: "codex", executable: "codex" } });
+		const tiles = arenaTiles("demo", attempts, worktrees, listed => listed.path === "/w/codex-2" ? [typed] : [], {}, null, listed => listed.path === "/w/codex-1");
+		expect(tiles.map(tile => [tile.words, tile.bucket, tile.offersAgent, tile.session?.id ?? null])).toEqual([
+			["Asleep", "asleep", false, null],
+			["Running", "running", false, "t"],
+		]);
+		expect(tiles[0]!.note).toBe("Its agent is asleep. Open the attempt and Start brings it back in its conversation.");
+		expect(describeArenaSummary(tiles)).toBe("1 running, 1 asleep");
+		// Beside a shell that runs, with no agent session, it is still the sleeping agent the tile shows.
+		const shell = session("s", "/w/codex-1", { kind: "terminal" });
+		const [beside] = arenaTiles("demo", [attempts[0]!], [worktrees[0]!], () => [shell], {}, null, () => true);
+		expect([beside!.words, beside!.offersAgent]).toEqual(["Asleep", false]);
+	});
+
 	test("a manual attempt says it has no agent and never offers one", () => {
 		const manual = attempt("manual-1", { tool: "manual", preset: "manual" });
 		const [tile] = tilesOf([manual], [worktree(manual.path)], []);
