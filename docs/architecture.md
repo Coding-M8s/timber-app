@@ -7183,7 +7183,9 @@ edited and saved in a small editor.
   as a `mousedown` handler. The name at the cursor is the syntax tree's
   leaf there (`nameAt` in `src/mainview/definition-lookup.ts`), so PHP's
   `$x` is whole, else `wordAt`. `definitionInTree`, pure, reads the tree
-  `ensureSyntaxTree` parses to the end (200 ms at most): a leaf defines
+  `ensureSyntaxTree` parses to the end (200 ms at most; before the
+  language's grammar has loaded there is no tree, and F12 says to press
+  it again rather than look elsewhere): a leaf defines
   its name when its grammar tags it `definition(...)`
   (`@lezer/highlight`'s `getStyleTags`), or when a rule of its language
   (`RULES`, by the name `@codemirror/language-data` gives it) says so,

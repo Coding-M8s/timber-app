@@ -80,6 +80,11 @@ export function goToDefinition(view: NavigationView, setup: NavigationSetup, at 
 	const from = placeOf(state, setup.path);
 	const asked = placeOf(state, setup.path, at);
 	const tree = setup.language === null ? null : ensureSyntaxTree(state, state.doc.length, PARSE_MILLISECONDS);
+	// The grammar loads after the file shows; until then the file's own definitions cannot be read.
+	if (setup.language !== null && tree === null) {
+		setup.say(`The ${setup.language} syntax is still loading; press F12 again in a moment`);
+		return true;
+	}
 	const here = tree === null ? null : definitionInTree(tree, (start, end) => state.sliceDoc(start, end), wanted, setup.language);
 	if (here?.kind === "found") {
 		setup.store.jumpedInFile(setup.worktreeId, from);

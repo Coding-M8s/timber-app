@@ -130,6 +130,14 @@ describe("the lookups, driven without a window", () => {
 		expect(asked.said.at(-1)).toBeNull();
 	});
 
+	test("before the file's grammar has loaded, F12 says so rather than looking elsewhere", () => {
+		const view = viewOf(EditorState.create({ doc: "function f(count) { return count; }", selection: { anchor: 28 } }));
+		const { setup, asked } = setupWith("TypeScript");
+		goToDefinition(view, setup);
+		expect(asked.said).toEqual(["The TypeScript syntax is still loading; press F12 again in a moment"]);
+		expect(asked.definitions).toEqual([]);
+	});
+
 	test("no name at the cursor says so, for F12 and Shift+F12", () => {
 		const view = viewOf(EditorState.create({ doc: "  ;  " }));
 		const { setup, asked } = setupWith(null);
