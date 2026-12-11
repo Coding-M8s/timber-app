@@ -5170,9 +5170,12 @@ run from `src/bun/arenas.ts`.
   such as a broken install, also reads as older, and the dialog offers the
   three without a word. A run that was stopped, or a record that cannot be read, is
   a failure. `offeredArenaTools` offers, in Timber's order, each agent of the
-  registry whose `arenaTool` the list has and that stays open, since every
-  attempt runs in a session of its own; a tool Timber lists without a row
-  (Qwen Code, Amp, and Pi on Timber's main branch) is not offered. An older
+  registry whose `arenaTool` the list has, and a tool Timber lists without a
+  row is not offered. One that ends after its task (`interactive: false`,
+  Amp in Timber 0.5.0 and 0.5.1) is offered too, as "Amp (one turn, no replies)",
+  since its session goes on as a shell with its output: an agent that ends
+  by itself always does, its mark kept through `endedAgent`, and Compare
+  then offers no Start agent, since the shell counts as running. An older
   Timber, and a list that could not be read, offer the three every Timber
   with arenas for apps runs, and the dialog says why for a failure. The
   Arena mode reads the tools and the presets together, once, when it first
@@ -9096,10 +9099,17 @@ after a restart, with letters for its mark. Each row has:
   program's, as above.
 - **`arenaTool`**: its tool for `timber arena new --tool`, as Timber names
   it, or null when Timber runs no arena of it natively. Every row but
-  Antigravity CLI's has one, equal to its id. Amp's is not offered in an
-  arena group, since Timber lists it as not interactive. An arena group
-  offers the tool only while the Timber found lists it (see
-  [arenas](#arenas), "Which tools a group offers").
+  Antigravity CLI's has one, equal to its id. An arena group offers the
+  tool only while the Timber found lists it (see [arenas](#arenas), "Which
+  tools a group offers").
+- **`arenaModelExample`**: a model written as its arena tool takes it,
+  `provider/model`, which the arena dialog shows under a group of it, with
+  `required` when Timber refuses any other form; null when any model name
+  will do. Amp's is `openai/gpt-6-astra`, required (Timber 0.5.1: "Amp
+  models are written provider/name, such as openai/gpt-6-astra."); Pi's is
+  `deepseek/deepseek-v4-pro`, not required (Pi 1.7.0's help says `--model`
+  supports `provider/id`, and `pi --list-models deepseek` lists it), checked on
+  2026-12-11. Only an example, never sent.
 - **`mark`**: the official mark as SVG path data (`paths`, each with its
   own `fillRule` or `opacity` when the maker's has one), its view box, its
   fill (a color, `currentColor` for the theme's text color, or the maker's

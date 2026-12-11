@@ -183,6 +183,13 @@ export function newArenaRefusal(list: ArenaList, typed: string, arenaName: strin
 	if (groups.some(group => group.kind === "tool" && !runs.includes(group.tool))) return `No matching agent tool. Choices: ${runs.join(", ")}.`;
 	const effortless = groups.find(group => group.kind === "tool" && group.effort !== null && native.some(entry => entry.tool === group.tool && !entry.effort));
 	if (effortless?.kind === "tool") return `${AGENTS.find(agent => agent.arenaTool === effortless.tool)?.name ?? effortless.tool} effort is not supported in arena; use its native default.`;
+	// A model in a form the tool refuses, as Timber 0.5.1 checks Amp's: provider/name.
+	for (const group of groups) {
+		if (group.kind !== "tool" || group.model === null) continue;
+		const agent = AGENTS.find(candidate => candidate.arenaTool === group.tool);
+		const example = agent?.arenaModelExample;
+		if (agent && example?.required && !/^[^/\s]+\/\S+$/u.test(group.model.trim())) return `${agent.name} models are written provider/name, such as ${example.model}.`;
+	}
 	if (list.state === "listed" && arenaOf(list, arenaName)) return "Arena already exists; inspect its retained state or choose another name.";
 	return null;
 }

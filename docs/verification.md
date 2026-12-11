@@ -13910,3 +13910,61 @@ Run on 2026-12-11, Linux with Bun 1.4.5:
   the List already scrolls sideways before any label is added, as its
   other columns need more than the panel's 991px; four long labels (each
   chip up to 160px) still add to that in a narrow window.
+
+## Arena tools for Qwen Code, Amp, and Pi (issue 358)
+
+Run on 2026-12-11, Linux x64 with Bun 1.4.5:
+
+- `timber __app-arena tools` from the bundled Timber 0.5.0
+  (`bun scripts/fetch-timber.ts`, then `vendor/timber/v0.5.0/linux-x64/timber`)
+  and the installed Timber 0.5.1 both listed `qwen`, `amp`, and `pi`, with
+  `amp` as `interactive: false` and none with effort. `__app-arena models`
+  lists no models for any of the three.
+- Timber 0.5.1 in a new temporary repository, with stand-in `qwen` and
+  `amp` on the PATH and the real Pi 1.7.0
+  (`@earendil-works/pi-coding-agent`, installed in a scratch folder):
+  - `timber arena new --tool=amp --model=gpt-6 ...` failed with "Amp
+    models are written provider/name, such as openai/gpt-6-astra." and
+    made no worktree.
+  - `timber arena new --tool=qwen --model=qwen3-coder --tool=amp
+    --model=openai/gpt-6-astra --tool=pi --model=deepseek/deepseek-v4-pro
+    --runs=1 ... --no-agent` made three attempts.
+  - `__app-arena launch` gave `qwen --model qwen3-coder
+    --prompt-interactive=<prompt>`, `amp --model openai/gpt-6-astra
+    --execute <prompt>`, and `pi --model deepseek/deepseek-v4-pro --
+    <prompt>`.
+- Pi 1.7.0: `pi --help` says `--model` supports `provider/id`; with a
+  dummy `DEEPSEEK_API_KEY` in an empty home, `pi --list-models deepseek`
+  listed `deepseek-flash` and `deepseek-v4-pro`.
+- `bun run test` on the 26 test files that import the arena or registry
+  modules (`tests/agent-conversations.test.ts tests/agent-icon.test.tsx
+  tests/agent-marks-browser.test.ts tests/agent-registry.test.ts
+  tests/agent-sign-in.test.tsx tests/agent-usage-key.test.ts
+  tests/agent-usage-parse.test.ts tests/agent-worktree-rows.test.tsx
+  tests/arena-issue-suggestions-browser.test.ts
+  tests/arena-issue-suggestions.test.tsx tests/arena-models-format.test.ts
+  tests/arenas-parse.test.ts tests/arenas.test.ts tests/arenas-view.test.tsx
+  tests/generate-text.test.ts tests/mock-arenas.test.ts
+  tests/mock-terminals.test.ts tests/mode-switch-focus-browser.test.ts
+  tests/opencode-status-hook.test.ts tests/open-request.test.ts
+  tests/phone-screens-browser.test.ts tests/plan-limits.test.tsx
+  tests/slack-answer.test.ts tests/status-hook-files.test.ts
+  tests/status-hooks.test.ts tests/terminals.test.ts`): 720 passed, 0
+  failed. New and changed tests: the mock refuses an Amp model not
+  written provider/name in Timber's words, as Timber 0.5.1 did above, and
+  takes any for Pi and Qwen Code; Amp offered with `interactive: false` and
+  labeled "Amp (one turn, no replies)"; a Timber listing only the seven
+  earlier tools, or an older one, offers none of the three; the notes
+  under groups of Amp and Pi; the registry's model examples; an arena of
+  all seven newer tools through the mock, each attempt's chip with its
+  agent's mark; stand-in `qwen` and `pi` started as attempts in real
+  sessions; and a stand-in `amp` that does its turn and ends, whose
+  session goes on as a running shell with `endedAgent` naming `amp` and
+  its output kept.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
+  origin/main`: passed.
+- Not run: the real Qwen Code and Amp, which are not installed here, and a
+  real model through Pi, which needs a sign-in; the desktop app; Windows
+  and macOS. The agent versions named are those of issue 356's runs (Qwen
+  Code 0.28.4, Amp 0.0.1795809628-g8ae72c) and Pi 1.7.0 here.

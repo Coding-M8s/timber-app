@@ -81,10 +81,14 @@ export function toolsUnreadNote(problem: string): string {
 /** A fresh group, run twice so a new arena has the two attempts it needs: the first tool offered, or a manual one when none is. */
 export const firstGroupDraft = (tools: readonly OfferedArenaTool[]): ArenaGroupDraft => ({ choice: tools[0] ? toolChoice(tools[0].tool) : MANUAL, model: "", effort: "", runs: "2" });
 
-/** The choices a group offers: the tools the Timber found runs, by their agents' names, then a manual attempt, then the repository's saved presets. */
+/**
+ * The choices a group offers: the tools the Timber found runs, by their
+ * agents' names, then a manual attempt, then the repository's saved presets.
+ * A tool that ends after its task says so, as Timber's own picker does.
+ */
 export function groupChoices(tools: readonly OfferedArenaTool[], presets: readonly ArenaPreset[]): { value: string; label: string }[] {
 	return [
-		...tools.map(tool => ({ value: toolChoice(tool.tool), label: tool.name })),
+		...tools.map(tool => ({ value: toolChoice(tool.tool), label: tool.interactive ? tool.name : `${tool.name} (one turn, no replies)` })),
 		{ value: MANUAL, label: "Manual (no agent)" },
 		...presets.map(preset => ({ value: presetChoice(preset.name), label: `Preset: ${preset.name} (${preset.tool})` })),
 	];
@@ -105,6 +109,23 @@ export function modelTool(choice: string): string | null {
 /** Whether a group's choice takes an effort: only a coding tool Timber can ask for one. */
 export function takesEffort(choice: string, tools: readonly OfferedArenaTool[]): boolean {
 	return offeredOf(choice, tools)?.effort === true;
+}
+
+/**
+ * What a group of a tool says under its fields, or null for nothing: how its
+ * model is written, when its agent's row has an example, and that a tool
+ * which ends after its task leaves its session as a shell.
+ */
+export function groupNote(choice: string, tools: readonly OfferedArenaTool[]): string | null {
+	const offered = offeredOf(choice, tools);
+	if (offered === undefined) return null;
+	const example = AGENTS.find(agent => agent.id === offered.agent)?.arenaModelExample ?? null;
+	const model = example === null ? null
+		: example.required ? `${offered.name} models are written provider/name, such as ${example.model}.`
+		: `A model for ${offered.name} can name its provider too, as provider/model, such as ${example.model}.`;
+	const oneTurn = offered.interactive ? null : `${offered.name} runs the task for one turn and takes no replies. Its session then becomes a shell.`;
+	const parts = [model, oneTurn].filter(part => part !== null);
+	return parts.length === 0 ? null : parts.join(" ");
 }
 
 /**

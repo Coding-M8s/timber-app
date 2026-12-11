@@ -8856,6 +8856,12 @@ pre:focus-visible {
 	min-width: 0;
 }
 
+/* How the group's tool takes a model, or that it ends after its task: a line of its own, under the fields. */
+.arena-group-note {
+	flex-basis: 100%;
+	margin: 0;
+}
+
 .arena-group .field:first-child {
 	flex-basis: 100%;
 }

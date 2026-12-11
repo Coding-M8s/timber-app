@@ -534,12 +534,14 @@ export interface OfferedArenaTool {
 	/** The agent's name, as Settings, Agents says it. */
 	name: string;
 	effort: boolean;
+	/** Whether it stays open after the task; false for one that runs one turn and ends, such as Amp. */
+	interactive: boolean;
 }
 
 /**
  * The tools an arena group offers, in Timber's order: each agent of the
- * registry whose `arenaTool` the Timber found lists, and only one that stays
- * open for the person, since every attempt runs in a session of its own. An
+ * registry whose `arenaTool` the Timber found lists. One that ends after its
+ * task is offered too: its session goes on as a shell, with its output. An
  * older Timber, and a list that could not be read, offer what every Timber
  * with arenas for apps runs.
  */
@@ -547,8 +549,8 @@ export function offeredArenaTools(list: ArenaToolList): OfferedArenaTool[] {
 	const entries = list.state === "listed" ? list.tools : OLDER_ARENA_TOOLS;
 	return entries.flatMap(entry => {
 		const agent = AGENTS.find(candidate => candidate.arenaTool === entry.tool);
-		if (agent === undefined || !entry.interactive) return [];
-		return [{ tool: entry.tool, agent: agent.id, name: agent.name, effort: entry.effort }];
+		if (agent === undefined) return [];
+		return [{ tool: entry.tool, agent: agent.id, name: agent.name, effort: entry.effort, interactive: entry.interactive }];
 	});
 }
 
