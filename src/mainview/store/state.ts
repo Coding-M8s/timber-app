@@ -157,7 +157,7 @@ export type UnsavedFileStep = { kind: "close" } | { kind: "load" } | { kind: "op
  * a name's definitions, shown until the text or whole words change.
  */
 export interface SearchFilesStart {
-	query?: string;
+	query?: string | undefined;
 	wholeWord?: boolean;
 	from?: JumpPlace;
 	preset?: { matches: TextMatch[]; about: string };

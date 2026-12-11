@@ -4,6 +4,7 @@ import { NO_WORKTREE_SELECTED, paletteEntries } from "../src/mainview/palette";
 import {
 	type SearchFilesAnswer, describeSearchFilesRow, isWholeWordKey, markedRuns, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, searchFilesStart, takesSearchFilesKey,
 } from "../src/mainview/search-files-format";
+import { searchBoxStep } from "../src/mainview/components/search-files-parts";
 import { terminalLeavesToApp } from "../src/mainview/terminal-app-keys";
 import { createAppStore } from "../src/mainview/store/store";
 import { MAX_TEXT_MATCHES, MAX_TEXT_QUERY, type TextMatch } from "../src/shared/worktree-text-search";
@@ -51,6 +52,15 @@ describe("whole words in the box", () => {
 		expect(isWholeWordKey({ ...press({ altKey: true }), code: "KeyQ" })).toBe(false);
 		expect(isWholeWordKey(press({}))).toBe(false);
 		expect(isWholeWordKey(press({ altKey: true, ctrlKey: true }))).toBe(false);
+	});
+
+	test("a key in the box switches whole words, or moves and opens as in quick open", () => {
+		const keys = (key: string, code: string, extra: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) =>
+			({ key, code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...extra });
+		expect(searchBoxStep(keys("w", "KeyW", { altKey: true }), "foo", 3, 0)).toEqual({ kind: "whole-word" });
+		expect(searchBoxStep(keys("ArrowDown", "ArrowDown"), "foo", 3, 0)).toEqual({ kind: "move", index: 1 });
+		expect(searchBoxStep(keys("Enter", "Enter"), "foo", 3, 0)).toEqual({ kind: "open" });
+		expect(searchBoxStep(keys("w", "KeyW"), "foo", 3, 0)).toBeNull();
 	});
 });
 
