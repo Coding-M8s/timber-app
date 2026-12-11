@@ -7174,6 +7174,48 @@ edited and saved in a small editor.
   stays. `bracketMatching` marks the matching bracket, and `closeBrackets`
   closes brackets and quotes. No completion, language server, linting, or
   other extension.
+- **Finding a name (issue 754).** By text and syntax only: no types, no
+  language server, no index, no extra process, and one read-only
+  `git grep` at most per lookup.
+  `src/mainview/components/text-editor-navigation.ts` adds F12,
+  Shift+F12, and Alt+Left (`Ctrl--` on macOS) ahead of CodeMirror's own
+  keys, so Alt+Left no longer moves by syntax, and Ctrl+click (Cmd+click)
+  as a `mousedown` handler. The name at the cursor is the syntax tree's
+  leaf there (`nameAt` in `src/mainview/definition-lookup.ts`), so PHP's
+  `$x` is whole, else `wordAt`. `definitionInTree`, pure, reads the tree
+  `ensureSyntaxTree` parses to the end (200 ms at most): a leaf defines
+  its name when its grammar tags it `definition(...)`
+  (`@lezer/highlight`'s `getStyleTags`), or when a rule of its language
+  (`RULES`, by the name `@codemirror/language-data` gives it) says so,
+  for what grammars leave untagged, such as Python's assignments and
+  parameters, Rust's `struct` names, and PHP's `$` variables. Each
+  definition is seen within its nearest scope (`SCOPES`: files, blocks,
+  bodies, functions, classes), except one it names itself; among those
+  seen at the cursor the innermost wins, then the nearest one before
+  the cursor. A property's definition, as an object key, is not a
+  variable's. On a definition itself, as an import, and with none, the
+  store's `findDefinitionElsewhere` (`src/mainview/store/editor-jumps.ts`)
+  runs one whole-word search and `definitionStep` in
+  `src/mainview/definition-patterns.ts`, pure, keeps the lines its
+  language's patterns read as a definition: each starts at the line's
+  start, after indent and modifiers, so a comment, a string, or a call
+  is not taken. Patterns exist for JavaScript, TypeScript, JSX, TSX,
+  Python, Rust, Go, and PHP; another language takes every whole-word
+  line. One line opens through `openFile`, several open search in files
+  with those lines (`SearchFilesStart.preset`), and none answers a
+  message for the status line. When none matched but the search was cut
+  at 500 lines, every line found is listed instead, as the definition
+  may lie past the cut. An answer that comes after the file was left,
+  or with a dialog open, does nothing.
+- **Going back.** `src/mainview/jump-history.ts`, pure, keeps the places
+  jumped from, at most `MAX_JUMPS` (20) per worktree, in the store's
+  memory only. A same-file jump keeps its place at once (`jumpedInFile`);
+  a jump to another file passes a `FileJump` to `openFile`, which keeps
+  it, or for go back takes the newest place, only once the file opens:
+  with unsaved edits `mayDropDraft` carries it in the `unsaved-file`
+  dialog's `then`, so Keep keeps nothing and takes nothing. A line
+  picked from search in files opened by Shift+F12, or from a list of
+  definitions, is a jump from the place the box carries (`from`).
 - **Coloring.** `src/mainview/editor-language.ts`. `pickLanguage` matches
   the file's name and extension against `@codemirror/language-data`, whose
   descriptions import each parser on demand, so opening a file loads only
@@ -7581,7 +7623,7 @@ Ctrl+Shift+F (Cmd+Shift+F), or the key set in Settings, Shortcuts, opens a
 box over the text of every file of the selected worktree, to open a
 matching line in the File tab (issue 734).
 
-- **The capability.** `searchWorktreeText({ repository, worktree, query })`
+- **The capability.** `searchWorktreeText({ repository, worktree, query, wholeWord? })`
   on the `Engine` contract answers the matching lines, and
   `stopWorktreeTextSearch()`, a one-way message, stops the one still
   running. Types and pure rules are in `src/shared/worktree-text-search.ts`,
@@ -7606,7 +7648,13 @@ matching line in the File tab (issue 734).
   files, `--untracked` so untracked files are searched and ignored ones
   are not, and `--no-color --no-column --no-recurse-submodules` so a
   person's `color.ui`, `grep.column`, or `submodule.recurse` cannot change
-  the output. Exit code 1 is no match, not a failure.
+  the output. With `wholeWord` (issue 754), `-w`: a match must not touch
+  an ASCII letter, digit, or underscore on either side, and a line whose
+  first match does not stand alone is still found by a later one that
+  does. `matchesIn` and `standsAlone` read whole words the same way for
+  the column, the mock's `searchTexts`, and the marks
+  (`matchPositions`), and a test pins them against `git grep -w`. Exit
+  code 1 is no match, not a failure.
 - **Limits.** `readGit` gained `limitLines` and `signal`. Git is stopped
   once it printed one line more than `MAX_TEXT_MATCHES` (500), past 8 MB,
   after `TEXT_SEARCH_MILLISECONDS` (10 seconds), or when the signal
@@ -7620,7 +7668,12 @@ matching line in the File tab (issue 734).
 - **One search at a time.** The main process keeps the running search's
   `AbortController`. A new search, or `stopWorktreeTextSearch`, aborts it:
   Git is killed and that search answers `{ outcome: "stopped" }`.
-- **The box.** `{ kind: "search-files", worktree, initialQuery? }` in `state.dialog`.
+- **The box.** `{ kind: "search-files", worktree, ...SearchFilesStart }` in
+  `state.dialog`: `query`, `wholeWord`, `from` (the editor's place, for
+  go back), and `preset` (lines found already, shown unsearched until
+  the query or whole words change). A Whole word box beside the field,
+  and Alt+W (`isWholeWordKey`, by `code`, as Option types on macOS),
+  switch whole words.
   `SearchFilesShortcut` listens on the window in the capture phase and
   takes the key only when it acts (`takesSearchFilesKey`, with the same
   blocking reasons as quick open), and `terminalLeavesToApp` passes it
@@ -7639,8 +7692,8 @@ matching line in the File tab (issue 734).
   `.search-files-list`, positioned, as the window never scrolls
   (docs/decision-window-never-scrolls.md).
 - **The starting text (issue 760).** The dialog's optional
-  `initialQuery` is the text the box starts with, selected, and searched
-  as if typed; `toggleSearchFiles(initialQuery)` sets it. When the key
+  `query` is the text the box starts with, selected, and searched
+  as if typed; `toggleSearchFiles({ query })` sets it. When the key
   opens the box, `SearchFilesShortcut` first reads what is selected where
   the keyboard is, before the box takes it: `selectedForSearch` in
   `src/mainview/search-files-start.ts` reads the text editor's state
@@ -7650,10 +7703,11 @@ matching line in the File tab (issue 734).
   Markdown. `searchFilesStart` in `search-files-format.ts`, pure, picks
   the text: a one-line selection as selected, else the word, and nothing
   for a selection across lines or text `textQueryProblem` rejects. The
-  palette's request carries no `initialQuery`, so it opens empty.
+  palette's request carries no `query`, so it opens empty.
 - **Opening.** Enter or a click closes the box first, then calls the
   store's `openFile(worktree, path, { line, column })`, as quick open does,
-  so a file with unsaved edits asks first.
+  so a file with unsaved edits asks first. With `from`, as a box opened by
+  Shift+F12, it is a jump go back returns from.
 - **The palette.** "Search in files" is a worktree entry with the key
   shown, blocked by `quickOpenBlockedReason`, and an idle entry with
   `NO_WORKTREE_SELECTED`.

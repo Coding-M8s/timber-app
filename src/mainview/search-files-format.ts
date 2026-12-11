@@ -1,5 +1,5 @@
 import { type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
-import { MAX_TEXT_MATCHES, TEXT_SEARCH_MILLISECONDS, type TextMatch, type WorktreeTextSearchResult, ignoresCase, textQueryProblem } from "../shared/worktree-text-search";
+import { MAX_TEXT_MATCHES, TEXT_SEARCH_MILLISECONDS, type TextMatch, type WorktreeTextSearchResult, ignoresCase, standsAlone, textQueryProblem } from "../shared/worktree-text-search";
 import { quickOpenBlockedReason } from "./quick-open-format";
 import type { AppState } from "./store/state";
 
@@ -20,7 +20,11 @@ export const SEARCH_FILES_PAUSE_MILLISECONDS = 150;
 /** A search's answer as the box holds it: the query it was for, so its rows mark that query. */
 export interface SearchFilesAnswer {
 	query: string;
+	/** Whether only whole words were searched for, so only those are marked. */
+	wholeWord?: boolean;
 	result: WorktreeTextSearchResult;
+	/** What the rows are, when they are not every match, as for a name's definitions; shown under the list. */
+	about?: string;
 }
 
 /** One matching line, ready to draw. */
@@ -47,15 +51,20 @@ export interface SearchFilesModel {
 	note: string | null;
 }
 
-/** The characters of every match of the query in a text, case ignored by `ignoresCase`, as indexes into `[...text]`. */
-export function matchPositions(text: string, query: string): number[] {
+/**
+ * The characters of every match of the query in a text, case ignored by
+ * `ignoresCase`, only whole words with `wholeWord` (`standsAlone`), as
+ * indexes into `[...text]`.
+ */
+export function matchPositions(text: string, query: string, wholeWord = false): number[] {
 	const fold = ignoresCase(query) ? (char: string) => char.toLowerCase() : (char: string) => char;
 	const chars = [...text].map(fold);
 	const wanted = [...query].map(fold);
 	const positions: number[] = [];
 	if (wanted.length === 0) return positions;
+	const alone = (start: number) => !wholeWord || standsAlone(chars, start, wanted.length);
 	for (let start = 0; start + wanted.length <= chars.length;) {
-		if (wanted.every((char, offset) => chars[start + offset] === char)) {
+		if (wanted.every((char, offset) => chars[start + offset] === char) && alone(start)) {
 			for (let offset = 0; offset < wanted.length; offset++) positions.push(start + offset);
 			start += wanted.length;
 		} else start++;
@@ -82,11 +91,11 @@ export function markedRuns(text: string, positions: readonly number[]): MarkedRu
 }
 
 /** A matching line as a row: its leading spaces left out, a cut marked with "...", and the query's matches found in it. */
-export function searchFilesRow(match: TextMatch, query: string, index: number): SearchFilesRow {
+export function searchFilesRow(match: TextMatch, query: string, index: number, wholeWord = false): SearchFilesRow {
 	const trimmed = match.cutBefore ? match.text : match.text.trimStart();
 	const text = `${match.cutBefore ? "..." : ""}${trimmed}${match.cutAfter ? "..." : ""}`;
 	const shift = match.cutBefore ? 3 : 0;
-	const inner = matchPositions(trimmed, query).map(position => position + shift);
+	const inner = matchPositions(trimmed, query, wholeWord).map(position => position + shift);
 	return { key: `${index}:${match.path}:${match.line}`, path: match.path, line: match.line, column: match.column, text, positions: inner, runs: markedRuns(text, inner) };
 }
 
@@ -107,9 +116,11 @@ export function searchFilesModel(query: string, answer: SearchFilesAnswer | null
 	if (answer === null || answer.result.outcome === "stopped") return { rows: [], empty: "Searching...", note: null };
 	const { result } = answer;
 	if (result.outcome !== "found") return { rows: [], empty: result.message, note: null };
-	const rows = result.matches.map((match, index) => searchFilesRow(match, answer.query, index));
-	const empty = rows.length === 0 ? (searching ? "Searching..." : `No file holds "${answer.query}".`) : null;
-	return { rows, empty, note: searching ? "Searching..." : searchFilesCutNote(result.cut) };
+	const wholeWord = answer.wholeWord === true;
+	const rows = result.matches.map((match, index) => searchFilesRow(match, answer.query, index, wholeWord));
+	const empty = rows.length === 0 ? (searching ? "Searching..." : `No file holds "${answer.query}"${wholeWord ? " as a whole word" : ""}.`) : null;
+	const notes = [answer.about, searchFilesCutNote(result.cut)].filter(note => note !== undefined && note !== null);
+	return { rows, empty, note: searching ? "Searching..." : notes.length === 0 ? null : notes.join(" ") };
 }
 
 /** What was selected where Ctrl+Shift+F was pressed, read by `selectedForSearch` (./search-files-start.ts). */
@@ -140,8 +151,13 @@ export function describeSearchFilesRow(row: SearchFilesRow | undefined): string 
 }
 
 /** The keys the footer names. */
-export function searchFilesKeys(): { keys: string; words: string }[] {
-	return [{ keys: "Enter", words: "open at the line" }];
+export function searchFilesKeys(mac = false): { keys: string; words: string }[] {
+	return [{ keys: "Enter", words: "open at the line" }, { keys: `${mac ? "Option" : "Alt"}+W`, words: "whole word" }];
+}
+
+/** Whether a key in the box switches whole words on or off: Alt+W, read by the key's place, as Option types a character on macOS. */
+export function isWholeWordKey(event: { code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): boolean {
+	return event.code === "KeyW" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 }
 
 /**

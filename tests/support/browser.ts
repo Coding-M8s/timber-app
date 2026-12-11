@@ -77,6 +77,7 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
 	Home: { code: "Home", keyCode: 36 },
 	End: { code: "End", keyCode: 35 },
 	F10: { code: "F10", keyCode: 121 },
+	F12: { code: "F12", keyCode: 123 },
 };
 
 const MODIFIERS = { alt: 1, ctrl: 2, shift: 8, ctrlShift: 10 } as const;
@@ -110,8 +111,8 @@ export interface BrowserPage {
 	pointAt(at: { x: number; y: number }): Promise<void>;
 	/** Turn the mouse wheel at a point of the page, the pointer moved there first: a positive `deltaY` scrolls down. */
 	wheelAt(at: { x: number; y: number }, deltaY: number): Promise<void>;
-	/** A real click at a point of the page, the pointer moved there first. `count` 2 is a double click and 3 a triple click, each press counted as the browser counts them. */
-	clickAt(at: { x: number; y: number }, count?: number): Promise<void>;
+	/** A real click at a point of the page, the pointer moved there first. `count` 2 is a double click and 3 a triple click, each press counted as the browser counts them. With `modifier`, the key is held, as for Ctrl+click. */
+	clickAt(at: { x: number; y: number }, count?: number, modifier?: keyof typeof MODIFIERS): Promise<void>;
 	/** What the page looks like now, as PNG bytes, for looking at a layout by eye. */
 	screenshot(): Promise<Uint8Array>;
 	/** Lay the page out at this window size, as a window resized to it would be. */
@@ -206,11 +207,11 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 			await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY, pointerType: "mouse" });
 			pointer = at;
 		},
-		async clickAt(at, count = 1) {
+		async clickAt(at, count = 1, modifier) {
 			await mouse("mouseMoved", at, false);
 			for (let clickCount = 1; clickCount <= count; clickCount += 1) {
-				await mouse("mousePressed", at, true, { clickCount });
-				await mouse("mouseReleased", at, false, { clickCount });
+				await mouse("mousePressed", at, true, { clickCount, modifier });
+				await mouse("mouseReleased", at, false, { clickCount, modifier });
 			}
 			pointer = at;
 		},

@@ -50,7 +50,8 @@ function cutOf(run: Extract<ReadGitRun, { started: true }>, found: number, maxMa
 /**
  * Searches the text of every file of a worktree with `git grep`, run as an
  * executable with an argument array, never through a shell: literal text,
- * case ignored unless the query has a capital letter, binary files and
+ * case ignored unless the query has a capital letter, only whole words when
+ * asked, binary files and
  * files Git ignores skipped. Only a worktree Timber lists, in a repository
  * in the app's list, with its folder there. Read-only: Git runs without
  * optional locks and with `core.fsmonitor` off, so nothing is written. At
@@ -78,14 +79,14 @@ export function createWorktreeTextSearch(dependencies: WorktreeTextSearchDepende
 			if (mine.signal.aborted) return { outcome: "stopped" };
 			if (!listed.ok) return { outcome: "not-listed", message: listed.message };
 			// One line more than the limit is read, so a search with exactly the limit's lines is not called cut short.
-			const run = await readGit(grepArguments(request.query), {
+			const run = await readGit(grepArguments(request.query, request.wholeWord === true), {
 				git, cwd: request.worktree, timeoutMs, limitBytes: SEARCH_BYTES, limitLines: maxMatches + 1, stderrBytes: 2000, signal: mine.signal,
 			});
 			if (running === mine) running = null;
 			if (mine.signal.aborted) return { outcome: "stopped" };
 			const failure = failureOf(run);
 			if (failure !== null || !run.started) return { outcome: "failed", message: `${failure} ${NOT_SEARCHED}` };
-			const matches = parseGrepOutput(run.stdout, request.query, maxMatches);
+			const matches = parseGrepOutput(run.stdout, request.query, maxMatches, request.wholeWord === true);
 			return { outcome: "found", matches, cut: cutOf(run, recordsIn(run.stdout), maxMatches) };
 		},
 	};

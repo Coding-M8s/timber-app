@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createWorktreeTextSearch } from "../src/bun/worktree-text-search";
 import type { Repository } from "../src/shared/model";
 import {
-	MATCH_TEXT_CHARACTERS, MAX_TEXT_MATCHES, type WorktreeTextSearchResult, grepArguments, ignoresCase, matchOf, parseGrepOutput, recordsIn, searchTexts, textQueryProblem,
+	MATCH_TEXT_CHARACTERS, MAX_TEXT_MATCHES, type WorktreeTextSearchResult, grepArguments, ignoresCase, matchOf, matchesIn, parseGrepOutput, recordsIn, searchTexts, textQueryProblem,
 } from "../src/shared/worktree-text-search";
 import { windows } from "./support/runtime";
 import { fingerprint, git } from "./support/timber";
@@ -70,7 +70,22 @@ describe("the rules for a search", () => {
 		expect(searchTexts(files, "hello", 2)).toMatchObject({ cut: "matches" });
 		expect(searchTexts(files, "hello", 3).cut).toBeNull();
 	});
+
+	test("with whole words, passes over a match inside a longer word and finds a later one on the line", () => {
+		expect(grepArguments("foo", true)).toContain("-w");
+		expect(grepArguments("foo")).not.toContain("-w");
+		expect(matchesIn("foobar foo", "foo", true)).toEqual([7]);
+		expect(matchesIn("foobar foo", "foo")).toEqual([0, 7]);
+		expect(matchesIn("_foo foo_ foo2 (foo)", "foo", true)).toEqual([16]);
+		expect(matchesIn("a$foo $foo", "$foo", true)).toEqual([6]);
+		expect(matchOf("a.ts", 1, "getUser(get)", "get", true).column).toBe(9);
+		const files = [{ path: "a.ts", text: "foobar\nfoo.bar\nFoo()\n" }];
+		expect(searchTexts(files, "foo", undefined, true).matches.map(match => `${match.line}:${match.column}`)).toEqual(["2:1", "3:1"]);
+		expect(searchTexts(files, "Foo", undefined, true).matches.map(match => match.line)).toEqual([3]);
+	});
 });
+
+const WORDS = "foobar = 1\nfoo = foobar\nmy_foo foo2\nx.foo()\nfoofoo foo\n";
 
 let root: string;
 let primary: string;
@@ -125,6 +140,8 @@ describe.skipIf(windows)("searching a worktree's files in a real repository", ()
 		mkdirSync(join(linked, "node_modules", "left-pad"), { recursive: true });
 		writeFileSync(join(linked, "node_modules", "left-pad", "index.js"), "// hello\n");
 		writeFileSync(join(linked, "debug.log"), "hello log\n");
+		// Whole words: only lines 2, 4, and 5 hold foo standing alone.
+		writeFileSync(join(linked, "words.txt"), WORDS);
 	});
 
 	afterAll(() => {
@@ -151,6 +168,14 @@ describe.skipIf(windows)("searching a worktree's files in a real repository", ()
 		expect(places(await search("Hello"))).toEqual(["src/app.ts:1:const greeting = \"Hello\";"]);
 		expect(places(await search("h.llo"))).toEqual([]);
 		expect(places(await search("-n"))).toEqual([]);
+	});
+
+	test("with whole words, foo does not match foobar, as the pure search reads it too", async () => {
+		const result = await searcher().search({ repository: primary, worktree: linked, query: "foo", wholeWord: true });
+		expect(places(result)).toEqual(["words.txt:2:foo = foobar", "words.txt:4:x.foo()", "words.txt:5:foofoo foo"]);
+		expect(result.outcome === "found" && result.matches.map(match => match.column)).toEqual([1, 3, 8]);
+		expect(result).toEqual({ outcome: "found", ...searchTexts([{ path: "words.txt", text: WORDS }], "foo", undefined, true) });
+		expect(places(await search("foo"))).toHaveLength(5);
 	});
 
 	test("answers no match as found with nothing, not as a failure", async () => {
@@ -211,6 +236,7 @@ describe.skipIf(windows)("searching a worktree's files in a real repository", ()
 		await search("hello");
 		await search("Hello", primary);
 		await search("hit ", linked, { maxMatches: 3 });
+		await searcher().search({ repository: primary, worktree: linked, query: "foo", wholeWord: true });
 		expect([fingerprint(linked), fingerprint(primary)]).toEqual(before);
 	});
 });

@@ -13,6 +13,7 @@ import type { AppStore } from "../store/store";
 import type { FilePlace } from "../store/state";
 import { type FileEditMemory, MAX_MATCHES, caretAfterReload, changeBetween, describeCaret, describeLineCount, describeMatches, indentUnitOf, placeOffset } from "../text-editor-format";
 import { type FindFieldKey, findFieldKey, loadedSupport, reloadApplies, updateShows } from "./text-editor-parts";
+import { type NavigationSetup, navigationClicks, navigationKeys } from "./text-editor-navigation";
 
 /** After this long without typing, the text goes to the store. */
 const COMMIT_MILLISECONDS = 150;
@@ -121,7 +122,14 @@ interface EditorSetup {
 	setCaret: (caret: { line: number; column: number; lines: number }) => void;
 	setFound: (found: Found) => void;
 	setLanguageProblem: (problem: string | null) => void;
+	/** A short message in the status line, as go to definition finding nothing; null clears it. */
+	setNotice: (notice: string | null) => void;
 }
+
+/** What finding a name from the editor works with (./text-editor-navigation.ts). */
+const navigationOf = ({ store, worktreeId, path, language, setNotice }: EditorSetup): NavigationSetup => ({
+	store, worktreeId, path, language: language.kind === "colored" ? language.name : null, say: setNotice,
+});
 
 /** Gives the store the editor's text: at once, or after a short pause without typing. */
 interface Committer {
@@ -186,7 +194,10 @@ function giveChange(update: ViewUpdate, { store, worktreeId, latest }: EditorSet
 function onEditorUpdate(update: ViewUpdate, setup: EditorSetup, committer: Committer) {
 	const { state } = update;
 	const shows = updateShows(update);
-	if (shows.caret) setup.setCaret(caretOf(state));
+	if (shows.caret) {
+		setup.setCaret(caretOf(state));
+		setup.setNotice(null);
+	}
 	if (update.docChanged) giveChange(update, setup, committer);
 	if (shows.found) showFound(setup.setFound, state);
 }
@@ -204,8 +215,10 @@ function findPanel(setPanel: (panel: HTMLElement | null) => void): Extension {
 	});
 }
 
-function editorKeymap({ editable, latest }: EditorSetup, committer: Committer): readonly KeyBinding[] {
+function editorKeymap(setup: EditorSetup, committer: Committer): readonly KeyBinding[] {
+	const { editable, latest } = setup;
 	return [
+		...navigationKeys(navigationOf(setup)),
 		...(editable ? closeBracketsKeymap : []),
 		{
 			key: "Mod-s",
@@ -242,6 +255,7 @@ function editorExtensions(setup: EditorSetup, committer: Committer): Extension[]
 		closeBrackets(),
 		findPanel(setup.setPanel),
 		keymap.of(editorKeymap(setup, committer)),
+		navigationClicks(navigationOf(setup)),
 		EditorView.contentAttributes.of({ "aria-label": `Text of ${path}`, spellcheck: "false", autocapitalize: "off", autocorrect: "off" }),
 		EditorView.domEventHandlers({ blur: (_, editor) => committer.commit(editor) }),
 		EditorView.updateListener.of(update => onEditorUpdate(update, setup, committer)),
@@ -435,21 +449,22 @@ function findBar(parts: FindParts) {
 	);
 }
 
-function statusLine({ caret, language, languageProblem, editable }: {
+function statusLine({ caret, language, languageProblem, editable, notice }: {
 	caret: { line: number; column: number; lines: number };
 	language: EditorLanguage;
 	languageProblem: string | null;
 	editable: boolean;
+	notice: string | null;
 }) {
 	return (
 		<div className="text-editor-status">
 			<span>{describeCaret(caret.line, caret.column)}</span>
 			<span>{describeLineCount(caret.lines)}</span>
 			<span className="text-editor-language">{languageProblem ?? describeLanguage(language)}</span>
-			<span className="text-editor-hint">
-				{editable
-					? `${MOD}+S to save, ${MOD}+F to find, ${MOD}+Z to undo, ${MOD}+/ to comment, Escape then Tab to leave the text`
-					: `Read-only. ${MOD}+F to find, Escape then Tab to leave the text`}
+			<span className="text-editor-hint" aria-live="polite">
+				{notice ?? (editable
+					? `${MOD}+S to save, ${MOD}+F to find, ${MOD}+Z to undo, ${MOD}+/ to comment, F12 to go to a definition, Escape then Tab to leave the text`
+					: `Read-only. ${MOD}+F to find, F12 to go to a definition, Escape then Tab to leave the text`)}
 			</span>
 		</div>
 	);
@@ -477,7 +492,8 @@ function useEditorShown(draft: string) {
 	const [panel, setPanel] = useState<HTMLElement | null>(null);
 	const [caret, setCaret] = useState(() => ({ line: 1, column: 1, lines: draft.split("\n").length }));
 	const [found, setFound] = useState<Found>({ query: "", caseSensitive: false, count: 0, current: -1 });
-	return { view, setView, panel, setPanel, caret, setCaret, found, setFound };
+	const [notice, setNotice] = useState<string | null>(null);
+	return { view, setView, panel, setPanel, caret, setCaret, found, setFound, notice, setNotice };
 }
 
 /** What the editor's handlers, made once, reach for when they run. */
@@ -507,8 +523,10 @@ function useEditorSlots(path: string, draft: string) {
 /**
  * The File tab's editor, on CodeMirror: one file's text with line numbers,
  * undo and redo, search, Save, coloring by language (`editor-language.ts`),
- * matching and closing brackets, and Ctrl+/ to toggle a line comment. No
- * completion, language servers, linting, or replace. CodeMirror draws and
+ * matching and closing brackets, and Ctrl+/ to toggle a line comment. F12
+ * and Ctrl+click go to a name's definition, Shift+F12 finds its references,
+ * and Alt+Left goes back, by text and syntax (./text-editor-navigation.ts).
+ * No completion, language servers, linting, or replace. CodeMirror draws and
  * colors only the lines in view, so a long file types as quickly as a short
  * one.
  *
@@ -549,7 +567,7 @@ export function TextEditor({ worktreeId, path, draft, base, editable, saving, fo
 		<div className="text-editor">
 			<div ref={host} className="text-editor-host" style={font} />
 			{panel !== null && createPortal(findBar({ path, editable, found, field, commitNow, onSave, view }), panel)}
-			{statusLine({ caret: shown.caret, language: slots.language, languageProblem: slots.languageProblem, editable })}
+			{statusLine({ caret: shown.caret, language: slots.language, languageProblem: slots.languageProblem, editable, notice: shown.notice })}
 		</div>
 	);
 }

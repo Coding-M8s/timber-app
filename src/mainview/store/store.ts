@@ -121,6 +121,8 @@ import { mergeOverlapping } from "./merge";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { fileFrom, isOpenAlready, movesOpenFiles, newFileView, reopened } from "./open-file";
+import { type BackStep, type DefinitionAnswer, type DefinitionRequest, createEditorJumps } from "./editor-jumps";
+import type { FileJump, JumpPlace } from "../jump-history";
 import { changesAfterRead, emptyChanges, keptList, readChangedNothing, retargetedDiffs, sameJson, unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
 import { createReviewTabs } from "./review-tabs";
@@ -145,7 +147,7 @@ import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
+	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
@@ -578,9 +580,26 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * it; anything else is refused without a read. Replaces the file open there.
 	 * With `at`, as a terminal link such as `src/a.ts:45:4` gives, the editor
 	 * puts the caret there, Markdown showing its source; a file open already
-	 * keeps its unsaved edits and only moves the caret.
+	 * keeps its unsaved edits and only moves the caret. With `jump`, the
+	 * file opening is a jump of go to definition or go back, kept once it
+	 * opens (`editorJumps`).
 	 */
-	openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }): void;
+	openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }, jump?: FileJump): void;
+	/** Keep where the caret was before a jump within the file shown, for go back. */
+	jumpedInFile(worktreeId: string, place: JumpPlace): void;
+	/**
+	 * Go back to where the caret was before the last jump (issue 754): in
+	 * the file shown, the place for the editor to move to; in another, that
+	 * file opens there through `openFile`, so unsaved edits ask first.
+	 */
+	goBack(worktreeId: string, shownPath: string | null): BackStep;
+	/**
+	 * Look for a name's definition in the other files of a worktree, after
+	 * the editor found none in its own: one whole-word search, read by the
+	 * language's patterns (../definition-patterns.ts). One place opens, several
+	 * show in search in files, none answers a message. Read-only.
+	 */
+	findDefinitionElsewhere(worktreeId: string, request: DefinitionRequest): Promise<DefinitionAnswer>;
 	/**
 	 * Open a path clicked in a session's terminal (issue 535). A relative one
 	 * not at the top of the worktree is looked for in `shellFolder`, the
@@ -1008,15 +1027,16 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	/**
 	 * Open search in files over the selected worktree, or close it when it
 	 * is open. It opens only when quick open could (`quickOpenBlockedReason`),
-	 * with `initialQuery` in the box when given (issue 760).
+	 * with `start`'s text in the box when given (issue 760), whole words only
+	 * when it asks (issue 754).
 	 */
-	toggleSearchFiles(initialQuery?: string): void;
+	toggleSearchFiles(start?: SearchFilesStart): void;
 	/**
 	 * The lines of a worktree's files that hold a text, for search in files.
 	 * A new search stops the one before, which answers `stopped`. Read-only.
 	 * Never throws: an engine that could not answer is a failure with the reason.
 	 */
-	searchWorktreeText(worktreeId: string, query: string): Promise<WorktreeTextSearchResult>;
+	searchWorktreeText(worktreeId: string, query: string, wholeWord?: boolean): Promise<WorktreeTextSearchResult>;
 	/** Stop the search in files still running, if any. */
 	stopWorktreeTextSearch(): void;
 	/**
@@ -2895,12 +2915,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/** The lines of a worktree's files that hold a text. Never throws. */
-	async function searchWorktreeText(worktreeId: string, query: string): Promise<WorktreeTextSearchResult> {
+	async function searchWorktreeText(worktreeId: string, query: string, wholeWord = false): Promise<WorktreeTextSearchResult> {
 		const selection = selectionFor(state.repositories, worktreeId);
 		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not searched." };
 		try {
-			return await engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query });
+			return await engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query, ...(wholeWord ? { wholeWord } : {}) });
 		} catch (error) {
 			return { outcome: "failed", message: notHeard("back about the search", error, ". The files were not searched.") };
 		}
@@ -2935,7 +2955,23 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ dialog: { kind: "quick-open", worktree: worktreeId, choice: { path, files: target.files, at: at ?? null } } });
 	}
 
-	function openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }): void {
+	/** Search in files over the selected worktree, opened, or closed when it is open (issue 760, 754). */
+	function toggleSearchFiles(start: SearchFilesStart = {}): void {
+		if (state.dialog?.kind === "search-files") update({ dialog: null });
+		else if (state.dialog === null && state.quitRequest === null && state.selection !== null && quickOpenBlockedReason(state) === null) {
+			update({ dialog: { kind: "search-files", worktree: state.selection.worktree, ...start } });
+		}
+	}
+
+	/** Go to definition elsewhere, find references, and go back, with the places jumped from (issue 754). */
+	const editorJumps = createEditorJumps({
+		getState: () => state,
+		openFile,
+		searchWorktreeText,
+		openSearchFiles: toggleSearchFiles,
+	});
+
+	function openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }, jump?: FileJump): void {
 		const selection = selectionFor(state.repositories, worktreeId);
 		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		if (!selection || !worktree) return;
@@ -2950,11 +2986,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (open && isOpenAlready(open, wanted, outside !== null, worktree.path)) {
 			const { goTo, mode } = reopened(open, place);
 			const files = goTo !== open.goTo || mode !== open.mode ? { files: { ...state.files, [worktreeId]: { ...open, goTo, mode } } } : {};
+			editorJumps.opened(worktreeId, jump);
 			update({ selection, board: null, tab: "file", ...files });
 			return;
 		}
-		if (!mayDropDraft(worktreeId, { kind: "open", path, ...(place !== null ? { at: place } : {}) })) return;
+		if (!mayDropDraft(worktreeId, { kind: "open", path, ...(place !== null ? { at: place } : {}), jump })) return;
 		const view = newFileView({ repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, from: fileFrom(state, worktreeId, open), place });
+		editorJumps.opened(worktreeId, jump);
 		update({ selection, board: null, files: { ...state.files, [worktreeId]: view }, tab: "file" });
 		if (wanted !== null) void fileViewer.read(worktreeId);
 	}
@@ -2983,7 +3021,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function continueAfterDraft(worktreeId: string, then: UnsavedFileStep): void {
 		if (then.kind === "close") closeFile(worktreeId);
 		else if (then.kind === "load") loadFromDisk(worktreeId);
-		else openFile(worktreeId, then.path, then.at);
+		else openFile(worktreeId, then.path, then.at, then.jump);
 	}
 
 	async function answerUnsavedFile(answer: "save" | "discard" | "keep"): Promise<void> {
@@ -6793,6 +6831,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		writePullRequest,
 		stopRun,
 		openFile,
+		jumpedInFile: editorJumps.jumped,
+		goBack: editorJumps.goBack,
+		findDefinitionElsewhere: editorJumps.findDefinitionElsewhere,
 		loadFromDisk,
 		closeFile,
 		showFileAs: (worktreeId, mode) => fileViewer.change(worktreeId, mode === "rendered" ? { mode, goTo: null } : { mode }),
@@ -7051,13 +7092,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		listWorktreeFiles: worktreeId => listFilesOf(worktreeId, quickOpenShowsIgnored(state)),
-		toggleSearchFiles(initialQuery) {
-			if (state.dialog?.kind === "search-files") update({ dialog: null });
-			else if (state.dialog === null && state.quitRequest === null && state.selection !== null && quickOpenBlockedReason(state) === null) {
-				const { worktree } = state.selection;
-				update({ dialog: initialQuery === undefined ? { kind: "search-files", worktree } : { kind: "search-files", worktree, initialQuery } });
-			}
-		},
+		toggleSearchFiles,
 		searchWorktreeText,
 		stopWorktreeTextSearch() {
 			try {

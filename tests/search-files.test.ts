@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { NO_WORKTREE_SELECTED, paletteEntries } from "../src/mainview/palette";
 import {
-	type SearchFilesAnswer, describeSearchFilesRow, markedRuns, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, searchFilesStart, takesSearchFilesKey,
+	type SearchFilesAnswer, describeSearchFilesRow, isWholeWordKey, markedRuns, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, searchFilesStart, takesSearchFilesKey,
 } from "../src/mainview/search-files-format";
 import { terminalLeavesToApp } from "../src/mainview/terminal-app-keys";
 import { createAppStore } from "../src/mainview/store/store";
@@ -35,12 +35,36 @@ async function startedStore() {
 	return { engine, store };
 }
 
+describe("whole words in the box", () => {
+	test("say so when nothing matches, and show what preset lines are above the cut note", () => {
+		const none: SearchFilesAnswer = { query: "foo", wholeWord: true, result: { outcome: "found", matches: [], cut: null } };
+		expect(searchFilesModel("foo", none, false, "feat").empty).toBe("No file holds \"foo\" as a whole word.");
+		const preset: SearchFilesAnswer = { ...found("foo", [match("function foo() {}")]), wholeWord: true, about: "2 places that look like where foo is defined." };
+		expect(searchFilesModel("foo", preset, false, "feat").note).toBe("2 places that look like where foo is defined.");
+		expect(searchFilesModel("foo", { ...preset, result: { outcome: "found", matches: [match("foo")], cut: "matches" } }, false, "feat").note)
+			.toBe(`2 places that look like where foo is defined. Only the first ${MAX_TEXT_MATCHES} matches are shown.`);
+	});
+
+	test("Alt+W switches whole words, by the key's place, with nothing else held", () => {
+		const press = (extra: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>>) => ({ code: "KeyW", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...extra });
+		expect(isWholeWordKey(press({ altKey: true }))).toBe(true);
+		expect(isWholeWordKey({ ...press({ altKey: true }), code: "KeyQ" })).toBe(false);
+		expect(isWholeWordKey(press({}))).toBe(false);
+		expect(isWholeWordKey(press({ altKey: true, ctrlKey: true }))).toBe(false);
+	});
+});
+
 describe("marking a matching line", () => {
 	test("marks every match, case ignored unless the query has a capital letter", () => {
 		expect(marked("hello Hello hello", matchPositions("hello Hello hello", "hello"))).toBe("HELLO HELLO HELLO");
 		expect(marked("hello Hello", matchPositions("hello Hello", "Hello"))).toBe("hello HELLO");
 		expect(matchPositions("aaaa", "aa")).toEqual([0, 1, 2, 3]);
 		expect(matchPositions("abc", "")).toEqual([]);
+	});
+
+	test("with whole words, marks only the matches that stand alone", () => {
+		expect(marked("get getUser(get)", matchPositions("get getUser(get)", "get", true))).toBe("GET getUser(GET)");
+		expect(searchFilesRow(match("  foo(foobar)"), "foo", 0, true).positions).toEqual([0, 1, 2]);
 	});
 
 	test("counts characters, not code units, as the marked text draws them", () => {
@@ -154,9 +178,9 @@ describe("the search in files shortcut and the store", () => {
 		expect(takesSearchFilesKey(CTRL_SHIFT_F, store.getState(), false)).toBe(true);
 		store.toggleSearchFiles();
 		expect(store.getState().dialog).toBeNull();
-		store.toggleSearchFiles("retries");
-		expect(store.getState().dialog).toEqual({ kind: "search-files", worktree: FEATURE.id, initialQuery: "retries" });
-		store.toggleSearchFiles("other");
+		store.toggleSearchFiles({ query: "retries" });
+		expect(store.getState().dialog).toEqual({ kind: "search-files", worktree: FEATURE.id, query: "retries" });
+		store.toggleSearchFiles({ query: "other" });
 		expect(store.getState().dialog).toBeNull();
 		store.openDialog({ kind: "settings" });
 		store.toggleSearchFiles();
