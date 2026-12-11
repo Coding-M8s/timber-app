@@ -2326,7 +2326,9 @@ logins. The app never reads a tracker login and never signs in.
   header the worktree's name, Refresh, which turns while it reads, and ⋯
   with "Change base…" and "Discard all…" (Uncommitted only, every file that
   can be discarded, asked first as the group's Discard all is); under the
-  header "Compare with" and a "Filter files" box; in its body the compared
+  header a full-width Base or Uncommitted switch, drawn as Chops' Commands
+  and Prompts are, whose name "Compare with" is spoken but not shown, and a
+  "Filter files" box; in its body the compared
   base with "Change base…", the counts with the lines added and removed in
   all, and the changed files in their groups; and pinned at its foot the
   Review section (see Review notes) and the commit box. Review's heading

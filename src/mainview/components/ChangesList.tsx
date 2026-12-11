@@ -380,8 +380,7 @@ function missingFolder() {
 function compareSwitch({ store, ids, look }: ChangesParts) {
 	const { compared, unavailable } = look;
 	return (
-		<div className="changes-compare">
-			<span className="changes-compare-label" aria-hidden="true">Compare with</span>
+		<div className="changes-compare-switch">
 			<ModeSwitch
 				label="Compare with"
 				labels={COMPARISONS.map(choice => COMPARISON_LABELS[choice])}

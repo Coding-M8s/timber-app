@@ -5969,7 +5969,45 @@ pre:focus-visible {
 	}
 }
 
-/* "Compare with" Base or Uncommitted, and what the list is compared with. */
+/* Base or Uncommitted in the toolbar: one full-width switch, drawn as Chops' Commands and Prompts are. Its name, "Compare with", is spoken, not shown. */
+.changes-compare-switch .mode-switch {
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 2px;
+	width: 100%;
+	border: 0;
+	border-radius: 7px;
+}
+
+.changes-compare-switch .mode-option {
+	flex: 1 1 0;
+	min-width: 0;
+	height: 28px;
+	padding: 0 6px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--text-3);
+}
+
+.changes-compare-switch .mode-option:hover,
+.changes-compare-switch .mode-option.selected {
+	color: var(--text);
+}
+
+.changes-compare-switch .mode-option.selected {
+	background: var(--bg-raised);
+}
+
+.changes-compare-switch .mode-option:has(.mode-radio:focus-visible) {
+	outline-offset: -2px;
+}
+
+/* What the list is compared with, and Change base. */
 .changes-compare {
 	display: flex;
 	flex-wrap: wrap;
@@ -6423,6 +6461,16 @@ pre:focus-visible {
 .changes-filter-input:focus-visible {
 	outline: 2px solid var(--focus);
 	outline-offset: -2px;
+}
+
+/* In the side panel's toolbar the filter lines up with the switch above it, as in Chops. */
+.side-panel-toolbar .changes-filter {
+	padding: 0;
+	border-bottom: 0;
+}
+
+.side-panel-toolbar .changes-filter-icon {
+	left: 9px;
 }
 
 .changes-no-match {
@@ -12541,6 +12589,11 @@ pre:focus-visible {
 	}
 }
 
+/* Still too while the window is hidden or not focused, so WebKit does not draw every frame for it (issue 606). */
+:root[data-away] .side-panel-skeleton {
+	animation: none;
+}
+
 .side-panel-empty {
 	display: flex;
 	flex-direction: column;
@@ -12700,6 +12753,11 @@ pre:focus-visible {
 	.side-panel-refresh[aria-disabled="true"] svg {
 		animation: none;
 	}
+}
+
+/* Still too while the window is hidden or not focused (issue 606). */
+:root[data-away] .side-panel-refresh[aria-disabled="true"] svg {
+	animation: none;
 }
 
 /* The Changes view's footer: the review gives way first, so the commit box and Commit stay in sight. */
