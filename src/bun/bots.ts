@@ -20,10 +20,11 @@ import { type TimberRecordOutput, runTimberRecord } from "./timber-record";
  * How long the app waits for each command. Each is longer than Timber's own
  * limit, so Timber ends by itself and prints its record rather than being
  * stopped in the middle of a write: check and an issue update share 30
- * seconds of tracker time, a take about two minutes, and a verify about two
- * and a half. Listing and New bot read and write one folder.
+ * seconds of tracker time, a take about two minutes, and a verify about four
+ * and a half on Bitbucket, which may need two fetches (two and a half on
+ * GitHub). Listing and New bot read and write one folder.
  */
-export const BOT_TIMEOUTS_MS = { list: 30_000, new: 30_000, check: 45_000, update: 45_000, take: 180_000, verify: 180_000 } as const;
+export const BOT_TIMEOUTS_MS = { list: 30_000, new: 30_000, check: 45_000, update: 45_000, take: 180_000, verify: 300_000 } as const;
 
 /** A repository holds at most 100 bot files of 64 KiB each, so a list stays under 16 MiB. The other records are small. */
 const LIST_LIMIT_BYTES = 16 * 1024 * 1024;
@@ -88,7 +89,7 @@ export interface BotCommands {
 	 * `TakeBotOptions` for a Slack-made issue.
 	 */
 	take(repository: string, name: string, key: string, options?: TakeBotOptions): Promise<BotTake>;
-	/** `timber __app-bot verify <name> <worktree>`. Reads GitHub and fetches objects only. */
+	/** `timber __app-bot verify <name> <worktree>`. Reads GitHub or Bitbucket and fetches objects only. */
 	verify(repository: string, name: string, worktree: string): Promise<BotVerify>;
 	/** `timber __app-issue-update <key>`. Writes the tracker. */
 	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createMockEngine } from "../src/mainview/engine/mock";
-import { sampleBots } from "../src/mainview/engine/mock-bots";
+import { createMockEngine, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
+import { SAMPLE_BITBUCKET_BOT, sampleBots } from "../src/mainview/engine/mock-bots";
 import { type BotAgentState, botWorktreeCounts, createBotLifecycle, describeEventUpdate, describeMismatch, nextBotStep } from "../src/mainview/store/bot-lifecycle";
 import type { SlackItemStep } from "../src/shared/slack-items";
 import { createAppStore } from "../src/mainview/store/store";
@@ -402,5 +402,107 @@ describe("a pr bot over the mock engine", () => {
 		third.clock.advance(0);
 		await until(() => callsOf(engine, "takeBot").length === 2, "a second take");
 		third.stop();
+	});
+});
+
+describe("a pr bot on Bitbucket over the mock engine (issue 763)", () => {
+	const BILLING = sampleStatesRepository.path;
+	const BOT = SAMPLE_BITBUCKET_BOT;
+	const JIRA: BotIssue = { key: "BILL-40", title: "Round invoice totals", url: "https://example.atlassian.net/browse/BILL-40" };
+	/** What a Timber that verifies merges on github.com only says of a worktree on Bitbucket. */
+	const OLD_TIMBER_REFUSAL = "The worktree's remote is on Bitbucket; Timber verifies merged pull requests on github.com only.";
+
+	const billingLinks = (engine: Engine) => engine.botWorktrees().worktrees[BILLING] ?? [];
+	const billingLog = (store: ReturnType<typeof createAppStore>) => (store.getState().bots[BILLING]?.log[BOT] ?? []).map(entry => entry.text);
+	const billingItems = (store: ReturnType<typeof createAppStore>) => store.getState().bots[BILLING]?.needsYou ?? [];
+	const billingPullRequest = (store: ReturnType<typeof createAppStore>, worktree: string): PullRequest | null => {
+		const list = store.getState().pullRequests[BILLING];
+		const entry = list?.ok ? list.worktrees.find(each => each.path === worktree) : undefined;
+		return entry?.outcome === "found" ? entry.pullRequest : null;
+	};
+
+	/** The sample invoice-fixer, approved and on, took JIRA in billing, its agent reported done, and its pull request opened on Bitbucket. */
+	async function openedOnBitbucket() {
+		const started = await startedStore(createMockEngine([...sampleRepositories, sampleStatesRepository]));
+		const { engine, store, clock } = started;
+		const listed = await engine.listBots(BILLING);
+		const bot = (listed.state === "listed" ? listed.bots : []).find(each => each.name === BOT)!;
+		expect(bot.settings?.level).toBe("pr");
+		await engine.approveBot(BILLING, BOT, bot.digest, bot.workflowDigest);
+		await engine.setBotEnabled(BILLING, BOT, true);
+		engine.setBotIssues(BILLING, BOT, [JIRA]);
+		clock.advance(0);
+		await until(() => billingLinks(engine).some(each => each.started), "the agent started");
+		const worktree = billingLinks(engine)[0]!.worktree;
+		const id = () => store.getState().repositories.find(repository => repository.path === BILLING)?.worktrees.find(each => each.path === worktree)?.id;
+		await until(() => store.getState().terminals.some(session => session.worktree === id()), "the session is listed");
+		const session = store.getState().terminals.find(each => each.worktree === id())!;
+		engine.agentStatus(session.id, "state=done");
+		await until(() => billingLinks(engine)[0]?.pullRequest !== undefined, "the pull request is kept");
+		await until(() => billingPullRequest(store, worktree) !== null, "the pull request is shown");
+		const url = billingLinks(engine)[0]!.pullRequest!;
+		const list = await engine.readPullRequests(BILLING);
+		if (!list.ok) throw new Error(list.message);
+		engine.setPullRequests(BILLING, { ...list, worktrees: list.worktrees.map(entry => entry.path === worktree && entry.outcome === "found" ? { ...entry, pullRequest: { ...entry.pullRequest, state: "merged" } } : entry) });
+		return { ...started, worktree, url, host: list.host };
+	}
+
+	test("a merged pull request on Bitbucket is verified, and the done event marks the issue done", async () => {
+		const { engine, store, clock, worktree, url, host, stop } = await openedOnBitbucket();
+		expect(host).toBe("bitbucket");
+		expect(url).toStartWith("https://bitbucket.org/example/billing/pull-requests/");
+		engine.setBotVerify(BILLING, worktree, { outcome: "verified", pullRequest: { number: Number(url.split("/").at(-1)), url, mergeCommit: "1".repeat(40) } });
+		clock.advance(300_000);
+		await until(() => billingLinks(engine)[0]?.done === true, "the work is done");
+		expect(callsOf(engine, "finishBot")).toHaveLength(1);
+		const done = callsOf(engine, "updateIssue").at(-1)!;
+		expect(done.args).toEqual(["BILL-40", { tracker: "jira", status: "Done", close: true, comment: `Merged in ${url}.` }]);
+		const log = billingLog(store);
+		expect(log.some(line => line.startsWith(`Checking the merge of BILL-40: timber __app-bot verify -- ${BOT} `))).toBe(true);
+		expect(log).toContain("Sent the done event of BILL-40.");
+		expect(billingItems(store)).toEqual([]);
+		stop();
+	});
+
+	test("a merge on Bitbucket that does not hold every change raises the same mismatch item as on GitHub", async () => {
+		const { engine, store, clock, worktree, url, stop } = await openedOnBitbucket();
+		const writes = callsOf(engine, "updateIssue").length;
+		engine.setBotVerify(BILLING, worktree, { outcome: "mismatch", pullRequest: { number: Number(url.split("/").at(-1)), url, mergeCommit: "1".repeat(40) }, mismatched: [{ path: "src/a.ts", expected: "content" }] });
+		clock.advance(300_000);
+		await until(() => billingItems(store).some(item => item.kind === "mismatch"), "the mismatch item");
+		expect(billingItems(store).find(item => item.kind === "mismatch")).toMatchObject({ bot: BOT, key: "BILL-40", worktree, detail: describeMismatch([{ path: "src/a.ts", expected: "content" }]) });
+		expect(callsOf(engine, "updateIssue")).toHaveLength(writes);
+		expect(billingLinks(engine)[0]!.done).toBeUndefined();
+		stop();
+	});
+
+	test("an older Timber's refusal of Bitbucket is logged once, tried again less often, and marks nothing done until Timber verifies", async () => {
+		const { engine, store, clock, worktree, url, stop } = await openedOnBitbucket();
+		const writes = callsOf(engine, "updateIssue").length;
+		engine.setBotVerify(BILLING, worktree, { outcome: "failed", reason: "refused", message: OLD_TIMBER_REFUSAL, pullRequest: null });
+		const checks = callsOf(engine, "checkBot").length;
+		for (let check = 1; check <= 4; check += 1) {
+			clock.advance(300_000);
+			await until(() => callsOf(engine, "checkBot").length === checks + check, `check ${check}`);
+			await Bun.sleep(5);
+		}
+		const refusal = `Could not mark BILL-40 done: ${OLD_TIMBER_REFUSAL}`;
+		expect(billingLog(store).filter(line => line === refusal)).toHaveLength(1);
+		expect(callsOf(engine, "finishBot").length).toBeGreaterThanOrEqual(1);
+		expect(callsOf(engine, "finishBot").length).toBeLessThan(4);
+		expect(billingItems(store)).toEqual([]);
+		expect(callsOf(engine, "updateIssue")).toHaveLength(writes);
+		expect(billingLinks(engine)[0]!.done).toBeUndefined();
+		// Timber is updated: a later try checks the merge and marks the work done.
+		engine.setBotVerify(BILLING, worktree, { outcome: "verified", pullRequest: { number: Number(url.split("/").at(-1)), url, mergeCommit: "1".repeat(40) } });
+		for (let check = 0; check < 8 && billingLinks(engine)[0]?.done !== true; check += 1) {
+			const before = callsOf(engine, "checkBot").length;
+			clock.advance(300_000);
+			await until(() => callsOf(engine, "checkBot").length > before, "another check");
+			await Bun.sleep(5);
+		}
+		expect(billingLinks(engine)[0]!.done).toBe(true);
+		expect(billingLog(store)).toContain("Sent the done event of BILL-40.");
+		stop();
 	});
 });
