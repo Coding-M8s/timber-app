@@ -23,6 +23,8 @@ import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiff
 import type { GenerateKind, GeneratedText, WorktreePart } from "../../shared/generate-text";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import type { ListedFile } from "../../shared/worktree-file-list";
+import type { TextMatch } from "../../shared/worktree-text-search";
+import type { FileJump, JumpPlace } from "../jump-history";
 import type { ReviewNote } from "../../shared/review";
 import { type Layout, type SidePanelView, defaultLayout } from "../../shared/layout";
 import { type FileTreeState, emptyFileTree } from "../file-tree";
@@ -145,7 +147,21 @@ export interface TerminalPathChoice {
 	at: FilePlace | null;
 }
 
-export type UnsavedFileStep = { kind: "close" } | { kind: "load" } | { kind: "open"; path: string; at?: FilePlace };
+/** `jump`: the file opens as a jump of go to definition, or go back, kept once it opens (../jump-history.ts). */
+export type UnsavedFileStep = { kind: "close" } | { kind: "load" } | { kind: "open"; path: string; at?: FilePlace; jump?: FileJump | undefined };
+
+/**
+ * What search in files opens with, beyond an empty box: a text, whole words
+ * only, the place it was opened from in the text editor, so a line picked
+ * from it is a jump that go back returns from, and lines found already, as
+ * a name's definitions, shown until the text or whole words change.
+ */
+export interface SearchFilesStart {
+	query?: string;
+	wholeWord?: boolean;
+	from?: JumpPlace;
+	preset?: { matches: TextMatch[]; about: string };
+}
 
 /** The file open in a worktree's File tab. */
 export interface FileView {
@@ -546,9 +562,9 @@ export type DialogRequest =
 	| { kind: "quick-open"; worktree: string; choice?: TerminalPathChoice }
 	/**
 	 * Search the text of every file of one worktree and open a matching line in the File tab. `worktree` is `Worktree.id`, the one selected when it opened.
-	 * `initialQuery`, the text the box starts with, selected, such as the text selected when Ctrl+Shift+F was pressed (issue 760); absent for an empty box.
+	 * `query`, the text the box starts with, selected, such as the text selected when Ctrl+Shift+F was pressed (issue 760); absent for an empty box. The rest as `SearchFilesStart` says.
 	 */
-	| { kind: "search-files"; worktree: string; initialQuery?: string }
+	| ({ kind: "search-files"; worktree: string } & SearchFilesStart)
 	/**
 	 * Check out one of an issue's open pull requests from the issues board.
 	 * `repository` is the path of the primary checkout; `issue` is the card as

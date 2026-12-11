@@ -1367,7 +1367,7 @@ export function createMockEngine(
 		if (problem !== null) return { outcome: "failed", message: `${problem} The files were not searched.` };
 		const listed = listedForChanges(request.repository, request.worktree);
 		if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The files were not searched.").replace("so no changes were read", "so the files were not searched") };
-		return { outcome: "found", ...searchTexts(worktreeFiles.texts(listed.worktree.path, filesOf(listed.worktree)), request.query) };
+		return { outcome: "found", ...searchTexts(worktreeFiles.texts(listed.worktree.path, filesOf(listed.worktree)), request.query, undefined, request.wholeWord === true) };
 	};
 	let watchedFolders: WorktreeFolderWatch | null = null;
 	const folderListeners = new Set<(change: WorktreeFolderChange) => void>();

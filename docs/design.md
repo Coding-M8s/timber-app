@@ -605,6 +605,10 @@ change them here first when they change.
   searched as if typed. Typing searches once it pauses for a moment, and
   each keystroke stops the search still running. The text is literal,
   not a pattern, and case is ignored unless it has a capital letter.
+  A Whole word box beside the field, or Alt+W (Option+W on macOS), finds
+  it only where no letter, digit, or underscore touches it, so `get`
+  does not find `getUser` (issue 754); Shift+F12 in the editor opens the
+  box with it on.
   Binary files and files Git ignores are skipped; untracked files Git
   does not ignore are searched. Each row is one matching line: the line,
   its leading spaces left out and every match
@@ -2651,7 +2655,25 @@ logins. The app never reads a tracker login and never signs in.
   tab shows again, with the keyboard in the text. Every match is marked,
   and the selected one stands out even while the bar has the keyboard.
   Lines do not wrap. Typing stays smooth in a colored file of 10,000
-  lines. It has no completion, language servers, linting, plugins,
+  lines. A name can be followed by text and syntax, never by types
+  (issue 754): F12, or Ctrl+click (Cmd+click on macOS), goes to its
+  definition, first in the file, by its syntax tree (a function, class,
+  variable, parameter, or import seen where the cursor is), then in the
+  other files, by one whole-word search read with patterns for the
+  file's language (`function foo`, `def foo`, `fn foo`, and the like).
+  One place opens there, several show in search in files, and none
+  leaves the caret and says "No definition found for foo" in the status
+  line. F12 on an import goes on to the other files. Shift+F12 opens
+  search in files on the name, whole words only, which its Whole word
+  box or Alt+W switches off. Alt+Left (Ctrl+- on macOS, where
+  Option+Left moves by word) goes back to where the caret was before the
+  last jump, a picked reference included, across files, and pressed
+  again walks further back through the last 20; the list is not kept
+  after a restart. Unsaved edits in the file left ask first, as any
+  other file opening does. These keys are not shortcuts and cannot be
+  set in Settings, Shortcuts, which takes only Ctrl and a letter or
+  digit. The desktop window has not been checked yet, nor macOS. It has
+  no completion, language servers, linting, plugins,
   replace, multiple cursors, go to line (no Ctrl+G or dialog for it; only
   a terminal link's line is followed, see File viewer), block comments,
   moving or copying lines, or search across files; "Open in editor" is
