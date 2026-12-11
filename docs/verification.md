@@ -14074,3 +14074,19 @@ Run on 2026-12-11, Linux x64 with Bun 1.4.5 and Chromium, in the worktree:
   the filter the keyboard: "Ran 20 tests across 1 file", 20 passed.
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: passed.
+
+### Bots in the side panel's shell (issue 757, fifth step)
+
+- `bun run test tests/bots-panel.test.tsx tests/bots.test.ts
+  tests/bot-approval.test.ts tests/bot-lifecycle.test.ts
+  tests/slack-format.test.ts tests/side-panel-format.test.ts
+  tests/bots-browser.test.ts tests/bot-runner-browser.test.ts
+  tests/side-panel-rail-browser.test.ts tests/shortcut-keys-browser.test.ts
+  tests/menu-tooltips-browser.test.ts`: "Ran 263 tests across 11 files",
+  263 passed, 0 failed. Among them, in a browser: Ctrl+Shift+B giving the
+  keyboard to the first bot and then to the first card, three cards with
+  "and 2 more", the filter narrowing the sample repository's bots by name
+  and Escape clearing it, and the bot's one "⋯" menu with Edit, Callers…,
+  and Disconnect Slack by keyboard.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.

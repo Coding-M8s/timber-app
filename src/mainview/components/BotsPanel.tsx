@@ -1,16 +1,16 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { isMac } from "../platform";
 import { takesSidePanelKey } from "../side-panel-format";
 import {
-	BOTS_CLOSE_LABEL, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_NEW_LABEL, BOTS_NO_WORKTREE, BOTS_SKIP_HEADING, type BotRow,
-	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, newBotBlockedReason,
+	BOTS_CLOSE_LABEL, type BotsPanelModel, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_FILTER_FROM, BOTS_NEW_LABEL, NEEDS_YOU_SHOWN, BOTS_SKIP_HEADING, type BotRow,
+	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, filterBotRows, newBotBlockedReason, BOTS_NO_WORKTREE,
 } from "../bots-format";
 import { SLACK_ACTION_WORDS, type SlackLine, slackStateMoves } from "../slack-format";
-import type { BotItem } from "../store/bots-state";
+import type { BotItem, BotsView } from "../store/bots-state";
 import { useAppState, useStore } from "../store/react";
-import { selectedWorktree } from "../store/state";
+import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
-import { type ChoiceItem, RepositoryMenu } from "./RepositoryMenu";
+import { PanelEmpty, PanelError, PanelFilter, PanelLoading, PanelMenu, type PanelMenuItem } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { estimateTerminalSize } from "./TerminalPanel";
 
@@ -29,12 +29,15 @@ const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-di
 
 function NeedsYou({ store, repository, items }: { store: AppStore; repository: string; items: readonly BotItem[] }) {
 	const headingId = useId();
+	const [all, setAll] = useState(false);
 	if (items.length === 0) return null;
+	const shown = all ? items : items.slice(0, NEEDS_YOU_SHOWN);
+	const more = items.length - shown.length;
 	return (
 		<section className="bots-needs-you" aria-labelledby={headingId}>
 			<h3 id={headingId} className="bots-heading">{BOTS_NEEDS_YOU_HEADING}</h3>
 			<ul className="chops-panel-list">
-				{items.map(item => {
+				{shown.map((item, index) => {
 					const words = describeBotItem(item);
 					return (
 						<li key={`${item.bot}\n${item.key}`} className="chops-panel-item bots-item" data-bot-item={`${item.bot}:${item.key}`}>
@@ -42,40 +45,29 @@ function NeedsYou({ store, repository, items }: { store: AppStore; repository: s
 							{item.detail !== "" && <div className="bots-item-detail">{item.detail}</div>}
 							<div className="bots-actions">
 								{words.startAgent && (
-									<button type="button" className="button quiet" onClick={() => void store.startBotItem(repository, item, estimateTerminalSize(document.getElementById("workspace-panel")))}>
+									<button type="button" className="button quiet" data-side-panel-focus={index === 0 ? "" : undefined} onClick={() => void store.startBotItem(repository, item, estimateTerminalSize(document.getElementById("workspace-panel")))}>
 										Start agent
 									</button>
 								)}
-								<button type="button" className="button quiet" onClick={() => void store.openLink(item.url)}>Open issue</button>
+								<button type="button" className="button quiet" data-side-panel-focus={index === 0 && !words.startAgent ? "" : undefined} onClick={() => void store.openLink(item.url)}>Open issue</button>
 								<button type="button" className="button quiet" aria-label={`Dismiss ${words.title}`} onClick={() => store.dismissBotItem(repository, item.bot, item.key)}>Dismiss</button>
 							</div>
 						</li>
 					);
 				})}
 			</ul>
+			{more > 0 && <button type="button" className="text-button bots-needs-you-more" onClick={() => setAll(true)}>{`and ${more} more`}</button>}
 		</section>
 	);
 }
 
-type SlackMenuChoice = "callers" | "disconnect";
-
 /**
  * A bot's Slack line (issue 672): its state, with Connect Slack or
- * Reconnect when it offers one, and the row's menu with Callers and
- * Disconnect Slack. A teammate's machine is offered nothing: only the
- * owner's machine connects, or a second app would be made for one bot.
+ * Reconnect when it offers one. Callers… and Disconnect Slack are in the
+ * bot's ⋯ menu (issue 757). A teammate's machine is offered nothing: only
+ * the owner's machine connects, or a second app would be made for one bot.
  */
 function SlackLineView({ store, repository, name, line }: { store: AppStore; repository: string; name: string; line: SlackLine }) {
-	const menuButton = useRef<HTMLButtonElement>(null);
-	const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(null);
-	const items: ChoiceItem<SlackMenuChoice>[] = [
-		...(line.canPickCallers ? [{ id: "callers", label: "Callers…", description: `Add people of the workspace who may call ${name}`, choice: "callers" as const }] : []),
-		...(line.canDisconnect ? [{ id: "disconnect", label: "Disconnect Slack", description: `Forget ${name}'s Slack tokens on this machine`, choice: "disconnect" as const }] : []),
-	];
-	const closeMenu = (backToOpener: boolean) => {
-		setMenuAt(null);
-		if (backToOpener) menuButton.current?.focus();
-	};
 	const act = () => {
 		if (line.action === "reconnect") void store.readBots(repository);
 		else store.openDialog({ kind: "slack-connect", repository, bot: name });
@@ -89,46 +81,21 @@ function SlackLineView({ store, repository, name, line }: { store: AppStore; rep
 			{line.action !== null && (
 				<button type="button" className="button quiet" aria-label={`${SLACK_ACTION_WORDS[line.action]} for ${name}`} onClick={act}>{SLACK_ACTION_WORDS[line.action]}</button>
 			)}
-			{items.length > 0 && (
-				<button
-					ref={menuButton}
-					type="button"
-					className="icon-button bots-slack-menu"
-					aria-label={`Slack actions for ${name}`}
-					aria-haspopup="menu"
-					aria-expanded={menuAt !== null}
-					title={`Slack actions for ${name}`}
-					onClick={event => {
-						if (menuAt !== null) return setMenuAt(null);
-						const box = event.currentTarget.getBoundingClientRect();
-						setMenuAt({ left: box.left, top: box.bottom });
-					}}
-				>
-					<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-						<circle cx="3.5" cy="8" r="1.3" />
-						<circle cx="8" cy="8" r="1.3" />
-						<circle cx="12.5" cy="8" r="1.3" />
-					</svg>
-				</button>
-			)}
-			{menuAt !== null && (
-				<RepositoryMenu
-					label={`Slack actions for ${name}`}
-					items={items}
-					at={menuAt}
-					onClose={closeMenu}
-					onChoose={choice => {
-						closeMenu(true);
-						if (choice === "callers") store.openDialog({ kind: "slack-callers", repository, bot: name });
-						else void store.disconnectSlack(repository, name);
-					}}
-				/>
-			)}
 		</div>
 	);
 }
 
-function BotRowView({ store, repository, row }: { store: AppStore; repository: string; row: BotRow }) {
+/** A bot's ⋯ menu: Edit, and Callers… and Disconnect Slack when its Slack line offers them. */
+function botMenuItems(store: AppStore, repository: string, row: BotRow): PanelMenuItem[] {
+	const name = row.bot.name;
+	return [
+		{ label: "Edit", onSelect: () => store.openBotFile(repository, name) },
+		...(row.slack?.canPickCallers ? [{ label: "Callers…", onSelect: () => store.openDialog({ kind: "slack-callers", repository, bot: name }) }] : []),
+		...(row.slack?.canDisconnect ? [{ label: "Disconnect Slack", onSelect: () => void store.disconnectSlack(repository, name) }] : []),
+	];
+}
+
+function BotRowView({ store, repository, row, first }: { store: AppStore; repository: string; row: BotRow; first: boolean }) {
 	const { bot } = row;
 	const stateId = useId();
 	return (
@@ -136,11 +103,13 @@ function BotRowView({ store, repository, row }: { store: AppStore; repository: s
 			<div className="bots-row-head">
 				<span className="bots-row-name">{bot.name}</span>
 				<span id={stateId} className={`bots-state bots-state-${row.state}`}>{row.stateWords}</span>
+				<PanelMenu label={`Actions for ${bot.name}`} items={botMenuItems(store, repository, row)} focusTarget={first && !row.canSwitch} />
 				{row.canSwitch && (
 					<button
 						type="button"
 						role="switch"
 						className="bots-switch"
+						data-side-panel-focus={first ? "" : undefined}
 						aria-checked={bot.on}
 						aria-label={botSwitchLabel(bot.name)}
 						aria-describedby={stateId}
@@ -155,12 +124,11 @@ function BotRowView({ store, repository, row }: { store: AppStore; repository: s
 			{row.problem !== null && <div className="bots-row-problem" role="note">{row.problem}</div>}
 			{row.slack !== null && <SlackLineView store={store} repository={repository} name={bot.name} line={row.slack} />}
 			{row.last !== null && <div className="bots-row-last">Last: {row.last}</div>}
-			<div className="bots-actions">
-				{row.canApprove && (
-					<button type="button" className="button quiet" onClick={() => void store.askBotApproval(repository, bot.name)}>Approve</button>
-				)}
-				<button type="button" className="button quiet" aria-label={`Edit ${bot.name}`} onClick={() => store.openBotFile(repository, bot.name)}>Edit</button>
-			</div>
+			{row.canApprove && (
+				<div className="bots-actions">
+					<button type="button" className="button quiet" onClick={() => void store.askBotApproval(repository, bot.name)}>Approve…</button>
+				</div>
+			)}
 			<details className="bots-log">
 				<summary>Log{row.log.length > 0 ? ` (${row.log.length})` : ""}</summary>
 				{row.log.length === 0 ? <p className="bots-log-empty">{BOTS_LOG_EMPTY}</p> : (
@@ -188,18 +156,12 @@ function BotRowView({ store, repository, row }: { store: AppStore; repository: s
 	);
 }
 
-export function BotsPanel() {
-	const store = useStore();
-	const state = useAppState();
-	const titleId = useId();
-	useSidePanelFocus("bots");
-	const repository = selectedWorktree(state)?.repository.path ?? null;
+/** Read the bots as the view shows and when another repository is selected, and a moving Slack state now and then. */
+function useBotsReading(store: AppStore, repository: string | null, view: BotsView | undefined): void {
 	// Read as the view shows, and again when another repository is selected; later reads come with reloads and changes.
 	useEffect(() => {
 		if (repository !== null) void store.readBots(repository);
 	}, [store, repository]);
-	const view = repository === null ? undefined : state.bots[repository];
-	const list = view?.list ?? null;
 	// A Slack socket drops or comes back by itself: while one may, its state is read again now and then.
 	const slackMoves = Object.values(view?.slack ?? {}).some(slackStateMoves);
 	useEffect(() => {
@@ -207,25 +169,106 @@ export function BotsPanel() {
 		const timer = setInterval(() => void store.readSlackStates(repository), SLACK_STATE_EVERY_MS);
 		return () => clearInterval(timer);
 	}, [store, repository, slackMoves]);
-	const model = botsPanelModel(list, view);
-	const newBlocked = repository === null ? BOTS_NO_WORKTREE : newBotBlockedReason(list);
-	const repositoryName = repository === null ? null : state.repositories.find(candidate => candidate.path === repository)?.name ?? null;
+}
 
-	const body = () => {
-		if (repository === null) return <p className="dialog-note">{BOTS_NO_WORKTREE}</p>;
+interface BotsBodyProps {
+	store: AppStore;
+	repository: string;
+	view: BotsView | undefined;
+	model: BotsPanelModel;
+	filter: string;
+	repositoryName: string | null;
+	newBlocked: string | null;
+}
+
+/** What the view shows in place of its list: grey rows while reading, a failed read with Retry, or the empty view with New bot. */
+function BotsMessage({ store, repository, shown, newBlocked }: { store: AppStore; repository: string; shown: Extract<BotsPanelModel, { kind: "message" }>; newBlocked: string | null }) {
+	switch (shown.state) {
+		case "reading":
+			return <PanelLoading label={shown.text} rows={6} />;
+		case "failed":
+			return <PanelError title="Could not list the bots" detail={shown.text} onRetry={() => void store.readBots(repository)} />;
+		case "empty":
+			return (
+				<PanelEmpty
+					icon="bots"
+					title="No bots in this repository"
+					text={shown.text}
+					action={newBlocked === null && (
+						<button type="button" className="button small" data-side-panel-focus="state" onClick={() => store.openDialog({ kind: "new-bot", repository })}>{BOTS_NEW_LABEL}</button>
+					)}
+				/>
+			);
+		default:
+			return <PanelEmpty icon="bots" title="Bots need a newer Timber" text={shown.text} />;
+	}
+}
+
+/** The view's body: the cards that need the person, then the bots, filtered by name. */
+function BotsBody({ store, repository, view, model, filter, repositoryName, newBlocked }: BotsBodyProps) {
+	const needsYou = view?.needsYou ?? [];
+	if (model.kind === "message") {
 		return (
 			<>
-				<NeedsYou store={store} repository={repository} items={view?.needsYou ?? []} />
-				{model.kind === "message"
-					? <p className="dialog-note" role={model.problem ? "alert" : undefined}>{model.text}</p>
-					: (
-						<ul className="chops-panel-list bots-list" aria-label={`Bots of ${repositoryName ?? "the repository"}`}>
-							{model.rows.map(row => <BotRowView key={row.bot.name} store={store} repository={repository} row={row} />)}
-						</ul>
-					)}
+				<NeedsYou store={store} repository={repository} items={needsYou} />
+				<BotsMessage store={store} repository={repository} shown={model} newBlocked={newBlocked} />
 			</>
 		);
-	};
+	}
+	const rows = filterBotRows(model.rows, filter);
+	return (
+		<>
+			<NeedsYou store={store} repository={repository} items={needsYou} />
+			{rows.length === 0
+				? <PanelEmpty icon="search" title="No bots match" text={`"${filter.trim()}" matches no bot's name.`} />
+				: (
+					<ul className="chops-panel-list bots-list" aria-label={`Bots of ${repositoryName ?? "the repository"}`}>
+						{rows.map((row, index) => <BotRowView key={row.bot.name} store={store} repository={repository} row={row} first={index === 0 && needsYou.length === 0} />)}
+					</ul>
+				)}
+		</>
+	);
+}
+
+/** What the Bots view shows for the selected worktree's repository. */
+function botsPanelFacts(state: AppState) {
+	const repository = selectedWorktree(state)?.repository.path ?? null;
+	if (repository === null) return { repository, view: undefined, model: botsPanelModel(null, undefined), newBlocked: BOTS_NO_WORKTREE, repositoryName: null };
+	const view: BotsView | undefined = state.bots[repository];
+	const list = view?.list ?? null;
+	const repositoryName = state.repositories.find(candidate => candidate.path === repository)?.name ?? null;
+	return { repository, view, model: botsPanelModel(list, view), newBlocked: newBotBlockedReason(list), repositoryName };
+}
+
+/** New bot, in the header. Not `disabled`, which would drop the keyboard to the page. */
+function NewBotButton({ store, repository, blocked }: { store: AppStore; repository: string | null; blocked: string | null }) {
+	return (
+		<button
+			type="button"
+			className="icon-button chops-panel-new"
+			aria-label={BOTS_NEW_LABEL}
+			aria-disabled={blocked !== null}
+			title={blocked ?? BOTS_NEW_LABEL}
+			onClick={() => {
+				if (blocked === null && repository !== null) store.openDialog({ kind: "new-bot", repository });
+			}}
+		>
+			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+				<path d="M8 3v10M3 8h10" />
+			</svg>
+		</button>
+	);
+}
+
+export function BotsPanel() {
+	const store = useStore();
+	const state = useAppState();
+	const titleId = useId();
+	const [filter, setFilter] = useState("");
+	useSidePanelFocus("bots");
+	const { repository, view, model, newBlocked, repositoryName } = botsPanelFacts(state);
+	useBotsReading(store, repository, view);
+	const filtering = model.kind === "listed" && model.rows.length > BOTS_FILTER_FROM;
 
 	return (
 		<SidePanelShell
@@ -235,25 +278,12 @@ export function BotsPanel() {
 			titleId={titleId}
 			context={repositoryName}
 			closeLabel={BOTS_CLOSE_LABEL}
-			actions={
-				// Not `disabled`, which would drop the keyboard to the page.
-				<button
-					type="button"
-					className="icon-button chops-panel-new"
-					aria-label={BOTS_NEW_LABEL}
-					aria-disabled={newBlocked !== null}
-					title={newBlocked ?? BOTS_NEW_LABEL}
-					onClick={() => {
-						if (newBlocked === null && repository !== null) store.openDialog({ kind: "new-bot", repository });
-					}}
-				>
-					<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-						<path d="M8 3v10M3 8h10" />
-					</svg>
-				</button>
-			}
+			toolbar={filtering && <PanelFilter label="Filter bots" value={filter} onChange={setFilter} />}
+			actions={<NewBotButton store={store} repository={repository} blocked={newBlocked} />}
 		>
-			{body()}
+			{repository === null
+				? <PanelEmpty icon="bots" title="No worktree selected" text="Pick a worktree in the sidebar to see its repository's bots." />
+				: <BotsBody store={store} repository={repository} view={view} model={model} filter={filter} repositoryName={repositoryName} newBlocked={newBlocked} />}
 		</SidePanelShell>
 	);
 }

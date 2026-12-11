@@ -69,6 +69,32 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		expect(await page.evaluate<string>(`${STORE}.getState().layout.sidePanel`)).toBe("bots");
 	}, 30_000);
 
+	test("Ctrl+Shift+B gives the keyboard to the first bot, or to the first card that needs the person; past three cards the rest wait behind a button (issue 757)", async () => {
+		await page.click('[aria-label="Hide the bots panel"]');
+		await page.until(PANEL_HIDDEN, "the panel hid");
+		await page.press("B", "ctrlShift");
+		await page.until(BOTS_SHOWN, "the bots showed");
+		const first = await page.evaluate<string>(`document.querySelector('[data-view="bots"] [data-bot]').dataset.bot`);
+		await page.until(`document.activeElement?.closest("[data-bot]")?.dataset.bot === ${JSON.stringify(first)}`, "the first bot took the keyboard");
+		const item = (key: number) => `{ bot: "review-watcher", key: "${key}", kind: "notify", detail: "Review #${key}", worktree: null, url: "https://example.com/${key}" }`;
+		for (const key of [1, 2, 3, 4, 5]) await page.evaluate(`${STORE}.addBotItem(${JSON.stringify(TIMBER)}, ${item(key)})`);
+		await page.until(`document.querySelectorAll("[data-bot-item]").length === 3`, "three cards showed");
+		expect(await page.evaluate<string>(`document.querySelector(".bots-needs-you-more").textContent`)).toBe("and 2 more");
+		await page.press("B", "ctrlShift");
+		await page.until(PANEL_HIDDEN, "the panel hid again");
+		await page.press("B", "ctrlShift");
+		await page.until(`document.activeElement?.closest("[data-bot-item]") !== null`, "the first card took the keyboard");
+		await page.click(".bots-needs-you-more");
+		await page.until(`document.querySelectorAll("[data-bot-item]").length === 5`, "all five cards showed");
+		// The sample repository has more than six bots, so the filter shows, and narrows the list by name.
+		expect(await page.evaluate<number>(`document.querySelectorAll('[data-view="bots"] [data-bot]').length`)).toBeGreaterThan(6);
+		await page.click('[data-view="bots"] .side-panel-search input');
+		await page.type("fixer");
+		await page.until(`[...document.querySelectorAll('[data-view="bots"] [data-bot]')].every(row => row.dataset.bot.includes("fixer"))`, "the filter narrowed the list");
+		await page.press("Escape");
+		await page.until(`document.querySelector('[data-bot="broken"]') !== null`, "Escape cleared the filter");
+	}, 30_000);
+
 	test("turning a bot on shows its file, with Cancel focused, and Approve and turn on turns it on", async () => {
 		await page.click('[data-bot="bug-fixer"] [role="switch"]');
 		await page.until(`document.querySelector(".dialog") !== null && document.body.textContent.includes("Approve bug-fixer?")`, "the approval showed");
@@ -169,16 +195,17 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		await page.until(`document.querySelector(".slack-connect-dialog") === null`, "the dialog closed");
 	}, 30_000);
 
-	test("the row's Slack menu opens and moves by keyboard, and Escape gives the keyboard back", async () => {
-		await page.evaluate(`document.querySelector('[aria-label="Slack actions for slack-fixer"]').focus()`);
+	test("the bot's ⋯ menu holds Edit and the Slack actions, moves by keyboard, and Escape gives the keyboard back", async () => {
+		await page.evaluate(`document.querySelector('[aria-label="Actions for slack-fixer"]').focus()`);
 		await page.press("Enter");
 		await page.until(`document.querySelector('[role="menu"]') !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map(item => item.textContent.trim())`)).toEqual(["Callers…", "Disconnect Slack"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map(item => item.textContent.trim())`)).toEqual(["Edit", "Callers…", "Disconnect Slack"]);
 		await page.press("Escape");
 		await page.until(`document.querySelector('[role="menu"]') === null`, "the menu closed");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("Slack actions for slack-fixer");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Actions for slack-fixer");
 		await page.press("Enter");
 		await page.until(`document.querySelector('[role="menu"]') !== null`, "the menu opened again");
+		await page.press("ArrowDown");
 		await page.until(`document.activeElement?.textContent?.trim() === "Callers…"`, "the keyboard is on Callers");
 		await page.press("Enter");
 		await page.until(`document.querySelector('[data-slack-member="U0MOCK0003"] input') !== null`, "the workspace's people showed");

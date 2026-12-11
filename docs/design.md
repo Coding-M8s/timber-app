@@ -301,8 +301,10 @@ change them here first when they change.
   raises a desktop notification while Settings, Notifications has them on,
   such as "planner staged #12" or "review-watcher found ABU-7"; a check
   that finds more than three at once raises three and then one saying how
-  many more need you. A click brings the window forward. Below is one row per bot: its name,
-  its state, and its on switch, then its level, trigger, cap, and
+  many more need you. A click brings the window forward. At most three
+  cards show; "and N more" shows the rest (issue 757). Below is one row
+  per bot: its name, its state, its "⋯" menu, and its on switch at the
+  right edge, then its level, trigger, cap, and
   interval ("Start · label bot:bug · cap 2 · every 5m"), and its last log
   line. The state is Invalid, with Timber's error, for a file Timber
   refused, and for a Slack answer bot whose agent has no read-only mode
@@ -310,10 +312,11 @@ change them here first when they change.
   knows"); Cannot run, with why, for a bot whose workflow `.timber.toml`
   lacks; Needs approval for a bot that is on but whose file or workflow
   settings changed since it was approved (it does not run until approved
-  again, with Approve on the row); On; or Off. Neither an invalid bot nor
+  again, with "Approve…" on the row, the one action that is a button);
+  On; or Off. Neither an invalid bot nor
   one that cannot run has a switch, unless it is still on, so it can be
   turned off. If the file changes while the approval is open, the bot
-  still needs approval after "Approve and turn on", and the app says so. Edit opens the bot's file, an invalid
+  still needs approval after "Approve and turn on", and the app says so. Edit, in the row's "⋯" menu, opens the bot's file, an invalid
   one too, in the File tab of the primary checkout, where the approval is
   read from. Turning a bot on that was approved for its file as it is
   turns it on at once. Otherwise the approval dialog shows the file
@@ -331,7 +334,15 @@ change them here first when they change.
   a name; it shows the `timber __app-bot new` command, and once Timber
   wrote the file it opens in the primary checkout's File tab. A new bot is
   off. With a Timber that has no bots for apps the view says so, and New
-  bot is dimmed with the reason.
+  bot is dimmed with the reason. The header has New bot before Close and
+  the repository's name under the title; with more than six bots a
+  "Filter bots" box under it narrows the rows by name. While the bots are
+  read, grey rows show after 200 ms; a failed read is a red note with
+  Retry; with none, "No bots in this repository" offers New bot; with no
+  worktree selected the view says to pick one. Shown by Ctrl+Shift+B or
+  the palette, the view gives the keyboard to the first card that needs
+  the person, else to the first bot's switch (its "⋯" when it has none),
+  or to Retry or New bot in those states.
 - **Slack in the Bots view.** A bot with a `slack` block has a Slack line
   under its summary: "Slack: not connected" with Connect Slack; "Slack:
   connecting…" (its app is made and waits for its tokens) with Connect
@@ -340,10 +351,10 @@ change them here first when they change.
   connected on its owner's machine, with nothing to press, since a second
   Connect would make a second app for one bot (a teammate's machine cannot
   read the owner's name, so it shows their member ID); or "Slack: connection
-  lost: <reason>" with Reconnect, which tries the socket again. The "⋯"
-  beside the line opens the row's menu: Callers… (on the machine holding
-  the bot's tokens) and Disconnect Slack, which forgets the tokens here and
-  keeps the app in Slack. Connect Slack opens a dialog in three steps, each
+  lost: <reason>" with Reconnect, which tries the socket again. The bot's
+  "⋯" menu holds, after Edit, Callers… (on the machine holding the bot's
+  tokens) and Disconnect Slack, which forgets the tokens here and keeps
+  the app in Slack. Connect Slack opens a dialog in three steps, each
   with a button that opens Slack's page in the browser: (1) only when no
   App Configuration Token is saved for the workspace, its access and
   refresh tokens, from Your App Configuration Tokens on Slack's apps page;

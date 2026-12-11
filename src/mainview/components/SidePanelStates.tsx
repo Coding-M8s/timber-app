@@ -115,7 +115,7 @@ export interface PanelMenuItem {
  * through it; Escape or Tab closes it, and Escape gives the keyboard back to
  * the button.
  */
-export function PanelMenu({ label, items, disabled = null }: { label: string; items: readonly PanelMenuItem[]; disabled?: string | null }) {
+export function PanelMenu({ label, items, disabled = null, focusTarget = false }: { label: string; items: readonly PanelMenuItem[]; disabled?: string | null; focusTarget?: boolean }) {
 	const [open, setOpen] = useState(false);
 	const button = useRef<HTMLButtonElement>(null);
 	const menu = useRef<HTMLDivElement>(null);
@@ -146,6 +146,7 @@ export function PanelMenu({ label, items, disabled = null }: { label: string; it
 				ref={button}
 				type="button"
 				className="icon-button side-panel-more"
+				data-side-panel-focus={focusTarget ? "" : undefined}
 				aria-label={label}
 				title={disabled === null ? label : `${label}. ${disabled}`}
 				aria-haspopup="menu"

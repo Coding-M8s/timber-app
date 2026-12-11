@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
 	BOT_TEMPLATE_WORDS, BOTS_EMPTY, botFileInCheckout, botRow, botRowState, botsPanelModel, describeBotInterval, describeBotItem, describeBotTrigger,
-	newBotBlockedReason, newBotCommand,
+	BOTS_FILTER_FROM, filterBotRows, NEEDS_YOU_SHOWN, newBotBlockedReason, newBotCommand,
 } from "../src/mainview/bots-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { sampleBots } from "../src/mainview/engine/mock-bots";
@@ -104,9 +104,9 @@ describe("the Bots view's words", () => {
 	});
 
 	test("the list, or why there is none", () => {
-		expect(botsPanelModel({ state: "unsupported" }, undefined)).toEqual({ kind: "message", text: UNSUPPORTED_BOTS_MESSAGE, problem: false });
-		expect(botsPanelModel({ state: "failed", message: "Timber is not ready." }, undefined)).toEqual({ kind: "message", text: "Timber is not ready.", problem: true });
-		expect(botsPanelModel({ state: "listed", slack: true, bots: [] }, undefined)).toEqual({ kind: "message", text: BOTS_EMPTY, problem: false });
+		expect(botsPanelModel({ state: "unsupported" }, undefined)).toEqual({ kind: "message", text: UNSUPPORTED_BOTS_MESSAGE, state: "unsupported" });
+		expect(botsPanelModel({ state: "failed", message: "Timber is not ready." }, undefined)).toEqual({ kind: "message", text: "Timber is not ready.", state: "failed" });
+		expect(botsPanelModel({ state: "listed", slack: true, bots: [] }, undefined)).toEqual({ kind: "message", text: BOTS_EMPTY, state: "empty" });
 		expect(newBotBlockedReason({ state: "unsupported" })).toBe(UNSUPPORTED_BOTS_MESSAGE);
 		expect(newBotBlockedReason({ state: "listed", slack: true, bots: [] })).toBeNull();
 	});
@@ -234,7 +234,7 @@ describe("the Bots view as drawn", () => {
 		const markup = render(store);
 		expect(rowStates(markup)).toEqual(["bug-fixer:needs-approval"]);
 		expect(markup).toContain(">Needs approval<");
-		expect(markup).toContain(">Approve</button>");
+		expect(markup).toContain(">Approve…</button>");
 		await store.askBotApproval(TIMBER, "bug-fixer");
 		const dialog = store.getState().dialog;
 		expect(dialog?.kind === "approve-bot" && dialog.bot.digest).toBe("e".repeat(64));
@@ -404,8 +404,8 @@ describe("Slack in the Bots view (issue 672)", () => {
 		expect(slackLineOf(markup, "bug-fixer")).toBeNull();
 		expect(rowOf(markup, "slack-triage")).toContain('aria-label="Connect Slack for slack-triage"');
 		expect(rowOf(markup, "slack-teammate")).not.toContain("Connect Slack");
-		expect(rowOf(markup, "slack-teammate")).not.toContain("Slack actions for");
-		expect(rowOf(markup, "slack-fixer")).toContain('aria-label="Slack actions for slack-fixer" aria-haspopup="menu" aria-expanded="false"');
+		expect(rowOf(markup, "slack-teammate")).toContain('aria-label="Actions for slack-teammate"');
+		expect(rowOf(markup, "slack-fixer")).toContain('aria-label="Actions for slack-fixer" title="Actions for slack-fixer" aria-haspopup="menu" aria-expanded="false"');
 		expectKeyboardReachable(botsListOf(markup));
 	});
 
@@ -500,7 +500,17 @@ describe("Slack in the Bots view (issue 672)", () => {
 		expect(slackLineOf(markup, "slack-triage")).toEqual(["unsupported", "Slack needs a Timber built from its main branch"]);
 		expect(slackLineOf(markup, "bug-fixer")).toBeNull();
 		expect(markup).not.toContain("Connect Slack");
-		expect(markup).not.toContain("Slack actions for");
+		expect(markup).not.toContain("Callers…");
 		expect(markup).not.toContain("Reconnect");
+	});
+});
+
+describe("the Bots view's filter (issue 757)", () => {
+	test("keeps the bots whose name holds the text, case ignored, and shows only past six bots", () => {
+		const rows = ["Bug fixer", "Triage", "Docs"].map(name => ({ bot: { name } }));
+		expect(filterBotRows(rows, " bug ").map(row => row.bot.name)).toEqual(["Bug fixer"]);
+		expect(filterBotRows(rows, "").length).toBe(3);
+		expect(BOTS_FILTER_FROM).toBe(6);
+		expect(NEEDS_YOU_SHOWN).toBe(3);
 	});
 });
