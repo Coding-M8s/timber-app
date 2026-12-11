@@ -2,7 +2,7 @@ import { SIDE_PANEL_SIDE_LABEL } from "./side-panel-format";
 import { PLAN_LIMITS_COLOR_LABELS } from "./plan-limits-colors";
 import { wordsOf } from "../shared/issue-search";
 import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
-import { SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
+import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
 import type { SettingsSection } from "./store/state";
 import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-format";
 
@@ -15,11 +15,14 @@ import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-fo
 /**
  * One thing the search can find in a section: a setting's label as the
  * section shows it, or the heading of a group of settings. `group` is the
- * heading of the group it sits in, when it sits in one.
+ * heading of the group it sits in, when it sits in one. `keywords` are
+ * other words it is found by, such as the words of what it changes, as
+ * though they were in its label, though only the label is shown and marked.
  */
 export interface SearchItem {
 	label: string;
 	group?: string;
+	keywords?: readonly string[];
 }
 
 const inGroup = (group: string, labels: readonly string[]): SearchItem[] => [{ label: group }, ...labels.map(label => ({ label, group }))];
@@ -55,7 +58,11 @@ function timberItems(scope: "machine" | "repository"): SearchItem[] {
  */
 export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly SearchItem[]>> = {
 	layout: [
-		...inGroup("Window", ["Sidebar side", SIDE_PANEL_SIDE_LABEL, "Zoom", "Review text size"]),
+		...inGroup("Window", ["Sidebar side", SIDE_PANEL_SIDE_LABEL]),
+		// Found by the words the title bar's agent status shows too (issue 783).
+		{ label: AGENT_STATUS_LABEL, group: "Window", keywords: ["needs you", "working"] },
+		{ label: "Zoom", group: "Window" },
+		{ label: "Review text size", group: "Window" },
 		...inGroup("Plan limits", ["Where the limits show", "Usage colors", ...Object.values(PLAN_LIMITS_COLOR_LABELS)]),
 		...inGroup("Files", ["Show ignored files"]),
 		...inGroup("Issues board", ["Show the new worktree after Start work"]),
@@ -160,8 +167,8 @@ const holdsAny = (text: string, words: readonly string[]) => {
  * full list shows. Case is ignored and every typed word must be found, as
  * in the app's other filters. A section matches by its name and its group's
  * name. A setting or group heading matches when at least one word is in its
- * own label and every word is in its label, its group, its section, or the
- * list's group, so "timber" finds Timber's sections without every setting
+ * own label or keywords and every word is in its label, its keywords, its
+ * group, its section, or the list's group, so "timber" finds Timber's sections without every setting
  * in them. Sections come first, then the rest, each in the list's order.
  */
 export function settingsSearch(text: string): SettingsSearchResult[] | null {
@@ -193,7 +200,8 @@ function itemMatches(section: SettingsSection, words: readonly string[]): Settin
 	return SETTINGS_SEARCH_ITEMS[section].flatMap((item, index) => {
 		const group = item.group ?? null;
 		const place = group === null ? around : [...around, group];
-		if (!holdsAny(item.label, words) || !holdsAll([item.label, ...place].join(" "), words)) return [];
+		const own = [item.label, ...item.keywords ?? []].join(" ");
+		if (!holdsAny(own, words) || !holdsAll([own, ...place].join(" "), words)) return [];
 		return [{ key: `${section}-${index}`, section, kind: "setting" as const, label: item.label, group, place, marks: wordMarks(item.label, words) }];
 	});
 }

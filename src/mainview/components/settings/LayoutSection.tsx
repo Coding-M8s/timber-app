@@ -1,9 +1,9 @@
 import { useId } from "react";
-import { PLAN_LIMITS_PLACES, type PlanLimitsPlace, type Preferences, SIDEBAR_SIDES } from "../../../shared/preferences";
+import { AGENT_CHIPS_PLACES, type AgentChipsPlace, PLAN_LIMITS_PLACES, type PlanLimitsPlace, type Preferences, SIDEBAR_SIDES } from "../../../shared/preferences";
 import { reviewTextSizeChoices } from "../../../shared/review-text-size";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
-import { SIDEBAR_SIDE_LABELS } from "../../shell";
+import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState, useStore } from "../../store/react";
 import { SIDE_PANEL_SIDE_LABEL } from "../../side-panel-format";
 import { SIDE_PANEL_SIDES, type SidePanelSide, type SidebarSide } from "../../../shared/preferences";
@@ -13,11 +13,19 @@ import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from ".
 /** The words of each place the plan limits can show. */
 const PLAN_LIMITS_PLACE_LABELS: Record<PlanLimitsPlace, string> = { "title-bar": "In the title bar", sidebar: "At the foot of the sidebar" };
 
+/** The words of each place the title bar's agent status can show (issue 783). */
+const AGENT_CHIPS_PLACE_LABELS: Record<AgentChipsPlace, string> = { left: "Top left", right: "Top right" };
+
 /** The label of the copy on select switch, also what the Settings search finds. */
 const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
 
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "zoom" | "reviewTextSize">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "zoom" | "reviewTextSize">;
+
+/** Whether any choice in the draft differs from what is saved, so there is something to save. */
+function differsFromSaved(draft: Partial<LayoutChoice>, saved: Preferences): boolean {
+	return Object.entries(draft).some(([key, value]) => value !== saved[key as keyof LayoutChoice]);
+}
 
 /**
  * A small drawing of the window's arrangement, left to right: the sidebar,
@@ -65,23 +73,21 @@ function SidePanelSideField({ sidebarSide }: { sidebarSide: SidebarSide }) {
 /**
  * Where the window's parts go, how large they are drawn, what the Files view
  * lists, what Start work shows, and whether selecting copies, in five groups:
- * Window (the side of the sidebar, the zoom, and the Review tab's text
- * size), Plan limits (where they show), Files (ignored files), Issues board
- * (whether Start work shows the new worktree), and Workspace (copy on
- * select, issue 415).
+ * Window (the side of the sidebar and of the side panel, where the title
+ * bar's agent status shows, the zoom, and the Review tab's text size), Plan limits
+ * (where they show), Files (ignored files), Issues board (whether Start
+ * work shows the new worktree), and Workspace (copy on select, issue 415).
  */
 export function LayoutSection() {
 	const saved = useAppState().preferences;
 	// The draft holds only what the person changed, each over what is saved. The zoom keys
 	// save the zoom while Settings is open, so a draft of every choice would put it back on Save.
 	const { draft, save, change, commit } = useDraftSection<Partial<LayoutChoice>>({});
-	const side = draft.sidebarSide ?? saved.sidebarSide;
-	const place = draft.planLimitsPlace ?? saved.planLimitsPlace;
-	const showIgnored = draft.showIgnoredFiles ?? saved.showIgnoredFiles;
-	const focusAfterStart = draft.focusAfterStartWork ?? saved.focusAfterStartWork;
-	const copyOnSelect = draft.copyOnSelect ?? saved.copyOnSelect;
-	const zoom = draft.zoom ?? saved.zoom;
-	const reviewTextSize = draft.reviewTextSize ?? saved.reviewTextSize;
+	const {
+		sidebarSide: side, agentChipsPlace: chipsPlace, planLimitsPlace: place, showIgnoredFiles: showIgnored,
+		focusAfterStartWork: focusAfterStart, copyOnSelect, zoom, reviewTextSize,
+	}: LayoutChoice = { ...saved, ...draft };
+	const chipsHintId = useId();
 	const zoomId = useId();
 	const zoomHintId = useId();
 	const reviewTextId = useId();
@@ -97,10 +103,10 @@ export function LayoutSection() {
 			title="Layout"
 			description="How the window is laid out, where the plan limits show, what the Files view lists, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
 			save={save}
-			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || focusAfterStart !== saved.focusAfterStartWork || copyOnSelect !== saved.copyOnSelect || zoom !== saved.zoom || reviewTextSize !== saved.reviewTextSize}
+			canSave={differsFromSaved(draft, saved)}
 			onSave={() => void commit(draft)}
 		>
-			<SettingsGroup title="Window" description="Where the sidebar and the side panel sit, how large everything is drawn, and how large the Review tab's text is.">
+			<SettingsGroup title="Window" description="Where the sidebar, the side panel, and the agent status sit, how large everything is drawn, and how large the Review tab's text is.">
 				<SettingsRows>
 					<fieldset className="settings-choice">
 						<legend className="field-label">Sidebar side</legend>
@@ -112,6 +118,18 @@ export function LayoutSection() {
 						))}
 					</fieldset>
 					<SidePanelSideField sidebarSide={side} />
+					<fieldset className="settings-choice" aria-describedby={chipsHintId}>
+						<legend className="field-label">{AGENT_STATUS_LABEL}</legend>
+						{AGENT_CHIPS_PLACES.map(option => (
+							<label key={option} className="check">
+								<input type="radio" name="agent-chips-place" value={option} checked={chipsPlace === option} onChange={() => choose({ agentChipsPlace: option })} />
+								<span className="check-text">{AGENT_CHIPS_PLACE_LABELS[option]}</span>
+							</label>
+						))}
+						<span id={chipsHintId} className="field-hint">
+							Where the title bar says how many agents need you, are done, or are working: after the logo, or after the repository and branch.
+						</span>
+					</fieldset>
 					<div className="field">
 						<label className="field-label" htmlFor={zoomId}>Zoom</label>
 						<select id={zoomId} className="field-input" aria-describedby={zoomHintId} value={String(zoom)} onChange={event => choose({ zoom: Number(event.target.value) })}>

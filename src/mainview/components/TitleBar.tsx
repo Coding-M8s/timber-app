@@ -77,13 +77,21 @@ export function TitleBar() {
 	const state = useAppState();
 	const mac = isMac();
 	const hint = paletteHint(mac, shortcutChord(state.preferences.shortcuts, "palette"));
+	// The agent status sits after the logo or after the breadcrumb, as Settings, Layout says (issue 783). It never shrinks: the breadcrumb does.
+	const left = state.preferences.agentChipsPlace === "left";
+	const agentStatus = (
+		<>
+			{waitingButton(store, state, mac)}
+			<WorkingAgents mac={mac} />
+		</>
+	);
 	return (
 		<header className="titlebar">
 			<img className="titlebar-logo" src={logoUrl} alt="Timber" width={22} height={22} />
+			{left && agentStatus}
 			{/* Long names are cut short here, so each part carries its whole name as a tooltip. */}
 			{breadcrumb(titleBarNames(state))}
-			{waitingButton(store, state, mac)}
-			<WorkingAgents mac={mac} />
+			{!left && agentStatus}
 			<PlanLimits place="title-bar" />
 			{/* Opens the palette, as its shortcut does. The tooltip names the shortcut for this platform. */}
 			<button type="button" className="icon-button titlebar-palette" aria-label={hint} title={hint} aria-haspopup="dialog" onClick={() => store.openPalette()}>

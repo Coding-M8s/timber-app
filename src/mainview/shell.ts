@@ -54,6 +54,9 @@ export const SIDEBAR_SIDE_LABELS: Record<SidebarSide, string> = {
 	right: "Right",
 };
 
+/** The label of Settings, Layout's choice of where the title bar's agent status shows (issue 783), also what the Settings search finds. */
+export const AGENT_STATUS_LABEL = "Agent status";
+
 export const TAB_LABELS: Record<WorkspaceTab, string> = {
 	workspace: "Workspace",
 	"pull-request": "Pull request",

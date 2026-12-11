@@ -14415,3 +14415,36 @@ On 2026-12-11, on Linux x64 with Bun 1.4.5:
   quit.
 - Not run: the desktop app with a real restart, macOS, Windows, and the
   full suite (CI runs it).
+
+## Agent status at the top left or top right of the title bar (issue 783)
+
+On 2026-12-11, on Linux x64 with Bun 1.4.5 and Google Chrome:
+
+- tests/preferences.test.ts, "where the agent status shows (issue 783)":
+  `agentChipsPlace` reads as "right" when missing or not a side, either
+  side is read, and it saves and loads; a change it cannot read is refused.
+- tests/working-agents.test.tsx, "the title bar's agent status, at its
+  left or right (issue 783)": right by default after the breadcrumb; saved
+  left, the waiting button and the working agents come after the logo and
+  before the breadcrumb, with the same names and tooltips; back right, the
+  order is as before.
+- tests/app-shell.test.tsx: Layout, Window shows "Agent status", Top left
+  and Top right, Top right chosen by default and Top left once saved, after
+  Side panel side and before Zoom.
+- tests/settings-search-format.test.ts: "agent status", "needs you", and
+  "working" find the row, with only its label marked.
+- tests/titlebar-agent-status-browser.test.ts: Top left and Save move the
+  chips after the logo with no restart, Top right moves them back; at 560
+  pixels wide the branch is cut short while both chips keep their words on
+  one line, in both places, and nothing runs past the title bar.
+- `bun run test tests/preferences.test.ts tests/editor.test.ts
+  tests/shell.test.ts tests/open-in-editor.test.tsx
+  tests/plan-limits.test.tsx tests/app-shell.test.tsx
+  tests/working-agents.test.tsx tests/waiting.test.tsx
+  tests/settings-search-format.test.ts tests/settings-search-view.test.tsx
+  tests/settings-search-target.test.ts tests/settings-layout-browser.test.ts
+  tests/settings-search-browser.test.ts tests/working-agents-browser.test.ts
+  tests/titlebar-agent-status-browser.test.ts tests/settings-nav.test.ts`:
+  315 pass, 0 fail. `bun run typecheck`, `bun run check:fallow:quick`, and
+  `bunx --no-install fallow audit --base origin/main` pass.
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs it).

@@ -2641,7 +2641,9 @@ Settings dialog and kept by the app. They are never Timber's configuration.
 - **The search.** The field at the top of the list (issue 660) searches
   `SETTINGS_SEARCH_ITEMS` in `src/mainview/settings-search-format.ts`: what
   each section shows, a setting's label or a group's heading, each with the
-  heading of the group it is in. A new setting adds its label there;
+  heading of the group it is in. An item may also carry `keywords`, other
+  words it is found by but that are not shown or marked, as Agent status is
+  found by "needs you" and "working" (issue 783). A new setting adds its label there;
   `tests/settings-search-browser.test.ts` fails on a heading, label, or
   switch a section shows over the mock engine that the list leaves out,
   and on a listed label no section shows, apart from those it names as
@@ -2668,7 +2670,10 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   `takesSearchFocusKey`, `searchKeyPlace`, `followPick`) are unit tested,
   since the browser test's coverage does not reach Fallow.
 - **Sections today.** Layout: the side of the sidebar, left by default,
-  where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
+  where the title bar's agent status shows (`agentChipsPlace`, `"right"`
+  by default, issue 783; `TitleBar` draws the waiting button and
+  `WorkingAgents` after the logo for `"left"`, after the breadcrumb for
+  `"right"`), where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
   by default; see [the file explorer](#the-file-explorer)), the zoom
   (see [interface zoom](#interface-zoom)), "Review text size"
   (`reviewTextSize`, issue 663; see "The Review tab" under

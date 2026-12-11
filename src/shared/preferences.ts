@@ -41,6 +41,10 @@ export type SidePanelSide = SidebarSide;
 export const PLAN_LIMITS_PLACES = ["title-bar", "sidebar"] as const;
 export type PlanLimitsPlace = typeof PLAN_LIMITS_PLACES[number];
 
+/** Where the title bar's agent status shows (issue 783): at its left, after the logo, or at its right, after the breadcrumb. */
+export const AGENT_CHIPS_PLACES = ["left", "right"] as const;
+export type AgentChipsPlace = typeof AGENT_CHIPS_PLACES[number];
+
 export interface Preferences {
 	/** Which side of the window the sidebar is on. */
 	sidebarSide: SidebarSide;
@@ -53,6 +57,12 @@ export interface Preferences {
 	sidePanelSide: SidePanelSide;
 	/** Where the plan limits readout shows (issue 555). The title bar by default. */
 	planLimitsPlace: PlanLimitsPlace;
+	/**
+	 * Where the title bar's agent status shows (issue 783): the Needs you /
+	 * Done button and the working agents. The right by default, and so is a
+	 * file saved before it.
+	 */
+	agentChipsPlace: AgentChipsPlace;
 	/** Custom colors for the plan limit ranges. Unset ranges follow the current theme. */
 	planLimitsColors: PlanLimitsColors;
 	/**
@@ -290,6 +300,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	planLimitsPlace: {
 		fallback: () => "title-bar",
 		read: value => PLAN_LIMITS_PLACES.includes(value as PlanLimitsPlace) ? value as PlanLimitsPlace : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	agentChipsPlace: {
+		fallback: () => "right",
+		read: value => AGENT_CHIPS_PLACES.includes(value as AgentChipsPlace) ? value as AgentChipsPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

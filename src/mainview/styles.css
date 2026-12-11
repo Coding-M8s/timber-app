@@ -132,10 +132,14 @@ pre:focus-visible {
 	white-space: nowrap;
 }
 
-/* "2 need you, 1 done": each part in its state's color with its shape. "3 working" (issue 561) is the same pill, apart from it. */
+/*
+ * "2 need you, 1 done": each part in its state's color with its shape. "3 working" (issue 561) is the same pill, apart from it.
+ * At the title bar's left or right (issue 783), they never shrink or wrap: the breadcrumb is cut short instead.
+ */
 .titlebar-waiting,
 .titlebar-working {
 	flex: none;
+	white-space: nowrap;
 	display: inline-flex;
 	align-items: center;
 	gap: 10px;
