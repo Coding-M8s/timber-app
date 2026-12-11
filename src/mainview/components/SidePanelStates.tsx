@@ -1,5 +1,6 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { rowAfterKey } from "../palette";
+import { type PanelMenuPlace, panelMenuPlace } from "../side-panel-format";
 import type { SidePanelView } from "../../shared/layout";
 import { RAIL_ICONS } from "./SidePanelRail";
 
@@ -120,6 +121,13 @@ export function PanelMenu({ label, items, disabled = null, focusTarget = false }
 	const button = useRef<HTMLButtonElement>(null);
 	const menu = useRef<HTMLDivElement>(null);
 	const id = useId();
+	const [place, setPlace] = useState<PanelMenuPlace | undefined>(undefined);
+	// Placed in the window, not in the panel's body, so a scrolling list never cuts it: under its button, or over it with no room below.
+	useLayoutEffect(() => {
+		if (!open || !button.current || !menu.current) return;
+		const frame = button.current.closest(".side-panel")?.getBoundingClientRect();
+		setPlace(panelMenuPlace(button.current.getBoundingClientRect(), menu.current.offsetHeight, { width: window.innerWidth, height: window.innerHeight }, frame));
+	}, [open]);
 	useEffect(() => {
 		if (open) menu.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
 	}, [open]);
@@ -168,6 +176,7 @@ export function PanelMenu({ label, items, disabled = null, focusTarget = false }
 					ref={menu}
 					id={id}
 					className="session-menu side-panel-menu"
+					style={place}
 					role="menu"
 					aria-label={label}
 					onKeyDown={onKeyDown}

@@ -3,7 +3,7 @@ import { isMac } from "../platform";
 import { takesSidePanelKey } from "../side-panel-format";
 import {
 	BOTS_CLOSE_LABEL, type BotsPanelModel, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_FILTER_FROM, BOTS_NEW_LABEL, NEEDS_YOU_SHOWN, BOTS_SKIP_HEADING, type BotRow,
-	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, filterBotRows, newBotBlockedReason, BOTS_NO_WORKTREE,
+	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, botMenuEntries, filterBotRows, newBotBlockedReason, BOTS_NO_WORKTREE,
 } from "../bots-format";
 import { SLACK_ACTION_WORDS, type SlackLine, slackStateMoves } from "../slack-format";
 import type { BotItem, BotsView } from "../store/bots-state";
@@ -88,11 +88,42 @@ function SlackLineView({ store, repository, name, line }: { store: AppStore; rep
 /** A bot's ⋯ menu: Edit, and Callers… and Disconnect Slack when its Slack line offers them. */
 function botMenuItems(store: AppStore, repository: string, row: BotRow): PanelMenuItem[] {
 	const name = row.bot.name;
-	return [
-		{ label: "Edit", onSelect: () => store.openBotFile(repository, name) },
-		...(row.slack?.canPickCallers ? [{ label: "Callers…", onSelect: () => store.openDialog({ kind: "slack-callers", repository, bot: name }) }] : []),
-		...(row.slack?.canDisconnect ? [{ label: "Disconnect Slack", onSelect: () => void store.disconnectSlack(repository, name) }] : []),
-	];
+	const actions = {
+		edit: () => store.openBotFile(repository, name),
+		callers: () => store.openDialog({ kind: "slack-callers", repository, bot: name }),
+		disconnect: () => void store.disconnectSlack(repository, name),
+	};
+	return botMenuEntries(row.slack).map(entry => ({ label: entry.label, onSelect: actions[entry.id] }));
+}
+
+/** A bot's Log, folded in its row: its latest lines, newest first, then the skip list with Retry on each. */
+function BotLog({ store, repository, row }: { store: AppStore; repository: string; row: BotRow }) {
+	const { bot } = row;
+	return (
+		<details className="bots-log">
+			<summary>Log{row.log.length > 0 ? ` (${row.log.length})` : ""}</summary>
+			{row.log.length === 0 ? <p className="bots-log-empty">{BOTS_LOG_EMPTY}</p> : (
+				<ol className="bots-log-list" data-bot-log={bot.name}>
+					{[...row.log].reverse().map((entry, index) => (
+						<li key={`${entry.at}-${index}`}><time dateTime={new Date(entry.at).toISOString()}>{timeOf(entry.at)}</time> {entry.text}</li>
+					))}
+				</ol>
+			)}
+			{row.skip.length > 0 && (
+				<>
+					<h4 className="bots-heading">{BOTS_SKIP_HEADING}</h4>
+					<ul className="bots-skip-list" data-bot-skip={bot.name}>
+						{row.skip.map(key => (
+							<li key={key}>
+								<span>{describeIssueKey(key)}</span>
+								<button type="button" className="button quiet" aria-label={`Retry ${describeIssueKey(key)} for ${bot.name}`} onClick={() => store.retryBotKey(repository, bot.name, key)}>Retry</button>
+							</li>
+						))}
+					</ul>
+				</>
+			)}
+		</details>
+	);
 }
 
 function BotRowView({ store, repository, row, first }: { store: AppStore; repository: string; row: BotRow; first: boolean }) {
@@ -129,29 +160,7 @@ function BotRowView({ store, repository, row, first }: { store: AppStore; reposi
 					<button type="button" className="button quiet" onClick={() => void store.askBotApproval(repository, bot.name)}>Approve…</button>
 				</div>
 			)}
-			<details className="bots-log">
-				<summary>Log{row.log.length > 0 ? ` (${row.log.length})` : ""}</summary>
-				{row.log.length === 0 ? <p className="bots-log-empty">{BOTS_LOG_EMPTY}</p> : (
-					<ol className="bots-log-list" data-bot-log={bot.name}>
-						{[...row.log].reverse().map((entry, index) => (
-							<li key={`${entry.at}-${index}`}><time dateTime={new Date(entry.at).toISOString()}>{timeOf(entry.at)}</time> {entry.text}</li>
-						))}
-					</ol>
-				)}
-				{row.skip.length > 0 && (
-					<>
-						<h4 className="bots-heading">{BOTS_SKIP_HEADING}</h4>
-						<ul className="bots-skip-list" data-bot-skip={bot.name}>
-							{row.skip.map(key => (
-								<li key={key}>
-									<span>{describeIssueKey(key)}</span>
-									<button type="button" className="button quiet" aria-label={`Retry ${describeIssueKey(key)} for ${bot.name}`} onClick={() => store.retryBotKey(repository, bot.name, key)}>Retry</button>
-								</li>
-							))}
-						</ul>
-					</>
-				)}
-			</details>
+			<BotLog store={store} repository={repository} row={row} />
 		</li>
 	);
 }

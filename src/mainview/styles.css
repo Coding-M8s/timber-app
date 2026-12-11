@@ -12804,3 +12804,18 @@ pre:focus-visible {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+
+/*
+ * A chop's row (issue 757): its name on the first line, where it comes from
+ * and its sound under it. The grip and the menu button show while the row
+ * has the pointer or the keyboard, its menu is open, or it is dragged; they
+ * stay where they are, so a click and Tab reach them either way.
+ */
+.chops-panel-row .chop-item-name {
+	display: block;
+}
+
+.chops-panel-item:not(:hover):not(:focus-within):not(.dragging) .chops-panel-handle,
+.chops-panel-item:not(:hover):not(:focus-within):not(.dragging) .chops-panel-actions:not([aria-expanded="true"]) {
+	opacity: 0;
+}

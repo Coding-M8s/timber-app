@@ -5486,7 +5486,9 @@ checks the merge, and marks the issue done (#376).
   and the File tab can read it.
 - **The Bots view.** `src/mainview/components/BotsPanel.tsx` draws the bots
   of the selected worktree's repository; its words and row model are pure,
-  in `src/mainview/bots-format.ts`. The store keeps `bots`, by primary
+  in `src/mainview/bots-format.ts`, with what a bot's one ⋯ menu offers
+  (`botMenuEntries`), the filter (`filterBotRows`), and how many cards
+  show (`NEEDS_YOU_SHOWN`). The store keeps `bots`, by primary
   checkout: `{ list, log, skip, needsYou }`
   (`src/mainview/store/bots-state.ts`), where `list` is null until the
   first read. A read of the list replaces only `list`, with a ticket per
@@ -6291,9 +6293,11 @@ Comparing against a backup is a later step.
   `name @ hash`. Review notes taken under the old base stay, and are marked
   outdated when their lines are no longer in the diff.
 - **In the window.** `src/mainview/components/ChangesList.tsx` draws the
-  view: Compare with, the base, "Filter files", the counts with the total
-  lines and Refresh, the file list, and the Review section (see
-  [review notes](#review-notes)). Each file shows its name, its folder, a
+  view in the side panel's shell (issue 757): Refresh and the ⋯ menu
+  (`PanelMenu` in `SidePanelStates.tsx`) in the header, Compare with and
+  "Filter files" in the toolbar, the base, the counts with the total
+  lines, and the file list in the body, and the Review section (see
+  [review notes](#review-notes)) and the commit box in the footer. Each file shows its name, its folder, a
   check when it is marked Viewed, its `+n -m`, and Git's letter (M, A, D,
   R, C, T, U, and ! for a conflict). The filter is `changeFilters` in the
   store, by worktree, and `filterFiles` in `src/mainview/changes-format.ts`

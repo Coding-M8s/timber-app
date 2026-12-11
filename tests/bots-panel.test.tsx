@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
 	BOT_TEMPLATE_WORDS, BOTS_EMPTY, botFileInCheckout, botRow, botRowState, botsPanelModel, describeBotInterval, describeBotItem, describeBotTrigger,
-	BOTS_FILTER_FROM, filterBotRows, NEEDS_YOU_SHOWN, newBotBlockedReason, newBotCommand,
+	BOTS_FILTER_FROM, botMenuEntries, filterBotRows, NEEDS_YOU_SHOWN, newBotBlockedReason, newBotCommand,
 } from "../src/mainview/bots-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { sampleBots } from "../src/mainview/engine/mock-bots";
@@ -500,7 +500,6 @@ describe("Slack in the Bots view (issue 672)", () => {
 		expect(slackLineOf(markup, "slack-triage")).toEqual(["unsupported", "Slack needs a Timber built from its main branch"]);
 		expect(slackLineOf(markup, "bug-fixer")).toBeNull();
 		expect(markup).not.toContain("Connect Slack");
-		expect(markup).not.toContain("Callers…");
 		expect(markup).not.toContain("Reconnect");
 	});
 });
@@ -512,5 +511,14 @@ describe("the Bots view's filter (issue 757)", () => {
 		expect(filterBotRows(rows, "").length).toBe(3);
 		expect(BOTS_FILTER_FROM).toBe(6);
 		expect(NEEDS_YOU_SHOWN).toBe(3);
+	});
+});
+
+describe("a bot's ⋯ menu (issue 757)", () => {
+	test("has Edit, then Callers… and Disconnect Slack only when its Slack line allows them", () => {
+		expect(botMenuEntries(null).map(entry => entry.label)).toEqual(["Edit"]);
+		expect(botMenuEntries({ canPickCallers: false, canDisconnect: false }).map(entry => entry.label)).toEqual(["Edit"]);
+		expect(botMenuEntries({ canPickCallers: true, canDisconnect: true }).map(entry => entry.label)).toEqual(["Edit", "Callers…", "Disconnect Slack"]);
+		expect(botMenuEntries({ canPickCallers: false, canDisconnect: true }).map(entry => entry.id)).toEqual(["edit", "disconnect"]);
 	});
 });

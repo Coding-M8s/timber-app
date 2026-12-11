@@ -2,7 +2,7 @@ import { type ChopArrangement, type ChopArrangements, type ChopPlace, type ChopR
 import type { ListedChop, PersonalChop } from "../shared/chops";
 import type { SavePreferencesResult } from "../shared/model";
 import { type ChopForm, type ChopTarget, chopFormOf, chopRenames, chopTargetOf, chopsWithSaved } from "./chop-format";
-import type { ChopRowMenuId, ChopsPanelModel } from "./chops-panel-format";
+import type { ChopOpenMode, ChopsPanelModel } from "./chops-panel-format";
 
 /*
  * What the chops panel decides when a form opens, closes, saves, or a chop
@@ -81,7 +81,7 @@ export function openFormControl(editing: Editing | null): "form" | "cancel" | nu
  * (`editBlocked`) or it is no longer saved. Null when nothing opens.
  */
 export function chopOpening(
-	chop: ListedChop, mode: ChopRowMenuId, repository: PanelRepository, editBlocked: string | null, saved: readonly PersonalChop[],
+	chop: ListedChop, mode: ChopOpenMode, repository: PanelRepository, editBlocked: string | null, saved: readonly PersonalChop[],
 ): { next: Editing; aim: "close" | "cancel" | "form" } | null {
 	if (chop.source === "repository-file") return { next: { mode: "view", repository, name: chop.name }, aim: "close" };
 	// As the menu's Edit and Delete are off: nothing of the person's can change now.

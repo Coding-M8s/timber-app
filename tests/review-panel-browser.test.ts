@@ -85,9 +85,17 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 
 	test("the review folds to one line and the commit box stays in sight in a short window; Send review… is Send… below 300 pixels (issue 757)", async () => {
 		const box = (selector: string) => page.evaluate<{ top: number; bottom: number }>(`(() => { const { top, bottom } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { top, bottom }; })()`);
+		// Eight notes, more than the review's 168 pixels hold, so its list scrolls.
+		await page.evaluate(`(() => {
+			const worktree = ${STORE}.getState().selection.worktree;
+			const [first] = ${STORE}.getState().reviews[worktree];
+			for (let n = 0; n < 6; n += 1) ${STORE}.addReviewNote(worktree, { comparison: first.comparison, file: first.file, lines: first.lines, text: "Another note " + n });
+		})()`);
+		await page.until(`document.querySelectorAll(".review-item").length === 8`, "eight notes were listed");
 		await page.evaluate(`${STORE}.compareChanges("uncommitted")`);
 		await page.until(`document.querySelector(".changes-panel .commit-box textarea") !== null`, "the commit box showed");
 		await page.resize(1400, 520);
+		expect(await page.evaluate<boolean>(`(() => { const list = document.querySelector(".review-items"); return list.scrollHeight > list.clientHeight && list.clientHeight <= 168; })()`)).toBe(true);
 		const commit = await box(".changes-panel .commit-box");
 		expect(commit.bottom).toBeLessThanOrEqual(520);
 		expect(await page.evaluate<boolean>(`document.scrollingElement.scrollHeight <= window.innerHeight`)).toBe(true);

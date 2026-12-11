@@ -319,3 +319,13 @@ describe("a chop's text in two lines (issue 757)", () => {
 		expect(chopTextIsLong("x".repeat(61))).toBe(true);
 	});
 });
+
+describe("a prompt's menu (issue 757)", () => {
+	test("has Copy prompt after Edit, and a .timber prompt's after View; a command's has none", () => {
+		expect(chopRowMenuItems("personal-every", null, "prompt").map(item => item.label)).toEqual(["Edit", "Copy prompt", "Delete…"]);
+		expect(chopRowMenuItems("repository-file", null, "prompt").map(item => item.label)).toEqual(["View", "Copy prompt"]);
+		expect(chopRowMenuItems("personal-every", null, "command").map(item => item.label)).toEqual(["Edit", "Delete…"]);
+		// Copy prompt changes nothing saved, so it stays on while the chops cannot change.
+		expect(chopRowMenuItems("personal-every", "Settings has unsaved changes.", "prompt").find(item => item.id === "copy")?.disabled).toBe(false);
+	});
+});

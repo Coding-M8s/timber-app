@@ -172,3 +172,24 @@ export function railTabStop(views: readonly SidePanelView[], shown: SidePanelVie
 	if (shown !== null && views.includes(shown)) return shown;
 	return last !== null && views.includes(last) ? last : views[0];
 }
+
+/** Where a view's menu sits in the window, as inline style. */
+export type PanelMenuPlace =
+	| { position: "fixed"; top: number; right: number; left: "auto" }
+	| { position: "fixed"; bottom: number; top: "auto"; right: number; left: "auto" };
+
+/**
+ * Where a view's ⋯ menu goes (issue 757): right-aligned to its button and
+ * under it, or over it when it would not fit below but does above, so a
+ * scrolling list never cuts it. The panel is a size container, which holds
+ * fixed boxes as the window would, so the place is measured from `frame`,
+ * the panel's box; it fits against the window.
+ */
+export function panelMenuPlace(
+	box: { top: number; bottom: number; right: number }, height: number, window: { width: number; height: number },
+	frame: { top: number; bottom: number; right: number } = { top: 0, bottom: window.height, right: window.width },
+): PanelMenuPlace {
+	const right = Math.max(frame.right - box.right, 4 - (window.width - frame.right));
+	if (box.bottom + 4 + height <= window.height - 4 || box.top - 4 - height < 4) return { position: "fixed", top: box.bottom + 4 - frame.top, right, left: "auto" };
+	return { position: "fixed", bottom: frame.bottom - box.top + 4, top: "auto", right, left: "auto" };
+}

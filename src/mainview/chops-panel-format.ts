@@ -306,7 +306,13 @@ export function chopsNewBlockedReason(model: Pick<ChopsPanelModel, "repository" 
 	return null;
 }
 
-export type ChopRowMenuId = "edit" | "delete" | "view";
+export type ChopRowMenuId = "edit" | "delete" | "view" | "copy";
+
+/** What a row's menu opens in the panel; Copy prompt opens nothing. */
+export type ChopOpenMode = Exclude<ChopRowMenuId, "copy">;
+
+/** Copy prompt, in a prompt's menu (issue 757): its text as listed, whatever the row's own button does. */
+const COPY_PROMPT_ITEM = { id: "copy" as const, label: "Copy prompt", disabled: false, note: null, description: "Put its text on the clipboard." };
 
 /** The label of a row's actions button and its menu. */
 export function chopRowMenuLabel(name: string): string {
@@ -318,11 +324,13 @@ export function chopRowMenuLabel(name: string): string {
  * off with the reason while changes are blocked, and View for a chop from
  * the repository file, which the app never changes.
  */
-export function chopRowMenuItems(source: ChopSource, editBlocked: string | null): { id: ChopRowMenuId; label: string; disabled: boolean; note: string | null; description: string | null }[] {
-	if (source === "repository-file") return [{ id: "view", label: "View", disabled: false, note: null, description: "Show it whole. The app never changes .timber/chops.json." }];
+export function chopRowMenuItems(source: ChopSource, editBlocked: string | null, kind: ChopKind = "command"): { id: ChopRowMenuId; label: string; disabled: boolean; note: string | null; description: string | null }[] {
+	const copy = kind === "prompt" ? [COPY_PROMPT_ITEM] : [];
+	if (source === "repository-file") return [{ id: "view", label: "View", disabled: false, note: null, description: "Show it whole. The app never changes .timber/chops.json." }, ...copy];
 	const off = editBlocked !== null;
 	return [
 		{ id: "edit", label: "Edit", disabled: off, note: editBlocked, description: off ? null : "Change it here. Settings shows the same chops." },
+		...copy,
 		{ id: "delete", label: "Delete…", disabled: off, note: null, description: editBlocked ?? "Asks first." },
 	];
 }
