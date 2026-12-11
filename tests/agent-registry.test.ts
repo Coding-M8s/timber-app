@@ -102,6 +102,14 @@ describe("the agent registry", () => {
 		for (const agent of AGENTS) if (agent.arenaTool !== null) expect(idOf(timberExecutables[agent.arenaTool]!)).toBe(agent.id);
 	});
 
+	test("only Amp and Pi give an arena model example, provider/model, which Timber requires for Amp only", () => {
+		expect(AGENTS.flatMap(agent => agent.arenaModelExample === null ? [] : [[agent.id, agent.arenaModelExample]])).toEqual([
+			["amp", { model: "openai/gpt-6-astra", required: true }],
+			["pi", { model: "deepseek/deepseek-v4-pro", required: false }],
+		]);
+		for (const agent of AGENTS) if (agent.arenaModelExample !== null) expect(agent.arenaModelExample.model).toMatch(/^[^/\s]+\/\S+$/);
+	});
+
 	test("its rows, in order, with Claude Code and Codex the default ones", () => {
 		expect(AGENTS.map(agent => [agent.id, agent.name, agent.label, agent.command, agent.executables, agent.sharedExecutables, agent.default])).toEqual([
 			["claude", "Claude Code", "Claude", "claude", ["claude"], [], true],

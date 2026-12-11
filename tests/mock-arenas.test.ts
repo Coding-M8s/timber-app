@@ -50,6 +50,12 @@ describe("the mock arenas' create", () => {
 		expect(newArenaRefusal(empty, "a", "a", [tool("codex", 1, "high"), tool("manual")], sampleArenaTools)).toBeNull();
 	});
 
+	test("a create is refused, in Timber's words, for an Amp model not written provider/name; Pi's and others' take any", () => {
+		expect(newArenaRefusal(empty, "a", "a", [tool("amp", 1, null, "gpt-6")], sampleArenaTools)).toBe("Amp models are written provider/name, such as openai/gpt-6-astra.");
+		expect(newArenaRefusal(empty, "a", "a", [tool("amp", 1, null, "openai/gpt-6-astra"), tool("pi", 1, null, "deepseek-v4-pro"), tool("qwen", 1, null, "qwen3-coder")], sampleArenaTools)).toBeNull();
+		expect(newArenaRefusal(empty, "a", "a", [tool("amp")], sampleArenaTools)).toBeNull();
+	});
+
 	test("an older Timber runs only codex, claude, and cursor", () => {
 		expect(newArenaRefusal(empty, "a", "a", [tool("gemini")], { state: "older" })).toBe("No matching agent tool. Choices: codex, claude, cursor, manual.");
 		expect(newArenaRefusal({ state: "unsupported" }, "a", "a", [tool("codex")], { state: "older" })).toBeNull();

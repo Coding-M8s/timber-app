@@ -1616,6 +1616,39 @@ sleep 5
 				}
 			});
 
+			test("an attempt of Qwen Code or Pi is that agent's session, for its mark", async () => {
+				// The arguments are those Timber 0.5.1 gives each tool: Qwen Code takes the task interactively, Pi after `--`.
+				const prompts: Record<string, string[]> = {
+					qwen: ["--model", "qwen3-coder", "--prompt-interactive=Read the task"],
+					pi: ["--model", "deepseek/deepseek-v4-pro", "--", "Read the task"],
+				};
+				for (const [tool, rest] of Object.entries(prompts)) {
+					const script = join(root, "agent bin", tool);
+					writeFileSync(script, "#!/bin/sh\nwhile read line; do :; done\n");
+					chmodSync(script, 0o755);
+					startWithLaunch({ outcome: "ready", argv: [tool, ...rest], cwd: worktree, environment: { TIMBER_ARENA: "demo", TIMBER_ATTEMPT: `${tool}-1` }, unset: [] });
+					const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, arenaAttempt: { arena: "demo", attempt: `${tool}-1` } });
+					if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+					expect(result.session).toMatchObject({ kind: "agent", name: `${tool}-1`, shell: script, program: tool });
+				}
+			});
+
+			test("an attempt of Amp, which ends after its one turn, goes on as a shell that keeps its mark and what it printed", async () => {
+				startWithLaunch({ outcome: "ready", argv: ["amp", "--model", "openai/gpt-6-astra", "--execute", "Read the task"], cwd: worktree, environment: { TIMBER_ARENA: "demo", TIMBER_ATTEMPT: "amp-1" }, unset: [] });
+				// In place of the suite's silent Amp, which starting the sessions wrote: this one does its turn and ends.
+				const amp = join(root, "agent bin", "amp");
+				writeFileSync(amp, "#!/bin/sh\necho amp-turn-done\n");
+				chmodSync(amp, 0o755);
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, arenaAttempt: { arena: "demo", attempt: "amp-1" } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session).toMatchObject({ kind: "agent", name: "amp-1", shell: amp, program: "amp" });
+				expect(await until(() => sessions.list().find(session => session.id === result.session.id)?.kind === "terminal")).toBe(true);
+				const after = sessions.list().find(session => session.id === result.session.id)!;
+				expect(after.endedAgent).toMatchObject({ program: "amp", exitCode: 0 });
+				expect(after.state.kind).toBe("running");
+				expect(sessions.read(result.session.id)!.data).toContain("amp-turn-done");
+			});
+
 			test("a manual attempt, Timber's refusal, or another folder starts nothing", async () => {
 				startWithLaunch({ outcome: "no-agent" });
 				expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, arenaAttempt: wanted })).toMatchObject({ outcome: "not-configured", message: expect.stringContaining("manual attempt") });

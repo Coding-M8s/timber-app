@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
 	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, offersAttemptAgent, pickFailure, pickTakesArenaName, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
-	arenasUnavailable, describePicked, newArenaCommandFor, pickCommandFor, takesEffort, takesModel,
+	arenasUnavailable, describePicked, groupNote, newArenaCommandFor, pickCommandFor, takesEffort, takesModel,
 } from "../src/mainview/arena-format";
 import { ArenaCompareView, type ArenaCompareViewProps, type CompareRow } from "../src/mainview/components/ArenaCompareDialog";
 import { WorktreeDialogFrame, openingMode } from "../src/mainview/components/NewWorktreeDialog";
@@ -30,7 +30,7 @@ const TASK = "PRIVATE_TASK_SENTINEL: make login faster";
 /** What every Timber with arenas for apps runs, and what one with every native tool offers. */
 const OLDER = offeredArenaTools({ state: "older" });
 const EVERY = offeredArenaTools(sampleArenaTools);
-const NEW_TOOLS = ["gemini", "grok", "opencode", "copilot", "qwen", "pi"] as const;
+const NEW_TOOLS = ["gemini", "grok", "opencode", "copilot", "qwen", "amp", "pi"] as const;
 
 async function startedStore(engine = createMockEngine([...sampleRepositories, sampleStatesRepository])) {
 	const clock = manualClock();
@@ -121,6 +121,7 @@ describe("arena words and rules", () => {
 			{ value: "tool:opencode", label: "OpenCode" },
 			{ value: "tool:copilot", label: "GitHub Copilot CLI" },
 			{ value: "tool:qwen", label: "Qwen Code" },
+			{ value: "tool:amp", label: "Amp (one turn, no replies)" },
 			{ value: "tool:pi", label: "Pi" },
 			{ value: "tool:manual", label: "Manual (no agent)" },
 			{ value: "preset:stub", label: "Preset: stub (wrapper)" },
@@ -252,12 +253,12 @@ describe("the Arena mode of the New worktree dialog", () => {
 	test("offers each tool the Timber found runs, with its agent's mark, a model, and an effort only where Timber takes one", () => {
 		const older = frame();
 		for (const name of ["Codex", "Claude Code", "Cursor CLI"]) expect(older).toContain(`>${name}</option>`);
-		for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Pi"]) expect(older).not.toContain(name);
+		for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi"]) expect(older).not.toContain(name);
 		expect(older).toContain('class="agent-icon agent-icon-codex"');
 
 		for (const tool of NEW_TOOLS) {
 			const markup = frame({ tools: EVERY, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }] });
-			for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Pi"]) expect(markup).toContain(`>${name}</option>`);
+			for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi"]) expect(markup).toContain(`>${name}</option>`);
 			expect(markup).toContain(`class="agent-icon agent-icon-${tool}"`);
 			expect(markup).toMatch(/<input [^>]*role="combobox"[^>]*placeholder="Tool default" value="some-model"\/>/);
 			expect(markup).toContain('<input class="field-input" disabled="" placeholder="Not for this tool" spellCheck="false" value=""/>');
@@ -271,6 +272,18 @@ describe("the Arena mode of the New worktree dialog", () => {
 		expect(frame({ tools: EVERY, presets, groups: [{ choice: "preset:stub", model: "", effort: "", runs: "2" }] })).not.toContain("agent-icon");
 		// A manual attempt shows no mark.
 		expect(frame({ groups: [{ choice: "tool:manual", model: "", effort: "", runs: "2" }] })).not.toContain("agent-icon");
+	});
+
+	test("a group of Amp or Pi says how its model is written, and Amp's that it runs one turn and its session becomes a shell", () => {
+		expect(groupNote("tool:amp", EVERY)).toBe("Amp models are written provider/name, such as openai/gpt-6-astra. Amp runs the task for one turn and takes no replies. Its session then becomes a shell.");
+		expect(groupNote("tool:pi", EVERY)).toBe("A model for Pi can name its provider too, as provider/model, such as deepseek/deepseek-v4-pro.");
+		for (const choice of ["tool:qwen", "tool:codex", "tool:manual", "preset:fast"]) expect(groupNote(choice, EVERY)).toBeNull();
+		// A tool the Timber found does not run says nothing: it is not offered.
+		expect(groupNote("tool:amp", OLDER)).toBeNull();
+		const amp = frame({ tools: EVERY, groups: [{ choice: "tool:amp", model: "openai/gpt-6-astra", effort: "", runs: "2" }] });
+		expect(amp).toContain('<p class="field-hint arena-group-note">Amp models are written provider/name, such as openai/gpt-6-astra. Amp runs the task for one turn and takes no replies. Its session then becomes a shell.</p>');
+		expect(amp).toMatch(/<option value="tool:amp" selected="">Amp \(one turn, no replies\)<\/option>/);
+		expect(frame({ tools: EVERY, groups: [{ choice: "tool:qwen", model: "", effort: "", runs: "2" }] })).not.toContain("arena-group-note");
 	});
 
 	test("a list of tools that could not be read says so, offers the three every Timber runs, and still lets the arena be made", () => {
@@ -318,18 +331,19 @@ describe("creating an arena from the app", () => {
 		expect(markup).toMatch(/class="workspace-title" title="arena\/demo\/codex-1"/);
 	});
 
-	test("an arena of Gemini CLI, Grok Build, OpenCode, and Copilot CLI attempts, each with a model, gives each attempt's chip its agent's mark", async () => {
+	test("an arena of Gemini CLI, Grok Build, OpenCode, Copilot CLI, Qwen Code, Amp, and Pi attempts, each with a model, gives each attempt's chip its agent's mark", async () => {
 		const { store, engine } = await startedStore();
 		const result = await store.newArena({
 			repository: TIMBER, name: "agents", task: TASK, base: null,
-			groups: NEW_TOOLS.map(tool => ({ kind: "tool" as const, tool, model: `${tool}-model`, effort: null, runs: 1 })),
+			// Each model written provider/name, as Timber requires of Amp's.
+			groups: NEW_TOOLS.map(tool => ({ kind: "tool" as const, tool, model: `${tool}/model`, effort: null, runs: 1 })),
 		});
 		await settle();
 		expect(result.outcome).toBe("created");
-		expect(engine.lastArenaTask()!.command).toContain("--tool=gemini --model=gemini-model --runs=1 --tool=grok --model=grok-model --runs=1 --tool=opencode --model=opencode-model --runs=1 --tool=copilot --model=copilot-model --runs=1");
+		expect(engine.lastArenaTask()!.command).toContain("--tool=gemini --model=gemini/model --runs=1 --tool=grok --model=grok/model --runs=1 --tool=opencode --model=opencode/model --runs=1 --tool=copilot --model=copilot/model --runs=1 --tool=qwen --model=qwen/model --runs=1 --tool=amp --model=amp/model --runs=1 --tool=pi --model=pi/model --runs=1");
 		const sessions = store.getState().terminals.filter(session => session.path.includes("arena-agents"));
 		expect(sessions.map(session => [session.name, session.kind, session.program])).toEqual(NEW_TOOLS.map(tool => [`${tool}-1`, "agent", tool]));
-		expect(sessions.map(session => session.command.split(" ").slice(0, 3).join(" "))).toEqual(NEW_TOOLS.map(tool => `/usr/local/bin/${tool} --model ${tool}-model`));
+		expect(sessions.map(session => session.command.split(" ").slice(0, 3).join(" "))).toEqual(NEW_TOOLS.map(tool => `/usr/local/bin/${tool} --model ${tool}/model`));
 
 		// Each attempt's chip, shown on its own worktree, carries its agent's mark.
 		for (const tool of NEW_TOOLS) {
@@ -337,6 +351,13 @@ describe("creating an arena from the app", () => {
 			await settle();
 			expect(render(store)).toMatch(new RegExp(`class="[^"]*session-chip[^"]*"[^>]*>(?:(?!</button>).)*agent-icon-${tool}`, "s"));
 		}
+	});
+
+	test("an Amp model not written provider/name is refused in Timber's words, so none is made", async () => {
+		const { store } = await startedStore();
+		const result = await store.newArena({ repository: TIMBER, name: "amp-shape", task: TASK, base: null, groups: [{ kind: "tool", tool: "amp", model: "gpt-6", effort: null, runs: 2 }] });
+		expect(result).toMatchObject({ outcome: "failed" });
+		expect(JSON.stringify(result)).toContain("Amp models are written provider/name, such as openai/gpt-6-astra.");
 	});
 
 	test("a Timber that does not list the new tools refuses them, so none is made", async () => {

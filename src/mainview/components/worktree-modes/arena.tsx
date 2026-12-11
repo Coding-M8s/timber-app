@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "reac
 import { type ArenaCreation, MAX_ARENA_RUNS, newArenaProblem } from "../../../shared/arenas";
 import type { IssueTracker, Repository } from "../../../shared/model";
 import {
-	AGENTS_FOLLOW_UP, ARENA_BETA_NOTE, ARENA_MODE_LABEL, type ArenaGroupDraft, LAUNCH_COMMAND, NEW_ARENA_NOTE, arenasUnavailable, firstGroupDraft, fitGroups, groupAgent,
+	AGENTS_FOLLOW_UP, ARENA_BETA_NOTE, ARENA_MODE_LABEL, type ArenaGroupDraft, LAUNCH_COMMAND, NEW_ARENA_NOTE, arenasUnavailable, firstGroupDraft, fitGroups, groupAgent, groupNote,
 	groupChoices, modelTool, newArenaCommandFor, takesEffort, takesModel, toolsUnreadNote,
 } from "../../arena-format";
 import { AgentIcon } from "../AgentIcon";
@@ -16,6 +16,11 @@ import { type Suggestions, NameField } from "./name-field";
 import { useNameSuggestions } from "./name-suggestions";
 import type { TrackerOptions } from "./tracker-choice";
 import type { WorktreeDialogMode } from "./mode";
+
+/** The line under a group that says how its tool takes a model, or that it ends after its task (`groupNote`); nothing when there is none. */
+function GroupNote({ text }: { text: string | null }) {
+	return text === null ? null : <p className="field-hint arena-group-note">{text}</p>;
+}
 
 /** What a create that stopped left, for the person to see. Each attempt with how far it got, as Timber said. */
 function Reserved({ arena }: { arena: ArenaCreation }) {
@@ -134,6 +139,7 @@ export function arenaMode(
 							{groups.length > 1 && (
 								<button type="button" className="text-button" aria-label={`Remove ${label}`} onClick={() => form.setGroups(groups.filter((_, at) => at !== index))}>Remove</button>
 							)}
+							<GroupNote text={groupNote(group.choice, tools)} />
 						</div>
 					);
 				})}

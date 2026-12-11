@@ -4,6 +4,7 @@ import {
 	offeredArenaTools, pickTakesName, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult, readPickArenaResult,
 } from "../src/shared/arenas";
 import { RESULT_FILE_PLACEHOLDER, TASK_FILE_PLACEHOLDER, type TimberRun, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
+import type { AgentId } from "../src/shared/agent-registry";
 import { recordedArena } from "./support/timber";
 
 const output = { text: "printed", truncated: false };
@@ -413,29 +414,35 @@ describe("readArenaModels", () => {
 describe("offeredArenaTools", () => {
 	const listed = readArenaTools(recordedArena.tools, "", 0);
 
-	test("offers the registry's agents Timber lists, in Timber's order, by their names; none it has no row for, and none that ends after its task", () => {
+	test("offers the registry's agents Timber lists, in Timber's order, by their names; none it has no row for, and one that ends after its task too", () => {
+		const row = (tool: AgentId, name: string, effort: boolean, interactive = true) => ({ tool, agent: tool, name, effort, interactive });
 		expect(offeredArenaTools(listed)).toEqual([
-			{ tool: "codex", agent: "codex", name: "Codex", effort: true },
-			{ tool: "claude", agent: "claude", name: "Claude Code", effort: true },
-			{ tool: "cursor", agent: "cursor", name: "Cursor CLI", effort: true },
-			{ tool: "gemini", agent: "gemini", name: "Gemini CLI", effort: false },
-			{ tool: "grok", agent: "grok", name: "Grok Build", effort: false },
-			{ tool: "opencode", agent: "opencode", name: "OpenCode", effort: false },
-			{ tool: "copilot", agent: "copilot", name: "GitHub Copilot CLI", effort: false },
-			{ tool: "qwen", agent: "qwen", name: "Qwen Code", effort: false },
-			{ tool: "pi", agent: "pi", name: "Pi", effort: false },
+			row("codex", "Codex", true),
+			row("claude", "Claude Code", true),
+			row("cursor", "Cursor CLI", true),
+			row("gemini", "Gemini CLI", false),
+			row("grok", "Grok Build", false),
+			row("opencode", "OpenCode", false),
+			row("copilot", "GitHub Copilot CLI", false),
+			row("qwen", "Qwen Code", false),
+			row("amp", "Amp", false, false),
+			row("pi", "Pi", false),
 		]);
-		// A registry agent that Timber lists but that would end after its task is not offered either.
-		const closing = { state: "listed" as const, tools: [{ tool: "codex", effort: true, interactive: true }, { tool: "grok", effort: false, interactive: false }, { tool: "made-up-tool", effort: false, interactive: true }] };
-		expect(offeredArenaTools(closing).map(tool => tool.tool)).toEqual(["codex"]);
-		// Amp is in the registry, but Timber lists it as ending after its task, so it is not offered.
-		expect(offeredArenaTools(listed).map(tool => tool.tool)).not.toContain("amp");
+		// A tool that ends after its task is offered, marked so; one with no registry row is not.
+		const closing = { state: "listed" as const, tools: [{ tool: "codex", effort: true, interactive: true }, { tool: "amp", effort: false, interactive: false }, { tool: "made-up-tool", effort: false, interactive: true }] };
+		expect(offeredArenaTools(closing).map(tool => [tool.tool, tool.interactive])).toEqual([["codex", true], ["amp", false]]);
 	});
 
 	test("a tool the Timber found does not list is not offered", () => {
 		const some = { state: "listed" as const, tools: [{ tool: "grok", effort: false, interactive: true }, { tool: "claude", effort: true, interactive: true }] };
 		expect(offeredArenaTools(some).map(tool => tool.tool)).toEqual(["grok", "claude"]);
 		expect(offeredArenaTools({ state: "listed", tools: [] })).toEqual([]);
+		// A Timber that lists only the seven tools before Qwen Code, Amp, and Pi offers none of those three, nor does an older one.
+		const seven = { state: "listed" as const, tools: ["codex", "claude", "cursor", "gemini", "grok", "opencode", "copilot"].map(tool => ({ tool, effort: false, interactive: true })) };
+		for (const list of [seven, { state: "older" as const }]) {
+			const offered = offeredArenaTools(list).map(tool => tool.tool);
+			for (const tool of ["qwen", "amp", "pi"]) expect(offered).not.toContain(tool);
+		}
 	});
 
 	test("an older Timber, or a list that could not be read, offers codex, claude, and cursor only", () => {
