@@ -1,4 +1,5 @@
 import type { AgentSkillView } from "../../shared/agent-skill";
+import type { CommentsRead } from "../review-comments-format";
 import type { ReportDecision, ReviewDocument, ReviewRecord } from "../../shared/review-artifact";
 import type { SessionsSlept } from "../../shared/sleep";
 import type { TimberConfigScope } from "../../shared/timber-config";
@@ -881,6 +882,12 @@ export interface AppState {
 	 * takes its notes with it.
 	 */
 	reviews: Readonly<Record<string, readonly ReviewNote[]>>;
+	/**
+	 * The pull request's review comments of each worktree, by its id, as the
+	 * Base comparison shows them (issue 753): read when Base opens for it and
+	 * from Refresh, and kept while the window is open. Other people's text.
+	 */
+	reviewComments: Readonly<Record<string, CommentsRead>>;
 	/** The note the diff tab brings into view once its diff shows, after the person chose its reference in the Review section. Its lines are marked until it is cleared, a moment after. */
 	noteInView: { worktree: string; id: string } | null;
 	/** The note whose reference was chosen last in the Review section. Its reference stays marked until another is chosen or it goes. */
@@ -1101,6 +1108,7 @@ export const initialState: AppState = {
 	generations: {},
 	files: {},
 	reviews: {},
+	reviewComments: {},
 	noteInView: null,
 	chosenNote: null,
 	lineInView: null,

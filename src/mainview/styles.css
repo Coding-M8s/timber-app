@@ -5607,9 +5607,10 @@ pre:focus-visible {
 	color: var(--text-3);
 }
 
-/* A session's name, and the summed-up agents on a collapsed list of agent worktrees, cut short to fit. */
+/* A session's name, the summed-up agents on a collapsed list of agent worktrees, and the state of review comments in Base, cut short to fit. */
 .session-name,
-.agent-list-summary {
+.agent-list-summary,
+.review-comments-state {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -8727,6 +8728,123 @@ pre:focus-visible {
 	margin-right: 6px;
 	font-size: 11px;
 	color: var(--modified);
+}
+
+/*
+ * The pull request's review comments (issue 753): a thread under its line,
+ * styled as a review note with a bar in the focus color so it reads as
+ * someone else's, and the file's threads not on a current line at its top.
+ * Every name and body is other people's text, drawn as plain text.
+ */
+.review-thread {
+	border-left: 3px solid var(--focus);
+}
+
+.review-thread-from {
+	margin: 0 0 4px;
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.review-thread-resolved {
+	color: var(--text-3);
+}
+
+.review-comments {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0 0 4px;
+	padding: 0;
+	list-style: none;
+}
+
+/* Replies sit under the comment they answer, as a thread. */
+.review-comment + .review-comment {
+	padding-left: 10px;
+	border-left: 1px solid var(--line-raised);
+}
+
+.review-comment-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 2px;
+	font-size: 11.5px;
+}
+
+.review-comment-author {
+	font-weight: 600;
+	color: var(--text);
+	overflow-wrap: anywhere;
+}
+
+.review-comment-time {
+	color: var(--text-3);
+}
+
+.review-comment-body {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--text);
+}
+
+.review-comment-body.deleted {
+	font-style: italic;
+	color: var(--text-3);
+}
+
+.review-thread-added {
+	align-self: center;
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.review-elsewhere {
+	padding: 6px 0 8px;
+	border-bottom: 1px solid var(--line);
+	font-family: var(--font-ui);
+}
+
+.review-elsewhere-title {
+	margin: 0 12px 2px 11ch;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-2);
+}
+
+/* In Base, under the compared base: how the read of review comments went, and Refresh. */
+.review-comments-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 4px 8px 4px 12px;
+	border-bottom: 1px solid var(--line);
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.review-comments-line.problem .review-comments-state {
+	color: var(--error);
+}
+
+/* The state gives way, cut with an ellipsis (with .session-name) and whole in its tooltip; Refresh keeps the end of the line. */
+.review-comments-refresh {
+	flex: none;
+	margin: 0 0 0 auto;
+}
+
+/* A file row's count of review comments, before its line counts. */
+.change-file-comments {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	align-self: center;
+	gap: 2px;
+	font-size: 11px;
+	color: var(--text-3);
 }
 
 /*

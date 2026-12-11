@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import type { Comparison, DiffLine, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import { NOTE_LINE_LIMIT, type NoteDraft, type ReviewNote, chooseNoteLine, notableLine, sameNotedLine } from "../../shared/review";
 import { InlineNote, NoteForm } from "./ReviewNotes";
+import { CommentThreadBox, ElsewhereThreads } from "./ReviewComments";
+import { type CommentThread, type PlacedThreads, fileThreads, placeThreads, placedNewLines, readComments, threadsAtLine } from "../review-comments-format";
 import { type DragStop, type DraggedRange, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
 import type { Worktree } from "../../shared/model";
 import { describeDiffNotice, describeFileArea } from "../changes-format";
@@ -21,7 +23,7 @@ import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 import type { WordRange } from "../diff-words";
 import { KindLetter, fileKey } from "./KindLetter";
 import { LineCounts } from "./ChangesList";
-import { type ShownSection, type UnchangedGap, describeUnchangedLines, gapHoldsLine, shownSections } from "../diff-unchanged";
+import { type ShownSection, type UnchangedGap, describeUnchangedLines, fillUnchanged, gapHoldsLine, shownSections } from "../diff-unchanged";
 import { speakLineCounts } from "../changes-format";
 
 /*
@@ -98,6 +100,8 @@ interface Noting {
 	file: FileChangeTarget;
 	/** The kept notes on this file in this comparison. */
 	notes: readonly ReviewNote[];
+	/** The pull request's review threads on lines of this file, in Base only (issue 753). */
+	comments: PlacedThreads["placed"];
 	/** The note whose reference was just chosen: its lines are marked for a moment. */
 	shown: ReviewNote | null;
 	/** The new lines a review finding's `path:line` was chosen for: marked for a moment, as a note's are. */
@@ -317,6 +321,14 @@ function UnchangedRow({ count, onExpand }: { count: number; onExpand: () => void
 	);
 }
 
+/** The pull request's review threads on one line, under it, styled as notes. */
+function LineThreads({ noting, line }: { noting: Noting; line: DiffLine }) {
+	if (noting.comments.length === 0) return null;
+	return threadsAtLine(noting.comments, line).map(thread => (
+		<CommentThreadBox key={thread.root.id} thread={thread} noting={{ worktree: noting.worktree, comparison: noting.comparison, file: noting.file, line }} />
+	));
+}
+
 const markerOf = (line: DiffLine) => line.kind === "added" ? "+" : line.kind === "removed" ? "-" : "";
 
 /** A hunk in one column: each line with its old and new numbers, removed lines above what they became. */
@@ -345,6 +357,7 @@ function UnifiedHunk({ lines, header, section, hunkIndex, noting, marks, unchang
 							<LineContent line={line} spans={marks.colors?.[section]?.[hunkIndex]?.[lineIndex]} word={marks.words[section]?.[hunkIndex]?.[lineIndex] ?? null} />
 						</div>
 						{here.map(note => <InlineNote key={note.id} worktree={noting.worktree} note={note} />)}
+						<LineThreads noting={noting} line={line} />
 						{drafting !== null && lineIndex === high && inDraft(lineIndex, null) && <DraftForm noting={noting} draft={drafting} last={line} />}
 					</Fragment>
 				);
@@ -412,6 +425,9 @@ function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, 
 							{cell(row.new, "new")}
 						</div>
 						{here.map(note => <InlineNote key={note.id} worktree={noting.worktree} note={note} />)}
+						{/* An unchanged line is one row with the same line on both sides: its threads show once. */}
+						{row.old !== null && <LineThreads noting={noting} line={lines[row.old]!} />}
+						{row.new !== null && row.new !== row.old && <LineThreads noting={noting} line={lines[row.new]!} />}
 						{drafting !== null && formLine !== null && at === formRow && <DraftForm noting={noting} draft={drafting} last={formLine} />}
 					</Fragment>
 				);
@@ -445,8 +461,10 @@ const NO_SECTIONS: readonly ShownSection[] = [];
 
 const NOTHING_OPENED: readonly number[] = [];
 
-function DiffBody({ file, result, commit, noting, layout, cramped, unchanged, gapShown }: {
+function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, unchanged, gapShown }: {
 	file: FileChange;
+	/** The pull request's review threads on this file that are on no line of its diff, shown at its top. */
+	elsewhere: readonly CommentThread[];
 	result: FileDiffResult | null;
 	commit: string | null;
 	noting: Noting;
@@ -481,6 +499,7 @@ function DiffBody({ file, result, commit, noting, layout, cramped, unchanged, ga
 					<p className="empty-text">{notice.text}</p>
 				</div>
 			)}
+			<ElsewhereThreads threads={elsewhere} />
 			{sections.map((section, index) => <Section key={index} section={section} index={index} noting={withStop} marks={marks} layout={layout} cramped={cramped} />)}
 		</>
 	);
@@ -664,13 +683,14 @@ function useNoteInView({ store, inView, inViewNote, selected, view, worktree, bo
 }
 
 /** The gaps of unchanged lines shown in this file and comparison, by their first new line, and whether a gap shows. Another file starts with none. */
-function useOpenedGaps(view: ChangesView, file: FileChange, fileNotes: readonly ReviewNote[], range: ShownRange | null) {
+function useOpenedGaps(view: ChangesView, file: FileChange, fileNotes: readonly ReviewNote[], range: ShownRange | null, commentLines: readonly number[]) {
 	const here = `${view.compared ?? ""}\0${fileKey(file)}`;
 	const [opened, setOpened] = useState<{ key: string; from: readonly number[] }>({ key: here, from: [] });
 	const openedHere = opened.key === here ? opened.from : NOTHING_OPENED;
 	// A gap that holds a noted line shows by itself, so the note shows under its line and its reference can mark it.
 	// So does the gap that holds a review finding's line, once its `path:line` was chosen.
-	const notedNumbers = range === null ? notedNewLines(fileNotes) : [...notedNewLines(fileNotes), range.from];
+	// And so does a gap that holds a line a review comment is on.
+	const notedNumbers = [...notedNewLines(fileNotes), ...(range === null ? [] : [range.from]), ...commentLines];
 	const openKey = `${openedHere.join(",")}|${notedNumbers.join(",")}`;
 	const gapShown = useMemo(() => {
 		const open = new Set(openedHere);
@@ -696,8 +716,29 @@ function useNotesHere({ store, state, worktree, view, file, body }: {
 	const fileNotes = fileNotesOf(state.reviews[worktree.id], comparison, file);
 	const shownRange = lineShownHere(state.lineInView, worktree.id, comparison, file);
 	useLineInView({ store, inView: state.lineInView, range: shownRange, view, body });
-	const { gapShown, openGap } = useOpenedGaps(view, file, fileNotes, shownRange);
-	return { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap };
+	const comments = useCommentsHere(state.reviewComments[worktree.id], comparison, file, view);
+	const { gapShown, openGap } = useOpenedGaps(view, file, fileNotes, shownRange, comments.openLines);
+	return { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap, comments };
+}
+
+const NO_LINES: readonly number[] = [];
+const NO_COMMENTS = { placed: [], elsewhere: [], openLines: NO_LINES } as const satisfies PlacedThreads & { openLines: readonly number[] };
+
+/**
+ * The pull request's review threads on this file, in Base only, where the
+ * diff of the pull request is: those on a line of the diff with its gaps
+ * filled in, and the others for the top of the file. The new lines they are
+ * on open their gaps.
+ */
+function useCommentsHere(read: AppState["reviewComments"][string] | undefined, comparison: Comparison, file: FileChange, view: ChangesView): PlacedThreads & { openLines: readonly number[] } {
+	const diff = view.diff?.outcome === "read" ? view.diff.diff : null;
+	return useMemo(() => {
+		if (comparison !== "base" || diff === null) return NO_COMMENTS;
+		const threads = fileThreads(readComments(read), file.path);
+		if (threads.length === 0) return NO_COMMENTS;
+		const placed = placeThreads(threads, fillUnchanged(diff, view.unchanged));
+		return { ...placed, openLines: placedNewLines(placed.placed) };
+	}, [read, comparison, file.path, diff, view.unchanged]);
 }
 
 /** A review finding's `path:line` comes into view once its file's diff shows, with the keyboard on it, and its lines stay marked for a moment. */
@@ -871,11 +912,12 @@ function dragLabelLayer(kit: DragKit, drag: Drag | null) {
 }
 
 /** What the diff of this file needs to take notes: its notes, the note being written and the drag here, and what they do. */
-function notingFor({ worktree, comparison, file, fileNotes, inViewNote, shownRange, draft, setDraft, drag, kit, layout, openGap }: {
+function notingFor({ worktree, comparison, file, fileNotes, comments, inViewNote, shownRange, draft, setDraft, drag, kit, layout, openGap }: {
 	worktree: Worktree;
 	comparison: Comparison;
 	file: FileChange;
 	fileNotes: readonly ReviewNote[];
+	comments: PlacedThreads["placed"];
 	inViewNote: ReviewNote | null;
 	shownRange: ShownRange | null;
 	draft: NoteDraft | null;
@@ -892,6 +934,7 @@ function notingFor({ worktree, comparison, file, fileNotes, inViewNote, shownRan
 		comparison,
 		file,
 		notes: fileNotes,
+		comments,
 		shown: noteShownHere(inViewNote, comparison, file),
 		shownRange,
 		draft: ownDraft,
@@ -932,8 +975,8 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 	const { body, draft, setDraft, drag, kit } = useDragKit();
 	const { section, layoutNote, shown, setForced } = useShownLayout(view.diff, layout);
 	useDragEnds(kit, drag !== null, [view.diff, view.selected, view.compared, shown.layout]);
-	const { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap } = useNotesHere({ store, state, worktree, view, file, body });
-	const noting = notingFor({ worktree, comparison, file, fileNotes, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap });
+	const { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap, comments } = useNotesHere({ store, state, worktree, view, file, body });
+	const noting = notingFor({ worktree, comparison, file, fileNotes, comments: comments.placed, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap });
 	return (
 		<section className="changes-diff" ref={section} data-layout={shown.layout} aria-label={`Diff of ${file.path}`}>
 			{diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose })}
@@ -951,6 +994,7 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 					result={view.diff}
 					commit={baseCommit(view)}
 					noting={noting}
+					elsewhere={comments.elsewhere}
 					layout={shown.layout}
 					cramped={shown.cramped}
 					unchanged={view.unchanged}

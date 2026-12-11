@@ -2724,6 +2724,24 @@ logins. The app never reads a tracker login and never signs in.
   pointer, and its label says what a click does ("Mark done", "Mark not
   done"). Boxes stay disabled in a file outside the worktree, in an issue's
   text, while a save runs, and while the text holds unsaved edits.
+- Review comments: in Base, for a worktree with an open pull request on
+  GitHub or Bitbucket Cloud, the reviewers' comments show in the diff tab,
+  read by Timber with its own login (see docs/architecture.md, "Review
+  comments from the pull request"). Under the compared base one line says
+  how many there are ("7 review comments on #42"), that there is no open
+  pull request, that Timber is not signed in, or why the read failed, with
+  Timber's words in its tooltip, and "Refresh comments", whose tooltip is
+  the Timber command it runs. Each file row shows its count with a small
+  speech mark, and a screen reader hears it with the row. A thread shows
+  under its line in Unified and Split, styled as a note with a bar in the
+  focus color: "Pull request comment", then each comment with its author
+  and time, replies under it. Its "Add to review notes" makes a note on
+  that line quoting the thread, attributed, which then goes with the
+  person's own notes. A comment on an unchanged line opens its gap by
+  itself. Outdated comments, comments whose line is no longer in the diff,
+  and comments on the whole file show at the top of the file's diff under
+  "Not on a current line", each with where it was written. Comments are
+  read-only and drawn as plain text. Uncommitted shows none.
 - Review notes: in the diff tab, in either comparison, hovering a line
   that takes notes lights its row and shows a small `+` in the focus color
   at the left edge of its numbers. A click on `+` starts a note on that

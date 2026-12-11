@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "branch": "feat/login", "pullRequestRepository": {"host": "github", "owner": "example", "name": "app"}, "outcome": "failed", "reason": "failed", "diagnostic": "GitHub refused the request: rate limit exceeded.", "pullRequest": null, "complete": true, "comments": []}

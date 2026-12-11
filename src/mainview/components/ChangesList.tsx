@@ -1,4 +1,6 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { readCommentCounts, speakCommentCount } from "../review-comments-format";
+import { CommentCount, ReviewCommentsLine } from "./ReviewComments";
 import { type FileChange, sameFileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
@@ -153,7 +155,7 @@ function onRowKey({ actions }: FileListParts, row: ChangeRow, file: FileChange, 
 	else actions.write(row.own!.action, [file]);
 }
 
-function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
+function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange, comments: number) {
 	const { store, buttons, setFocused, appearance } = parts;
 	const { key } = row;
 	return (
@@ -161,7 +163,7 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
 			type="button"
 			className={row.fileClass}
 			aria-current={row.current}
-			aria-label={row.label}
+			aria-label={comments > 0 ? `${row.label}, ${speakCommentCount(comments)}` : row.label}
 			aria-keyshortcuts={row.keyShortcuts}
 			title={row.title}
 			tabIndex={row.tabIndex}
@@ -178,6 +180,7 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
 			<span className="change-file-name">{row.name}</span>
 			{row.folder !== "" && <span className="change-file-folder">{row.folder}</span>}
 			{row.viewed && <ViewedMark />}
+			{comments > 0 && <CommentCount count={comments} />}
 			<LineCounts file={file} />
 			<KindLetter file={file} />
 		</button>
@@ -224,9 +227,11 @@ function fileRow(parts: FileListParts, file: FileChange) {
 	const { state, view, writable, tabStop } = parts;
 	const viewed = fileViewed(state, view.worktree, view.compared, file);
 	const row = describeChangeRow(file, { writable, hasCommit: view.hasCommit, tabStop, selected: view.selected, viewed });
+	// Review comments are on the pull request's diff, which is the comparison with the base.
+	const comments = view.compared === "base" ? readCommentCounts(state.reviewComments[view.worktree]).get(file.path) ?? 0 : 0;
 	return (
 		<li key={row.key} className={row.rowClass}>
-			{fileButton(parts, row, file)}
+			{fileButton(parts, row, file, comments)}
 			{(row.own !== null || row.discards) && (
 				<span className="change-file-actions">
 					{stageButton(parts, row, file)}
@@ -543,6 +548,7 @@ function changesFiles(parts: ChangesParts) {
 		<div className="changes-files" ref={list}>
 			{comparedLine(parts)}
 			{look.unavailable !== null && <p className="changes-base-note" id={ids.baseNote}>{look.unavailable}</p>}
+			{look.view?.compared === "base" && <ReviewCommentsLine repository={parts.repository.path} worktree={parts.worktree} />}
 			{changesBar(parts)}
 			{readProblem(parts)}
 			{writeProblem(parts)}

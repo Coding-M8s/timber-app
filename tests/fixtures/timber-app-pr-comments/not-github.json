@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "branch": "feat/login", "pullRequestRepository": null, "outcome": "failed", "reason": "not-github", "diagnostic": "The selected remote is not a github.com or bitbucket.org repository.", "pullRequest": null, "complete": true, "comments": []}
