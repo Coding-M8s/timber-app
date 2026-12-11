@@ -14173,6 +14173,8 @@ added.
   issues. `bunx --no-install fallow audit --base origin/main`: exit 0,
   verdict warn: `entryRow` in FilesPanel.tsx worse than origin/main
   (cyclomatic 10 to 11, warn only) and style advisories.
+- The 75 layout and side panel browser files of the first step, plus the
+  new one: "514 pass, 0 fail, Ran 514 tests across 76 files".
 - Test pages apply no theme, so the browser tests check a pill's shape and
   dot, not its colors; the colors were looked at in screenshots with
   Timber Dark's style sheet put in the page.
