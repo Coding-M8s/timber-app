@@ -14,6 +14,7 @@ import type { Worktree } from "../src/shared/model";
 import { initialOnto } from "../src/shared/rebase-command";
 import type { TimberSettingsReadResult, TimberValues } from "../src/shared/timber-config";
 import { RESOLVE_NOTE_LIMIT } from "../src/shared/timber-rebase";
+import { diffTabOf } from "./support/doc-tabs";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -239,7 +240,7 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 	test("Resolve opens a terminal running timber rebase --resolve in the worktree, and Timber's backup is listed after", async () => {
 		const { store, engine } = await pausedStore();
 		const before = await engine.readBackups(TIMBER);
-		store.showTab("diff");
+		store.showSession(diffTabOf(store.getState(), store.getState().selection!.worktree)?.id ?? "");
 		await store.resolveRebaseConflicts(TIMBER, FEATURE, "");
 		await settle();
 		const [session] = sessionsOf(store.getState(), feature.id);

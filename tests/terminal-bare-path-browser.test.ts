@@ -71,7 +71,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a file na
 	 * whatever was written before, such as a `cd`, has been read by then.
 	 */
 	const showFailures = async () => {
-		await page.evaluate(`${STORE}.showTab("workspace")`);
+		// The session's chip, not the file opened from it, so its terminal shows.
+		await page.evaluate(`${STORE}.showTab("workspace"); ${STORE}.showSession(${JSON.stringify(session)})`);
 		await page.until(`document.querySelector(".terminal-screen .xterm-screen") !== null`, "the terminal showed");
 		await write("clear\r");
 		await linkAt(1, false);
@@ -85,13 +86,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a file na
 
 	const openedFile = () => page.evaluate<string | null>(`(() => {
 		const state = ${STORE}.getState();
-		return state.tab === "file" ? state.files[state.selection.worktree]?.path ?? null : null;
+		return state.tab === "workspace" ? state.files[state.shownDocs[state.selection.worktree]]?.path ?? null : null;
 	})()`);
 
 	test("a name one file has opens that file at the line", async () => {
 		await showFailures();
 		await clickFailure(1);
-		await page.until(`${STORE}.getState().tab === "file"`, "the File tab showed");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		expect(await openedFile()).toBe("tests/feature/signup.test.ts");
 		await caret(2);
 	}, 60_000);
@@ -105,31 +106,33 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a file na
 		await page.press("ArrowDown");
 		await page.press("Enter");
 		await page.until(`${BOX} === null`, "quick open closed");
-		await page.until(`${STORE}.getState().tab === "file"`, "the File tab showed");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		expect(await openedFile()).toBe("tests/unit/login.test.ts");
 		await caret(3);
 	}, 60_000);
 
 	test("after cd, the shell's folder decides between them", async () => {
-		await page.evaluate(`${STORE}.showTab("workspace")`);
+		// The session's chip, not the file opened from it, so its terminal shows.
+		await page.evaluate(`${STORE}.showTab("workspace"); ${STORE}.showSession(${JSON.stringify(session)})`);
 		await page.until(`document.querySelector(".terminal-screen .xterm-screen") !== null`, "the terminal showed");
 		await write("cd tests/feature\r");
 		await showFailures();
 		await clickFailure(2);
-		await page.until(`${STORE}.getState().tab === "file"`, "the File tab showed");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		expect(await openedFile()).toBe("tests/feature/login.test.ts");
 		await caret(3);
 		expect(await page.evaluate<boolean>(`${BOX} === null`)).toBe(true);
 	}, 60_000);
 
 	test("a name no file has opens as before, and the File tab says it is missing", async () => {
-		await page.evaluate(`${STORE}.showTab("workspace")`);
+		// The session's chip, not the file opened from it, so its terminal shows.
+		await page.evaluate(`${STORE}.showTab("workspace"); ${STORE}.showSession(${JSON.stringify(session)})`);
 		await page.until(`document.querySelector(".terminal-screen .xterm-screen") !== null`, "the terminal showed");
 		await write("cd\r");
 		await showFailures();
 		await clickFailure(3);
-		await page.until(`${STORE}.getState().tab === "file"`, "the File tab showed");
-		await page.until(`(() => { const state = ${STORE}.getState(); return state.files[state.selection.worktree]?.result?.outcome === "missing"; })()`, "the file was not found");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.files[state.shownDocs[state.selection.worktree]]?.result?.outcome === "missing"; })()`, "the file was not found");
 		expect(await openedFile()).toBe("missing.test.ts");
 	}, 60_000);
 });

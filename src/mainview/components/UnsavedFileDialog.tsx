@@ -5,14 +5,14 @@ import type { UnsavedFileStep } from "../store/state";
 import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
- * Asked before closing a file, loading it from disk, or opening another in its
- * place while it holds unsaved edits. Nothing is dropped until Discard is
+ * Asked before closing a file tab, or loading its file from disk, while it
+ * holds unsaved edits. Nothing is dropped until Discard is
  * pressed. Focus starts on Save; Escape keeps editing.
  */
-export function UnsavedFileDialog({ worktree, then }: { worktree: string; then: UnsavedFileStep }) {
+export function UnsavedFileDialog({ file, then }: { file: string; then: UnsavedFileStep }) {
 	const store = useStore();
 	const state = useAppState();
-	const view = state.files[worktree];
+	const view = state.files[file];
 	const dialog = useRef<HTMLDialogElement>(null);
 	const save = useRef<HTMLButtonElement>(null);
 	const titleId = useId();

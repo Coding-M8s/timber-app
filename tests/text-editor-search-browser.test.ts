@@ -33,9 +33,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the edito
 
 	test("keeps the edits and the undo history while another tab shows, and Ctrl+S saves only that file", async () => {
 		await page.type("abc");
-		await page.evaluate(`${STORE}.showTab("workspace")`);
+		await page.evaluate(`${STORE}.showTab("pull-request")`);
 		await page.until(`document.querySelector(".cm-content") === null`, "the editor went");
-		await page.evaluate(`${STORE}.showTab("file")`);
+		await page.evaluate(`${STORE}.showTab("workspace")`);
 		await page.until(`document.querySelector(".cm-content") === document.activeElement`, "the editor came back with the keyboard");
 		expect(await page.evaluate<number>(DOC_LENGTH)).toBe(LONG.length + 3);
 		expect(await page.evaluate<string>(STATUS)).toBe("Ln 5,000, Col 5");
@@ -71,9 +71,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the edito
 	test("a search bar left open comes back with the editor and leaves the keyboard in the text", async () => {
 		await page.press("F", "ctrl");
 		await page.until(`document.activeElement?.classList.contains("text-editor-find-field") === true`, "the search field took the keyboard");
-		await page.evaluate(`${STORE}.showTab("workspace")`);
+		await page.evaluate(`${STORE}.showTab("pull-request")`);
 		await page.until(`document.querySelector(".cm-content") === null`, "the editor went");
-		await page.evaluate(`${STORE}.showTab("file")`);
+		await page.evaluate(`${STORE}.showTab("workspace")`);
 		await page.until(`document.querySelector(".text-editor-find-field") !== null`, "the bar came back");
 		await Bun.sleep(100);
 		expect(await page.evaluate<string>(ACTIVE)).toBe("cm-content");

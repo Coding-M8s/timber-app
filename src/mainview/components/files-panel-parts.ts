@@ -11,7 +11,7 @@ export interface TreeEntryLook {
 	title: string;
 	/** Ignored and its Git status in words, or undefined when it has neither. */
 	description: string | undefined;
-	/** "true" on the file open in the File tab. */
+	/** "true" on the file open in a file tab. */
 	current: "true" | undefined;
 	/** Its Git status: a letter on a changed file, a dot on a folder above changes. */
 	mark: RowMark | null;

@@ -4,6 +4,7 @@ import { MOCK_NOTES_FOLDER } from "../src/mainview/engine/mock-worktree-files";
 import { choiceList, quickOpenModel, quickOpenWords } from "../src/mainview/quick-open-format";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
+import { fileShows, fileTabOf } from "./support/doc-tabs";
 
 /**
  * A path clicked in a terminal, through the store over the mock engine
@@ -33,7 +34,7 @@ async function started(engine: Engine) {
 	return store;
 }
 
-const opened = (store: Awaited<ReturnType<typeof started>>) => store.getState().files[FEATURE.id];
+const opened = (store: Awaited<ReturnType<typeof started>>) => fileTabOf(store.getState(), FEATURE.id);
 
 describe("a terminal path that is not at the top of the worktree", () => {
 	test("RegisterTest.php:25 opens tests/Feature/RegisterTest.php at line 25", async () => {
@@ -41,7 +42,7 @@ describe("a terminal path that is not at the top of the worktree", () => {
 		await store.openTerminalPath(FEATURE.id, "RegisterTest.php", { line: 25, column: null }, null);
 		await settle();
 		expect(opened(store)).toMatchObject({ path: "tests/Feature/RegisterTest.php", goTo: { line: 25, column: null }, result: { outcome: "read" } });
-		expect(store.getState().tab).toBe("file");
+		expect(fileShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
 		expect(store.getState().dialog).toBeNull();
 	});
 

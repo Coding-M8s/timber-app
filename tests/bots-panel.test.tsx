@@ -14,6 +14,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import { SlackConnectView, type SlackConnectViewProps } from "../src/mainview/components/SlackConnectDialog";
 import { BOT_TEMPLATES, type BotEntry, type ListedBot, UNSUPPORTED_BOTS_MESSAGE } from "../src/shared/bots";
 import { SIDE_PANEL_VIEWS, readLayout } from "../src/shared/layout";
+import { fileShows, fileTabOf } from "./support/doc-tabs";
 
 /**
  * The side panel's Bots view over the mock engine, drawn without a window:
@@ -293,15 +294,15 @@ describe("the Bots view as drawn", () => {
 		expect(state.dialog).toBeNull();
 		expect(listedOf(store).map(bot => bot.name)).toContain("scout");
 		expect(state.selection?.worktree).toBe(PRIMARY.id);
-		expect(state.tab).toBe("file");
-		expect(state.files[PRIMARY.id]?.path).toBe(".timber/bots/scout.md");
+		expect(fileShows(state, state.selection!.worktree)).toBe(true);
+		expect(fileTabOf(state, PRIMARY.id)?.path).toBe(".timber/bots/scout.md");
 	});
 
 	test("Edit opens a bot's file, an invalid one too, in the primary checkout's File tab", async () => {
 		const { store } = await botsShown();
 		store.openBotFile(TIMBER, "broken");
 		await settle();
-		expect(store.getState().files[PRIMARY.id]?.path).toBe(".timber/bots/broken.md");
+		expect(fileTabOf(store.getState(), PRIMARY.id)?.path).toBe(".timber/bots/broken.md");
 		expect(store.getState().selection?.worktree).toBe(PRIMARY.id);
 	});
 

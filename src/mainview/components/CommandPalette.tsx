@@ -12,7 +12,7 @@ import { followPointer, groupStarts, paletteKeyAction, paletteRowLook } from "./
 import { useDialogDismiss } from "./dialog-dismiss";
 import { SidebarIconView } from "./SidebarIcon";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 
 /** The label with the letters the query matched marked. */
 function Label({ match }: { match: PaletteMatch }) {

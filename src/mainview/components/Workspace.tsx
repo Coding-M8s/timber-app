@@ -5,16 +5,11 @@ import { describeSavedBase } from "../base-format";
 import { type RowMarker, describeChanges, describeWorktreeSync, worktreeLabel } from "../format";
 import type { Repository, Worktree } from "../../shared/model";
 import { TAB_LABELS, shownTab, tabAfterKey, visibleTabs } from "../shell";
-import { fileTabLabel, fileTabTitle, hasUnsavedEdits } from "../file-view-format";
-import { FileViewer } from "./FileViewer";
 import { CENTER_ID } from "../copy-on-select";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, type FileView, type WorkspaceTab, isBeingRemoved, isRunning, mainShown, selectedWorktree, timberReady } from "../store/state";
+import { type AppState, type WorkspaceTab, isBeingRemoved, isRunning, mainShown, selectedWorktree, timberReady } from "../store/state";
 import { ArenaDashboard } from "./ArenaDashboard";
 import type { AppStore } from "../store/store";
-import { DiffTab } from "./DiffTab";
-import { DiffLayoutSwitch } from "./DiffView";
-import { diffTabLabel, diffTabTitle } from "../changes-panel-format";
 import { IssueHeaderLink, issueOf } from "./IssueSummary";
 import { IssuesBoard } from "./IssuesBoard";
 import { PortsItem } from "./PortsItem";
@@ -24,15 +19,13 @@ import { EditorProblemNote, OpenInEditorButton, OpenInEditorReason } from "./Ope
 import { WorkspaceMore } from "./WorkspaceMore";
 import { SetupPrompt } from "./SetupPrompt";
 import { TerminalPanel } from "./TerminalPanel";
-import { type WorkspacePull, describeWorkspacePull, isClosableTab, pullMarkerClass } from "./workspace-parts";
+import { type WorkspacePull, describeWorkspacePull, pullMarkerClass } from "./workspace-parts";
 import { OPEN_BITBUCKET_LOGIN } from "../pull-request-format";
 import { keyboardToTerminal } from "../palette-run";
 
 const tabId = (tab: WorkspaceTab) => `tab-${tab}`;
 /** The center's tab panel, which copy on select watches (../copy-on-select.ts). */
 const PANEL_ID = CENTER_ID;
-
-type OpenDiff = AppState["diffs"][string];
 
 /** What the pieces of a selected worktree's workspace share. */
 interface WorkspaceParts {
@@ -42,8 +35,6 @@ interface WorkspaceParts {
 	worktree: Worktree;
 	pull: WorkspacePull;
 	removing: boolean;
-	file: FileView | undefined;
-	diff: OpenDiff | undefined;
 	tabs: WorkspaceTab[];
 	/** The tab that shows: the one chosen, unless this worktree does not have it. */
 	tab: WorkspaceTab;
@@ -145,36 +136,6 @@ function headerMeta(parts: WorkspaceParts) {
 	);
 }
 
-function fileTabName(file: FileView | undefined) {
-	return (
-		<span className="tab-name" title={file && fileTabTitle(file)}>
-			<span className="tab-label">{fileTabLabel(file)}</span>
-			{/* After the name, not in it, so a long name's ellipsis does not take it. */}
-			{file && hasUnsavedEdits(file) && (
-				<>
-					<span className="tab-unsaved" aria-hidden="true">●</span>
-					<span className="visually-hidden"> (unsaved)</span>
-				</>
-			)}
-		</span>
-	);
-}
-
-function diffTabName(diff: OpenDiff) {
-	return (
-		<span className="tab-name" title={diffTabTitle(diff.file)}>
-			<span className="tab-kind" aria-hidden="true">diff</span>
-			<span className="visually-hidden">Diff of </span>
-			<span className="tab-label">{diffTabLabel(diff.file)}</span>
-		</span>
-	);
-}
-
-function tabName({ file, diff }: WorkspaceParts, tab: WorkspaceTab) {
-	if (tab === "file") return fileTabName(file);
-	return tab === "diff" && diff ? diffTabName(diff) : TAB_LABELS[tab];
-}
-
 /**
  * A click on a tab shows it. On the Workspace tab, also when it already
  * shows, the shown session's terminal then takes the keyboard, so typing
@@ -201,59 +162,20 @@ function tabButton(parts: WorkspaceParts, tab: WorkspaceTab) {
 			tabIndex={tab === shown ? 0 : -1}
 			onClick={() => clickTab(parts, tab)}
 		>
-			{tabName(parts, tab)}
+			{TAB_LABELS[tab]}
 		</button>
-	);
-}
-
-function closeDiffButton({ store, worktree, diff }: WorkspaceParts) {
-	return diff && (
-		<button type="button" className="tab-close" tabIndex={-1} aria-label={`Close the diff of ${diffTabLabel(diff.file)}`} title={`Close the diff of ${diff.file.path}`} onClick={() => store.closeDiff(worktree.id)}>
-			<span aria-hidden="true">×</span>
-		</button>
-	);
-}
-
-function closeFileButton({ store, worktree, file }: WorkspaceParts) {
-	return file && (
-		<button type="button" className="tab-close" tabIndex={-1} aria-label={`Close ${fileTabLabel(file)}`} title={`Close ${file.path}`} onClick={() => store.closeFile(worktree.id)}>
-			<span aria-hidden="true">×</span>
-		</button>
-	);
-}
-
-function workspaceTab(parts: WorkspaceParts, tab: WorkspaceTab) {
-	const button = tabButton(parts, tab);
-	if (!isClosableTab(tab)) return button;
-	return (
-		<div key={tab} className="tab-file" role="presentation">
-			{button}
-			{/* Beside the tab, not inside it: a button may not hold another. The diff's and the viewer's own Close reach it by keyboard. */}
-			{tab === "diff" && closeDiffButton(parts)}
-			{tab === "file" && closeFileButton(parts)}
-		</div>
 	);
 }
 
 function tabsRow(parts: WorkspaceParts) {
-	const { diff, tabs, tab, onTabKey } = parts;
+	const { tabs, onTabKey } = parts;
 	return (
 		<div className="tabs-row">
 			<div className="tabs" role="tablist" aria-label="Views of this worktree" onKeyDown={onTabKey}>
-				{tabs.map(tab => workspaceTab(parts, tab))}
+				{tabs.map(tab => tabButton(parts, tab))}
 			</div>
-			{/* Beside the tabs, not among them: a tab list holds only tabs. */}
-			{tab === "diff" && diff && <DiffLayoutSwitch />}
 		</div>
 	);
-}
-
-function diffPanel({ tab, repository, worktree, diff }: WorkspaceParts) {
-	return tab === "diff" && diff && <DiffTab key={worktree.id} repository={repository} worktree={worktree} />;
-}
-
-function filePanel({ tab, repository, worktree, file }: WorkspaceParts) {
-	return tab === "file" && file && <FileViewer key={`${worktree.id} ${file.path}`} repository={repository.path} worktree={worktree} view={file} />;
 }
 
 function tabPanel(parts: WorkspaceParts) {
@@ -263,8 +185,6 @@ function tabPanel(parts: WorkspaceParts) {
 			{tab === "workspace" && <TerminalPanel repository={repository} worktree={worktree} />}
 			{tab === "pull-request" && <PullRequestPanel repository={repository} worktree={worktree} />}
 			{tab === "review" && <ReviewPanel repository={repository} worktree={worktree} />}
-			{diffPanel(parts)}
-			{filePanel(parts)}
 		</div>
 	);
 }
@@ -295,10 +215,8 @@ export function Workspace() {
 	if (!selection) return emptyWorkspace(store, state);
 
 	const { repository, worktree } = selection;
-	const file = state.files[worktree.id];
-	const diff = state.diffs[worktree.id];
 	const reviewed = !state.reviewUnsupported && state.reviewTabs[worktree.id]?.record?.round != null;
-	const tabs = visibleTabs(file !== undefined, diff !== undefined, reviewed);
+	const tabs = visibleTabs(reviewed);
 	const tab = shownTab(state.tab, tabs);
 
 	// As in any tab list: the arrows, Home, and End move between tabs, and the tab reached shows at once.
@@ -310,7 +228,7 @@ export function Workspace() {
 		document.getElementById(tabId(next))?.focus();
 	};
 	const parts: WorkspaceParts = {
-		store, state, repository, worktree, file, diff, tabs, tab, onTabKey,
+		store, state, repository, worktree, tabs, tab, onTabKey,
 		pull: describeWorkspacePull(state.pullRequests[repository.path], worktree.path),
 		// While Timber removes the worktree, nothing new starts in it.
 		removing: isBeingRemoved(state, repository.path, worktree.path),

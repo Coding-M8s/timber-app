@@ -215,7 +215,7 @@ const MatchRow = memo(function MatchRow({ row, index, active, elementId, pointer
  * selected when it opened (`SearchFilesShortcut`). Typing searches, after a
  * pause, with `git grep` in the main process; each change stops the search
  * still running. Each row is a matching line, the query marked, with its
- * file and line. Enter, or a click, opens the file in the File tab at the
+ * file and line. Enter, or a click, opens the file in a file tab at the
  * line through the store's `openFile`, after the box closes, so a file with
  * unsaved edits asks first. It may start with a text, selected, and
  * searches it as if it were typed, and with whole words only, which a

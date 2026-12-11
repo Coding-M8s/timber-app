@@ -1,4 +1,4 @@
-import { type TerminalAppearance, defaultTerminalAppearance, fontIsInstalled, sameTerminalAppearance } from "../shared/terminal-appearance";
+import { type TerminalAppearance, defaultTerminalAppearance, estimateTerminalCells, fontIsInstalled, sameTerminalAppearance } from "../shared/terminal-appearance";
 
 /**
  * The font, text size, and cursor every terminal is drawn with: the saved
@@ -12,6 +12,16 @@ const listeners = new Set<(appearance: TerminalAppearance) => void>();
 
 export function terminalAppearance(): TerminalAppearance {
 	return appearance;
+}
+
+/**
+ * Roughly how many cells fit in an element, at the text size chosen in
+ * Settings. 80 by 24 when it has no size. Here rather than beside the
+ * terminal panel, so a dialog can size a new session without importing the
+ * Workspace panes.
+ */
+export function estimateTerminalSize(element: HTMLElement | null): { cols: number; rows: number } {
+	return estimateTerminalCells(element?.clientWidth ?? 0, element?.clientHeight ?? 0, appearance.fontSize);
 }
 
 /** Draw every terminal, and every later one, like this. */

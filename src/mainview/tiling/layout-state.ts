@@ -6,6 +6,8 @@ import { activate, afterClose as afterCloseIn, dropChanges, dropOnPane as dropOn
 const layouts = new Map<string, Layout>();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+/** Hears every change of any worktree's layout, pins, or expanded pane. Answers how to stop. */
+export const subscribeLayouts = subscribe;
 let counter = 0;
 export const ids = { next: () => `p${++counter}` };
 
@@ -44,7 +46,14 @@ export const host: {
 	focusTerminal: ((session: string) => void) | null;
 	/** Starts a plain terminal in the worktree, as "+" does. */
 	start: (() => void) | null;
-} = { worktree: null, sessions: [], show: null, focusTerminal: null, start: null };
+	/** A preview file or diff tab moved to another pane becomes a normal tab (issue 746). */
+	keep: ((tab: string) => void) | null;
+} = { worktree: null, sessions: [], show: null, focusTerminal: null, start: null, keep: null };
+
+/** A tab that `next` puts in another pane than `layout` had it in is kept, as dragging a preview tab away keeps it. */
+function keepMoved(layout: Layout, next: Layout, tab: string): void {
+	if (groupOf(layout.tree, tab)?.id !== groupOf(next.tree, tab)?.id) host.keep?.(tab);
+}
 
 /** A new group asked for by a key: the next session that appears goes into it. It lapses if none does. */
 let asked: { axis: Axis; from: string; at: number } | null = null;
@@ -130,7 +139,9 @@ export function splitTab(session: string, zone: "right" | "bottom"): void {
 	if (!found) return;
 	collapse();
 	const next = dropOnPaneIn(found.layout, session, found.group.id, zone, ids);
-	if (next !== found.layout) commit(next, true);
+	if (next === found.layout) return;
+	keepMoved(found.layout, next, session);
+	commit(next, true);
 }
 export const isPinned = (session: string): boolean => pinnedOf(host.worktree).includes(session);
 export function togglePin(session: string): void {
@@ -138,6 +149,8 @@ export function togglePin(session: string): void {
 	if (!layout || host.worktree === null) return;
 	const now = pinnedOf(host.worktree);
 	const next = now.includes(session) ? now.filter(t => t !== session) : [...now, session];
+	// A pinned preview tab is kept, so a single click never replaces it.
+	if (!now.includes(session)) host.keep?.(session);
 	pins.set(host.worktree, next);
 	// A new layout object so the strips draw again.
 	setLayout(host.worktree, { ...layout, tree: orderTree(layout.tree, next) });
@@ -172,6 +185,7 @@ export function applyDrop(session: string, target: Drop | null): void {
 	const next = dropResult(layout, session, target, ids);
 	if (next === layout) return;
 	collapse();
+	keepMoved(layout, next, session);
 	commit(next, true);
 }
 

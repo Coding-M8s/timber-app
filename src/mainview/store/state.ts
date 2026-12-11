@@ -26,7 +26,7 @@ import type { GenerateKind, GeneratedText, WorktreePart } from "../../shared/gen
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import type { ListedFile } from "../../shared/worktree-file-list";
 import type { TextMatch } from "../../shared/worktree-text-search";
-import type { FileJump, JumpPlace } from "../jump-history";
+import type { JumpPlace } from "../jump-history";
 import type { ReviewNote } from "../../shared/review";
 import { type Layout, type SidePanelView, defaultLayout } from "../../shared/layout";
 import { type FileTreeState, emptyFileTree } from "../file-tree";
@@ -118,7 +118,7 @@ export interface ChopsView {
 }
 
 /**
- * How the File tab shows its file. A Markdown file starts "rendered", and
+ * How a file tab shows its file. A Markdown file starts "rendered", and
  * switches between "rendered", "source", and "edit". Any other file is
  * always "edit": it shows in the editor, read-only when it cannot be edited,
  * and its draft starts with the first change.
@@ -151,7 +151,7 @@ export interface TerminalPathChoice {
 }
 
 /** `jump`: the file opens as a jump of go to definition, or go back, kept once it opens (../jump-history.ts). */
-export type UnsavedFileStep = { kind: "close" } | { kind: "load" } | { kind: "open"; path: string; at?: FilePlace; jump?: FileJump | undefined };
+export type UnsavedFileStep = { kind: "close" } | { kind: "load" };
 
 /**
  * What search in files opens with, beyond an empty box: a text, whole words
@@ -166,8 +166,18 @@ export interface SearchFilesStart {
 	preset?: { matches: TextMatch[]; about: string };
 }
 
-/** The file open in a worktree's File tab. */
+/** A file open in a file tab of a worktree's panes (issue 746). */
 export interface FileView {
+	/** The tab's id, such as `doc-3`, shared with diff tabs: it sits in the panes' layout beside session ids. */
+	id: string;
+	/** The worktree's identity (`Worktree.id`). */
+	worktree: string;
+	/**
+	 * A preview tab: its name is in italics, and the next single-click open in
+	 * its pane replaces it. It becomes a normal tab when it is double-clicked,
+	 * edited, or dragged to another pane.
+	 */
+	preview: boolean;
 	/** The path of the repository's primary checkout. */
 	repository: string;
 	/** The worktree's registered path, as Timber lists it. */
@@ -180,8 +190,6 @@ export interface FileView {
 	 * `readFileOutside`, read-only, and never saved.
 	 */
 	outside: boolean;
-	/** The tab that showed when the file was opened, shown again when it is closed. */
-	from: Exclude<WorkspaceTab, "file">;
 	/** Null while the first read is under way. */
 	result: WorktreeFileResult | null;
 	mode: FileMode;
@@ -205,7 +213,7 @@ export interface FileView {
 	/**
 	 * The file changed on disk, or was deleted, while the draft held unsaved
 	 * edits: the text and the file as read stay as they were, so a save still
-	 * checks against the text the edits started from, and the File tab says
+	 * checks against the text the edits started from, and a file tab says
 	 * so. Null otherwise, and once the draft holds nothing unsaved.
 	 */
 	diskChange: "changed" | "deleted" | null;
@@ -238,7 +246,7 @@ export interface ChangesView {
 	settledWrites: number;
 	/** Why the latest stage or unstage did not happen, with the command when Git ran and failed. Null once one worked, or for another worktree. */
 	writeProblem: { action: IndexAction; command: string | null; message: string } | null;
-	/** The file whose diff is read: the file of the worktree's diff tab while it is listed, otherwise null. */
+	/** The file whose diff is read: the file of the worktree's diff tab shown last while it is listed, otherwise null. */
 	selected: FileChangeTarget | null;
 	/** The diff of `selected`. Null while the first read of it runs. A newer read replaces it when it answers. */
 	diff: FileDiffResult | null;
@@ -292,11 +300,15 @@ export function fileViewed(state: Pick<AppState, "viewed">, worktree: string, co
 	return comparison !== null && state.viewed[worktree]?.[viewedKey(comparison, file)] === file.version;
 }
 
-/** A worktree's diff tab: the changed file whose diff it shows, and the tab to go back to when it closes. */
+/** A diff tab of a worktree's panes (issue 746): the changed file whose diff it shows. */
 export interface DiffTab {
+	/** The tab's id, such as `doc-3`, shared with file tabs. */
+	id: string;
+	/** The worktree's identity (`Worktree.id`). */
+	worktree: string;
 	file: FileChangeTarget;
-	/** The tab that showed when the diff was opened, shown again when it is closed. */
-	from: Exclude<WorkspaceTab, "diff">;
+	/** A preview tab, as for `FileView.preview`. */
+	preview: boolean;
 }
 
 /** A decision the person made on a review that Timber has not answered for yet, or that failed. */
@@ -509,11 +521,11 @@ export type DialogRequest =
 	 */
 	| { kind: "set-up-timber"; repository: string; scope?: TimberConfigScope }
 	/**
-	 * A worktree's open file has unsaved edits, and something would drop
-	 * them: closing it, loading it from disk, or opening another file in its
-	 * place. Asks to save, discard, or keep editing. `worktree` is `Worktree.id`.
+	 * An open file has unsaved edits, and something would drop them: closing
+	 * its tab, or loading it from disk. Asks to save, discard, or keep
+	 * editing. `file` is the file tab's id.
 	 */
-	| { kind: "unsaved-file"; worktree: string; then: UnsavedFileStep }
+	| { kind: "unsaved-file"; file: string; then: UnsavedFileStep }
 	/**
 	 * Discard the changes of files of one group of a worktree's Uncommitted
 	 * list, after asking. `worktree` is `Worktree.id`; `files` are as the list
@@ -567,12 +579,12 @@ export type DialogRequest =
 	/** Search the chops of the selected worktree's repository and run one, from the keyboard. */
 	| { kind: "run-chop" }
 	/**
-	 * Search the files of one worktree and open one in the File tab. `worktree` is `Worktree.id`, the one selected when it opened.
+	 * Search the files of one worktree and open one in a file tab. `worktree` is `Worktree.id`, the one selected when it opened.
 	 * `choice`, from a terminal link that several files end in (issue 535): only those files, opening at the link's line.
 	 */
 	| { kind: "quick-open"; worktree: string; choice?: TerminalPathChoice }
 	/**
-	 * Search the text of every file of one worktree and open a matching line in the File tab. `worktree` is `Worktree.id`, the one selected when it opened.
+	 * Search the text of every file of one worktree and open a matching line in a file tab. `worktree` is `Worktree.id`, the one selected when it opened.
 	 * `query`, the text the box starts with, selected, such as the text selected when Ctrl+Shift+F was pressed (issue 760); absent for an empty box. The rest as `SearchFilesStart` says.
 	 */
 	| ({ kind: "search-files"; worktree: string } & SearchFilesStart)
@@ -627,11 +639,11 @@ export type SettingsSection = typeof SETTINGS_SECTIONS[number];
 export type SettingsFocusGroup = "tracking" | "bitbucket" | "agent" | "rebase-conflicts" | "rebase-conflicts-repository";
 
 /**
- * Every view of a worktree, in the order of their tabs. "diff" is a tab only
- * while a changed file's diff is open there, and "file" only while a file is
- * (see `visibleTabs`). The worktree's changes list is in the side panel.
+ * Every view of a worktree, in the order of their tabs (see `visibleTabs`).
+ * Files and diffs open as tabs in the Workspace tab's panes (issue 746). The
+ * worktree's changes list is in the side panel.
  */
-export const WORKSPACE_TABS = ["workspace", "pull-request", "review", "diff", "file"] as const;
+export const WORKSPACE_TABS = ["workspace", "pull-request", "review"] as const;
 export type WorkspaceTab = typeof WORKSPACE_TABS[number];
 
 /** What the main pane can show in place of the selected worktree: a repository's issues board, or an arena's dashboard (issue 782). */
@@ -843,6 +855,13 @@ export interface AppState {
 	 */
 	shownSessions: Readonly<Record<string, string>>;
 	/**
+	 * The file or diff tab that shows in each worktree's Workspace tab, by the
+	 * worktree's identity: the active tab of its focused pane, when that is a
+	 * file or a diff (issue 746). A worktree missing here shows its chosen
+	 * chip (`shownSessions`). Kept in the window only.
+	 */
+	shownDocs: Readonly<Record<string, string>>;
+	/**
 	 * The sessions of the last run, each as a chip that sleeps until it is
 	 * shown (see `chipsOf`), and the sessions put to sleep since (issue 533).
 	 * Filled when the window learns what was saved, and when a session is put
@@ -891,12 +910,12 @@ export interface AppState {
 	quitRequest: number | null;
 	/** Which view of the selected worktree shows. */
 	tab: WorkspaceTab;
-	/** The changes of the selected worktree as last read, for the Changes view and the diff tab. Null before either first showed. */
+	/** The changes of the selected worktree as last read, for the Changes view and a diff tab. Null before either first showed. */
 	changes: ChangesView | null;
 	/**
-	 * The diff tab of each worktree, by its identity. A worktree with none
-	 * has no diff tab. Kept in the window only, never saved, and forgotten
-	 * when the worktree leaves the list.
+	 * The diff tabs of every worktree, by tab id, in the order they opened
+	 * (issue 746). Kept in the window only, never saved, and forgotten when
+	 * their worktree leaves the list.
 	 */
 	diffs: Readonly<Record<string, DiffTab>>;
 	/**
@@ -918,9 +937,9 @@ export interface AppState {
 	/** Each worktree's latest run of an agent for each kind of text, by its identity. In the window only. */
 	generations: Readonly<Record<string, Partial<Record<GenerateKind, GenerationRun>>>>;
 	/**
-	 * The file open in the File tab of each worktree, by its identity. A
-	 * worktree with none has no File tab. Kept in the window only, never
-	 * saved, and forgotten when the worktree leaves the list.
+	 * The file tabs of every worktree, by tab id, in the order they opened
+	 * (issue 746). Kept in the window only, never saved, and forgotten when
+	 * their worktree leaves the list.
 	 */
 	files: Readonly<Record<string, FileView>>;
 	/**
@@ -936,12 +955,12 @@ export interface AppState {
 	 * from Refresh, and kept while the window is open. Other people's text.
 	 */
 	reviewComments: Readonly<Record<string, CommentsRead>>;
-	/** The note the diff tab brings into view once its diff shows, after the person chose its reference in the Review section. Its lines are marked until it is cleared, a moment after. */
+	/** The note a diff tab brings into view once its diff shows, after the person chose its reference in the Review section. Its lines are marked until it is cleared, a moment after. */
 	noteInView: { worktree: string; id: string } | null;
 	/** The note whose reference was chosen last in the Review section. Its reference stays marked until another is chosen or it goes. */
 	chosenNote: { worktree: string; id: string } | null;
 	/**
-	 * The new lines of a file the diff tab brings into view once its diff,
+	 * The new lines of a file a diff tab brings into view once its diff,
 	 * against the base, shows, after the person chose a review finding's
 	 * `path:line` in the Review tab. Marked until it is cleared, a moment after.
 	 */
@@ -1138,6 +1157,7 @@ export const initialState: AppState = {
 	editorProblem: null,
 	terminals: [],
 	shownSessions: {},
+	shownDocs: {},
 	savedChips: [],
 	settledChips: [],
 	snoozed: [],
@@ -1267,17 +1287,65 @@ export function botsPanelShown(state: AppState): boolean {
 	return sidePanelShown(state) && sidePanelView(state) === "bots";
 }
 
-/** The diff tab of the selected worktree, when it has one. */
+/** A file or diff tab of a worktree's panes (issue 746). */
+export type DocTab = { kind: "file"; view: FileView } | { kind: "diff"; diff: DiffTab };
+
+/** The id of a file or diff tab. */
+export const docId = (doc: DocTab): string => (doc.kind === "file" ? doc.view.id : doc.diff.id);
+
+/** A file or diff tab by its id, or null. */
+export function docById(state: Pick<AppState, "files" | "diffs">, id: string): DocTab | null {
+	const view = state.files[id];
+	if (view) return { kind: "file", view };
+	const diff = state.diffs[id];
+	return diff ? { kind: "diff", diff } : null;
+}
+
+/** The file and diff tabs of a worktree, in the order they opened. */
+export function docsOf(state: Pick<AppState, "files" | "diffs">, worktreeId: string): DocTab[] {
+	const docs: DocTab[] = [
+		...Object.values(state.files).filter(view => view.worktree === worktreeId).map(view => ({ kind: "file" as const, view })),
+		...Object.values(state.diffs).filter(diff => diff.worktree === worktreeId).map(diff => ({ kind: "diff" as const, diff })),
+	];
+	return docs.sort((a, b) => docOrder(docId(a)) - docOrder(docId(b)));
+}
+
+/** Tab ids count up (`doc-1`, `doc-2`): their number is the order they opened in. */
+const docOrder = (id: string): number => Number(id.slice(id.lastIndexOf("-") + 1)) || 0;
+
+/** The file tabs of a worktree, in the order they opened. */
+export function fileTabsOf(state: Pick<AppState, "files">, worktreeId: string): FileView[] {
+	return Object.values(state.files).filter(view => view.worktree === worktreeId).sort((a, b) => docOrder(a.id) - docOrder(b.id));
+}
+
+/** The file or diff tab that shows in a worktree's Workspace tab, or null when its chosen chip does. */
+export function shownDoc(state: Pick<AppState, "files" | "diffs" | "shownDocs">, worktreeId: string): DocTab | null {
+	const id = state.shownDocs[worktreeId];
+	return id === undefined ? null : docById(state, id);
+}
+
+/** Whether the selected worktree's Workspace tab is on screen: no board or dashboard covers it. */
+export function workspaceOnScreen(state: Pick<AppState, "tab" | "selection" | "main" | "repositories" | "arenas">): boolean {
+	return state.tab === "workspace" && state.selection !== null && mainShown(state) === null;
+}
+
+/** A diff tab that shows in the selected worktree, while its Workspace tab is on screen. */
 export function shownDiffTab(state: AppState): DiffTab | null {
-	return state.selection === null ? null : state.diffs[state.selection.worktree] ?? null;
+	if (!workspaceOnScreen(state)) return null;
+	const doc = shownDoc(state, state.selection!.worktree);
+	return doc?.kind === "diff" ? doc.diff : null;
 }
 
 /**
  * Whether the selected worktree's changes should be read now: the Changes
- * view shows, or its diff tab does.
+ * view shows, or a diff tab shows in one of its panes (`visible`, the tabs
+ * active in its panes, see ./panes.ts).
  */
-export function changesWanted(state: AppState): boolean {
-	return changesPanelShown(state) || (state.tab === "diff" && mainShown(state) === null && shownDiffTab(state) !== null);
+export function changesWanted(state: AppState, visible: readonly string[] = []): boolean {
+	if (changesPanelShown(state)) return true;
+	if (!workspaceOnScreen(state)) return false;
+	const worktree = state.selection!.worktree;
+	return [state.shownDocs[worktree], ...visible].some(id => id !== undefined && state.diffs[id]?.worktree === worktree);
 }
 
 /**
@@ -1625,8 +1693,10 @@ export function arenaShown(state: Pick<AppState, "main" | "repositories" | "aren
 }
 
 /** The session on screen right now: the chosen one of the selected worktree, while its Workspace tab shows and no board or dashboard covers it. */
-export function sessionOnScreen(state: Pick<AppState, "tab" | "selection" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "main" | "repositories" | "arenas">): TerminalSession | null {
+export function sessionOnScreen(state: Pick<AppState, "tab" | "selection" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "main" | "repositories" | "arenas"> & Partial<Pick<AppState, "shownDocs">>): TerminalSession | null {
 	if (state.tab !== "workspace" || !state.selection || mainShown(state) !== null) return null;
+	// A file or diff tab shows in place of the chosen chip.
+	if (state.shownDocs?.[state.selection.worktree] !== undefined) return null;
 	return shownSession(state, state.selection.worktree);
 }
 

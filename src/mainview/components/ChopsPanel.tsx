@@ -23,7 +23,7 @@ import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
 import { ChopFormView, DeleteChopView, FileChopView } from "./ChopEditor";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 import { WorktreeMenu } from "./WorktreeMenu";
 import { PanelEmpty, PanelError, PanelLoading } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";

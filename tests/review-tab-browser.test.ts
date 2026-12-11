@@ -122,7 +122,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		await page.until(`document.querySelector(".changes-diff")?.getAttribute("aria-label") === "Diff of README.md"`, "README.md's diff showed");
 		await page.until(`document.querySelectorAll(".diff-line.shown").length === 1`, "its line was marked");
 		expect(await page.evaluate(`document.querySelector(".diff-line.shown .diff-number:last-of-type, .diff-line.shown button")?.textContent.trim()`)).toContain("4");
-		expect(await page.evaluate(`${STORE}.getState().tab`)).toBe("diff");
+		// The diff is a tab of the Workspace panes (issue 746).
+		expect(await page.evaluate(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.diffs[state.shownDocs[state.selection.worktree]] !== undefined; })()`)).toBe(true);
 		// A file the comparison does not list is said, never opened.
 		await page.click("#tab-review");
 		await page.click(await mark(`${CARD("Error wording")}.querySelector(".report-place")`, "gone"));

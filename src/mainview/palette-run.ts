@@ -91,6 +91,8 @@ export function keyboardToTerminal(store: Pick<AppStore, "getState">, worktree: 
 		if (state.tab !== "workspace" || state.selection?.worktree !== worktree) return;
 		// And only with a terminal there to take it, now or once it starts, so the wish never waits for a later one.
 		const starting = state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktree);
+		// A file or diff tab that shows keeps it (issue 746).
+		if (state.shownDocs[worktree] !== undefined) return;
 		if (shownSession(state, worktree) !== null || starting) wantTerminalFocus(worktree);
 	});
 }

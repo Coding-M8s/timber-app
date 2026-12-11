@@ -210,7 +210,7 @@ function fileBody({ store, id, view, look, font, save }: FileViewerParts, memory
 					text={text}
 					path={view.path}
 					onOpenLink={url => void store.openLink(url)}
-					onOpenFile={path => store.openFile(id, path)}
+					onOpenFile={path => store.openFile(view.worktree, path)}
 					onToggleTask={canTickTasks(view) ? (task, done) => void store.toggleTask(id, task, done) : undefined}
 				/>
 			</div>
@@ -220,7 +220,7 @@ function fileBody({ store, id, view, look, font, save }: FileViewerParts, memory
 		<TextEditor
 			// Source and Edit are each their own editor; a new memory is a new one too.
 			key={`${mode}:${memory.id}`}
-			worktreeId={id}
+			tab={view}
 			path={view.path}
 			draft={text}
 			base={look.onDisk ?? ""}
@@ -234,7 +234,7 @@ function fileBody({ store, id, view, look, font, save }: FileViewerParts, memory
 }
 
 /**
- * The File tab: one file of the worktree, in the terminal's font. Any text
+ * A file tab: one file of the worktree, in the terminal's font. Any text
  * file shows in the small editor (`TextEditor`), ready to type, or read-only
  * with the reason when it is outside the worktree or its line endings could
  * not be saved as they were. A Markdown file shows rendered first, with a
@@ -249,7 +249,7 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 	const font = useTerminalFont();
 	const editor = useOpenInEditor(repository, worktree, view.path);
 	const look = describeFileViewer(view);
-	const id = worktree.id;
+	const id = view.id;
 	// A new memory, after Discard or Load from disk, makes a new editor, from the file as it is now.
 	const memory = look.text === null ? null : store.fileEditMemory(id, view.path);
 

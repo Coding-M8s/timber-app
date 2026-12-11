@@ -7,6 +7,7 @@ import { describeFileNotice, describeImageSize, fileImage, sameFileResult } from
 import { createAppStore } from "../src/mainview/store/store";
 import { MAX_IMAGE_BYTES } from "../src/shared/image-files";
 import { type WorktreeFileResult, imageContentOf, readAnswer } from "../src/shared/worktree-files";
+import { fileIdOf, fileTabOf } from "./support/doc-tabs";
 
 /** Images in the File tab, over the mock engine, which serves a few (issue 440). */
 
@@ -21,7 +22,7 @@ async function started() {
 }
 
 const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
-const viewOf = (store: ReturnType<typeof createAppStore>) => store.getState().files[FEATURE.id]!;
+const viewOf = (store: ReturnType<typeof createAppStore>) => fileTabOf(store.getState(), FEATURE.id)!;
 const buttons = (markup: string) => [...markup.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(match => match[1]!.replace(/<[^>]+>/g, ""));
 
 describe("an image in the File tab", () => {
@@ -40,7 +41,7 @@ describe("an image in the File tab", () => {
 		expect(markup).not.toContain("text-editor-host");
 		expect(buttons(markup)).not.toContain("Save");
 		expect(buttons(markup)).not.toContain("Edit");
-		store.editFile(FEATURE.id);
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
 		expect(viewOf(store).draft).toBeNull();
 	});
 

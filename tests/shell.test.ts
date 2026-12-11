@@ -38,31 +38,17 @@ describe("tabAfterKey", () => {
 		for (const key of ["Tab", "Enter", " ", "ArrowDown", "a"]) expect(tabAfterKey("workspace", key)).toBeNull();
 	});
 
-	test("the File tab is reached only while a file is open", () => {
-		expect(visibleTabs(false)).toEqual(["workspace", "pull-request"]);
-		expect(visibleTabs(true)).toEqual(["workspace", "pull-request", "file"]);
-		const open = visibleTabs(true);
-		expect(tabAfterKey("pull-request", "ArrowRight", open)).toBe("file");
-		expect(tabAfterKey("file", "ArrowRight", open)).toBe("workspace");
-		expect(tabAfterKey("workspace", "End", open)).toBe("file");
-		expect(tabAfterKey("pull-request", "ArrowRight")).toBe("workspace");
-	});
-
-	test("the diff tab is reached only while a diff is open, after Pull request and before File", () => {
-		expect(visibleTabs(false, true)).toEqual(["workspace", "pull-request", "diff"]);
-		expect(visibleTabs(true, true)).toEqual(["workspace", "pull-request", "diff", "file"]);
-		const open = visibleTabs(true, true);
-		expect(tabAfterKey("pull-request", "ArrowRight", open)).toBe("diff");
-		expect(tabAfterKey("diff", "ArrowRight", open)).toBe("file");
-		expect(tabAfterKey("file", "ArrowLeft", open)).toBe("diff");
+	test("files and diffs are not top tabs: they open in the Workspace tab's panes (issue 746)", () => {
+		expect(visibleTabs()).toEqual(["workspace", "pull-request"]);
+		expect(tabAfterKey("pull-request", "ArrowRight", visibleTabs())).toBe("workspace");
+		expect(tabAfterKey("workspace", "End", visibleTabs())).toBe("pull-request");
 	});
 
 	test("the Review tab shows only for a branch with a review, after Pull request; chosen without one, Workspace shows", () => {
-		expect(visibleTabs(false, false, true)).toEqual(["workspace", "pull-request", "review"]);
-		expect(visibleTabs(true, true, true)).toEqual(["workspace", "pull-request", "review", "diff", "file"]);
-		expect(shownTab("review", visibleTabs(false, false, true))).toBe("review");
-		expect(shownTab("review", visibleTabs(false))).toBe("workspace");
-		expect(tabAfterKey("pull-request", "ArrowRight", visibleTabs(false, false, true))).toBe("review");
+		expect(visibleTabs(true)).toEqual(["workspace", "pull-request", "review"]);
+		expect(shownTab("review", visibleTabs(true))).toBe("review");
+		expect(shownTab("review", visibleTabs())).toBe("workspace");
+		expect(tabAfterKey("pull-request", "ArrowRight", visibleTabs(true))).toBe("review");
 	});
 });
 
@@ -325,8 +311,8 @@ describe("tabs and the dialog request in the store", () => {
 		expect(store.getState().tab).toBe("workspace");
 		store.showTab("pull-request");
 		expect(store.getState().tab).toBe("pull-request");
-		// Only while a diff is open does the diff tab show.
-		store.showTab("diff");
+		// Only while its branch has a review does the Review tab show.
+		store.showTab("review");
 		expect(store.getState().tab).toBe("pull-request");
 	});
 

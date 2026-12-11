@@ -71,7 +71,7 @@ interface MockBotOptions {
 	addWorktree: (repository: string, path: string, branch: string) => void;
 	/** How long a take takes. */
 	delay: () => number;
-	/** Put a bot's file on the pretend disk of the primary checkout, by its path relative to it, so the File tab and the approval can read it. */
+	/** Put a bot's file on the pretend disk of the primary checkout, by its path relative to it, so a file tab and the approval can read it. */
 	putFile?: (repository: string, path: string, text: string) => void;
 	/** The agents saved now, where they were found, and the agent the repository names. Without it, no bot agent starts. */
 	agents?: (repository: string) => Promise<{ agents: readonly AgentSetting[]; locations: readonly AgentLocation[]; pick: RepositoryPick }>;

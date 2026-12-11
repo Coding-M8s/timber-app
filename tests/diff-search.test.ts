@@ -123,7 +123,7 @@ describe("the marks of each line", () => {
 
 describe("Ctrl+F in the window", () => {
 	const key = (change: Partial<KeyboardEvent> = {}) => ({ key: "f", ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...change });
-	const diffShown = { ...initialState, tab: "diff" as const, selection: { repository: "/r", worktree: "w" }, diffs: { w: { file: { area: "unstaged" as const, path: "a", previousPath: null }, from: "workspace" as const } } };
+	const diffShown = { ...initialState, tab: "workspace" as const, selection: { repository: "/r", worktree: "w" }, shownDocs: { w: "doc-1" }, diffs: { "doc-1": { id: "doc-1", worktree: "w", file: { area: "unstaged" as const, path: "a", previousPath: null }, preview: false } } };
 	const anywhere = { inFindBar: false, inTextField: false };
 
 	test("opens the diff's search while the diff tab shows, with Ctrl or Cmd", () => {
@@ -140,8 +140,8 @@ describe("Ctrl+F in the window", () => {
 		expect(diffFindKey(key({ shiftKey: true }), diffShown, anywhere)).toBeNull();
 		expect(diffFindKey(key({ altKey: true }), diffShown, anywhere)).toBeNull();
 		expect(diffFindKey(key({ ctrlKey: false }), diffShown, anywhere)).toBeNull();
-		expect(diffFindKey(key(), { ...diffShown, tab: "workspace" }, anywhere)).toBeNull();
-		expect(diffFindKey(key(), { ...diffShown, diffs: {} }, anywhere)).toBeNull();
+		expect(diffFindKey(key(), { ...diffShown, tab: "pull-request" }, anywhere)).toBeNull();
+		expect(diffFindKey(key(), { ...diffShown, shownDocs: {} }, anywhere)).toBeNull();
 		expect(diffFindKey(key(), { ...diffShown, dialog: { kind: "settings", section: "editor" } }, anywhere)).toBeNull();
 	});
 

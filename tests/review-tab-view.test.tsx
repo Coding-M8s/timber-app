@@ -5,6 +5,7 @@ import { createMockEngine } from "../src/mainview/engine/mock";
 import { MOCK_REVIEW_WORKTREE, sampleReviewRound } from "../src/mainview/engine/mock-review-artifacts";
 import { decisionsMessageFor } from "../src/mainview/review-artifact-format";
 import { createAppStore } from "../src/mainview/store/store";
+import { diffShows } from "./support/doc-tabs";
 
 /**
  * The Review tab (issue 662) drawn over the mock engine as the window draws
@@ -110,7 +111,7 @@ describe("the Review tab, drawn", () => {
 		expect(await store.openReviewLine(id, "README.md", 4, 6)).toBeNull();
 		expect(store.getState().lineInView).toEqual({ worktree: id, path: "README.md", from: 4, to: 6 });
 		expect(store.getState().changes?.compared).toBe("base");
-		expect(store.getState().tab).toBe("diff");
+		expect(diffShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
 		store.reviewLineShown();
 		expect(store.getState().lineInView).toBeNull();
 		expect(await store.openReviewLine(id, "src/gone.ts", 9, null)).toBe("src/gone.ts is not among the branch's changes against its base.");

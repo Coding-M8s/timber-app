@@ -7,7 +7,7 @@ import { countLines } from "../src/shared/worktree-files";
 const change = (area: FileChange["area"], kind: FileChange["kind"], path: string, previousPath: string | null = null): FileChange =>
 	({ area, kind, path, previousPath, added: null, removed: null, version: "" });
 const fileView = (path: string, draft: string | null): FileView => ({
-	repository: "/work/timber", worktreePath: "/work/timber-feature", path, outside: false, from: "workspace",
+	id: `doc-${path}`, worktree: "feature", preview: false, repository: "/work/timber", worktreePath: "/work/timber-feature", path, outside: false,
 	result: { outcome: "read", path, content: { kind: "text", text: "one\n", lines: countLines("one\n") } },
 	mode: "edit", draft, saving: false, saveProblem: null, diskChange: null, goTo: null,
 });
@@ -56,13 +56,14 @@ describe("what the Discard dialog shows", () => {
 		expect(look.planned.ok).toBe(false);
 	});
 
-	test("names the open file only when it holds unsaved edits the discard touches", () => {
-		expect(unsavedDiscardPath(undefined, [UNSTAGED])).toBeNull();
-		expect(unsavedDiscardPath(fileView("src/rules.ts", null), [UNSTAGED])).toBeNull();
-		expect(unsavedDiscardPath(fileView("src/rules.ts", "one\n"), [UNSTAGED])).toBeNull();
-		expect(unsavedDiscardPath(fileView("src/other.ts", "two\n"), [UNSTAGED])).toBeNull();
-		expect(unsavedDiscardPath(fileView("src/rules.ts", "two\n"), [UNSTAGED])).toBe("src/rules.ts");
-		const look = describeDiscardDialog({ worktree: "feature", files: [UNSTAGED] }, { changes: listing(LISTED), files: { feature: fileView("src/rules.ts", "two\n") } }, false);
+	test("names an open file tab only when it holds unsaved edits the discard touches", () => {
+		expect(unsavedDiscardPath([], [UNSTAGED])).toBeNull();
+		expect(unsavedDiscardPath([fileView("src/rules.ts", null)], [UNSTAGED])).toBeNull();
+		expect(unsavedDiscardPath([fileView("src/rules.ts", "one\n")], [UNSTAGED])).toBeNull();
+		expect(unsavedDiscardPath([fileView("src/other.ts", "two\n")], [UNSTAGED])).toBeNull();
+		expect(unsavedDiscardPath([fileView("src/other.ts", "two\n"), fileView("src/rules.ts", "two\n")], [UNSTAGED])).toBe("src/rules.ts");
+		const rules = fileView("src/rules.ts", "two\n");
+		const look = describeDiscardDialog({ worktree: "feature", files: [UNSTAGED] }, { changes: listing(LISTED), files: { [rules.id]: rules } }, false);
 		expect(look.unsaved).toBe("src/rules.ts");
 	});
 

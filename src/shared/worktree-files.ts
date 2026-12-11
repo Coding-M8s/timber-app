@@ -1,5 +1,5 @@
 /**
- * Reading and saving one file of a worktree, for the File tab. Pure: the
+ * Reading and saving one file of a worktree, for a file tab. Pure: the
  * main process opens the file (see src/bun/worktree-files.ts) and decides
  * what its bytes are with these functions, and the mock engine and the tests
  * use them too.
@@ -20,7 +20,7 @@ export interface WorktreeFileRequest {
 
 /**
  * Ask for a file anywhere on disk by its complete path, to show it read-only
- * in the File tab. Never saved: `writeWorktreeFile` takes only files inside
+ * in a file tab. Never saved: `writeWorktreeFile` takes only files inside
  * a worktree.
  */
 export interface OutsideFileRequest {
@@ -73,7 +73,7 @@ export type WorktreeFileResult =
 	/**
 	 * `path` is the file's path relative to the worktree, as asked. `image` is
 	 * the kind of image the file's opening bytes are, when they are one, so
-	 * the File tab reads the picture with `readImageFile`; `content` is what
+	 * a file tab reads the picture with `readImageFile`; `content` is what
 	 * the bytes are as text all the same.
 	 */
 	| { outcome: "read"; path: string; content: FileContent; image?: ImageType }
@@ -140,7 +140,7 @@ export function base64Of(bytes: Uint8Array): string {
 
 /**
  * What a file read as an image is: the picture, with its bytes, when its
- * opening bytes are an image the File tab shows and it is not over
+ * opening bytes are an image a file tab shows and it is not over
  * `MAX_IMAGE_BYTES`; the picture without bytes when it is; otherwise, as
  * when it was written over with something else since, what its first bytes
  * are as text. `bytes` may hold only the start when `size` is over the limit.
@@ -194,7 +194,7 @@ function resolveParts(rest: readonly string[]): string[] | null {
 }
 
 /**
- * Save new text into one file of a worktree, from the File tab's edit mode.
+ * Save new text into one file of a worktree, from a file tab's edit mode.
  * Only a file that is there already, and only that file.
  */
 export interface WorktreeFileWriteRequest extends WorktreeFileRequest {
@@ -218,7 +218,7 @@ export type WorktreeFileWriteResult =
 	| { outcome: "too-large"; path: string; message: string }
 	| Exclude<WorktreeFileResult, { outcome: "read" }>;
 
-/** Whether a file is Markdown, by its name, so the File tab shows it rendered as well as its source. */
+/** Whether a file is Markdown, by its name, so a file tab shows it rendered as well as its source. */
 export function isMarkdownPath(path: string): boolean {
 	return /\.(md|markdown)$/i.test(path);
 }

@@ -1,7 +1,7 @@
 import type { WorktreeTextSearchResult } from "../../shared/worktree-text-search";
 import { definitionStep } from "../definition-patterns";
 import { type FileJump, type JumpPlace, withJump } from "../jump-history";
-import type { AppState, SearchFilesStart } from "./state";
+import { type AppState, type SearchFilesStart, shownDoc } from "./state";
 
 /**
  * The store's side of finding a name from the text editor (issue 754): go
@@ -57,7 +57,8 @@ export function createEditorJumps({ getState, openFile, searchWorktreeText, open
 	/** Whether the file a lookup started in still shows, with no dialog over it, so a late answer acts only where it was asked. */
 	const stillThere = (worktreeId: string, path: string) => {
 		const state = getState();
-		return state.dialog === null && state.selection?.worktree === worktreeId && state.tab === "file" && state.files[worktreeId]?.path === path;
+		const shown = shownDoc(state, worktreeId);
+		return state.dialog === null && state.selection?.worktree === worktreeId && state.tab === "workspace" && shown?.kind === "file" && shown.view.path === path;
 	};
 
 	return {

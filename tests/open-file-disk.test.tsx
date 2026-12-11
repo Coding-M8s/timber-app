@@ -12,6 +12,7 @@ import type { Repository } from "../src/shared/model";
 import { manualClock } from "./support/clock";
 import { windows } from "./support/runtime";
 import { fingerprint, git } from "./support/timber";
+import { fileIdOf, fileTabOf } from "./support/doc-tabs";
 
 /**
  * The File tab keeping up with the open file on disk (issue 398), over a
@@ -63,7 +64,7 @@ function started() {
 	const clock = manualClock();
 	const store = createAppStore(engine, clock.schedule);
 	store.start();
-	const view = () => store.getState().files[linked];
+	const view = () => fileTabOf(store.getState(), linked);
 	const text = () => {
 		const result = view()?.result;
 		return result?.outcome === "read" && result.content.kind === "text" ? result.content.text : null;
@@ -144,13 +145,13 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 	test("with no unsaved edits, an edit on disk shows by itself, in the same editor", async () => {
 		const { store, view, text, check, open, render } = await started();
 		await open("notes.txt");
-		const memory = store.fileEditMemory(linked, "notes.txt");
+		const memory = store.fileEditMemory(fileIdOf(store.getState(), linked), "notes.txt");
 		write(join(linked, "notes.txt"), "one\ntwo\nthree\nfour\n", 2_000);
 		await check();
 		expect(text()).toBe("one\ntwo\nthree\nfour\n");
 		expect(view()).toMatchObject({ draft: null, diskChange: null });
 		// The editor is kept, so its caret, scroll, and search stay (tests/text-editor-browser.test.ts).
-		expect(store.fileEditMemory(linked, "notes.txt")).toBe(memory);
+		expect(store.fileEditMemory(fileIdOf(store.getState(), linked), "notes.txt")).toBe(memory);
 		expect(memory.forgotten).toBe(false);
 		expect(render()).not.toContain("Read again");
 	});
@@ -184,7 +185,7 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 	test("with unsaved edits, the text stays, the note offers Load from disk and Save over it, and Load from disk asks first", async () => {
 		const { store, view, text, check, open, render } = await started();
 		await open("notes.txt");
-		store.changeDraft(linked, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), linked), "mine\n");
 		write(join(linked, "notes.txt"), "the agent's\n", 2_000);
 		await check();
 		expect(view()).toMatchObject({ draft: "mine\n", diskChange: "changed" });
@@ -194,12 +195,12 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 		expect(markup).toContain(">Load from disk</button>");
 		expect(markup).toContain(">Save over it</button>");
 
-		store.loadFromDisk(linked);
-		expect(store.getState().dialog).toEqual({ kind: "unsaved-file", worktree: linked, then: { kind: "load" } });
+		store.loadFromDisk(fileIdOf(store.getState(), linked));
+		expect(store.getState().dialog).toEqual({ kind: "unsaved-file", file: fileIdOf(store.getState(), linked), then: { kind: "load" } });
 		expect(render()).toContain("Loading it from disk drops them unless you save first.");
 		await store.answerUnsavedFile("keep");
 		expect(view()).toMatchObject({ draft: "mine\n", diskChange: "changed" });
-		store.loadFromDisk(linked);
+		store.loadFromDisk(fileIdOf(store.getState(), linked));
 		await store.answerUnsavedFile("discard");
 		await until(() => text() === "the agent's\n", "the file on disk showed");
 		expect(view()).toMatchObject({ draft: null, diskChange: null });
@@ -209,14 +210,14 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 	test("Save over it writes the edits over the change on disk, and the note goes", async () => {
 		const { store, view, check, open } = await started();
 		await open("notes.txt");
-		store.changeDraft(linked, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), linked), "mine\n");
 		write(join(linked, "notes.txt"), "the agent's\n", 2_000);
 		await check();
 		expect(view()?.diskChange).toBe("changed");
 		// A plain save finds the change and writes nothing.
-		expect(await store.saveFile(linked)).toBe(false);
+		expect(await store.saveFile(fileIdOf(store.getState(), linked))).toBe(false);
 		expect(readFileSync(join(linked, "notes.txt"), "utf8")).toBe("the agent's\n");
-		expect(await store.saveFile(linked, { overwrite: true })).toBe(true);
+		expect(await store.saveFile(fileIdOf(store.getState(), linked), { overwrite: true })).toBe(true);
 		expect(readFileSync(join(linked, "notes.txt"), "utf8")).toBe("mine\n");
 		expect(view()).toMatchObject({ diskChange: null, saveProblem: null });
 		// The next check finds the file as saved, and changes nothing.
@@ -228,10 +229,10 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 	test("undoing every edit while the file changed on disk shows the new text", async () => {
 		const { store, view, text, check, open } = await started();
 		await open("notes.txt");
-		store.changeDraft(linked, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), linked), "mine\n");
 		write(join(linked, "notes.txt"), "the agent's\n", 2_000);
 		await check();
-		store.changeDraft(linked, "one\ntwo\nthree\n");
+		store.changeDraft(fileIdOf(store.getState(), linked), "one\ntwo\nthree\n");
 		await until(() => text() === "the agent's\n", "the file on disk showed");
 		expect(view()).toMatchObject({ diskChange: null, draft: "the agent's\n" });
 	});
@@ -252,7 +253,7 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 	test("deleting the file while it holds unsaved edits keeps them, and says so", async () => {
 		const { store, view, text, check, open, render } = await started();
 		await open("notes.txt");
-		store.changeDraft(linked, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), linked), "mine\n");
 		rmSync(join(linked, "notes.txt"));
 		await check();
 		expect(view()).toMatchObject({ draft: "mine\n", diskChange: "deleted" });
@@ -270,17 +271,17 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 		const { store, view, check, open } = await started();
 		write(join(linked, "link.txt"), "inside\n", 1_000);
 		await open("link.txt");
-		store.changeDraft(linked, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), linked), "mine\n");
 		rmSync(join(linked, "link.txt"));
 		symlinkSync(outside, join(linked, "link.txt"));
 		await check();
 		expect(view()).toMatchObject({ path: "link.txt", outside: false, draft: "mine\n", diskChange: "changed" });
-		store.discardEdits(linked);
+		store.discardEdits(fileIdOf(store.getState(), linked));
 		await until(() => view()?.outside === true, "the link's target showed");
 		expect(view()).toMatchObject({ path: outside, draft: null, diskChange: null });
 	});
 
-	test("checks only the File tab that shows, while the window shows, and writes nothing", async () => {
+	test("checks only the file tab that shows, while the window shows, and writes nothing", async () => {
 		const { store, calls, check, open } = await started();
 		await open("notes.txt");
 		// Without optional locks, so asking Git leaves the index alone too.
@@ -291,13 +292,14 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 		expect(snapshot()).toEqual(before);
 
 		const stamps = calls.stamps;
-		store.showTab("workspace");
+		// Pull request covers the Workspace panes: the file is not checked.
+		store.showTab("pull-request");
 		await Bun.sleep(30);
 		store.windowChanged({ visible: true, focused: true });
 		await Bun.sleep(30);
 		expect(calls.stamps).toBe(stamps);
 		// Shown again: checked at once.
-		store.showTab("file");
+		store.showTab("workspace");
 		await until(() => calls.stamps === stamps + 1, "the file was checked as it showed");
 		store.windowChanged({ visible: false, focused: false });
 		await Bun.sleep(30);

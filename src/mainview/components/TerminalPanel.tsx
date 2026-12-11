@@ -3,17 +3,17 @@ import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref
 import { type SessionMenuChoice, type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
 import type { Repository, Worktree } from "../../shared/model";
 import { SESSION_NAME_LIMIT, type TerminalSession } from "../../shared/terminal";
-import { estimateTerminalCells } from "../../shared/terminal-appearance";
 import { childBadge, hasStatusMark, shownStatus } from "../../shared/session-status";
 import { ChildBadge, ChildTasks } from "./ChildTasks";
 import { AgentIcon } from "./AgentIcon";
 import { isSeen } from "../seen-status";
 import { StatusGlyph } from "./StatusGlyph";
-import { terminalAppearance } from "../terminal-look";
+import { estimateTerminalSize } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
-import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, sessionsOf, shownChip, shownSession, staysAsleep } from "../store/state";
+import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf, chopsEnabled, docById, docId, docsOf, isBeingRemoved, sessionsOf, shownChip, shownDoc, shownSession, staysAsleep } from "../store/state";
+import { DocChip, DocPane, closeDoc } from "./DocTabs";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
 import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
@@ -21,6 +21,7 @@ import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, opensWorktreeMenu } from "../worktree-menu-format";
 import { WorktreeMenu } from "./WorktreeMenu";
+import { middleClickCloses, onChipKey } from "./chip-events";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { isMac } from "../platform";
 import { beginDrag } from "../tiling/drag";
@@ -30,7 +31,7 @@ import { tabMenuItems } from "../tiling/menus";
 import { HelpButton, Tiling } from "../tiling/tiling";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
 import {
-	chipAfterClose, chipAfterKey, chipBrand, chipButtonCommand, chipCommand, closeTerminalLabel, sessionKindMark, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
+	chipAfterClose, chipAfterKey, chipBrand, chipCommand, closeTerminalLabel, sessionKindMark, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
 } from "../terminal-format";
 
 /** The drawn terminals load with xterm.js, the first time one shows, and stay loaded. */
@@ -44,6 +45,12 @@ function loadViews(): Promise<Views> {
 }
 
 const SESSION_PANEL_ID = "session-panel";
+
+/** A tab of a worktree's Workspace panes: a session's chip, a sleeping chip, or a file or diff tab (issue 746). */
+type WorktreeChip = Chip | { kind: "doc"; doc: DocTab };
+
+/** The id a tab sits in the panes' layout by. */
+const panelChipId = (chip: WorktreeChip): string => (chip.kind === "doc" ? docId(chip.doc) : chipId(chip));
 const ADD_SESSION_ID = "session-add";
 
 /**
@@ -55,11 +62,6 @@ export const focusSoon = (id: string) => void setTimeout(() => document.getEleme
 
 /** How long a pane's size must rest before the terminal follows it. */
 const RESIZE_MILLISECONDS = 50;
-
-/** Roughly how many cells fit in an element, at the text size chosen in Settings. 80 by 24 when it has no size. */
-export function estimateTerminalSize(element: HTMLElement | null): { cols: number; rows: number } {
-	return estimateTerminalCells(element?.clientWidth ?? 0, element?.clientHeight ?? 0, terminalAppearance().fontSize);
-}
 
 export const FOLDER_MISSING_TERMINAL = "The worktree's folder is missing, so a terminal cannot start there.";
 
@@ -332,6 +334,9 @@ function useChipMenu(session: TerminalSession) {
  * sleeping chip shown so stays asleep.
  */
 function closeChip(store: AppStore, id: string, ids: readonly string[], look: { shownId: string; closing: boolean; closingIds: readonly string[] }, several = false): void {
+	// A file or diff tab closes through the store, which asks first about unsaved edits and picks what shows next.
+	const doc = docById(store.getState(), id);
+	if (doc !== null) return closeDoc(store, doc);
 	const after = afterCloseTarget(ids, id, look, several);
 	if (after === null) return;
 	if (after.show !== null) store.showSession(after.show, false);
@@ -351,20 +356,6 @@ export function afterCloseTarget(ids: readonly string[], id: string, look: { sho
 function closeChips(store: AppStore, close: readonly string[], ids: readonly string[], look: { shownId: string; closingIds: readonly string[] }): void {
 	const closingIds = [...look.closingIds, ...close];
 	for (const id of close) closeChip(store, id, ids, { shownId: look.shownId, closing: false, closingIds }, true);
-}
-
-/** A middle click closes the chip, as for tabs in a browser. Its press must not start autoscroll or paste the primary selection on Linux. */
-function middleClickCloses(close: () => void) {
-	return {
-		onMouseDown: (event: MouseEvent<HTMLElement>) => {
-			if (chipButtonCommand(event.button) !== null) event.preventDefault();
-		},
-		onAuxClick: (event: MouseEvent<HTMLElement>) => {
-			if (chipButtonCommand(event.button) !== "close") return;
-			event.preventDefault();
-			close();
-		},
-	};
 }
 
 /** What a chip does when it is closed, and with the keys on its tab. */
@@ -477,22 +468,29 @@ function chipTab({ props, menuOpen, descriptionId, description, onKeyDown }: {
 	);
 }
 
-type TilingTabContext = Pick<ChipProps, "session" | "ids" | "shownId" | "closingIds" | "onRename">;
+/** The tab a tiling entry of its menu acts on, by id, and what it needs to close others. */
+export interface TilingTabContext {
+	id: string;
+	ids: readonly string[];
+	shownId: string;
+	closingIds: readonly string[];
+	onRename: () => void;
+}
 
 /** What each tiling entry of a chip's menu does, by its name. */
 const TILING_TAB_ACTIONS: Record<string, (store: AppStore, c: TilingTabContext) => void> = {
-	"split-right": (_store, c) => splitTab(c.session.id, "right"),
-	"split-down": (_store, c) => splitTab(c.session.id, "bottom"),
+	"split-right": (_store, c) => splitTab(c.id, "right"),
+	"split-down": (_store, c) => splitTab(c.id, "bottom"),
 	rename: (_store, c) => c.onRename(),
-	pin: (_store, c) => togglePin(c.session.id),
-	unpin: (_store, c) => togglePin(c.session.id),
+	pin: (_store, c) => togglePin(c.id),
+	unpin: (_store, c) => togglePin(c.id),
 	// This tab shows first, so no close picks another to show.
 	"close-others": (store, c) => {
-		const close = othersOf(c.session.id);
-		tabClick(c.session.id);
-		closeChips(store, close, c.ids, { shownId: c.session.id, closingIds: c.closingIds });
+		const close = othersOf(c.id);
+		tabClick(c.id);
+		closeChips(store, close, c.ids, { shownId: c.id, closingIds: c.closingIds });
 	},
-	"close-pane": (store, c) => closeChips(store, paneOf(c.session.id), c.ids, { shownId: c.shownId, closingIds: c.closingIds }),
+	"close-pane": (store, c) => closeChips(store, paneOf(c.id), c.ids, { shownId: c.shownId, closingIds: c.closingIds }),
 };
 
 /** What a tiling entry of a chip's menu does. */
@@ -503,7 +501,7 @@ export function chooseTilingTabItem(store: AppStore, name: string, context: Tili
 /** What a chosen entry of a chip's menu does: sleep, a tiling entry, or inserting a chop into its terminal. */
 export function chooseChipMenuItem(store: AppStore, id: WorktreeMenuItemId, { session, selected, ids, shownId, closingIds, onRename }: Pick<ChipProps, "session" | "selected" | "ids" | "shownId" | "closingIds" | "onRename">): void {
 	if (id === "sleep") return void store.sleepSession(session.id);
-	if (id.startsWith("tiling:")) return chooseTilingTabItem(store, id.slice("tiling:".length), { session, ids, shownId, closingIds, onRename });
+	if (id.startsWith("tiling:")) return chooseTilingTabItem(store, id.slice("tiling:".length), { id: session.id, ids, shownId, closingIds, onRename });
 	const chop = sessionChipMenuChop(id);
 	if (chop === null) return;
 	// The text goes into the terminal, which takes the keyboard so it can be edited at once.
@@ -577,18 +575,7 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 	const brand = sleepingChipBrand(chip.saved, agents);
 	const description = `${asleep ? "Asleep" : "Not started"}. ${describeSleepingChip(chip.saved, chip.path)}`;
 	const close = () => closeChip(store, chip.id, ids, { shownId, closing: false, closingIds });
-	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-		const next = chipAfterKey(ids, chip.id, event.key);
-		if (next !== null) {
-			event.preventDefault();
-			store.showSession(next);
-			document.getElementById(sessionChipId(next))?.focus();
-			return;
-		}
-		if (chipCommand(event.key) !== "close") return;
-		event.preventDefault();
-		close();
-	};
+	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => onChipKey(event, store, chip.id, ids, close);
 	return (
 		<span
 			className={`session-chip sleeping${selected ? " selected" : ""}`}
@@ -953,7 +940,7 @@ function usePanelFocus(worktreeId: string, sessionCount: number, shown: Worktree
 		if (!terminalShown && !starting) dropTerminalFocus(worktreeId);
 	}, [worktreeId, terminalShown, starting]);
 	// Past three lines the chips scroll up and down. The shown one stays in view however it was chosen: a click, the keyboard, a shortcut, or the sidebar.
-	const shownId = shown === null ? undefined : chipId(shown);
+	const shownId = shown === null ? undefined : panelChipId(shown);
 	useEffect(() => {
 		// The whole chip, its close control too, not only its tab.
 		if (shownId !== undefined) document.getElementById(sessionChipId(shownId))?.closest(".session-chip")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -1066,21 +1053,26 @@ function emptyPanel(parts: PanelParts) {
 /** The shown chip's pane: a session's terminal, or what a sleeping chip will start. */
 function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChip, renaming: string | null, strip: (list: WorktreeChip[], active: string, group: string, help: boolean) => ReactNode, multi: boolean) {
 	if (shown.kind === "sleeping" && !multi) return <SleepingPane chip={shown.chip} parts={parts} />;
-	const single = shown.kind === "session" ? <Session key={shown.session.id} session={shown.session} renaming={renaming === shown.session.id} /> : null;
+	const docPane = (doc: DocTab) => <DocPane key={docId(doc)} doc={doc} repository={parts.repository} worktree={parts.worktree} />;
+	const single = shown.kind === "session" ? <Session key={shown.session.id} session={shown.session} renaming={renaming === shown.session.id} /> : shown.kind === "doc" ? docPane(shown.doc) : null;
 	return (
 		<>
 			<TerminalProblemNote worktree={parts.worktree} />
 			<Tiling
 				worktree={parts.worktree.id}
-				ids={chips.map(chipId)}
+				ids={chips.map(panelChipId)}
 				sessions={sessionsOf(parts.state, parts.worktree.id)}
-				shownId={chipId(shown)}
+				shownId={panelChipId(shown)}
 				single={single}
 				start={parts.start}
 				screen={session => <TerminalScreen session={session} />}
-				strip={(tabs, active, group, first) => strip(tabs.flatMap(id => chips.filter(c => chipId(c) === id)), active, group, first)}
+				strip={(tabs, active, group, first) => strip(tabs.flatMap(id => chips.filter(c => panelChipId(c) === id)), active, group, first)}
+				doc={id => {
+					const doc = docById(parts.state, id);
+					return doc !== null ? docPane(doc) : null;
+				}}
 				sleeping={id => {
-					const chip = chips.find(c => chipId(c) === id);
+					const chip = chips.find(c => panelChipId(c) === id);
 					return chip?.kind === "sleeping" ? <SleepingPane chip={chip.chip} parts={parts} /> : null;
 				}}
 			/>
@@ -1094,8 +1086,8 @@ function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChi
  */
 function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, shownId: string, renaming: string | null, setRenaming: (id: string | null) => void, group: string | undefined, help: boolean) {
 	const { state, worktree, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, multiplexers, start, setUpAgents, runChop } = parts;
-	const ids = list.map(chipId);
-	const active = list.find(chip => chipId(chip) === activeId);
+	const ids = list.map(panelChipId);
+	const active = list.find(chip => panelChipId(chip) === activeId);
 	// "+" in a group's strip starts its session there.
 	const inGroup = (action: () => void) => () => {
 		if (group !== undefined) focusLeaf(group, false);
@@ -1105,8 +1097,12 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 		<div className="session-strip" data-strip={group}>
 				{/* The chips and "+" wrap onto up to three lines, then scroll up and down here. */}
 				<div className="session-chip-area">
-					<div className="session-chips" role="tablist" aria-label="Sessions in this worktree">
+					<div className="session-chips" role="tablist" aria-label="Tabs in this worktree">
 						{list.map(chip => {
+							if (chip.kind === "doc") {
+								const id = docId(chip.doc);
+								return <DocChip key={id} doc={chip.doc} selected={id === activeId} ids={ids} onMenu={name => chooseTilingTabItem(parts.store, name, { id, ids, shownId, closingIds, onRename: () => {} })} />;
+							}
 							if (chip.kind === "sleeping") {
 								return <SleepingChip key={chip.chip.id} chip={chip.chip} agents={agents} selected={chip.chip.id === activeId} ids={ids} shownId={shownId} closingIds={closingIds} />;
 							}
@@ -1142,13 +1138,13 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 /** The Workspace tab with chips: their tabs, "+", the shown session's controls and its terminal, or a sleeping chip's pane. */
 function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChip, renaming: string | null, setRenaming: (id: string | null) => void) {
 	const { panel, layout } = parts;
-	const shownId = chipId(shown);
+	const shownId = panelChipId(shown);
 	// With several groups each pane has its own strip; with one, the strip is the worktree's.
 	const multi = layout?.tree.kind === "split";
 	// With one group its strip follows the group's order (moves and pins).
 	if (layout?.tree.kind === "leaf") {
 		const order = stripOrder(layout.tree.tabs);
-		const at = (chip: WorktreeChip) => { const i = order.indexOf(chipId(chip)); return i < 0 ? order.length : i; };
+		const at = (chip: WorktreeChip) => { const i = order.indexOf(panelChipId(chip)); return i < 0 ? order.length : i; };
 		chips = [...chips].sort((a, b) => at(a) - at(b));
 	}
 	const strip = (list: WorktreeChip[], active: string, group: string, help: boolean) => chipStrip(parts, list, active, shownId, renaming, setRenaming, group, help);
@@ -1170,8 +1166,12 @@ export function TerminalPanel({ repository, worktree }: { repository: Repository
 	const state = useAppState();
 	const panel = useRef<HTMLDivElement>(null);
 	const [renaming, setRenaming] = useState<string | null>(null);
-	const chips = chipsOf(state, worktree.id);
-	const shown = shownChip(state, worktree.id);
+	const docs = docsOf(state, worktree.id);
+	const chips: WorktreeChip[] = [...chipsOf(state, worktree.id), ...docs.map(doc => ({ kind: "doc" as const, doc }))];
+	// A file or diff tab that shows covers the chosen chip (issue 746).
+	const doc = shownDoc(state, worktree.id);
+	const sessionChip = shownChip(state, worktree.id);
+	const shown: WorktreeChip | null = doc !== null ? { kind: "doc", doc } : sessionChip;
 	const layout = useTabLayout(worktree.id);
 	const look = describeTerminalPanel(state, repository, worktree, isMac());
 	usePanelFocus(worktree.id, chips.length, shown, look.starting, panel);

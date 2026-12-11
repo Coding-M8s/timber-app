@@ -8,6 +8,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
 import type { Repository } from "../src/shared/model";
 import { fileContentOf } from "../src/shared/worktree-files";
+import { fileIdOf, fileTabOf } from "./support/doc-tabs";
 
 /**
  * The File tab's unsaved mark, and the worktree's status after a save (issue
@@ -36,20 +37,23 @@ async function opened(engine: Engine, mock: MockEngine, path = "notes.md", text 
 	store.select(FEATURE.id);
 	store.openFile(FEATURE.id, path);
 	await settle();
-	store.editFile(FEATURE.id);
+	store.editFile(fileIdOf(store.getState(), FEATURE.id));
 	return store;
 }
 
-/** The File tab as the window draws it: what is seen, what is heard, and its tooltip. */
+/** The file's tab in the Workspace panes as the window draws it: what is seen, what is heard, and its tooltip. */
 function fileTab(store: Store) {
 	const markup = renderToStaticMarkup(<App store={store} />);
-	const tab = /<button[^>]*id="tab-file"[^>]*>(.*?)<\/button>/s.exec(markup)?.[1];
+	const found = /class="session-chip doc-chip[^"]*"[^>]*>\s*<button([^>]*class="session-chip-tab"[^>]*)>(.*?)<\/button>/s.exec(markup);
+	// The tab's own words, without its hidden description (the path, and whether it is a preview).
+	const tab = found?.[2]?.replace(/<span id="[^"]*" hidden="">.*?<\/span>/s, "");
 	if (tab === undefined) throw new Error("no File tab");
 	const words = (html: string) => html.replace(/<[^>]+>/g, "");
 	return {
 		seen: words(tab.replace(/<span class="visually-hidden">.*?<\/span>/g, "")),
 		heard: words(tab.replace(/<span[^>]*aria-hidden="true"[^>]*>.*?<\/span>/g, "")),
-		title: /title="([^"]*)"/.exec(tab)?.[1],
+		// The tooltip's first sentence; the rest says how a preview is kept and how the tab closes.
+		title: /title="([^"]*)"/.exec(found![1]!)?.[1]?.split(". ")[0],
 	};
 }
 
@@ -66,33 +70,33 @@ const modifiedIn = (store: Store, path = FEATURE.path) => {
 };
 
 describe("the File tab's unsaved mark", () => {
-	test("shows while the file has unsaved edits, also while another tab shows, and goes with a save", async () => {
+	test("shows while the file has unsaved edits, also after another tab showed, and goes with a save", async () => {
 		const mock = createMockEngine();
 		const store = await opened(mock, mock);
 		expect(fileTab(store)).toEqual(SAVED);
-		store.changeDraft(FEATURE.id, "# Notes\n\nMore\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "# Notes\n\nMore\n");
 		expect(fileTab(store)).toEqual(UNSAVED);
-		for (const tab of ["workspace", "pull-request"] as const) {
-			store.showTab(tab);
-			expect(fileTab(store)).toEqual(UNSAVED);
-		}
+		// Pull request covers the panes; back on Workspace, the mark is still there.
+		store.showTab("pull-request");
+		store.showTab("workspace");
+		expect(fileTab(store)).toEqual(UNSAVED);
 		expect(renderToStaticMarkup(<App store={store} />)).toContain('aria-label="Close notes.md"');
-		expect(await store.saveFile(FEATURE.id)).toBe(true);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(true);
 		expect(fileTab(store)).toEqual(SAVED);
 		// Typed on after the save: unsaved again.
-		store.changeDraft(FEATURE.id, "# Notes\n\nMore still\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "# Notes\n\nMore still\n");
 		expect(fileTab(store)).toEqual(UNSAVED);
 	});
 
 	test("goes when the edits are discarded, and when they are undone", async () => {
 		const mock = createMockEngine();
 		const store = await opened(mock, mock);
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		expect(fileTab(store)).toEqual(UNSAVED);
-		store.changeDraft(FEATURE.id, "# Notes\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "# Notes\n");
 		expect(fileTab(store)).toEqual(SAVED);
-		store.changeDraft(FEATURE.id, "mine\n");
-		store.discardEdits(FEATURE.id);
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
+		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
 		expect(fileTab(store)).toEqual(SAVED);
 	});
 
@@ -102,7 +106,7 @@ describe("the File tab's unsaved mark", () => {
 		const store = await opened(mock, mock);
 		await store.readChanges(TIMBER, FEATURE.id);
 		await store.compareChanges("uncommitted");
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		expect(fileTab(store)).toEqual(UNSAVED);
 		expect(await store.discardFiles([modifiedSample("notes.md").change])).toMatchObject({ outcome: "written" });
 		await settle();
@@ -112,11 +116,11 @@ describe("the File tab's unsaved mark", () => {
 	test("stays through a save that wrote nothing, and goes with Save over it", async () => {
 		const mock = createMockEngine();
 		const store = await opened(mock, mock);
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		mock.setWorktreeFile(FEATURE.path, "notes.md", "the agent's\n");
-		expect(await store.saveFile(FEATURE.id)).toBe(false);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(false);
 		expect(fileTab(store)).toEqual(UNSAVED);
-		expect(await store.saveFile(FEATURE.id, { overwrite: true })).toBe(true);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id), { overwrite: true })).toBe(true);
 		expect(fileTab(store)).toEqual(SAVED);
 	});
 
@@ -160,14 +164,14 @@ describe("the status after a save", () => {
 		const { engine, asked } = reloads(mock);
 		const store = await opened(engine, mock);
 		const before = modifiedIn(store)!;
-		store.changeDraft(FEATURE.id, "mine\n");
-		expect(await store.saveFile(FEATURE.id)).toBe(true);
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(true);
 		await settle();
 		expect(asked).toEqual([TIMBER]);
 		expect(modifiedIn(store)).toEqual([...before, "notes.md"]);
 		expect(renderToStaticMarkup(<App store={store} />)).toContain("4 modified, 1 untracked");
 		// The edits and the file stay as the save left them.
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ draft: "mine\n", saving: false, saveProblem: null });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ draft: "mine\n", saving: false, saveProblem: null });
 	});
 
 	test("the worktree is a new object after it, which is when the Changes list is read again, and the list has the file", async () => {
@@ -175,10 +179,10 @@ describe("the status after a save", () => {
 		const store = await opened(mock, mock);
 		await store.readChanges(TIMBER, FEATURE.id);
 		await store.compareChanges("uncommitted");
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		const worktree = () => store.getState().repositories[0]!.worktrees[1];
 		const before = worktree();
-		await store.saveFile(FEATURE.id);
+		await store.saveFile(fileIdOf(store.getState(), FEATURE.id));
 		await settle();
 		// ChangesReader reads the list whenever the worktree is a new object.
 		expect(worktree()).not.toBe(before);
@@ -193,8 +197,8 @@ describe("the status after a save", () => {
 		const release = hold();
 		const early = store.reloadRepository(TIMBER);
 		await settle();
-		store.changeDraft(FEATURE.id, "mine\n");
-		expect(await store.saveFile(FEATURE.id)).toBe(true);
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(true);
 		expect(asked).toEqual([TIMBER]);
 		expect(modifiedIn(store)).not.toContain("notes.md");
 		release();
@@ -208,13 +212,13 @@ describe("the status after a save", () => {
 		const mock = createMockEngine();
 		const { engine, asked } = reloads(mock);
 		const store = await opened(engine, mock);
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		mock.setWorktreeFile(FEATURE.path, "notes.md", "the agent's\n");
-		expect(await store.saveFile(FEATURE.id)).toBe(false);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(false);
 		mock.setWorktreeFile(FEATURE.path, "notes.md", null);
-		expect(await store.saveFile(FEATURE.id, { overwrite: true })).toBe(false);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id), { overwrite: true })).toBe(false);
 		engine.writeWorktreeFile = async () => { throw new Error("bridge closed"); };
-		expect(await store.saveFile(FEATURE.id, { overwrite: true })).toBe(false);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id), { overwrite: true })).toBe(false);
 		await settle();
 		expect(asked).toEqual([]);
 		expect(store.getState().error).toBeNull();
@@ -232,8 +236,8 @@ describe("the status after a save", () => {
 			return answer;
 		};
 		const store = await opened(engine, mock);
-		store.changeDraft(FEATURE.id, "mine\n");
-		const saving = store.saveFile(FEATURE.id);
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
+		const saving = store.saveFile(fileIdOf(store.getState(), FEATURE.id));
 		await settle();
 		await meanwhile(store);
 		asked.length = 0;
@@ -245,10 +249,10 @@ describe("the status after a save", () => {
 
 	test("the status is read again also when another file was opened before the save answered", async () => {
 		const { store, asked } = await during(shown => {
-			shown.discardEdits(FEATURE.id);
+			shown.discardEdits(fileIdOf(shown.getState(), FEATURE.id));
 			shown.openFile(FEATURE.id, "report.txt");
 		});
-		expect(store.getState().files[FEATURE.id]?.path).toBe("report.txt");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.path).toBe("report.txt");
 		expect(asked).toEqual([TIMBER]);
 		expect(modifiedIn(store)).toContain("notes.md");
 	});

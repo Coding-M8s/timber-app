@@ -23,7 +23,7 @@ const CLOSED = `${BOX} === null`;
 const ROWS = `[...document.querySelectorAll("dialog.search-files .search-files-row")].map(row => row.querySelector(".search-files-place").textContent).join(",")`;
 const ROW_COUNT = `document.querySelectorAll("dialog.search-files .search-files-row").length`;
 const IN_BOX = `document.activeElement?.classList.contains("palette-input") === true && ${BOX}?.contains(document.activeElement) === true`;
-const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "file" && id ? state.files[id]?.path ?? null : null; })()`;
+const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "workspace" && id ? state.files[state.shownDocs[id]]?.path ?? null : null; })()`;
 const STATUS = `document.querySelector(".text-editor-status span")?.textContent ?? null`;
 const UNSAVED = `document.querySelector(".file-unsaved") !== null`;
 const FEATURE = `${STORE}.getState().repositories[0].worktrees[1].id`;
@@ -150,7 +150,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 		expect(await page.evaluate<boolean>(`document.querySelector(".cm-search") === null`)).toBe(true);
 	}, 30_000);
 
-	test("a file with unsaved edits asks first, and the palette's row opens it with its key shown", async () => {
+	test("a file with unsaved edits keeps its tab, and the palette's row opens it with its key shown", async () => {
 		await page.evaluate(`${STORE}.openFile(${FEATURE}, "report.txt")`);
 		await page.until(`document.querySelector(".cm-content") !== null`, "the editor showed");
 		await page.evaluate(`document.querySelector(".cm-content").focus()`);
@@ -160,9 +160,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 		await page.type("retry five");
 		await page.until(`${ROWS} === "docs/plan.md:6"`, "the search found docs/plan.md");
 		await page.press("Enter");
-		await page.until(`${STORE}.getState().dialog?.kind === "unsaved-file"`, "the unsaved edits were asked about");
-		expect(await page.evaluate<string | null>(OPEN_FILE)).toBe("report.txt");
-		await page.evaluate(`${STORE}.closeDialog()`);
+		// Typing kept report.txt's tab, so the file opens in a tab of its own and the edits stay, unasked (issue 746).
+		await page.until(`${OPEN_FILE} === "docs/plan.md"`, "docs/plan.md opened in a tab of its own");
+		expect(await page.evaluate<string | null>(`${STORE}.getState().dialog?.kind ?? null`)).toBeNull();
+		expect(await page.evaluate<string[]>(`Object.values(${STORE}.getState().files).filter(view => view.draft !== null).map(view => view.path)`)).toEqual(["report.txt"]);
 
 		await page.press("P", "ctrlShift");
 		await page.until(`document.querySelector("dialog.palette[open] .palette-input") !== null`, "the palette opened");
@@ -202,7 +203,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 				${ENGINE}.setWorktreeFile(feature.path, ${JSON.stringify(path)}, ${JSON.stringify(text)});
 				${STORE}.openFile(feature.id, ${JSON.stringify(path)});
 			})()`);
-			await page.until(`${STORE}.getState().files[${FEATURE}]?.result?.outcome === "read"`, "the file was read");
+			await page.until(`${STORE}.getState().files[${STORE}.getState().shownDocs[${FEATURE}]]?.result?.outcome === "read"`, "the file was read");
 		};
 
 		const CODE = "export const retryBudget = 5;\n\nexport function computeTotal(items) {\n\treturn items.length;\n}\n";

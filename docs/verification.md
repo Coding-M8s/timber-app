@@ -14525,3 +14525,44 @@ On 2026-12-11, on Linux x64 with Bun 1.4.5:
   `bunx --no-install fallow audit --base origin/main`: passed.
 - Not run: the desktop app; the real Timber through the app's main
   process with a released Timber that has the option; Windows and macOS.
+## Files and diffs as tabs in the Workspace panes (issue 746)
+
+- tests/doc-tabs.test.tsx (new): a single-click open is a preview that the
+  next one replaces in the same tab; a double-click open, a double click on
+  the tab, typing, and a drag to another pane keep it; a preview with
+  unsaved edits is never replaced; several kept tabs stay open, and opening
+  one that is open shows it with its edits; next and previous file step in
+  the diff's own tab; closing with unsaved edits asks Save, Discard, or
+  Keep editing; a closed tab shows its pane's tab used before it, the last
+  tab of a pane gives way to a doc another pane shows, closing several
+  diffs at once (a switch of "Compare with") shows what their pane used
+  before all of them, and a diff tab in sight is read once the one read
+  goes out of sight.
+- tests/changes-panel.test.tsx, tests/changes-tab.test.tsx,
+  tests/file-viewer.test.tsx, tests/unsaved-tab.test.tsx: diffs and files
+  open as pane tabs, not in the top row; a single click replaces a preview
+  diff; the unsaved mark is on the chip.
+- tests/tab-names-browser.test.ts, rewritten for pane chips in headless
+  Chrome: the top row holds Workspace and Pull request only; a preview's
+  name is in italics until a double click keeps it; long names end in an
+  ellipsis inside the chip at 1544 to 641 pixels; Unified | Split and both
+  close buttons answer to a real click at the narrowest width; the unsaved
+  mark follows the name and goes with a save.
+- Browser tests that opened files or diffs (quick open, search in files,
+  terminal paths, the editor, copy on select, review helpers) now read the
+  shown tab through `shownDocs`; quick open and search over a file with
+  unsaved edits open a tab of their own and ask nothing.
+- `bun run test` on the 150 test files that touch the changed modules, or
+  that main changed since (the list in the pull request), after the rebase
+  onto main: 2743 pass, 1 skip, 0 fail. CI then failed two browser tests the
+  list missed; tests/review-tab-browser.test.ts now reads the diff as a
+  pane tab, and tests/diff-search-browser.test.ts allows a pixel, as a
+  diff under the chips can start part way through one. With
+  tests/arena-dashboard-browser.test.ts and
+  tests/settings-executable-browser.test.ts: 26 pass, 0 fail. `bun run typecheck`
+  and `bun run check:fallow:quick` pass. `bunx --no-install fallow audit
+  --base origin/main` exits 0; it warns that `openFile` and `showSession`
+  grew more complex.
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs
+  it). Where the keyboard lands on Alt+1 to 9 and Ctrl+Tab over a file or
+  diff tab is not covered by a test.

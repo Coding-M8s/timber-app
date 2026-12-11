@@ -7,7 +7,7 @@ import { describeMatches } from "../text-editor-format";
 import { findFieldKey } from "./text-editor-parts";
 
 /*
- * The diff tab's search bar (Ctrl+F), as the File tab's editor has: the
+ * A diff tab's search bar (Ctrl+F), as a file tab's editor has: the
  * text as typed, Match case, "3 of 12", and Enter, Shift+Enter, F3, and
  * Shift+F3 to step through the matches, which are marked in the lines (see
  * ../diff-search.ts). It sits above the diff's lines, inside the diff panel.
@@ -41,7 +41,7 @@ function useAfterDraw(asked: number, then: () => void) {
 }
 
 /**
- * The diff's search: Ctrl+F in the window opens it while the diff tab shows,
+ * The diff's search: Ctrl+F in the window opens it while a diff tab shows,
  * filled from the text selected in the diff, and gives its field the
  * keyboard; again from the field, it selects the field's text. Closing gives
  * the keyboard back to where it was in the diff, or to the diff's lines.

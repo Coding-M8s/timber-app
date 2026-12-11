@@ -11,7 +11,7 @@ import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { type Editing, editProblem, editedRunText, runChopListStep, runChopPlace } from "./run-chop-dialog-parts";
 import { useDialogDismiss } from "./dialog-dismiss";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 import { FooterKeys, Marked, onRowPointer, useModalSearch } from "./search-box-parts";
 import { isMac } from "../platform";
 

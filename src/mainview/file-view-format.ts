@@ -1,20 +1,20 @@
-import type { AppState, FileMode, FilePlace, FileView, UnsavedFileStep, WorkspaceTab } from "./store/state";
+import type { AppState, FileMode, FilePlace, FileView, UnsavedFileStep } from "./store/state";
 import type { Worktree } from "../shared/model";
 import { describeQuitRequest } from "../shared/terminal";
 import { type ImageType, MAX_IMAGE_BYTES, imageAddress } from "../shared/image-files";
 import { type FileContent, MAX_FILE_BYTES, MAX_FILE_LINES, type WorktreeFileResult, type WorktreeFileWriteResult, editableText, isCompletePath, isMarkdownPath, lineEndingProblem, worktreeRelativePath } from "../shared/worktree-files";
 
 /**
- * The File tab's rules and words. Pure, so they can be tested without a
+ * A file tab's rules and words. Pure, so they can be tested without a
  * window.
  */
 
-/** The last part of a path, as the File tab is named. */
+/** The last part of a path, as a file tab is named. */
 export function fileName(path: string): string {
 	return path.slice(path.lastIndexOf("/") + 1) || path;
 }
 
-/** The File tab's name: the open file's name, or "File" while none is open. */
+/** A file tab's name: the open file's name, or "File" while none is open. */
 export function fileTabLabel(view: FileView | undefined): string {
 	return view ? fileName(view.path) : "File";
 }
@@ -67,11 +67,11 @@ export function fileImage(view: Pick<FileView, "result">): { address: string; ty
 	return image;
 }
 
-// Worked out once per read, since the File tab draws often and an image's address may be 27 MB of text.
+// Worked out once per read, since a file tab draws often and an image's address may be 27 MB of text.
 const images = new WeakMap<object, { address: string; type: ImageType; bytes: number }>();
 
 /**
- * What the File tab's title line says of a picture: its width and height in
+ * What a file tab's title line says of a picture: its width and height in
  * pixels once it has drawn, when it has them (an SVG may have none), and its
  * size on disk.
  */
@@ -89,35 +89,29 @@ export function listedOnly<T>(record: Readonly<Record<string, T>>, listed: Reado
 }
 
 /**
- * The File and diff tabs after a change to the state: open files and diffs
- * of worktrees that left the list are forgotten, and when the selected
- * worktree has no open file, or no open diff, that tab gives way to the
- * Workspace tab, so it never shows empty. Null when nothing needs to change.
+ * The file and diff tabs after a change to the state: those of worktrees
+ * that left the list are forgotten, and a worktree's shown tab that is gone
+ * gives way to its chosen chip. Null when nothing needs to change.
  */
-export function settleTabs(state: Pick<AppState, "tab" | "selection" | "files" | "diffs" | "repositories">): { tab?: WorkspaceTab; files?: AppState["files"]; diffs?: AppState["diffs"] } | null {
-	const change: { tab?: WorkspaceTab; files?: AppState["files"]; diffs?: AppState["diffs"] } = forgetUnlisted(state);
-	const tab = tabGivingWay(state.tab, state.selection?.worktree, change.files ?? state.files, change.diffs ?? state.diffs);
-	if (tab !== undefined) change.tab = tab;
-	return change.tab === undefined && change.files === undefined && change.diffs === undefined ? null : change;
+export function settleTabs(state: Pick<AppState, "files" | "diffs" | "shownDocs" | "repositories">): Partial<Pick<AppState, "files" | "diffs" | "shownDocs">> | null {
+	const change: Partial<Pick<AppState, "files" | "diffs" | "shownDocs">> = forgetUnlisted(state);
+	const files = change.files ?? state.files;
+	const diffs = change.diffs ?? state.diffs;
+	const shown = Object.entries(state.shownDocs).filter(([worktree, id]) => (files[id]?.worktree ?? diffs[id]?.worktree) === worktree);
+	if (shown.length !== Object.keys(state.shownDocs).length) change.shownDocs = Object.fromEntries(shown);
+	return Object.keys(change).length === 0 ? null : change;
 }
 
-/** The open files and diffs without those of worktrees that left the list, each only when it changes. */
-export function forgetUnlisted(state: Pick<AppState, "files" | "diffs" | "repositories">): { files?: AppState["files"]; diffs?: AppState["diffs"] } {
-	const change: { files?: AppState["files"]; diffs?: AppState["diffs"] } = {};
+/** The file and diff tabs without those of worktrees that left the list, each only when it changes. */
+export function forgetUnlisted(state: Pick<AppState, "files" | "diffs" | "repositories">): Partial<Pick<AppState, "files" | "diffs">> {
+	const change: Partial<Pick<AppState, "files" | "diffs">> = {};
 	if (Object.keys(state.files).length === 0 && Object.keys(state.diffs).length === 0) return change;
 	const listed = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-	const files = listedOnly(state.files, listed);
-	const diffs = listedOnly(state.diffs, listed);
-	if (files) change.files = files;
-	if (diffs) change.diffs = diffs;
+	const files = Object.values(state.files).filter(view => listed.has(view.worktree));
+	const diffs = Object.values(state.diffs).filter(diff => listed.has(diff.worktree));
+	if (files.length !== Object.keys(state.files).length) change.files = Object.fromEntries(files.map(view => [view.id, view]));
+	if (diffs.length !== Object.keys(state.diffs).length) change.diffs = Object.fromEntries(diffs.map(diff => [diff.id, diff]));
 	return change;
-}
-
-/** "workspace" when the File or diff tab shows and the selected worktree has nothing open in it, else undefined. */
-export function tabGivingWay(tab: WorkspaceTab, worktree: string | undefined, files: Readonly<Record<string, unknown>>, diffs: Readonly<Record<string, unknown>>): WorkspaceTab | undefined {
-	const open = tab === "file" ? files : tab === "diff" ? diffs : null;
-	if (open === null) return undefined;
-	return worktree === undefined || open[worktree] === undefined ? "workspace" : undefined;
 }
 
 /**
@@ -228,14 +222,14 @@ export function hasUnsavedEdits(view: Pick<FileView, "draft" | "result">): boole
 	return text === null || text !== view.draft;
 }
 
-/** What the File tab says when the file changed on disk, or was deleted, while it held unsaved edits; null otherwise. */
+/** What a file tab says when the file changed on disk, or was deleted, while it held unsaved edits; null otherwise. */
 export function describeDiskChange(view: Pick<FileView, "path" | "diskChange">): string | null {
 	if (view.diskChange === "changed") return `${view.path} changed on disk since you started editing. Your edits are kept here, and the text on disk is not shown.`;
 	if (view.diskChange === "deleted") return `${view.path} was deleted on disk since you started editing. Your edits are kept here, but cannot be saved while the file is gone.`;
 	return null;
 }
 
-/** The File tab's tooltip: the open file's path, and that it has unsaved edits while it does. */
+/** A file tab's tooltip: the open file's path, and that it has unsaved edits while it does. */
 export function fileTabTitle(view: Pick<FileView, "path" | "draft" | "result">): string {
 	return hasUnsavedEdits(view) ? `${view.path} (unsaved)` : view.path;
 }
@@ -260,7 +254,7 @@ export function describeUnsavedFiles(paths: readonly string[]): string | null {
 /** The question about one file's unsaved edits, by what would drop them. */
 export function describeUnsavedFileQuestion(path: string, then: UnsavedFileStep): { title: string; text: string } {
 	const name = fileName(path);
-	const what = then.kind === "close" ? "Closing it" : then.kind === "load" ? "Loading it from disk" : `Opening ${fileName(then.path)} in its place`;
+	const what = then.kind === "close" ? "Closing it" : "Loading it from disk";
 	return { title: `Save ${name}?`, text: `${path} has edits that are not saved. ${what} drops them unless you save first.` };
 }
 

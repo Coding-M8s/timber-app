@@ -715,7 +715,7 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	 * folder. `setWorktreeFile` says so by itself.
 	 */
 	changeWorktreeFolder(worktree: string, folder: string): void;
-	/** Make every later save of a file take this long, to see the File tab while it saves. */
+	/** Make every later save of a file take this long, to see a file tab while it saves. */
 	delayFileSaves(milliseconds: number): void;
 	/** How many files the window last said hold unsaved edits (`reportUnsavedFiles`). */
 	unsavedFilesReported(): number;

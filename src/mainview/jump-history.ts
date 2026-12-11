@@ -5,7 +5,7 @@
  * kept while the app runs and never saved. Pure.
  */
 
-/** A place in a worktree's file: its path as the File tab holds it, and a line and column counted from 1. */
+/** A place in a worktree's file: its path as a file tab holds it, and a line and column counted from 1. */
 export interface JumpPlace {
 	path: string;
 	line: number;

@@ -83,11 +83,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a path th
 
 	const openedPath = () => page.evaluate<string | null>(`(() => {
 		const state = ${STORE}.getState();
-		return state.tab === "file" ? state.files[state.selection.worktree]?.path ?? null : null;
+		return state.tab === "workspace" ? state.files[state.shownDocs[state.selection.worktree]]?.path ?? null : null;
 	})()`);
 
 	test("the path Claude Code broke itself is one link: each row underlines it all, and a click on any row opens it whole", async () => {
-		await page.evaluate(`${STORE}.showTab("workspace")`);
+		// The session's chip, not the file opened from it, so its terminal shows.
+		await page.evaluate(`${STORE}.showTab("workspace"); ${STORE}.showSession(${JSON.stringify(session)})`);
 		await run("screenshot\r");
 		const { size, at } = await grid();
 		const room = size.cols - 2;
@@ -106,13 +107,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a path th
 		// A click on the last row opens the whole path: the screenshot shows as a picture.
 		expect(await hoverUntil(at(5, last), true)).toBe(true);
 		await page.clickAt(at(5, last));
-		await page.until(`${STORE}.getState().tab === "file"`, "the File tab showed");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		expect(await openedPath()).toBe(MOCK_SCREENSHOT);
 		await page.until(`document.querySelector(".file-image img")?.complete === true && document.querySelector(".file-image img").naturalWidth === 48`, "the picture drew");
 	}, 60_000);
 
 	test("a path the terminal wrapped is one link too, hovered on its second row and opened from its first", async () => {
-		await page.evaluate(`${STORE}.showTab("workspace")`);
+		// The session's chip, not the file opened from it, so its terminal shows.
+		await page.evaluate(`${STORE}.showTab("workspace"); ${STORE}.showSession(${JSON.stringify(session)})`);
 		await page.until(`document.querySelector(".terminal-screen .xterm") !== null`, "the terminal showed again");
 		// Typed after the prompt, the echo wraps where the row ends, and the terminal marks the next row as wrapped.
 		await run(`ls ${MOCK_SCREENSHOT}`);
@@ -123,7 +125,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a path th
 		expect(await page.evaluate<boolean>(underlinedRow(1, size.rows))).toBe(true);
 		expect(await hoverUntil(at(size.cols - 3, 0), true)).toBe(true);
 		await page.clickAt(at(size.cols - 3, 0));
-		await page.until(`${STORE}.getState().tab === "file"`, "the File tab showed");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		expect(await openedPath()).toBe(MOCK_SCREENSHOT);
 	}, 60_000);
 });

@@ -4,6 +4,7 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import { MAX_JUMPS, withJump } from "../src/mainview/jump-history";
 import { createAppStore } from "../src/mainview/store/store";
 import type { TextMatch } from "../src/shared/worktree-text-search";
+import { fileIdOf, fileTabOf } from "./support/doc-tabs";
 
 /**
  * Go to definition in other files, and go back, through the store and the
@@ -32,7 +33,7 @@ async function storeWith(files: Record<string, string>) {
 }
 
 const shown = (store: Awaited<ReturnType<typeof storeWith>>["store"]) => {
-	const view = store.getState().files[FEATURE.id];
+	const view = fileTabOf(store.getState(), FEATURE.id);
 	return view === undefined ? null : { path: view.path, goTo: view.goTo };
 };
 
@@ -75,21 +76,18 @@ describe("go to definition in other files", () => {
 		expect(store.goBack(FEATURE.id, USE)).toEqual({ kind: "none" });
 	});
 
-	test("with unsaved edits, the jump is kept only once the file opens: Keep leaves no place to go back to", async () => {
+	test("with unsaved edits, the definition opens in a tab of its own, and go back returns to the edited file (issue 746)", async () => {
 		const { store } = await storeWith({ [USE]: "helper();\n", "src/helper.ts": "export function helper() {}\n" });
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "helper(); // edited\n");
+		const use = fileIdOf(store.getState(), FEATURE.id);
+		store.editFile(use);
+		store.changeDraft(use, "helper(); // edited\n");
 		await store.findDefinitionElsewhere(FEATURE.id, { name: "helper", language: "TypeScript", from: from() });
-		expect(store.getState().dialog?.kind).toBe("unsaved-file");
-		await store.answerUnsavedFile("keep");
-		expect(shown(store)?.path).toBe(USE);
-		expect(store.goBack(FEATURE.id, USE)).toEqual({ kind: "none" });
-
-		await store.findDefinitionElsewhere(FEATURE.id, { name: "helper", language: "TypeScript", from: from() });
-		await store.answerUnsavedFile("discard");
 		await settle();
+		expect(store.getState().dialog).toBeNull();
 		expect(shown(store)?.path).toBe("src/helper.ts");
+		expect(store.getState().files[use]).toMatchObject({ path: USE, draft: "helper(); // edited\n" });
 		expect(store.goBack(FEATURE.id, "src/helper.ts")).toEqual({ kind: "opening" });
+		expect(store.getState().shownDocs[FEATURE.id]).toBe(use);
 	});
 
 	test("a jump within the file goes back in the same file, newest first", async () => {

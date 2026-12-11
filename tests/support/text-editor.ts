@@ -40,7 +40,7 @@ export function openEditorPage(use: (page: BrowserPage) => void): void {
 			${STORE}.select(feature.id);
 			${STORE}.openFile(feature.id, "src/long.ts");
 		})()`);
-		await page.until(`${STORE}.getState().files[${STORE}.getState().selection.worktree]?.result?.outcome === "read"`, "the file was read");
+		await page.until(`${STORE}.getState().files[${STORE}.getState().shownDocs[${STORE}.getState().selection.worktree]]?.result?.outcome === "read"`, "the file was read");
 		// Straight in the editor, with no Edit to click.
 		await page.until(`document.querySelector(".cm-content") === document.activeElement`, "the editor took the keyboard");
 		// The caret at the start of line 5,000, past its indent.

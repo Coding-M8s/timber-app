@@ -42,7 +42,7 @@ describe("the dialog for a request", () => {
 			[{ kind: "generate-pull-request", repository: R, worktree: "w" }, GeneratePullRequestDialog, `${R}\nw`],
 			[{ kind: "set-base", repository: R, worktree: "w" }, SetBaseDialog, `${R}\nw`],
 			[{ kind: "set-tag", repository: R, worktree: "w" }, SetTagDialog, `${R}\nw`],
-			[{ kind: "unsaved-file", worktree: "w", then: { kind: "close" } }, UnsavedFileDialog, `w\n{"kind":"close"}`],
+			[{ kind: "unsaved-file", file: "doc-1", then: { kind: "close" } }, UnsavedFileDialog, `doc-1\n{"kind":"close"}`],
 			[{ kind: "discard-files", repository: R, worktree: "w", files: [] }, DiscardFilesDialog, "w\n[]"],
 			[{ kind: "send-review", worktree: "w" }, SendReviewDialog, "w"],
 			[{ kind: "send-prompt", worktree: "w", chop: "c" }, SendPromptDialog, "w\nc"],

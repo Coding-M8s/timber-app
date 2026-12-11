@@ -32,7 +32,7 @@ import { DiffFindBar, inFindBar, onDiffFindKey, useDiffFind } from "./DiffFind";
  * The diff of one changed file, with review notes on its lines: a click or
  * Shift+click on a line number, or a drag of its `+`, starts a note, kept
  * notes show under their lines, and outdated ones say so (see
- * docs/architecture.md, "The Changes view"). The diff tab draws it.
+ * docs/architecture.md, "The Changes view"). A diff tab draws it.
  *
  * Each line is drawn in two parts, so what builds on this plugs in without
  * reworking the tab: `lineTone` gives a line's background, from its kind
@@ -50,9 +50,8 @@ export const SHOW_SPLIT_ANYWAY = "Show Split anyway";
 const LAYOUT_LABELS: Record<DiffLayout, string> = { unified: "Unified", split: "Split" };
 
 /**
- * The Unified | Split switch, at the end of the worktree's tab row while
- * the diff tab shows, where it has room: the diff's own title line is full.
- * The choice is saved for every worktree.
+ * The Unified | Split switch, in a diff tab's own header. The choice is
+ * saved for every worktree.
  */
 export function DiffLayoutSwitch() {
 	const store = useStore();
@@ -976,7 +975,7 @@ function notingFor({ worktree, comparison, file, fileNotes, comments, inViewNote
  * The diff of a changed file of `view`, under a line that names it, with
  * its line counts, View file and Open in editor. `steps` goes first in that
  * line: the previous and next file buttons. `review` and `viewed` go before
- * View file: the diff tab's Review button, when it shows, and its Viewed box.
+ * View file: a diff tab's Review button, when it shows, and its Viewed box.
  * `layout` is the layout chosen (`DiffLayoutSwitch`); a tab too narrow for
  * Split, or a conflict's combined diff, shows Unified and says why.
  */

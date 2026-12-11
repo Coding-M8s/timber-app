@@ -1316,7 +1316,7 @@ export interface Engine {
 	/** Stop a `generateText` by the request's id, which then answers "stopped". False when no such run is under way. */
 	stopGenerating(id: string): Promise<boolean>;
 	/**
-	 * One file of a worktree of a repository in the list, for the File tab. The path is relative to the worktree, and neither it nor a
+	 * One file of a worktree of a repository in the list, for a file tab. The path is relative to the worktree, and neither it nor a
 	 * link it is may lead outside the worktree: a link that does is answered
 	 * "outside" with its real target, which `readFileOutside` may read. Only a
 	 * plain file is read, up to `MAX_FILE_BYTES`; a larger or binary file
@@ -1325,7 +1325,7 @@ export interface Engine {
 	 */
 	readWorktreeFile(request: WorktreeFileRequest): Promise<WorktreeFileResult>;
 	/**
-	 * A file anywhere on disk, by its complete path, for the File tab to show
+	 * A file anywhere on disk, by its complete path, for a file tab to show
 	 * read-only, as an agent's notes or a link's target outside the worktree.
 	 * A path that is not complete is refused. The same limits as
 	 * `readWorktreeFile`: only a plain file, opened without blocking, up to
@@ -1336,7 +1336,7 @@ export interface Engine {
 	readFileOutside(request: OutsideFileRequest): Promise<WorktreeFileResult>;
 	/**
 	 * A short text that changes when the file a `readWorktreeFile` or
-	 * `readFileOutside` request names changes on disk, so the File tab can
+	 * `readFileOutside` request names changes on disk, so a file tab can
 	 * keep up with the open file without reading it again and again: its
 	 * device, inode, size, and modification and change times, or what kind
 	 * of refusal it would get ("missing", "not-a-file", "outside" with the
@@ -1347,7 +1347,7 @@ export interface Engine {
 	 */
 	readFileStamp(request: WorktreeFileRequest | OutsideFileRequest): Promise<string>;
 	/**
-	 * A picture for the File tab: the file a `readWorktreeFile` or
+	 * A picture for a file tab: the file a `readWorktreeFile` or
 	 * `readFileOutside` request names, read whole when its opening bytes are
 	 * a PNG, JPEG, GIF, WebP, BMP, or SVG image (`imageTypeOf` in
 	 * ./image-files.ts), whatever its name. Under every rule of those reads:
@@ -1360,7 +1360,7 @@ export interface Engine {
 	 */
 	readImageFile(request: WorktreeFileRequest | OutsideFileRequest): Promise<WorktreeFileResult>;
 	/**
-	 * Save new text into one file of a worktree, from the File tab's edit
+	 * Save new text into one file of a worktree, from a file tab's edit
 	 * mode, under the same rules as `readWorktreeFile`: only a plain file
 	 * that is there already, inside the worktree, links included. Writes only
 	 * that file, in place, keeping a byte order mark it starts with, and

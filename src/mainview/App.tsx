@@ -27,7 +27,7 @@ import { BotsPanel, BotsShortcut } from "./components/BotsPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
-import { type AppState, isRunning, mainShown, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
+import { type AppState, isRunning, sessionOnScreen, shownDoc, workspaceOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { bodyWidths, panelWidthStyle, zoomStepOf } from "./app-parts";
 import type { AppStore } from "./store/store";
@@ -168,6 +168,18 @@ function TerminalLookKeeper() {
 	return null;
 }
 
+/** The selected worktree, while its Workspace tab is on screen. */
+function worktreeOnScreen(state: AppState): string | null {
+	return state.selection !== null && workspaceOnScreen(state) ? state.selection.worktree : null;
+}
+
+/** The file tab the selected worktree shows on screen, if one does. */
+function shownFileOnScreen(state: AppState) {
+	const worktree = worktreeOnScreen(state);
+	const shown = worktree === null ? null : shownDoc(state, worktree);
+	return shown?.kind === "file" ? shown : null;
+}
+
 /**
  * Puts the keyboard back when the window gets the focus again, by the rule
  * in ./focus-return.ts: where it was while that still shows, else the shown
@@ -181,10 +193,11 @@ function FocusReturn() {
 			return state.dialog !== null || state.quitRequest !== null || document.querySelector("dialog[open]") !== null;
 		},
 		shownEditor: () => {
-			const state = store.getState();
-			if (state.tab !== "file" || mainShown(state) !== null) return null;
-			// The text of a file in Source or Edit, or a rendered Markdown file, which scrolls by keyboard.
-			return document.querySelector<HTMLElement>("#workspace-panel .cm-content, #workspace-panel .file-viewer-rendered");
+			const shown = shownFileOnScreen(store.getState());
+			if (shown === null) return null;
+			// The text of the shown file tab in Source or Edit, or a rendered Markdown file, which scrolls by keyboard.
+			const tab = `[data-doc="${CSS.escape(shown.view.id)}"]`;
+			return document.querySelector<HTMLElement>(`${tab} .cm-content, ${tab} .file-viewer-rendered`);
 		},
 		sessionShows: () => {
 			const state = store.getState();

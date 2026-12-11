@@ -66,15 +66,31 @@ interface PaneParts {
 	sessions: TerminalSession[];
 	strip: (tabs: string[], active: string, group: string, first: boolean) => ReactNode;
 	sleeping: (id: string) => ReactNode;
+	/** A file or diff tab's pane (issue 746), or null when the id is not one. */
+	doc: (id: string) => ReactNode;
 	/** The terminal of a session, passed in so this file does not import the panel that loads it. */
 	screen: (session: TerminalSession) => ReactNode;
 }
 
-/** What a pane shows: the terminal of its active session, the sleeping chip, or nothing. */
+/** What a pane shows: the terminal of its active session, a file or diff tab, the sleeping chip, or nothing. */
 function paneContent(parts: PaneParts, active: string): ReactNode {
 	const session = parts.sessions.find(s => s.id === active);
 	if (session) return parts.screen(session);
-	return active ? parts.sleeping(active) : null;
+	return active ? parts.doc(active) ?? parts.sleeping(active) : null;
+}
+
+/** The element of a file or diff tab's pane, if the tab is one and shows. */
+const docPane = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-doc="${CSS.escape(id)}"]`);
+
+/** Gives the keyboard to a tab that shows: a file's text or a diff's pane, or a session's terminal. */
+function focusTab(id: string): void {
+	const pane = docPane(id);
+	if (pane) {
+		// In this order, not the page's: a file's title line and a diff's step buttons come before the text.
+		const target = [".cm-content", ".file-viewer-rendered", ".diff-body", "button"].map(selector => pane.querySelector<HTMLElement>(selector)).find(found => found !== null);
+		return void (target ?? pane).focus();
+	}
+	void import("../terminal-view").then(m => m.sessionTerminal(id)?.focus());
 }
 
 function Pane({ leaf, tabs, active, first, parts, focused, style, hidden, onMenu }: { leaf: string; tabs: string[]; active: string; first: boolean; parts: PaneParts; focused: boolean; style: CSSProperties; hidden: boolean; onMenu: (event: MouseEvent, leaf: string) => void }) {
@@ -206,8 +222,9 @@ function useTilingHost(worktree: string, chipIds: string[], start: () => void): 
 		host.sessions = chipIds;
 		host.start = start;
 		host.show = id => store.showSession(id);
+		host.keep = id => store.keepTab(id);
 		host.focusTerminal = id => {
-			setTimeout(() => void import("../terminal-view").then(m => m.sessionTerminal(id)?.focus()), 60);
+			setTimeout(() => focusTab(id), 60);
 		};
 	}, [store, worktree, idsKey, start]);
 }
@@ -216,7 +233,7 @@ function useTilingHost(worktree: string, chipIds: string[], start: () => void): 
 function focusShownLater(shownId: string): void {
 	setTimeout(() => {
 		const active = document.activeElement;
-		if (!active || active === document.body || active.closest("[data-pane]")) void import("../terminal-view").then(m => m.sessionTerminal(shownId)?.focus());
+		if (!active || active === document.body || active.closest("[data-pane]")) focusTab(shownId);
 	}, 80);
 }
 
@@ -260,8 +277,12 @@ function useTilingKeys(): void {
 
 type PaneMenuAt = { left: number; top: number; session: string; selected: boolean };
 
+/** Whether a right click landed in a file or diff tab, which keeps the menu of what was clicked, such as the editor's. */
+const inDocTab = (event: MouseEvent): boolean => event.target instanceof Element && event.target.closest("[data-doc]") !== null;
+
 /** Right click in a pane body: the menu of that pane, over the browser's own. */
 function openPaneMenu(event: MouseEvent, leaf: string, layout: Layout, setMenu: (menu: PaneMenuAt) => void): void {
+	if (inDocTab(event)) return void focusLeaf(leaf, false);
 	event.preventDefault();
 	focusLeaf(leaf, false);
 	const session = findLeaf(layout.tree, leaf)?.active;
@@ -279,7 +300,7 @@ function tilingBody({ layout, open, parts, single, onMenu }: { layout: Layout; o
 	return <div data-pane={layout.tree.id} onContextMenu={event => onMenu(event, layout.tree.id)} style={{ flex: "1 1 auto", minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column" }}>{single}</div>;
 }
 
-export function Tiling({ worktree, ids: chipIds, sessions, shownId, single, strip, sleeping, screen, start }: TilingProps) {
+export function Tiling({ worktree, ids: chipIds, sessions, shownId, single, strip, sleeping, doc, screen, start }: TilingProps) {
 	const stored = useTabLayout(worktree);
 	const open = useExpandedPane(worktree);
 	const [menu, setMenu] = useState<{ left: number; top: number; session: string; selected: boolean } | null>(null);
@@ -289,7 +310,7 @@ export function Tiling({ worktree, ids: chipIds, sessions, shownId, single, stri
 
 	const layout = stored ?? singleLayout("pending", chipIds, shownId);
 	const onMenu = (event: MouseEvent, leaf: string) => openPaneMenu(event, leaf, layout, setMenu);
-	const body = tilingBody({ layout, open, parts: { sessions, strip, sleeping, screen }, single, onMenu });
+	const body = tilingBody({ layout, open, parts: { sessions, strip, sleeping, doc, screen }, single, onMenu });
 	return (
 		<>
 			{body}

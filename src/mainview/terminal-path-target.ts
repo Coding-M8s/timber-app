@@ -92,7 +92,7 @@ async function filesFound(relative: string, lookups: TerminalPathLookups): Promi
  * that ends in it, or a choice when several do. One that steps out of the
  * worktree is never looked for by name. When nothing is found, or the
  * files could not be listed, it opens as written, by `openFile`'s rules, so
- * the File tab says it is missing or outside.
+ * a file tab says it is missing or outside.
  */
 export async function terminalPathTarget(worktree: Pick<Worktree, "path" | "canonicalPath">, path: string, shellFolder: string | null, lookups: TerminalPathLookups): Promise<TerminalPathTarget> {
 	const asWritten: TerminalPathTarget = { kind: "open", path };

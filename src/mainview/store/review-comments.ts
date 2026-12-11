@@ -7,7 +7,7 @@ import type { CommentsRead } from "../review-comments-format";
  * The pull request's review comments of each worktree (issue 753), read
  * when the Base comparison opens for it and again from Refresh, and kept per
  * worktree while the window is open. The latest read wins. The store
- * composes it (see ./store.ts); the Changes view and the diff tab only draw.
+ * composes it (see ./store.ts); the Changes view and a diff tab only draw.
  */
 
 export interface ReviewCommentsHost {

@@ -141,12 +141,12 @@ describe("what closing a chip shows next", () => {
 });
 
 describe("a chip's tiling menu entries", () => {
-	const store = () => ({ showSession: mock(() => {}), closeTerminal: mock(() => Promise.resolve()) });
+	const store = () => ({ getState: () => ({ files: {}, diffs: {} }), showSession: mock(() => {}), closeTerminal: mock(() => Promise.resolve()) });
 	const run = (name: string, session: string, shownId = "a") => {
 		const s = store();
 		const onRename = mock(() => {});
 		host.show = mock(() => {});
-		chooseTilingTabItem(s as never, name, { session: { id: session } as never, ids: ["a", "b", "c", "d"], shownId, closingIds: [], onRename });
+		chooseTilingTabItem(s as never, name, { id: session, ids: ["a", "b", "c", "d"], shownId, closingIds: [], onRename });
 		return { s, onRename };
 	};
 

@@ -1,21 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import type { WorktreeFileResult } from "../src/shared/worktree-files";
-import { fileFrom, fileReadStep, isOpenAlready, movesOpenFiles, newFileView, readOutdated, reopened, unheardRead } from "../src/mainview/store/open-file";
+import { fileReadStep, isOpenAlready, movesOpenFiles, newFileView, readOutdated, reopened, unheardRead } from "../src/mainview/store/open-file";
 import type { FileView } from "../src/mainview/store/state";
 
 const text = (body: string): WorktreeFileResult => ({ outcome: "read", path: "a.ts", content: { kind: "text", text: body, lines: 1 } });
 
 function view(change: Partial<FileView> = {}): FileView {
 	return {
-		repository: "/repo", worktreePath: "/repo", path: "a.ts", outside: false, from: "workspace", result: text("old"),
+		id: "doc-1", worktree: "w", preview: false, repository: "/repo", worktreePath: "/repo", path: "a.ts", outside: false, result: text("old"),
 		mode: "source", draft: null, saving: false, saveProblem: null, diskChange: null, goTo: null, ...change,
 	};
 }
 
 describe("movesOpenFiles", () => {
-	test("is true for a change to the tab, selection, files, diffs, or repositories", () => {
-		expect(movesOpenFiles({ tab: "file" })).toBe(true);
-		expect(movesOpenFiles({ selection: null })).toBe(true);
+	test("is true for a change to the files, diffs, shown tabs, or repositories", () => {
+		expect(movesOpenFiles({ shownDocs: {} })).toBe(true);
 		expect(movesOpenFiles({ files: {} })).toBe(true);
 		expect(movesOpenFiles({ diffs: {} })).toBe(true);
 		expect(movesOpenFiles({ repositories: [] })).toBe(true);
@@ -23,6 +22,7 @@ describe("movesOpenFiles", () => {
 
 	test("is false for any other change", () => {
 		expect(movesOpenFiles({ toasts: [] })).toBe(false);
+		expect(movesOpenFiles({ tab: "workspace" })).toBe(false);
 	});
 });
 
@@ -128,24 +128,11 @@ describe("reopened", () => {
 	});
 });
 
-describe("fileFrom", () => {
-	test("is the tab that shows in the worktree, unless it is the File tab", () => {
-		expect(fileFrom({ selection: { repository: "/repo", worktree: "w" }, main: null, repositories: [], arenas: {}, tab: "pull-request" }, "w", undefined)).toBe("pull-request");
-	});
-
-	test("otherwise keeps the open file's, or the Workspace tab", () => {
-		const shown = { selection: { repository: "/repo", worktree: "w" }, main: null, repositories: [], arenas: {}, tab: "file" as const };
-		expect(fileFrom(shown, "w", view({ from: "pull-request" }))).toBe("pull-request");
-		expect(fileFrom(shown, "w", undefined)).toBe("workspace");
-		expect(fileFrom({ selection: { repository: "/repo", worktree: "other" }, main: null, repositories: [], arenas: {}, tab: "pull-request" }, "w", undefined)).toBe("workspace");
-	});
-});
-
 describe("newFileView", () => {
-	const file = { repository: "/repo", worktreePath: "/repo", path: "a.ts", wanted: "a.ts", outside: false, from: "workspace" as const, place: { line: 2, column: null } };
+	const file = { id: "doc-4", worktree: "w", preview: true, repository: "/repo", worktreePath: "/repo", path: "a.ts", wanted: "a.ts", outside: false, place: { line: 2, column: null } };
 
-	test("a path that opens waits for its first read and keeps its place", () => {
-		expect(newFileView(file)).toMatchObject({ path: "a.ts", result: null, goTo: { line: 2, column: null }, draft: null, saving: false });
+	test("a path that opens waits for its first read and keeps its place, in its tab", () => {
+		expect(newFileView(file)).toMatchObject({ id: "doc-4", worktree: "w", preview: true, path: "a.ts", result: null, goTo: { line: 2, column: null }, draft: null, saving: false });
 	});
 
 	test("a path that does not open says why, with no place to go to", () => {

@@ -7,7 +7,7 @@ import { repositoryPick } from "../store/state";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { AgentChoices } from "./AgentChoices";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 import { type NewPromptAgent, newPromptAgent } from "./send-prompt-dialog-parts";
 import { useDialogDismiss, useShownModal } from "./dialog-dismiss";
 

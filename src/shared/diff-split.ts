@@ -99,7 +99,7 @@ export const SPLIT_TOO_NARROW = "Too narrow for Split, so this shows Unified.";
 export const SPLIT_COMBINED = "A conflict's combined diff shows only as Unified.";
 
 /**
- * How the diff tab lays its lines out: as chosen, except Unified when the
+ * How a diff tab lays its lines out: as chosen, except Unified when the
  * tab is narrower than `MIN_SPLIT_WIDTH` or the diff is a conflict's
  * combined diff, with why. A width not measured yet, as before the tab is
  * on screen, shows the choice. `forced`, from "Show Split anyway", shows

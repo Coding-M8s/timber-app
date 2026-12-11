@@ -22,11 +22,15 @@ const COUNT = `(document.querySelector(".diff-find-bar .text-editor-find-count")
 const CURRENT = `[...document.querySelectorAll(".diff-match.current")].map(mark => mark.textContent).join("")`;
 /** Whether the window stays its own height, every panel scrolling inside it. */
 const WINDOW_FITS = "document.scrollingElement.scrollHeight <= innerHeight && document.body.scrollHeight <= innerHeight";
-/** Whether the match stepped to is inside the diff's visible lines. */
+/**
+ * Whether the match stepped to is inside the diff's visible lines. Within a
+ * pixel: in a pane under the chips the diff can start part way through one,
+ * and the browser scrolls by whole pixels.
+ */
 const CURRENT_IN_VIEW = `(() => {
 	const mark = document.querySelector(".diff-match.current")?.getBoundingClientRect();
 	const body = document.querySelector(".diff-body").getBoundingClientRect();
-	return mark !== undefined && mark.top >= body.top && mark.bottom <= body.bottom;
+	return mark !== undefined && mark.top >= body.top - 1 && mark.bottom <= body.bottom + 1;
 })()`;
 
 describe.skipIf(browserPath === null || process.platform === "win32")("searching the diff in a real browser", () => {

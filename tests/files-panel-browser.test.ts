@@ -23,7 +23,7 @@ const ACTIVE = `(() => {
 /** The sum of the page background's red, green, and blue: over 600 once a light theme shows, under 200 for a dark one. */
 const BRIGHTNESS = `getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number).reduce((sum, part) => sum + part, 0)`;
 const ROW = (path: string) => `[data-row=${JSON.stringify(path)}]`;
-const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "file" && id ? state.files[id]?.path ?? null : null; })()`;
+const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "workspace" && id ? state.files[state.shownDocs[id]]?.path ?? null : null; })()`;
 
 // Not tried on Windows yet, so it does not run there.
 describe.skipIf(browserPath === null || process.platform === "win32")("the file explorer in a real browser", () => {

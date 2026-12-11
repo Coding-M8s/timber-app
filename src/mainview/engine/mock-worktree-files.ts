@@ -28,7 +28,7 @@ const STRIPES_PNG = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAYAAABU1PscAAAAX0lEQVR42u3
 /** A pretend file holding the bytes of a base64 text. */
 const bytesOf = (base64: string): MockWorktreeFile => ({ kind: "bytes", bytes: [...atob(base64)].map(character => character.charCodeAt(0)) });
 
-/** An SVG with a script and a picture from elsewhere: the File tab shows it, and neither runs nor loads. */
+/** An SVG with a script and a picture from elsewhere: a file tab shows it, and neither runs nor loads. */
 const SVG_WITH_SCRIPT = [
 	`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">`,
 	`  <script>window.timberSvgScriptRan = true;</script>`,
@@ -40,7 +40,7 @@ const SVG_WITH_SCRIPT = [
 
 /**
  * The pretend disk outside every worktree, by complete path, read-only in
- * the File tab: type one of these paths in a pretend terminal and click it.
+ * a file tab: type one of these paths in a pretend terminal and click it.
  */
 export const MOCK_OUTSIDE_FILES: Record<string, MockWorktreeFile> = {
 	[`${MOCK_NOTES_FOLDER}/plan.md`]: [

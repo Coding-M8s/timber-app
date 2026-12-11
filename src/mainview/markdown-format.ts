@@ -112,7 +112,7 @@ export function toggleTask(text: string, n: number, done?: boolean): string | nu
 export type MarkdownLink =
 	/** A web page, opened in the person's browser. */
 	| { kind: "web"; url: string }
-	/** Another file, opened in the File tab. Relative to the worktree, or a complete path when read from a file outside it. */
+	/** Another file, opened in a file tab. Relative to the worktree, or a complete path when read from a file outside it. */
 	| { kind: "file"; path: string }
 	/** A heading of the same file, scrolled to. */
 	| { kind: "heading"; id: string }

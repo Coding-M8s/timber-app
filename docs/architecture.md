@@ -1701,8 +1701,8 @@ repository through the path described [above](#shared-state-and-live-updates).
   It runs without Timber, so it first checks that the repository is in the
   list and that Git names the repository's own common directory for the
   folder. Nothing it reads leaves the main process or is logged.
-- **The open file (`readFileStamp`).** The File tab that shows checks its
-  own file every 2 seconds, from the window, apart from this (see
+- **The open file (`readFileStamp`).** Each file tab that shows, in any
+  pane, checks its own file every 2 seconds, from the window, apart from this (see
   [the file viewer](#the-file-viewer), "Keeping up with the disk"), since
   an ignored file, a file outside the worktree, or one past the first 200
   changed files changes no stamp here.
@@ -1722,7 +1722,7 @@ repository through the path described [above](#shared-state-and-live-updates).
 - **No double reloads.** Before the selected worktree's repository is
   reported, its stamp is read again, and the next check compares against
   that. So a commit is reloaded once, by the watcher, and not again by the
-  check. A save in the File tab is the exception (see **After a save** in
+  check. A save in a file tab is the exception (see **After a save** in
   [the file viewer](#the-file-viewer)).
 - **No locks.** Every read here runs Git with `GIT_OPTIONAL_LOCKS=0`, as the
   other status reads do, and Timber's `timber ls` does the same for its own
@@ -2231,10 +2231,10 @@ scrolls is the positioned box of its own hidden labels (as decided in
   focus it and use the arrow keys, Home, and End. The width stays between 200
   and 480 pixels, and never above half the window.
 - **Workspace.** A header for the selected worktree and its tabs as one tab
-  list: Workspace and Pull request, then a diff tab while a diff is open
-  and a File tab while a file is (`visibleTabs`). The arrows, Home, and End
-  move between tabs. Workspace holds the terminal, and the diff tab one
-  changed file's diff (see [the Changes view](#the-changes-view)). Which tab
+  list: Workspace and Pull request, and Review for a reviewed branch
+  (`visibleTabs`). The arrows, Home, and End move between tabs. Workspace
+  holds the panes, whose tabs are the sessions' chips and the open file and
+  diff tabs (see [File and diff tabs](#file-and-diff-tabs)). Which tab
   shows is in the store and is not remembered between runs.
 - **Command palette.** The title bar button, and Ctrl+Shift+P (Cmd+Shift+P on
   macOS, or the key set in Settings, Shortcuts), open the palette: a `{ kind: "palette" }` dialog in the store, drawn
@@ -3165,7 +3165,7 @@ the `theme` preference says which.
   terminal's (`TERMINAL_COLORS`, named as xterm.js names them: background,
   text, cursor, selection, scrollbar, and the sixteen ANSI colors; the text
   and the sixteen are also custom properties, `TERMINAL_COLOR_PROPERTIES`,
-  which the File tab's editor colors code with). A color
+  which a file tab's editor colors code with). A color
   is hex or `rgb()`/`rgba()` text (`src/shared/color.ts`). `readTheme` never
   fails: a part that is missing or cannot be read comes from Timber Dark or
   Timber Light, by the theme's appearance, and is named in `replaced`, for
@@ -5609,7 +5609,7 @@ checks the merge, and marks the issue done (#376).
   pretend disk, and later checks count that issue as claimed. A take for a
   notify bot fails, as Timber's does. Each listed bot's file, and each New
   bot writes, is on the primary checkout's pretend disk, so the approval
-  and the File tab can read it.
+  and a file tab can read it.
 - **The Bots view.** `src/mainview/components/BotsPanel.tsx` draws the bots
   of the selected worktree's repository; its words and row model are pure,
   in `src/mainview/bots-format.ts`, with what a bot's one ⋯ menu offers
@@ -6128,7 +6128,7 @@ controls; issue 673 issue mode; issue 674 answer mode.
 
 ## Opening a worktree in an editor
 
-The app has no code editor of its own, only the File tab's small text editor
+The app has no code editor of its own, only a file tab's small text editor
 for quick fixes (see [the file viewer](#the-file-viewer)). "Open in editor"
 starts the person's editor
 on a worktree's folder, and nothing else in the app ever starts one: New and
@@ -6183,7 +6183,7 @@ Open always pass `--no-editor` to Timber (see
   These checks come first, so no answer
   ever carries a command built from a path that was not listed. The request
   may also name a `file`, relative to the worktree as Git reports it, which
-  the diff tab does. The editor then gets that file's full path in place
+  a diff tab does. The editor then gets that file's full path in place
   of the folder (`editorTarget` in `src/shared/editor.ts`). A path that is
   absolute or steps out with `..` is refused, and so is a file that is not
   there.
@@ -6365,7 +6365,7 @@ Comparing against a backup is a later step.
   way, and for a binary file, a notice shows instead, with the Git command
   to run in a terminal. Git is stopped after 20 seconds.
 - **Colors and changed words.** `src/mainview/diff-highlight.ts` colors a
-  diff as the File tab's editor colors the file: `pickLanguage` picks the
+  diff as a file tab's editor colors the file: `pickLanguage` picks the
   language from the file's name, its parser loads once on demand, and
   Lezer's `highlightTree` gives each token its class from
   `codeHighlightStyle`, with no editor. Each hunk's old side (context and
@@ -6433,15 +6433,18 @@ Comparing against a backup is a later step.
   `src/mainview/changes-panel-format.ts`, and the rest of the side panel is
   shared with the chops and the files (see
   [the file explorer](#the-file-explorer), "One side panel, four views").
-- **The diff tab.** `diffs` in the store holds each worktree's diff tab, by
-  its identity: the file, and the tab it was opened from (`DiffTab` in the
-  store's state), never saved. `changes.selected` is the file of the
-  selected worktree's diff tab while it is listed, and only its diff is
-  read; nothing is read for a file no tab shows. A read whose list no
-  longer has the tab's file closes the tab, and so does a switch of
-  "Compare with". `closeDiff` shows the tab it came from; when that is gone,
-  or the worktree leaves the list, `settleTabs` in
-  `src/mainview/file-view-format.ts` shows Workspace instead.
+- **Diff tabs.** `diffs` in the store holds the open diff tabs, by tab id:
+  the worktree, the file, and whether it is a preview (`DiffTab` in the
+  store's state), never saved (see [File and diff tabs](#file-and-diff-tabs)).
+  `changes.selected` is the file of one diff tab of the selected worktree:
+  the one whose file is read already, else the shown one, else one shown
+  in a pane (`readDiffTab`), and only its diff is read; nothing is read for
+  a file no tab shows. Another diff tab in sight says so and offers "Show
+  this diff". A read whose list no longer has a tab's file closes the tab,
+  a moved file's tab follows it, and two tabs on one file become one
+  (`diffTabsAfterRead` in `src/mainview/store/changes-read.ts`); a switch
+  of "Compare with" closes them all. When the worktree leaves the list,
+  `settleTabs` in `src/mainview/file-view-format.ts` closes them.
   `src/mainview/components/DiffTab.tsx` draws the tab, with the Review
   button while there are notes and the Changes view is not on screen, and
   `src/mainview/components/DiffView.tsx` the diff: old and new line numbers,
@@ -6450,7 +6453,7 @@ Comparing against a backup is a later step.
   for a deleted one. Each line is drawn in two parts, `lineTone` for its
   background and `LineContent` for its text, in either layout.
 - **Previous, next, and Viewed.** `stepChangedFile` opens the file before
-  or after the diff tab's, among the files the list shows through its
+  or after the shown diff tab's, in that same tab, among the files the list shows through its
   filter, going round (`steppedFile`); the title line's buttons and
   Alt+Up and Alt+Down (`takesFileStepKey`, not from a field that edits
   text) call it. `viewed` in the store keeps, by worktree, each file marked
@@ -6480,8 +6483,7 @@ Comparing against a backup is a later step.
   (`readJudgedDiff` in the store), so a note on an unchanged line is not
   sent as outdated.
 - **Unified and Split.** The Unified | Split switch (`DiffLayoutSwitch`),
-  at the end of the worktree's tab row while the diff tab shows, since the
-  diff's title line has no room left, sets `diffLayout` in the saved layout (`chooseDiffLayout`), so the
+  in the diff tab's own header, sets `diffLayout` in the saved layout (`chooseDiffLayout`), so the
   choice is one for every worktree and kept after a restart; Unified until
   one is made. Split puts old lines on the left with their old numbers and
   new lines on the right with their new numbers. `splitRows` in
@@ -6520,7 +6522,8 @@ Comparing against a backup is a later step.
   stopped there, so the side panel stays, and the drag's Escape listener
   leaves keys from the bar alone.
 - **Refreshing.** `ChangesReader` reads the list while the Changes view
-  shows or the diff tab does (`changesWanted`), and again whenever the
+  shows or a diff tab of the selected worktree does, as the shown tab or in
+  any pane (`changesWanted`), and again whenever the
   worktree's status on screen is read again, which is whenever its
   repository reloads: the sidebar's Refresh, the view's own Refresh, or a
   reported change. It always asks with `{ follows: true }`. The open file's
@@ -6779,7 +6782,7 @@ as untracked), or a folder entry such as an untracked nested repository
   marked destructive, so the keyboard starts on Cancel and Escape closes it
   without running anything. It lists the files and the command, says it
   cannot be undone, names a staged file whose unstaged changes go too, and
-  names the file open in the File tab when it has unsaved edits. It runs
+  names a file open in a file tab when it has unsaved edits. It runs
   only for the files as listed when it opened. `discardFiles` in the store
   runs it through the Changes view module's write-then-read path (see
   [the module](#the-changes-view-module)), drops the open file's draft when the discard named it and reads
@@ -7005,7 +7008,7 @@ installed, and what their documentation says about it was not run.
 
 ## The file viewer
 
-The File tab shows one file of a worktree, such as a plan or a report an
+A file tab shows one file of a worktree, such as a plan or a report an
 agent wrote. A Markdown file shows rendered too. Any text file can be
 edited and saved in a small editor.
 
@@ -7046,7 +7049,7 @@ edited and saved in a small editor.
   (20,000) lines is too large. The answer also names the kind of image the
   opening bytes are (`image` on a "read" answer, from `imageTypeOf` in
   `src/shared/image-files.ts`), while `content` stays what the bytes are as
-  text, so the diff tab, bot approval, and saving read an SVG as text as
+  text, so a diff tab, bot approval, and saving read an SVG as text as
   before.
 - **Images.** `imageTypeOf` decides by the opening bytes, never the name:
   the PNG, JPEG, GIF, and WebP signatures, `BM` with a header size BMP
@@ -7066,7 +7069,7 @@ edited and saved in a small editor.
   bytes of a file that claims to be larger. The answer's `content` is
   `{ kind: "image", type, bytes, data }`, `data` being the bytes in base64,
   or null over the limit (a "Too large to show" notice); a file that is no
-  image any more is answered as the text read answers it. The File tab
+  image any more is answered as the text read answers it. A file tab
   shows `data` only as an `<img>` with a `data:` address (`fileImage` in
   `src/mainview/file-view-format.ts`), never placed in the page, so an
   SVG's scripts do not run and its links to elsewhere are not fetched.
@@ -7083,14 +7086,13 @@ edited and saved in a small editor.
   picture is not drawn again. Every new stamp sends the whole image again,
   which is fine for screenshots. The 20 MiB limit has not been tried
   through the desktop window's RPC yet.
-- **In the window.** The open file of each worktree is in the store
-  (`files`, by worktree identity), never saved. The File tab is listed only
-  while its worktree has one (`visibleTabs`); when the selected worktree has
-  none, or its worktree leaves the list, the store shows the Workspace tab
-  instead (`settleTabs`). The numbers and the text are two blocks side by
+- **In the window.** The open files are in the store (`files`, by tab id,
+  each with its worktree), never saved (see
+  [File and diff tabs](#file-and-diff-tabs)). When a worktree leaves the
+  list, its file tabs close (`settleTabs`). The numbers and the text are two blocks side by
   side, not an element per line, so 20,000 lines draw quickly. The latest
-  read of each worktree's file wins.
-- **Opening a file.** "View file" beside a diff in the diff tab, for a
+  read of each tab's file wins.
+- **Opening a file.** "View file" beside a diff in a diff tab, for a
   file that is on disk, or a file in the file explorer (see
   [the file explorer](#the-file-explorer)). In a terminal, a link provider finds paths in each
   row (`findFilePaths` in `src/mainview/terminal-paths.ts`): a name with an
@@ -7191,27 +7193,30 @@ edited and saved in a small editor.
   changed, refs, HEAD, and the index stay, no entry appears beside it, and
   every refusal leaves every file as it was.
 - **Edits in the window.** The `FileView` holds `mode`, `draft`, `saving`,
-  and `saveProblem`, in the store, so a draft outlives the File tab's
+  and `saveProblem`, in the store, so a draft outlives the file tab's
   component. The editor gives back plain new lines (CodeMirror splits lines
   at CR LF, CR, and LF, and joins them with LF), so a file with CR LF is
   edited as `editableText` and saved as `textToSave`, and saving unedited
   text writes the same bytes. `hasUnsavedEdits` decides when to ask: before
-  `closeFile`, `loadFromDisk`, and `openFile` of another path, which leave
-  an `unsaved-file` dialog instead. It also decides whether the File tab has
-  its unsaved mark (`Workspace.tsx`): a dot that is a character, so forced
-  colors keep it, beside `.tab-label` rather than in it, hidden from
-  assistive technology, which hears "(unsaved)" instead. The store tells the
+  `closeFile` and `loadFromDisk`, which leave an `unsaved-file` dialog,
+  naming the tab, instead. `openFile` of another path never asks: a tab with
+  unsaved edits is kept, so it is never the preview a single click replaces.
+  It also decides whether a file tab has its unsaved mark (`DocChip` in
+  `src/mainview/components/DocTabs.tsx`): a dot that is a character, so
+  forced colors keep it, beside `.session-name` rather than in it, hidden
+  from assistive technology, which hears "(unsaved)" instead. The store tells the
   main process how many files hold unsaved edits (`reportUnsavedFiles`, the
   `unsavedFiles` message); the quit guard asks while that is above zero as it
   does while sessions run, and Restart now and restarting into an update ask
   in the window.
-- **Keeping up with the disk.** There is no Read again: the open file of
-  the File tab that shows is checked while the window shows, at once when
-  it comes into view and then `FILE_CHECK_MILLISECONDS` (2 s) after the
-  last check answered, or ten times as long as that check took
-  (`checkOpenFile` in `src/mainview/store/file-viewer.ts`; see
-  [the file viewer module](#the-file-viewer-module)). Only that file:
-  another worktree's open file is checked when its tab shows. A check is
+- **Keeping up with the disk.** There is no Read again: the file of each
+  file tab of the selected worktree that shows, as its shown tab or in any
+  pane, is checked while the window and the Workspace tab show, at once
+  when it comes into view and then `FILE_CHECK_MILLISECONDS` (2 s) after
+  the last check answered, or ten times as long as that check took
+  (`checkOpenFiles` in `src/mainview/store/file-viewer.ts`; see
+  [the file viewer module](#the-file-viewer-module)). Only those files:
+  another file is checked when its tab shows. A check is
   `readFileStamp` on the `Engine` contract (`stamp` in
   `src/bun/worktree-files.ts`): the device, inode, size, and modification
   and change times in nanoseconds of the file, links followed, or the kind
@@ -7232,7 +7237,7 @@ edited and saved in a small editor.
   again. With unsaved edits, the file as read and the draft stay, so a
   save still checks against the text the edits started from, and the view
   gets `diskChange` ("changed", or "deleted" for a missing file), which the
-  File tab shows as a note with Load from disk (`loadFromDisk`, which asks
+  file tab shows as a note with Load from disk (`loadFromDisk`, which asks
   first) and Save over it. That holds for a file that became a link leading
   out too. Undoing every edit (`changeDraft`) or Discard reads it again,
   and any save that worked clears it. A read that fails, or finds the
@@ -7433,8 +7438,8 @@ edited and saved in a small editor.
 
 ### The file viewer module
 
-`src/mainview/store/file-viewer.ts` owns the order between the File tab's
-reads, disk checks, and saves. The store composes it (`createFileViewer`)
+`src/mainview/store/file-viewer.ts` owns the order between each file tab's
+reads, disk checks, and saves, by tab id. The store composes it (`createFileViewer`)
 and keeps its members (`loadFromDisk`, `changeDraft`, `saveFile`,
 `discardEdits`, `fileEditMemory`) as thin layers over it; the store keeps
 what asks the person first (`mayDropDraft`) and what opens and closes a
@@ -7488,7 +7493,7 @@ and `follow` last.
 
 The side panel beside the workspace shows the chops, or the selected
 worktree's files or changes, as the person chooses. The files are a tree of the
-worktree's folders that opens a file in the File tab, so a file an agent
+worktree's folders that opens a file in a file tab, so a file an agent
 wrote and never mentioned can be found.
 
 - **The capability.** `listWorktreeFolder({ repository, worktree, folder,
@@ -7686,7 +7691,7 @@ wrote and never mentioned can be found.
 ## Quick open
 
 Ctrl+P (Cmd+P), or the key set in Settings, Shortcuts, opens a box over
-every file of the selected worktree, to open one by name in the File tab.
+every file of the selected worktree, to open one by name in a file tab.
 
 - **The capability.** `listWorktreeFiles({ repository, worktree, ignored })`
   on the `Engine` contract lists the whole worktree at once. Types and pure
@@ -7749,7 +7754,7 @@ every file of the selected worktree, to open one by name in the File tab.
 
 Ctrl+Shift+F (Cmd+Shift+F), or the key set in Settings, Shortcuts, opens a
 box over the text of every file of the selected worktree, to open a
-matching line in the File tab (issue 734).
+matching line in a file tab (issue 734).
 
 - **The capability.** `searchWorktreeText({ repository, worktree, query, wholeWord? })`
   on the `Engine` contract answers the matching lines, and
@@ -7842,7 +7847,7 @@ matching line in the File tab (issue 734).
 
 ## Review notes
 
-Notes on lines of a diff in the diff tab, sent to an agent as one
+Notes on lines of a diff in a diff tab, sent to an agent as one
 message, kept in the Review section at the foot of the side panel's
 Changes view (`ReviewSection`). The rules are pure, in `src/shared/review.ts`; the words and the
 choice of agent are in `src/mainview/review-format.ts` and
@@ -8288,7 +8293,7 @@ each starts when it is shown.
   window gets the focus back, `src/mainview/focus-return.ts` decides where
   the keyboard goes (`returnTarget`, pure): an open dialog keeps it, what had
   it, or had it when the window lost the focus, keeps it while it is in the
-  page and drawn, then the File tab's editor, then the shown terminal. It
+  page and drawn, then the shown file tab's editor, then the shown terminal. It
   acts in the window's `focus` event, and once more after the first click
   when that click left the keyboard on the page.
 - **Terminal appearance.** The `terminal`
@@ -9193,6 +9198,72 @@ pane looks as the tab did before.
   `tests/multiplexers.test.tsx`, `tests/terminals.test.ts`,
   `tests/shortcuts.test.ts`, `tests/shortcuts-section.test.tsx`,
   `tests/preferences.test.ts`, `tests/phone-action-params.test.ts`.
+
+### File and diff tabs
+
+Since issue 746 an open file and an open diff are tabs of the Workspace
+panes, beside the sessions' chips, where the top row once had one File tab
+and one diff tab per worktree.
+
+- **Ids.** File and diff tabs share one id space, `doc-1`, `doc-2`, and so
+  on (`newDocId` in the store), and their ids sit in the layout's groups
+  beside session ids. `files` and `diffs` in the store are by tab id; each
+  `FileView` and `DiffTab` holds its worktree and whether it is a preview.
+  `docsOf`, `fileTabsOf`, and `docById` in `src/mainview/store/state.ts`
+  read them; `docsOf` orders a worktree's tabs as they were opened.
+- **What shows.** `shownDocs` holds, by worktree, the file or diff tab its
+  chosen tab is, beside `shownSessions` for sessions (`shownDoc`);
+  `sessionOnScreen` is null while a doc shows. `showSession` takes a doc id
+  too and passes it to `showDoc`, which selects a diff tab's file so its
+  diff is read. Choosing a session's chip, the sidebar's jump, and an
+  editor session clear the worktree's `shownDocs`.
+- **Preview and kept.** `openFile` and `selectChangedFile` reuse the tab
+  open on the same file; else a single click takes the worktree's preview
+  tab without unsaved edits (`previewToReplace`: the shown doc first), in
+  place, keeping its id, so its place in its pane stays; else a new id
+  joins the focused group through `reconcile`. A `sticky` open (a double
+  click) never takes the preview and opens a kept tab. `keepTab` keeps a
+  preview: a double click on its chip, typing (`changeDraft` once the file
+  has unsaved edits), and a drag to another pane (`keepMoved` in
+  `src/mainview/tiling/layout-state.ts`, through `host.keep`). A step to
+  the next or previous file (`stepChangedFile`) takes the shown diff tab
+  along, kept or not.
+- **Panes from the store.** `src/mainview/store/panes.ts` reads the
+  layouts directly (`getLayout`): the focused group's tabs, each group's
+  shown tab (`visibleTabs`, so a file in sight in any pane is checked for
+  changes on disk and a diff in sight asks for the changes), and the tab a
+  closed one gives way to (`shownAfterClose`: its group's most recent). A
+  worktree with no layout yet is one pane holding every tab. The store
+  hears layout changes (`subscribeLayouts`) so the disk checks follow the
+  panes.
+- **Closing.** `closeFile` asks first with unsaved edits (the
+  `unsaved-file` dialog names the tab id); `closeDiff` clears
+  `changes.selected` when it was that tab's file. `closedDocsIn` in
+  `src/mainview/store/doc-tabs.ts` takes tabs away, several at once as a
+  read or a switch of "Compare with" closes them, and where one showed,
+  shows what `shownAfterClose` gives past all of them; when its pane is
+  left with nothing, a doc another pane shows, then the chosen chip, then
+  the newest open doc (`nextShown`). Another doc goes through `shownDocs`,
+  a session through `shownSessions`.
+- **Drawing.** `src/mainview/components/DocTabs.tsx` draws a doc's chip
+  (`DocChip`: name in italics for a preview, the file's icon or a "diff"
+  mark, the unsaved dot, the pin; drag, double click, arrows, Delete,
+  middle click, and the tab menu without Rename) and its pane
+  (`DocPane`: a `FileViewer` or a `DiffTab`, under `[data-doc]`). The
+  sessions' chips and the docs' share their key and middle-click handling
+  (`src/mainview/components/chip-events.ts`). `TerminalPanel.tsx` lists a
+  worktree's chips and docs together, and `tiling.tsx` gives a doc's pane
+  its content (`doc` before `sleeping`) and focuses its editor, rendered
+  Markdown, or diff, in that order before any button (`focusTab`).
+- **Limits.** One diff is read at a time (`changes.selected`), so a second
+  diff tab in sight says so and offers "Show this diff". When the diff read
+  goes out of sight, as when a chip shows over it, a diff tab still in
+  sight is read instead (`readSeenDiff`, run after every layout change and
+  after `closeDiff`), and the list's reads prefer a diff in sight
+  (`readDiffTab`). Closing a diff no
+  longer goes back to the Review or Pull request tab it was opened from.
+  Editor jumps (go to definition, go back) stay by worktree. Like the
+  layout, the tabs are in memory only.
 
 ## Agent sessions
 
