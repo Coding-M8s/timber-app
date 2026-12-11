@@ -109,9 +109,37 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 		expect(await page.evaluate<boolean>(`document.querySelector(".changes-files [role=alert]") === null`)).toBe(true);
 	}, 30_000);
 
+	test("the list's Stage all stages Unstaged and Untracked in one press, leaves the conflict, and the keyboard goes to the first file staged", async () => {
+		const all = `document.querySelector(".changes-bar .changes-stage-all")`;
+		expect(await page.evaluate<string>(`${all}.title`)).toBe("Runs git add -- src/total.ts src/lines.ts notes/todo.md");
+		expect(await page.evaluate<string>(`${all}.getAttribute("aria-label")`)).toBe("Stage all: 3 files");
+		await page.evaluate(`${all}.focus()`);
+		await page.press("Enter");
+		await page.until(`document.querySelectorAll(".change-group[aria-label=Staged] .change-file").length === 4`, "every unstaged and untracked file was staged");
+		expect(await page.evaluate<string[]>(`${ENGINE}.indexWrites().map(write => write.command)`)).toEqual(["git add -- src/total.ts src/lines.ts notes/todo.md"]);
+		expect(await page.evaluate<number>(`document.querySelectorAll(".change-group[aria-label='Merge conflicts'] .change-file").length`)).toBe(1);
+		expect(await page.evaluate<boolean>(`${all} === null`)).toBe(true);
+		await page.until(`${FOCUSED} === "Staged src/total.ts"`, "the keyboard went to the first file staged");
+	}, 30_000);
+
+	test("at the panel's narrowest the bar keeps Stage all and Refresh inside it, the count giving way", async () => {
+		await page.evaluate(`${STORE}.resizeChopsPanel(0)`);
+		await page.until(`document.querySelector(".changes-panel").getBoundingClientRect().width <= 260`, "the panel went to its narrowest");
+		const fits = await page.evaluate<boolean>(`(() => {
+			const bar = document.querySelector(".changes-bar");
+			const box = bar.getBoundingClientRect();
+			const inside = [...bar.querySelectorAll(".text-button")].every(button => {
+				const own = button.getBoundingClientRect();
+				return own.left >= box.left && own.right <= box.right && own.top >= box.top && own.bottom <= box.bottom;
+			});
+			return inside && bar.querySelectorAll(".text-button").length === 2 && bar.scrollWidth <= bar.clientWidth;
+		})()`);
+		expect(fits).toBe(true);
+	}, 30_000);
+
 	test("Base shows no write buttons", async () => {
 		await page.evaluate(`${STORE}.compareChanges("base")`);
 		await page.until(`${STORE}.getState().changes?.compared === "base" && document.querySelectorAll(".change-file").length > 0`, "Base was listed");
-		expect(await page.evaluate<number>(`document.querySelectorAll(".change-file-action, .change-group-action").length`)).toBe(0);
+		expect(await page.evaluate<number>(`document.querySelectorAll(".change-file-action, .change-group-action, .changes-stage-all").length`)).toBe(0);
 	}, 30_000);
 });

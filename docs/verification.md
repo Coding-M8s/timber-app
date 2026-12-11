@@ -13808,3 +13808,32 @@ WSL Ubuntu with Bun 1.4.2 and Git on a copy of the worktree:
   opening the row after the last hunk in Unified and Split. It skips on
   Windows, and WSL has no browser installed. CI runs it. The desktop app was
   not opened.
+
+## Stage all of the whole Uncommitted list (issue 752)
+
+Run on 2026-12-11, Linux with Bun 1.4.5 and Git:
+
+- `bun run test tests/stage-files.test.tsx tests/changes-list-parts.test.ts
+  tests/changes-panel.test.tsx tests/changes-tab.test.tsx`: 95 passed, 0
+  failed. Among them the helper that picks every file of Unstaged and
+  Untracked in the list's order and never a conflict, with its label; the
+  button in the bar with the counts, its tooltip the command and its label
+  the count; the filter narrowing it and hiding it; none in Base; waiting
+  while a write runs; one `git add` that leaves the conflict; a failure
+  shown as "Could not stage" with nothing moved; and every write button's
+  command matching its tooltip, the new one included.
+- `bun run test tests/index-writes.test.ts`: 16 passed, 0 failed. In real
+  repositories: a merge with a conflict and a file the merge staged, an
+  unstaged edit, a deletion, and an untracked file; the helper picked the
+  three from the real listing, one `git add` staged them, the conflict
+  stayed unmerged, and the files on disk, the refs, HEAD, and the stash of
+  both checkouts stayed as they were. A second repository checked that only
+  the files through the filter were staged.
+- `bun run test tests/stage-files-browser.test.ts`: 7 passed, 0 failed, in
+  headless Chrome. Enter on the list's Stage all staged the three files in
+  one command, left Merge conflicts, and moved the keyboard to the first
+  file staged; at the panel's narrowest both Stage all and Refresh stayed
+  inside the bar, which did not overflow.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.
+- Not run: the desktop app, Windows, and macOS.

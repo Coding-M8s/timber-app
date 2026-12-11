@@ -4,6 +4,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFileChanges } from "../src/bun/file-changes";
+import { filterFiles, listStageAll } from "../src/mainview/changes-format";
 import { createGitWrites } from "../src/bun/git-writes";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import type { FileChange, FileChangeTarget } from "../src/shared/file-changes";
@@ -220,6 +221,48 @@ describe.skipIf(windows)("staging and unstaging in real repositories", () => {
 		// MERGE_HEAD stays: marking resolved does not commit the merge.
 		expect(snapshot(sampled.linked)).toBe(resolved);
 		expect(git(sampled.linked, "rev-parse", "-q", "--verify", "MERGE_HEAD").trim()).toMatch(/^[0-9a-f]{40}$/);
+	});
+
+	test("the list's Stage all stages every unstaged and untracked file in one git add, and leaves the conflict and what was staged", async () => {
+		const sampled = sample("stage-all", linked => {
+			writeFileSync(join(linked, "keep.txt"), "ours\n");
+			git(linked, "commit", "-am", "Ours");
+			git(linked, "checkout", "-q", "-b", "theirs", "main");
+			writeFileSync(join(linked, "keep.txt"), "theirs\n");
+			writeFileSync(join(linked, "from theirs.txt"), "theirs\n");
+			git(linked, "add", "--all");
+			git(linked, "commit", "-m", "Theirs");
+			git(linked, "checkout", "-q", "feat/x");
+			// keep.txt conflicts; the merge stages "from theirs.txt".
+			Bun.spawnSync(["git", "-C", linked, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "merge", "theirs"]);
+			writeFileSync(join(linked, "old name.txt"), "a\nb\nc\nd\ne\nf\n");
+			unlinkSync(join(linked, "gone.txt"));
+			mkdirSync(join(linked, "new folder"));
+			writeFileSync(join(linked, "new folder", "note.md"), "new\n");
+		});
+		const picked = listStageAll((await listed(sampled)).files)!;
+		expect(picked.files.map(file => `${file.area} ${file.path}`)).toEqual(["unstaged gone.txt", "unstaged old name.txt", "untracked new folder/note.md"]);
+		const before = snapshot(sampled.linked);
+		const primaryBefore = snapshot(sampled.primary);
+		const answer = await write(sampled, "stage", picked.files);
+		expect(answer).toEqual({ outcome: "written", command: "git add -- gone.txt 'old name.txt' 'new folder/note.md'" });
+		expect(sampled.written).toEqual([sampled.primary]);
+		const after = (await listed(sampled)).files.map(file => `${file.area} ${file.path}`).sort();
+		expect(after).toEqual(["conflicted keep.txt", "staged from theirs.txt", "staged gone.txt", "staged new folder/note.md", "staged old name.txt"]);
+		expect(git(sampled.linked, "ls-files", "-u", "--", "keep.txt").trim()).not.toBe("");
+		expect(snapshot(sampled.linked)).toBe(before);
+		expect(snapshot(sampled.primary)).toBe(primaryBefore);
+	});
+
+	test("the list's Stage all stages only what the filter shows", async () => {
+		const sampled = sample("stage-all-filtered", linked => {
+			writeFileSync(join(linked, "keep.txt"), "one\ntwo\n");
+			writeFileSync(join(linked, "notes.md"), "new\n");
+			writeFileSync(join(linked, "other.txt"), "new\n");
+		});
+		const picked = listStageAll(filterFiles((await listed(sampled)).files, ".txt"))!;
+		expect(await write(sampled, "stage", picked.files)).toEqual({ outcome: "written", command: "git add -- keep.txt other.txt" });
+		expect((await listed(sampled)).files.map(file => `${file.area} ${file.path}`).sort()).toEqual(["staged keep.txt", "staged other.txt", "untracked notes.md"]);
 	});
 
 	test("unstages before the first commit with git rm --cached -f, leaving the files as they are on disk", async () => {

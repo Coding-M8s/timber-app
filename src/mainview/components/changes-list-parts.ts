@@ -4,7 +4,7 @@ import type { Worktree } from "../../shared/model";
 import { chosenComparison } from "../../shared/layout";
 import {
 	AREA_TITLES, INDEX_KEY, INDEX_KEY_NAME, KIND_LABELS, REFRESHING_CHANGES, baseUnavailable, describeComparison, describeFileCounts, describeFilterResult, fileIndexAction, fileKey,
-	filterFiles, speakLineCounts, splitPath, totalLineCounts,
+	filterFiles, listStageAll, speakLineCounts, splitPath, totalLineCounts,
 } from "../changes-format";
 import { DISCARD_KEY, DISCARD_KEY_NAME } from "../discard-format";
 import type { AppState, ChangesView } from "../store/state";
@@ -101,10 +101,12 @@ export function describeWorktreeChanges(state: Pick<AppState, "changes" | "layou
 
 /** The files through the filter, their counts, and what shows in the list's place. */
 function listedFiles(view: ChangesView | null, files: readonly FileChange[] | null, filter: string) {
-	if (files === null) return { shownFiles: null, totals: null, filterResult: "", countText: "Reading changes", listing: null };
+	if (files === null) return { shownFiles: null, totals: null, filterResult: "", countText: "Reading changes", listing: null, stageAll: null };
 	const shownFiles = filterFiles(files, filter);
 	return {
 		shownFiles,
+		/** The list's own Stage all, with Uncommitted only: Base is review only. */
+		stageAll: view?.compared === "uncommitted" ? listStageAll(shownFiles) : null,
 		/** The line counts of every file, or null when there are none to count. */
 		totals: files.length > 0 ? totalLineCounts(files) : null,
 		filterResult: describeFilterResult(shownFiles.length, files.length, filter),

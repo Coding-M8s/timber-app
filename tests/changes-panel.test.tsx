@@ -82,7 +82,7 @@ describe("the side panel's Changes view", () => {
 		expect(markup).toContain('data-view="changes"');
 		expect(markup).toContain('<span class="changes-compare-label" aria-hidden="true">Compare with</span>');
 		expect(markup).toContain(">Change base…</button>");
-		expect(markup).toContain('<span class="changes-count" role="status">2 unstaged<span class="visually-hidden">, 4 lines added, 2 removed</span></span>');
+		expect(markup).toContain('<span class="changes-count" role="status" title="2 unstaged">2 unstaged<span class="visually-hidden">, 4 lines added, 2 removed</span></span>');
 		expect(markup).toMatch(/>Refresh<\/button>/);
 		expect(markup).toContain('aria-label="src/deep/b.ts, Modified, Unstaged, 2 lines added, 1 removed"');
 		expect(markup).toContain('<section class="review-panel" aria-label="Review">');

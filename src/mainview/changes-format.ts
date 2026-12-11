@@ -308,6 +308,18 @@ export function groupIndexAction(area: ChangeArea): { action: IndexAction; label
 	return { action: one.action, label: area === "conflicted" ? "Mark all resolved" : `${one.label} all` };
 }
 
+/**
+ * The Stage all of the whole Uncommitted list: every file of `shown` (the
+ * files through the filter) in Unstaged and Untracked, in the list's order,
+ * with its label, which says how many. Never a conflict: marking one resolved
+ * stays with its own group's Mark all resolved. Null when there is none.
+ */
+export function listStageAll(shown: readonly FileChange[]): { files: FileChange[]; label: string } | null {
+	const files = listedOrder(shown).filter(file => file.area === "unstaged" || file.area === "untracked");
+	if (files.length === 0) return null;
+	return { files, label: `Stage all: ${files.length} ${files.length === 1 ? "file" : "files"}` };
+}
+
 /** A write button's tooltip: the exact command it runs, before it runs. */
 export const describeIndexCommand = (command: GitCommand) => `Runs ${describeGitCommand(command)}`;
 
