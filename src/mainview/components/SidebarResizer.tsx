@@ -1,7 +1,8 @@
-import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../../shared/layout";
 import { sidebarWidthAfterDrag, sidebarWidthAfterKey } from "../shell";
 import { useAppState, useStore } from "../store/react";
+import { useEdgeDrag } from "./edge-drag";
 
 /** The `id` of the sidebar, which the handle says it controls. */
 export const SIDEBAR_ID = "sidebar";
@@ -17,27 +18,11 @@ export function SidebarResizer() {
 	const state = useAppState();
 	const width = state.layout.sidebarWidth;
 	const side = state.preferences.sidebarSide;
-	const drag = useRef<{ x: number; width: number } | null>(null);
-	const [dragging, setDragging] = useState(false);
-
-	const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-		if (event.button !== 0) return;
-		// Keeps the drag from selecting text on the way.
-		event.preventDefault();
-		event.currentTarget.setPointerCapture(event.pointerId);
-		drag.current = { x: event.clientX, width };
-		setDragging(true);
-	};
-	const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
-		const start = drag.current;
-		if (start) store.resizeSidebar(sidebarWidthAfterDrag(start.width, event.clientX - start.x, side));
-	};
-	const endDrag = () => {
-		if (!drag.current) return;
-		drag.current = null;
-		setDragging(false);
-		void store.saveLayout();
-	};
+	const { dragging, startDrag, moveDrag, endDrag } = useEdgeDrag({
+		startWidth: () => width,
+		resize: (from, moved) => store.resizeSidebar(sidebarWidthAfterDrag(from, moved, side)),
+		save: () => void store.saveLayout(),
+	});
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		// From the store, not from the last render: keys can arrive faster than the window is drawn again.
 		const current = store.getState();

@@ -1,5 +1,5 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { rowAfterKey } from "../palette";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { onMenuKey } from "./menu-keys";
 import { type PanelMenuPlace, panelMenuPlace } from "../side-panel-format";
 import type { SidePanelView } from "../../shared/layout";
 import { RAIL_ICONS } from "./SidePanelRail";
@@ -135,19 +135,6 @@ export function PanelMenu({ label, items, disabled = null, focusTarget = false }
 		setOpen(false);
 		if (focusBack) button.current?.focus();
 	};
-	const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-		const entries = [...(menu.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])];
-		if (event.key === "Escape" || event.key === "Tab") {
-			if (event.key === "Escape") event.preventDefault();
-			event.stopPropagation();
-			close(event.key === "Escape");
-			return;
-		}
-		const next = rowAfterKey(entries.length, Math.max(entries.indexOf(document.activeElement as HTMLElement), 0), event.key);
-		if (next === null) return;
-		event.preventDefault();
-		entries[next]?.focus();
-	};
 	return (
 		<span className="side-panel-menu-anchor">
 			<button
@@ -179,7 +166,7 @@ export function PanelMenu({ label, items, disabled = null, focusTarget = false }
 					style={place}
 					role="menu"
 					aria-label={label}
-					onKeyDown={onKeyDown}
+					onKeyDown={event => onMenuKey(event, false, close)}
 					onBlur={event => {
 						if (!event.currentTarget.contains(event.relatedTarget as Node | null) && event.relatedTarget !== button.current) setOpen(false);
 					}}

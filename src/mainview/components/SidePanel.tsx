@@ -1,4 +1,4 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, createContext, useContext, useEffect } from "react";
 import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../../shared/layout";
 import type { SidePanelSide } from "../../shared/preferences";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
@@ -7,6 +7,7 @@ import { chopsWidthAfterDrag, chopsWidthAfterKey } from "../shell";
 import { useAppState, useStore } from "../store/react";
 import { sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
+import { useEdgeDrag } from "./edge-drag";
 
 /*
  * The side panel beside the workspace, which shows the files, the changes,
@@ -160,27 +161,12 @@ export function SidePanelResizer() {
 	const width = state.layout.chopsWidth;
 	const view = sidePanelView(state);
 	const name = SIDE_PANEL_VIEW_LABELS[view];
-	const drag = useRef<{ x: number; width: number } | null>(null);
-	const [dragging, setDragging] = useState(false);
-
-	const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-		if (event.button !== 0) return;
-		event.preventDefault();
-		event.currentTarget.setPointerCapture(event.pointerId);
+	const { dragging, startDrag, moveDrag, endDrag } = useEdgeDrag({
 		// From the width on screen: a narrow window can draw the panel narrower than the saved width.
-		drag.current = { x: event.clientX, width: drawnWidth(store.getState().layout.chopsWidth) };
-		setDragging(true);
-	};
-	const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
-		const start = drag.current;
-		if (start) store.resizeChopsPanel(chopsWidthAfterDrag(start.width, event.clientX - start.x, side));
-	};
-	const endDrag = () => {
-		if (!drag.current) return;
-		drag.current = null;
-		setDragging(false);
-		void store.saveLayout();
-	};
+		startWidth: () => drawnWidth(store.getState().layout.chopsWidth),
+		resize: (from, moved) => store.resizeChopsPanel(chopsWidthAfterDrag(from, moved, side)),
+		save: () => void store.saveLayout(),
+	});
 	const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		// From the store, not from the last render: keys can arrive faster than the window is drawn again.
 		const next = chopsWidthAfterKey(drawnWidth(store.getState().layout.chopsWidth), event.key, side, event.shiftKey);

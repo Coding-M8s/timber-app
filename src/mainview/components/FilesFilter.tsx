@@ -4,7 +4,7 @@ import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
 import { iconFor } from "../file-icons";
 import { MAX_FILTERED_FILES, describeNoFilteredFiles, filteredFileRows } from "../files-panel-format";
 import { worktreeLabel } from "../format";
-import { rowAfterKey } from "../palette";
+import { filteredListKey } from "../side-panel-format";
 import type { currentAppearance } from "../theme-apply";
 import { useStore } from "../store/react";
 import type { AppStore } from "../store/store";
@@ -65,15 +65,11 @@ export function useFileFilter(store: AppStore, worktreeId: string | null): FileF
 function onListKey(event: ReactKeyboardEvent<HTMLUListElement>, open: (path: string) => void) {
 	const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-filtered-row]")];
 	const at = rows.indexOf(document.activeElement as HTMLElement);
-	if (event.key === "Enter" && at >= 0 && rows[at]!.dataset.folder !== "true") {
-		event.preventDefault();
-		open(rows[at]!.dataset.filteredRow!);
-		return;
-	}
-	const next = rowAfterKey(rows.length, Math.max(at, 0), event.key);
-	if (next === null) return;
+	const action = filteredListKey(event.key, at, rows.length, rows[at]?.dataset.folder === "true");
+	if (action === null) return;
 	event.preventDefault();
-	rows[next]!.focus();
+	if (action.kind === "open") open(rows[at]!.dataset.filteredRow!);
+	else rows[action.to]!.focus();
 }
 
 /** The matching files in place of the tree. */
