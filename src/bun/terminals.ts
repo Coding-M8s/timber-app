@@ -33,7 +33,7 @@ import { killProcessTree, sessionMembers, signalEach, signalGroup } from "./proc
 import { type PseudoTerminal, type StartPseudoTerminal, startPseudoTerminal } from "./pseudo-terminal";
 import { messageOf } from "../shared/error-message";
 import {
-	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
 } from "../shared/open-request";
 import { batchRefusal, conversationPick, deliveredTextOf, lookupRefusal, nextPromptWait, savedPartsOf, sessionBaseOf } from "./terminals-parts";
 
@@ -1415,13 +1415,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/**
 	 * A workflow's agent is what Timber reports now, never what the window saw
 	 * when it was picked: the command Timber gives, else the agent the person
-	 * picked. `agent` is the one asked for already, kept when the request names
-	 * no workflow.
+	 * picked. An override (issue 769) starts the picked agent and reads no
+	 * workflow. `agent` is the one asked for already, kept when the request
+	 * names no workflow.
 	 */
 	async function workflowOf(request: OpenTerminalRequest, agent: AgentSetting | null): Promise<{ ok: true; launch: AgentLaunch | null; agent: AgentSetting | null } | OpenRefusal> {
 		const workflowAgent = request.workflowAgent;
 		if (workflowAgent === undefined) return { ok: true, launch: null, agent };
-		const list = await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${messageOf(error)}.` }));
+		const list = overridesWorkflow(workflowAgent) ? null : await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${messageOf(error)}.` }));
 		const chosen = workflowAgentOf({ repository: request.repository, workflowAgent }, list);
 		if (!chosen.ok) return chosen;
 		if (chosen.command !== null) return { ok: true, launch: launchOfWorkflow(workflowAgent.workflow, chosen.command), agent };

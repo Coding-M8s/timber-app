@@ -186,6 +186,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 			setupWait={state.setupWaits[repository.path]}
 			onSelect={controller.select}
 			onPickAgent={controller.pickAgent}
+			onEditPrompt={controller.editPrompt}
 			onSubmit={chosen => void submit(chosen)}
 			onClose={() => store.closeDialog()}
 		/>

@@ -3,7 +3,9 @@ import { issueLinkSelector } from "../shared/issue-trackers";
 import type { OpenWorktreeRequest, ReportedWorktree } from "../shared/model";
 import { displayText } from "../shared/timber-record";
 import { reportedLabel } from "./components/worktree-modes/new-branch-model";
-import { type AgentPlan, plannedAgent } from "./components/worktree-modes/agent-choice";
+import type { AgentSetting } from "../shared/agent";
+import type { AgentLocation } from "../shared/agent-lookup";
+import { type AgentPlan, type WorkflowOverride, plannedAgent } from "./components/worktree-modes/agent-choice";
 import { type WorkflowOptions, workflowPart } from "./components/worktree-modes/workflow-choice";
 
 /**
@@ -106,16 +108,24 @@ export function describeUnlisted(setupSkipped: boolean, agent: string | null = n
 		: `The list does not show it yet, so its Pull request tab is not shown and ${missed.join(" and ")} did not start. Refresh the list.`;
 }
 
+/** The saved agents and multiplexers Check out PR's Agent field offers, and their marks. */
+export interface CheckOutAgents {
+	agents: readonly AgentSetting[];
+	multiplexers: readonly AgentSetting[];
+	locations: readonly AgentLocation[] | null;
+}
+
 /**
  * Where the agent Check out PR starts once it created the worktree comes
- * from (`startingAgent` names it). The dialog has no Agent field, so the
- * pick is always None: only a workflow that sets an agent's command starts
- * one. No workflow, one that turns the agent off, one that leaves it unset,
- * and one the list does not have start none, as a check out did before
- * workflows (issue 539).
+ * from (`startingAgent` names it). The pick is always None: only a workflow
+ * that sets an agent's command starts one, unless `override` picks another
+ * agent in its place, as the Agent field shows only for such a workflow, or
+ * for one that turns the agent off, where an agent can be picked too (issue
+ * 769). No workflow, one that leaves the agent unset, and one the list does
+ * not have start none, as a check out did before workflows (issue 539).
  */
-export function checkOutPlan(workflows: WorkflowOptions, workflow: string | null): AgentPlan {
-	return plannedAgent([], null, null, workflows, workflow, null);
+export function checkOutPlan(workflows: WorkflowOptions, workflow: string | null, saved: CheckOutAgents | null = null, override: WorkflowOverride = undefined): AgentPlan {
+	return plannedAgent(saved?.agents ?? [], saved?.locations ?? null, null, workflows, workflow, null, saved?.multiplexers ?? [], override);
 }
 
 /** The pull request the dialog starts on: the first one that can be opened, else the first. */

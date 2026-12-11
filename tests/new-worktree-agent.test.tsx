@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
-import { agentOptionLabel, agentPickHint, chosenAgent, followUps, plannedAgent, runAndStart, startingAgent } from "../src/mainview/components/worktree-modes/agent-choice";
+import { agentOptionLabel, agentPickHint, chosenAgent, followUps, plannedAgent, runAndStart, startingAgent, withEditedPrompt, workflowAgentHint, workflowPromptOf } from "../src/mainview/components/worktree-modes/agent-choice";
 import { createWorktreeDialogController, pickOfOption } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { existingBranchMode } from "../src/mainview/components/worktree-modes/existing-branch";
 import { createExistingBranchForm } from "../src/mainview/components/worktree-modes/existing-branch-form";
@@ -218,6 +218,86 @@ describe("the agent a workflow sets", () => {
 		expect(startingAgent({ source: "pick", agent: { name: "Codex", command: "codex" }, workflow: "review", unread: true })).toEqual({
 			label: "Codex (or the review workflow's agent, if it sets one)", command: "codex", session: { kind: "workflow", workflow: "review", agent: "Codex" },
 		});
+	});
+
+	describe("an agent picked in place of the workflow's (issue 769)", () => {
+		const TMUX = { name: "tmux", command: "tmux new -A -s {session}" };
+
+		test("a saved agent or a multiplexer overrides a command or None; None overrides a command only", () => {
+			const decided = { kind: "command" as const, command: "claude --permission-mode plan --note 'two words'" };
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [], "Claude Code")).toEqual({ source: "override", workflow: "review", decided, agent: DEFAULT_AGENTS[0]!, multiplexer: false, prompt: "" });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [TMUX], "tmux")).toEqual({ source: "override", workflow: "review", decided, agent: TMUX, multiplexer: true, prompt: "" });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [], null)).toEqual({ source: "override", workflow: "review", decided, agent: null, multiplexer: false, prompt: "" });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "triage", null, [], "Codex")).toEqual({ source: "override", workflow: "triage", decided: { kind: "none" }, agent: DEFAULT_AGENTS[1]!, multiplexer: false, prompt: "" });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "triage", null, [], null)).toEqual({ source: "workflow", workflow: "triage", kind: "none" });
+		});
+
+		test("no override, or a name no longer saved, keeps the workflow's choice; a workflow that sets none, or is unread, ignores it", () => {
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [], undefined)).toMatchObject({ source: "workflow", kind: "command" });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null, [], "Gone")).toMatchObject({ source: "workflow", kind: "command" });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "explore", null, [], "Claude Code")).toEqual({ source: "pick", agent: DEFAULT_AGENTS[1]!, workflow: "explore", unread: false });
+			expect(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", undefined, "review", null, [], "Claude Code")).toEqual({ source: "pick", agent: DEFAULT_AGENTS[1]!, workflow: "review", unread: true });
+		});
+
+		test("an override starts the picked agent, named as an override; a multiplexer starts as a saved one; None starts nothing", () => {
+			const decided = { kind: "command" as const, command: "claude" };
+			expect(startingAgent({ source: "override", workflow: "review", decided, agent: { name: "Codex", command: "codex" }, multiplexer: false, prompt: "" })).toEqual({
+				label: "Codex", command: "codex", session: { kind: "workflow", workflow: "review", agent: "Codex", override: true },
+			});
+			expect(startingAgent({ source: "override", workflow: "review", decided, agent: TMUX, multiplexer: true, prompt: "" })?.session).toEqual({ kind: "saved", name: "tmux" });
+			expect(startingAgent({ source: "override", workflow: "review", decided, agent: null, multiplexer: false, prompt: "" })).toBeNull();
+		});
+
+		test("the prompt is read from the workflow's arguments: the last one, unless it is an option or an option's value", () => {
+			expect(workflowPromptOf(["/loop-review"])).toBe("/loop-review");
+			expect(workflowPromptOf(["--permission-mode", "plan", "Review the open PR"])).toBe("Review the open PR");
+			expect(workflowPromptOf(["--model=opus", "Fix the bug"])).toBe("Fix the bug");
+			expect(workflowPromptOf(["--permission-mode", "plan"])).toBe("");
+			expect(workflowPromptOf(["--yolo"])).toBe("");
+			expect(workflowPromptOf([])).toBe("");
+		});
+
+		test("an agent picked in place of a command gets its prompt, which the person can edit, and the footer shows it", () => {
+			const prompting = { ...WORKFLOWS, workflows: [{ name: "review", description: null, agent: { kind: "command" as const, command: "claude", args: ["--permission-mode", "plan", "Review the open PR"] } }] };
+			const plan = plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", prompting, "review", null, [], "Codex");
+			expect(plan).toMatchObject({ source: "override", prompt: "Review the open PR" });
+			const agent = startingAgent(plan);
+			expect(agent).toMatchObject({ label: "Codex", prompt: "Review the open PR", session: { kind: "workflow", workflow: "review", agent: "Codex", override: true, prompt: "Review the open PR" } });
+			expect(followUps(agent, "always", "always", null, "review", false).at(-1)).toEqual({ note: "Then sends the review workflow's prompt to Codex once it is ready, with Enter:", command: "Review the open PR" });
+			const edited = startingAgent(withEditedPrompt(plan, "Look at #12 only"));
+			expect(edited?.session).toMatchObject({ prompt: "Look at #12 only" });
+			// Emptied, nothing is sent.
+			const emptied = startingAgent(withEditedPrompt(plan, "  "));
+			expect(emptied?.prompt).toBeUndefined();
+			expect(emptied?.session).toEqual({ kind: "workflow", workflow: "review", agent: "Codex", override: true });
+			// A multiplexer or None gets no prompt, and a workflow that is not overridden keeps its own command.
+			expect(startingAgent(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", prompting, "review", null, [{ name: "tmux", command: "tmux" }], "tmux"))?.prompt).toBeUndefined();
+			expect(withEditedPrompt(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", prompting, "review", null), "x")).toMatchObject({ source: "workflow" });
+		});
+
+		test("the hint says which starts, and that the workflow's setup scripts still run", () => {
+			const decided = { kind: "command" as const, command: "claude" };
+			expect(workflowAgentHint({ source: "override", workflow: "review", decided, agent: DEFAULT_AGENTS[1]!, multiplexer: false, prompt: "" }, FOUND))
+				.toBe("Starts in place of the review workflow's agent, once this dialog has created the worktree. The review workflow's setup scripts still run.");
+			expect(workflowAgentHint({ source: "override", workflow: "review", decided, agent: null, multiplexer: false, prompt: "" }, FOUND))
+				.toBe("No agent starts in place of the review workflow's agent. The review workflow's setup scripts still run.");
+			const missing = workflowAgentHint({ source: "override", workflow: "review", decided, agent: DEFAULT_AGENTS[0]!, multiplexer: false, prompt: "" }, locations({ "Claude Code": "not-found" }));
+			expect(missing).toStartWith("Claude Code was not found on the PATH");
+			expect(missing).toEndWith("The review workflow's setup scripts still run.");
+			expect(workflowAgentHint({ source: "workflow", workflow: "triage", kind: "none" }, FOUND))
+				.toBe("The triage workflow turns the agent off, so none starts. Pick an agent to start one anyway. The triage workflow's setup scripts still run.");
+		});
+	});
+
+	test("a multiplexer picked with a workflow starts as a saved multiplexer, never as the workflow's agent pick", () => {
+		const TMUX = { name: "tmux", command: "tmux new -A -s {session}" };
+		const plan = plannedAgent(DEFAULT_AGENTS, FOUND, "tmux", WORKFLOWS, "explore", null, [TMUX]);
+		expect(plan).toEqual({ source: "pick", agent: TMUX, workflow: "explore", unread: false, multiplexer: true });
+		expect(startingAgent(plan)?.session).toEqual({ kind: "saved", name: "tmux" });
+		const unread = plannedAgent(DEFAULT_AGENTS, FOUND, "tmux", undefined, "review", null, [TMUX]);
+		expect(startingAgent(unread)).toMatchObject({ label: "tmux", session: { kind: "saved", name: "tmux" } });
+		if (unread.source !== "pick") throw new Error("expected a pick");
+		expect(agentPickHint(DEFAULT_AGENTS, FOUND, unread, null)).not.toContain("could not be read");
 	});
 
 	test("is shown under the Timber command with the workflow's command as Timber reports it", () => {

@@ -1578,17 +1578,21 @@ logins. The app never reads a tracker login and never signs in.
   as Existing branch, below the pull request and above Tag, on None to
   start with. A picked workflow is `--workflow <name>` in the command, and
   the setup terminal passes it again, since Timber does not remember it.
-  The dialog has no Agent field: with no workflow, or one that leaves the
-  agent unset, no agent starts, as before. A workflow that sets an agent
+  With no workflow, or one that leaves the agent unset, there is no Agent
+  field and no agent starts, as before. A workflow that sets an agent
   starts it beside setup once the check out created the worktree, never in
   one that was already there; a workflow that turns the agent off starts
-  none. Either way the locked Agent field of New worktree shows it ("set by
-  the workflow"), and the footer names the agent's command. The Pull
+  none. Either way New worktree's Agent field shows, defaulting to the
+  workflow's choice, and any saved agent, multiplexer, or None can be
+  picked in its place, which then starts instead while the workflow's setup
+  still runs, and gets the workflow's prompt in the same Prompt field
+  (issue 769); the footer names the command that starts. The Pull
   request tab shows after those start. A read failure or a repository with
   no workflows shows what Existing branch shows. A failed run keeps the
   pick; when Timber created the worktree before it stopped, the next run
   passes the same workflow, even if the list can no longer be read, and
-  finishes it: setup runs and the workflow's agent starts.
+  finishes it: setup runs and the agent that run planned starts, or the
+  one picked in the Agent field since.
 - A fork's pull request, a github.com pull request of another repository
   (any, when this repository is not on github.com), and every pull request
   of a GitHub issue from another repository (a project's sprint can hold
@@ -2846,8 +2850,8 @@ logins. The app never reads a tracker login and never signs in.
   found, or None, starts
   that agent, by default beside setup without waiting for it, once the
   dialog has created the worktree. When Timber's agent settings that apply to the run
-  say `wait_for_setup = true` (the workflow's agent table, else `[agent]`),
-  the agent starts only once setup ended with exit code 0; after a failed or
+  say `wait_for_setup = true` (the workflow's agent table, else `[agent]`,
+  also for an agent picked in place of the workflow's), the agent starts only once setup ended with exit code 0; after a failed or
   closed setup it does not start, and a toast says why and to use Run setup
   and then the "+" menu. The footer says which: "without waiting for
   setup", "once setup succeeds, as wait_for_setup asks", or, before the
@@ -2860,8 +2864,27 @@ logins. The app never reads a tracker login and never signs in.
   The hint says when the picked agent is the repository's default. With none
   that can start, the repository's default missing, or before the app has
   looked, None is picked and the hint says why, naming the missing one. A
-  workflow that sets an agent, or turns it off, decides instead: the Agent
-  field follows it, locked, and says why. The footer shows each command
+  workflow that sets an agent, or turns it off, sets the default instead:
+  the Agent field starts on "The <name> workflow's agent", or on "None (set
+  by the workflow)", and says so. Any saved agent, a multiplexer, or None
+  can still be picked in its place (issue 769); the hint then says which
+  starts and that the workflow's setup scripts still run, and the footer
+  and the session's name follow the agent that starts. The workflow is
+  the prompt, the agent the command: with a saved agent picked in place of
+  a workflow that sets a command, a Prompt field under Agent shows the
+  workflow's prompt, read from its agent's arguments (the last one, unless
+  it is an option or an option's value, such as `plan` in
+  `--permission-mode plan`). It can be edited; the footer shows it, and it
+  is sent to the picked agent with Enter once that one is ready, as a
+  prompt chop is. Left empty, nothing is sent. A multiplexer or None gets
+  no prompt. Each workflow keeps
+  its own pick while the dialog is open, and a workflow the list cannot
+  look up yet leaves the field to the shared pick, as before, and a pick
+  made then is kept as that workflow's own once the list says it decides.
+  The dialog is
+  900px tall and 600px wide at most, so Existing branch with such a
+  workflow shows its fields and footer unscrolled where the window has
+  room; a shorter window caps it and its fields scroll. The footer shows each command
   that follows under Timber's. The Name hint names
   the issue forms Timber links, `github:123`, `jira:ENG-1`, and
   `linear:ENG-1`; the app passes the name as typed, only trimming spaces

@@ -1515,7 +1515,9 @@ export interface Engine {
 	 * the agent off now starts nothing. Otherwise, unless Timber reports a
 	 * command, the saved agent the request names with it starts; with none
 	 * named, a workflow that is gone, cannot be read, or sets no agent starts
-	 * nothing. Nothing
+	 * nothing. With `override`, the saved agent it names starts, and the
+	 * workflow is not read: the person picked it in place of the workflow's
+	 * agent (issue 769). Nothing
 	 * else starts an agent: Timber's New and Open never do. With
 	 * `multiplexer`, the multiplexer of that name from the saved preferences
 	 * starts the same way, with `{session}` in its command replaced by the

@@ -4,7 +4,7 @@ import type { LinkedPullRequest } from "../../shared/issue-search";
 import type { OpenWorktreeRequest, ReportedWorktree } from "../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import { openWorktreeArguments, setupOwed } from "../../shared/worktree-commands";
-import { CHECK_OUT_LABEL, type CheckOutChoice, checkOutChoice, checkOutPlan, checkOutRequest, describeCheckedOut, describePullRequest, describeUnlisted, firstOption } from "../check-out-format";
+import { CHECK_OUT_LABEL, type CheckOutAgents, type CheckOutChoice, checkOutChoice, checkOutPlan, checkOutRequest, describeCheckedOut, describePullRequest, describeUnlisted, firstOption } from "../check-out-format";
 import { issueKeyLabel } from "../issue-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { DialogRequest } from "../store/state";
@@ -12,8 +12,9 @@ import type { AppStore } from "../store/store";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { AgentField } from "./NewWorktreeDialog";
 import { OperationDialog } from "./OperationDialog";
-import { type StartingAgent, followUps, startingAgent } from "./worktree-modes/agent-choice";
-import { createWorktreeDialogController } from "./worktree-modes/dialog-controller";
+import type { AgentSignIn } from "../../shared/agent-sign-in";
+import { type AgentPick, type AgentPlan, type StartingAgent, followUps, startingAgent, withEditedPrompt } from "./worktree-modes/agent-choice";
+import { createWorktreeDialogController, editedPromptOf, overrideOf } from "./worktree-modes/dialog-controller";
 import { type KeptWorktree, finishesCreation } from "./worktree-modes/existing-branch-form";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow, workflowPart } from "./worktree-modes/workflow-choice";
 import { type TagChoice, TagField } from "./TagField";
@@ -113,6 +114,18 @@ export interface CheckOutDialogViewProps {
 	kept?: KeptCheckOut | null;
 	/** Whether an agent waits for setup, as Timber's settings were last read (`AppState.setupWaits`). Both ways are said while unread. */
 	setupWait?: SetupWait | undefined;
+	/** The agents the Agent field offers in place of a workflow's own (issue 769). None when left out. */
+	saved?: CheckOutAgents | null;
+	/** Whether each agent is signed in, as last asked, or null before that. */
+	signIns?: readonly AgentSignIn[] | null;
+	/** What the person picked in place of each workflow's agent, by workflow name. */
+	overrides?: Readonly<Record<string, string | null>>;
+	/** Pick an agent in place of `workflow`'s own (see `WorktreeDialogController.pickAgent`). */
+	onPickAgent?: (pick: AgentPick, workflow: string) => void;
+	/** The workflow's prompt as edited for an agent picked in its place, by workflow name. */
+	prompts?: Readonly<Record<string, string>>;
+	/** Edit that prompt (see `WorktreeDialogController.editPrompt`). */
+	onEditPrompt?: (text: string, workflow: string) => void;
 	onSubmit: () => void;
 	onClose: () => void;
 }
@@ -126,9 +139,14 @@ export interface KeptCheckOut extends KeptWorktree {
 	agent: StartingAgent | null;
 }
 
-/** The agent a run of the dialog starts in a worktree it created: the kept run's, or else the one `checkOutPlan` names. */
-export function checkOutAgent(workflows: WorkflowOptions, workflow: string | null, kept: KeptCheckOut | null): StartingAgent | null {
-	return kept ? kept.agent : startingAgent(checkOutPlan(workflows, workflow));
+/** A kept run with the agent `plan` now names, after a pick in the Agent field: the worktree stays, so its setup still runs. Null stays null. */
+export function keptWithPlan(kept: KeptCheckOut | null, plan: AgentPlan): KeptCheckOut | null {
+	return kept === null ? null : { ...kept, agent: startingAgent(plan) };
+}
+
+/** The agent a run of the dialog starts in a worktree it created: the kept run's, or else the one `plan` names (`checkOutPlan`). */
+export function checkOutAgent(plan: AgentPlan, kept: KeptCheckOut | null): StartingAgent | null {
+	return kept ? kept.agent : startingAgent(plan);
 }
 
 /**
@@ -140,17 +158,23 @@ export function checkOutWorkflow(workflows: WorkflowOptions, pick: string | null
 	return kept ? kept.workflow : chosenWorkflow(workflows, pick);
 }
 
+/** Check out PR's Agent field, while a workflow decides the agent: New worktree's, offering the saved agents in the workflow's place. */
+function CheckOutAgentField({ plan, saved, signIns, onPickAgent = () => {}, onEditPrompt }: { plan: Exclude<AgentPlan, { source: "pick" }>; saved: CheckOutAgents | null; signIns: readonly AgentSignIn[] | null; onPickAgent?: ((pick: AgentPick, workflow: string) => void) | undefined; onEditPrompt?: ((text: string, workflow: string) => void) | undefined }) {
+	const onPrompt = onEditPrompt && ((text: string) => onEditPrompt(text, plan.workflow));
+	return <AgentField agents={saved?.agents ?? []} multiplexers={saved?.multiplexers ?? []} locations={saved?.locations ?? null} signIns={signIns} plan={plan} repositoryAgent={null} onPick={pick => onPickAgent(pick, plan.workflow)} onPrompt={onPrompt} />;
+}
+
 /** What the dialog shows for one state. It holds no state of its own (see `CheckOutPullRequestDialog`). */
 export function CheckOutDialogView(props: CheckOutDialogViewProps) {
-	const { repository, keyLabel, choice, picked, onPick, submission, tag, workflows, workflowPick = null, onPickWorkflow = () => {}, kept = null, onSubmit, onClose } = props;
+	const { repository, keyLabel, choice, picked, onPick, submission, tag, workflows, workflowPick = null, onPickWorkflow = () => {}, kept = null, saved = null, overrides = {}, onSubmit, onClose } = props;
 	const option = choice.options[picked] ?? choice.options[0]!;
 	// The command and the run take the same workflow, so the footer shows what runs.
 	const workflow = checkOutWorkflow(workflows, workflowPick, kept);
-	const plan = checkOutPlan(workflows, workflow);
+	const plan = withEditedPrompt(checkOutPlan(workflows, workflow, saved, overrideOf(overrides, workflow)), editedPromptOf(props.prompts ?? {}, workflow));
 	const command = describeTimberCommand(openWorktreeArguments(checkOutRequest(repository, choice, option.pullRequest, workflow), RESULT_FILE_PLACEHOLDER));
 	const several = choice.options.length > 1;
 	// A worktree a failed run created gets its setup and agent on the next run, which only opens it; one that was already there gets neither.
-	const agent = checkOutAgent(workflows, workflow, kept);
+	const agent = checkOutAgent(plan, kept);
 	const waits = props.setupWait ? waitsForSetup(props.setupWait, workflow) : null;
 	const lines = kept === null
 		? followUps(agent, "if-created", "if-created", null, workflow, waits)
@@ -189,8 +213,8 @@ export function CheckOutDialogView(props: CheckOutDialogViewProps) {
 				</p>
 			)}
 			<WorkflowField options={workflows} chosen={workflow} disabled={submission.running} onPick={onPickWorkflow} />
-			{/* There is no Agent field: none starts unless the workflow sets one, and then the field shows it, locked, as New worktree does. */}
-			{plan.source === "workflow" && <AgentField agents={[]} locations={null} signIns={null} plan={plan} repositoryAgent={null} onPick={() => {}} />}
+			{/* The Agent field shows only while a workflow decides the agent: otherwise none starts. Another can be picked in its place. */}
+			{plan.source !== "pick" && <CheckOutAgentField plan={plan} saved={saved} signIns={props.signIns ?? null} onPickAgent={props.onPickAgent} onEditPrompt={props.onEditPrompt} />}
 			{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={submission.running} onPick={tag.onPick} />}
 			{option.refused !== null
 				? <p className="dialog-note" role="status">{option.refused}</p>
@@ -217,13 +241,24 @@ export function CheckOutPullRequestDialog({ request }: { request: Extract<Dialog
 	const [workflowPick, setWorkflowPick] = useState<string | null>(null);
 	const [kept, setKept] = useState<KeptCheckOut | null>(null);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
-	// Only its workflows and their read are used: the dialog has no Agent field, and keeps its own tag.
+	// Its workflows and the overrides of their agents are used, never its shared pick: with no workflow that decides, none starts. It keeps its own tag.
 	const [controller] = useState(() => createWorktreeDialogController(store, request.repository, submission));
-	const { workflows } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+	const { workflows, overrides, prompts } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+	const saved: CheckOutAgents = { agents: state.preferences.agents, multiplexers: state.preferences.multiplexers, locations: state.agentLocations };
+	/** The plan a run with `workflow` starts, with the picks and the prompt as the controller holds them now. */
+	const planFor = (workflow: string | null) => {
+		const now = controller.getState();
+		return withEditedPrompt(checkOutPlan(workflows, workflow, saved, overrideOf(now.overrides, workflow)), editedPromptOf(now.prompts, workflow));
+	};
 
 	useEffect(() => {
 		if (choice === null) store.closeDialog();
-		else void controller.readWorkflows();
+		else {
+			void controller.readWorkflows();
+			// For the marks of the agents the Agent field offers in place of a workflow's.
+			void controller.locateAgents();
+			controller.readSignIns();
+		}
 	}, [choice, controller, store]);
 	if (choice === null) return null;
 
@@ -239,7 +274,7 @@ export function CheckOutPullRequestDialog({ request }: { request: Extract<Dialog
 		if (!option || option.refused !== null || submission.getState().running) return;
 		const workflow = checkOutWorkflow(workflows, workflowPick, kept);
 		// The agent as planned when the person submitted, as New worktree does.
-		const agent = checkOutAgent(workflows, workflow, kept);
+		const agent = checkOutAgent(planFor(workflow), kept);
 		const onKept = (worktree: KeptWorktree) => setKept({ ...worktree, agent });
 		void submission.submit(() => runCheckOut(store, checkOutRequest(request.repository, choice, option.pullRequest, workflow), option.pullRequest, { tag, agent, kept, onKept }))
 			.then(worked => {
@@ -268,6 +303,19 @@ export function CheckOutPullRequestDialog({ request }: { request: Extract<Dialog
 			}}
 			kept={kept}
 			setupWait={state.setupWaits[request.repository]}
+			saved={saved}
+			signIns={state.agentSignIns}
+			overrides={overrides}
+			onPickAgent={(pick, workflow) => {
+				controller.pickAgent(pick, workflow);
+				// A kept run starts the agent picked now, and keeps its worktree, so its setup still runs.
+				if (kept !== null) setKept(keptWithPlan(kept, planFor(workflow)));
+			}}
+			prompts={prompts}
+			onEditPrompt={(text, workflow) => {
+				controller.editPrompt(text, workflow);
+				if (kept !== null) setKept(keptWithPlan(kept, planFor(workflow)));
+			}}
 			onSubmit={run}
 			onClose={() => store.closeDialog()}
 		/>

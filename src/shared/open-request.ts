@@ -43,12 +43,21 @@ export function reviewChopOf<Chop>(request: OpenTerminalRequest, chop: Chop | un
 	return { ok: true, chop: { kind: "prompt", text: request.review, review: true } };
 }
 
-/** Only names are read from a request for a workflow's agent, the workflow's and the pick's: the command comes from Timber. */
+/**
+ * Only names are read from a request for a workflow's agent, the workflow's
+ * and the pick's: the command comes from Timber. An override is only ever
+ * `true`, and only with a picked agent's name. A prompt goes only with an
+ * override, and is text that is not blank.
+ */
 export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
 	const workflowAgent = request.workflowAgent;
 	if (workflowAgent === undefined) return true;
-	return typeof workflowAgent === "object" && workflowAgent !== null && isWorkflowName(workflowAgent.workflow)
+	if (typeof workflowAgent !== "object" || workflowAgent === null) return false;
+	const override: unknown = workflowAgent.override;
+	return isWorkflowName(workflowAgent.workflow)
 		&& (workflowAgent.agent === undefined || typeof workflowAgent.agent === "string")
+		&& (override === undefined || (override === true && typeof workflowAgent.agent === "string" && workflowAgent.agent !== ""))
+		&& (workflowAgent.prompt === undefined || (override === true && typeof workflowAgent.prompt === "string" && workflowAgent.prompt.trim() !== ""))
 		&& request.agent === undefined && !startsTimber(request) && request.arenaAttempt === undefined;
 }
 
@@ -110,7 +119,22 @@ export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput |
 	const reviewed = reviewChopOf(request, chop);
 	if (!reviewed.ok) return reviewed;
 	if (!workflowRequestReadable(request)) return failed("The request for a workflow's agent cannot be read. Nothing was started.");
-	return reviewed;
+	return workflowPromptChopOf(request, reviewed.chop);
+}
+
+/**
+ * The workflow's prompt an override asks to send to the picked agent
+ * (issue 769), as the prompt chop to start with: sent with Enter once the
+ * agent is ready. Never beside another chop or a review. A request that
+ * sends none keeps `chop` as it was.
+ */
+export function workflowPromptChopOf(request: OpenTerminalRequest, chop: ChopInput | undefined): { ok: true; chop: ChopInput | undefined } | OpenRefusal {
+	const prompt = request.workflowAgent?.prompt;
+	if (prompt === undefined) return { ok: true, chop };
+	if (chop !== undefined) return failed("The workflow's prompt goes to a new agent on its own, never with a chop or a review. Nothing was started.");
+	const problem = pasteProblem(prompt);
+	if (problem !== null) return failed(`The workflow's prompt cannot be sent: ${problem} Nothing was started.`);
+	return { ok: true, chop: { kind: "prompt", text: prompt } };
 }
 
 /** What a refusal says was not started, for the first of these the request starts. */
@@ -228,16 +252,27 @@ export function setupCommandOf(status: TimberStatus, worktree: string, setup: { 
 }
 
 /**
+ * Whether a workflow's agent request overrides the workflow's agent with the
+ * one the person picked (issue 769): then Timber's list is not read at all.
+ */
+export function overridesWorkflow(workflowAgent: { agent?: string; override?: true }): workflowAgent is { agent: string; override: true } {
+	return workflowAgent.override === true && typeof workflowAgent.agent === "string";
+}
+
+/**
  * What a workflow's agent request starts, from Timber's list now, never from
  * what the window saw: the command the workflow sets, else the agent the
  * person picked (`picked`), which the caller finds in Settings, or why
- * nothing starts.
+ * nothing starts. An override starts the picked agent whatever the
+ * workflow sets; its caller does not read the list, and passes null.
  */
 export function workflowAgentOf(
-	request: { repository: string; workflowAgent: { workflow: string; agent?: string } },
-	list: WorkflowList,
+	request: { repository: string; workflowAgent: { workflow: string; agent?: string; override?: true } },
+	list: WorkflowList | null,
 ): { ok: true; command: Extract<WorkflowAgent, { kind: "command" }>; picked: null } | { ok: true; command: null; picked: string } | OpenRefusal {
+	if (overridesWorkflow(request.workflowAgent)) return { ok: true, command: null, picked: request.workflowAgent.agent };
 	const name = request.workflowAgent.workflow;
+	if (list === null) return failed(`The ${name} workflow was not read. Nothing was started.`);
 	const notConfigured = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "not-configured", message } });
 	const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
 	if (workflow?.agent.kind === "command") return { ok: true, command: workflow.agent, picked: null };

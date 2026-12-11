@@ -34,11 +34,12 @@ describe("whether an agent waits for setup (issue 527)", () => {
 			},
 		};
 		const rule = setupWaitOf(effective);
-		expect(rule.workflows).toEqual({ review: false, careful: true, off: false, plain: null });
+		expect(rule.workflows).toEqual({ review: false, careful: true, off: null, plain: null });
 		expect(waitsForSetup(rule)).toBe(true);
 		expect(waitsForSetup(rule, "review")).toBe(false);
 		expect(waitsForSetup(rule, "careful")).toBe(true);
-		expect(waitsForSetup(rule, "off")).toBe(false);
+		// A workflow that turns the agent off starts none, so its rule matters only for an agent picked in its place (issue 769): it follows [agent].
+		expect(waitsForSetup(rule, "off")).toBe(true);
 		expect(waitsForSetup(rule, "plain")).toBe(true);
 		// A workflow the settings do not have uses the ordinary table.
 		expect(waitsForSetup(rule, "gone")).toBe(true);
@@ -54,6 +55,9 @@ describe("whether an agent waits for setup (issue 527)", () => {
 		expect(setupWaitReason(undefined)).toBe("setup did not start");
 		expect(sessionAgentLabel({ kind: "saved", name: "Codex" })).toBe("Codex");
 		expect(sessionAgentLabel({ kind: "workflow", workflow: "review" })).toBe("the review workflow's agent");
+		// An agent picked in place of the workflow's is named as itself (issue 769).
+		expect(sessionAgentLabel({ kind: "workflow", workflow: "review", agent: "Codex", override: true })).toBe("Codex");
+		expect(sessionAgentLabel({ kind: "workflow", workflow: "review", agent: "Codex" })).toBe("the review workflow's agent");
 		expect(describeAgentHeldBack("the review workflow's agent", "feat/x", "setup ended with exit code 1")).toBe(
 			"The review workflow's agent did not start in feat/x: setup ended with exit code 1, and Timber's agent settings say wait_for_setup. "
 			+ "Fix setup and choose Run setup in the worktree's menu, then start the agent from the + menu.",

@@ -337,8 +337,11 @@ export interface TerminalProblem {
  * or the agent of a named workflow, which the main process reads again from
  * Timber when it starts. With `agent`, that saved agent starts unless
  * Timber reports then that the workflow sets an agent or turns it off.
+ * With `override` too, the person picked that agent in place of the
+ * workflow's (issue 769): it starts, and the workflow's agent is not read.
+ * `prompt`, only with `override`, is sent to it once it is ready.
  */
-export type SessionAgent = { kind: "saved"; name: string } | { kind: "workflow"; workflow: string; agent?: string };
+export type SessionAgent = { kind: "saved"; name: string } | { kind: "workflow"; workflow: string; agent?: string; override?: true; prompt?: string };
 
 /** Why the latest reload failed. `repository` is null when it was a reload of everything. */
 export interface ReloadError {

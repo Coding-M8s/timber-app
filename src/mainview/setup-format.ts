@@ -1,4 +1,4 @@
-import { workflowAgentLabel } from "./agent-format";
+import { requestedWorkflowAgentLabel } from "./agent-format";
 import type { SessionAgent } from "./store/state";
 
 /**
@@ -7,9 +7,10 @@ import type { SessionAgent } from "./store/state";
  * tested without a window.
  */
 
-/** What an agent session is called in a sentence: a saved agent by its name, a workflow's agent by its workflow. */
+/** What an agent session is called in a sentence: a saved agent by its name, also one picked over a workflow's, and a workflow's agent by its workflow. */
 export function sessionAgentLabel(agent: SessionAgent): string {
-	return agent.kind === "saved" ? agent.name : workflowAgentLabel(agent.workflow);
+	if (agent.kind === "saved") return agent.name;
+	return requestedWorkflowAgentLabel(agent);
 }
 
 /**

@@ -82,6 +82,11 @@ export function workflowAgentLabel(workflow: string): string {
 	return `the ${workflow} workflow's agent`;
 }
 
+/** What a request for a workflow's agent starts is called: the picked agent for an override (issue 769), else the workflow's agent. */
+export function requestedWorkflowAgentLabel(workflowAgent: { workflow: string; agent?: string; override?: true }): string {
+	return workflowAgent.override === true && workflowAgent.agent !== undefined ? workflowAgent.agent : workflowAgentLabel(workflowAgent.workflow);
+}
+
 /** The title of the note in the pane when a session did not start. */
 export function describeSessionProblemTitle(problem: Pick<TerminalProblem, "agent">): string {
 	if (problem.agent === null) return "The terminal did not start";
