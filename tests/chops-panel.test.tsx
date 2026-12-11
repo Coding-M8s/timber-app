@@ -191,7 +191,7 @@ describe("the chops panel as drawn", () => {
 		store.toggleChopsPanel();
 		const markup = render(store);
 		const panel = markup.slice(markup.indexOf('id="chops-panel"'));
-		expect(panel).toContain('<span class="chop-item-name">Test</span>');
+		expect(panel).toContain('<span class="chop-item-name" title="Test">Test</span>');
 		expect(panel).toMatch(/<pre id="[^"]+" class="chops-panel-text" data-chop-text="Test" tabindex="0">bun test<\/pre>/);
 	});
 

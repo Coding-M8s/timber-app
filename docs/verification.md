@@ -14134,3 +14134,45 @@ bot's menu entries are pure (`botMenuEntries`).
   its verdict was warn, as here.
 - Not run: the full suite, `bun run check:fallow` with coverage, and a
   desktop build. Only Linux with Chromium was used.
+
+### The side panel's rows against the approved mock (issue 757)
+
+A look at the real app found the Changes footer's Review hint running
+under Commit…, chop rows that were not the mock's one grid, and bot rows
+with plain state words, broken names, and their menu between the state and
+the switch. Fixed in the footer's CSS (the Review section kept the old
+`max-height: 50%`, which squeezed it below its content), a grid for a chop
+row, and the mock's bot row. A `.button.small` rule was missing and is
+added.
+
+- `bun run test tests/side-panel-rows-browser.test.ts` (new): at 240, 320,
+  and 560 pixel panels on either side, Changes in Base and in Uncommitted
+  with no notes and with two, at 480 and 780 pixel tall windows, Chops in
+  Commands and Prompts, and Bots: no siblings overlap in the header, the
+  toolbar, the footer, or a row; no part of the footer runs under another;
+  a name keeps one line; text cut short ends in an ellipsis. "4 pass,
+  0 fail" twice. With the footer fix taken out it failed in both Base
+  ("review-hint over text-button", the Commit… button) and Uncommitted
+  ("review-head over commit-top", "review-hint over commit-message").
+- `bun run test tests/side-panel-rows-browser.test.ts
+  tests/stage-files-browser.test.ts tests/side-panel-rail-browser.test.ts
+  tests/chops-panel.test.tsx tests/chops-panel-edit.test.tsx
+  tests/chop-order.test.tsx tests/chops-panel-browser.test.ts
+  tests/chops-order-browser.test.ts tests/run-chop-browser.test.ts
+  tests/menu-tooltips-browser.test.ts tests/bots-panel.test.tsx
+  tests/bots-browser.test.ts tests/bot-runner-browser.test.ts
+  tests/changes-panel.test.tsx tests/changes-tab.test.tsx
+  tests/review-notes.test.tsx tests/commit-box.test.tsx
+  tests/review-panel-browser.test.ts tests/review-helpers-browser.test.ts
+  tests/commit-box-browser.test.ts tests/changes-quiet-browser.test.ts
+  tests/changes-icons-browser.test.ts tests/discard-files-browser.test.ts
+  tests/generate-box-browser.test.ts tests/tab-names-browser.test.ts
+  tests/files-panel-browser.test.ts tests/empty-pane-chops.test.tsx`:
+  "399 pass, 0 fail, Ran 399 tests across 27 files".
+- `bun run typecheck`: exit 0. `bun run check:fallow:quick`: exit 0, no
+  issues. `bunx --no-install fallow audit --base origin/main`: exit 0,
+  verdict warn: `entryRow` in FilesPanel.tsx worse than origin/main
+  (cyclomatic 10 to 11, warn only) and style advisories.
+- Test pages apply no theme, so the browser tests check a pill's shape and
+  dot, not its colors; the colors were looked at in screenshots with
+  Timber Dark's style sheet put in the page.

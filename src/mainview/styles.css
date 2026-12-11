@@ -12710,11 +12710,22 @@ pre:focus-visible {
 	max-height: 60%;
 }
 
+/*
+ * In the footer the review gives way first (issue 757): its heading keeps
+ * its line, and its body, the hint or the notes, scrolls in what is left,
+ * so nothing of it runs under the commit box.
+ */
 .changes-panel .side-panel-footer .review-panel {
 	flex: 0 1 auto;
 	min-height: 0;
+	max-height: none;
+	overflow: hidden;
 	display: flex;
 	flex-direction: column;
+}
+
+.changes-panel .side-panel-footer .review-head {
+	flex: none;
 }
 
 .changes-panel .side-panel-footer .review-items {
@@ -12779,9 +12790,12 @@ pre:focus-visible {
 }
 
 .changes-panel .side-panel-footer .review-body {
+	flex: 0 1 auto;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
+	overflow-y: auto;
+	position: relative;
 }
 
 .changes-panel .side-panel-footer .review-body[hidden] {
@@ -12817,11 +12831,185 @@ pre:focus-visible {
  * has the pointer or the keyboard, its menu is open, or it is dragged; they
  * stay where they are, so a click and Tab reach them either way.
  */
+/*
+ * A chop's row is one grid (issue 757): grip, star, the name with where it
+ * comes from and its text under them, ⋯, and Run. The name and its source
+ * share a line and wrap as a unit only when they do not fit; a name too
+ * long for the line ends in an ellipsis, whole in its tooltip.
+ */
+.chops-panel-item .chops-panel-row {
+	display: grid;
+	grid-template-columns: 14px 22px minmax(0, 1fr) auto auto;
+	column-gap: 2px;
+	align-items: start;
+}
+
+.chops-panel-row .chops-panel-handle {
+	width: 14px;
+	height: 22px;
+	min-width: 0;
+	padding: 0;
+}
+
+.chops-panel-row .chops-panel-star {
+	width: 22px;
+	height: 22px;
+	min-width: 0;
+	padding: 0;
+}
+
+.chops-panel-main {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	padding: 2px 6px 0 2px;
+}
+
+.chops-panel-row .chop-item-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 6px;
+	min-width: 0;
+}
+
 .chops-panel-row .chop-item-name {
-	display: block;
+	flex: 0 1 auto;
+	max-width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chops-panel-row .chop-item-head .chop-item-meta {
+	flex: 0 1 auto;
+	max-width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
+.chops-panel-row .chops-panel-run {
+	align-self: start;
 }
 
 .chops-panel-item:not(:hover):not(:focus-within):not(.dragging) .chops-panel-handle,
 .chops-panel-item:not(:hover):not(:focus-within):not(.dragging) .chops-panel-actions:not([aria-expanded="true"]) {
 	opacity: 0;
+}
+
+/*
+ * A bot's row, as the approved mock (issue 757): its name, cut with an
+ * ellipsis and whole in its tooltip, its state as a pill with a dot, and
+ * its switch at the right edge; then its summary and last log line on one
+ * line each, the Slack line with its action at its end, and the actions
+ * line with Log on the left and the menu at the right.
+ */
+.bots-row .bots-row-name {
+	flex: 0 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
+.bots-row .bots-switch {
+	margin-left: auto;
+}
+
+.bots-row .bots-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 18px;
+	padding: 0 6px;
+	border-radius: 9px;
+	font-size: 11px;
+	font-weight: 600;
+	white-space: nowrap;
+	color: var(--text-3);
+	background: var(--fill-selected);
+}
+
+.bots-row .bots-state::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.bots-row .bots-state-on {
+	color: var(--untracked);
+	background: color-mix(in srgb, var(--untracked) 14%, transparent);
+}
+
+.bots-row .bots-state-needs-approval {
+	color: var(--behind);
+	background: color-mix(in srgb, var(--behind) 14%, transparent);
+}
+
+.bots-row .bots-state-invalid,
+.bots-row .bots-state-cannot-approve {
+	color: var(--error);
+	background: color-mix(in srgb, var(--error) 14%, transparent);
+}
+
+.bots-row .bots-row-summary,
+.bots-row .bots-row-last {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
+.bots-row .bots-row-last {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.bots-row .bots-slack {
+	flex-wrap: nowrap;
+	min-width: 0;
+}
+
+.bots-row .bots-slack-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
+.bots-row .bots-slack-action {
+	flex: none;
+	margin-left: auto;
+}
+
+.bots-row .bots-actions {
+	align-items: center;
+	gap: 4px;
+}
+
+.bots-actions-end {
+	margin-left: auto;
+	display: flex;
+}
+
+.bots-log-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+/* A small button, for a row's or a state's one action in the side panel (issue 757). */
+.button.small {
+	height: 24px;
+	margin-top: 0;
+	padding: 0 8px;
+	font-size: 12px;
 }
