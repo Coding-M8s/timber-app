@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { DiffLayout } from "../../shared/layout";
-import { type DiffMatch, diffFindKey, diffMatches, foundByLine, inTextField, keepCurrent, openingQuery, stepMatch } from "../diff-search";
+import { type DiffMatch, FIND_BAR, type FindState, diffFindKey, diffMatches, focusToReturn, foundByLine, inTextField, keepCurrent, openedFind, selectedText, stepMatch } from "../diff-search";
 import type { ShownSection } from "../diff-unchanged";
 import type { AppStore } from "../store/store";
 import { describeMatches } from "../text-editor-format";
@@ -13,25 +13,8 @@ import { findFieldKey } from "./text-editor-parts";
  * ../diff-search.ts). It sits above the diff's lines, inside the diff panel.
  */
 
-const FIND_BAR = "diff-find-bar";
-
 /** Whether a key or a focus is in the diff's search bar. */
 export const inFindBar = (target: EventTarget | null) => target instanceof Element && target.closest(`.${FIND_BAR}`) !== null;
-
-interface FindState {
-	open: boolean;
-	query: string;
-	caseSensitive: boolean;
-	/** The match stepped to last, kept by its place so it stays put when the matches change. Null until the first step. */
-	stepped: DiffMatch | null;
-}
-
-/** The text selected in the diff's lines, or "" when there is none there. */
-function selectedIn(body: HTMLElement | null): string {
-	const selection = window.getSelection();
-	if (body === null || selection === null || selection.isCollapsed) return "";
-	return body.contains(selection.anchorNode) && body.contains(selection.focusNode) ? selection.toString() : "";
-}
 
 /** What the bar and the lines need from the search. */
 export interface DiffFind {
@@ -84,19 +67,17 @@ export function useDiffFind({ store, sections, layout, section, body, shownWith 
 	useEffect(() => setFind(state => ({ ...state, stepped: null })), shownWith);
 
 	useEffect(() => {
+		const openFind = () => {
+			const selected = selectedText(window.getSelection(), body.current);
+			const active = document.activeElement;
+			returnTo.current = focusToReturn(active instanceof HTMLElement ? active : null, section.current);
+			setFind(state => openedFind(state, selected));
+		};
 		const onKey = (event: globalThis.KeyboardEvent) => {
 			const action = diffFindKey(event, store.getState(), { inFindBar: inFindBar(event.target), inTextField: inTextField(event.target) });
 			if (action === null) return;
 			event.preventDefault();
-			if (action === "open") {
-				const selected = selectedIn(body.current);
-				const active = document.activeElement;
-				returnTo.current = active instanceof HTMLElement && section.current?.contains(active) && !inFindBar(active) ? active : null;
-				setFind(state => {
-					const query = openingQuery(selected, state.query);
-					return { ...state, open: true, query, stepped: query === state.query ? state.stepped : null };
-				});
-			}
+			if (action === "open") openFind();
 			setFocusAsked(count => count + 1);
 		};
 		window.addEventListener("keydown", onKey);
