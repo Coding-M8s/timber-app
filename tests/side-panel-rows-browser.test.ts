@@ -146,6 +146,37 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		}, 120_000);
 	}
 
+	test("Changes' toolbar is drawn as Chops' is: no Compare with label, Base and Uncommitted filling the row in halves, and the filter on the same edges", async () => {
+		const shapes: Record<string, { text: string; switchWidth: number; halves: number[]; filter: number[]; toolbar: number[] }> = {};
+		for (const view of ["changes", "chops"] as const) {
+			await page.evaluate(`${STORE}.showSidePanel(${JSON.stringify(view)})`);
+			await page.until(`document.querySelector(".chops-panel")?.dataset.view === ${JSON.stringify(view)}`, `${view} showed`);
+			await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+			shapes[view] = await page.evaluate(`(() => {
+				const bar = document.querySelector(".side-panel-toolbar");
+				const box = element => element.getBoundingClientRect();
+				const switcher = bar.querySelector(".mode-switch, .chops-panel-tabs");
+				const options = [...switcher.querySelectorAll(".mode-option, .chops-panel-tab")];
+				const filter = box(bar.querySelector("input:not([type=radio])"));
+				const own = box(bar);
+				return {
+					text: options.map(option => option.innerText.replace(/[0-9\\s]+/g, " ").trim()).join(", ") + (bar.innerText.includes("Compare with") ? ", Compare with" : ""),
+					switchWidth: Math.round(box(switcher).width),
+					halves: options.map(option => Math.round(box(option).width)),
+					filter: [Math.round(filter.left - own.left), Math.round(own.right - filter.right)],
+					toolbar: [Math.round(own.width)],
+				};
+			})()`);
+		}
+		const changes = shapes.changes!;
+		const chops = shapes.chops!;
+		expect(changes.text).toBe("Base, Uncommitted");
+		expect(changes.switchWidth).toBe(chops.switchWidth);
+		expect(changes.halves.length).toBe(2);
+		expect(Math.abs(changes.halves[0]! - changes.halves[1]!)).toBeLessThanOrEqual(1);
+		expect(changes.filter).toEqual(chops.filter);
+	}, 60_000);
+
 	test("Chops in Commands and Prompts: grip, star, name, menu, and Run in one grid; a long name ends in an ellipsis", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: ${JSON.stringify(LONG_CHOP)}, kind: "command", text: "echo one\\necho two\\necho three", description: "", agent: null, repository: null, sound: null }] })`);
 		await page.evaluate(`${STORE}.showSidePanel("chops")`);

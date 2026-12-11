@@ -14178,3 +14178,25 @@ added.
 - Test pages apply no theme, so the browser tests check a pill's shape and
   dot, not its colors; the colors were looked at in screenshots with
   Timber Dark's style sheet put in the page.
+
+### Changes' toolbar as in the mock, and endless animations still while away (issue 757)
+
+Linux, Bun 1.4.5, Chromium, 2026-12-11:
+
+- CI's `tests/endless-animations.test.ts` failed on Linux and Windows: the
+  side panel's loading shimmer and its Refresh spin had no
+  `:root[data-away]` rule. With both added,
+  `bun run test tests/endless-animations.test.ts`: "3 pass, 0 fail".
+- `bun run test tests/side-panel-rows-browser.test.ts`: "5 pass, 0 fail",
+  with the new test that Changes' toolbar has no shown "Compare with", that
+  Base and Uncommitted fill it in halves as wide as Chops' switch, and that
+  the filter sits on Chops' edges.
+- `bun run test tests/endless-animations.test.ts
+  tests/side-panel-rows-browser.test.ts tests/side-panel-rail-browser.test.ts
+  tests/stage-files-browser.test.ts tests/changes-panel.test.tsx
+  tests/changes-tab.test.tsx tests/set-base.test.tsx
+  tests/commit-box-browser.test.ts tests/changes-quiet.test.tsx
+  tests/review-panel.test.tsx tests/chops-panel.test.tsx`: "149 pass,
+  0 fail" before the new test was added.
+- `bun run typecheck`: exit 0. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0.

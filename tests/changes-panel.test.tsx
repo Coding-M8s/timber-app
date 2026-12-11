@@ -81,7 +81,8 @@ describe("the side panel's Changes view", () => {
 		await store.readChanges(TIMBER, FEATURE.id);
 		const markup = render(store);
 		expect(markup).toContain('data-view="changes"');
-		expect(markup).toContain('<span class="changes-compare-label" aria-hidden="true">Compare with</span>');
+		expect(markup).not.toContain("changes-compare-label");
+		expect(markup).toContain('<div class="changes-compare-switch"><div class="mode-switch" role="radiogroup" aria-label="Compare with"');
 		expect(markup).toContain(">Change base…</button>");
 		expect(markup).toContain('<span class="changes-count" role="status" title="2 unstaged">2 unstaged<span class="visually-hidden">, 4 lines added, 2 removed</span></span>');
 		const order = ['class="side-panel-refresh"', 'aria-label="More changes actions"', "chops-panel-close", 'class="side-panel-toolbar"', "Compare with", 'class="changes-count"', 'aria-label="src/deep/b.ts, Modified, Unstaged, 2 lines added, 1 removed"', 'class="side-panel-footer"', '<section class="review-panel" aria-label="Review">', 'class="commit-box'].map(part => markup.indexOf(part.replace('class="side-panel-refresh"', "side-panel-refresh")));
