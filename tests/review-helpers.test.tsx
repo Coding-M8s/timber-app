@@ -6,7 +6,7 @@ import {
 } from "../src/mainview/changes-format";
 import { fileStepOf, takesFileStepKey } from "../src/mainview/changes-panel-format";
 import {
-	describeUnchangedLines, fileLines, fillUnchanged, linesMatchDiff, shownSections, unchangedGaps, unchangedReadable,
+	describeUnchangedLines, fileLines, fillUnchanged, linesMatchDiff, shownSections, trailingGap, unchangedGaps, unchangedReadable,
 } from "../src/mainview/diff-unchanged";
 import { browserSampleRepositories, createMockEngine } from "../src/mainview/engine/mock";
 import { GALLERY_WORKTREE, type MockFileChange, listMockFileChanges, mockLineCounts, sampleSpreadEdit, samplePatch } from "../src/mainview/engine/mock-file-changes";
@@ -59,7 +59,7 @@ describe("unchanged lines between hunks", () => {
 		expect(linesMatchDiff(spreadDiff, spreadLines)).toBe(true);
 		const filled = fillUnchanged(spreadDiff, spreadLines);
 		const lines = filled.kind === "text" ? filled.sections[0]!.hunks.flatMap(hunk => hunk.lines) : [];
-		expect(lines.filter(line => line.kind === "context").map(line => line.newLine)).toEqual([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27]);
+		expect(lines.filter(line => line.kind === "context").map(line => line.newLine)).toEqual([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]);
 		expect(lines.find(line => line.newLine === 15)).toEqual({ kind: "context", text: "export const line15 = 15;", oldLine: 15, newLine: 15 });
 		// A file that changed since the diff was read is not filled in.
 		const edited = spreadLines.map((line, index) => (index === 6 ? "something else" : line));
@@ -76,14 +76,60 @@ describe("unchanged lines between hunks", () => {
 			["hunk", 8, null],
 			["gap", 0, { count: 11, shown: false, from: 10 }],
 			["hunk", 8, null],
+			["gap", 0, { count: 13, shown: false, from: 28 }],
 		]);
 		expect(open.hunks[2]!.lines.map(line => line.newLine)).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
 		expect(open.hunks[1]).toEqual(closed.hunks[1]!);
 		expect(open.hunks[3]).toEqual(closed.hunks[3]!);
 		// Without the file, every slot is there and empty.
-		expect(shownSections(spreadDiff, null, () => true)[0]!.hunks.map(hunk => [hunk.lines.length, hunk.unchanged])).toEqual([[0, null], [8, null], [0, null], [8, null]]);
+		expect(shownSections(spreadDiff, null, () => true)[0]!.hunks.map(hunk => [hunk.lines.length, hunk.unchanged])).toEqual([[0, null], [8, null], [0, null], [8, null], [0, null]]);
 		expect(describeUnchangedLines(1)).toBe("Show 1 unchanged line");
 		expect(describeUnchangedLines(11)).toBe("Show 11 unchanged lines");
+	});
+
+	test("after the last hunk come the unchanged lines to the end of the file, with old numbers moved by the lines the hunks added or removed", () => {
+		const section = (spreadDiff as Extract<FileDiff, { kind: "text" }>).sections[0]!;
+		expect(trailingGap(section, 40)).toEqual({ from: 28, to: 40, offset: 0 });
+		const last = (header: string, lineCount: number) => trailingGap({ header: [], hunks: [{ header: "@@ -1 +1 @@", lines: [] }, { header, lines: [] }] }, lineCount);
+		// Two lines added, three removed, two inserted after old line 3.
+		expect(last("@@ -5,2 +5,4 @@", 30)).toEqual({ from: 9, to: 30, offset: -2 });
+		expect(last("@@ -5,4 +5,1 @@", 30)).toEqual({ from: 6, to: 30, offset: 3 });
+		expect(last("@@ -3,0 +4,2 @@", 30)).toEqual({ from: 6, to: 30, offset: -2 });
+		// A hunk that reaches the last line leaves nothing after it, nor does a deleted file.
+		expect(last("@@ -38,3 +38,3 @@", 40)).toEqual({ from: 41, to: 40, offset: 0 });
+		expect(trailingGap({ header: [], hunks: [{ header: "@@ -1,3 +0,0 @@", lines: [] }] }, 0)).toEqual({ from: 1, to: 0, offset: 3 });
+		// No hunk, or a combined diff's, which numbers no lines.
+		expect(trailingGap({ header: [], hunks: [] }, 10)).toBeNull();
+		expect(trailingGap({ header: [], hunks: [{ header: "@@@ -1,1 -1,1 +1,5 @@@", lines: [] }] }, 10)).toBeNull();
+	});
+
+	test("the gap after the last hunk is its own slot at the end of the section, filled with both line numbers once it shows", () => {
+		const closed = shownSections(spreadDiff, spreadLines, () => false)[0]!;
+		expect(closed.hunks).toHaveLength(5);
+		expect(closed.hunks[4]).toEqual({ header: "", lines: [], unchanged: { count: 13, shown: false, from: 28 } });
+		const open = shownSections(spreadDiff, spreadLines, gap => gap.from === 28)[0]!;
+		expect(open.hunks[4]!.lines.map(line => [line.oldLine, line.newLine])).toEqual(Array.from({ length: 13 }, (_, index) => [28 + index, 28 + index]));
+		expect(open.hunks[4]!.lines[0]).toEqual({ kind: "context", text: "export const line28 = 28;", oldLine: 28, newLine: 28 });
+		expect(open.hunks.slice(0, 4)).toEqual(closed.hunks.slice(0, 4));
+		// Filling the diff for notes takes the lines after the last hunk too.
+		const filled = fillUnchanged(spreadDiff, spreadLines);
+		const newLines = filled.kind === "text" ? filled.sections[0]!.hunks.flatMap(hunk => hunk.lines).map(line => line.newLine) : [];
+		expect(newLines.filter(number => number !== null && number > 27)).toEqual(Array.from({ length: 13 }, (_, index) => 28 + index));
+		// A last hunk that reaches the end of the file leaves an empty slot, with no row.
+		const toEnd = sampleSpreadEdit("src/end.ts", 40, [6, 38]);
+		const ending = shownSections(parseDiff(toEnd.patch), fileLines(toEnd.text!), () => true)[0]!;
+		expect(ending.hunks.at(-1)).toEqual({ header: "", lines: [], unchanged: null });
+	});
+
+	test("the lines after a last hunk that added or removed lines keep their old numbers", () => {
+		const old = Array.from({ length: 10 }, (_, index) => `l${index + 1}`);
+		const added = parseDiff(["diff --git a/f b/f", "--- a/f", "+++ b/f", "@@ -1,3 +1,5 @@", " l1", " l2", "+x", "+y", " l3", ""].join("\n"));
+		const addedSlot = shownSections(added, ["l1", "l2", "x", "y", ...old.slice(2)], () => true)[0]!.hunks.at(-1)!;
+		expect(addedSlot.unchanged).toEqual({ count: 7, shown: true, from: 6 });
+		expect(addedSlot.lines.map(line => [line.text, line.oldLine, line.newLine])).toEqual(old.slice(3).map((text, index) => [text, 4 + index, 6 + index]));
+		const removed = parseDiff(["diff --git a/f b/f", "--- a/f", "+++ b/f", "@@ -1,3 +1,2 @@", " l1", "-l2", " l3", ""].join("\n"));
+		const removedSlot = shownSections(removed, ["l1", ...old.slice(2)], () => true)[0]!.hunks.at(-1)!;
+		expect(removedSlot.lines.map(line => [line.text, line.oldLine, line.newLine])).toEqual(old.slice(3).map((text, index) => [text, 4 + index, 3 + index]));
 	});
 
 	test("only a file whose diff has it on disk as its new side can be filled in", () => {
@@ -247,6 +293,7 @@ describe("the review helpers in the store and the diff tab", () => {
 		let markup = render(store);
 		expect(markup).toContain(">Show 2 unchanged lines</button>");
 		expect(markup).toContain(">Show 11 unchanged lines</button>");
+		expect(markup).toContain(">Show 13 unchanged lines</button>");
 		// A note on line 15, one of the unchanged lines.
 		const filled = fillUnchanged(store.getState().changes!.diff!.outcome === "read" ? (store.getState().changes!.diff as { diff: FileDiff }).diff : { kind: "unchanged" }, store.getState().changes!.unchanged);
 		const line15 = filled.kind === "text" ? filled.sections[0]!.hunks.flatMap(hunk => hunk.lines).find(line => line.newLine === 15)! : null;
@@ -262,6 +309,23 @@ describe("the review helpers in the store and the diff tab", () => {
 		expect(message).toContain("Why 15?");
 		expect(message).not.toContain(OUTDATED_MARK);
 		expect(store.getState().reviews[worktree.id]?.[0]?.outdated).toBe(false);
+		// A note on line 33, after the last hunk, opens that gap by itself, in Unified and in Split, and is not outdated either.
+		const line33 = filled.kind === "text" ? filled.sections[0]!.hunks.flatMap(hunk => hunk.lines).find(line => line.newLine === 33)! : null;
+		expect(line33).toEqual({ kind: "context", text: "export const line33 = 33;", oldLine: 33, newLine: 33 });
+		expect(store.addReviewNote(worktree.id, { comparison: "uncommitted", file, lines: [{ kind: "context", text: line33!.text, oldLine: 33, newLine: 33 }], text: "Why 33?" })).toBeNull();
+		markup = render(store);
+		expect(markup).not.toContain(">Show 13 unchanged lines</button>");
+		expect(markup).toContain('<div class="diff-hunk unchanged" data-hunk="0-4">');
+		expect(markup).toContain('aria-label="Add a note on line 40"');
+		expect(markup).toContain("Why 33?");
+		store.chooseDiffLayout("split");
+		markup = render(store);
+		expect(markup).toContain('<div class="diff-hunk diff-hunk-split unchanged" data-hunk="0-4">');
+		expect(markup).toContain("Why 33?");
+		store.chooseDiffLayout("unified");
+		await store.readChanges(repository.path, worktree.id);
+		expect(store.getState().reviews[worktree.id]?.map(note => note.outdated)).toEqual([false, false]);
+		expect(await store.prepareReview(worktree.id)).toContain("Why 33?");
 	});
 
 	test("a staged file edited again on disk offers no unchanged lines, and reading it outdates no note", async () => {

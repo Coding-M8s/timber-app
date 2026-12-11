@@ -285,9 +285,49 @@ describe.skipIf(windows)("reading changes from real repositories", () => {
 		expect(all.find(line => line.newLine === 1)).toEqual({ kind: "context", text: "line 1\r", oldLine: 1, newLine: 1 });
 		expect(all.find(line => line.newLine === 15)).toEqual({ kind: "context", text: "line 15\r", oldLine: 15, newLine: 15 });
 		const gaps = shownSections(answer.diff, lines, () => false)[0]!.hunks.flatMap(hunk => (hunk.unchanged ? [hunk.unchanged.count] : []));
-		expect(gaps).toEqual([1, 11]);
+		// Line 1, lines 9 to 19, and lines 27 to 30 after the last hunk.
+		expect(gaps).toEqual([1, 11, 4]);
+		expect(all.find(line => line.newLine === 30)).toEqual({ kind: "context", text: "line 30", oldLine: 30, newLine: 30 });
 		// A file changed after the diff was read fills in nothing.
 		expect(linesMatchDiff(answer.diff, lines.map((line, index) => (index === 5 ? "edited since" : line)))).toBe(false);
+	});
+
+	test("the unchanged lines after the last hunk keep their old numbers when the hunks added and removed lines, and a hunk at the end leaves none", async () => {
+		const folder = join(root, "trailing");
+		git(root, "init", "--initial-branch=main", folder);
+		const old = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+		writeFileSync(join(folder, "added.txt"), `${old.join("\n")}\n`);
+		writeFileSync(join(folder, "ends.txt"), `${old.join("\n")}\n`);
+		git(folder, "add", "--all");
+		git(folder, "commit", "-m", "Lines");
+		// Three lines added after line 5, and line 20 removed: the last hunk ends at new line 25, old line 23.
+		const added = [...old.slice(0, 5), "new a", "new b", "new c", ...old.slice(5, 19), ...old.slice(20)];
+		writeFileSync(join(folder, "added.txt"), `${added.join("\n")}\n`);
+		writeFileSync(join(folder, "ends.txt"), `${old.map((line, index) => (index === 28 ? "line 29 changed" : line)).join("\n")}\n`);
+		const repository: Repository = { ...listed([folder]), path: folder };
+		const reader = createFileChanges({ findRepository: async path => (path === folder ? repository : null) });
+		const files = createWorktreeFiles({ findRepository: async path => (path === folder ? repository : null) });
+		const readBoth = async (path: string) => {
+			const answer = await reader.diff({ repository: folder, compare: "uncommitted", worktree: folder, file: { area: "unstaged", path, previousPath: null } });
+			const read = await files.read({ repository: folder, worktree: folder, path });
+			if (answer.outcome !== "read" || read.outcome !== "read" || read.content.kind !== "text") throw new Error("not read");
+			return { diff: answer.diff, lines: fileLines(read.content.text) };
+		};
+		const before = { added: readFileSync(join(folder, "added.txt"), "utf8"), head: plainGit(folder, "rev-parse", "HEAD").stdout };
+		const grown = await readBoth("added.txt");
+		const slots = shownSections(grown.diff, grown.lines, () => true)[0]!.hunks;
+		const trailing = slots.at(-1)!;
+		expect(trailing.unchanged).toEqual({ count: 7, shown: true, from: 26 });
+		expect(trailing.lines.map(line => [line.text, line.oldLine, line.newLine])).toEqual(old.slice(23).map((text, index) => [text, 24 + index, 26 + index]));
+		// Filled for notes, the last hunk ends with the file's last line.
+		const filled = fillUnchanged(grown.diff, grown.lines);
+		expect(filled.kind === "text" ? filled.sections[0]!.hunks.at(-1)!.lines.at(-1) : null).toEqual({ kind: "context", text: "line 30", oldLine: 30, newLine: 32 });
+		// The last hunk reaches the last line: no row after it.
+		const ending = await readBoth("ends.txt");
+		expect(shownSections(ending.diff, ending.lines, () => true)[0]!.hunks.at(-1)!.unchanged).toBeNull();
+		// Reading left the file and the branch as they were.
+		expect(readFileSync(join(folder, "added.txt"), "utf8")).toBe(before.added);
+		expect(plainGit(folder, "rev-parse", "HEAD").stdout).toBe(before.head);
 	});
 
 	test("a staged diff matches git diff --cached, and an unstaged one matches git diff", async () => {
