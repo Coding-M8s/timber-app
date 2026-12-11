@@ -139,7 +139,7 @@ export function arenaMode(
 							{groups.length > 1 && (
 								<button type="button" className="text-button" aria-label={`Remove ${label}`} onClick={() => form.setGroups(groups.filter((_, at) => at !== index))}>Remove</button>
 							)}
-							<GroupNote text={groupNote(group.choice, tools)} />
+							<GroupNote text={groupNote(group.choice, tools, presets)} />
 						</div>
 					);
 				})}

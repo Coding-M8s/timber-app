@@ -14228,3 +14228,74 @@ tests/files-filter.test.tsx draws the filtered files.
   tests/chops-panel.test.tsx tests/changes-panel.test.tsx
   tests/side-panel-rail-browser.test.ts`: "113 pass, 0 fail".
 - `bun run typecheck`: exit 0. `bun run check:fallow:quick`: no issues.
+
+## Antigravity CLI in arenas (issue 767)
+
+Run on 2026-12-11, Linux x64 with Bun 1.4.5, the installed Timber 0.5.2
+and Antigravity CLI (`agy`) 1.5.29:
+
+- Terms: Google Antigravity's Additional Terms of Service, Section 6
+  (https://antigravity.google/terms), and the FAQ
+  (https://antigravity.google/docs/faq), read on 2026-12-11, as in
+  Coding-M8s/timber#308. The app only asks Timber to start `agy`; it never
+  reads Antigravity's credentials or keyring, never passes a token or an
+  account, and offers no field for other `agy` flags. A line under an
+  Antigravity CLI group says each attempt runs on the person's own
+  Antigravity plan, and the plan limits from issue 740 are unchanged.
+- `timber __app-arena tools` from Timber 0.5.2 listed `antigravity` last,
+  with `effort: true` and `interactive: true`; the bundled Timber 0.5.0
+  (`timber-pin.json`, not changed here) and the recorded list from
+  Timber's main branch at 0d98eeb do not, so the dialog offers Antigravity
+  CLI only with Timber 0.5.2 or later picked in Settings.
+  `timber __app-arena models antigravity` listed 20 models, each with the
+  efforts it takes. Both are recorded in `tests/fixtures/timber-arena/`.
+- Timber 0.5.2 in a new temporary repository:
+  - `timber arena new --tool=antigravity --model=gemini-pro-orchestrator
+    --effort=high --runs=2 ... --no-agent -- demo` made two attempts, and
+    `__app-arena launch demo --attempt antigravity-1` gave `agy --model
+    gemini-pro-orchestrator --effort high --prompt-interactive=<prompt>`,
+    with only the six `TIMBER_*` variables (recorded as
+    `launch-antigravity.json`). Without a model it gave `agy
+    --prompt-interactive=<prompt>`.
+  - An effort Timber cannot check against the model is refused before
+    anything is made: `--effort=high` with no model, or with
+    `--model=orch2` or `--model=gemini-9-unknown`, failed with "Effort is not supported for this
+    tool/model. Choose a known model; supported levels: unknown; use native
+    default.", and `--model=gemini-4-neon-high --effort=low` with
+    "... supported levels: high." Timber 0.5.2 refuses `--effort=high`
+    with no model for Codex, Claude Code, and Cursor CLI the same way, so the app
+    shows Timber's message and does not check efforts itself. Timber may
+    also take typed text for a model it lists: `--model=nope --effort=high`
+    made attempts whose launch named `gemini-pro-orchestrator-neon`. A model
+    with no effort is passed as typed.
+- `bun run test` on the 21 test files that cover the registry, the arena
+  tools, and agent sessions (`tests/agent-conversations.test.ts
+  tests/agent-icon.test.tsx tests/agent-marks-browser.test.ts
+  tests/agent-registry.test.ts tests/agent-sign-in.test.tsx
+  tests/agent-usage-key.test.ts tests/agent-usage-parse.test.ts
+  tests/arena-models-format.test.ts tests/arenas-parse.test.ts
+  tests/arenas-view.test.tsx tests/generate-text.test.ts
+  tests/mock-arenas.test.ts tests/no-agent-credentials.test.ts
+  tests/opencode-status-hook.test.ts tests/phone-screens-browser.test.ts
+  tests/plan-limits.test.tsx tests/slack-answer.test.ts
+  tests/status-hook-files.test.ts tests/status-hooks.test.ts
+  tests/store.test.ts tests/terminals.test.ts`): 707 passed, 0 failed. New
+  and changed tests: the recorded 0.5.2 tools list offers Antigravity CLI
+  last with effort, and the earlier list, an older Timber, and a list that
+  failed do not; its recorded models read; its recorded launch carries
+  only `agy`, the model, the effort, and the prompt, with the six
+  `TIMBER_*` variables and nothing naming a token, credential, or account;
+  the dialog's group of it with its mark, a model, an effort, and the plan
+  line, which a saved preset of it shows too, and a model typed with a flag in it staying one quoted word of
+  `--model`; the mock taking it with a model and effort and refusing it for
+  a Timber without it; an arena of two attempts through the mock, each chip
+  with Antigravity's mark; and a stand-in `agy` started as an attempt in a
+  real session, which got exactly Timber's arguments, the person's own
+  `HOME`, and no added environment name naming a token, key, credential,
+  account, or Google. `tests/no-agent-credentials.test.ts` still finds no
+  read of Antigravity's or Gemini CLI's token files in `src`.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
+  origin/main`: passed.
+- Not run: the real `agy` in an attempt session, which would spend the
+  plan's quota; the desktop app; Windows and macOS.

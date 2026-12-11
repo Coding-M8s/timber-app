@@ -56,6 +56,14 @@ describe("the mock arenas' create", () => {
 		expect(newArenaRefusal(empty, "a", "a", [tool("amp")], sampleArenaTools)).toBeNull();
 	});
 
+	test("a Timber that lists Antigravity CLI takes it with a model and an effort; one that does not refuses it", () => {
+		expect(newArenaRefusal(empty, "a", "a", [tool("antigravity", 2, "high", "gemini-pro-orchestrator")], sampleArenaTools)).toBeNull();
+		expect(newAttempt(tool("antigravity", 1, "high", "gemini-pro-orchestrator"), "antigravity-1", "a", REPO, undefined)).toMatchObject({ tool: "antigravity", model: "gemini-pro-orchestrator", effort: "high" });
+		expect(newArenaRefusal(empty, "a", "a", [tool("antigravity")], { state: "older" })).toBe("No matching agent tool. Choices: codex, claude, cursor, manual.");
+		const earlier = { state: "listed" as const, tools: sampleArenaTools.state === "listed" ? sampleArenaTools.tools.filter(entry => entry.tool !== "antigravity") : [] };
+		expect(newArenaRefusal(empty, "a", "a", [tool("antigravity")], earlier)).toStartWith("No matching agent tool.");
+	});
+
 	test("an older Timber runs only codex, claude, and cursor", () => {
 		expect(newArenaRefusal(empty, "a", "a", [tool("gemini")], { state: "older" })).toBe("No matching agent tool. Choices: codex, claude, cursor, manual.");
 		expect(newArenaRefusal({ state: "unsupported" }, "a", "a", [tool("codex")], { state: "older" })).toBeNull();

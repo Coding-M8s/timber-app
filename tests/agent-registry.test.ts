@@ -91,14 +91,14 @@ describe("the agent registry", () => {
 
 	test("each agent Timber runs in an arena names its Timber tool, once, and that tool starts the agent's own executable", () => {
 		expect(AGENTS.map(agent => [agent.id, agent.arenaTool])).toEqual([
-			["claude", "claude"], ["codex", "codex"], ["cursor", "cursor"], ["gemini", "gemini"], ["antigravity", null], ["grok", "grok"], ["opencode", "opencode"], ["copilot", "copilot"], ["qwen", "qwen"], ["amp", "amp"], ["pi", "pi"],
+			["claude", "claude"], ["codex", "codex"], ["cursor", "cursor"], ["gemini", "gemini"], ["antigravity", "antigravity"], ["grok", "grok"], ["opencode", "opencode"], ["copilot", "copilot"], ["qwen", "qwen"], ["amp", "amp"], ["pi", "pi"],
 		]);
 		const tools = AGENTS.flatMap(agent => agent.arenaTool === null ? [] : [agent.arenaTool]);
 		expect(new Set(tools).size).toBe(tools.length);
 		expect(tools).not.toContain("manual");
 		expect(tools).not.toContain("wrapper");
 		// The executables Timber's own table starts (`timber __app-arena tools`), each the agent's: Cursor's is cursor-agent, never the shared `agent`.
-		const timberExecutables: Record<string, string> = { codex: "codex", claude: "claude", cursor: "cursor-agent", gemini: "gemini", grok: "grok", opencode: "opencode", copilot: "copilot", qwen: "qwen", amp: "amp", pi: "pi" };
+		const timberExecutables: Record<string, string> = { codex: "codex", claude: "claude", cursor: "cursor-agent", gemini: "gemini", grok: "grok", opencode: "opencode", copilot: "copilot", qwen: "qwen", amp: "amp", pi: "pi", antigravity: "agy" };
 		for (const agent of AGENTS) if (agent.arenaTool !== null) expect(idOf(timberExecutables[agent.arenaTool]!)).toBe(agent.id);
 	});
 
@@ -108,6 +108,10 @@ describe("the agent registry", () => {
 			["pi", { model: "deepseek/deepseek-v4-pro", required: false }],
 		]);
 		for (const agent of AGENTS) if (agent.arenaModelExample !== null) expect(agent.arenaModelExample.model).toMatch(/^[^/\s]+\/\S+$/);
+	});
+
+	test("only Antigravity CLI's arena group says its attempts run on the person's own plan", () => {
+		expect(AGENTS.filter(agent => agent.arenaOwnPlan).map(agent => agent.id)).toEqual(["antigravity"]);
 	});
 
 	test("its rows, in order, with Claude Code and Codex the default ones", () => {
@@ -201,7 +205,7 @@ describe("the agent registry", () => {
 		expect(agentById("amp").signIn).toEqual({ status: null, login: ["login"] });
 	});
 
-	test("Antigravity CLI is its own row, apart from Gemini CLI: its mark in one color, a sign-in check, and nothing else known yet", () => {
+	test("Antigravity CLI is its own row, apart from Gemini CLI: its mark in one color, a sign-in check, an arena tool, and nothing else known yet", () => {
 		const antigravity = agentById("antigravity");
 		expect(agentByExecutable("/home/me/.local/bin/agy")).toBe(antigravity);
 		expect(agentByExecutable("gemini")).not.toBe(antigravity);
@@ -213,7 +217,11 @@ describe("the agent registry", () => {
 			login: null,
 		});
 		expect(antigravity.usage).toEqual({ source: "client", arguments: ["usage", "--json"], protocol: "agy-usage", checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" });
-		expect([antigravity.resume, antigravity.generate, antigravity.answer, antigravity.arenaTool]).toEqual([null, null, null, null]);
+		expect([antigravity.resume, antigravity.generate, antigravity.answer]).toEqual([null, null, null]);
+		// Timber 0.5.2 runs it in an arena. With no resume, a session of it gets no config folder variable from the app, and no API key stands in for
+		// its sign-in, so the app has nothing of its own to pass an attempt (see tests/terminals.test.ts, "an attempt of Antigravity CLI").
+		expect(antigravity.arenaTool).toBe("antigravity");
+		expect(antigravity.signIn.status?.keysNotCounted).toEqual([]);
 		expect(antigravity.status).toEqual({ source: "none", app: null });
 		const session = (shell: string) => ({ kind: "agent" as const, shell, status: null });
 		expect(agentBrand(session("/home/me/.local/bin/agy"))).toBe("antigravity");
