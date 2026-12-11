@@ -85,9 +85,11 @@ export interface ArenaForm {
 	 */
 	readChoices(): Promise<void>;
 	/**
-	 * Run `timber arena new` with the fields as they are now. The store starts
-	 * each attempt's agent itself, so the run reports no worktree for the
-	 * dialog to start one in. A create that stopped keeps what Timber reserved.
+	 * Run `timber arena new` with the fields as they are now. It answers once
+	 * Timber made the attempts: the store starts each attempt's agent itself,
+	 * in the background, so the run reports no worktree for the dialog to
+	 * start one in. The toast says whether the agents start (issue 781). A
+	 * create that stopped keeps what Timber reserved.
 	 */
 	/** `tag` is given to every attempt Timber creates. */
 	run(tag?: string): Promise<ModeRun>;
@@ -183,7 +185,9 @@ export function createArenaForm(
 		async run(tag) {
 			const result = await store.newArena(arenaRequest(repository, state), tag);
 			if (result.outcome === "created") {
-				return { outcome: { ok: true, toast: describeArenaCreated(result.arena.name, result.arena.attempts.length) }, created: null, setup: null };
+				const { name, attempts } = result.arena;
+				const agents = !attempts.some(attempt => attempt.tool !== "manual") ? "none" : result.agentsStart ? "start" : "off";
+				return { outcome: { ok: true, toast: describeArenaCreated(name, attempts.length, agents) }, created: null, setup: null };
 			}
 			if (result.arena) update({ reserved: result.arena });
 			return { outcome: { ok: false, failure: result.failure }, created: null, setup: null };

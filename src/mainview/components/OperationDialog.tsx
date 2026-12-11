@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode, type RefObject, type SubmitEvent, useEffect, useId, useRef } from "react";
+import { Fragment, type ReactNode, type RefObject, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import { describeElapsed } from "../elapsed-format";
 import type { SubmissionState } from "../store/submission";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { TimberFailureDetails } from "./TimberFailureDetails";
@@ -43,6 +44,8 @@ interface OperationDialogProps {
 	className?: string;
 	/** Beside the progress bar while the command runs, for example "Creating the worktree". */
 	runningLabel: string;
+	/** Show how long the command has run under `runningLabel`, for a command that reports nothing until it ends. */
+	showElapsed?: boolean;
 	/** Above a failure, for example "Could not create the worktree". */
 	failureTitle: string;
 	/** False while the fields do not make a command that can run. */
@@ -176,7 +179,7 @@ export function returnFocusToOpener(opener: { readonly isConnected: boolean; foc
  */
 export function OperationDialog(props: OperationDialogProps) {
 	const { title, headerAside, command, submission, submitLabel, runningLabel, failureTitle, canSubmit = true, onSubmit, onClose, children } = props;
-	const { destructive = false, cancelLabel = "Cancel", failureNote, followUps = [], reserveLabels = [], className, commandLabel, busy = false } = props;
+	const { destructive = false, cancelLabel = "Cancel", failureNote, followUps = [], reserveLabels = [], className, commandLabel, busy = false, showElapsed = false } = props;
 	const { running, failure } = submission;
 	const closable = !running;
 	const { dialog, cancel, fields, retry } = useOperationDialogFocus(destructive, running, failure);
@@ -214,7 +217,7 @@ export function OperationDialog(props: OperationDialogProps) {
 					<fieldset ref={fields} className="dialog-fields" disabled={running}>{children}</fieldset>
 				</div>
 				{/* Under the fields, never scrolled out of view with them, so a failure or progress is always seen. */}
-				{(failure || running) && dialogStatus({ failure, running, failureTitle, failureNote, runningLabel })}
+				{(failure || running) && dialogStatus({ failure, running, failureTitle, failureNote, runningLabel, showElapsed })}
 				<footer className={commandLabel ? "dialog-foot labelled" : "dialog-foot"}>
 					{commandLabel && <p className="dialog-command-label" aria-hidden="true">{commandLabel}</p>}
 					<pre className="dialog-command" aria-label="Command that will run">{command}</pre>
@@ -299,7 +302,7 @@ function useFocusFieldsOn(request: number | undefined, fields: RefObject<HTMLFie
 }
 
 /** The failure and progress under the fields. */
-function dialogStatus({ failure, running, failureTitle, failureNote, runningLabel }: Pick<SubmissionState, "failure" | "running"> & Pick<OperationDialogProps, "failureTitle" | "failureNote" | "runningLabel">) {
+function dialogStatus({ failure, running, failureTitle, failureNote, runningLabel, showElapsed }: Pick<SubmissionState, "failure" | "running"> & Pick<OperationDialogProps, "failureTitle" | "failureNote" | "runningLabel" | "showElapsed">) {
 	return (
 		<div className="dialog-status">
 			{failure && <TimberFailureDetails title={failureTitle} failure={failure} />}
@@ -308,10 +311,23 @@ function dialogStatus({ failure, running, failureTitle, failureNote, runningLabe
 				<div className="dialog-progress">
 					<div className="progress" role="progressbar" aria-label={runningLabel} />
 					<p className="dialog-progress-text" role="status">{runningLabel}</p>
+					{/* Beside the status line, not in it, so the time is not read out again every second. */}
+					{showElapsed && <Elapsed />}
 				</div>
 			)}
 		</div>
 	);
+}
+
+/** How long since it showed, counted from that moment on every tick, so a late tick never drifts. */
+function Elapsed() {
+	const [since] = useState(() => Date.now());
+	const [now, setNow] = useState(since);
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(timer);
+	}, []);
+	return <p className="dialog-progress-elapsed">{describeElapsed(now - since)}</p>;
 }
 
 interface SubmitButtonProps {

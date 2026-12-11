@@ -67,7 +67,7 @@ import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { IssueLookup } from "../../shared/issues";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
-import { type ArenaInspection, type ArenaList, type ArenaModelList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
+import { type ArenaCreation, type ArenaInspection, type ArenaList, type ArenaModelList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
@@ -111,7 +111,8 @@ import { describeHandoffNotListed, handoffSession, handoffSessions } from "../ha
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import { requestedWorkflowAgentLabel } from "../agent-format";
 import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackground, sessionAgentLabel, setupWaitReason } from "../setup-format";
-import { type SetupWait, readSetupWaitWith, waitsForSetup } from "../../shared/setup-wait";
+import { describeArenaAgentsNotStarted } from "../arena-format";
+import { type SetupWait, agentStartsByItself, readEffectiveWith, setupWaitOf, waitsForSetup } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
 import { wantTerminalFocus } from "../terminal-focus";
 import { wantSidebarReveal } from "../sidebar-reveal";
@@ -161,6 +162,9 @@ export interface RunChopOptions {
 	/** Text the person edited for this run, typed or sent in place of the chop's once. */
 	text?: string;
 }
+
+/** How `newArena` ended: Timber's result, and whether the attempts' agents start (false after a failure). */
+export type NewArenaOutcome = NewArenaResult & { agentsStart: boolean };
 
 /**
  * Whether a worktree Start work opened stays in the background (issue 701):
@@ -1186,12 +1190,17 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	inspectArena(request: { repository: string; arena: string }): Promise<ArenaInspection>;
 	/**
 	 * Create an arena, once. The repository and its arenas are read again
-	 * after every outcome. When every attempt is ready, each attempt that has
-	 * an agent gets its own session, started as Timber says (see
-	 * `startAttemptAgent`), and the first attempt is selected. After a
-	 * failure nothing starts. Never throws.
+	 * after every outcome. When every attempt is ready, the first attempt is
+	 * selected and the result answers at once, with `agentsStart`: whether
+	 * the repository's agent starts by itself (`[agent] enabled`, issue 781),
+	 * read through Timber beside the create, true when it cannot be read.
+	 * Then, in the background, each attempt that has an agent and no session
+	 * yet gets its own, started as Timber says (see `startAttemptAgent`), one
+	 * after another; one that does not start says so in a toast. When the
+	 * agent does not start by itself, none starts, and each attempt offers
+	 * Start agent. After a failure nothing starts. Never throws.
 	 */
-	newArena(request: NewArenaRequest, tag?: string): Promise<NewArenaResult>;
+	newArena(request: NewArenaRequest, tag?: string): Promise<NewArenaOutcome>;
 	/** Keep one attempt of an arena, once. The repository and its arenas are read again after every outcome. Never throws. */
 	pickArena(request: PickArenaRequest): Promise<PickArenaResult>;
 	/**
@@ -1257,8 +1266,9 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	/**
 	 * Read whether an agent started beside a new worktree's setup waits for it
 	 * (`wait_for_setup`), from the settings that apply to the repository
-	 * through Timber, and keep it in `setupWaits`. Null, and nothing kept,
-	 * when Timber could not read them. Never throws.
+	 * through Timber, and keep it in `setupWaits`, with whether the agent
+	 * starts by itself in `agentStarts`. Null, and nothing kept, when Timber
+	 * could not read them. Never throws.
 	 */
 	readSetupWait(repository: string): Promise<SetupWait | null>;
 	/**
@@ -5472,20 +5482,26 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return { message: result.message, command };
 	}
 
-	/**
-	 * `openTerminal`, after any request already being answered in that
-	 * worktree, instead of being dropped as a second click is: what the New
-	 * worktree dialog asks for must start even while another session starts.
-	 */
 	/** The name of the session a request runs a Timber command in: setup, or resolving a paused rebase. Null for anything else. */
 	function timberCommandName(request: OpenTerminalRequest): string | null {
 		if (request.timberWorktreeSetup) return WORKTREE_SETUP_SESSION_NAME;
 		return request.timberRebaseResolve ? REBASE_RESOLVE_SESSION_NAME : null;
 	}
 
+	/**
+	 * `openTerminal`, after any request already being answered in that
+	 * worktree, instead of being dropped as a second click is: what the New
+	 * worktree dialog asks for must start even while another session starts.
+	 */
 	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>, chip?: SavedChip): Promise<string | null> {
-		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
+		// Awaited only when something is being asked for there, so a free worktree starts at once, in this same turn.
+		if (askingTerminal.has(terminalKey(request))) await terminalTurn(request);
 		return openTerminal(request, start, chip);
+	}
+
+	/** Once no session is being asked for in the request's worktree. */
+	async function terminalTurn(request: OpenTerminalRequest): Promise<void> {
+		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
 	}
 
 	/** A sleeping chip that can never start goes, and the chip beside it is chosen if it was. */
@@ -5795,7 +5811,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	async function newArena(request: NewArenaRequest, tag?: string): Promise<NewArenaResult> {
+	async function newArena(request: NewArenaRequest, tag?: string): Promise<NewArenaOutcome> {
+		// Read beside the create, so the answer waits for at most this one settings read.
+		const starts = readAgentStarts(request.repository);
 		let result: NewArenaResult;
 		try {
 			result = await engine.newArena(request);
@@ -5807,19 +5825,56 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await tagCreated(request.repository, (result.arena?.attempts ?? []).filter(attempt => attempt.created).map(attempt => attempt.path), tag);
 		// Even a failure can leave attempts behind.
 		await Promise.all([reloadOne(request.repository), refreshArenas(request.repository)]);
-		if (result.outcome !== "created") return result;
+		if (result.outcome !== "created") return { ...result, agentsStart: false };
 		const listed = state.repositories.find(repository => repository.path === request.repository)?.worktrees ?? [];
 		const first = listed.find(worktree => worktree.path === result.arena.attempts[0]?.path);
 		if (first) {
 			update({ tab: "workspace" });
 			select(first.id);
 		}
-		// Each attempt's agent in its own session, one after another, as Timber says to start it. A manual attempt has none.
-		for (const attempt of result.arena.attempts) {
+		const agentsStart = await starts;
+		if (agentsStart) void startArenaAgents(request.repository, result.arena).catch(() => undefined);
+		return { ...result, agentsStart };
+	}
+
+	/** Whether the repository's agent starts by itself, as Timber's settings say, and true when they cannot be read. */
+	async function readAgentStarts(repositoryPath: string): Promise<boolean> {
+		const effective = await readEffectiveWith(request => engine.readTimberSettings(request), repositoryPath);
+		keepAgentStarts(repositoryPath, effective === null ? undefined : agentStartsByItself(effective));
+		return effective === null || agentStartsByItself(effective);
+	}
+
+	/** Keep whether a repository's agent starts by itself, as last read, or forget it when the read failed, so the footer says both ways. */
+	function keepAgentStarts(repositoryPath: string, starts: boolean | undefined): void {
+		const { [repositoryPath]: _, ...others } = state.agentStarts;
+		update({ agentStarts: starts === undefined ? others : { ...others, [repositoryPath]: starts } });
+	}
+
+	/**
+	 * Each attempt's agent in its own session, one after another, as Timber says to start it, in the background. A
+	 * manual attempt has none. An attempt whose agent was started meanwhile with Start agent, or that is gone or being
+	 * removed, is passed over. Those that do not start are named in one toast, as their panes may not be on screen, and
+	 * a pane keeps only the last reason.
+	 */
+	async function startArenaAgents(repositoryPath: string, arena: ArenaCreation): Promise<void> {
+		const failed: string[] = [];
+		for (const attempt of arena.attempts) {
 			if (attempt.tool === "manual" || attempt.stage !== "ready") continue;
-			await openTerminalInTurn({ repository: request.repository, worktree: attempt.path, cols: 80, rows: 24, arenaAttempt: { arena: result.arena.name, attempt: attempt.label } });
+			const request = { repository: repositoryPath, worktree: attempt.path, cols: 80, rows: 24, arenaAttempt: { arena: arena.name, attempt: attempt.label } };
+			// Looked at in its turn, with nothing awaited before the start, so a Start agent clicked meanwhile is seen.
+			await terminalTurn(request);
+			const worktree = attemptStillThere(repositoryPath, attempt.path);
+			// Only a running agent counts: a shell the person opened there meanwhile does not stand in for it.
+			if (worktree === null || sessionsOf(state, worktree.id).some(session => session.kind === "agent" && session.state.kind === "running")) continue;
+			const id = await openTerminal(request);
+			if (id === null && attemptStillThere(repositoryPath, attempt.path) !== null) failed.push(attempt.label);
 		}
-		return result;
+		if (failed.length > 0) showToast(describeArenaAgentsNotStarted(arena.name, failed), true);
+	}
+
+	/** An attempt's worktree while it is still listed and not being removed, else null. */
+	function attemptStillThere(repositoryPath: string, path: string): Worktree | null {
+		return isBeingRemoved(state, repositoryPath, path) ? null : worktreeAt(repositoryPath, path);
 	}
 
 	/** An arena attempt's worktree in the list, by what the last arena list says of its folder, or null. */
@@ -6074,8 +6129,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function readSetupWait(repositoryPath: string): Promise<SetupWait | null> {
-		const rule = await readSetupWaitWith(request => engine.readTimberSettings(request), repositoryPath);
-		if (rule !== null) update({ setupWaits: { ...state.setupWaits, [repositoryPath]: rule } });
+		const effective = await readEffectiveWith(request => engine.readTimberSettings(request), repositoryPath);
+		if (effective === null) {
+			keepAgentStarts(repositoryPath, undefined);
+			return null;
+		}
+		const rule = setupWaitOf(effective);
+		update({ setupWaits: { ...state.setupWaits, [repositoryPath]: rule }, agentStarts: { ...state.agentStarts, [repositoryPath]: agentStartsByItself(effective) } });
 		return rule;
 	}
 

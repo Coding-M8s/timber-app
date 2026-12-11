@@ -986,9 +986,15 @@ command the New arena dialog had (`worktree-modes/arena.tsx`, its state in
 `arena-form.ts`). The palette's New arena opens the dialog on it
 (`mode: "arena"`). It starts its own agents, so it sets `ownFollowUps`: the
 footer shows the `timber __app-arena launch` the store asks next in place of
-setup and the picked agent, and the frame draws no Agent field. Its run
+setup and the picked agent, worded by `arenaAgentsFollowUp` from
+`AppState.agentStarts` (issue 781), and the frame draws no Agent field. Its run
 reports no worktree, so the controller starts nothing; `store.newArena`
-starts each attempt's agent. A create that stopped shows what Timber
+starts each attempt's agent in the background, and answers with
+`agentsStart` so the mode's toast (`describeArenaCreated`) says whether
+they start. The mode sets `elapsed`, so `OperationDialog` (`showElapsed`)
+shows the time taken under its progress bar (`describeElapsed` in
+`elapsed-format.ts`), outside the `role="status"` line so it is not read
+out every second: `timber arena new` reports nothing until it ends. A create that stopped shows what Timber
 reserved as the mode's `failureNote`. The presets are read only once the
 mode is on screen, since each read runs Timber. When the Timber found has no
 arenas for apps, the mode's `unavailable` reason disables its option on the
@@ -5258,8 +5264,22 @@ run from `src/bun/arenas.ts`.
   app's, `unset` removed), the program found on the PATH unless it is a
   whole path, as an agent session named after the label. Timber's folder
   must be the worktree asked for. A manual attempt starts nothing. After a
-  create in which every attempt is ready, the store starts one session per
-  attempt with an agent; after a failure it starts none. The session's agent,
+  create in which every attempt is ready, `newArena` answers at once and the
+  store starts one session per attempt with an agent in the background
+  (`startArenaAgents`), one after another; after a failure it starts none.
+  Whether they start follows the repository's `[agent] enabled` (issue 781):
+  `agentStartsByItself` (src/shared/setup-wait.ts) reads Timber's effective
+  settings, read through `readEffectiveWith` beside `timber arena new` so
+  the answer waits for at most that read, and kept in `AppState.agentStarts`. `enabled = false` or `agent =
+  false` starts none, and each attempt offers Start agent; no `[agent]`, or
+  settings that cannot be read, start them as before. `readSetupWait` keeps
+  the same answer in `AppState.agentStarts` for the dialog's footer, and a
+  read that fails forgets it, so the footer says both ways. Each attempt is
+  looked at in its turn (`terminalTurn`): one that already has a running
+  agent session, as after Start agent meanwhile, or that is gone or being
+  removed, is passed over. Those whose start answers no session are named
+  in one toast (`describeArenaAgentsNotStarted`), as their panes may not be
+  on screen and `terminalProblem` keeps only the last reason. The session's agent,
   and so its chip's mark, is the one its program is by name
   (`agentByExecutable`), as for any agent that was not picked in Settings:
   Timber starts `gemini`, `grok`, `opencode`, `copilot`, and Cursor's
@@ -11406,7 +11426,9 @@ and closed:
 - **The footer says it.** The dialogs' controller reads the same settings
   when it reads the workflows (`readWorkflows`), into
   `AppState.setupWaits`, and `followUps` words the agent's line from it
-  (`agentAfterSetupNote`); before the read it says both ways.
+  (`agentAfterSetupNote`); before the read it says both ways. The same read
+  fills `AppState.agentStarts` (`[agent] enabled`, issue 781), which words
+  the Arena mode's footer (`arenaAgentsFollowUp`).
 - **Run setup.** #526 kept Run setup as the deliberate way to run setup
   again, but no worktree action offered it. A linked worktree's menu and
   the palette now open a `run-setup` dialog (`RunSetupDialog.tsx`) that

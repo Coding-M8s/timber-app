@@ -156,6 +156,7 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 			submitLabel={mode.submitLabel}
 			reserveLabels={modes.flatMap(candidate => candidate.submitLabels)}
 			runningLabel={mode.runningLabel}
+			showElapsed={mode.elapsed === true}
 			failureTitle={mode.failureTitle}
 			canSubmit={mode.canSubmit}
 			onSubmit={() => onSubmit(mode)}

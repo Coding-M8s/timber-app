@@ -63,11 +63,32 @@ export const foundNames = (locations: ReadonlyArray<{ name: string; lookup: { st
  * it this one way.
  */
 export async function readSetupWaitWith(read: (request: TimberSettingsRequest) => Promise<TimberSettingsReadResult>, repository: string): Promise<SetupWait | null> {
-	let result: TimberSettingsReadResult;
+	const effective = await readEffectiveWith(read, repository);
+	return effective === null ? null : setupWaitOf(effective);
+}
+
+/**
+ * The settings that apply to a repository after inheritance, read through
+ * Timber with `read`, or null when the read fails or throws.
+ */
+export async function readEffectiveWith(read: (request: TimberSettingsRequest) => Promise<TimberSettingsReadResult>, repository: string): Promise<TimberValues | null> {
 	try {
-		result = await read({ scope: "repository", repository });
+		const result = await read({ scope: "repository", repository });
+		return result.outcome === "read" ? result.settings.effective : null;
 	} catch {
 		return null;
 	}
-	return result.outcome === "read" ? setupWaitOf(result.settings.effective) : null;
+}
+
+/**
+ * Whether the repository's agent starts by itself (issue 781): `[agent]
+ * enabled`, "Start it by itself when opening a workspace" in Settings,
+ * Repository, Agent. False only when the settings say so, with
+ * `enabled = false` or the table switched off (`agent = false`); a
+ * repository with no `[agent]` starts its agents as before.
+ */
+export function agentStartsByItself(effective: TimberValues): boolean {
+	const agent = effective.agent;
+	if (agent === false) return false;
+	return !(typeof agent === "object" && agent !== null && (agent as { enabled?: unknown }).enabled === false);
 }
