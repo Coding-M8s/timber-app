@@ -13,6 +13,8 @@ import { terminalHolding } from "./terminal-view";
 
 const NOTHING: SearchFilesSelection = { selection: "", word: null, multiLine: false };
 const breaksLine = (text: string) => /[\r\n]/.test(text);
+/** Fields, whose own text is never the page's selection here. */
+const FIELDS = "input, textarea, select, [contenteditable]:not([contenteditable=\"false\"])";
 
 /** The text editor's selection, or with nothing selected the word at its cursor. Read from its state, so lines out of view count. */
 export function editorSelection(state: EditorState): SearchFilesSelection {
@@ -26,30 +28,54 @@ export function editorSelection(state: EditorState): SearchFilesSelection {
 	return { selection, word: null, multiLine };
 }
 
+/** Text selected outside the editor, in a terminal or on the page: no word, and several lines when it breaks a line. */
+export function textSelection(selection: string): SearchFilesSelection {
+	return { selection, word: null, multiLine: breaksLine(selection) };
+}
+
+/** The page's selection, as much of it as is read here. */
+type PageSelection = Pick<Selection, "isCollapsed" | "anchorNode" | "focusNode" | "toString">;
+
+/** The page's selection when it lies inside the workspace center, as in a diff or rendered Markdown; nothing otherwise. */
+export function pageSelection(page: PageSelection | null, center: Pick<Node, "contains"> | null): SearchFilesSelection {
+	if (page === null || page.isCollapsed || center === null) return NOTHING;
+	return center.contains(page.anchorNode) && center.contains(page.focusNode) ? textSelection(page.toString()) : NOTHING;
+}
+
+/** Where the keyboard can be that holds its own selection: the text editor and a terminal. */
+export interface SelectionHolders {
+	/** The state of the text editor holding `active`, or null. */
+	editorOf(active: Element): EditorState | null;
+	/** The terminal holding `active`, or undefined. */
+	terminalOf(active: Element): { getSelection(): string } | undefined;
+}
+
+const HOLDERS: SelectionHolders = {
+	editorOf: active => active.closest(".cm-editor") === null ? null : EditorView.findFromDOM(active as HTMLElement)?.state ?? null,
+	terminalOf: terminalHolding,
+};
+
+/** What the editor or terminal holding `active` has selected, or null when neither holds it. */
+function heldSelection(active: Element, holders: SelectionHolders): SearchFilesSelection | null {
+	const editor = holders.editorOf(active);
+	if (editor !== null) return editorSelection(editor);
+	const terminal = holders.terminalOf(active);
+	return terminal === undefined ? null : textSelection(terminal.getSelection());
+}
+
+/** The page, as much of it as is read here. */
+export type SelectionPage = Pick<Document, "activeElement" | "body" | "getSelection" | "getElementById">;
+
 /**
  * What is selected where the keyboard is: in the text editor, by its state;
  * in a terminal, by xterm; otherwise the page's selection inside the
- * workspace center, as in a diff or rendered Markdown. A field's own text
- * counts as nothing.
+ * workspace center. A field's own text counts as nothing.
  */
-export function selectedForSearch(document: Document): SearchFilesSelection {
-	const active = document.activeElement;
-	if (active?.closest(".cm-editor")) {
-		const editor = EditorView.findFromDOM(active as HTMLElement);
-		return editor === null ? NOTHING : editorSelection(editor.state);
-	}
-	const terminal = active ? terminalHolding(active) : undefined;
-	if (terminal !== undefined) {
-		const selection = terminal.getSelection();
-		return { selection, word: null, multiLine: breaksLine(selection) };
-	}
-	if (active?.closest("input, textarea, select") || active instanceof HTMLElement && active.isContentEditable) return NOTHING;
-	const page = document.getSelection();
-	const center = document.getElementById(CENTER_ID);
-	if (page === null || page.rangeCount === 0 || page.isCollapsed || center === null) return NOTHING;
-	if (!center.contains(page.anchorNode) || !center.contains(page.focusNode)) return NOTHING;
-	const selection = page.toString();
-	return { selection, word: null, multiLine: breaksLine(selection) };
+export function selectedForSearch(page: SelectionPage, holders: SelectionHolders = HOLDERS): SearchFilesSelection {
+	const active = page.activeElement ?? page.body;
+	const held = heldSelection(active, holders);
+	if (held !== null) return held;
+	return active.closest(FIELDS) === null ? pageSelection(page.getSelection(), page.getElementById(CENTER_ID)) : NOTHING;
 }
 
 /** The text the box starts with, or undefined for an empty box. */
