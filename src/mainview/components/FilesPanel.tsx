@@ -7,8 +7,8 @@ import { type FolderListing, type TreeRow, type WorktreeTree, keptFocus, treeKey
 import { MARKS_INCOMPLETE_NOTE } from "../file-marks";
 import { KindLetter } from "./KindLetter";
 import {
-	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_TOOLS_LABEL,
-	collapseUnavailable, describeFilesPanelEmpty, takesFilesPanelKey,
+	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_FILTER_LABEL,
+	type FilesBody, collapseUnavailable, filesBody, takesFilesPanelKey,
 } from "../files-panel-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
@@ -17,6 +17,8 @@ import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
 import { describeTreeEntry, hasTreeModifier, treeRowPlace } from "./files-panel-parts";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { PanelEmpty, PanelError, PanelFilter, PanelLoading } from "./SidePanelStates";
+import { FilteredFiles, useFileFilter } from "./FilesFilter";
 import { isMac } from "../platform";
 
 /** Show the file explorer when it is hidden and hide it when it shows, from the shortcut (see ./SidePanel.tsx). */
@@ -55,8 +57,6 @@ interface FilesParts {
 	selected: ReturnType<typeof selectedWorktree>;
 	worktreeId: string | null;
 	tree: WorktreeTree | undefined;
-	/** Why there is nothing to list, or null. */
-	empty: string | null;
 	rows: TreeRow[];
 	/** The row that is the tree's tab stop. */
 	current: string | null;
@@ -192,48 +192,62 @@ function treeList(parts: FilesParts, tree: WorktreeTree, root: FolderListing) {
 	);
 }
 
-/** What the panel shows under its tools: why there is nothing, the reading, the failure, or the tree. */
-function body(parts: FilesParts) {
-	const { store, worktreeId, tree, empty } = parts;
+/** What the panel shows: why there is nothing, the reading, the failure, the empty worktree, or the tree. */
+function body(parts: FilesParts, state: FilesBody) {
+	const { store, worktreeId, tree } = parts;
 	const root = tree?.listings[""];
-	if (empty !== null) return <p className="dialog-note">{empty}</p>;
-	if (!tree || !root || (root.entries === null && root.failure === null)) return <p className="dialog-note" role="status">Reading the files</p>;
-	if (root.entries === null) {
-		return (
-			<>
-				<p className="dialog-note" role="alert">{root.failure}</p>
-				<button type="button" className="button quiet chops-panel-empty-new" data-side-panel-focus="state" onClick={() => worktreeId !== null && store.readFoldersAgain(worktreeId)}>Try again</button>
-			</>
-		);
+	switch (state.kind) {
+		case "no-worktree":
+			return <PanelEmpty icon="files" title="No worktree selected" text="Pick a worktree in the sidebar to see its files." />;
+		case "missing":
+			return <PanelEmpty icon="files" title="The worktree's folder is missing" text={state.text} />;
+		case "loading":
+			return <PanelLoading label="Reading the files" />;
+		case "error":
+			return <PanelError title="Could not read the files" detail={state.reason} onRetry={() => worktreeId !== null && store.readFoldersAgain(worktreeId)} />;
+		case "empty":
+			return <PanelEmpty icon="files" title="This worktree has no files" text="Only the .git folder is here." />;
+		default:
+			return tree && root ? treeList(parts, tree, root) : null;
 	}
-	return treeList(parts, tree, root);
 }
 
-function panelTools({ store, state, worktreeId }: FilesParts) {
+/** Collapse all folders, in the header, dimmed with the reason while no folder is open. */
+function collapseButton({ store, state, worktreeId }: FilesParts) {
 	const noCollapse = collapseUnavailable(state);
 	return (
-		<div className="files-panel-tools" role="group" aria-label={FILES_TOOLS_LABEL}>
-			{/* Not `disabled`, which would drop the keyboard to the page as a press on it turns it off. */}
-			<button
-				type="button"
-				className="icon-button files-panel-collapse"
-				aria-label={COLLAPSE_FOLDERS_LABEL}
-				title={noCollapse === null ? COLLAPSE_FOLDERS_LABEL : `${COLLAPSE_FOLDERS_LABEL}. ${noCollapse}`}
-				aria-disabled={noCollapse !== null}
-				onClick={() => {
-					if (noCollapse !== null || worktreeId === null) return;
-					store.closeAllFolders(worktreeId);
-					keyboardToFileTree();
-				}}
-			>
-				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-					<path d="M8 4h11a1 1 0 0 1 1 1v11" />
-					<rect x="4" y="8" width="12" height="12" rx="1" />
-					<path d="M7.5 14h5" />
-				</svg>
-			</button>
-		</div>
+		// Not `disabled`, which would drop the keyboard to the page as a press on it turns it off.
+		<button
+			type="button"
+			className="icon-button files-panel-collapse"
+			aria-label={COLLAPSE_FOLDERS_LABEL}
+			title={noCollapse === null ? COLLAPSE_FOLDERS_LABEL : `${COLLAPSE_FOLDERS_LABEL}. ${noCollapse}`}
+			aria-disabled={noCollapse !== null}
+			onClick={() => {
+				if (noCollapse !== null || worktreeId === null) return;
+				store.closeAllFolders(worktreeId);
+				keyboardToFileTree();
+			}}
+		>
+			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M8 4h11a1 1 0 0 1 1 1v11" />
+				<rect x="4" y="8" width="12" height="12" rx="1" />
+				<path d="M7.5 14h5" />
+			</svg>
+		</button>
 	);
+}
+
+/** What the Files view draws from the state: the selected worktree, its tree, the state of its body, its rows, and the file open in the File tab. */
+function filesViewOf(state: AppState) {
+	const selected = selectedWorktree(state);
+	if (selected === null) return { selected, worktreeId: null, tree: undefined, name: null, shows: filesBody(null, undefined), rows: [], openPath: null };
+	const worktreeId = selected.worktree.id;
+	const tree = state.fileTree.trees[worktreeId];
+	const name = worktreeLabel(selected.worktree);
+	const shows = filesBody({ name, pathExists: selected.worktree.pathExists }, tree);
+	const rows = tree && shows.kind === "tree" ? treeRows(tree) : [];
+	return { selected, worktreeId, tree, name, shows, rows, openPath: state.files[worktreeId]?.path ?? null };
 }
 
 /**
@@ -250,18 +264,17 @@ export function FilesPanel() {
 	useSidePanelFocus("files");
 	const appearance = useSyncExternalStore(onAppearanceChange, currentAppearance, currentAppearance);
 
-	const selected = selectedWorktree(state);
-	const worktreeId = selected?.worktree.id ?? null;
-	const tree = worktreeId === null ? undefined : state.fileTree.trees[worktreeId];
-	const empty = describeFilesPanelEmpty(selected ? { name: worktreeLabel(selected.worktree), pathExists: selected.worktree.pathExists } : null);
-	const rows = tree && empty === null ? treeRows(tree) : [];
-	const openPath = worktreeId === null ? null : state.files[worktreeId]?.path ?? null;
+	const { selected, worktreeId, tree, name, shows, rows, openPath } = filesViewOf(state);
 	const { current, setFocused } = useKeptFocus(rows, worktreeId, treeRef);
-	const parts: FilesParts = { store, state, selected, worktreeId, tree, empty, rows, current, openPath, appearance, treeRef, setFocused };
+	const parts: FilesParts = { store, state, selected, worktreeId, tree, rows, current, openPath, appearance, treeRef, setFocused };
+	const filter = useFileFilter(store, worktreeId);
+	const filtering = filter.text.trim() !== "";
+	const toolbar = <PanelFilter label={FILES_FILTER_LABEL} value={filter.text} onChange={filter.setText} disabled={shows.kind !== "tree" && !filtering} />;
+	const content = filtering && selected ? <FilteredFiles filter={filter} worktree={selected.worktree} openPath={openPath} appearance={appearance} /> : body(parts, shows);
 
 	return (
-		<SidePanelShell view="files" className="files-panel" bodyClassName="files-panel-body" titleId={titleId} context={selected ? worktreeLabel(selected.worktree) : null} closeLabel={FILES_CLOSE_LABEL} toolbar={panelTools(parts)}>
-			{body(parts)}
+		<SidePanelShell view="files" className="files-panel" bodyClassName="files-panel-body" titleId={titleId} context={name} actions={collapseButton(parts)} closeLabel={FILES_CLOSE_LABEL} toolbar={toolbar}>
+			{content}
 		</SidePanelShell>
 	);
 }

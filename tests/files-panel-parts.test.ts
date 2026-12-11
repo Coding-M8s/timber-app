@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { describeTreeEntry, hasTreeModifier, treeRowPlace } from "../src/mainview/components/files-panel-parts";
+import { describeTreeEntry, hasTreeModifier, treeIndent, treeRowPlace } from "../src/mainview/components/files-panel-parts";
+import { MAX_FILTERED_FILES, describeNoFilteredFiles, filesBody, filteredFileRows } from "../src/mainview/files-panel-format";
+import type { WorktreeTree } from "../src/mainview/file-tree";
 import type { TreeMarks } from "../src/mainview/file-marks";
 import type { FolderEntry } from "../src/shared/worktree-folders";
 
@@ -40,7 +42,9 @@ describe("what an entry row of the file explorer says", () => {
 describe("a tree row's place", () => {
 	test("only the focused row is a tab stop, and deeper rows are indented more", () => {
 		expect(treeRowPlace({ id: "a", level: 1 }, "a")).toEqual({ tabIndex: 0, indent: { paddingInlineStart: "8px" } });
-		expect(treeRowPlace({ id: "b", level: 3 }, "a")).toEqual({ tabIndex: -1, indent: { paddingInlineStart: "36px" } });
+		expect(treeRowPlace({ id: "b", level: 3 }, "a")).toEqual({ tabIndex: -1, indent: { paddingInlineStart: "32px" } });
+		// 12 pixels a level for 5 levels, then 5, so a deep file keeps room for its name (issue 757).
+		expect([1, 2, 6, 7, 9].map(treeIndent)).toEqual([8, 20, 68, 73, 83]);
 	});
 
 	test("Alt, Ctrl, and Cmd keys are left to others", () => {
@@ -49,5 +53,57 @@ describe("a tree row's place", () => {
 		expect(hasTreeModifier({ ...keys, altKey: true })).toBe(true);
 		expect(hasTreeModifier({ ...keys, ctrlKey: true })).toBe(true);
 		expect(hasTreeModifier({ ...keys, metaKey: true })).toBe(true);
+	});
+});
+
+describe("filtering the files (issue 757)", () => {
+	const files = [
+		{ path: "README.md", ignored: false },
+		{ path: "src/app/App.tsx", ignored: false },
+		{ path: "src/app/app-parts.ts", ignored: false },
+		{ path: "src/main.ts", ignored: false },
+		{ path: "docs/apple/notes.md", ignored: false },
+		{ path: "node_modules/a/APP.js", ignored: true },
+	];
+
+	test("lists the files whose name holds the text, case ignored, under their folders, folders first", () => {
+		expect(filteredFileRows(files, " app ").rows.map(row => `${"  ".repeat(row.level - 1)}${row.name}${row.folder ? "/" : ""}${row.ignored ? " (ignored)" : ""}`)).toEqual([
+			"node_modules/",
+			"  a/",
+			"    APP.js (ignored)",
+			"src/",
+			"  app/",
+			"    app-parts.ts",
+			"    App.tsx",
+		]);
+	});
+
+	test("a folder's name alone does not match, and an empty filter lists nothing", () => {
+		expect(filteredFileRows(files, "apple").rows).toEqual([]);
+		expect(filteredFileRows(files, "  ").rows).toEqual([]);
+		expect(describeNoFilteredFiles("feat/x", " apple ")).toBe('Nothing in feat/x is named like "apple".');
+	});
+
+	test(`lists at most ${MAX_FILTERED_FILES} files and says there are more`, () => {
+		const many = Array.from({ length: MAX_FILTERED_FILES + 1 }, (_, index) => ({ path: `f${index}.ts`, ignored: false }));
+		const { rows, more } = filteredFileRows(many, "f");
+		expect(rows).toHaveLength(MAX_FILTERED_FILES);
+		expect(more).toBe(true);
+		expect(filteredFileRows(many.slice(1), "f").more).toBe(false);
+	});
+});
+
+describe("the Files view's states (issue 757)", () => {
+	const listing = (entries: FolderEntry[] | null, failure: string | null = null) => ({ listings: { "": { entries, failure, reading: false } } }) as unknown as WorktreeTree;
+	const here = { name: "feat/x", pathExists: true };
+
+	test("no worktree, a missing folder, reading, a failed read, an empty worktree, or the tree", () => {
+		expect(filesBody(null, undefined)).toEqual({ kind: "no-worktree" });
+		expect(filesBody({ name: "feat/x", pathExists: false }, undefined)).toEqual({ kind: "missing", text: "The folder of feat/x is missing." });
+		expect(filesBody(here, undefined)).toEqual({ kind: "loading" });
+		expect(filesBody(here, listing(null))).toEqual({ kind: "loading" });
+		expect(filesBody(here, listing(null, "EACCES: permission denied"))).toEqual({ kind: "error", reason: "EACCES: permission denied" });
+		expect(filesBody(here, listing([]))).toEqual({ kind: "empty" });
+		expect(filesBody(here, listing([{ name: "a", path: "a", kind: "file", ignored: false } as FolderEntry]))).toEqual({ kind: "tree" });
 	});
 });

@@ -251,9 +251,20 @@ change them here first when they change.
   committed, or reverted. When more than 5,000 files changed, a line above
   the tree says some may have no mark. The marks add no button, toggle, or
   filter: they are always on.
-  Under the header, in the Files view only, is a row for the files' own
-  controls, with room for later ones. At its right edge, under Close, is
-  Collapse all folders, which closes every open folder of the selected
+  The Files view's header has the worktree's name after its title, then
+  Collapse all folders before Close (issue 757). Under the header, "Filter
+  files" lists the files whose name holds the text, case ignored, each
+  under its folders, open; a folder's name alone does not match. It reads
+  the worktree's whole file list, as quick open does, since the tree reads
+  a folder only as it opens, and shows at most 500 files, with a line to
+  type more past that. "No files match" says so when none does; Escape in
+  the filter, or its clear button, empties it and the tree shows again.
+  Each level of the tree indents 12 pixels for five levels, then 5, so a
+  deep file keeps room for its name. With no worktree selected, the body
+  says to pick one; while it reads, grey rows show after 200 ms; a failed
+  read is a red note with the reason and Retry; a worktree with nothing
+  but `.git` says "This worktree has no files".
+  Collapse all folders closes every open folder of the selected
   worktree's tree in one press, nested ones too, so only the top-level
   entries show. A folder opened after that is read again. The open file
   stays open, and its row is marked again once its folder is open. The

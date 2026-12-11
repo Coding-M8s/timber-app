@@ -14024,3 +14024,16 @@ Run on 2026-12-11, Linux x64 with Bun 1.4.5 and Chromium, in the worktree:
   uses it. It was not checked against each desktop's own keys.
 - Not run: the desktop app, the full test suite, and any platform other
   than Linux.
+
+### Files in the side panel's shell (issue 757, second step)
+
+- `bun run test tests/files-panel-parts.test.ts tests/files-panel.test.tsx
+  tests/file-tree.test.ts tests/file-marks-panel.test.tsx
+  tests/palette.test.ts tests/files-panel-browser.test.ts
+  tests/side-panel-rail-browser.test.ts tests/path-drop-browser.test.ts
+  tests/quick-open-browser.test.ts`: "Ran 156 tests across 9 files", 156
+  passed, 0 failed. Among them the filter's rows, the Files view's states,
+  the indent, Collapse all folders in the header, and in a browser the
+  filter, Enter on a match, "No files match", and Escape clearing it.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.

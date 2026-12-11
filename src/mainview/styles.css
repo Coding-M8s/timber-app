@@ -1048,20 +1048,8 @@ pre:focus-visible {
 	margin-top: 8px;
 }
 
-/* The files' own controls, in a row of their own under the header, at its right edge. The last one ends where Close does. */
-.files-panel-tools {
-	flex: none;
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 2px;
-}
-
-.files-panel-tools .icon-button {
-	height: 24px;
-}
-
-.files-panel-tools .icon-button[aria-disabled="true"] {
+/* A header button that cannot act now stays in place, dimmed, and says why in its tooltip. */
+.side-panel-head .icon-button[aria-disabled="true"] {
 	background: transparent;
 	opacity: 0.5;
 	cursor: default;
@@ -12507,4 +12495,158 @@ pre:focus-visible {
 .settings-arrangement-rail {
 	width: 5px;
 	background: color-mix(in srgb, var(--behind) 80%, transparent);
+}
+
+/* The side panel's body states (issue 757): grey rows while reading, an empty view, a failed read, and the toolbar's filter. */
+.side-panel-skeleton-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 26px;
+	padding: 0 12px;
+}
+
+.side-panel-skeleton {
+	height: 9px;
+	border-radius: 4px;
+	background: linear-gradient(90deg, var(--fill-selected), var(--fill-strong), var(--fill-selected));
+	background-size: 200% 100%;
+	animation: side-panel-skeleton 1.4s linear infinite;
+}
+
+@keyframes side-panel-skeleton {
+	from {
+		background-position: 200% 0;
+	}
+
+	to {
+		background-position: 0 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.side-panel-skeleton {
+		animation: none;
+	}
+}
+
+.side-panel-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 36px 20px 20px;
+	text-align: center;
+}
+
+.side-panel-empty-icon {
+	width: 36px;
+	height: 36px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 10px;
+	background: var(--fill-hover);
+	color: var(--text-2);
+}
+
+.side-panel-empty-icon svg {
+	width: 18px;
+	height: 18px;
+}
+
+.side-panel-empty h3 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.side-panel-empty p {
+	margin: 0;
+	max-width: 260px;
+	color: var(--text-2);
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+
+.side-panel-empty-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.side-panel-error {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin: 8px 10px;
+	padding: 8px 8px 8px 10px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--error) 12%, transparent);
+}
+
+.side-panel-error > svg {
+	flex: none;
+	width: 15px;
+	height: 15px;
+	margin-top: 2px;
+	color: var(--error);
+}
+
+.side-panel-error-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+
+.side-panel-error-text b {
+	display: block;
+	font-weight: 600;
+}
+
+.side-panel-error-text span {
+	color: var(--text-2);
+}
+
+.side-panel-search {
+	position: relative;
+	flex: 1 1 0;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.side-panel-search > svg {
+	position: absolute;
+	left: 8px;
+	width: 13px;
+	height: 13px;
+	color: var(--text-3);
+	pointer-events: none;
+}
+
+.side-panel-search .filter {
+	width: 100%;
+	height: 28px;
+	padding-left: 27px;
+	padding-right: 26px;
+}
+
+.side-panel-search .filter::-webkit-search-cancel-button {
+	display: none;
+}
+
+.side-panel-search-clear {
+	position: absolute;
+	right: 2px;
+	width: 24px;
+	height: 24px;
+}
+
+.side-panel-search-clear svg {
+	width: 12px;
+	height: 12px;
 }
