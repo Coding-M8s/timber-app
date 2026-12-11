@@ -26,6 +26,9 @@ export interface NavigationSetup {
 	say: (message: string | null) => void;
 }
 
+/** As much of the editor as the lookups use, so tests can drive them without a window. */
+export type NavigationView = Pick<EditorView, "state" | "dispatch" | "focus">;
+
 /** How long the syntax tree may take to be parsed to the end, so the lookup sees the whole file. */
 const PARSE_MILLISECONDS = 200;
 
@@ -56,7 +59,7 @@ export function nameAtPlace(state: EditorState, at: number): NameAt | null {
 }
 
 /** Put the caret at `at`, its line in the middle of the view. */
-function moveTo(view: EditorView, at: number) {
+function moveTo(view: NavigationView, at: number) {
 	view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
 	view.focus();
 }
@@ -66,7 +69,7 @@ function moveTo(view: EditorView, at: number) {
  * this file when its syntax tree defines it where `at` sees it, else
  * elsewhere in the worktree. The caret stays where it was until it jumps.
  */
-export function goToDefinition(view: EditorView, setup: NavigationSetup, at = view.state.selection.main.head): boolean {
+export function goToDefinition(view: NavigationView, setup: NavigationSetup, at = view.state.selection.main.head): boolean {
 	const { state } = view;
 	const wanted = nameAtPlace(state, at);
 	if (wanted === null) {
@@ -91,7 +94,7 @@ export function goToDefinition(view: EditorView, setup: NavigationSetup, at = vi
 }
 
 /** Find the references of the name at the caret: search in files for it, whole words only. */
-export function findReferences(view: EditorView, setup: NavigationSetup): boolean {
+export function findReferences(view: NavigationView, setup: NavigationSetup): boolean {
 	const wanted = nameAtPlace(view.state, view.state.selection.main.head);
 	if (wanted === null) {
 		setup.say("No name at the cursor");
@@ -102,7 +105,7 @@ export function findReferences(view: EditorView, setup: NavigationSetup): boolea
 }
 
 /** Go back to where the caret was before the last jump; in another file, it opens there. */
-export function goBack(view: EditorView, setup: NavigationSetup): boolean {
+export function goBack(view: NavigationView, setup: NavigationSetup): boolean {
 	const step = setup.store.goBack(setup.worktreeId, setup.path);
 	if (step.kind === "here") moveTo(view, placeOffset(view.state.doc, step.place));
 	else if (step.kind === "none") setup.say("Nothing to go back to");

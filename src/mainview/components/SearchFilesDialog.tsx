@@ -4,7 +4,7 @@ import type { PointerAt } from "../palette";
 import { isMac } from "../platform";
 import {
 	SEARCH_FILES_LABEL, SEARCH_FILES_PAUSE_MILLISECONDS, SEARCH_FILES_PLACEHOLDER, type SearchFilesAnswer, type SearchFilesModel, type SearchFilesRow,
-	describeSearchFilesRow, isWholeWordKey, searchFilesKeys, searchFilesModel, takesSearchFilesKey,
+	describeSearchFilesRow, searchFilesKeys, searchFilesModel, takesSearchFilesKey,
 } from "../search-files-format";
 import { searchFilesStartFrom } from "../search-files-start";
 import { useStore } from "../store/react";
@@ -12,7 +12,7 @@ import type { SearchFilesStart } from "../store/state";
 import type { AppStore } from "../store/store";
 import type { JumpPlace } from "../jump-history";
 import { useDialogDismiss } from "./dialog-dismiss";
-import { quickOpenStep } from "./quick-open-parts";
+import { type SearchBoxStep, searchBoxStep } from "./search-files-parts";
 import { FooterKeys, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
 
 /** The answer a box opened with lines found already starts with, as a name's definitions; null for none. */
@@ -135,9 +135,16 @@ function choose(store: AppStore, worktree: string, row: SearchFilesRow | undefin
 	store.openFile(worktree, row.path, { line: row.line, column: row.column }, from === undefined ? undefined : { kind: "from", place: from });
 }
 
+/** Take a step of a key in the box (`searchBoxStep`). */
+function takeBoxStep(parts: SearchFilesParts, step: NonNullable<SearchBoxStep>) {
+	if (step.kind === "whole-word") parts.setWholeWord(!parts.wholeWord);
+	else if (step.kind === "move") parts.setActive(step.index);
+	else if (parts.highlighted !== undefined) parts.pick(parts.highlighted);
+}
+
 /** The search box, and the worktree whose files it searches. */
 function searchBox(parts: SearchFilesParts) {
-	const { model, query, wholeWord, setWholeWord, current, highlighted, id, input, name, setQuery, setActive, rowId, pick } = parts;
+	const { model, query, wholeWord, setWholeWord, current, highlighted, id, input, name, setQuery, rowId } = parts;
 	return (
 		<div className="palette-search">
 			<input
@@ -157,16 +164,10 @@ function searchBox(parts: SearchFilesParts) {
 				value={query}
 				onChange={event => setQuery(event.target.value)}
 				onKeyDown={event => {
-					if (isWholeWordKey(event)) {
-						event.preventDefault();
-						setWholeWord(!wholeWord);
-						return;
-					}
-					const step = quickOpenStep(event.nativeEvent, query, model.rows.length, current);
+					const step = searchBoxStep(event.nativeEvent, query, model.rows.length, current);
 					if (step === null) return;
 					event.preventDefault();
-					if (step.kind === "move") setActive(step.index);
-					else if (highlighted !== undefined) pick(highlighted);
+					takeBoxStep(parts, step);
 				}}
 			/>
 			<label className="search-files-word" title={`Only where the text stands as a whole word (${isMac() ? "Option" : "Alt"}+W)`}>
@@ -264,8 +265,7 @@ export function SearchFilesShortcut() {
 			event.preventDefault();
 			// A held chord opens or closes it once.
 			if (event.repeat) return;
-			const query = store.getState().dialog === null ? searchFilesStartFrom(document) : undefined;
-			store.toggleSearchFiles(query === undefined ? {} : { query });
+			store.toggleSearchFiles({ query: store.getState().dialog === null ? searchFilesStartFrom(document) : undefined });
 		};
 		window.addEventListener("keydown", onKeyDown, true);
 		return () => window.removeEventListener("keydown", onKeyDown, true);
