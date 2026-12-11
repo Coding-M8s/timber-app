@@ -11,6 +11,7 @@ import {
 import { useAppState, useStore } from "../store/react";
 import { type AppState, offeredSidePanelViews, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
+import { onMenuKey } from "./menu-keys";
 import { SidePanelPlace, hideSidePanel, toggleSidePanel } from "./SidePanel";
 
 /*
@@ -81,20 +82,6 @@ function RailMenu({ store, state, side, top, onClose }: { store: AppStore; state
 		{ label: SIDE_PANEL_SETTINGS_LABEL, run: () => store.openDialog({ kind: "settings", section: "layout" }) },
 		...(sidePanelShown(state) ? [{ label: HIDE_SIDE_PANEL_LABEL, run: () => hideSidePanel(store) }] : []),
 	];
-	const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-		const entries = [...(list.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
-		const at = entries.indexOf(document.activeElement as HTMLElement);
-		const next = event.key === "ArrowDown" ? at + 1 : event.key === "ArrowUp" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? entries.length - 1 : null;
-		if (event.key === "Escape" || event.key === "Tab") {
-			event.preventDefault();
-			event.stopPropagation();
-			onClose(true);
-			return;
-		}
-		if (next === null) return;
-		event.preventDefault();
-		entries[(next + entries.length) % entries.length]?.focus();
-	};
 	return (
 		<div
 			ref={list}
@@ -102,7 +89,7 @@ function RailMenu({ store, state, side, top, onClose }: { store: AppStore; state
 			role="menu"
 			aria-label={RAIL_LABEL}
 			style={{ top }}
-			onKeyDown={onKeyDown}
+			onKeyDown={event => onMenuKey(event, true, onClose)}
 			onBlur={event => {
 				if (event.relatedTarget === null || !list.current?.contains(event.relatedTarget)) onClose(false);
 			}}
@@ -208,6 +195,16 @@ export function SidePanelRail({ side }: { side: SidePanelSide }) {
 		setMenu(null);
 		if (focusBack && from !== undefined) document.getElementById(railButtonId(from))?.focus();
 	};
+	// Lying on top, the panel hides on Escape from its rail too, where a rail click leaves the keyboard.
+	const hidesOnEscape = overlay && shown;
+	const moveStop = (view: SidePanelView) => {
+		setStop(view);
+		document.getElementById(railButtonId(view))?.focus();
+	};
+	const hideFromRail = () => {
+		hideTooltip();
+		hideSidePanel(store);
+	};
 	const on: RailButtonHandlers = {
 		onPress: view => {
 			hideTooltip();
@@ -215,18 +212,12 @@ export function SidePanelRail({ side }: { side: SidePanelSide }) {
 			toggleSidePanel(store, view, "rail");
 		},
 		onKey: (event, view) => {
-			// Lying on top, the panel hides on Escape from its rail too, where a rail click leaves the keyboard.
-			const action = railKey(event.key, event.shiftKey, views, view, overlay && shown);
+			const action = railKey(event.key, event.shiftKey, views, view, hidesOnEscape);
 			if (action === null) return;
 			event.preventDefault();
-			if (action.kind === "menu") openMenu(view, event.currentTarget);
-			else if (action.kind === "hide") {
-				hideTooltip();
-				hideSidePanel(store);
-			} else {
-				setStop(action.to);
-				document.getElementById(railButtonId(action.to))?.focus();
-			}
+			if (action.kind === "move") moveStop(action.to);
+			else if (action.kind === "menu") openMenu(view, event.currentTarget);
+			else hideFromRail();
 		},
 		onRest: (view, button) => {
 			clearTimer();

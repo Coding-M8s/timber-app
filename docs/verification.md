@@ -14200,3 +14200,31 @@ Linux, Bun 1.4.5, Chromium, 2026-12-11:
   0 fail" before the new test was added.
 - `bun run typecheck`: exit 0. `bun run check:fallow:quick`: no issues.
   `bunx --no-install fallow audit --base origin/main`: exit 0.
+
+### Fallow's audit with measured coverage (issue 757)
+
+Linux, Bun 1.4.5, Chromium, 2026-12-11. CI's fallow job failed: six new
+functions with no measured coverage scored CRAP 30 or more (the rail's and a
+view's menu keys, the rail's button keys, the filtered files' keys, and
+drawing the filtered files), and the two resizers shared two 9-line clones.
+The keys now go through `menuKey` and `filteredListKey` in
+src/mainview/side-panel-format.ts, with unit tests; both resizers drag with
+`useEdgeDrag` in src/mainview/components/edge-drag.ts; and
+tests/files-filter.test.tsx draws the filtered files.
+
+- `bun run coverage`: "9493 pass, 0 fail"; "Wrote
+  coverage/coverage-final.json: 744 files".
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: exit 0 (exit 1 before, with CI's merged
+  coverage of the failing run).
+- `bun run check:fallow --coverage coverage/coverage-final.json`: exit 0,
+  "0 above threshold".
+- `bun run test tests/bots-browser.test.ts tests/chops-panel-browser.test.ts
+  tests/files-filter.test.tsx tests/files-panel-browser.test.ts
+  tests/files-panel-parts.test.ts tests/files-panel.test.tsx
+  tests/side-panel-format.test.ts tests/side-panel-rail-browser.test.ts
+  tests/side-panel-rows-browser.test.ts`: "128 pass, 0 fail".
+- `bun run test tests/app-shell.test.tsx tests/saved-layout.test.ts
+  tests/chops-panel.test.tsx tests/changes-panel.test.tsx
+  tests/side-panel-rail-browser.test.ts`: "113 pass, 0 fail".
+- `bun run typecheck`: exit 0. `bun run check:fallow:quick`: no issues.

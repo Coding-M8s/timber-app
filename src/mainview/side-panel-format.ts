@@ -1,6 +1,7 @@
 import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../shared/layout";
 import type { SidePanelSide, SidebarSide } from "../shared/preferences";
 import { type Chord, type ChordKeys, type KeyedShortcutId, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
+import { menuIndexAfterKey } from "./agent-format";
 import { describeNoteCount } from "./review-format";
 import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/state";
 
@@ -192,4 +193,30 @@ export function panelMenuPlace(
 	const right = Math.max(frame.right - box.right, 4 - (window.width - frame.right));
 	if (box.bottom + 4 + height <= window.height - 4 || box.top - 4 - height < 4) return { position: "fixed", top: box.bottom + 4 - frame.top, right, left: "auto" };
 	return { position: "fixed", bottom: frame.bottom - box.top + 4, top: "auto", right, left: "auto" };
+}
+
+/** What a key does in one of the side panel's menus: close it, giving the keyboard back to its button or not; move to an item; or nothing. */
+export type MenuKey = { kind: "close"; focusBack: boolean } | { kind: "move"; to: number } | null;
+
+/**
+ * A key in one of the side panel's menus. Escape closes it and gives the
+ * keyboard back to its button. Tab closes it too, and gives the keyboard
+ * back only when `tabReturns`, as the rail's menu does; a view's menu lets
+ * Tab go on. Up, Down, Home, and End move through its `count` items from
+ * `at` (-1 when none has the keyboard), going round at the ends.
+ */
+export function menuKey(key: string, at: number, count: number, tabReturns: boolean): MenuKey {
+	if (key === "Escape" || key === "Tab") return { kind: "close", focusBack: key === "Escape" || tabReturns };
+	const to = menuIndexAfterKey(count, Math.max(at, 0), key);
+	return to === null ? null : { kind: "move", to };
+}
+
+/** What a key does in the filtered files: open the file it is on, move to a row, or nothing. */
+export type FilteredListKey = { kind: "open" } | { kind: "move"; to: number } | null;
+
+/** A key in the filtered files: Enter opens the file at `at`, never a folder; Up, Down, Home, and End move through the `count` rows. */
+export function filteredListKey(key: string, at: number, count: number, onFolder: boolean): FilteredListKey {
+	if (key === "Enter") return at >= 0 && !onFolder ? { kind: "open" } : null;
+	const to = menuIndexAfterKey(count, Math.max(at, 0), key);
+	return to === null ? null : { kind: "move", to };
 }
