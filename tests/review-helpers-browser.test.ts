@@ -98,6 +98,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the revie
 			// Short, so the diff is longer than the window and leans on the title line: it must keep the height of its lines.
 			for (const width of [1400, 1100, 900]) {
 				await page.resize(width, 420);
+				// The side panel takes its arrangement for the new width a frame after the resize (issue 757): measure once it has.
+				await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
 				const box = await page.evaluate<{ diff: number; close: number; previous: number; title: number; lowest: number; body: number; scrolls: boolean }>(`(() => {
 					const edge = selector => document.querySelector(selector).getBoundingClientRect();
 					const title = document.querySelector(".diff-title");

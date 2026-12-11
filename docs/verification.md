@@ -14093,10 +14093,44 @@ Run on 2026-12-11, Linux x64 with Bun 1.4.5 and Chromium, in the worktree:
 
 ### The side panel after all five steps (issue 757)
 
+After a review of the five steps: a prompt's menu gained Copy prompt, a
+chop row's grip and menu show with the pointer or the keyboard, a view's
+menu is placed in the window so a scrolling list never cuts it, and a
+bot's menu entries are pure (`botMenuEntries`).
+
+- `bun run test tests/chops-panel.test.tsx tests/chops-panel-edit.test.tsx
+  tests/chop-order.test.tsx tests/chop-run.test.tsx tests/run-chop.test.tsx
+  tests/empty-pane-chops.test.tsx tests/chops-section.test.tsx
+  tests/bots-panel.test.tsx tests/bots.test.ts tests/bot-approval.test.ts
+  tests/bot-lifecycle.test.ts tests/slack-format.test.ts
+  tests/side-panel-format.test.ts tests/changes-panel.test.tsx
+  tests/changes-tab.test.tsx tests/review-notes.test.tsx
+  tests/chops-panel-browser.test.ts tests/chops-order-browser.test.ts
+  tests/run-chop-browser.test.ts tests/menu-tooltips-browser.test.ts
+  tests/bots-browser.test.ts tests/bot-runner-browser.test.ts
+  tests/review-panel-browser.test.ts tests/side-panel-rail-browser.test.ts
+  tests/shortcut-keys-browser.test.ts tests/changes-quiet-browser.test.ts
+  tests/files-panel-browser.test.ts`: "631 pass, 0 fail, Ran 631 tests
+  across 27 files". An earlier run had 1 fail, the bots menu test at 800
+  pixels, which measured before the overlay slid in; the test now waits
+  for the overlay and its animation, and three runs of the eight browser
+  files in that set then gave "Ran 82 tests across 8 files" with no fail.
 - `bun run test $(grep -l '<App\b\|<App />\|App }' tests/*.tsx tests/*.ts | grep -v browser)`:
-  "Ran 2099 tests across 94 files", 0 failed.
+  "2101 pass, 0 fail, Ran 2101 tests across 94 files".
 - The 75 browser test files that resize the window, measure layout, or
-  touch the side panel (chosen as in the first step): "Ran 500 tests across
-  75 files", 0 failed.
+  touch the side panel (chosen as in the first step): "502 pass, 0 fail,
+  Ran 502 tests across 75 files". A run before had 1 fail in
+  review-helpers-browser.test.ts ("the diff's title line wraps"): it
+  measured in the frame after a resize, before the side panel took its
+  overlay place; it failed at times on this branch and never in 4 runs on
+  origin/main. The test now waits two frames after each resize, and then
+  passed 6 runs of 6.
+- `bun run typecheck`: exit 0. `bun run check:fallow:quick`: exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, verdict
+  warn: no complexity introduced; `entryRow` in FilesPanel.tsx worse than
+  origin/main (cyclomatic 10 to 11, warn only); two 9-line clones between
+  SidePanel.tsx and SidebarResizer.tsx (warn); style advisories.
+- In the third to fifth steps above, "passed" for the audit means exit 0;
+  its verdict was warn, as here.
 - Not run: the full suite, `bun run check:fallow` with coverage, and a
   desktop build. Only Linux with Chromium was used.

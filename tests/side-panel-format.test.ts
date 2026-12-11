@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CHOPS_LIMITS, MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH } from "../src/shared/layout";
 import { SIDE_PANEL_BIG_STEP, SIDEBAR_KEY_STEP, chopsWidthAfterDrag, chopsWidthAfterKey } from "../src/mainview/shell";
 import {
-	MIN_WORKSPACE_WIDTH, RAIL_WIDTH, ariaKeys, bodyArrangement, describeRailCount, moveSidePanelLabel, otherSide, panelGeometry,
+	MIN_WORKSPACE_WIDTH, RAIL_WIDTH, panelMenuPlace, ariaKeys, bodyArrangement, describeRailCount, moveSidePanelLabel, otherSide, panelGeometry,
 	railBadge, railButtonId, railButtonName, railKey, railTabStop, sidePanelAction, sidePanelButtonHint,
 } from "../src/mainview/side-panel-format";
 
@@ -136,5 +136,21 @@ describe("the panel's resize edge", () => {
 		expect(chopsWidthAfterDrag(320, -40, "right")).toBe(360);
 		expect(chopsWidthAfterDrag(320, 40, "left")).toBe(360);
 		expect(chopsWidthAfterDrag(320, -4000, "left")).toBe(MIN_CHOPS_WIDTH);
+	});
+});
+
+describe("where a view's menu goes (issue 757)", () => {
+	const window = { width: 1300, height: 400 };
+	test("under its button, right-aligned to it, while it fits", () => {
+		expect(panelMenuPlace({ top: 100, bottom: 124, right: 1250 }, 90, window)).toEqual({ position: "fixed", top: 128, right: 50, left: "auto" });
+	});
+	test("over its button when it would not fit below, and below again when it fits neither way", () => {
+		expect(panelMenuPlace({ top: 340, bottom: 364, right: 1250 }, 90, window)).toEqual({ position: "fixed", bottom: 64, top: "auto", right: 50, left: "auto" });
+		expect(panelMenuPlace({ top: 60, bottom: 84, right: 1250 }, 380, window)).toMatchObject({ top: 88 });
+	});
+	test("measured from the panel's box, which holds a fixed box as the window would", () => {
+		const frame = { top: 30, bottom: 380, right: 1256 };
+		expect(panelMenuPlace({ top: 100, bottom: 124, right: 1250 }, 90, window, frame)).toEqual({ position: "fixed", top: 98, right: 6, left: "auto" });
+		expect(panelMenuPlace({ top: 340, bottom: 364, right: 1250 }, 90, window, frame)).toEqual({ position: "fixed", bottom: 44, top: "auto", right: 6, left: "auto" });
 	});
 });

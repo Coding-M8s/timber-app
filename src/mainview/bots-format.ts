@@ -269,3 +269,12 @@ export function filterBotRows<Row extends { bot: { name: string } }>(rows: reado
 	const query = text.trim().toLowerCase();
 	return query === "" ? [...rows] : rows.filter(row => row.bot.name.toLowerCase().includes(query));
 }
+
+/** What a bot's ⋯ menu offers (issue 757): Edit, and Callers… and Disconnect Slack when its Slack line allows them. */
+export function botMenuEntries(slack: { canPickCallers: boolean; canDisconnect: boolean } | null): { id: "edit" | "callers" | "disconnect"; label: string }[] {
+	return [
+		{ id: "edit", label: "Edit" },
+		...(slack?.canPickCallers ? [{ id: "callers" as const, label: "Callers…" }] : []),
+		...(slack?.canDisconnect ? [{ id: "disconnect" as const, label: "Disconnect Slack" }] : []),
+	];
+}

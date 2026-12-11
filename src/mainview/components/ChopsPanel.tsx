@@ -12,7 +12,7 @@ import {
 } from "../chops-panel-steps";
 import {
 	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_FILTER_LABEL, CHOPS_NEW_LABEL, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_TABS,
-	MOVE_CHOP_HINT, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopDropPlace, chopsDragScroll, listedChopArrangement, pendingChopRenames, chopMatches, chopRowMenuItems, chopRowMenuLabel, chopTextIsLong, chopsNewBlockedReason, chopsPanelModel, chopsTabAfterKey, chopsTabLabel,
+	MOVE_CHOP_HINT, type ChopOpenMode, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopDropPlace, chopsDragScroll, listedChopArrangement, pendingChopRenames, chopMatches, chopRowMenuItems, chopRowMenuLabel, chopTextIsLong, chopsNewBlockedReason, chopsPanelModel, chopsTabAfterKey, chopsTabLabel,
 	favoriteChopHint, favoriteChopLabel, moveChopLabel, takesChopsPanelKey,
 } from "../chops-panel-format";
 import { MOVE_REPOSITORY_SHORTCUTS, dragsNow, moveStep } from "../repository-drag";
@@ -342,7 +342,13 @@ function openNew(p: Panel): void {
 	start(p, { mode: "new", repository: listedRepository, form: blankChopForm(p.tab, listedRepository.path) }, "form");
 }
 
-function openChop(p: Panel, chop: ListedChop, mode: ChopRowMenuId): void {
+/** A row's menu entry: Copy prompt puts the text on the clipboard and says so; the others open the chop in the panel. */
+function chooseFromMenu(p: Panel, chop: ListedChop, id: ChopRowMenuId): void {
+	if (id !== "copy") return openChop(p, chop, id);
+	void p.store.copyText(chop.text).then(() => setSaid(p, `Copied ${chop.name}.`));
+}
+
+function openChop(p: Panel, chop: ListedChop, mode: ChopOpenMode): void {
 	const { listedRepository } = p;
 	if (listedRepository === null || busyElsewhere(p)) return;
 	const opening = chopOpening(chop, mode, listedRepository, p.editBlocked, p.state.preferences.chops);
@@ -1114,14 +1120,14 @@ function rowMenu(p: Panel) {
 	return (
 		<WorktreeMenu<ChopRowMenuId>
 			label={chopRowMenuLabel(menuRow.chop.name)}
-			items={chopRowMenuItems(menuRow.chop.source, p.editBlocked)}
+			items={chopRowMenuItems(menuRow.chop.source, p.editBlocked, menuRow.chop.kind)}
 			at={menu.at}
 			onClose={backToRow => {
 				const name = menu.name;
 				p.setMenu(null);
 				if (backToRow) actionsButton(p, name)?.focus();
 			}}
-			onChoose={id => openChop(p, menuRow.chop, id)}
+			onChoose={id => chooseFromMenu(p, menuRow.chop, id)}
 		/>
 	);
 }

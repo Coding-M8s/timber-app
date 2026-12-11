@@ -444,7 +444,11 @@ change them here first when they change.
   or, when nothing can run, why. While the chops are read, grey rows show
   after 200 ms; a failed read is a red note with Retry; with none yet, the
   empty view says what a chop is and offers New chop. A row's menu says
-  "Delete…", since it asks first. With no worktree selected the chops last
+  "Delete…", since it asks first; a prompt's menu also has "Copy prompt",
+  which puts its text as listed on the clipboard. A row's grip and ⋯ show
+  while the row has the pointer or the keyboard, or its menu is open; they
+  keep their place, so a click and Tab reach them. Where the chop comes
+  from and its sound sit under its name. With no worktree selected the chops last
   read stay listed, and Run is disabled with the reason. Running a command
   or sending a prompt shows the Workspace tab, and the keyboard stays on
   the Run or Send that was clicked, since the panel stays open (the palette
@@ -2497,8 +2501,9 @@ logins. The app never reads a tracker login and never signs in.
   still when the system asks for less motion. The list on screen stays, slightly dimmed, so nothing jumps. The
   first read, and a switch of "Compare with", which reads a different list,
   have no list to keep: the bar says "Reading changes" instead, and nothing
-  is dimmed or announced as a refresh. Refresh keeps its label and is
-  disabled while the spinner shows. A hidden polite status says
+  is dimmed or announced as a refresh. Refresh, in the header, keeps its
+  name and is unavailable (`aria-disabled`, so it keeps the keyboard) while
+  the spinner shows. A hidden polite status says
   "Refreshing…" once for each refresh: the spinner stays a moment after a
   read ends, so the reload of the repository and the read of its changes
   that follows count as one. Reads that the file watch starts, as an agent

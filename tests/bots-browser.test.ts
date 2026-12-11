@@ -5,7 +5,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * The side panel's Bots view in a real browser, over the mock engine: the
  * switch, Close and where the keyboard goes, turning a bot on through its
  * approval, New bot opening its file in the File tab, Retry, and the count
- * on the switch, Connect Slack and the row's Slack menu by keyboard, the
+ * on the switch, Connect Slack and the bot's ⋯ menu by keyboard, the
  * Callers picker, and the Slack lines' contrast in Timber Light and Timber
  * Dark. The rest is tested without a window, in
  * bots-panel.test.tsx. Skipped where no browser is installed.
@@ -93,6 +93,33 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		await page.until(`[...document.querySelectorAll('[data-view="bots"] [data-bot]')].every(row => row.dataset.bot.includes("fixer"))`, "the filter narrowed the list");
 		await page.press("Escape");
 		await page.until(`document.querySelector('[data-bot="broken"]') !== null`, "Escape cleared the filter");
+	}, 30_000);
+
+	test("the last bot's ⋯ menu shows whole in a short window, and in the overlay Escape closes only the menu (issue 757)", async () => {
+		const MENU_INSIDE = `(() => {
+			const menu = document.querySelector('[role="menu"]');
+			if (!menu) return false;
+			const box = menu.getBoundingClientRect();
+			const inWindow = box.top >= 0 && box.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth;
+			const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 6);
+			return inWindow && menu.contains(hit);
+		})()`;
+		for (const [width, height] of [[1300, 400], [800, 400]] as const) {
+			await page.resize(width, height);
+			await page.until(BOTS_SHOWN, "the bots still showed");
+			// At 800 the panel lies over the workspace and slides in; the menu is placed from where its button is once it stops.
+			await page.until(`document.querySelector('[data-view="bots"]').classList.contains("overlay") === ${width === 800}`, "the panel took its place");
+			await page.until(`document.getAnimations().length === 0`, "the panel stopped moving");
+			const last = `[...document.querySelectorAll('[data-view="bots"] [data-bot] .side-panel-more')].at(-1)`;
+			await page.evaluate(`(() => { const button = ${last}; button.scrollIntoView({ block: "end" }); button.focus(); })()`);
+			await page.press("Enter");
+			await page.until(MENU_INSIDE, `the menu showed whole at ${width} by ${height}`);
+			await page.press("Escape");
+			await page.until(`document.querySelector('[role="menu"]') === null`, "Escape closed the menu");
+			expect(await page.evaluate<boolean>(`document.querySelector('[data-view="bots"]') !== null`)).toBe(true);
+			expect(await page.evaluate<boolean>(`document.activeElement === ${last}`)).toBe(true);
+		}
+		await page.resize(1300, 900);
 	}, 30_000);
 
 	test("turning a bot on shows its file, with Cancel focused, and Approve and turn on turns it on", async () => {
