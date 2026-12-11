@@ -10,7 +10,7 @@ import { App } from "../src/mainview/App";
 import {
 	type ChopForm, blankChopForm, chopEditBlockedReason, chopFormNotes, chopFormOf, chopTargetOf, chopsWithSaved, chopsWithout, describeChopDelete, describeFileChopView, panelChopScopeOptions,
 } from "../src/mainview/chop-format";
-import { chopRowMenuItems, chopsNewBlockedReason, chopsPanelModel, describeChopsPanelEmpty, describeChopsTabEmpty } from "../src/mainview/chops-panel-format";
+import { chopRowMenuItems, chopTextIsLong, chopsNewBlockedReason, chopsPanelModel, describeChopsPanelEmpty, describeChopsTabEmpty } from "../src/mainview/chops-panel-format";
 import { ChopFormView, DeleteChopView, FileChopView } from "../src/mainview/components/ChopEditor";
 import { ChopsSectionView } from "../src/mainview/components/settings/ChopsSection";
 import { chopDraftsOf } from "../src/mainview/chop-format";
@@ -236,7 +236,7 @@ describe("saving from the panel over the mock engine", () => {
 		await store.readChops(REPO);
 		panel = renderToStaticMarkup(<App store={store} />).split('id="chops-panel"')[1]!;
 		expect(panel).toContain("Chops are saved commands and agent prompts to run in a worktree. None yet. Make one with New chop");
-		expect(panel).toContain('class="button quiet chops-panel-empty-new" data-side-panel-focus="state">New chop</button>');
+		expect(panel).toContain('class="button small chops-panel-empty-new" data-side-panel-focus="state">New chop</button>');
 	});
 
 	test("with the saved settings unread, New chop is off and says why", async () => {
@@ -308,5 +308,14 @@ describe.skipIf(windows)("saving chops leaves a real repository's file as it is"
 		const listed = await createChops({ findRepository: async folder => folder === lone ? repository(lone) : null, personal: async () => (await preferences.load()).chops, locate: () => ({ state: "not-found" }) }).list({ repository: lone });
 		expect(listed).toMatchObject({ outcome: "listed", file: { state: "missing" } });
 		expect(existsSync(join(lone, ".timber"))).toBe(false);
+	});
+});
+
+describe("a chop's text in two lines (issue 757)", () => {
+	test("offers Show all past two lines, or a line too long for them", () => {
+		expect(chopTextIsLong("bun run dev")).toBe(false);
+		expect(chopTextIsLong("one\ntwo")).toBe(false);
+		expect(chopTextIsLong("one\ntwo\nthree")).toBe(true);
+		expect(chopTextIsLong("x".repeat(61))).toBe(true);
 	});
 });

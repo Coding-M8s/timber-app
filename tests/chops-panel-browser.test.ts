@@ -267,7 +267,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Hello"]').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector('[role="menu"][aria-label="Actions for Hello"]') !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Edit", "Delete"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Edit", "Delete…"]);
 		await page.press("ArrowDown");
 		await page.press("Enter");
 		await page.until(`document.querySelector("#chops-panel .chop-delete") !== null`, "the panel asked before deleting");
@@ -329,6 +329,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.press("Escape");
 		await page.until(`document.activeElement?.getAttribute("aria-label") === "Actions for Hello"`, "the keyboard went back to the row");
 		expect(await page.evaluate<string[]>(SAVED_NAMES)).toEqual(["Hello"]);
+	}, 30_000);
+
+	test("a long chop's text shows two lines and Show all shows it whole; the shortcut gives the filter the keyboard (issue 757)", async () => {
+		const text = ["echo one", "echo two", "echo three", "echo four"].join("\n");
+		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: "Long", kind: "command", text: ${JSON.stringify(text)}, description: "", agent: null, repository: null, sound: null }] })`);
+		await openPanel();
+		await page.until(`document.querySelector('[data-chop-text="Long"]') !== null`, "Long was listed");
+		expect(await page.evaluate<boolean>(`document.activeElement?.classList.contains("chops-panel-filter") === true`)).toBe(true);
+		const TEXT = `document.querySelector('[data-chop-text="Long"]')`;
+		const lines = await page.evaluate<number>(`Math.round(${TEXT}.getBoundingClientRect().height / parseFloat(getComputedStyle(${TEXT}).lineHeight))`);
+		expect(lines).toBe(2);
+		await page.evaluate(`${TEXT}.nextElementSibling.click()`);
+		await page.until(`${TEXT}.nextElementSibling.getAttribute("aria-expanded") === "true"`, "Show all showed it whole");
+		expect(await page.evaluate<number>(`Math.round(${TEXT}.getBoundingClientRect().height / parseFloat(getComputedStyle(${TEXT}).lineHeight))`)).toBe(4);
+		expect(await page.evaluate<string>(`${TEXT}.nextElementSibling.textContent`)).toBe("Show less");
 	}, 30_000);
 
 	test("a failed save keeps the form and says why; Delete from the form asks, and Cancel goes back to the form", async () => {

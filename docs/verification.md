@@ -14060,3 +14060,17 @@ Run on 2026-12-11, Linux x64 with Bun 1.4.5 and Chromium, in the worktree:
   with Escape giving the keyboard back to its button.
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: passed.
+
+### Chops in the side panel's shell (issue 757, fourth step)
+
+- `bun run test tests/chops-panel.test.tsx tests/chops-panel-edit.test.tsx
+  tests/chop-order.test.tsx tests/chop-run.test.tsx tests/run-chop.test.tsx
+  tests/empty-pane-chops.test.tsx tests/chops-section.test.tsx
+  tests/chops-panel-browser.test.ts tests/chops-order-browser.test.ts
+  tests/run-chop-browser.test.ts tests/menu-tooltips-browser.test.ts
+  tests/side-panel-rail-browser.test.ts`: "Ran 252 tests across 12 files",
+  252 passed, 0 failed; then `bun run test tests/chops-panel-browser.test.ts`
+  with the new test of the two-line text, Show all, and the shortcut giving
+  the filter the keyboard: "Ran 20 tests across 1 file", 20 passed.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.

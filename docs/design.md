@@ -424,9 +424,16 @@ change them here first when they change.
   (`.timber`, this repository, every repository), its text in mono, so what
   runs shows before it runs, and Run, Send, or Copy, which go through the
   palette's path and ask before a `.timber/chops.json` chop's first run.
-  The footer says where the next run goes: a new terminal in the selected
+  The text shows two lines; a longer one has "Show all", which shows it
+  whole and then reads "Show less" (issue 757). The header has New chop
+  before Close, and the tabs and the filter sit under it. The footer is
+  one line, cut with an ellipsis and whole in its tooltip, and says where
+  the next run goes: a new terminal in the selected
   worktree, the agent a prompt goes to, a new agent, or the person's pick;
-  or, when nothing can run, why. With no worktree selected the chops last
+  or, when nothing can run, why. While the chops are read, grey rows show
+  after 200 ms; a failed read is a red note with Retry; with none yet, the
+  empty view says what a chop is and offers New chop. A row's menu says
+  "Delete…", since it asks first. With no worktree selected the chops last
   read stay listed, and Run is disabled with the reason. Running a command
   or sending a prompt shows the Workspace tab, and the keyboard stays on
   the Run or Send that was clicked, since the panel stays open (the palette
