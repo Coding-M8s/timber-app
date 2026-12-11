@@ -21,6 +21,8 @@ export interface WorktreeDialogMode {
 	 */
 	submitLabels: readonly string[];
 	runningLabel: string;
+	/** True when the dialog shows how long the run has taken beside `runningLabel`, for a command that reports nothing until it ends. */
+	elapsed?: boolean;
 	failureTitle: string;
 	/** Whether the picked agent starts after the next run works (see ./agent-choice.ts). */
 	agentStart: AgentStart;

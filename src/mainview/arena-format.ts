@@ -18,7 +18,19 @@ export const NEW_ARENA_LABEL = "New arena (Beta)";
 export const ARENA_MODE_LABEL = "Arena (Beta)";
 export const ARENA_BETA_NOTE = "Arenas are beta in Timber: the commands and what they report may still change.";
 export const NEW_ARENA_NOTE = "Timber makes one worktree per attempt, all from the same commit. The task goes to Timber in a private file, never on the command line.";
-export const AGENTS_FOLLOW_UP = "Then, for each attempt, the app asks Timber what its agent runs, as below, and starts that in the attempt's own session. A manual attempt gets none.";
+/** Where the repository's agent is set to start by itself, `[agent] enabled` in Timber. */
+const AGENT_SETTING = "\"Start it by itself when opening a workspace\" (Settings, Repository, Agent)";
+
+/**
+ * The footer's line above the launch command (issue 781): what happens to
+ * the attempts' agents, by whether the repository's agent starts by itself
+ * (`AppState.agentStarts`). Both ways are said while that is not read.
+ */
+export function arenaAgentsFollowUp(starts: boolean | undefined): string {
+	if (starts === false) return `No agent starts by itself, as ${AGENT_SETTING} is off. Each attempt offers Start agent, which asks Timber what its agent runs, as below. A manual attempt has none.`;
+	const unless = starts === undefined ? `, unless ${AGENT_SETTING} is off` : "";
+	return `Then, once the dialog closes, for each attempt the app asks Timber what its agent runs, as below, and starts that in the attempt's own session, in the background${unless}. A manual attempt gets none.`;
+}
 export const LAUNCH_COMMAND = "timber __app-arena launch <arena> --attempt <label>";
 export const PICK_NOTE = "Pick keeps this attempt and removes the others. The app first ends its sessions in the others, and keeps this one's open. Timber saves the work of any attempt it removes under a refs/timber/arena ref first.";
 
@@ -274,8 +286,28 @@ export const describePicked = (winner: string, rename: ArenaRename | null = null
 	? `Kept ${winner}; the other attempts were removed`
 	: `Kept ${winner} as ${rename.toBranch} in ${rename.toPath}; the other attempts were removed`;
 
-/** The toast after a create that worked. */
-export const describeArenaCreated = (name: string, count: number) => `Arena ${name} created with ${plural(count, "attempt")}`;
+/**
+ * The one toast for the attempts whose agents did not start in the
+ * background after a create (issue 781). Start agent starts one again, and
+ * its pane then says why.
+ */
+export function describeArenaAgentsNotStarted(arena: string, labels: readonly string[]): string {
+	const which = labels.length === 1 ? `The agent of ${labels[0]} did not` : `The agents of ${labels.join(", ")} did not`;
+	return `${which} start in arena ${arena}. Start each again with Start agent to see why.`;
+}
+
+/**
+ * The toast once an arena is created: its attempts, then whether their
+ * agents start in the background ("start"), do not as the repository's agent
+ * does not start by itself ("off"), or there are none, as every attempt is
+ * manual ("none").
+ */
+export function describeArenaCreated(name: string, count: number, agents: "start" | "off" | "none" = "none"): string {
+	const created = `Arena ${name} created with ${plural(count, "attempt")}`;
+	if (agents === "start") return `${created}. Their agents start in the background.`;
+	if (agents === "off") return `${created}. No agent was started, as ${AGENT_SETTING} is off. Start each with Start agent.`;
+	return created;
+}
 
 /** One arena under a repository in the sidebar: its attempts that Git still has, each with its listed worktree. */
 export interface ArenaRows {

@@ -2996,10 +2996,25 @@ logins. The app never reads a tracker login and never signs in.
   `timber arena new ... --no-editor --no-agent --result-file` command, with
   `<task file>` where the task goes: the task reaches Timber only in a
   private temporary file and never appears in a command. Under it, the
-  `timber __app-arena launch` the app asks next. Once every attempt is ready
-  the dialog closes, the first attempt is selected, and each attempt with an
-  agent gets its own session, started with exactly the command Timber gives.
-  A create that stopped part of the way starts no agent, says what Timber
+  `timber __app-arena launch` the app asks next, with a line above it that
+  says whether the agents start: in the background, or not at all when the
+  repository's "Start it by itself when opening a workspace" (Settings,
+  Repository, Agent, Timber's `[agent] enabled`) is off, and both ways
+  until Timber's settings are read (issue 781). While `timber arena new`
+  runs, under the moving bar and "Creating every attempt's worktree", the
+  time taken so far counts up ("0:07 elapsed"), as Timber reports nothing
+  per attempt until it ends. Once every attempt is ready the dialog closes
+  at once, without waiting for any agent, and the first attempt is
+  selected. Then, in the background, each attempt with an agent gets its
+  own session, one after another, started with exactly the command Timber
+  gives. Those that do not start are named in one toast ("The agents of
+  codex-1, codex-2 did not start in arena demo. Start each again with Start
+  agent to see why."), and an attempt whose agent was started meanwhile
+  with Start agent gets no second one; a shell opened there meanwhile does
+  not count as its agent. The toast says "Their agents start in the background." With
+  the setting off, no agent starts, the toast says so and why, and each
+  attempt offers Start agent on its dashboard row and in Compare. Settings
+  that cannot be read start the agents as before. A create that stopped part of the way starts no agent, says what Timber
   kept, and does not offer the same name again. The mode has no Agent
   field: each attempt starts its own agent as Timber says. The Name or
   ticket field suggests issues as New branch's Name does (issue 529): the

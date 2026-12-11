@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { agentAfterSetupNote, describeAgentHeldBack, sessionAgentLabel, setupWaitReason } from "../src/mainview/setup-format";
 import { createAppStore } from "../src/mainview/store/store";
-import { STARTS_BESIDE, foundNames, readSetupWaitWith, setupWaitOf, waitsForSetup } from "../src/shared/setup-wait";
+import { STARTS_BESIDE, agentStartsByItself, foundNames, readEffectiveWith, readSetupWaitWith, setupWaitOf, waitsForSetup } from "../src/shared/setup-wait";
 import type { TimberValues } from "../src/shared/timber-config";
 import { until } from "./support/runtime";
 
@@ -62,6 +62,41 @@ describe("whether an agent waits for setup (issue 527)", () => {
 			"The review workflow's agent did not start in feat/x: setup ended with exit code 1, and Timber's agent settings say wait_for_setup. "
 			+ "Fix setup and choose Run setup in the worktree's menu, then start the agent from the + menu.",
 		);
+	});
+});
+
+describe("whether the repository's agent starts by itself (issue 781)", () => {
+	test("only [agent] enabled = false, or the table switched off, says no; no table or no key starts as before", () => {
+		expect(agentStartsByItself({ agent: { command: "codex", args: [], enabled: false } })).toBe(false);
+		expect(agentStartsByItself({ agent: false })).toBe(false);
+		expect(agentStartsByItself({ agent: launcher() })).toBe(true);
+		// A file Timber reads without the key, which the app's own type always has.
+		expect(agentStartsByItself({ agent: { command: "codex", args: [] } } as unknown as TimberValues)).toBe(true);
+		expect(agentStartsByItself({})).toBe(true);
+	});
+
+	test("the settings are read through Timber as they apply, and a read that fails or throws is null", async () => {
+		const engine = createMockEngine();
+		engine.setTimberConfig(TIMBER, { agent: { command: "codex", args: [], enabled: false } });
+		const effective = await readEffectiveWith(request => engine.readTimberSettings(request), TIMBER);
+		expect(effective !== null && agentStartsByItself(effective)).toBe(false);
+		engine.breakTimberConfig(TIMBER, "bad file");
+		expect(await readEffectiveWith(request => engine.readTimberSettings(request), TIMBER)).toBeNull();
+		expect(await readEffectiveWith(async () => { throw new Error("gone"); }, TIMBER)).toBeNull();
+	});
+
+	test("the store keeps it beside the setup wait, for the Arena mode's footer", async () => {
+		const engine = createMockEngine();
+		engine.setTimberConfig(TIMBER, { agent: { command: "codex", args: [], enabled: false } });
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		await store.readSetupWait(TIMBER);
+		expect(store.getState().agentStarts[TIMBER]).toBe(false);
+		// A read that fails forgets it, so the footer says both ways rather than an old answer.
+		engine.breakTimberConfig(TIMBER, "bad file");
+		await store.readSetupWait(TIMBER);
+		expect(store.getState().agentStarts[TIMBER]).toBeUndefined();
 	});
 });
 

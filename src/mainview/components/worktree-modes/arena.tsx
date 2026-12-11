@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "reac
 import { type ArenaCreation, MAX_ARENA_RUNS, newArenaProblem } from "../../../shared/arenas";
 import type { IssueTracker, Repository } from "../../../shared/model";
 import {
-	AGENTS_FOLLOW_UP, ARENA_BETA_NOTE, ARENA_MODE_LABEL, type ArenaGroupDraft, LAUNCH_COMMAND, NEW_ARENA_NOTE, arenasUnavailable, firstGroupDraft, fitGroups, groupAgent, groupNote,
-	groupChoices, modelTool, newArenaCommandFor, takesEffort, takesModel, toolsUnreadNote,
+	ARENA_BETA_NOTE, ARENA_MODE_LABEL, type ArenaGroupDraft, LAUNCH_COMMAND, NEW_ARENA_NOTE, arenasUnavailable, firstGroupDraft, fitGroups, groupAgent, groupNote,
+	arenaAgentsFollowUp, groupChoices, modelTool, newArenaCommandFor, takesEffort, takesModel, toolsUnreadNote,
 } from "../../arena-format";
 import { AgentIcon } from "../AgentIcon";
 import { useAppState, useStore } from "../../store/react";
@@ -56,6 +56,8 @@ interface ArenaModeExtras {
 	suggestions?: Suggestions | null;
 	/** True while the dialog's command runs: no issue can be picked. */
 	running?: boolean;
+	/** Whether the repository's agent starts by itself (`AppState.agentStarts`), or undefined while not read. */
+	agentStarts?: boolean | undefined;
 }
 
 /**
@@ -70,7 +72,7 @@ export function arenaMode(
 	state: ArenaFormState,
 	repository: string,
 	unavailable: string | null = null,
-	{ tag = null, suggestions = null, running = false }: ArenaModeExtras = {},
+	{ tag = null, suggestions = null, running = false, agentStarts }: ArenaModeExtras = {},
 ): WorktreeDialogMode {
 	const { name, task, groups, base, tools, toolsProblem, presets, presetsProblem, models, reserved } = state;
 	const request = arenaRequest(repository, state);
@@ -165,14 +167,16 @@ export function arenaMode(
 		submitLabel: "Create arena",
 		submitLabels: ["Create arena"],
 		runningLabel: "Creating every attempt's worktree",
+		// Timber reports no progress until it ends, so the time taken shows that it is still working (issue 781).
+		elapsed: true,
 		failureTitle: "Could not create the arena",
-		// The store starts each attempt's agent as Timber says, never the dialog's pick, and Timber runs setup itself.
+		// The store starts each attempt's agent as Timber says, in the background, never the dialog's pick, and Timber runs setup itself.
 		agentStart: "never",
 		setupStart: "never",
 		worktree: null,
 		workflow: null,
 		run: () => form.run(tag?.chosen),
-		ownFollowUps: [{ note: AGENTS_FOLLOW_UP, command: LAUNCH_COMMAND }],
+		ownFollowUps: [{ note: arenaAgentsFollowUp(agentStarts), command: LAUNCH_COMMAND }],
 		failureNote: reserved ? <Reserved arena={reserved} /> : undefined,
 		unavailable,
 	};
@@ -186,7 +190,8 @@ export function arenaMode(
  */
 export function useArenaMode(repository: Repository, submission: Submission, active: boolean, tag: TagChoice | null = null): WorktreeDialogMode {
 	const store = useStore();
-	const unavailable = arenasUnavailable(useAppState().arenas[repository.path]);
+	const app = useAppState();
+	const unavailable = arenasUnavailable(app.arenas[repository.path]);
 	const [form] = useState(() => createArenaForm(store, repository.path, submission));
 	const state = useSyncExternalStore(form.subscribe, form.getState, form.getState);
 	useEffect(() => {
@@ -200,5 +205,5 @@ export function useArenaMode(repository: Repository, submission: Submission, act
 	useLayoutEffect(() => {
 		if (!active) suggestions.controller.blur();
 	}, [suggestions.controller, active]);
-	return arenaMode(form, state, repository.path, unavailable, { tag, suggestions, running: submission.getState().running });
+	return arenaMode(form, state, repository.path, unavailable, { tag, suggestions, running: submission.getState().running, agentStarts: app.agentStarts[repository.path] });
 }

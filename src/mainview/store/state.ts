@@ -663,6 +663,12 @@ export interface AppState {
 	 * then words both ways.
 	 */
 	setupWaits: Record<string, SetupWait>;
+	/**
+	 * Whether the repository's agent starts by itself (`[agent] enabled`,
+	 * issue 781), by primary checkout, read with `setupWaits`. Missing until
+	 * read: the Arena mode then words both ways.
+	 */
+	agentStarts: Record<string, boolean>;
 	/** The icons of repositories and groups, as the engine last saved them. */
 	sidebarIcons: SidebarIcons;
 	/** The address templates of repositories' ports (issue 514), by primary checkout, as the engine last read or saved them. */
@@ -1063,6 +1069,7 @@ export const initialState: AppState = {
 	groupNameProblem: null,
 	repositoryAgents: null,
 	setupWaits: {},
+	agentStarts: {},
 	sidebarIcons: emptyIcons(),
 	portAddresses: {},
 	sidebarTags: emptySidebarTags(),
