@@ -191,6 +191,18 @@ export interface BackupRestoreRequest {
 	destination: string;
 }
 
+/**
+ * Back up a worktree whose rebase is paused, before its conflicts go to an
+ * agent the app picks (issue 779). Timber makes the backup `timber rebase
+ * --resolve` makes before its own assistant starts.
+ */
+export interface BackupCreateRequest {
+	/** The path of the repository's primary checkout. Timber runs there. */
+	repository: string;
+	/** The worktree's registered path, as Timber lists it. */
+	worktree: string;
+}
+
 /** Delete one backup the person confirmed. */
 export interface BackupDeleteRequest {
 	repository: string;
@@ -206,6 +218,14 @@ export interface BackupDeleteRequest {
  */
 export function backupRestoreArguments(request: Pick<BackupRestoreRequest, "id" | "destination">, resultFile: string): string[] {
 	return ["backup", "restore", "--result-file", resultFile, "--", request.id, request.destination];
+}
+
+/**
+ * Everything after `timber` for backing up a paused rebase: options first,
+ * then `--`, then the worktree, so it is never read as an option.
+ */
+export function backupPausedRebaseArguments(worktree: string, resultFile: string): string[] {
+	return ["backup", "create", "--paused-rebase", "--result-file", resultFile, "--", worktree];
 }
 
 /** Everything after `timber` for deleting one backup. Every value follows its own option. */
@@ -246,6 +266,59 @@ export type BackupRestoreResult =
 	| { outcome: "partial"; remaining: { worktree: string | null; branch: string | null }; cleanup: string[]; failure: TimberFailure }
 	/** `ran` is false only when the app refused before it ran anything. Otherwise what the restore did is unknown. */
 	| { outcome: "failed"; ran: boolean; failure: TimberFailure };
+
+/** How backing up a paused rebase ended, as Timber's record says. */
+export type BackupCreateResult =
+	/**
+	 * The backup is made and listed. `warning` is set when Timber exited with
+	 * 1 all the same, because removing expired backups before it did not
+	 * finish: the new backup is usable.
+	 */
+	| { outcome: "created"; id: string; branch: string | null; commit: string; warning: TimberFailure | null }
+	/** Nothing was made. */
+	| { outcome: "refused"; failure: TimberFailure }
+	/** The Timber found has no `backup create --paused-rebase`. Nothing was made. */
+	| { outcome: "unsupported"; failure: TimberFailure }
+	/** `ran` is false only when the app refused before it ran anything. Otherwise whether a backup was made is unknown. */
+	| { outcome: "failed"; ran: boolean; failure: TimberFailure };
+
+/**
+ * What Commander says about an option it does not know. A Timber before
+ * `backup create --paused-rebase` prints this, exits with 1, and writes no
+ * result file.
+ */
+const UNKNOWN_PAUSED_REBASE = /^error: unknown option '--paused-rebase'/m;
+
+/**
+ * What one run of `timber backup create --paused-rebase --result-file` came
+ * to. `worktree` is the worktree that was asked for: a record about another
+ * one is not used. A backup Timber made is `created` whatever the exit code,
+ * since only the backup itself matters to what comes next.
+ */
+export function readBackupCreateResult(run: TimberRun, worktree: string): BackupCreateResult {
+	const name = "timber backup create";
+	const { result } = run;
+	if (result.record === null) {
+		const failure = failureOf(run)!;
+		return UNKNOWN_PAUSED_REBASE.test(run.output.text) ? { outcome: "unsupported", failure } : { outcome: "failed", ran: true, failure };
+	}
+	if (result.outcome === "cancelled") return unknown(run, name, "it says it was cancelled, which this command never is without a terminal");
+	const fields = result.record.fields.backupCreate;
+	if (!isFields(fields)) return unknown(run, name, "it has no backupCreate object");
+	if (fields.pausedRebase !== true) return unknown(run, name, "it is not a backup of a paused rebase");
+	const { id, branch, commit } = fields;
+	switch (fields.result) {
+		case "created":
+			if (fields.worktree !== worktree) return unknown(run, name, `it is about ${String(fields.worktree)}, not ${worktree}`);
+			if (!isFilled(id) || !isFilled(commit) || !isTextOrNull(branch)) return unknown(run, name, "it says created but names no backup or commit");
+			return { outcome: "created", id, branch, commit, warning: failureOf(run) };
+		case "refused":
+			if (result.outcome !== "failed" || id !== null) return unknown(run, name, "it says refused but does not go with its outcome");
+			return { outcome: "refused", failure: failureOf(run)! };
+		default:
+			return unknown(run, name, "its result is not one this app knows");
+	}
+}
 
 export type RemainingState = "present" | "removed" | "unknown";
 

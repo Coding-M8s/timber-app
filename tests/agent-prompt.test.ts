@@ -69,8 +69,8 @@ describe("when a new agent is ready for its prompt", () => {
 	});
 
 	test("for a review, the messages say it was not pasted and the notes are kept, with no chop to run again", () => {
-		expect(promptNotReadyMessage("Codex", 120_000, "review")).toBe("Codex was not ready for the review within 120 seconds, so it was not pasted. The notes are kept: send the review again.");
-		expect(promptEndedMessage("Codex", "review")).toBe("Codex ended before it was ready for the review, so it was not pasted. The notes are kept.");
+		expect(promptNotReadyMessage("Codex", 120_000, "review")).toBe("Codex was not ready for the text within 120 seconds, so it was not pasted. Send it again.");
+		expect(promptEndedMessage("Codex", "review")).toBe("Codex ended before it was ready for the text, so it was not pasted.");
 		expect(promptEndedMessage("Codex")).toBe("Codex ended before it was ready for the prompt, so it was not sent.");
 	});
 });

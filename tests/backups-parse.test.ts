@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	backupDeleteArguments, backupOf, backupRestoreArguments, defaultRestoreFolder, hasBackups, isAbsoluteFolder, readBackupDeleteResult, readBackupList, readBackupRestoreResult,
+	backupDeleteArguments, backupOf, backupPausedRebaseArguments, backupRestoreArguments, readBackupCreateResult, defaultRestoreFolder, hasBackups, isAbsoluteFolder, readBackupDeleteResult, readBackupList, readBackupRestoreResult,
 } from "../src/shared/backups";
 import { RESULT_FILE_PLACEHOLDER, type ResultCommand, type TimberRun, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
 import { recordedBackup } from "./support/timber";
@@ -211,5 +211,52 @@ describe("readBackupDeleteResult", () => {
 		expect(readBackupDeleteResult(runOf("backup-delete", recordedBackup.restore.restored, 0), idOf(deleted))).toMatchObject({ outcome: "failed", ran: true });
 		expect(readBackupDeleteResult(runOf("backup-delete", deleted, 0), "other")).toMatchObject({ outcome: "failed", ran: true });
 		expect(readBackupDeleteResult(runOf("backup-delete", edit(deleted, record => { record.backupDelete.result = "refused"; }), 0), idOf(deleted))).toMatchObject({ outcome: "failed" });
+	});
+});
+
+describe("readBackupCreateResult (issue 779)", () => {
+	const WORKTREE = "/work/storefront-worktrees/feat-coupons";
+	const created = (change: (fields: Record<string, any>, record: Record<string, any>) => void = () => {}, exitCode = 0) => {
+		const record: Record<string, any> = {
+			schemaVersion: 1, command: "backup-create", outcome: exitCode === 0 ? "succeeded" : "failed", exitCode,
+			repository: { commonGitDir: "/work/storefront/.git", primaryWorktreeRoot: "/work/storefront", currentWorktreeRoot: "/work/storefront" },
+			worktree: null, materialized: false, diagnostic: exitCode === 0 ? null : "Backup created, but cleanup did not finish.",
+			backupCreate: { result: "created", id: "20261211-120000-feat-coupons", pausedRebase: true, worktree: WORKTREE, branch: "feat/coupons", commit: "abc123" },
+		};
+		change(record.backupCreate, record);
+		return runOf("backup-create", JSON.stringify(record), exitCode);
+	};
+
+	test("the arguments ask for a backup of the paused rebase, the worktree last after --", () => {
+		expect(describeTimberCommand(backupPausedRebaseArguments("/w/a b", RESULT_FILE_PLACEHOLDER)))
+			.toBe("timber backup create --paused-rebase --result-file <temporary file> -- '/w/a b'");
+	});
+
+	test("a created backup gives its id, branch, and commit, and a failed exit after it becomes a warning", () => {
+		expect(readBackupCreateResult(created(), WORKTREE)).toEqual({ outcome: "created", id: "20261211-120000-feat-coupons", branch: "feat/coupons", commit: "abc123", warning: null });
+		const warned = readBackupCreateResult(created(() => {}, 1), WORKTREE);
+		expect(warned).toMatchObject({ outcome: "created", id: "20261211-120000-feat-coupons", warning: { diagnostic: "Backup created, but cleanup did not finish." } });
+	});
+
+	test("a refusal is refused, with Timber's diagnostic", () => {
+		const refused = created((fields, record) => {
+			Object.assign(fields, { result: "refused", id: null, worktree: null, branch: null, commit: null });
+			record.diagnostic = "No rebase is paused in this worktree.";
+		}, 1);
+		expect(readBackupCreateResult(refused, WORKTREE)).toMatchObject({ outcome: "refused", failure: { diagnostic: "No rebase is paused in this worktree." } });
+	});
+
+	test("a Timber without --paused-rebase is unsupported, and any other run with no record failed", () => {
+		const old = { command: "timber backup create", result: readTimberResult("backup-create", null, 1), output: { text: "error: unknown option '--paused-rebase'\n", truncated: false } };
+		expect(readBackupCreateResult(old, WORKTREE).outcome).toBe("unsupported");
+		expect(readBackupCreateResult(runOf("backup-create", null, 1), WORKTREE)).toMatchObject({ outcome: "failed", ran: true });
+	});
+
+	test("a record about another worktree, not a paused rebase, or with no backup is not trusted", () => {
+		const bad = (change: (fields: Record<string, any>) => void) => readBackupCreateResult(created(change), WORKTREE);
+		expect(bad(fields => { fields.worktree = "/elsewhere"; })).toMatchObject({ outcome: "failed", ran: true });
+		expect(bad(fields => { fields.pausedRebase = false; })).toMatchObject({ outcome: "failed", ran: true });
+		expect(bad(fields => { fields.id = ""; })).toMatchObject({ outcome: "failed", ran: true });
+		expect(bad(fields => { fields.result = "maybe"; })).toMatchObject({ outcome: "failed", ran: true });
 	});
 });

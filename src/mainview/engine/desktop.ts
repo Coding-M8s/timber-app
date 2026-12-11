@@ -201,6 +201,7 @@ export function createDesktopEngine(): Engine {
 		readBackups: repository => rpc.request.readBackups({ repository }, { maxRequestTime: 60_000 }),
 		// Copying every file back, and deleting, take as long as they take.
 		restoreBackup: request => rpc.request.restoreBackup(request, { maxRequestTime: Infinity }),
+		backupPausedRebase: request => rpc.request.backupPausedRebase(request, { maxRequestTime: Infinity }),
 		deleteBackup: request => rpc.request.deleteBackup(request, { maxRequestTime: Infinity }),
 		// The main process stops a stuck read after 30 seconds.
 		listArenas: repository => rpc.request.listArenas({ repository }, { maxRequestTime: 60_000 }),

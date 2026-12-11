@@ -3205,10 +3205,45 @@ logins. The app never reads a tracker login and never signs in.
   text as typed; left blank, the option is left out. The button names
   Timber's `[agent]` for the repository, and reads "Resolve with AI" and is
   off, with the reason as its tooltip, while Timber is not ready, while its
-  settings are read or when they cannot be, when the repository has no
-  `[agent]`, when that table has no `resolve_handoff`, or when the note is
-  longer than Timber takes. While Timber still resolves there, a second
-  click shows that session instead of starting another.
+  settings are read or when they cannot be, or when the note is longer than
+  Timber takes. While Timber still resolves there, a second click shows
+  that session instead of starting another.
+- **Send to agent (issue 779):** when the repository's `[agent]` has no
+  `resolve_handoff`, or there is no `[agent]` at all, Timber cannot
+  resolve, so the button reads "Send to agent…" instead. A line under it
+  says why, with a link to where it is set, at the scope whose `[agent]` is
+  in effect: Settings, Agents, Rebase conflicts for the handoff (the
+  repository's own group when it has its own `[agent]`), or Coding
+  assistant with no `[agent]` (the repository's, when it turns it off or
+  has its own). Cancel in the Send dialog, or closing that Settings, opens
+  the paused Rebase dialog again with its files and note. The
+  command shown is Timber's backup, `timber backup create --paused-rebase
+  --result-file <temporary file> -- <worktree>`, and the note has no
+  length limit of its own: it goes into the prompt as typed. The button
+  opens the Send dialog that reviews use, titled "Send rebase conflicts":
+  the agents running in the worktree or a new one, the prompt exactly as it
+  will be pasted, and the backup command again, with no Copy. The prompt
+  lists each conflicted file, quoted, says to resolve and stage them, and
+  says not to run `git rebase --continue`, `--abort`, or `--skip`, or
+  commit, then the note. Send runs the backup first; if Timber refuses it,
+  fails, or has no `--paused-rebase`, nothing is sent and the dialog says
+  why with what Timber printed. Once the backup is made, the prompt is
+  pasted with no Enter, or the new agent starts and gets it once ready, and
+  the toast names the backup. Sending again from the same dialog after a
+  failed paste uses the backup already made.
+- **Settings, Agents, Rebase conflicts (issue 779):** "Resolve rebase
+  conflicts as" (Not set, Claude, Codex, Cursor, Wrapper) for the machine,
+  and under it for one repository (the one Settings was opened for, else
+  the selected worktree's), each read and saved through Timber with its own
+  Save and the exact `timber __app-config apply` command, as Timber's
+  groups are. Only `[agent].resolve_handoff` changes; Not set leaves it
+  out. A value the app does not know shows as saved. The machine's choice
+  is off with no coding assistant on the machine, and a repository's is off
+  when it has no `[agent]` of its own, saying it takes the machine's and
+  which handoff that is. A `.timber.toml` that Git tracks needs the
+  say-so before Save, and the group says older Timber releases refuse the
+  key there. The Rebase dialog's link opens Settings at this group, with
+  the focus on the scope in effect.
 - **Set base:** a Base field filled with the saved base, with the
   repository's branches as suggestions, and the exact `timber base --set`
   command under it. It says that only Timber's record of the base changes,

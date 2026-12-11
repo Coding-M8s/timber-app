@@ -130,6 +130,53 @@ describe.skipIf(windows)("BackupCommands, with stand-ins", () => {
 	});
 });
 
+describe("create, a backup of a paused rebase (issue 779), with a stand-in Timber", () => {
+	const listed = (path: string) => Promise.resolve(path === folder);
+	/** A worktree Timber lists for `folder`, whose folder is there. */
+	const worktreePath = () => {
+		const path = join(root, "paused wt");
+		mkdirSync(path, { recursive: true });
+		return path;
+	};
+	const findRepository = (worktree: string) => async (path: string) => path === folder
+		? { path: folder, available: true, failure: null, worktrees: [{ path: folder, primary: true }, { path: worktree, primary: false }] } as never
+		: null;
+	const createdRecord = (worktree: string) => JSON.stringify({
+		schemaVersion: 1, command: "backup-create", outcome: "succeeded", exitCode: 0,
+		repository: { commonGitDir: join(folder, ".git"), primaryWorktreeRoot: folder, currentWorktreeRoot: folder },
+		worktree: null, materialized: false, diagnostic: null,
+		backupCreate: { result: "created", id: "20261211T000000Z-abcd1234", pausedRebase: true, worktree, branch: "feat", commit: "a".repeat(40) },
+	});
+
+	test("runs timber backup create --paused-rebase in the repository with the listed worktree after --, and reads the record", async () => {
+		const worktree = worktreePath();
+		const timber = standInResultTimber(root, "create", { result: createdRecord(worktree) });
+		const commands = createBackupCommands({ timber: async () => ready(timber.path), isListed: listed, findRepository: findRepository(worktree) });
+		expect(await commands.create({ repository: folder, worktree })).toEqual({ outcome: "created", id: "20261211T000000Z-abcd1234", branch: "feat", commit: "a".repeat(40), warning: null });
+		const notes = timber.notes();
+		expect(notes.arguments).toEqual(["backup", "create", "--paused-rebase", "--result-file", notes.resultFile!, "--", worktree]);
+		expect(notes.cwd).toBe(folder);
+	});
+
+	test("a Timber without --paused-rebase is unsupported", async () => {
+		const worktree = worktreePath();
+		const timber = standInResultTimber(root, "create-old", { result: null, exitCode: 1, stderr: "error: unknown option '--paused-rebase'\n" });
+		const commands = createBackupCommands({ timber: async () => ready(timber.path), isListed: listed, findRepository: findRepository(worktree) });
+		expect(await commands.create({ repository: folder, worktree })).toMatchObject({ outcome: "unsupported" });
+	});
+
+	test("an incomplete request, no way to check the worktree, or a worktree Timber does not list runs nothing", async () => {
+		const worktree = worktreePath();
+		const timber = standInResultTimber(root, "create-refused", { result: createdRecord(worktree) });
+		const checked = createBackupCommands({ timber: async () => ready(timber.path), isListed: listed, findRepository: findRepository(worktree) });
+		expect(await checked.create({ repository: folder, worktree: "" })).toMatchObject({ outcome: "failed", ran: false });
+		expect(await checked.create({ repository: folder, worktree: join(root, "elsewhere") })).toMatchObject({ outcome: "failed", ran: false });
+		const unchecked = createBackupCommands({ timber: async () => ready(timber.path), isListed: listed });
+		expect(await unchecked.create({ repository: folder, worktree })).toMatchObject({ outcome: "failed", ran: false });
+		expect(existsSync(join(root, "create-refused", "notes.json"))).toBe(false);
+	});
+});
+
 /** Whether a Timber has `backup list --json`, the first with everything the app uses for backups. */
 function hasBackupList(timber: string | null): boolean {
 	if (timber === null) return false;

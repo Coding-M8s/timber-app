@@ -1,12 +1,13 @@
 import {
-	type Backup, type BackupDeleteResult, type BackupList, type BackupRestoreResult, backupDeleteArguments, backupRestoreArguments, isAbsoluteFolder, readBackupDeleteResult, readBackupRestoreResult,
+	type Backup, type BackupCreateRequest, type BackupCreateResult, type BackupDeleteResult, type BackupList, type BackupRestoreResult, backupDeleteArguments, backupPausedRebaseArguments, backupRestoreArguments,
+	isAbsoluteFolder, readBackupCreateResult, readBackupDeleteResult, readBackupRestoreResult,
 } from "../../shared/backups";
 import type { Engine } from "../../shared/engine";
 import type { Repository, TimberStatus } from "../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
 
 /** The part of the engine about backups. */
-export type BackupCapabilities = Pick<Engine, "readBackups" | "restoreBackup" | "deleteBackup">;
+export type BackupCapabilities = Pick<Engine, "readBackups" | "restoreBackup" | "deleteBackup" | "backupPausedRebase">;
 
 /**
  * How an acted restore or delete ends: as asked ("works"), refused by Timber,
@@ -16,6 +17,17 @@ export type BackupCapabilities = Pick<Engine, "readBackups" | "restoreBackup" | 
  */
 export const BACKUP_ENDINGS = ["works", "refused", "partial", "no-result"] as const;
 export type BackupEnding = typeof BACKUP_ENDINGS[number];
+
+/**
+ * How an acted `timber backup create --paused-rebase` ends where a rebase is
+ * paused: the backup is made ("works"), Timber refuses ("refused", as its
+ * storage warning does without a terminal), the Timber found has no such
+ * option ("unsupported"), or the backup is made but removing expired ones
+ * before it did not finish ("cleanup-partial", exit 1). Where no rebase is
+ * paused, Timber refuses whatever the ending.
+ */
+export const PAUSED_BACKUP_ENDINGS = ["works", "refused", "unsupported", "cleanup-partial"] as const;
+export type PausedBackupEnding = typeof PAUSED_BACKUP_ENDINGS[number];
 
 export interface BackupControls {
 	/**
@@ -28,6 +40,10 @@ export interface BackupControls {
 	backupReads(repository: string): number;
 	/** Decide how restores and deletes end from now on. "works" at the start. */
 	endBackupCommands(ending: BackupEnding): void;
+	/** Decide how backups of a paused rebase end from now on. "works" at the start. */
+	endPausedRebaseBackups(ending: PausedBackupEnding): void;
+	/** How many times a paused rebase was backed up, made or not. */
+	pausedRebaseBackups(): number;
 }
 
 /** What the rest of the mock engine adds to the pretend backups. */
@@ -37,7 +53,7 @@ export interface BackupRecords {
 	 * rebase is paused, before its agent starts. Protected, as Timber protects
 	 * a backup whose source worktree has a rebase in progress.
 	 */
-	addRebaseBackup(repository: string, worktreePath: string, branch: string | null): void;
+	addRebaseBackup(repository: string, worktreePath: string, branch: string | null): Backup | null;
 }
 
 const digest = (seed: string) => Array.from({ length: 64 }, (_, index) => "0123456789abcdef"[(seed.charCodeAt(index % seed.length) + index) % 16]).join("");
@@ -79,6 +95,9 @@ export const sampleBackups: Readonly<Record<string, BackupList>> = {
 	"/work/billing": { state: "unsupported" },
 };
 
+/** The object each backup record carries its command's facts in. */
+const RECORD_KEYS = { "backup-create": "backupCreate", "backup-restore": "backupRestore", "backup-delete": "backupDelete" } as const;
+
 const empty = (): BackupList => ({ state: "listed", backups: [], unfinished: [], notUsable: [], totalBytes: 0 });
 
 interface MockBackupOptions {
@@ -89,6 +108,8 @@ interface MockBackupOptions {
 	addWorktree: (repository: string, path: string, branch: string) => void;
 	/** How long a restore or delete takes. */
 	delay: () => number;
+	/** The branch of the pretend rebase paused in a worktree, as Git's rebase state names it, or undefined where none is paused. */
+	pausedBranch?: (repository: string, worktree: string) => string | null | undefined;
 }
 
 /**
@@ -98,10 +119,12 @@ interface MockBackupOptions {
  * code as the real one.
  */
 export function createMockBackups(options: MockBackupOptions): BackupCapabilities & BackupControls & BackupRecords {
-	const { listed, timber, addWorktree, delay } = options;
+	const { listed, timber, addWorktree, delay, pausedBranch = () => undefined } = options;
 	const lists = new Map<string, BackupList>();
 	const reads = new Map<string, number>();
 	let ending: BackupEnding = "works";
+	let pausedEnding: PausedBackupEnding = "works";
+	let pausedBackups = 0;
 
 	const listOf = (path: string): BackupList => {
 		if (!lists.has(path)) lists.set(path, structuredClone(sampleBackups[path] ?? empty()));
@@ -117,26 +140,60 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 		if (milliseconds > 0) await new Promise(resolve => setTimeout(resolve, milliseconds));
 	};
 	/** Timber's record, as the result file would hold it. */
-	const record = (command: "backup-restore" | "backup-delete", repository: string, diagnostic: string | null, fields: object) => JSON.stringify({
+	const record = (command: keyof typeof RECORD_KEYS, repository: string, diagnostic: string | null, fields: object) => JSON.stringify({
 		schemaVersion: 1, command, outcome: diagnostic === null ? "succeeded" : "failed", exitCode: diagnostic === null ? 0 : 1,
 		repository: { commonGitDir: `${repository}/.git`, primaryWorktreeRoot: repository, currentWorktreeRoot: repository },
 		worktree: null, materialized: false, diagnostic,
-		[command === "backup-restore" ? "backupRestore" : "backupDelete"]: fields,
+		[RECORD_KEYS[command]]: fields,
 	});
 
 	let made = 0;
 
+	const addRebaseBackup = (repository: string, worktreePath: string, branch: string | null): Backup | null => {
+		const list = listOf(repository);
+		if (list.state !== "listed") return null;
+		made += 1;
+		const createdAt = new Date().toISOString();
+		const id = `${createdAt.replace(/[-:]/g, "").replace(/\.\d+/, "")}-${String(made).padStart(8, "0")}`;
+		const added = backup(id, branch, createdAt, worktreePath, { protection: { protected: true, reason: "its source worktree has a rebase in progress" } });
+		list.backups.push(added);
+		list.totalBytes += added.bytes;
+		return added;
+	};
+
+	/** Timber's backup of a paused rebase, as `pausedEnding` chooses: made, refused for storage, refused with no paused rebase, or made with cleanup left over. */
+	function pausedBackupMade(repository: string, worktree: string) {
+		const branch = pausedBranch(repository, worktree);
+		const fields = { result: "refused", id: null as string | null, pausedRebase: true, worktree: null as string | null, branch: null as string | null, commit: null as string | null };
+		if (branch === undefined) return { fields, diagnostic: `Expected a paused rebase at ${worktree}; no backup was created.` };
+		if (pausedEnding === "refused") {
+			return { fields, diagnostic: "Backup storage warning: this backup is about 46 MiB. With it, recovery backups would total 5.1 GiB, over the 5 GiB warning threshold (backup_storage_warning). No backup was created." };
+		}
+		const added = addRebaseBackup(repository, worktree, branch);
+		if (added === null) return { fields, diagnostic: "Cannot read existing recovery backups to check storage; no backup was created." };
+		Object.assign(fields, { result: "created", id: added.id, worktree, branch, commit: added.commit });
+		return { fields, diagnostic: pausedEnding === "cleanup-partial" ? "The backup was created, but expiry cleanup before it did not delete every expired backup; see stderr." : null };
+	}
+
+	async function backupPausedRebase(request: BackupCreateRequest): Promise<BackupCreateResult> {
+		const { repository, worktree } = request;
+		const problem = ready(repository);
+		if (problem) return notRun(problem);
+		if (!listed(repository)!.worktrees.some(candidate => candidate.path === worktree)) return notRun(`Timber lists no worktree at ${worktree} in ${repository}. Nothing was backed up.`);
+		pausedBackups += 1;
+		await wait();
+		const command = describeTimberCommand(backupPausedRebaseArguments(worktree, RESULT_FILE_PLACEHOLDER));
+		if (pausedEnding === "unsupported") {
+			return readBackupCreateResult({ command, result: readTimberResult("backup-create", null, 1), output: { text: "error: unknown option '--paused-rebase'\n", truncated: false } }, worktree);
+		}
+		const { fields, diagnostic } = pausedBackupMade(repository, worktree);
+		const text = record("backup-create", repository, diagnostic, fields);
+		const printed = fields.id === null ? "" : `Backup created: ${fields.id}\n`;
+		return readBackupCreateResult({ command, result: readTimberResult("backup-create", text, diagnostic === null ? 0 : 1), output: { text: printed, truncated: false } }, worktree);
+	}
+
 	return {
-		addRebaseBackup(repository, worktreePath, branch) {
-			const list = listOf(repository);
-			if (list.state !== "listed") return;
-			made += 1;
-			const createdAt = new Date().toISOString();
-			const id = `${createdAt.replace(/[-:]/g, "").replace(/\.\d+/, "")}-${String(made).padStart(8, "0")}`;
-			const added = backup(id, branch, createdAt, worktreePath, { protection: { protected: true, reason: "its source worktree has a rebase in progress" } });
-			list.backups.push(added);
-			list.totalBytes += added.bytes;
-		},
+		addRebaseBackup,
 
 		async readBackups(repository) {
 			reads.set(repository, (reads.get(repository) ?? 0) + 1);
@@ -174,6 +231,8 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 			const exitCode = diagnostic === null ? 0 : 1;
 			return readBackupRestoreResult({ command, result: readTimberResult("backup-restore", text, exitCode), output: { text: printed, truncated: false } }, id);
 		},
+
+		backupPausedRebase,
 
 		async deleteBackup(request): Promise<BackupDeleteResult> {
 			const { repository, id, recordSha256 } = request;
@@ -215,5 +274,9 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 		endBackupCommands(next) {
 			ending = next;
 		},
+		endPausedRebaseBackups(next) {
+			pausedEnding = next;
+		},
+		pausedRebaseBackups: () => pausedBackups,
 	};
 }

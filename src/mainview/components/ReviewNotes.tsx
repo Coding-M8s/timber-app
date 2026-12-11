@@ -18,6 +18,13 @@ import {
 } from "../review-format";
 import { NO_NOTES_HINT } from "../changes-panel-format";
 import { NEW_AGENT, type ReviewSendLook, firstReviewPick, reviewSendLook } from "./review-notes-parts";
+import { CONFLICTS_SEND_TEXT, conflictsPromptProblem, conflictsTooLong, describeBackupMade, rebaseConflictsPrompt } from "../rebase-format";
+import { backupPausedRebaseArguments } from "../../shared/backups";
+import { pasteProblem } from "../../shared/terminal";
+import type { TimberFailure } from "../../shared/model";
+import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
+import type { DialogRequest } from "../store/state";
+import { TimberFailureDetails } from "./TimberFailureDetails";
 import { returnFocusToOpener } from "./OperationDialog";
 import { useDialogDismiss } from "./dialog-dismiss";
 
@@ -424,10 +431,13 @@ function useModalDialog(dialog: RefObject<HTMLDialogElement | null>, store: AppS
  * until then, and when there are no notes. For decisions, the findings the
  * person decided to act on, as the Review tab has them now.
  */
-function useReviewMessage(store: AppStore, worktree: string, source: ReviewSource) {
-	const [message, setMessage] = useState<string | null>(null);
-	const [prepared, setPrepared] = useState(false);
+function useReviewMessage(store: AppStore, worktree: string, source: ReviewSource, rebase: RebaseSend | undefined) {
+	// Rebase conflicts' prompt is the Rebase dialog's files and note as they were: known at once, and never read again.
+	const conflictsPrompt = source === "rebase" && rebase ? rebaseConflictsPrompt(rebase.conflicts, rebase.note) : null;
+	const [message, setMessage] = useState<string | null>(conflictsPrompt);
+	const [prepared, setPrepared] = useState(conflictsPrompt !== null);
 	useEffect(() => {
+		if (source === "rebase") return;
 		let current = true;
 		const prepared = source === "notes" ? store.prepareReview(worktree) : Promise.resolve(decisionsMessageFor(store.getState(), worktree));
 		void prepared.then(text => {
@@ -447,8 +457,23 @@ function useReviewMessage(store: AppStore, worktree: string, source: ReviewSourc
 	return { message, prepared };
 }
 
-/** What a Send review dialog sends: the worktree's notes, or the decisions on its branch's review (issue 662). */
-export type ReviewSource = "notes" | "decisions";
+/** What a Send review dialog sends: the worktree's notes, the decisions on its branch's review (issue 662), or a paused rebase's conflicts (issue 779). */
+export type ReviewSource = "notes" | "decisions" | "rebase";
+
+/** The Rebase dialog's conflicts and note, which the rebase source sends after Timber's backup. */
+type RebaseSend = Extract<DialogRequest, { kind: "send-rebase-conflicts" }>;
+
+/** The words of the dialog that differ by what it sends. */
+function sendWords(source: ReviewSource) {
+	if (source === "rebase") {
+		const text = CONFLICTS_SEND_TEXT;
+		return { title: text.title, preview: text.preview, waits: text.waits, paste: text.paste, newAgent: text.newAgent, problem: text.problem, noAgent: text.noAgent };
+	}
+	return {
+		title: source === "notes" ? "Send review" : "Send decisions", preview: "The review, exactly as it will be pasted", waits: REVIEW_WAITS_WARNING,
+		paste: REVIEW_PASTE_NOTE, newAgent: NEW_REVIEW_AGENT_NOTE, problem: "The review was not pasted", noAgent: undefined,
+	};
+}
 
 /** What the Send review dialog's parts are drawn from. */
 interface SendReviewParts {
@@ -461,15 +486,34 @@ interface SendReviewParts {
 	sending: boolean;
 	setSending: (sending: boolean) => void;
 	setProblem: (problem: string | null) => void;
+	/** For rebase conflicts: what is sent, the backup made so far, and Timber's failure when it was not made. */
+	rebase?: RebaseSend;
+	backup?: ConflictsBackup;
 }
 
 /** Pastes the review into the agent picked, or starts the new one with it; what went wrong, or null. */
 async function deliverReview(parts: SendReviewParts, message: string): Promise<string | null> {
+	if (parts.backup) return deliverConflicts(parts, parts.backup, message);
 	const { chosen } = parts.look;
 	if (chosen === null) return startAgentWith(parts, message);
 	const result = await pasteInto(parts, chosen.id, message);
 	return result.outcome !== "pasted" ? result.message : null;
 }
+
+/** Back the worktree up, then paste the conflicts into the agent picked or start the new one with them. A retry reuses a backup made already. */
+async function deliverConflicts(parts: SendReviewParts, backup: ConflictsBackup, message: string): Promise<string | null> {
+	backup.setFailure(null);
+	const sent = await parts.store.sendRebaseConflicts({
+		worktree: parts.worktree, session: chosenSession(parts.look), message, backup: backup.made,
+		size: estimateTerminalSize(document.getElementById("workspace-panel")),
+	});
+	backup.set(sent.backup);
+	backup.setFailure(sent.failure);
+	return sent.problem;
+}
+
+/** The running agent picked, or null for the new one. */
+const chosenSession = (look: ReviewSendLook): string | null => look.chosen === null ? null : look.chosen.id;
 
 /** Start the new agent with the message: the notes' or the decisions'. */
 function startAgentWith({ store, worktree, source }: SendReviewParts, message: string): Promise<string | null> {
@@ -482,7 +526,7 @@ function pasteInto({ store, worktree, source }: SendReviewParts, session: string
 	return source === "notes" ? store.sendReview(worktree, session, message) : store.sendDecisions(worktree, session, message);
 }
 
-const readyToSend = ({ look, sending }: SendReviewParts) => look.sendable && !sending;
+const readyToSend = (parts: SendReviewParts) => parts.look.sendable && !parts.sending && conflictsBlocked(parts) === null;
 
 async function send(parts: SendReviewParts) {
 	const { message } = parts;
@@ -494,14 +538,14 @@ async function send(parts: SendReviewParts) {
 	if (why !== null) parts.setProblem(why);
 }
 
-function newAgentChoice({ agents }: SendReviewParts, newAgent: AgentSetting) {
+function newAgentChoice({ agents, source }: SendReviewParts, newAgent: AgentSetting) {
 	const { picked, setPicked, waiting } = agents;
 	return (
 		<label className="review-agent">
 			<input type="radio" name="review-agent" checked={picked === NEW_AGENT} disabled={waiting !== null} onChange={() => setPicked(NEW_AGENT)} />
 			<span className="review-agent-name">{describeNewReviewAgent(newAgent.name)}</span>
 			<span className="review-agent-state">
-				{waiting !== null ? reviewAlreadyWaiting(waiting.name) : <>{NEW_REVIEW_AGENT_NOTE} <code>{describeAgentCommand(newAgent) ?? newAgent.command}</code></>}
+				{waiting !== null ? reviewAlreadyWaiting(waiting.name) : <>{sendWords(source).newAgent} <code>{describeAgentCommand(newAgent) ?? newAgent.command}</code></>}
 			</span>
 		</label>
 	);
@@ -509,7 +553,7 @@ function newAgentChoice({ agents }: SendReviewParts, newAgent: AgentSetting) {
 
 function reviewAgentField(parts: SendReviewParts) {
 	const { agents, look, sending } = parts;
-	if (!look.canSend) return <p className="dialog-note">{noReviewAgent(agents.whyNoNew)}</p>;
+	if (!look.canSend) return <p className="dialog-note">{noReviewAgent(agents.whyNoNew, sendWords(parts.source).noAgent)}</p>;
 	return (
 		<AgentChoices sessions={agents.sessions} picked={agents.picked} onPick={agents.setPicked} name="review-agent" legend="Paste into" disabled={sending}>
 			{agents.newAgent !== null && newAgentChoice(parts, agents.newAgent)}
@@ -518,22 +562,56 @@ function reviewAgentField(parts: SendReviewParts) {
 }
 
 function reviewFields(parts: SendReviewParts) {
-	const { agents, look, message } = parts;
+	const { agents, look, message, source } = parts;
 	const { whyNoNew } = agents;
+	const words = sendWords(source);
 	return (
 		<div className="dialog-fields">
 			{reviewAgentField(parts)}
 			{look.canSend && agents.newAgent === null && typeof whyNoNew === "object" && <p className="dialog-note">{noNewReviewChoice(whyNoNew)}</p>}
-			{look.chosen !== null && waitsOnPerson(look.chosen) && <p className="review-warning" role="alert">{REVIEW_WAITS_WARNING}</p>}
+			{look.chosen !== null && waitsOnPerson(look.chosen) && <p className="review-warning" role="alert">{words.waits}</p>}
 			{message === null ? (
 				<p className="dialog-note" role="status">Checking the noted lines</p>
 			) : (
-				<pre className="review-preview" tabIndex={0} aria-label="The review, exactly as it will be pasted">{message}</pre>
+				<pre className="review-preview" tabIndex={0} aria-label={words.preview}>{message}</pre>
 			)}
-			{look.tooLong && <p className="review-warning" role="alert">{reviewTooLong(message!.length)}</p>}
-			{look.canSend && <p className="dialog-note">{REVIEW_PASTE_NOTE}</p>}
+			{look.tooLong && <p className="review-warning" role="alert">{tooLongWarning(source, message!.length)}</p>}
+			{conflictsParts(parts)}
+			{look.canSend && <p className="dialog-note">{words.paste}</p>}
 		</div>
 	);
+}
+
+/** A message longer than one paste takes: a review can be sent in parts or copied, a conflicts prompt has its note shortened. */
+function tooLongWarning(source: ReviewSource, length: number): string {
+	return source === "rebase" ? conflictsTooLong(length) : reviewTooLong(length);
+}
+
+/** Why the conflicts' prompt cannot be pasted at all, such as a control character in the note, or null. Length is `tooLong`'s. */
+function conflictsBlocked({ source, message, look }: Pick<SendReviewParts, "source" | "message" | "look">): string | null {
+	if (source !== "rebase" || message === null || look.tooLong) return null;
+	const problem = pasteProblem(message);
+	return problem === null ? null : conflictsPromptProblem(problem);
+}
+
+/** For rebase conflicts: why the prompt cannot go, the backup command shown before it runs, and the backup once made. */
+function conflictsParts(parts: SendReviewParts) {
+	const { rebase, backup } = parts;
+	if (parts.source !== "rebase" || !rebase) return null;
+	const blocked = conflictsBlocked(parts);
+	return (
+		<>
+			{blocked !== null && <p className="review-warning" role="alert">{blocked}</p>}
+			<p className="dialog-command-label">{CONFLICTS_SEND_TEXT.backupFirst}</p>
+			<pre className="dialog-command" aria-label="Command">{describeTimberCommand(backupPausedRebaseArguments(rebase.path, RESULT_FILE_PLACEHOLDER))}</pre>
+			{backup?.made != null && <p className="dialog-note" role="status">{describeBackupMade(backup.made)}</p>}
+		</>
+	);
+}
+
+function sendingLabel(source: ReviewSource, look: ReviewSendLook): string {
+	if (source === "rebase") return CONFLICTS_SEND_TEXT.sending;
+	return look.startsNew ? "Starting" : "Pasting";
 }
 
 function reviewButtons(parts: SendReviewParts) {
@@ -542,14 +620,17 @@ function reviewButtons(parts: SendReviewParts) {
 	return (
 		<div className="dialog-buttons">
 			<button type="button" className="button quiet" disabled={sending} onClick={() => store.closeDialog()}>Cancel</button>
-			<button type="button" className={look.canSend ? "button quiet" : "button primary"} disabled={message === null || sending} onClick={() => {
-				if (message !== null) void copy(message).then(copied => copied || setProblem(REVIEW_NOT_COPIED));
-			}}>
-				Copy review
-			</button>
+			{/* Rebase conflicts go only after Timber's backup, so they are not copied around it. */}
+			{source !== "rebase" && (
+				<button type="button" className={look.canSend ? "button quiet" : "button primary"} disabled={message === null || sending} onClick={() => {
+					if (message !== null) void copy(message).then(copied => copied || setProblem(REVIEW_NOT_COPIED));
+				}}>
+					Copy review
+				</button>
+			)}
 			{look.canSend && (
 				<button type="button" className="button primary" disabled={!readyToSend(parts)} onClick={() => void send(parts)}>
-					{sending ? (look.startsNew ? "Starting" : "Pasting") : "Send"}
+					{sending ? sendingLabel(source, look) : "Send"}
 				</button>
 			)}
 		</div>
@@ -566,7 +647,36 @@ function reviewButtons(parts: SendReviewParts) {
  * Nothing is sent or started until Send. With no agent running and none
  * saved, Copy review is the only way out; it is there in every case.
  */
-export function SendReviewDialog({ worktree, source = "notes" }: { worktree: string; source?: ReviewSource }) {
+/** For rebase conflicts: the backup made so far, which a second Send uses, and Timber's failure when it was not made. */
+interface ConflictsBackup {
+	made: string | null;
+	set: (backup: string | null) => void;
+	failure: TimberFailure | null;
+	setFailure: (failure: TimberFailure | null) => void;
+}
+
+function useConflictsBackup(): ConflictsBackup {
+	const [made, set] = useState<string | null>(null);
+	const [failure, setFailure] = useState<TimberFailure | null>(null);
+	return { made, set, failure, setFailure };
+}
+
+/** Why the last Send did not go, and for rebase conflicts what Timber printed when the backup was not made. */
+function sendProblem(title: string, problem: string | null, failure: TimberFailure | null) {
+	return (
+		<>
+			{problem !== null && (
+				<div className="sidebar-error" role="alert">
+					<p className="sidebar-error-title">{title}</p>
+					<p className="sidebar-error-text">{problem}</p>
+				</div>
+			)}
+			{failure !== null && <TimberFailureDetails title="What Timber said" failure={failure} />}
+		</>
+	);
+}
+
+export function SendReviewDialog({ worktree, source = "notes", rebase }: { worktree: string; source?: ReviewSource; rebase?: RebaseSend }) {
 	const store = useStore();
 	const state = useAppState();
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -575,9 +685,11 @@ export function SendReviewDialog({ worktree, source = "notes" }: { worktree: str
 	const [sending, setSending] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
 	useModalDialog(dialog, store);
-	const { message, prepared } = useReviewMessage(store, worktree, source);
+	const { message, prepared } = useReviewMessage(store, worktree, source, rebase);
+	const backup = useConflictsBackup();
 	const look = reviewSendLook({ ...agents, message });
-	const parts: SendReviewParts = { store, worktree, source, agents, look, message, sending, setSending, setProblem };
+	const parts: SendReviewParts = { store, worktree, source, agents, look, message, sending, setSending, setProblem, ...(rebase ? { rebase, backup } : {}) };
+	const words = sendWords(source);
 
 	const dismiss = useDialogDismiss(() => {
 		if (!sending) store.closeDialog();
@@ -591,15 +703,10 @@ export function SendReviewDialog({ worktree, source = "notes" }: { worktree: str
 		>
 			<div className="dialog-form" aria-busy={sending || !prepared}>
 				<header className="dialog-head">
-					<h2 id={titleId} className="dialog-title">{source === "notes" ? "Send review" : "Send decisions"}</h2>
+					<h2 id={titleId} className="dialog-title">{words.title}</h2>
 				</header>
 				{reviewFields(parts)}
-				{problem !== null && (
-					<div className="sidebar-error" role="alert">
-						<p className="sidebar-error-title">The review was not pasted</p>
-						<p className="sidebar-error-text">{problem}</p>
-					</div>
-				)}
+				{sendProblem(words.problem, problem, parts.backup?.failure ?? null)}
 				<footer className="dialog-foot">
 					{reviewButtons(parts)}
 				</footer>

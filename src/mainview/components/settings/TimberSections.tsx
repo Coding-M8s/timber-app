@@ -6,7 +6,7 @@ import {
 import type { TimberFailure } from "../../../shared/model";
 import { describeTimberCommand } from "../../../shared/timber-result";
 import { useAppState, useStore } from "../../store/react";
-import type { AppState } from "../../store/state";
+import type { AppState, SettingsFocusGroup } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
@@ -817,8 +817,25 @@ export function WorkflowsFields(props: WorkflowsFieldsProps) {
 	);
 }
 
+/** A group drawn as Timber's groups are: one of Settings' Timber pages, or Agents' Rebase conflicts (issue 779), which sets one key of `[agent]`. */
+export type TimberFormGroup = SettingsGroup | "rebase-conflicts";
+
+/** A group's heading: the one given, else its own title. */
+function formTitle(group: TimberFormGroup, title?: string): string {
+	if (title !== undefined) return title;
+	return group === "rebase-conflicts" ? "Rebase conflicts" : SETTINGS_GROUP_TITLES[group];
+}
+
+/** Timber's messages no field shows. Rebase conflicts draws one field, whose own messages the caller hands over as `given`. */
+function formRest(group: TimberFormGroup, outcome: GroupOutcome, given: readonly string[] | undefined): readonly string[] {
+	if (group !== "rebase-conflicts") return groupRest(group, outcome, given);
+	return outcome.state === "invalid" ? given ?? outcome.fields : [];
+}
+
 export interface TimberGroupFormProps {
-	group: SettingsGroup;
+	group: TimberFormGroup;
+	/** The heading, when it is not the group's own title, such as which scope a Rebase conflicts group is for. */
+	title?: string;
 	scope: TimberConfigScope;
 	outcome: GroupOutcome;
 	canSave: boolean;
@@ -880,7 +897,7 @@ export function SaveOutcomeNotes({ outcome, rest, onReadAgain, marked = "The fie
  * what came of the last save, the exact command, and its own Save, which
  * Timber needs, as each group saves on its own.
  */
-export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, rest, marked, description, related, children }: TimberGroupFormProps) {
+export function TimberGroupForm({ group, title, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, rest, marked, description, related, children }: TimberGroupFormProps) {
 	const titleId = useId();
 	const textId = useId();
 	const saving = outcome.state === "saving";
@@ -892,7 +909,7 @@ export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editT
 	return (
 		// Timber decides what is valid, an email included, so the webview's own checks never hold a save back.
 		<form className="settings-group timber-group" aria-labelledby={titleId} aria-describedby={description === undefined ? undefined : textId} aria-busy={saving} onSubmit={submit} noValidate>
-			<SettingsGroupHead titleId={titleId} title={SETTINGS_GROUP_TITLES[group]} textId={textId} description={description} titleRef={titleRef} />
+			<SettingsGroupHead titleId={titleId} title={formTitle(group, title)} textId={textId} description={description} titleRef={titleRef} />
 			{related}
 			<fieldset className="timber-group-fields" disabled={saving}>{children}</fieldset>
 			<GroupSave group={group} scope={scope} outcome={outcome} held={held} blocked={blocked} editTracked={editTracked} onReadAgain={onReadAgain} rest={rest} marked={marked} />
@@ -909,10 +926,10 @@ function GroupSave({ group, scope, outcome, held, blocked, editTracked, onReadAg
 	const blockedId = useId();
 	return (
 		<>
-			<SaveOutcomeNotes outcome={outcome} rest={groupRest(group, outcome, givenRest)} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />
+			<SaveOutcomeNotes outcome={outcome} rest={formRest(group, outcome, givenRest)} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />
 			<div className="field">
 				<span className="field-label">Save runs</span>
-				<pre className="dialog-command" aria-label={`${SETTINGS_GROUP_TITLES[group]} save command`}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
+				<pre className="dialog-command" aria-label={`${formTitle(group)} save command`}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
 			</div>
 			{saveFoot(outcome, held, blocked, blockedId)}
 		</>
@@ -1427,11 +1444,16 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	);
 }
 
+/** The group of Timber's settings Settings was opened at, or null for one on another page, such as Agents' Rebase conflicts. */
+function timberFocus(group: SettingsFocusGroup | undefined): SettingsGroup | null {
+	return group === undefined || group === "rebase-conflicts" || group === "rebase-conflicts-repository" ? null : group;
+}
+
 /** Timber's defaults for every repository on this machine, read and saved through Timber. */
 export function MachineSection() {
 	const { dialog } = useAppState();
 	// Opened at a group, such as the Bitbucket login from a worktree's "PRs need Bitbucket sign-in": that group takes the focus once read.
-	const focusGroup = dialog?.kind === "settings" && dialog.section === "machine" ? dialog.group ?? null : null;
+	const focusGroup = dialog?.kind === "settings" && dialog.section === "machine" ? timberFocus(dialog.group) : null;
 	return (
 		<SettingsPage title="Machine" description={TIMBER_SCOPE_TEXT.machine}>
 			<TimberScopeSettings scope="machine" repository={null} focusGroup={focusGroup} />
@@ -1464,7 +1486,7 @@ export function RepositorySection() {
 	// The repository of the selected worktree until another is chosen.
 	const fallback = state.selection?.repository ?? repositories[0]?.path ?? null;
 	const repository = chosen !== null && repositories.some(candidate => candidate.path === chosen) ? chosen : fallback;
-	const focusGroup = askedShown && asked?.repository !== undefined && asked.repository === repository ? asked.group ?? null : null;
+	const focusGroup = askedShown && asked?.repository !== undefined && asked.repository === repository ? timberFocus(asked.group) : null;
 	const choose = (path: string) => {
 		setChosen(path);
 		setAskedShown(false);

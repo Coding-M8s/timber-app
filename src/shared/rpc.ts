@@ -10,7 +10,7 @@ import type { SlackCall } from "./slack-events";
 import type { SlackItem } from "./slack-items";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
-import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
+import type { BackupCreateRequest, BackupDeleteRequest, BackupRestoreRequest } from "./backups";
 import type { AgentId } from "./agent-registry";
 import type { Engine } from "./engine";
 import type { ForcePushSeen, RepositoryFetch } from "./git-fetch";
@@ -186,6 +186,8 @@ export type AppRPC = {
 			readBackups: { params: { repository: string }; response: Answer<"readBackups"> };
 			/** Answers only when Timber has ended, after it copied every file back, so the caller must not time it out. */
 			restoreBackup: { params: BackupRestoreRequest; response: Answer<"restoreBackup"> };
+			/** As `restoreBackup`: no time limit. */
+			backupPausedRebase: { params: BackupCreateRequest; response: Answer<"backupPausedRebase"> };
 			/** As `restoreBackup`: no time limit. */
 			deleteBackup: { params: BackupDeleteRequest; response: Answer<"deleteBackup"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */

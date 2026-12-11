@@ -5,15 +5,17 @@ import { RESOLVE_NOTE_LIMIT } from "../../shared/timber-rebase";
 import { initialOnto, ontoFromText } from "../../shared/rebase-command";
 import { rebaseResultArguments } from "../../shared/timber-rebase";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
+import { backupPausedRebaseArguments } from "../../shared/backups";
 import { describeRebaseBase } from "../base-format";
 import { worktreeLabel } from "../format";
 import {
 	type RebaseConflicts, type RebaseFailureKind, REBASE_DIRTY_NOTE, REBASE_ONTO_HINT, REBASE_REPORTS_RESULT,
-	REBASE_REWRITES, RESOLVE_BLOCKED, RESOLVE_NOTE_HINT, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, type ResolveChoice, describeConflictsAdvice,
+	REBASE_REWRITES, RESOLVE_BLOCKED, RESOLVE_NOTE_HINT, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, type ResolveChoice, SEND_NOTE_HINT, SEND_TO_AGENT_TITLE,
+	SEND_TO_AGENT_WHY, type SendReason, describeConflictsAdvice, sendSettingsRequest,
 	describeConflictsTitle, hasLocalChanges, presentRebase, rebaseResolveCommandFor, resolveChoice, resolveNoteBlocked,
 } from "../rebase-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
-import { type DialogRequest, timberReady } from "../store/state";
+import { type DialogRequest, type RebaseWorktreeRequest, timberReady } from "../store/state";
 import type { AppStore } from "../store/store";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
@@ -51,6 +53,10 @@ export interface RebaseDialogViewProps {
 	onNote?: (note: string) => void;
 	/** Closes the dialog and opens a terminal that runs `timber rebase --resolve`, with the note when it is not blank. Used by the conflicts view. */
 	onResolve?: () => void;
+	/** Opens the Send dialog for the conflicts and the note, when Timber cannot resolve (`resolve.send`). Used by the conflicts view. */
+	onSend?: () => void;
+	/** Opens Settings where what Timber's own resolve needs is set. Used by the conflicts view in send mode. */
+	onSettings?: (reason: SendReason) => void;
 	/** The worktree as the list has it, or null when it left the list. */
 	worktree: Worktree | null;
 	/** The registered path the dialog was opened for, kept for when the worktree left the list. */
@@ -70,13 +76,14 @@ export interface RebaseDialogViewProps {
  * anything about how a rebase went.
  */
 export function RebaseDialogView(props: RebaseDialogViewProps) {
-	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
+	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, onSend, onSettings, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
 	const label = worktree ? worktreeLabel(worktree) : path;
 	const target = worktree?.path ?? path;
 	if (conflicts) {
 		return (
 			<RebaseConflictsView
-				label={conflictsLabel ?? label} path={target} conflicts={conflicts} onOpenTerminal={onOpenTerminal} resolve={resolve} note={note} onNote={onNote} onResolve={onResolve} onClose={onClose}
+				label={conflictsLabel ?? label} path={target} conflicts={conflicts} onOpenTerminal={onOpenTerminal} resolve={resolve} note={note} onNote={onNote}
+				onResolve={resolve.send === null ? onResolve : onSend} onSettings={onSettings} onClose={onClose}
 			/>
 		);
 	}
@@ -122,7 +129,7 @@ function savedBaseNote(savedBase: { text: string; warning: boolean }) {
 }
 
 /** Until the dialog has read Timber's settings, the button names no agent and is off. */
-const NO_RESOLVE: ResolveChoice = { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.reading };
+const NO_RESOLVE: ResolveChoice = { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.reading, send: null };
 
 interface RebaseConflictsViewProps {
 	label: string;
@@ -133,8 +140,41 @@ interface RebaseConflictsViewProps {
 	resolve: ResolveChoice;
 	note: string;
 	onNote: ((note: string) => void) | undefined;
+	/** Starts Timber's resolve, or in send mode opens the Send dialog. */
 	onResolve: (() => void) | undefined;
+	onSettings: ((reason: SendReason) => void) | undefined;
 	onClose: () => void;
+}
+
+/**
+ * What the conflicts view shows about the agent button: the command it runs
+ * first, the note's hint and limit, and its tooltip. In send mode (issue
+ * 779) that is Timber's backup command, and the note goes into the prompt as
+ * typed; only the whole prompt's paste limit applies, in the Send dialog.
+ */
+function resolveParts(resolve: ResolveChoice, path: string, note: string) {
+	if (resolve.send !== null) {
+		return {
+			command: describeTimberCommand(backupPausedRebaseArguments(path, RESULT_FILE_PLACEHOLDER)),
+			commandLabel: "Before anything is sent, Timber backs up the worktree with:",
+			hint: SEND_NOTE_HINT, limit: undefined, blocked: null, title: SEND_TO_AGENT_TITLE,
+		};
+	}
+	return {
+		command: rebaseResolveCommandFor(path, note), commandLabel: null,
+		hint: RESOLVE_NOTE_HINT, limit: RESOLVE_NOTE_LIMIT, blocked: resolve.blocked ?? resolveNoteBlocked(note), title: RESOLVE_WITH_AGENT_TITLE,
+	};
+}
+
+/** Under Send to agent: why Timber's own resolve is not offered, and a link to where its need is set. */
+function sendWhy(reason: SendReason | null, onSettings: ((reason: SendReason) => void) | undefined) {
+	if (reason === null) return null;
+	const why = SEND_TO_AGENT_WHY[reason];
+	return (
+		<p className="dialog-note">
+			{why.text} <button type="button" className="text-button" onClick={() => onSettings?.(reason)}>{why.link}</button>
+		</p>
+	);
 }
 
 /**
@@ -146,10 +186,11 @@ interface RebaseConflictsViewProps {
  * button stays focusable while off, so its tooltip says why. The rebase is
  * left exactly as Git left it.
  */
-function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, note, onNote, onResolve, onClose }: RebaseConflictsViewProps) {
+function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, note, onNote, onResolve, onSettings, onClose }: RebaseConflictsViewProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const noteId = useId();
-	const blocked = resolve.blocked ?? resolveNoteBlocked(note);
+	const parts = resolveParts(resolve, path, note);
+	const { blocked } = parts;
 	useEffect(() => {
 		const element = dialog.current;
 		if (element && !element.open) element.showModal();
@@ -181,13 +222,15 @@ function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, 
 						id={noteId}
 						className="field-input"
 						rows={3}
-						maxLength={RESOLVE_NOTE_LIMIT}
+						maxLength={parts.limit}
 						value={note}
 						onChange={event => onNote?.(event.target.value)}
 					/>
 				</div>
-				<p className="dialog-note">{RESOLVE_NOTE_HINT}</p>
-				<pre className="dialog-command" aria-label="Command">{rebaseResolveCommandFor(path, note)}</pre>
+				<p className="dialog-note">{parts.hint}</p>
+				{parts.commandLabel !== null && <p className="dialog-command-label">{parts.commandLabel}</p>}
+				<pre className="dialog-command" aria-label="Command">{parts.command}</pre>
+				{sendWhy(resolve.send, onSettings)}
 				<footer className="dialog-foot">
 					<div className="dialog-buttons">
 						<button type="button" className="button quiet" onClick={onClose}>Close</button>
@@ -195,7 +238,7 @@ function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, 
 							type="button"
 							className="button"
 							aria-disabled={blocked !== null}
-							title={blocked ?? RESOLVE_WITH_AGENT_TITLE}
+							title={blocked ?? parts.title}
 							onClick={() => blocked === null && onResolve?.()}
 						>
 							{resolve.label}
@@ -221,6 +264,41 @@ function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, 
  * every outcome (`rebaseWorktree` in ../store/store.ts). Like every dialog,
  * it is shown only while Timber is ready (`Dialogs`).
  */
+/**
+ * Send to agent's button and its Settings link (issue 779). Each dialog they
+ * open takes this one's place, with the conflicts and the note as they are
+ * now, and gives it back when it closes.
+ */
+function sendHandlers(store: AppStore, request: RebaseWorktreeRequest, now: {
+	worktree: Worktree | null | undefined;
+	conflicts: RebaseConflicts | null;
+	label: string | null;
+	note: string;
+	settings: TimberSettingsReadResult | null;
+}) {
+	const { worktree, conflicts, label, note, settings } = now;
+	return {
+		onSend: () => {
+			if (!worktree || !conflicts) return;
+			const back = pausedBack(request, conflicts, label, note);
+			store.openDialog({ kind: "send-rebase-conflicts", repository: request.repository, worktree: worktree.id, path: worktree.path, conflicts: conflicts.conflicts, note, back });
+		},
+		onSettings: (reason: SendReason) => {
+			if (conflicts) store.openDialog(sendSettingsRequest(reason, settings, request.repository, pausedBack(request, conflicts, label, note)));
+		},
+	};
+}
+
+/** Where the dialog starts: on the paused rebase it was given back, or on the form. */
+function pausedStart({ paused }: RebaseWorktreeRequest): { conflicts: RebaseConflicts | null; label: string | null; note: string } {
+	return paused ? { conflicts: paused.conflicts, label: paused.label, note: paused.note } : { conflicts: null, label: null, note: "" };
+}
+
+/** This dialog as it is now, on the paused rebase, for the dialog that takes its place to give back. */
+function pausedBack(request: RebaseWorktreeRequest, conflicts: RebaseConflicts, label: string | null, note: string): RebaseWorktreeRequest {
+	return { kind: "rebase-worktree", repository: request.repository, worktree: request.worktree, paused: { conflicts, label: label ?? "", note } };
+}
+
 export function RebaseDialog({ request }: { request: Extract<DialogRequest, { kind: "rebase-worktree" }> }) {
 	const store = useStore();
 	const state = useAppState();
@@ -228,11 +306,13 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
 	const [onto, setOnto] = useState(() => initialOnto(worktree?.base ?? null));
 	const [failureKind, setFailureKind] = useState<RebaseFailureKind | null>(null);
-	const [conflicts, setConflicts] = useState<RebaseConflicts | null>(null);
-	const [conflictsLabel, setConflictsLabel] = useState<string | null>(null);
+	// Given back by Send to agent or Settings (issue 779): the paused rebase as this dialog had it.
+	const [start] = useState(() => pausedStart(request));
+	const [conflicts, setConflicts] = useState<RebaseConflicts | null>(start.conflicts);
+	const [conflictsLabel, setConflictsLabel] = useState<string | null>(start.label);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
 
-	const [note, setNote] = useState("");
+	const [note, setNote] = useState(start.note);
 	const [timberSettings, setTimberSettings] = useState<TimberSettingsReadResult | null>(null);
 
 	const bases = useBaseSuggestions(store, request.repository, repository);
@@ -276,6 +356,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 			note={note}
 			onNote={setNote}
 			onResolve={() => afterClose(store, () => void store.resolveRebaseConflicts(request.repository, worktree?.path ?? path, note))}
+			{...sendHandlers(store, request, { worktree, conflicts, label: conflictsLabel, note, settings: timberSettings })}
 			worktree={worktree}
 			path={path}
 			bases={bases}

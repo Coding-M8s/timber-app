@@ -87,6 +87,9 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: "Per repository" },
 		...inGroup("Plan limits", ["Cursor API key for plan limits"]),
 		{ label: "Agent skill" },
+		// Timber's handoff, for the machine and then one repository, whose heading names it (issue 779).
+		...inGroup("Rebase conflicts", ["Resolve rebase conflicts as"]),
+		{ label: "Rebase conflicts in this repository" },
 	],
 	chops: [
 		...inGroup("Behaviour", ["Use chops", "Play each chop's sound"]),

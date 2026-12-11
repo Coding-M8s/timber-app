@@ -63,13 +63,17 @@ export interface EditorValue extends LauncherValue {
 export interface AgentValue extends LauncherValue {
 	wait_for_setup?: boolean;
 	/**
-	 * How `timber rebase --resolve` hands the conflicts to this agent: `codex`,
-	 * `claude`, `cursor`, or `wrapper`. Only on the top-level `[agent]`. The app
-	 * does not edit it and keeps it as read; the Rebase dialog reads it to say
-	 * whether Timber can resolve. Typed loosely, since Timber decides the values.
+	 * How `timber rebase --resolve` hands the conflicts to this agent: one of
+	 * `RESOLVE_HANDOFFS`. Only on the top-level `[agent]`. Settings, Agents
+	 * sets it (issue 779); every other group keeps it as read. The Rebase
+	 * dialog reads it to say whether Timber can resolve. Typed loosely, since
+	 * Timber decides the values.
 	 */
 	resolve_handoff?: unknown;
 }
+/** The handoffs Timber takes in `[agent].resolve_handoff`. Timber never guesses one from the executable. */
+export const RESOLVE_HANDOFFS = ["claude", "codex", "cursor", "wrapper"] as const;
+
 export interface HooksValue {
 	post_create: string[];
 	pre_delete?: string[];
