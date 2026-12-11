@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { describeTreeEntry, hasTreeModifier, treeIndent, treeRowPlace } from "../src/mainview/components/files-panel-parts";
+import { describeTreeEntry, hasTreeModifier, newFileFolder, treeIndent, treeRowPlace } from "../src/mainview/components/files-panel-parts";
 import { MAX_FILTERED_FILES, describeNoFilteredFiles, filesBody, filteredFileRows } from "../src/mainview/files-panel-format";
-import type { WorktreeTree } from "../src/mainview/file-tree";
+import { type WorktreeTree, treeRows } from "../src/mainview/file-tree";
 import type { TreeMarks } from "../src/mainview/file-marks";
 import type { FolderEntry } from "../src/shared/worktree-folders";
 
@@ -105,5 +105,38 @@ describe("the Files view's states (issue 757)", () => {
 		expect(filesBody(here, listing(null, "EACCES: permission denied"))).toEqual({ kind: "error", reason: "EACCES: permission denied" });
 		expect(filesBody(here, listing([]))).toEqual({ kind: "empty" });
 		expect(filesBody(here, listing([{ name: "a", path: "a", kind: "file", ignored: false } as FolderEntry]))).toEqual({ kind: "tree" });
+	});
+});
+
+describe("where the New file box opens", () => {
+	const tree: WorktreeTree = {
+		repository: "/r", worktree: "/w", expanded: ["src"],
+		listings: {
+			"": { entries: [entry("src", { kind: "folder" }), entry("README.md"), entry("cache", { kind: "link" })], more: 0, reading: false, failure: null },
+			src: { entries: [entry("src/util", { kind: "folder" }), entry("src/a.ts")], more: 0, reading: false, failure: null },
+		},
+	};
+	const rows = treeRows(tree);
+
+	test("in the selected folder, open or closed", () => {
+		expect(newFileFolder(rows, "src", null)).toBe("src");
+		expect(newFileFolder(rows, "src/util", null)).toBe("src/util");
+	});
+
+	test("in the selected file's or link's folder", () => {
+		expect(newFileFolder(rows, "src/a.ts", null)).toBe("src");
+		expect(newFileFolder(rows, "README.md", "src/a.ts")).toBe("");
+		expect(newFileFolder(rows, "cache", null)).toBe("");
+	});
+
+	test("with nothing chosen that shows, in the folder of the file open in the File tab, even one that is closed", () => {
+		expect(newFileFolder(rows, null, "src/a.ts")).toBe("src");
+		expect(newFileFolder(rows, "gone/file.ts", "docs/deep/plan.md")).toBe("docs/deep");
+		expect(newFileFolder(rows, null, "README.md")).toBe("");
+	});
+
+	test("in the worktree's own folder when nothing is chosen or open", () => {
+		expect(newFileFolder(rows, null, null)).toBe("");
+		expect(newFileFolder(rows, "gone/file.ts", null)).toBe("");
 	});
 });

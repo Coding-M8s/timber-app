@@ -45,7 +45,7 @@ import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, with
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
 import { describeSlackActivity, slackBotsOf } from "../slack-format";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
-import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
+import { type FolderListing, type WorktreeTree, parentFolders, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
 import { sameTreeMarks, treeMarks } from "../file-marks";
 import type { WorktreeFolderChange, WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
@@ -140,6 +140,7 @@ import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
 import { goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
 import type { SavedSessions } from "../../shared/saved-sessions";
 import { type WorktreeFileResult, normalCompletePath } from "../../shared/worktree-files";
+import type { WorktreeFileCreateResult } from "../../shared/new-file";
 import { fillUnchanged } from "../diff-unchanged";
 import { filterFiles, listedOrder, steppedFile } from "../changes-format";
 import { type CommitResult, commitBlocker } from "../../shared/commit-staged";
@@ -153,7 +154,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, boardShown, keptMain, mainShown, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, boardShown, keptMain, mainShown, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -507,6 +508,15 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	closeAllFolders(worktreeId: string): void;
 	/** Read every folder the file explorer shows for a worktree again, as after a failure. */
 	readFoldersAgain(worktreeId: string): void;
+	/**
+	 * Make a new, empty file in a worktree, by its identity, from the Files
+	 * panel's New file box (issue 755), with `createWorktreeFile`. Once made,
+	 * the folders on its way open and are read again, its Git mark is read,
+	 * and it opens in a kept file tab ready for typing: in edit mode, Markdown
+	 * too, with the caret at its start. Answers null once made, or why
+	 * nothing was, for the box to show.
+	 */
+	createFile(worktreeId: string, path: string): Promise<string | null>;
 	/**
 	 * Set the chops panel's width on screen, kept within its limits. Nothing
 	 * is saved: call `saveLayout` when the resize ends.
@@ -2015,6 +2025,40 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (answer.outcome !== "read" || !now || now.worktree !== tree.worktree || now.repository !== tree.repository) return;
 		const marks = treeMarks(answer.files, answer.more);
 		if (!sameTreeMarks(now.marks, marks)) changeTree(worktreeId, { ...now, marks });
+	}
+
+	async function createFile(worktreeId: string, path: string): Promise<string | null> {
+		const tree = state.fileTree.trees[worktreeId];
+		if (!tree) return "The worktree's files are not shown, so nothing was made.";
+		let answer: WorktreeFileCreateResult;
+		try {
+			answer = await engine.createWorktreeFile({ repository: tree.repository, worktree: tree.worktree, path });
+		} catch (error) {
+			return unheard(`making ${path}`, error);
+		}
+		if (answer.outcome !== "created") return answer.message;
+		showNewFile(worktreeId, tree.worktree, path);
+		openForTyping(worktreeId, path, { line: 1, column: 1 });
+		return null;
+	}
+
+	/** Open a file in a tab of its own with `openFile`, then in edit mode, Markdown too, rather than rendered. */
+	function openForTyping(worktreeId: string, path: string, at?: FilePlace): void {
+		openFile(worktreeId, path, at, undefined, true);
+		const shown = shownDoc(state, worktreeId);
+		const opened = shown?.kind === "file" ? shown.view : null;
+		if (opened?.path === path && opened.mode !== "edit") update({ files: { ...state.files, [opened.id]: { ...opened, mode: "edit" } } });
+	}
+
+	/** Open the folders on the way to a new file and read them, and its mark, again, while the tree is still that worktree's. */
+	function showNewFile(worktreeId: string, worktree: string, path: string): void {
+		const now = state.fileTree.trees[worktreeId];
+		if (!now || now.worktree !== worktree) return;
+		const folders = parentFolders(path);
+		changeTree(worktreeId, folders.reduce((opened, folder) => withFolder(opened, folder, true), now));
+		// Each folder on the way, the top one too, now shows something new.
+		for (const folder of ["", ...folders]) void readFolder(worktreeId, folder);
+		readFileMarks(worktreeId);
 	}
 
 	/** Read the folders that show for a worktree again. */
@@ -7179,6 +7223,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (next !== tree) changeTree(worktreeId, next);
 		},
 		readFoldersAgain: readShownFolders,
+		createFile,
 		showSidePanel(view) {
 			if (!canToggleSidePanel(state, view)) return false;
 			if (sidePanelShown(state) && sidePanelView(state) === view) return true;

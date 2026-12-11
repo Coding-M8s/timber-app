@@ -1113,6 +1113,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readImageFile: request => worktreeFiles.readImage(request),
 			// Writes only that file, in place, and only a file that is there (see ./worktree-files.ts). It holds file contents: never log it.
 			writeWorktreeFile: request => worktreeFiles.write(request),
+			// Makes one new, empty file and the folders missing on the way, never over anything (see ./create-worktree-file.ts). Runs no Git.
+			createWorktreeFile: request => worktreeFiles.create(request),
 			// Lists one folder, only inside a worktree Timber lists, never following a link (see ./worktree-folders.ts). Git runs only to ask what it ignores.
 			listWorktreeFolder: request => worktreeFolders.list(request),
 			listWorktreeFiles: request => worktreeFileList.list(request),

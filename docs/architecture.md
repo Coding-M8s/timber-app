@@ -7192,6 +7192,26 @@ edited and saved in a small editor.
   test on a real repository checks that Git then sees exactly that path
   changed, refs, HEAD, and the index stay, no entry appears beside it, and
   every refusal leaves every file as it was.
+- **New file.** `createWorktreeFile({ repository, worktree, path })` on
+  the `Engine` contract (issue 755), in `src/bun/create-worktree-file.ts`,
+  makes one empty file and the folders missing on the way. The name must
+  pass `newFilePathProblem` in `src/shared/new-file.ts`, which the name box
+  asks too, so both refuse alike; then a listed worktree, as for a save.
+  Every check comes before any write: each folder that is there must be a
+  folder whose real path, links followed, is inside the worktree and not
+  in `.git`, and nothing may be at the file's own path ("exists"). Only
+  then the missing folders are made one by one and the file is opened with
+  O_CREAT and O_EXCL (`wx`), so it never writes over anything, a link to
+  nowhere included, and a refusal leaves the disk as it was. It runs no
+  Git. The store's `createFile` then opens and reads the folders on the
+  way, reads the marks again, and opens the file through `openFile` in a
+  tab of its own (not a preview) at line 1, in edit mode. The Files panel
+  goes by the row the person last
+  clicked or moved to by key (`newFileFolder`), not the tree's tab stop,
+  which falls back to the first row on its own. Tests on a real repository
+  check that it makes only the file and its folders, refuses to overwrite,
+  and refuses a link out or into `.git` with refs, HEAD, and the index
+  unchanged.
 - **Edits in the window.** The `FileView` holds `mode`, `draft`, `saving`,
   and `saveProblem`, in the store, so a draft outlives the file tab's
   component. The editor gives back plain new lines (CodeMirror splits lines

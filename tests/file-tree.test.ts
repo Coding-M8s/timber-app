@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { isRunChopShortcut } from "../src/mainview/run-chop-format";
 import { DEFAULT_SHORTCUTS } from "../src/shared/shortcuts";
-import { type FolderListing, type TreeRow, type WorktreeTree, describeMore, hasOpenFolder, keptFocus, shownFolders, treeKeyAction, treeRows, withAllClosed, withFolder } from "../src/mainview/file-tree";
+import { type FolderListing, type TreeRow, type WorktreeTree, describeMore, hasOpenFolder, keptFocus, parentFolders, shownFolders, treeKeyAction, treeRows, withAllClosed, withFolder } from "../src/mainview/file-tree";
 import {
 	FILES_PANEL_SHORTCUT, FILES_PANEL_SHORTCUT_MAC, describeFilesPanelEmpty, isFilesPanelShortcut,
 } from "../src/mainview/files-panel-format";
@@ -158,5 +158,12 @@ describe("the files panel's words and shortcut", () => {
 		expect(describeFilesPanelEmpty(null)).toBe("Select a worktree to see its files.");
 		expect(describeFilesPanelEmpty({ name: "feat", pathExists: false })).toBe("The folder of feat is missing.");
 		expect(describeFilesPanelEmpty({ name: "feat", pathExists: true })).toBeNull();
+	});
+});
+
+describe("the folders a new file is in", () => {
+	test("each folder on the way, from the top down", () => {
+		expect(parentFolders("a.ts")).toEqual([]);
+		expect(parentFolders("src/util/new.ts")).toEqual(["src", "src/util"]);
 	});
 });

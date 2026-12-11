@@ -267,7 +267,7 @@ change them here first when they change.
   the tree says some may have no mark. The marks add no button, toggle, or
   filter: they are always on.
   The Files view's header has the worktree's name after its title, then
-  Collapse all folders before Close (issue 757). Under the header, "Filter
+  Collapse all folders and New file before Close (issue 757, issue 755). Under the header, "Filter
   files" lists the files whose name holds the text, case ignored, each
   under its folders, open; a folder's name alone does not match. It reads
   the worktree's whole file list, as quick open does, since the tree reads
@@ -291,6 +291,24 @@ change them here first when they change.
   read again, or fails to be, keeps it on while its folders still show. The
   command palette has "Collapse all folders", for the selected worktree,
   while the Files view shows; after it the keyboard is in the tree.
+  New file (issue 755) opens a name box as a row of the tree, with the
+  plain file icon until the name gives it its own: in the folder last
+  clicked or moved to by key, in the folder of the file last chosen, or
+  else at the top of the worktree. A closed folder opens for it, and a
+  filter is cleared. Enter makes an empty file; a name with slashes
+  (`src/util/new.ts`) makes the missing folders too. Escape, or leaving
+  the box empty, cancels and makes nothing; leaving it with a name typed
+  keeps the box and the name. Once made, the folders on its way open,
+  its row is the tree's selected row, marked new (untracked), and it
+  opens in a file tab of its own (not a preview) in edit mode, Markdown too, with the keyboard in
+  the editor at its start. A refused name stays typed, with why under the
+  box: an empty name or part, a `.` or `..` part, `.git`, a backslash, a
+  name Windows cannot use (`<>:"|?*`, control characters, `CON` and the
+  other device names, a trailing dot or space), a name that is there
+  already, a folder on the way that is a file or leads outside the
+  worktree, or a failure of the disk. The button is dimmed with the
+  reason, as Collapse all folders is, until the worktree's files are read.
+  There is no new folder, rename, or delete here.
   Each row shows an icon before its name, from Material Icon Theme. A file
   is matched by its exact name first (`package.json`, `Dockerfile`,
   `.gitignore`), then by its extension, longest first, so `store.test.ts`

@@ -89,6 +89,10 @@ export function sampleNewFilePatch(path: string, lines: readonly string[] = ["ex
 const tracked = (area: FileChange["area"], kind: FileChange["kind"], path: string, patch: string, previousPath: string | null = null): MockFileChange =>
 	({ change: { area, kind, path, previousPath, added: null, removed: null, version: "" }, patch });
 
+/** A new, empty file Git does not track yet, as the Files panel's New file makes. */
+export const emptyUntracked = (path: string): MockFileChange =>
+	({ ...tracked("untracked", "untracked", path, [`diff --git a/${path} b/${path}`, "new file mode 100644", "index 0000000..e69de29", ""].join("\n")), text: "" });
+
 /** A file modified on disk and not staged, as a small edit. */
 export const modifiedSample = (path: string): MockFileChange => tracked("unstaged", "modified", path, samplePatch(path));
 
@@ -240,12 +244,7 @@ function galleryUntracked(): MockFileChange[] {
 		tracked("untracked", "untracked", "src/tax/new rules.ts", sampleNewFilePatch("src/tax/new rules.ts")),
 		tracked("untracked", "untracked", "src/tax/zażółć.ts", sampleNewFilePatch("src/tax/zażółć.ts")),
 		tracked("untracked", "untracked", "notes/todo.md", sampleNewFilePatch("notes/todo.md", ["- check rounding", "- ask finance"])),
-		tracked("untracked", "untracked", "notes/empty.txt", [
-			"diff --git a/notes/empty.txt b/notes/empty.txt",
-			"new file mode 100644",
-			"index 0000000..e69de29",
-			"",
-		].join("\n")),
+		emptyUntracked("notes/empty.txt"),
 		tracked("untracked", "untracked", "assets/icon.ico", [
 			"diff --git a/assets/icon.ico b/assets/icon.ico",
 			"new file mode 100644",

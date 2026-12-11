@@ -1,21 +1,22 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type RefObject, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { FILE_PATHS_TYPE, worktreeFilePath } from "../terminal-drop";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { iconFor } from "../file-icons";
 import { FileIcon } from "./FileIcon";
-import { type FolderListing, type TreeRow, type WorktreeTree, keptFocus, treeKeyAction, treeRows } from "../file-tree";
+import { type FolderListing, type TreeRow, type WorktreeTree, keptFocus, parentFolders, treeKeyAction, treeRows } from "../file-tree";
 import { MARKS_INCOMPLETE_NOTE } from "../file-marks";
 import { KindLetter } from "./KindLetter";
 import {
-	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_FILTER_LABEL,
-	type FilesBody, collapseUnavailable, filesBody, takesFilesPanelKey,
+	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_FILTER_LABEL, NEW_FILE_LABEL,
+	type FilesBody, collapseUnavailable, filesBody, newFileUnavailable, takesFilesPanelKey,
 } from "../files-panel-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { type AppState, selectedWorktree, shownDoc } from "../store/state";
 import type { AppStore } from "../store/store";
-import { describeTreeEntry, hasTreeModifier, treeRowPlace } from "./files-panel-parts";
+import { describeTreeEntry, hasTreeModifier, newFileFolder, treeRowPlace } from "./files-panel-parts";
+import { NewFileBox } from "./NewFileBox";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { PanelEmpty, PanelError, PanelFilter, PanelLoading } from "./SidePanelStates";
 import { FilteredFiles, useFileFilter } from "./FilesFilter";
@@ -64,11 +65,24 @@ interface FilesParts {
 	appearance: ReturnType<typeof currentAppearance>;
 	treeRef: RefObject<HTMLUListElement | null>;
 	setFocused: (id: string | null) => void;
+	/** The row the person last clicked or moved to by key, which New file goes by; null for none. */
+	setChosen: (id: string | null) => void;
+	/** The New file box, while it is open. */
+	newFile: NewFileParts | null;
 }
 
-/** Whether the keyboard is in the tree, on a row other than `current`. */
-const keyboardElsewhereIn = (list: HTMLUListElement | null, current: string) =>
-	list !== null && list.contains(document.activeElement) && document.activeElement?.getAttribute("data-row") !== current;
+/** The New file box while it is open: the folder it is in and what it does. */
+interface NewFileParts {
+	folder: string;
+	onCreate: (path: string) => Promise<string | null>;
+	onCancel: () => void;
+}
+
+/** Whether the keyboard is on a row of the tree other than `current`. The New file box keeps it. */
+const keyboardElsewhereIn = (list: HTMLUListElement | null, current: string) => {
+	const row = document.activeElement?.getAttribute("data-row");
+	return list !== null && list.contains(document.activeElement) && row != null && row !== current;
+};
 
 /** Give the keyboard to the row `current`, when it is in the tree on another row. */
 function keyboardFollows(list: HTMLUListElement | null, current: string) {
@@ -79,17 +93,30 @@ function keyboardFollows(list: HTMLUListElement | null, current: string) {
 function useKeptFocus(rows: TreeRow[], worktreeId: string | null, treeRef: RefObject<HTMLUListElement | null>) {
 	const [focused, setFocused] = useState<string | null>(null);
 	const lastRows = useRef<TreeRow[]>(rows);
+	// A row asked for before it shows, as a new file before its folder is read again.
+	const wanted = useRef<string | null>(null);
 	const current = keptFocus(lastRows.current, rows, focused);
 	useEffect(() => {
 		const before = lastRows.current;
 		lastRows.current = rows;
+		if (wanted.current !== null && rows.some(row => row.id === wanted.current)) {
+			setFocused(wanted.current);
+			wanted.current = null;
+			return;
+		}
 		if (current !== focused) setFocused(current);
 		if (before === rows || current === null) return;
 		keyboardFollows(treeRef.current, current);
 	});
 	// Another worktree selected: start again from its first row.
-	useEffect(() => setFocused(null), [worktreeId]);
-	return { current, setFocused };
+	useEffect(() => {
+		setFocused(null);
+		wanted.current = null;
+	}, [worktreeId]);
+	const focusWhenShown = (id: string) => {
+		wanted.current = id;
+	};
+	return { current, setFocused, focusWhenShown };
 }
 
 function focusRow({ treeRef, setFocused }: FilesParts, id: string) {
@@ -97,7 +124,8 @@ function focusRow({ treeRef, setFocused }: FilesParts, id: string) {
 	treeRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus();
 }
 
-function choose({ store, worktreeId }: FilesParts, row: TreeRow) {
+function choose({ store, worktreeId, setChosen }: FilesParts, row: TreeRow) {
+	setChosen(row.id);
 	if (row.kind !== "entry" || worktreeId === null) return;
 	if (row.expanded === null) store.openFile(worktreeId, row.entry.path);
 	else store.setFolderOpen(worktreeId, row.entry.path, !row.expanded);
@@ -113,6 +141,7 @@ function onKeyDown(parts: FilesParts, event: ReactKeyboardEvent<HTMLUListElement
 }
 
 function treeAction(parts: FilesParts, worktreeId: string, action: NonNullable<ReturnType<typeof treeKeyAction>>) {
+	parts.setChosen(action.kind === "focus" ? action.id : action.path);
 	if (action.kind === "focus") focusRow(parts, action.id);
 	else if (action.kind === "open-file") parts.store.openFile(worktreeId, action.path);
 	else parts.store.setFolderOpen(worktreeId, action.path, action.kind === "open-folder");
@@ -190,10 +219,22 @@ function treeList(parts: FilesParts, tree: WorktreeTree, root: FolderListing) {
 		<>
 		{tree.marks?.more && <p className="dialog-note files-marks-note">{MARKS_INCOMPLETE_NOTE}</p>}
 		<ul ref={treeRef} className="files-tree" role="tree" aria-label={`Files of ${name}`} aria-busy={root.reading} onKeyDown={event => onKeyDown(parts, event)}>
-			{rows.map(row => row.kind === "note" ? noteRow(parts, row) : entryRow(parts, row))}
+			{parts.newFile?.folder === "" && newFileRow(parts, 1)}
+			{rows.map(row => (
+				<Fragment key={row.id}>
+					{row.kind === "note" ? noteRow(parts, row) : entryRow(parts, row)}
+					{row.kind === "entry" && parts.newFile?.folder === row.id && newFileRow(parts, row.level + 1)}
+				</Fragment>
+			))}
 		</ul>
 		</>
 	);
+}
+
+/** The New file box, at the top of its folder's rows. */
+function newFileRow({ newFile, appearance }: FilesParts, level: number) {
+	if (newFile === null) return null;
+	return <NewFileBox key={`new:${newFile.folder}`} folder={newFile.folder} level={level} appearance={appearance} onCreate={newFile.onCreate} onCancel={newFile.onCancel} />;
 }
 
 /** What the panel shows: why there is nothing, the reading, the failure, the empty worktree, or the tree. */
@@ -210,7 +251,12 @@ function body(parts: FilesParts, state: FilesBody) {
 		case "error":
 			return <PanelError title="Could not read the files" detail={state.reason} onRetry={() => worktreeId !== null && store.readFoldersAgain(worktreeId)} />;
 		case "empty":
-			return <PanelEmpty icon="files" title="This worktree has no files" text="Only the .git folder is here." />;
+			return (
+				<>
+				{parts.newFile !== null && <ul className="files-tree" role="tree" aria-label="New file">{newFileRow(parts, 1)}</ul>}
+				<PanelEmpty icon="files" title="This worktree has no files" text="Only the .git folder is here." />
+				</>
+			);
 		default:
 			return tree && root ? treeList(parts, tree, root) : null;
 	}
@@ -248,6 +294,29 @@ function shownFilePath(state: AppState, worktreeId: string): string | null {
 	return shown?.kind === "file" && !shown.view.outside ? shown.view.path : null;
 }
 
+/** New file, in the header: opens the name box in the selected folder, dimmed with the reason while no file can be made. */
+function newFileButton(state: AppState, onOpen: () => void) {
+	const unavailable = newFileUnavailable(state);
+	return (
+		<button
+			type="button"
+			className="icon-button files-panel-new-file"
+			aria-label={NEW_FILE_LABEL}
+			title={unavailable === null ? NEW_FILE_LABEL : `${NEW_FILE_LABEL}. ${unavailable}`}
+			aria-disabled={unavailable !== null}
+			onClick={() => {
+				if (unavailable === null) onOpen();
+			}}
+		>
+			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+				<path d="M14 3v5h5" />
+				<path d="M12 11v6M9 14h6" />
+			</svg>
+		</button>
+	);
+}
+
 /** What the Files view draws from the state: the selected worktree, its tree, the state of its body, its rows, and the path of the file tab that shows. */
 function filesViewOf(state: AppState) {
 	const selected = selectedWorktree(state);
@@ -258,6 +327,44 @@ function filesViewOf(state: AppState) {
 	const shows = filesBody({ name, pathExists: selected.worktree.pathExists }, tree);
 	const rows = tree && shows.kind === "tree" ? treeRows(tree) : [];
 	return { selected, worktreeId, tree, name, shows, rows, openPath: shownFilePath(state, worktreeId) };
+}
+
+/**
+ * The row the person chose, which New file goes by, and the New file box:
+ * where it is open, what it makes, and the new row chosen once it shows.
+ */
+function useNewFile(store: AppStore, worktreeId: string | null, rows: TreeRow[], openPath: string | null, clearFilter: (text: string) => void, focusWhenShown: (id: string) => void) {
+	const [chosen, setChosen] = useState<string | null>(null);
+	const [folder, setFolder] = useState<string | null>(null);
+	// Another worktree selected: nothing is chosen there, and the box closes.
+	useEffect(() => {
+		setChosen(null);
+		setFolder(null);
+	}, [worktreeId]);
+	const openNewFile = () => {
+		if (worktreeId === null) return;
+		const target = newFileFolder(rows, chosen, openPath);
+		clearFilter("");
+		// The folder and every one it is in open, so the box has a row to sit under.
+		if (target !== "") for (const folder of parentFolders(`${target}/new`)) store.setFolderOpen(worktreeId, folder, true);
+		setFolder(target);
+	};
+	const newFile: NewFileParts | null = folder === null || worktreeId === null ? null : {
+		folder,
+		onCreate: async path => {
+			const problem = await store.createFile(worktreeId, path);
+			if (problem !== null) return problem;
+			setFolder(null);
+			setChosen(path);
+			focusWhenShown(path);
+			return null;
+		},
+		onCancel: () => {
+			setFolder(null);
+			keyboardToFileTree();
+		},
+	};
+	return { chosen, setChosen, newFile, openNewFile };
 }
 
 /**
@@ -275,15 +382,16 @@ export function FilesPanel() {
 	const appearance = useSyncExternalStore(onAppearanceChange, currentAppearance, currentAppearance);
 
 	const { selected, worktreeId, tree, name, shows, rows, openPath } = filesViewOf(state);
-	const { current, setFocused } = useKeptFocus(rows, worktreeId, treeRef);
-	const parts: FilesParts = { store, state, selected, worktreeId, tree, rows, current, openPath, appearance, treeRef, setFocused };
+	const { current, setFocused, focusWhenShown } = useKeptFocus(rows, worktreeId, treeRef);
 	const filter = useFileFilter(store, worktreeId);
+	const { setChosen, newFile, openNewFile } = useNewFile(store, worktreeId, rows, openPath, filter.setText, focusWhenShown);
+	const parts: FilesParts = { store, state, selected, worktreeId, tree, rows, current, openPath, appearance, treeRef, setFocused, setChosen, newFile };
 	const filtering = filter.text.trim() !== "";
 	const toolbar = <PanelFilter label={FILES_FILTER_LABEL} value={filter.text} onChange={filter.setText} disabled={shows.kind !== "tree" && !filtering} />;
 	const content = filtering && selected ? <FilteredFiles filter={filter} worktree={selected.worktree} openPath={openPath} appearance={appearance} /> : body(parts, shows);
 
 	return (
-		<SidePanelShell view="files" className="files-panel" bodyClassName="files-panel-body" titleId={titleId} context={name} actions={collapseButton(parts)} closeLabel={FILES_CLOSE_LABEL} toolbar={toolbar}>
+		<SidePanelShell view="files" className="files-panel" bodyClassName="files-panel-body" titleId={titleId} context={name} actions={<>{collapseButton(parts)}{newFileButton(state, openNewFile)}</>} closeLabel={FILES_CLOSE_LABEL} toolbar={toolbar}>
 			{content}
 		</SidePanelShell>
 	);

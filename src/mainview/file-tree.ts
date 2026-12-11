@@ -219,3 +219,9 @@ export function keptFocus(before: readonly TreeRow[], after: readonly TreeRow[],
 	}
 	return after[0]!.id;
 }
+
+/** The folders a path is in, from the top down, the worktree's own left out: `src/util/a.ts` is in `src` and `src/util`. */
+export function parentFolders(path: string): string[] {
+	const parts = path.split("/").slice(0, -1);
+	return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+}
