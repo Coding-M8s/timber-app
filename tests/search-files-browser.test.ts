@@ -1,14 +1,18 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
+type Point = { x: number; y: number };
+
 /**
  * Search in files in a real browser, over the mock engine: Ctrl+Shift+F
  * from anywhere, a focused terminal, and the text editor, typing, the marked
  * matches, opening a line with Enter and a click, a stale answer that comes
  * late, a file with unsaved edits, a long list in a short window, the
- * palette's row, and the key set in Settings, Shortcuts. Its words and marks
- * are tested without a window (search-files.test.ts). Skipped where no
- * browser is installed.
+ * palette's row, the key set in Settings, Shortcuts, and the text the box
+ * starts with: what is selected in the editor, a diff, a terminal, or
+ * rendered Markdown, or the word at the editor's cursor (issue 760). Its
+ * words and marks are tested without a window (search-files.test.ts,
+ * search-files-start.test.ts). Skipped where no browser is installed.
  */
 
 const STORE = "window.timberTestStore";
@@ -23,6 +27,38 @@ const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.
 const STATUS = `document.querySelector(".text-editor-status span")?.textContent ?? null`;
 const UNSAVED = `document.querySelector(".file-unsaved") !== null`;
 const FEATURE = `${STORE}.getState().repositories[0].worktrees[1].id`;
+const INPUT = `${BOX}.querySelector(".palette-input")`;
+/** The box's text and the part of it selected. */
+const BOX_TEXT = `(() => { const input = ${INPUT}; return { value: input.value, selected: input.value.slice(input.selectionStart, input.selectionEnd) }; })()`;
+const CONTENT = `document.querySelector(".cm-content")`;
+const VIEW = `${CONTENT}.cmTile.view`;
+const NOTES = "# Notes\n\nA paragraph of plain words.\nAnother line.\n";
+
+/** Select `text` in the first element `root` names with a page range, its first match, across elements if need be, and leave no element focused. */
+const selectText = (root: string, text: string, through?: string) => `(() => {
+	const root = ${root};
+	const nodes = [];
+	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node);
+	const joined = nodes.map(node => node.data).join("");
+	const from = joined.indexOf(${JSON.stringify(text)});
+	const to = ${through === undefined ? `from + ${text.length}` : `joined.indexOf(${JSON.stringify(through)}) + ${through.length}`};
+	const place = index => {
+		let start = 0;
+		for (const node of nodes) {
+			if (index <= start + node.data.length) return [node, index - start];
+			start += node.data.length;
+		}
+		return null;
+	};
+	const range = document.createRange();
+	range.setStart(...place(from));
+	range.setEnd(...place(to));
+	document.activeElement?.blur();
+	getSelection().removeAllRanges();
+	getSelection().addRange(range);
+	return getSelection().toString();
+})()`;
 
 // Not tried on Windows yet, so it does not run there.
 describe.skipIf(browserPath === null || process.platform === "win32")("search in files in a real browser", () => {
@@ -157,6 +193,151 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 			await page.resize(width, height);
 		}
 	}, 30_000);
+
+	describe("the text it starts with", () => {
+		/** Open `path` of the feature worktree, holding `text`, in the File tab. */
+		const openFile = async (path: string, text: string) => {
+			await page.evaluate(`(() => {
+				const feature = ${STORE}.getState().repositories[0].worktrees[1];
+				${ENGINE}.setWorktreeFile(feature.path, ${JSON.stringify(path)}, ${JSON.stringify(text)});
+				${STORE}.openFile(feature.id, ${JSON.stringify(path)});
+			})()`);
+			await page.until(`${STORE}.getState().files[${FEATURE}]?.result?.outcome === "read"`, "the file was read");
+		};
+
+		const CODE = "export const retryBudget = 5;\n\nexport function computeTotal(items) {\n\treturn items.length;\n}\n";
+		/** Open src/budget.ts, holding `CODE`, in the editor. */
+		const openPlan = async () => {
+			await openFile("src/budget.ts", CODE);
+			await page.until(`${CONTENT} !== null`, "the editor showed");
+		};
+		/** Give the editor the keyboard, and set its selection from `anchor` to `head`, counted in the text. */
+		const editorSelects = async (anchor: number, head = anchor) => {
+			await page.evaluate(`(() => { ${CONTENT}.focus(); ${VIEW}.dispatch({ selection: { anchor: ${anchor}, head: ${head} } }); })()`);
+			await page.until(`${CONTENT} === document.activeElement`, "the editor took the keyboard");
+		};
+		/** Where `text` starts in src/budget.ts, opened in the editor. */
+		const inPlan = async (text: string) => {
+			await openPlan();
+			return page.evaluate<number>(`${VIEW}.state.doc.toString().indexOf(${JSON.stringify(text)})`);
+		};
+
+		test("a selection on one line in the editor fills the box, selected, and searches it; typing replaces it", async () => {
+			const at = await inPlan("retryBudget = 5");
+			await editorSelects(at, at + "retryBudget = 5".length);
+			await openBox();
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "retryBudget = 5", selected: "retryBudget = 5" });
+			await page.until(`${ROWS} === "src/budget.ts:1"`, "the search found src/budget.ts line 1");
+			await page.type("plans");
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "plans", selected: "" });
+		}, 30_000);
+
+		test("in the editor with nothing selected, the word at the cursor; with no word there, an empty box", async () => {
+			await editorSelects(await inPlan("computeTotal") + 4);
+			await openBox();
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "computeTotal", selected: "computeTotal" });
+			await page.until(`${ROWS} === "src/budget.ts:3"`, "the search found src/budget.ts line 3");
+			await page.press("Escape");
+			await page.until(CLOSED, "search in files closed");
+			await openPlan();
+			const blank = await page.evaluate<number>(`${VIEW}.state.doc.toString().indexOf("\\n\\n") + 1`);
+			expect(blank).toBeGreaterThan(0);
+			await editorSelects(blank);
+			await openBox();
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "", selected: "" });
+		}, 30_000);
+
+		test("a selection across lines in the editor opens an empty box", async () => {
+			const at = await inPlan("retryBudget");
+			await editorSelects(at, at + 40);
+			expect(await page.evaluate<string>(`(() => { const { from, to } = ${VIEW}.state.selection.main; return ${VIEW}.state.sliceDoc(from, to); })()`)).toContain("\n");
+			await openBox();
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "", selected: "" });
+		}, 30_000);
+
+		test("rendered Markdown: one line fills the box, a selection across lines does not, and the palette opens it empty", async () => {
+			await openFile("notes.md", NOTES);
+			await page.until(`document.querySelector(".markdown-body") !== null`, "Rendered showed");
+			expect(await page.evaluate<string>(selectText(`document.querySelector(".markdown-body")`, "plain words"))).toBe("plain words");
+			await openBox();
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "plain words", selected: "plain words" });
+			await page.until(`${ROWS} === "notes.md:3"`, "the search found notes.md line 3");
+			await page.press("Escape");
+			await page.until(CLOSED, "search in files closed");
+
+			expect(await page.evaluate<string>(selectText(`document.querySelector(".markdown-body")`, "Notes", "plain"))).toContain("\n");
+			await openBox();
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "", selected: "" });
+			await page.press("Escape");
+			await page.until(CLOSED, "search in files closed");
+
+			await page.evaluate(selectText(`document.querySelector(".markdown-body")`, "plain words"));
+			await page.evaluate(`${STORE}.openDialog({ kind: "search-files", worktree: ${FEATURE} })`);
+			await page.until(IN_BOX, "the box took the keyboard");
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "", selected: "" });
+		}, 30_000);
+
+		test("a selection on a diff's line fills the box", async () => {
+			const PATH = "src/split.ts";
+			const PATCH = [
+				`diff --git a/${PATH} b/${PATH}`, "index 1111111..2222222 100644", `--- a/${PATH}`, `+++ b/${PATH}`,
+				"@@ -1,2 +1,2 @@", " export const keep = 0;", "-export const retries = 3;", "+export const retries = 5;", "",
+			].join("\n");
+			await page.evaluate(`(async () => {
+				const repository = ${STORE}.getState().repositories[0];
+				const feature = repository.worktrees[1];
+				${ENGINE}.setFileChanges(feature.path, [{ change: { area: "unstaged", kind: "modified", path: ${JSON.stringify(PATH)}, previousPath: null }, patch: ${JSON.stringify(PATCH)} }]);
+				${STORE}.showSidePanel("changes");
+				await ${STORE}.readChanges(repository.path, feature.id);
+			})()`);
+			await page.until(`${STORE}.getState().changes?.compared != null`, "the changes were read");
+			await page.evaluate(`${STORE}.compareChanges("uncommitted")`);
+			await page.until(`[...document.querySelectorAll(".change-file")].some(button => button.title === ${JSON.stringify(PATH)})`, "the file was listed");
+			await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);
+			await page.until(`document.querySelectorAll('[data-hunk="0-1"] > .diff-line').length >= 3`, "the diff showed");
+			// A selection made as the diff first shows is dropped once: select until it stays.
+			const stays = `(() => { ${selectText(`document.querySelector('[data-hunk="0-1"]')`, "retries = 5")}; return new Promise(resolve => setTimeout(() => resolve(getSelection().toString() === "retries = 5"), 200)); })()`;
+			let stayed = false;
+			for (const deadline = Date.now() + 5_000; !stayed && Date.now() < deadline;) stayed = await page.evaluate<boolean>(stays);
+			expect(stayed).toBe(true);
+			await openBox();
+			expect(await page.evaluate(BOX_TEXT)).toEqual({ value: "retries = 5", selected: "retries = 5" });
+			await page.until(`${ENGINE}.textSearches().queries.includes("retries = 5")`, "the search ran");
+		}, 30_000);
+
+		test("a selection in a focused terminal fills the box", async () => {
+			const session = await page.evaluate<string>(`(async () => {
+				const store = ${STORE};
+				const { repository, worktree } = store.getState().selection;
+				const path = store.getState().repositories.find(candidate => candidate.path === repository).worktrees.find(candidate => candidate.id === worktree).path;
+				const session = await store.openTerminal({ repository, worktree: path, cols: 80, rows: 24 });
+				return session?.id ?? store.getState().terminals.at(-1).id;
+			})()`);
+			const SCREEN = `document.querySelector(".terminal-screen .xterm-screen")`;
+			await page.until(`${SCREEN} !== null`, "the session's terminal showed");
+			const cellAt = async (column: number, row: number, edge = false): Promise<Point> => {
+				const size = await page.evaluate<{ cols: number; rows: number }>(`${ENGINE}.terminalSize(${JSON.stringify(session)})`);
+				const box = await page.evaluate<{ left: number; top: number; width: number; height: number }>(`(() => {
+					const { left, top, width, height } = ${SCREEN}.getBoundingClientRect();
+					return { left, top, width, height };
+				})()`);
+				return { x: box.left + (column - (edge ? 0.1 : 0.5)) * (box.width / size.cols), y: box.top + (row + 0.5) * (box.height / size.rows) };
+			};
+			await page.evaluate(`${ENGINE}.printInto(${JSON.stringify(session)}, ${JSON.stringify("\x1b[?1000l\x1b[2J\x1b[Hfirst words on the row\r\n")})`);
+			// The terminal draws what it was sent in its own time: drag again until the box starts with the word.
+			let value = "";
+			for (const deadline = Date.now() + 5_000; Date.now() < deadline && value !== "first";) {
+				await page.dragTo(await cellAt(1, 0), await cellAt(5, 0, true));
+				await page.release();
+				await page.until(`document.activeElement?.classList.contains("xterm-helper-textarea") === true`, "the terminal took the keyboard");
+				await openBox();
+				value = await page.evaluate<string>(`${INPUT}.value`);
+				await page.press("Escape");
+				await page.until(CLOSED, "search in files closed");
+			}
+			expect(value).toBe("first");
+		}, 30_000);
+	});
 
 	test("Settings, Shortcuts lists it and takes a new key, and the new key opens it while Ctrl+Shift+F no longer does", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "shortcuts" })`);

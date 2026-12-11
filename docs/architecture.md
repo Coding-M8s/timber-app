@@ -7540,7 +7540,7 @@ matching line in the File tab (issue 734).
 - **One search at a time.** The main process keeps the running search's
   `AbortController`. A new search, or `stopWorktreeTextSearch`, aborts it:
   Git is killed and that search answers `{ outcome: "stopped" }`.
-- **The box.** `{ kind: "search-files", worktree }` in `state.dialog`.
+- **The box.** `{ kind: "search-files", worktree, initialQuery? }` in `state.dialog`.
   `SearchFilesShortcut` listens on the window in the capture phase and
   takes the key only when it acts (`takesSearchFilesKey`, with the same
   blocking reasons as quick open), and `terminalLeavesToApp` passes it
@@ -7558,6 +7558,19 @@ matching line in the File tab (issue 734).
   the highlight through 500 rows draws two again. The list is
   `.search-files-list`, positioned, as the window never scrolls
   (docs/decision-window-never-scrolls.md).
+- **The starting text (issue 760).** The dialog's optional
+  `initialQuery` is the text the box starts with, selected, and searched
+  as if typed; `toggleSearchFiles(initialQuery)` sets it. When the key
+  opens the box, `SearchFilesShortcut` first reads what is selected where
+  the keyboard is, before the box takes it: `selectedForSearch` in
+  `src/mainview/search-files-start.ts` reads the text editor's state
+  (selection, or the word at the cursor, `editorSelection`), the focused
+  terminal's xterm selection (`terminalHolding`), or else the page's
+  selection inside the workspace center, as in a diff or rendered
+  Markdown. `searchFilesStart` in `search-files-format.ts`, pure, picks
+  the text: a one-line selection as selected, else the word, and nothing
+  for a selection across lines or text `textQueryProblem` rejects. The
+  palette's request carries no `initialQuery`, so it opens empty.
 - **Opening.** Enter or a click closes the box first, then calls the
   store's `openFile(worktree, path, { line, column })`, as quick open does,
   so a file with unsaved edits asks first.

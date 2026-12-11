@@ -169,7 +169,7 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 			return <QuickOpenDialog key={JSON.stringify([dialog.worktree, dialog.choice])} worktree={dialog.worktree} choice={dialog.choice} />;
 		case "search-files":
 			// A key per worktree, so the box for another one starts from nothing.
-			return <SearchFilesDialog key={dialog.worktree} worktree={dialog.worktree} />;
+			return <SearchFilesDialog key={dialog.worktree} worktree={dialog.worktree} initialQuery={dialog.initialQuery} />;
 		case "settings":
 			// A key per section asked for, so asking for another one while Settings is open opens it there.
 			return <SettingsDialog key={`${dialog.section ?? ""}\n${dialog.repository ?? ""}\n${dialog.group ?? ""}`} initialSection={dialog.section ?? SETTINGS_SECTIONS[0]} />;
