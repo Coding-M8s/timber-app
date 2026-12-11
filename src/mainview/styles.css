@@ -5721,6 +5721,21 @@ pre:focus-visible {
 	margin-top: 0;
 }
 
+/* Stage all and Refresh, together at the bar's end; the count gives way first. */
+.changes-bar-actions {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.changes-count {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
 /* The spinner and the count. The spinner is the working ring of a session, turning, in the bar's grey. */
 .changes-state {
 	min-width: 0;

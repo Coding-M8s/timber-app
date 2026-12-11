@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { AREA_TITLES, fileIndexAction, groupIndexAction, movedEntry } from "../src/mainview/changes-format";
+import { AREA_TITLES, fileIndexAction, groupIndexAction, listStageAll, movedEntry } from "../src/mainview/changes-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockFileChange, answerMockIndexWrite, sampleNewFilePatch, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { createAppStore } from "../src/mainview/store/store";
@@ -61,6 +61,18 @@ describe("the words of Stage and Unstage", () => {
 		expect(groupIndexAction("base")).toBeNull();
 	});
 
+	test("the list's Stage all takes every file of Unstaged and Untracked, in the list's order, and never a conflict", () => {
+		// Untracked first in, but listed after Unstaged, as the groups show.
+		const picked = listStageAll([FILES[6]!, ...FILES.slice(0, 6)]);
+		expect(picked?.files.map(candidate => `${candidate.area} ${candidate.path}`)).toEqual([
+			"unstaged src/rules.ts", "unstaged src/total.ts", "unstaged docs/old.md", "untracked notes/todo.md",
+		]);
+		expect(picked?.label).toBe("Stage all: 4 files");
+		expect(listStageAll([change("untracked", "untracked", "a.md")])?.label).toBe("Stage all: 1 file");
+		expect(listStageAll(FILES.filter(candidate => candidate.area === "staged" || candidate.area === "conflicted"))).toBeNull();
+		expect(listStageAll([])).toBeNull();
+	});
+
 	test("after a write the keyboard finds the file by path, first in the list's order", () => {
 		const after = [change("staged", "added", "a.ts"), change("unstaged", "modified", "b.ts"), change("staged", "modified", "b.ts")];
 		expect(movedEntry(after, "b.ts")).toEqual(change("staged", "modified", "b.ts"));
@@ -89,9 +101,53 @@ describe("staging and unstaging from the Changes view", () => {
 		expect(markup).toContain("change-file");
 		expect(markup).not.toContain("change-file-action");
 		expect(markup).not.toContain("change-group-action");
+		expect(markup).not.toContain("changes-stage-all");
 		expect(markup).not.toMatch(/class="change-file[^"]*"[^>]*aria-keyshortcuts/);
 		// And the store refuses to write from it.
 		expect(await store.writeIndex("stage", [file(store, "untracked", "notes/todo.md")])).toBeNull();
+	});
+
+	test("the list's Stage all sits in the bar with the counts, its tooltip the command and its label the count", async () => {
+		const { store } = await started();
+		const markup = render(store);
+		const all = `class="text-button changes-stage-all" title="Runs git add -- src/rules.ts src/total.ts docs/old.md notes/todo.md" aria-label="Stage all: 4 files"`;
+		expect(markup).toContain(all);
+		expect(markup.indexOf("changes-bar")).toBeLessThan(markup.indexOf(all));
+		expect(markup.indexOf(all)).toBeLessThan(markup.indexOf("change-groups"));
+	});
+
+	test("the list's Stage all follows the filter, and hides when no shown file is unstaged or untracked", async () => {
+		const { store } = await started();
+		store.setChangesFilter(FEATURE.id, "todo");
+		expect(render(store)).toContain(`title="Runs git add -- notes/todo.md" aria-label="Stage all: 1 file"`);
+		store.setChangesFilter(FEATURE.id, "rates");
+		expect(render(store)).not.toContain("changes-stage-all");
+	});
+
+	test("one press of the list's Stage all stages Unstaged and Untracked in one git add, and leaves the conflict", async () => {
+		const { engine, store } = await started();
+		const pending = store.writeIndex("stage", listStageAll(store.getState().changes!.files!)!.files);
+		// It waits while the write runs, as the group buttons do.
+		expect(render(store)).toMatch(/class="text-button changes-stage-all"[^>]*aria-disabled="true"/);
+		expect((await pending)?.outcome).toBe("written");
+		expect(engine.indexWrites()).toEqual([{ worktree: FEATURE.path, command: "git add -- src/rules.ts src/total.ts docs/old.md notes/todo.md" }]);
+		expect(listed(store).filter(line => line.startsWith("unstaged") || line.startsWith("untracked"))).toEqual([]);
+		expect(listed(store)).toEqual(expect.arrayContaining(["conflicted conflicted src/rates.ts", "staged modified src/total.ts", "staged added notes/todo.md", "staged deleted docs/old.md"]));
+		const markup = render(store);
+		expect(markup).not.toContain("changes-stage-all");
+		expect(markup).not.toMatch(/aria-disabled="true"[^>]*>Stage all/);
+	});
+
+	test("a failure of the list's Stage all shows Could not stage and moves nothing", async () => {
+		const { engine, store } = await started();
+		const before = listed(store);
+		engine.failIndexWrites("fatal: Unable to create '/work/.git/index.lock': File exists.");
+		const result = await store.writeIndex("stage", listStageAll(store.getState().changes!.files!)!.files);
+		expect(result).toEqual({ outcome: "failed", command: "git add -- src/rules.ts src/total.ts docs/old.md notes/todo.md", message: "fatal: Unable to create '/work/.git/index.lock': File exists." });
+		expect(listed(store)).toEqual(before);
+		const markup = render(store);
+		expect(markup).toContain("Could not stage");
+		expect(markup).toContain(`aria-label="Stage all: 4 files"`);
 	});
 
 	test("stages a file, which reads the list again with it in Staged", async () => {
@@ -140,10 +196,15 @@ describe("staging and unstaging from the Changes view", () => {
 	test("every Stage, Unstage, and Mark resolved button sends the command its tooltip shows", async () => {
 		const unescape = (text: string) => text.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
 		const buttons = [...render((await started()).store).matchAll(/title="Runs ([^"]*)" aria-label="((?:Stage|Unstage|Mark resolved|Stage all|Unstage all|Mark all resolved)[: ][^"]*)"/g)];
-		expect(buttons.length).toBe(FILES.length + 4);
+		expect(buttons.length).toBe(FILES.length + 5);
 		for (const [, shown, aria] of buttons) {
 			const { engine, store } = await started();
 			const listedFiles = store.getState().changes!.files!;
+			if (/^Stage all: \d+ files?$/.test(aria!)) {
+				expect((await store.writeIndex("stage", listStageAll(listedFiles)!.files))?.outcome).toBe("written");
+				expect(engine.indexWrites().map(write => write.command)).toEqual([unescape(shown!)]);
+				continue;
+			}
 			const group = /^(.*): \d+ files? in (.*)$/.exec(aria!);
 			const label = group?.[1] ?? ["Mark resolved", "Unstage", "Stage"].find(word => aria!.startsWith(`${word} `))!;
 			const action = label.startsWith("Unstage") ? "unstage" : "stage";

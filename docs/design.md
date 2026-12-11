@@ -2260,7 +2260,14 @@ logins. The app never reads a tracker login and never signs in.
   Tab goes from the file to its button. Space on a file does the same as
   its button, and Enter still opens its diff. Each group's heading ends
   with Stage all, Unstage all, or Mark all resolved, for the files the
-  group shows through the filter. Every button's tooltip is the command it
+  group shows through the filter. Above the groups, the row with the
+  counts has one more Stage all, before Refresh, for the whole list: one
+  `git add` of every file shown in Unstaged and Untracked through the
+  filter, and its label says how many ("Stage all: 4 files"). It never
+  takes Merge conflicts, which stay with that group's Mark all resolved,
+  and it shows only while Unstaged or Untracked has a file through the
+  filter. When the counts do not fit beside it at the panel's narrowest,
+  they end in an ellipsis, and their tooltip has them whole. Every button's tooltip is the command it
   runs, such as `git add -- src/a.ts`. The list reads again at once, and
   the keyboard stays on the file in its new group; a diff tab open on it
   stays open on its new entry. When Git refuses, as when another Git holds

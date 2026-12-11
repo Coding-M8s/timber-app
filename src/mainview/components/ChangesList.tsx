@@ -296,6 +296,8 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
  * With Uncommitted, each file has Stage, Unstage, or Mark resolved, shown on
  * hover and keyboard focus, and Space on the file does the same; each group
  * has Stage all, Unstage all, or Mark all resolved, for the files it shows.
+ * Above the groups, the bar with the counts has one more Stage all, for
+ * every file shown in Unstaged and Untracked (see `stageAllButton`).
  * Each button's tooltip is the command it runs. Afterwards the keyboard
  * stays on the file, in its new group. Each file of Unstaged, Staged (once
  * there is a commit), and Untracked also has Discard, and Delete on the file
@@ -348,6 +350,8 @@ interface ChangesParts {
 	overList: boolean;
 	commit: ReturnType<typeof useCommitFocus>;
 	look: WorktreeChangesLook;
+	/** Whether a write button waits, as while another write or a commit runs. */
+	waits: boolean;
 }
 
 /** Base's Commit… asks for the message box, which takes the keyboard once Uncommitted shows. */
@@ -460,13 +464,33 @@ function filterBox({ store, worktree, ids, list, look }: ChangesParts) {
 	);
 }
 
-function changesBar({ store, repository, refreshing, look }: ChangesParts) {
+/** The list's own Stage all: every file shown in Unstaged and Untracked, in one `git add`. Never a conflict. */
+function stageAllButton({ store, look, waits }: ChangesParts) {
+	const { stageAll, view } = look;
+	return stageAll !== null && view !== null && (
+		<button
+			type="button"
+			className="text-button changes-stage-all"
+			title={describeIndexCommand(shownIndexCommand(view, "stage", stageAll.files))}
+			aria-label={stageAll.label}
+			aria-disabled={waits || undefined}
+			onClick={() => {
+				if (!waits) void store.writeIndex("stage", stageAll.files);
+			}}
+		>
+			Stage all
+		</button>
+	);
+}
+
+function changesBar(parts: ChangesParts) {
+	const { store, repository, refreshing, look } = parts;
 	const { totals } = look;
 	return (
 		<div className="changes-bar">
 			<span className="changes-state">
 				{refreshing && <span className="changes-spinner"><StatusGlyph status={{ kind: "working", progress: null }} /></span>}
-				<span className="changes-count" role="status">
+				<span className="changes-count" role="status" title={look.countText}>
 					{look.countText}
 					{totals !== null && <span className="visually-hidden">, {speakLineCounts(totals)}</span>}
 				</span>
@@ -474,15 +498,18 @@ function changesBar({ store, repository, refreshing, look }: ChangesParts) {
 			</span>
 			{/* Always there, so it speaks once when a refresh starts; "Reading changes" already speaks for an empty list. */}
 			<span className="visually-hidden" role="status">{look.refreshNote}</span>
-			<button
-				type="button"
-				className="text-button"
-				disabled={refreshing}
-				title="Read this repository's worktrees and their changes again"
-				onClick={() => void store.reloadRepository(repository.path)}
-			>
-				Refresh
-			</button>
+			<span className="changes-bar-actions">
+				{stageAllButton(parts)}
+				<button
+					type="button"
+					className="text-button"
+					disabled={refreshing}
+					title="Read this repository's worktrees and their changes again"
+					onClick={() => void store.reloadRepository(repository.path)}
+				>
+					Refresh
+				</button>
+			</span>
 		</div>
 	);
 }
@@ -537,7 +564,7 @@ function changesFiles(parts: ChangesParts) {
 	);
 }
 
-/** What the Changes view lists for a worktree: Compare with, the base, the commit box (or Base's Commit…), the counts and Refresh, the files, and the Review section. */
+/** What the Changes view lists for a worktree: Compare with, the base, the commit box (or Base's Commit…), the counts with Stage all and Refresh, the files, and the Review section. */
 function WorktreeChanges({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
 	const store = useStore();
 	const state = useAppState();
@@ -552,7 +579,8 @@ function WorktreeChanges({ repository, worktree }: { repository: Repository; wor
 	if (!worktree.pathExists) return missingFolder();
 
 	const look = describeWorktreeChanges(state, worktree, overList);
-	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look };
+	const waits = look.view !== null && writesWait(state, look.view);
+	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits };
 	return (
 		<div className="changes">
 			{changesFiles(parts)}

@@ -354,7 +354,7 @@ describe("refreshing the Changes tab", () => {
 		const settled = bar(markup);
 		expect(settled).not.toContain("changes-spinner");
 		expect(settled).toContain(QUIET);
-		expect(settled).toContain('<span class="changes-count" role="status">1 conflicted, 4 staged, 8 unstaged, 5 untracked<span class="visually-hidden">, 6020 lines added, 11 removed</span></span>');
+		expect(settled).toContain('<span class="changes-count" role="status" title="1 conflicted, 4 staged, 8 unstaged, 5 untracked">1 conflicted, 4 staged, 8 unstaged, 5 untracked<span class="visually-hidden">, 6020 lines added, 11 removed</span></span>');
 		expect(settled).toMatch(/<button type="button" class="text-button" title="[^"]+">Refresh<\/button>/);
 		expect(markup).toContain('<div class="change-groups">');
 	});
@@ -490,7 +490,7 @@ describe("refreshing the Changes tab", () => {
 		const switching = store.compareChanges("base");
 		const busy = bar(render(store));
 		expect(busy).toContain(SPINNER);
-		expect(busy).toContain('<span class="changes-count" role="status">Reading changes</span>');
+		expect(busy).toContain('<span class="changes-count" role="status" title="Reading changes">Reading changes</span>');
 		expect(busy).toContain(QUIET);
 		await switching;
 	});
