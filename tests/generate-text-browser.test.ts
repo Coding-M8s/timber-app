@@ -52,10 +52,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an agent 
 	}, 30_000);
 
 	test("Generate sits inside the box and fills it; Stop takes its place and leaves the box", async () => {
+		// Inside the box's border, below the text; ./generate-box-browser.test.ts checks no line is under it.
 		const inside = await page.evaluate<boolean>(`(() => {
-			const box = ${BOX}.getBoundingClientRect();
+			const box = ${BOX}.closest(".generate-box").getBoundingClientRect();
 			const button = document.querySelector(".commit-box .generate-in-box").getBoundingClientRect();
-			return button.left > box.left && button.right <= box.right && button.top > box.top && button.bottom <= box.bottom;
+			return button.left > box.left && button.right <= box.right && button.top >= ${BOX}.getBoundingClientRect().bottom && button.bottom <= box.bottom;
 		})()`);
 		expect(inside).toBe(true);
 		// The button at the top is above the box and inside the panel.

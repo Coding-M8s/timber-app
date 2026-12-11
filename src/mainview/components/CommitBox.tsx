@@ -45,7 +45,7 @@ function createPullButton({ store, repository, worktree, look: { generator, pull
 	);
 }
 
-/** The message box, with Generate in its corner. */
+/** The message box, with Generate in its corner below the text. */
 function messageBox({ store, worktree, look, boxId, noteId, box, commit }: CommitBoxParts) {
 	return (
 		<div className="generate-box">

@@ -13,16 +13,23 @@ export function SparkIcon() {
 }
 
 /**
- * Generate, in the corner of the box it writes in, and Stop in its place
- * while it runs. Disabled, it stays reachable by keyboard, so its reason is
- * read: `title` is the reason then, and the exact command otherwise.
+ * Generate, in the lower right corner of the box it writes in, and Stop in
+ * its place while it runs. It sits in its own strip below the text, so no
+ * line of the text is ever under it. Disabled, it stays reachable by
+ * keyboard, so its reason is read: `title` is the reason then, and the exact
+ * command otherwise.
  */
 export function GenerateButton({ run, title, blocked, onGenerate, onStop }: { run: GenerationRun | undefined; title: string; blocked: boolean; onGenerate: () => void; onStop: () => void }) {
-	if (run?.running) return <button type="button" className="text-button generate-in-box" onClick={onStop}>{STOP_BUTTON}</button>;
 	return (
-		<button type="button" className="text-button spark-button generate-in-box" title={title} aria-disabled={blocked} onClick={() => !blocked && onGenerate()}>
-			<SparkIcon />{GENERATE_BUTTON}
-		</button>
+		<div className="generate-strip">
+			{run?.running
+				? <button type="button" className="text-button generate-in-box" onClick={onStop}>{STOP_BUTTON}</button>
+				: (
+					<button type="button" className="text-button spark-button generate-in-box" title={title} aria-disabled={blocked} onClick={() => !blocked && onGenerate()}>
+						<SparkIcon />{GENERATE_BUTTON}
+					</button>
+				)}
+		</div>
 	);
 }
 
