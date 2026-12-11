@@ -9,7 +9,7 @@ import type { IndexAction } from "../../shared/index-writes";
 import { fileDiscardable } from "../../shared/discard-files";
 import { shownDiscardPlan, shownIndexCommand } from "../store/changes-view";
 import { DISCARD_ALL_LABEL, DISCARD_LABEL } from "../discard-format";
-import { CHANGES_CLOSE_LABEL, describeChangesPanelEmpty, takesChangesPanelKey } from "../changes-panel-format";
+import { CHANGES_CLOSE_LABEL, takesChangesPanelKey } from "../changes-panel-format";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { BASE_ACTION_TITLE, describeBaseAction } from "../base-change-format";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
@@ -21,6 +21,7 @@ import { StatusGlyph } from "./StatusGlyph";
 import { CommitBox, CommitFromBase } from "./CommitBox";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
+import { PanelEmpty, PanelError, PanelMenu } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { worktreeLabel } from "../format";
 import { isMac } from "../platform";
@@ -164,6 +165,7 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
 			aria-keyshortcuts={row.keyShortcuts}
 			title={row.title}
 			tabIndex={row.tabIndex}
+			data-side-panel-focus={row.tabIndex === 0 ? "" : undefined}
 			ref={element => {
 				if (element) buttons.current.set(key, element);
 				else buttons.current.delete(key);
@@ -485,7 +487,7 @@ function stageAllButton({ store, look, waits }: ChangesParts) {
 }
 
 function changesBar(parts: ChangesParts) {
-	const { store, repository, refreshing, look } = parts;
+	const { refreshing, look } = parts;
 	const { totals } = look;
 	return (
 		<div className="changes-bar">
@@ -501,28 +503,14 @@ function changesBar(parts: ChangesParts) {
 			<span className="visually-hidden" role="status">{look.refreshNote}</span>
 			<span className="changes-bar-actions">
 				{stageAllButton(parts)}
-				<button
-					type="button"
-					className="text-button"
-					disabled={refreshing}
-					title="Read this repository's worktrees and their changes again"
-					onClick={() => void store.reloadRepository(repository.path)}
-				>
-					Refresh
-				</button>
 			</span>
 		</div>
 	);
 }
 
-function readProblem({ look }: ChangesParts) {
+function readProblem({ store, repository, look }: ChangesParts) {
 	const problem = look.view?.problem;
-	return problem != null && (
-		<div className="sidebar-error" role="alert">
-			<p className="sidebar-error-title">Could not read the changes</p>
-			<p className="sidebar-error-text">{problem}</p>
-		</div>
-	);
+	return problem != null && <PanelError title="Could not read the changes" detail={problem} onRetry={() => void store.reloadRepository(repository.path)} />;
 }
 
 function writeProblem({ look }: ChangesParts) {
@@ -539,11 +527,14 @@ function writeProblem({ look }: ChangesParts) {
 const LISTINGS: Record<NonNullable<ChangesListing>, (look: WorktreeChangesLook) => ReactNode> = {
 	clean: look => (
 		<div className={`changes-clean${look.dimmed}`}>
-			<p className="empty-title">No changes</p>
-			<p className="empty-text">{describeNoChanges(look.compared, look.base)}</p>
+			<PanelEmpty icon="changes" title="No changes" text={describeNoChanges(look.compared, look.base)} />
 		</div>
 	),
-	"no-match": look => <p className="empty-text changes-no-match">{look.filterResult}</p>,
+	"no-match": look => (
+		<div className="changes-no-match">
+			<PanelEmpty icon="search" title="No changed files match" text={look.filterResult} />
+		</div>
+	),
 	files: look => <FileList view={{ ...look.view!, files: look.shownFiles! }} dimmed={look.dimmed} />,
 };
 
@@ -551,11 +542,8 @@ function changesFiles(parts: ChangesParts) {
 	const { ids, list, look } = parts;
 	return (
 		<div className="changes-files" ref={list}>
-			{compareSwitch(parts)}
 			{comparedLine(parts)}
 			{look.unavailable !== null && <p className="changes-base-note" id={ids.baseNote}>{look.unavailable}</p>}
-			{commitArea(parts)}
-			{filterBox(parts)}
 			{changesBar(parts)}
 			{readProblem(parts)}
 			{writeProblem(parts)}
@@ -565,8 +553,47 @@ function changesFiles(parts: ChangesParts) {
 	);
 }
 
-/** What the Changes view lists for a worktree: Compare with, the base, the commit box (or Base's Commit…), the counts with Stage all and Refresh, the files, and the Review section. */
-function WorktreeChanges({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
+/** Refresh, in the header: reads the repository's worktrees and their changes again, turning while it reads. */
+function refreshButton({ store, repository, refreshing }: ChangesParts) {
+	return (
+		<button
+			type="button"
+			className="icon-button side-panel-refresh"
+			aria-label="Refresh"
+			title="Read this repository's worktrees and their changes again"
+			aria-disabled={refreshing}
+			onClick={() => {
+				if (!refreshing) void store.reloadRepository(repository.path);
+			}}
+		>
+			<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" />
+			</svg>
+		</button>
+	);
+}
+
+/** The header's ⋯: Change base…, and Discard all… for every file Uncommitted lists that can be discarded. */
+function moreMenu({ store, repository, worktree, look }: ChangesParts) {
+	const view = look.view;
+	const discardable = view?.compared === "uncommitted" ? (look.files ?? []).filter(file => fileDiscardable(file, view.hasCommit)) : [];
+	return (
+		<PanelMenu
+			label="More changes actions"
+			items={[
+				{ label: describeBaseAction(worktree.base), onSelect: () => store.openDialog({ kind: "set-base", repository: repository.path, worktree: worktree.id }) },
+				{
+					label: `${DISCARD_ALL_LABEL}…`,
+					unavailable: discardable.length === 0 ? "Only in Uncommitted, with a change to discard." : null,
+					onSelect: () => store.openDialog({ kind: "discard-files", repository: repository.path, worktree: worktree.id, files: discardable.map(file => ({ area: file.area, path: file.path, previousPath: file.previousPath })) }),
+				},
+			]}
+		/>
+	);
+}
+
+/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the base, the counts, and the files; and Review and the commit box at its foot. */
+function WorktreeChanges({ repository, worktree, titleId }: { repository: Repository; worktree: Worktree; titleId: string }) {
 	const store = useStore();
 	const state = useAppState();
 	const ids = useChangesIds();
@@ -576,15 +603,21 @@ function WorktreeChanges({ repository, worktree }: { repository: Repository; wor
 	const overList = useRefreshSpan(worktree.id, refreshing, listed).overList;
 	const list = useRef<HTMLDivElement>(null);
 	const commit = useCommitFocus();
+	const shell = { view: "changes", className: "changes-panel", bodyClassName: "changes-panel-body", titleId, context: worktreeLabel(worktree), closeLabel: CHANGES_CLOSE_LABEL } as const;
 
-	if (!worktree.pathExists) return missingFolder();
+	if (!worktree.pathExists) return <SidePanelShell {...shell}>{missingFolder()}</SidePanelShell>;
 
 	const look = describeWorktreeChanges(state, worktree, overList);
 	const waits = look.view !== null && writesWait(state, look.view);
 	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits };
-	return (
-		<div className="changes">
-			{changesFiles(parts)}
+	const toolbar = (
+		<>
+			{compareSwitch(parts)}
+			{filterBox(parts)}
+		</>
+	);
+	const footer = (
+		<>
 			<ReviewSection
 				key={worktree.id}
 				worktree={worktree.id}
@@ -593,7 +626,13 @@ function WorktreeChanges({ repository, worktree }: { repository: Repository; wor
 					setTimeout(() => (list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]') ?? document.getElementById(CHOPS_PANEL_ID))?.focus());
 				}}
 			/>
-		</div>
+			{commitArea(parts)}
+		</>
+	);
+	return (
+		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} footer={footer}>
+			<div className="changes">{changesFiles(parts)}</div>
+		</SidePanelShell>
 	);
 }
 
@@ -607,15 +646,15 @@ export function ChangesList() {
 	const titleId = useId();
 	useSidePanelFocus("changes");
 	const selected = selectedWorktree(state);
-	const empty = describeChangesPanelEmpty(selected !== null);
 
-	return (
-		<SidePanelShell view="changes" className="changes-panel" bodyClassName="changes-panel-body" titleId={titleId} context={selected ? worktreeLabel(selected.worktree) : null} closeLabel={CHANGES_CLOSE_LABEL}>
-			{selected === null || empty !== null
-				? <p className="empty-text changes-panel-empty">{empty}</p>
-				: <WorktreeChanges key={selected.worktree.id} repository={selected.repository} worktree={selected.worktree} />}
-		</SidePanelShell>
-	);
+	if (selected === null) {
+		return (
+			<SidePanelShell view="changes" className="changes-panel" bodyClassName="changes-panel-body" titleId={titleId} closeLabel={CHANGES_CLOSE_LABEL}>
+				<PanelEmpty icon="changes" title="No worktree selected" text="Pick a worktree in the sidebar to see its changes." />
+			</SidePanelShell>
+		);
+	}
+	return <WorktreeChanges key={selected.worktree.id} repository={selected.repository} worktree={selected.worktree} titleId={titleId} />;
 }
 
 /**

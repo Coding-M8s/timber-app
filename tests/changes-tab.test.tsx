@@ -355,7 +355,7 @@ describe("refreshing the Changes tab", () => {
 		expect(settled).not.toContain("changes-spinner");
 		expect(settled).toContain(QUIET);
 		expect(settled).toContain('<span class="changes-count" role="status" title="1 conflicted, 4 staged, 8 unstaged, 5 untracked">1 conflicted, 4 staged, 8 unstaged, 5 untracked<span class="visually-hidden">, 6020 lines added, 11 removed</span></span>');
-		expect(settled).toMatch(/<button type="button" class="text-button" title="[^"]+">Refresh<\/button>/);
+		expect(markup).toMatch(/<button type="button" class="icon-button side-panel-refresh" aria-label="Refresh" title="[^"]+" aria-disabled="false">/);
 		expect(markup).toContain('<div class="change-groups">');
 	});
 
@@ -369,8 +369,8 @@ describe("refreshing the Changes tab", () => {
 		// One live region says it; the counts' own does not change.
 		expect(busy.split(REFRESHING_CHANGES)).toHaveLength(2);
 		expect(busy).toContain(ANNOUNCED);
-		// The button keeps its label, so it does not change width, and cannot start a second read.
-		expect(busy).toMatch(/<button type="button" class="text-button" disabled="" title="[^"]+">Refresh<\/button>/);
+		// The header's Refresh turns while it reads, and cannot start a second read.
+		expect(render(store)).toMatch(/<button type="button" class="icon-button side-panel-refresh" aria-label="Refresh" title="[^"]+" aria-disabled="true">/);
 		expect(markup).toContain('<div class="change-groups refreshing">');
 		await reloading;
 	});

@@ -83,6 +83,41 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.querySelectorAll(".diff-line.shown").length === 0`, "the mark went after a moment");
 	}, 30_000);
 
+	test("the review folds to one line and the commit box stays in sight in a short window; Send review… is Send… below 300 pixels (issue 757)", async () => {
+		const box = (selector: string) => page.evaluate<{ top: number; bottom: number }>(`(() => { const { top, bottom } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { top, bottom }; })()`);
+		await page.evaluate(`${STORE}.compareChanges("uncommitted")`);
+		await page.until(`document.querySelector(".changes-panel .commit-box textarea") !== null`, "the commit box showed");
+		await page.resize(1400, 520);
+		const commit = await box(".changes-panel .commit-box");
+		expect(commit.bottom).toBeLessThanOrEqual(520);
+		expect(await page.evaluate<boolean>(`document.scrollingElement.scrollHeight <= window.innerHeight`)).toBe(true);
+		await page.click(".review-fold");
+		await page.until(`document.querySelector(".review-fold").getAttribute("aria-expanded") === "false"`, "the review folded");
+		expect(await page.evaluate<boolean>(`document.querySelector(".review-item") === null || document.querySelector(".review-body").hidden`)).toBe(true);
+		expect(await page.evaluate<string>(`document.querySelector(".review-send").textContent`)).toContain("Send review…");
+		await page.evaluate(`${STORE}.resizeChopsPanel(240)`);
+		await page.until(`getComputedStyle(document.querySelector(".review-send-long")).display === "none"`, "Send review… shortened");
+		expect(await page.evaluate<string>(`getComputedStyle(document.querySelector(".review-send-short")).display`)).toBe("inline");
+		expect(await page.accessibleName(".review-send")).toBe("Send review…");
+		// Below 280 pixels a changed file's folder goes, and stays in its tooltip.
+		expect(await page.evaluate<boolean>(`[...document.querySelectorAll(".change-file-folder")].every(folder => getComputedStyle(folder).display === "none")`)).toBe(true);
+		await page.resize(1400, 900);
+	}, 30_000);
+
+	test("Ctrl+Shift+G gives the keyboard to the selected file, and ⋯ offers Change base… and Discard all… (issue 757)", async () => {
+		await page.evaluate(`${STORE}.hideChopsPanel()`);
+		await page.evaluate(`document.querySelector(".group-header").focus()`);
+		await page.press("G", "ctrlShift");
+		await page.until(`document.activeElement?.classList.contains("change-file") === true`, "the selected file took the keyboard");
+		await page.click('[aria-label="More changes actions"]');
+		await page.until(`document.querySelector('.side-panel-menu [role="menuitem"]') === document.activeElement`, "the menu opened with its first entry");
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Change base…", "Discard all…"]);
+		await page.press("Escape");
+		await page.until(`document.querySelector(".side-panel-menu") === null`, "Escape closed the menu");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("More changes actions");
+		expect(await page.evaluate<boolean>(`document.querySelector('[data-view="changes"]') !== null`)).toBe(true);
+	}, 30_000);
+
 	test("deleting a note gives the keyboard to the next one; the last going leaves the hint and gives it to the list", async () => {
 		await page.click('.review-item button[aria-label="Delete the note on README.md:1"]');
 		await page.until(`document.querySelectorAll(".review-item").length === 1`, "the note went");

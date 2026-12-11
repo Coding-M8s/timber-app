@@ -2293,10 +2293,22 @@ logins. The app never reads a tracker login and never signs in.
   assignee or "Unassigned", and "Open in browser". When the status could not
   be read it shows the key, the quiet word, and Timber's reason. Text from
   the tracker is plain text, never markup.
-- The side panel's Changes view holds, top to bottom: "Compare with", the
-  compared base with "Change base…", a "Filter files" box, the counts with
-  the lines added and removed in all, and Refresh, the changed files in
-  their groups, and the Review section (see Review notes). A
+- The side panel's Changes view holds, top to bottom (issue 757): in its
+  header the worktree's name, Refresh, which turns while it reads, and ⋯
+  with "Change base…" and "Discard all…" (Uncommitted only, every file that
+  can be discarded, asked first as the group's Discard all is); under the
+  header "Compare with" and a "Filter files" box; in its body the compared
+  base with "Change base…", the counts with the lines added and removed in
+  all, and the changed files in their groups; and pinned at its foot the
+  Review section (see Review notes) and the commit box. Review's heading
+  folds it to one line with its count, and "Send review…" sits on that
+  line ("Send…" below 300 pixels); unfolded, its notes scroll within 168
+  pixels with Discard and Copy review under them, so the review gives way
+  before the commit box, which stays in sight. Below 280 pixels a row's
+  folder goes, and stays in its tooltip. Shown by its key or the palette,
+  the view gives the keyboard to the selected file. With no worktree
+  selected it says to pick one, and a failed read is a red note with the
+  reason and Retry. Create pull request stays at the top of the commit box. A
   click or Enter on a file opens its diff in the diff tab, after Pull
   request, named after the file with a small "diff" before the name and a
   close button beside it, as the File tab is; the file's row stays marked
@@ -2673,10 +2685,10 @@ logins. The app never reads a tracker login and never signs in.
   large files, take no notes, show no `+`, and do not light up. Notes
   collect in the Review section at the foot of the side panel's Changes
   view, with a count on the Changes rail button and in the
-  section's heading. Before the first note it says how to leave one. The
-  section takes at most half the panel: many notes scroll inside it, while
-  the file list and its Discard, Copy review, and Send review stay where
-  they are. Each note is a box led by its
+  section's heading. Before the first note it says how to leave one. Many
+  notes scroll inside the section, at most 168 pixels of them, while its
+  heading with "Send review…", its Discard and Copy review, and the commit
+  box under it stay where they are. Each note is a box led by its
   reference, a button named "Show `path:line`" (", outdated" when it is):
   `path:line` or the range, the folder dimmed, "outdated" or "removed
   line" beside it, and under that its first line with Git's `+` or `-`
