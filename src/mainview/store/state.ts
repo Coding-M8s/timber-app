@@ -1134,9 +1134,9 @@ export function shownChopOrder(state: Pick<AppState, "chopOrderAim" | "preferenc
 	return state.chopOrderAim ?? state.preferences.chopOrder;
 }
 
-/** The views the side panel offers, in the order of its switch: the chops only while they are in use. */
+/** The views the side panel offers, in the order of its rail, most used first: the chops only while they are in use. */
 export function offeredSidePanelViews(state: AppState): readonly SidePanelView[] {
-	return chopsEnabled(state) ? ["chops", "files", "changes", "bots"] : ["files", "changes", "bots"];
+	return chopsEnabled(state) ? ["files", "changes", "chops", "bots"] : ["files", "changes", "bots"];
 }
 
 /**

@@ -122,7 +122,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("menus and
 	test("a chop's actions button, clicked, has no tooltip while its menu is open", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ chops: [${JSON.stringify(HELLO)}] })`);
 		await selectLinked();
-		await page.click("#titlebar-chops");
+		await page.click("#side-panel-rail-chops");
 		await page.until(`document.querySelector('[data-chop-actions="Hello"]') !== null`, "Hello was listed");
 		const descriptions = await checkOpener('[data-chop-actions="Hello"]', () => page.click('[data-chop-actions="Hello"]'));
 		expect(descriptions).toEqual(["Change it here. Settings shows the same chops.", "Asks first."]);

@@ -15,7 +15,7 @@ const STORE = "window.timberTestStore";
 const TIMBER = "/work/timber";
 const BOTS_SHOWN = `document.querySelector('[data-view="bots"] [data-bot="bug-fixer"]') !== null`;
 const PANEL_HIDDEN = `document.getElementById("chops-panel") === null`;
-const FILES_BUTTON = "#titlebar-files";
+const BOTS_BUTTON = "#side-panel-rail-bots";
 const ACTIVE = `(() => {
 	const active = document.activeElement;
 	if (!active || active === document.body) return "nothing";
@@ -54,20 +54,18 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 
 	beforeEach(async () => {
 		await page.reload();
-		await page.until(`document.querySelector(${JSON.stringify(FILES_BUTTON)}) !== null`, "the Files button showed");
-		await page.click(FILES_BUTTON);
-		await page.until(`document.getElementById("side-panel-view-bots") !== null`, "the switch showed");
-		await page.click("#side-panel-view-bots");
+		await page.until(`document.querySelector(${JSON.stringify(BOTS_BUTTON)}) !== null`, "the Bots rail button showed");
+		await page.click(BOTS_BUTTON);
 		await page.until(BOTS_SHOWN, "the bots were read");
 	}, 30_000);
 
-	test("the switch shows the bots and keeps the keyboard; Close hides the panel and gives the keyboard back", async () => {
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-view-bots");
+	test("the rail button shows the bots and keeps the keyboard; Close hides the panel and gives the keyboard to the Bots rail button", async () => {
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-bots");
 		expect(await page.evaluate<string | null>(ROW_STATE("broken"))).toBe("invalid");
 		expect(await page.evaluate<string | null>(ROW_STATE("bug-fixer"))).toBe("off");
 		await page.click('[aria-label="Hide the bots panel"]');
 		await page.until(PANEL_HIDDEN, "the panel hid");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("titlebar-files");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-bots");
 		expect(await page.evaluate<string>(`${STORE}.getState().layout.sidePanel`)).toBe("bots");
 	}, 30_000);
 
@@ -101,16 +99,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		expect(await page.evaluate<string | null>(ROW_STATE("scout"))).toBe("off");
 	}, 30_000);
 
-	test("Retry takes a key off the skip list, and the switch counts the items that need you", async () => {
+	test("Retry takes a key off the skip list, and the rail counts the items that need you", async () => {
 		await page.evaluate(`${STORE}.skipBotKey(${JSON.stringify(TIMBER)}, "bug-fixer", "88")`);
 		await page.evaluate(`${STORE}.addBotItem(${JSON.stringify(TIMBER)}, { bot: "review-watcher", key: "91", kind: "notify", detail: "Review the docs", worktree: null, url: "https://github.com/example/timber/issues/91" })`);
-		await page.until(`document.querySelector("#side-panel-view-bots .tab-count")?.textContent === "1"`, "the switch counted the item");
+		await page.until(`document.querySelector("#side-panel-rail-bots .side-panel-rail-badge")?.textContent === "1"`, "the rail counted the item");
 		await page.click('[data-bot="bug-fixer"] .bots-log summary');
 		await page.click('[aria-label="Retry #88 for bug-fixer"]');
 		await page.until(`document.querySelector('[data-bot-skip="bug-fixer"]') === null`, "the skip list emptied");
 		expect(await page.evaluate<unknown>(`${STORE}.getState().bots[${JSON.stringify(TIMBER)}].skip`)).toEqual({});
 		await page.evaluate(CLICK_TEXT("Dismiss"));
-		await page.until(`document.querySelector("#side-panel-view-bots .tab-count") === null`, "the count went");
+		await page.until(`document.querySelector("#side-panel-rail-bots .side-panel-rail-badge") === null`, "the count went");
 	}, 30_000);
 
 	test("Connect Slack by keyboard alone: the configuration tokens, then the app's page, then its two tokens", async () => {

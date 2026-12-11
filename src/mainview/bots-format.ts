@@ -7,7 +7,6 @@ import type { BotItem, BotItemKind, BotLogEntry, BotsView } from "./store/bots-s
  * docs/design.md, "Bots"). Pure, so they can be tested without a window.
  */
 
-export const BOTS_PANEL_TITLE = "Bots";
 export const BOTS_CLOSE_LABEL = "Hide the bots panel";
 export const BOTS_NEW_LABEL = "New bot";
 export const BOTS_NEEDS_YOU_HEADING = "Needs you";
@@ -178,11 +177,6 @@ const ITEM_TITLES: Readonly<Record<BotItemKind, (bot: string, key: string) => st
 
 export function describeBotItem(item: Pick<BotItem, "bot" | "key" | "kind">): BotItemWords {
 	return { title: ITEM_TITLES[item.kind](item.bot, describeIssueKey(item.key)), startAgent: item.kind === "staged" };
-}
-
-/** The count on the Bots switch, for a screen reader: how many bot items of the repository need the person. */
-export function describeBotsViewCount(count: number): string {
-	return count === 0 ? "" : count === 1 ? ", 1 bot item needs you" : `, ${count} bot items need you`;
 }
 
 // ---------------------------------------------------------------------------

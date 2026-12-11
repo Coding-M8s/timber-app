@@ -181,41 +181,6 @@ pre:focus-visible {
 	white-space: nowrap;
 }
 
-/* Shows or hides the chops panel, or the files. Pressed while the panel shows that. */
-.titlebar-chops,
-.titlebar-files {
-	flex: none;
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	padding: 3px 9px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: none;
-	color: var(--text-2);
-	font: inherit;
-	font-size: 12px;
-	cursor: pointer;
-}
-
-.titlebar-chops:hover,
-.titlebar-files:hover {
-	background: var(--fill-hover);
-	color: var(--text);
-}
-
-.titlebar-chops[aria-pressed="true"],
-.titlebar-files[aria-pressed="true"] {
-	background: var(--fill-hover);
-	color: var(--text);
-}
-
-.titlebar-chops:focus-visible,
-.titlebar-files:focus-visible {
-	outline: 2px solid var(--focus);
-	outline-offset: 1px;
-}
-
 /*
  * Plan limits (issue 555): each agent's mark and its 5-hour window, in the
  * title bar or at the foot of the sidebar. From 80% used, a warning mark
@@ -493,16 +458,234 @@ pre:focus-visible {
 	font-size: 11px;
 }
 
-/* On the workspace's right. A third of the window at most, so the workspace keeps its room beside the sidebar. */
+/*
+ * The side panel (issue 757), beside the workspace next to its rail. Its width
+ * is worked out in App.tsx: a third of the window at most, and never so wide
+ * that the workspace has less than 360 pixels. Its own rules below ask its
+ * width, so its parts fit at 240 pixels.
+ */
 .chops-panel {
 	flex: none;
 	width: var(--chops-width, 320px);
-	max-width: 33%;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
+	position: relative;
 	background: var(--bg-app);
 	overflow: hidden;
+	container: side-panel / inline-size;
+}
+
+/* Too narrow a window for it beside the workspace: on top, next to the rail, with a shadow. */
+.chops-panel.overlay {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	z-index: 20;
+	box-shadow: 0 0 32px var(--shadow-strong);
+}
+
+.chops-panel.overlay.at-right {
+	right: 44px;
+	border-left: 1px solid var(--line-raised);
+}
+
+.chops-panel.overlay.at-left {
+	left: 44px;
+	border-right: 1px solid var(--line-raised);
+}
+
+.side-panel-overlay-note {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	padding: 4px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-pane);
+	color: var(--text-3);
+	font-size: 11.5px;
+}
+
+.side-panel-overlay-note svg {
+	flex: none;
+}
+
+/* The rail at the window's edge on the panel's side: one button for each view. */
+.side-panel-rail {
+	flex: none;
+	position: relative;
+	z-index: 30;
+	width: 44px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 0;
+	background: var(--bg-app);
+}
+
+.side-panel-rail.at-right {
+	border-left: 1px solid var(--line);
+}
+
+.side-panel-rail.at-left {
+	border-right: 1px solid var(--line);
+}
+
+.side-panel-rail-button {
+	position: relative;
+	flex: none;
+	width: 32px;
+	height: 32px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--text-3);
+}
+
+.side-panel-rail-button svg {
+	width: 18px;
+	height: 18px;
+}
+
+.side-panel-rail-button:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.side-panel-rail-button[aria-pressed="true"] {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/* The view that shows has a bar on its button's side toward the panel. */
+.side-panel-rail-button[aria-pressed="true"]::before {
+	content: "";
+	position: absolute;
+	top: 7px;
+	bottom: 7px;
+	width: 2px;
+	border-radius: 2px;
+	background: var(--text);
+}
+
+.side-panel-rail.at-right [aria-pressed="true"]::before {
+	left: -6px;
+}
+
+.side-panel-rail.at-left [aria-pressed="true"]::before {
+	right: -6px;
+}
+
+.side-panel-rail-button:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+/* Review notes in blue, bot items that need you in amber, as the rest of the app colors them. */
+.side-panel-rail-badge {
+	position: absolute;
+	top: -4px;
+	right: -6px;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 4px;
+	border-radius: 8px;
+	background: var(--ahead);
+	box-shadow: 0 0 0 2px var(--bg-app);
+	color: var(--bg-app);
+	font-size: 10px;
+	font-weight: 650;
+	line-height: 16px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
+.side-panel-rail-badge.needs-you {
+	background: var(--behind);
+}
+
+/* A rail button's tooltip and the rail's menu open toward the inside of the window, so they never leave it. */
+.side-panel-rail-tooltip,
+.side-panel-rail-menu {
+	position: absolute;
+	z-index: 40;
+	border: 1px solid var(--line-raised);
+	background: var(--bg-raised);
+	box-shadow: 0 6px 18px var(--shadow-strong);
+}
+
+.side-panel-rail-tooltip {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 5px 8px;
+	border-radius: 6px;
+	transform: translateY(-50%);
+	font-size: 12px;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+.side-panel-rail-tooltip.at-right,
+.side-panel-rail-menu.at-right {
+	right: calc(100% + 6px);
+}
+
+.side-panel-rail-tooltip.at-left,
+.side-panel-rail-menu.at-left {
+	left: calc(100% + 6px);
+}
+
+.side-panel-rail-tooltip-keys {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--text-3);
+}
+
+.side-panel-rail-tooltip kbd {
+	padding: 1px 4px;
+	border: 1px solid var(--line-raised);
+	border-radius: 4px;
+	background: var(--fill-field);
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+.side-panel-rail-menu {
+	min-width: 210px;
+	padding: 4px;
+	border-radius: 8px;
+}
+
+.side-panel-rail-menu button {
+	display: flex;
+	width: 100%;
+	height: 28px;
+	align-items: center;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	white-space: nowrap;
+}
+
+.side-panel-rail-menu button:hover,
+.side-panel-rail-menu button:focus-visible {
+	background: var(--fill-selected);
+	outline: none;
 }
 
 .chops-panel:focus-visible {
@@ -510,27 +693,83 @@ pre:focus-visible {
 	outline-offset: -2px;
 }
 
+/* The shell's header, 40 pixels: the title and what it is about, at most two buttons, a divider, and Close, always last. */
 .chops-panel-head {
 	flex: none;
+	height: 40px;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 10px 8px 8px 14px;
+	gap: 2px;
+	padding: 0 6px 0 12px;
 	border-bottom: 1px solid var(--line);
 }
 
-.chops-panel-title {
+.side-panel-title {
 	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	margin-right: 4px;
+}
+
+.chops-panel-title {
+	flex: none;
 	margin: 0;
 	font-size: 13px;
 	font-weight: 600;
 }
 
+.side-panel-context {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-3);
+	font-size: 12px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chops-panel-head .icon-button {
+	width: 28px;
+	height: 28px;
+}
+
+.side-panel-divider {
+	flex: none;
+	width: 1px;
+	height: 16px;
+	margin: 0 3px;
+	background: var(--line-raised);
+}
+
+/* The optional row under the header: a mode switch, then a filter. */
+.side-panel-toolbar {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border-bottom: 1px solid var(--line);
+}
+
+/* The only part that scrolls. Positioned, so nothing in it is placed against the page (docs/decision-window-never-scrolls.md). */
 .chops-panel-body {
 	flex: 1 1 auto;
-	min-height: 0;
+	min-height: 72px;
+	position: relative;
 	overflow-y: auto;
 	padding: 10px 14px;
+}
+
+/* Pinned under the body; it gives way before the body's last rows. */
+.side-panel-footer {
+	flex: 0 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	border-top: 1px solid var(--line);
+	background: var(--bg-app);
 }
 
 .chops-panel-list {
@@ -563,8 +802,7 @@ pre:focus-visible {
 	flex: none;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding: 10px 14px 0;
+	gap: 6px;
 }
 
 .chops-panel-tabs {
@@ -810,44 +1048,6 @@ pre:focus-visible {
 	margin-top: 8px;
 }
 
-/* The switch between the chops and the files, in the side panel's header, where the title would be. */
-.side-panel-switch {
-	flex: 1 1 auto;
-	display: flex;
-	gap: 2px;
-	padding: 2px;
-	border-radius: 7px;
-	background: var(--bg-pane);
-	min-width: 0;
-}
-
-.side-panel-view {
-	flex: 1 1 0;
-	height: 24px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--text-3);
-	font: inherit;
-	font-size: 12.5px;
-	font-weight: 500;
-	cursor: pointer;
-}
-
-.side-panel-view:hover,
-.side-panel-view[aria-pressed="true"] {
-	color: var(--text);
-}
-
-.side-panel-view[aria-pressed="true"] {
-	background: var(--bg-raised);
-}
-
-.side-panel-view:focus-visible {
-	outline: 2px solid var(--focus);
-	outline-offset: -2px;
-}
-
 /* The files' own controls, in a row of their own under the header, at its right edge. The last one ends where Close does. */
 .files-panel-tools {
 	flex: none;
@@ -855,8 +1055,6 @@ pre:focus-visible {
 	align-items: center;
 	justify-content: flex-end;
 	gap: 2px;
-	padding: 3px 8px;
-	border-bottom: 1px solid var(--line);
 }
 
 .files-panel-tools .icon-button {
@@ -1169,14 +1367,23 @@ pre:focus-visible {
 .chops-panel-footer {
 	flex: none;
 	margin: 0;
-	padding: 10px 14px;
-	border-top: 1px solid var(--line);
+	padding: 7px 12px;
 	color: var(--text-2);
 	font-size: 12px;
 }
 
+/* The rail at one edge, and the body beside it; a panel that lies on top is placed against this. */
+.window-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	position: relative;
+	background: var(--line);
+}
+
 .body {
 	flex: 1 1 auto;
+	min-width: 0;
 	min-height: 0;
 	display: flex;
 	background: var(--line);
@@ -4339,14 +4546,6 @@ pre:focus-visible {
 	/* Stacked, the sidebar is as wide as the window, so there is no edge to drag. */
 	.resizer {
 		display: none;
-	}
-
-	/* Stacked, the chops panel sits below the workspace, as wide as the window. */
-	.chops-panel {
-		width: auto;
-		max-width: none;
-		max-height: 40%;
-		border-top: 1px solid var(--line);
 	}
 }
 
@@ -12272,4 +12471,40 @@ pre:focus-visible {
 	.report-lead {
 		grid-template-columns: minmax(0, 1fr);
 	}
+}
+
+/* Settings, Layout: a small drawing of the window's arrangement, under Side panel side. */
+.settings-arrangement {
+	display: flex;
+	gap: 2px;
+	width: 120px;
+	height: 44px;
+	margin-top: 4px;
+	padding: 3px;
+	border: 1px solid var(--line-raised);
+	border-radius: 6px;
+}
+
+.settings-arrangement > span {
+	border-radius: 3px;
+}
+
+.settings-arrangement-workspace {
+	flex: 1;
+	background: var(--fill-field);
+}
+
+.settings-arrangement-sidebar {
+	width: 22px;
+	background: color-mix(in srgb, var(--ahead) 45%, transparent);
+}
+
+.settings-arrangement-panel {
+	width: 26px;
+	background: color-mix(in srgb, var(--behind) 45%, transparent);
+}
+
+.settings-arrangement-rail {
+	width: 5px;
+	background: color-mix(in srgb, var(--behind) 80%, transparent);
 }

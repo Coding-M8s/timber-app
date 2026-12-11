@@ -85,11 +85,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the setup
 			});
 
 			test("narrower, the buttons wrap below and the sentence is cut short, never a third line", async () => {
-				await chops(page, true);
-				await page.resize(860, 820);
+				// The side panel keeps the workspace 360 pixels wide, or lies on top of it (issue 757), so a wide sidebar narrows it most.
+				await chops(page, false);
+				await page.evaluate(`${STORE}.resizeSidebar(480)`);
+				await page.resize(660, 820);
+				await page.until(`document.querySelector(".workspace").getBoundingClientRect().width < 320`, "the workspace narrowed");
 				const layout = await page.evaluate<Layout>(LAYOUT);
 				expect(layout).toMatchObject({ lines: 2, textLines: 1, cut: true });
 				expect(layout.height).toBeLessThanOrEqual(70);
+				await page.evaluate(`${STORE}.resizeSidebar(272)`);
 				await page.resize(1280, 820);
 			});
 		});

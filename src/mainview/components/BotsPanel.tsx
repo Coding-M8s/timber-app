@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CHOPS_PANEL_ID } from "../chops-panel-format";
+import { isMac } from "../platform";
+import { takesSidePanelKey } from "../side-panel-format";
 import {
-	BOTS_CLOSE_LABEL, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_NEW_LABEL, BOTS_NO_WORKTREE, BOTS_PANEL_TITLE, BOTS_SKIP_HEADING, type BotRow,
+	BOTS_CLOSE_LABEL, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_NEW_LABEL, BOTS_NO_WORKTREE, BOTS_SKIP_HEADING, type BotRow,
 	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, newBotBlockedReason,
 } from "../bots-format";
 import { SLACK_ACTION_WORDS, type SlackLine, slackStateMoves } from "../slack-format";
@@ -10,7 +11,7 @@ import { useAppState, useStore } from "../store/react";
 import { selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
 import { type ChoiceItem, RepositoryMenu } from "./RepositoryMenu";
-import { SidePanelTitle, hideSidePanel, useSidePanelFocus } from "./SidePanel";
+import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { estimateTerminalSize } from "./TerminalPanel";
 
 /*
@@ -208,6 +209,7 @@ export function BotsPanel() {
 	}, [store, repository, slackMoves]);
 	const model = botsPanelModel(list, view);
 	const newBlocked = repository === null ? BOTS_NO_WORKTREE : newBotBlockedReason(list);
+	const repositoryName = repository === null ? null : state.repositories.find(candidate => candidate.path === repository)?.name ?? null;
 
 	const body = () => {
 		if (repository === null) return <p className="dialog-note">{BOTS_NO_WORKTREE}</p>;
@@ -217,7 +219,7 @@ export function BotsPanel() {
 				{model.kind === "message"
 					? <p className="dialog-note" role={model.problem ? "alert" : undefined}>{model.text}</p>
 					: (
-						<ul className="chops-panel-list bots-list" aria-label={`Bots of ${state.repositories.find(candidate => candidate.path === repository)?.name ?? "the repository"}`}>
+						<ul className="chops-panel-list bots-list" aria-label={`Bots of ${repositoryName ?? "the repository"}`}>
 							{model.rows.map(row => <BotRowView key={row.bot.name} store={store} repository={repository} row={row} />)}
 						</ul>
 					)}
@@ -226,10 +228,15 @@ export function BotsPanel() {
 	};
 
 	return (
-		<aside id={CHOPS_PANEL_ID} className="chops-panel bots-panel" data-view="bots" aria-labelledby={titleId} tabIndex={-1}>
-			<div className="chops-panel-head">
-				<SidePanelTitle view="bots" titleId={titleId} title={BOTS_PANEL_TITLE} />
-				{/* Not `disabled`, which would drop the keyboard to the page. */}
+		<SidePanelShell
+			view="bots"
+			className="bots-panel"
+			bodyClassName="bots-panel-body"
+			titleId={titleId}
+			context={repositoryName}
+			closeLabel={BOTS_CLOSE_LABEL}
+			actions={
+				// Not `disabled`, which would drop the keyboard to the page.
 				<button
 					type="button"
 					className="icon-button chops-panel-new"
@@ -244,13 +251,30 @@ export function BotsPanel() {
 						<path d="M8 3v10M3 8h10" />
 					</svg>
 				</button>
-				<button type="button" className="icon-button chops-panel-close" aria-label={BOTS_CLOSE_LABEL} title={BOTS_CLOSE_LABEL} onClick={() => hideSidePanel(store)}>
-					<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-						<path d="M4 4l8 8M12 4l-8 8" />
-					</svg>
-				</button>
-			</div>
-			<div className="chops-panel-body bots-panel-body">{body()}</div>
-		</aside>
+			}
+		>
+			{body()}
+		</SidePanelShell>
 	);
+}
+
+/**
+ * Shows or hides the Bots view from the keyboard, as its rail button does
+ * (issue 757). It draws nothing. It listens on the window in the capture
+ * phase, so it hears the keys of a focused terminal too. The key is taken
+ * only when it can show or hide the panel.
+ */
+export function BotsShortcut() {
+	const store = useStore();
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (!takesSidePanelKey(event, store.getState(), isMac(), "bots")) return;
+			event.preventDefault();
+			// A held chord shows or hides the panel once.
+			if (!event.repeat) toggleSidePanel(store, "bots");
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [store]);
+	return null;
 }

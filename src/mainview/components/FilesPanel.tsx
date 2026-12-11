@@ -7,7 +7,7 @@ import { type FolderListing, type TreeRow, type WorktreeTree, keptFocus, treeKey
 import { MARKS_INCOMPLETE_NOTE } from "../file-marks";
 import { KindLetter } from "./KindLetter";
 import {
-	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_PANEL_TITLE, FILES_TOOLS_LABEL,
+	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_TOOLS_LABEL,
 	collapseUnavailable, describeFilesPanelEmpty, takesFilesPanelKey,
 } from "../files-panel-format";
 import { worktreeLabel } from "../format";
@@ -16,10 +16,10 @@ import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
 import { describeTreeEntry, hasTreeModifier, treeRowPlace } from "./files-panel-parts";
-import { SidePanelTitle, hideSidePanel, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { isMac } from "../platform";
 
-/** Show the file explorer when it is hidden and hide it when it shows, from the title bar button or the shortcut (see ./SidePanel.tsx). */
+/** Show the file explorer when it is hidden and hide it when it shows, from the shortcut (see ./SidePanel.tsx). */
 export function toggleFilesPanel(store: AppStore): boolean {
 	return toggleSidePanel(store, "files");
 }
@@ -149,6 +149,7 @@ function entryRow(parts: FilesParts, row: Extract<TreeRow, { kind: "entry" }>) {
 			aria-current={look.current}
 			aria-description={look.description}
 			tabIndex={tabIndex}
+			data-side-panel-focus={tabIndex === 0 ? "" : undefined}
 			className={look.className}
 			style={indent}
 			title={look.title}
@@ -201,24 +202,11 @@ function body(parts: FilesParts) {
 		return (
 			<>
 				<p className="dialog-note" role="alert">{root.failure}</p>
-				<button type="button" className="button quiet chops-panel-empty-new" onClick={() => worktreeId !== null && store.readFoldersAgain(worktreeId)}>Try again</button>
+				<button type="button" className="button quiet chops-panel-empty-new" data-side-panel-focus="state" onClick={() => worktreeId !== null && store.readFoldersAgain(worktreeId)}>Try again</button>
 			</>
 		);
 	}
 	return treeList(parts, tree, root);
-}
-
-function panelHead({ store }: FilesParts, titleId: string) {
-	return (
-		<div className="chops-panel-head">
-			<SidePanelTitle view="files" titleId={titleId} title={FILES_PANEL_TITLE} />
-			<button type="button" className="icon-button chops-panel-close" aria-label={FILES_CLOSE_LABEL} title={FILES_CLOSE_LABEL} onClick={() => hideSidePanel(store)}>
-				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-					<path d="M4 4l8 8M12 4l-8 8" />
-				</svg>
-			</button>
-		</div>
-	);
 }
 
 function panelTools({ store, state, worktreeId }: FilesParts) {
@@ -272,17 +260,15 @@ export function FilesPanel() {
 	const parts: FilesParts = { store, state, selected, worktreeId, tree, empty, rows, current, openPath, appearance, treeRef, setFocused };
 
 	return (
-		<aside id={CHOPS_PANEL_ID} className="chops-panel files-panel" data-view="files" aria-labelledby={titleId} tabIndex={-1}>
-			{panelHead(parts, titleId)}
-			{panelTools(parts)}
-			<div className="chops-panel-body files-panel-body">{body(parts)}</div>
-		</aside>
+		<SidePanelShell view="files" className="files-panel" bodyClassName="files-panel-body" titleId={titleId} context={selected ? worktreeLabel(selected.worktree) : null} closeLabel={FILES_CLOSE_LABEL} toolbar={panelTools(parts)}>
+			{body(parts)}
+		</SidePanelShell>
 	);
 }
 
 /**
- * Shows or hides the file explorer from the keyboard, as the title bar's
- * Files button does. It draws nothing. It listens on the window in the
+ * Shows or hides the file explorer from the keyboard, as its rail button
+ * does. It draws nothing. It listens on the window in the
  * capture phase, so it hears the keys of a focused terminal too. The key is
  * taken only when it showed or hid the panel.
  */

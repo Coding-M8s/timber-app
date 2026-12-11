@@ -87,6 +87,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("each agen
 	for (const theme of ["timber-light", "timber-dark"]) {
 		test(`a session of each agent shows its mark on its chip and its row, in ${theme}`, async () => {
 			await page.evaluate(`${STORE}.savePreferences({ theme: { mode: "fixed", theme: "${theme}" } })`);
+			// Buttons ease into the theme's colors; the marks are compared with the text once they are there.
+			await page.until(`document.getAnimations().length === 0`, `${theme}'s colors settled`);
 			for (const agent of AGENTS) {
 				const preset = AGENT_PRESETS.find(preset => preset.command === agent.command)!;
 				await page.evaluate(`${STORE}.openTerminal({ repository: ${JSON.stringify(REPOSITORY)}, worktree: ${JSON.stringify(WORKTREE)}, cols: 80, rows: 24, agent: ${JSON.stringify(preset.name)} })`);

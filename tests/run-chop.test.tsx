@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { ApproveChopView } from "../src/mainview/components/ApproveChopDialog";
-import { chopsButtonHint, takesChopsPanelKey } from "../src/mainview/chops-panel-format";
+import { takesChopsPanelKey } from "../src/mainview/chops-panel-format";
+import { sidePanelButtonHint } from "../src/mainview/side-panel-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { NO_WORKTREE_SELECTED } from "../src/mainview/palette";
 import { runChopIn } from "../src/mainview/palette-run";
@@ -200,7 +201,7 @@ describe("the chop search's shortcut", () => {
 		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), state, false)).toBe(false);
 		expect(takesChopsPanelKey(key("L", { ctrlKey: true, shiftKey: true }), state, false)).toBe(true);
 		expect(runChopShortcut(state, false)).toBe("Ctrl+Shift+K");
-		expect(chopsButtonHint(false, false, "Ctrl+Shift+L")).toBe("Show chops (Ctrl+Shift+L)");
+		expect(sidePanelButtonHint("chops", false, false, "Ctrl+Shift+L")).toBe("Show chops (Ctrl+Shift+L)");
 		expect(renderToStaticMarkup(<App store={store} />)).toContain("Show chops (Ctrl+Shift+L)");
 	});
 

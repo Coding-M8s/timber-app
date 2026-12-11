@@ -9,7 +9,7 @@ import type { IndexAction } from "../../shared/index-writes";
 import { fileDiscardable } from "../../shared/discard-files";
 import { shownDiscardPlan, shownIndexCommand } from "../store/changes-view";
 import { DISCARD_ALL_LABEL, DISCARD_LABEL } from "../discard-format";
-import { CHANGES_CLOSE_LABEL, CHANGES_PANEL_TITLE, describeChangesPanelEmpty, takesChangesPanelKey } from "../changes-panel-format";
+import { CHANGES_CLOSE_LABEL, describeChangesPanelEmpty, takesChangesPanelKey } from "../changes-panel-format";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { BASE_ACTION_TITLE, describeBaseAction } from "../base-change-format";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
@@ -21,7 +21,8 @@ import { StatusGlyph } from "./StatusGlyph";
 import { CommitBox, CommitFromBase } from "./CommitBox";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
-import { SidePanelTitle, hideSidePanel, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { worktreeLabel } from "../format";
 import { isMac } from "../platform";
 import { iconFor } from "../file-icons";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
@@ -32,7 +33,7 @@ export const FOLDER_MISSING_CHANGES = "The worktree's folder is missing, so ther
 /** How long the refresh indicator stays after a read ends, so reads one after another show as one refresh. */
 export const REFRESH_HOLD_MS = 300;
 
-/** Show the Changes view when it is hidden and hide it when it shows, from the title bar button or the shortcut (see ./SidePanel.tsx). */
+/** Show the Changes view when it is hidden and hide it when it shows, from the shortcut (see ./SidePanel.tsx). */
 export function toggleChangesPanel(store: AppStore): boolean {
 	return toggleSidePanel(store, "changes");
 }
@@ -602,7 +603,6 @@ function WorktreeChanges({ repository, worktree }: { repository: Repository; wor
  * its diff in the diff tab. The changes are read by `ChangesReader`.
  */
 export function ChangesList() {
-	const store = useStore();
 	const state = useAppState();
 	const titleId = useId();
 	useSidePanelFocus("changes");
@@ -610,21 +610,11 @@ export function ChangesList() {
 	const empty = describeChangesPanelEmpty(selected !== null);
 
 	return (
-		<aside id={CHOPS_PANEL_ID} className="chops-panel changes-panel" data-view="changes" aria-labelledby={titleId} tabIndex={-1}>
-			<div className="chops-panel-head">
-				<SidePanelTitle view="changes" titleId={titleId} title={CHANGES_PANEL_TITLE} />
-				<button type="button" className="icon-button chops-panel-close" aria-label={CHANGES_CLOSE_LABEL} title={CHANGES_CLOSE_LABEL} onClick={() => hideSidePanel(store)}>
-					<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-						<path d="M4 4l8 8M12 4l-8 8" />
-					</svg>
-				</button>
-			</div>
-			<div className="chops-panel-body changes-panel-body">
-				{selected === null || empty !== null
-					? <p className="empty-text changes-panel-empty">{empty}</p>
-					: <WorktreeChanges key={selected.worktree.id} repository={selected.repository} worktree={selected.worktree} />}
-			</div>
-		</aside>
+		<SidePanelShell view="changes" className="changes-panel" bodyClassName="changes-panel-body" titleId={titleId} context={selected ? worktreeLabel(selected.worktree) : null} closeLabel={CHANGES_CLOSE_LABEL}>
+			{selected === null || empty !== null
+				? <p className="empty-text changes-panel-empty">{empty}</p>
+				: <WorktreeChanges key={selected.worktree.id} repository={selected.repository} worktree={selected.worktree} />}
+		</SidePanelShell>
 	);
 }
 
@@ -650,8 +640,8 @@ export function ChangesReader() {
 }
 
 /**
- * Shows or hides the Changes view from the keyboard, as the title bar's
- * Changes button does. It draws nothing. It listens on the window in the
+ * Shows or hides the Changes view from the keyboard, as its rail button
+ * does. It draws nothing. It listens on the window in the
  * capture phase, so it hears the keys of a focused terminal too. The key is
  * taken only when it showed or hid the panel.
  */

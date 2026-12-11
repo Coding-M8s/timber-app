@@ -1,7 +1,9 @@
 import { ChopsPanel, ChopsShortcut } from "./components/ChopsPanel";
 import { FilesPanel, FilesShortcut } from "./components/FilesPanel";
 import { ChangesList, ChangesReader, ChangesShortcut } from "./components/ChangesList";
-import { SidePanelResizer } from "./components/SidePanel";
+import { SidePanelPlace, SidePanelResizer } from "./components/SidePanel";
+import { SidePanelRail } from "./components/SidePanelRail";
+import { type BodyPart, RAIL_WIDTH, bodyArrangement, panelGeometry } from "./side-panel-format";
 import { Dialogs } from "./components/Dialogs";
 import { PaletteShortcut } from "./components/PaletteShortcut";
 import { WorkspaceShortcuts } from "./components/WorkspaceShortcuts";
@@ -15,19 +17,19 @@ import { SidebarResizer } from "./components/SidebarResizer";
 import { TimberNotice } from "./components/TimberNotice";
 import { TimberUpdateBanner } from "./components/TimberUpdateBanner";
 import { AppUpdateBanner } from "./components/AppUpdate";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { sameCustomThemes } from "../shared/custom-themes";
 import { sameThemeChoice } from "../shared/theme";
 import { TitleBar } from "./components/TitleBar";
 import { TerminalPathDrops, TerminalViewKeeper } from "./components/TerminalPanel";
 import { ChopsKeeper } from "./components/settings/ChopsSection";
-import { BotsPanel } from "./components/BotsPanel";
+import { BotsPanel, BotsShortcut } from "./components/BotsPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
 import { type AppState, isRunning, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
-import { bodyOrder, bodyWidths, zoomStepOf } from "./app-parts";
+import { bodyWidths, panelWidthStyle, zoomStepOf } from "./app-parts";
 import type { AppStore } from "./store/store";
 import { followFocusReturn } from "./focus-return";
 import { wantTerminalFocus } from "./terminal-focus";
@@ -45,7 +47,7 @@ function Body() {
 	if (timber === null) return lookingForTimber();
 	// Nothing that depends on Timber is offered until a usable one is found.
 	if (!timberReady(state)) return timberNotice({ store, state, timber });
-	return readyBody(state);
+	return readyBody();
 }
 
 function lookingForTimber() {
@@ -68,25 +70,61 @@ function timberNotice({ store, state, timber }: { store: AppStore; state: AppSta
 	);
 }
 
-function readyBody(state: AppState) {
-	// The sidebar takes its width from here, so a narrow window can still overrule it in the stylesheet.
+/** The window's width in CSS pixels, which zoom and resizing change. */
+function useWindowWidth(): number {
+	const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
+	useEffect(() => {
+		const onResize = () => setWidth(window.innerWidth);
+		window.addEventListener("resize", onResize);
+		return () => window.removeEventListener("resize", onResize);
+	}, []);
+	return width;
+}
+
+/** Below this width the stylesheet stacks the sidebar above the workspace. */
+const STACKED_WIDTH = 640;
+
+function ReadyBody() {
+	const state = useAppState();
+	const windowWidth = useWindowWidth();
 	const shown = sidePanelShown(state);
-	const widths = bodyWidths(state.layout, shown);
+	const { sidebarSide, sidePanelSide } = state.preferences;
+	const stacked = windowWidth <= STACKED_WIDTH;
+	// The sidebar is never drawn wider than half of what is beside the rail (see styles.css).
+	const sidebarWidth = Math.min(state.layout.sidebarWidth, Math.floor((windowWidth - RAIL_WIDTH) / 2));
+	const place = panelGeometry(windowWidth, sidebarWidth, state.layout.chopsWidth, stacked);
+	const panel = shown ? sidePanel(sidePanelView(state)) : null;
 	// The parts are put in the order they are seen, so the keyboard reaches them in that order too.
-	// Keys keep each part mounted when the side changes, with whatever it holds, such as the filter.
-	// The side panel, with the chops, the files, or the changes, is always on the workspace's right, wherever the sidebar is.
-	const panel = sidePanel(sidePanelView(state));
-	const chops = shown ? [<SidePanelResizer key="chops-resizer" />, panel] : [];
-	const sidebar = [<Sidebar key="sidebar" />, <SidebarResizer key="resizer" />];
-	const main = [<Workspace key="workspace" />, ...chops];
-	const right = state.preferences.sidebarSide === "right";
+	// Keys keep each part mounted when a side changes, with whatever it holds, such as the filter.
+	const parts: Record<BodyPart, ReactNode> = {
+		panel: place.overlay ? null : panel,
+		"panel-resizer": shown && !place.overlay ? <SidePanelResizer key="panel-resizer" /> : null,
+		sidebar: <Sidebar key="sidebar" />,
+		"sidebar-resizer": <SidebarResizer key="resizer" />,
+		workspace: <Workspace key="workspace" />,
+	};
+	const left = sidePanelSide === "left";
+	// While the window is too narrow for it, the panel lies on top, next to the rail, outside the body.
+	const edge = [<SidePanelRail key="rail" side={sidePanelSide} />, place.overlay ? panel : null];
+	return (
+		<SidePanelPlace.Provider value={{ side: sidePanelSide, overlay: place.overlay }}>
+			<div className={`window-body panel-${sidePanelSide}`} style={panelWidthStyle(place.width)}>
+				{left && edge}
+				<div className={sidebarSide === "right" ? "body sidebar-right" : "body"} style={bodyWidths(state.layout)}>
+					{bodyArrangement(sidebarSide, sidePanelSide).map(part => parts[part])}
+				</div>
+				{!left && [...edge].reverse()}
+			</div>
+		</SidePanelPlace.Provider>
+	);
+}
+
+function readyBody() {
 	return (
 		<>
 			<AppUpdateBanner />
 			<TimberUpdateBanner />
-			<div className={right ? "body sidebar-right" : "body"} style={widths}>
-				{bodyOrder(right, sidebar, main)}
-			</div>
+			<ReadyBody />
 		</>
 	);
 }
@@ -221,6 +259,7 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<SearchFilesShortcut />
 				<FilesShortcut />
 				<ChangesShortcut />
+				<BotsShortcut />
 				<WorkspaceShortcuts />
 				<ChangesReader />
 				{children}

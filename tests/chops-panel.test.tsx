@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopMatches, chopSourceShort, chopsButtonHint, chopsPanelModel, chopsTabAfterKey, describeChopsPanelEmpty,
+	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopMatches, chopSourceShort, chopsPanelModel, chopsTabAfterKey, describeChopsPanelEmpty,
 	describeChopsTabEmpty, isChopsPanelShortcut, takesChopsPanelKey,
 } from "../src/mainview/chops-panel-format";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
@@ -54,11 +54,6 @@ describe("the chops panel shortcut", () => {
 		expect(isPaletteShortcut(chord, false)).toBe(false);
 		expect(isWaitingShortcut(chord, false)).toBe(false);
 		for (const other of ["P", "J", "S", "C", "V"]) expect(isChopsPanelShortcut(key(other, { ctrlKey: true, shiftKey: true }), false)).toBe(false);
-	});
-
-	test("the button's tooltip says what a click does and names the shortcut", () => {
-		expect(chopsButtonHint(false, false)).toBe("Show chops (Ctrl+Shift+K)");
-		expect(chopsButtonHint(true, true)).toBe("Hide chops (Cmd+Shift+K)");
 	});
 });
 
@@ -136,10 +131,10 @@ describe("the chops panel in the store", () => {
 });
 
 describe("the chops panel as drawn", () => {
-	test("the title bar has a Chops button, not pressed, and no panel shows by default", async () => {
+	test("the rail has a Chops button, not pressed, that names its key, and no panel shows by default", async () => {
 		const { store } = await startedStore();
 		const markup = render(store);
-		expect(markup).toMatch(/<button type="button" id="titlebar-chops" class="titlebar-chops" aria-pressed="false" title="Show chops \((Ctrl|Cmd)\+Shift\+K\)">/);
+		expect(markup).toMatch(/<button id="side-panel-rail-chops" type="button" class="side-panel-rail-button" data-rail-view="chops" tabindex="-1" aria-label="Chops" aria-description="Show chops \((Ctrl|Cmd)\+Shift\+K\)" aria-keyshortcuts="(Control|Meta)\+Shift\+K" aria-pressed="false">/);
 		expect(markup).not.toContain('id="chops-panel"');
 		expect(markup).not.toContain("Chops panel width");
 	});
@@ -160,30 +155,32 @@ describe("the chops panel as drawn", () => {
 		expect(markup).toContain('aria-label="Hide the chops panel"');
 	});
 
-	test("the switch's Chops button, the panel's title, says what a chop is in its tooltip, in every view, and Files, Changes, and Bots have none", async () => {
+	test("the rail keeps its buttons in every view, with only the shown view's pressed, and the panel's title names the view", async () => {
 		const { store } = await startedStore();
-		const switchButtons = (markup: string) => [...markup.matchAll(/<button id="side-panel-view-([a-z]+)" type="button"( title="[^"]*")? class="side-panel-view"/g)].map(match => [match[1], match[2] ?? null]);
-		const expected = [["chops", ` title="${CHOPS_DEFINITION}"`], ["files", null], ["changes", null], ["bots", null]];
+		const railButtons = (markup: string) => [...markup.matchAll(/<button id="side-panel-rail-([a-z]+)"[^>]* aria-pressed="(true|false)"/g)].map(match => `${match[1]}${match[2] === "true" ? "*" : ""}`);
 		store.toggleChopsPanel();
-		expect(switchButtons(render(store))).toEqual(expected);
+		expect(railButtons(render(store))).toEqual(["files", "changes", "chops*", "bots"]);
+		expect(render(store)).toMatch(/<h2 id="[^"]+" class="chops-panel-title">Chops<\/h2>/);
 		store.toggleSidePanel("files");
-		expect(switchButtons(render(store))).toEqual(expected);
-		store.toggleSidePanel("changes");
-		expect(switchButtons(render(store))).toEqual(expected);
+		expect(railButtons(render(store))).toEqual(["files*", "changes", "chops", "bots"]);
 		store.toggleSidePanel("bots");
-		expect(switchButtons(render(store))).toEqual(expected);
+		expect(railButtons(render(store))).toEqual(["files", "changes", "chops", "bots*"]);
 	});
 
-	test("with the sidebar on the right, the panel stays on the workspace's right, before the sidebar", async () => {
+	test("with the sidebar on the right too, the panel sits between the sidebar and the rail at the window's edge", async () => {
 		const { store } = await startedStore();
 		await store.savePreferences({ sidebarSide: "right" });
 		store.toggleChopsPanel();
 		const markup = render(store);
 		const workspace = markup.indexOf('class="workspace');
 		const panel = markup.indexOf('id="chops-panel"');
+		const sidebar = markup.indexOf('class="sidebar"');
 		const sidebarEdge = markup.indexOf('aria-label="Sidebar width"');
-		expect(workspace).toBeLessThan(panel);
-		expect(panel).toBeLessThan(sidebarEdge);
+		const rail = markup.indexOf('class="side-panel-rail ');
+		expect(workspace).toBeLessThan(sidebarEdge);
+		expect(sidebarEdge).toBeLessThan(sidebar);
+		expect(sidebar).toBeLessThan(panel);
+		expect(panel).toBeLessThan(rail);
 	});
 
 	test("lists the chops of the selected worktree's repository", async () => {
@@ -203,7 +200,7 @@ describe("the chops panel as drawn", () => {
 		store.toggleChopsPanel();
 		await store.savePreferences({ useChops: false });
 		const markup = render(store);
-		expect(markup).not.toContain("titlebar-chops");
+		expect(markup).not.toContain("side-panel-rail-chops");
 		expect(markup).not.toContain('id="chops-panel"');
 		expect(markup).not.toContain("Chops panel width");
 	});

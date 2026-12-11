@@ -131,19 +131,24 @@ export function sidebarWidthAfterDrag(startWidth: number, deltaX: number, side: 
 	return clampWidth(side === "left" ? startWidth + deltaX : startWidth - deltaX, limits);
 }
 
+/** How far Shift and an arrow key move the side panel's edge, in pixels. */
+export const SIDE_PANEL_BIG_STEP = 64;
+
 /**
- * The chops panel's width after a key on its edge. The panel is always to
- * the right of the workspace, so its edge works as a sidebar's on the right
- * does: the arrow pointing at the workspace widens it, within the panel's
- * own limits.
+ * The side panel's width after a key on its edge, which is on its inner
+ * side: the arrows move the edge the way they point, so the arrow pointing
+ * away from the panel's side of the window widens it, within the panel's own
+ * limits, and with Shift in bigger steps. Home and End go to the limits.
  */
-export function chopsWidthAfterKey(width: number, key: string): number | null {
-	return sidebarWidthAfterKey(width, key, "right", CHOPS_LIMITS);
+export function chopsWidthAfterKey(width: number, key: string, side: SidebarSide = "right", big = false): number | null {
+	if (!big || (key !== "ArrowLeft" && key !== "ArrowRight")) return sidebarWidthAfterKey(width, key, side, CHOPS_LIMITS);
+	const widen = side === "left" ? "ArrowRight" : "ArrowLeft";
+	return clampWidth(key === widen ? width + SIDE_PANEL_BIG_STEP : width - SIDE_PANEL_BIG_STEP, CHOPS_LIMITS);
 }
 
-/** The chops panel's width while its edge is dragged `deltaX` pixels to the right: a drag to the left widens it. */
-export function chopsWidthAfterDrag(startWidth: number, deltaX: number): number {
-	return sidebarWidthAfterDrag(startWidth, deltaX, "right", CHOPS_LIMITS);
+/** The side panel's width while its edge is dragged `deltaX` pixels to the right: on the right, a drag to the left widens it. */
+export function chopsWidthAfterDrag(startWidth: number, deltaX: number, side: SidebarSide = "right"): number {
+	return sidebarWidthAfterDrag(startWidth, deltaX, side, CHOPS_LIMITS);
 }
 
 /** The tooltip of a repository header: the whole name, which the header may cut short, and where it is. */

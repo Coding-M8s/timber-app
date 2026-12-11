@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	CHANGES_BUTTON_ID, changesButtonHint, describeChangesPanelEmpty, describeChangesViewNotes, diffTabLabel, diffTabTitle, isChangesPanelShortcut, reviewButtonLabel, takesChangesPanelKey,
+	describeChangesPanelEmpty, diffTabLabel, diffTabTitle, isChangesPanelShortcut, reviewButtonLabel, takesChangesPanelKey,
 } from "../src/mainview/changes-panel-format";
 import { settleTabs } from "../src/mainview/file-view-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockFileChange, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { paletteEntries } from "../src/mainview/palette";
+import { railButtonId } from "../src/mainview/side-panel-format";
 import { runPaletteEntry } from "../src/mainview/palette-run";
 import { canToggleSidePanel, changesPanelShown, changesWanted, initialState, offeredSidePanelViews, sidePanelShown, sidePanelView } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
@@ -58,19 +59,19 @@ describe("the side panel's Changes view", () => {
 		expect(changesPanelShown(store.getState())).toBe(true);
 	});
 
-	test("the switch offers Chops, Files, Changes, and Bots, or Files, Changes, and Bots with chops off, which keeps Changes", async () => {
+	test("the rail offers Files, Changes, Chops, and Bots, or Files, Changes, and Bots with chops off, which keeps Changes", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("changes");
 		await settle();
-		const views = (markup: string) => [...markup.matchAll(/class="side-panel-view" aria-pressed="(true|false)">([A-Za-z]+)/g)].map(match => `${match[2]}${match[1] === "true" ? "*" : ""}`);
-		expect(views(render(store))).toEqual(["Chops", "Files", "Changes*", "Bots"]);
-		expect(offeredSidePanelViews(store.getState())).toEqual(["chops", "files", "changes", "bots"]);
+		const views = (markup: string) => [...markup.matchAll(/data-rail-view="([a-z]+)"[^>]* aria-pressed="(true|false)"/g)].map(match => `${match[1]}${match[2] === "true" ? "*" : ""}`);
+		expect(views(render(store))).toEqual(["files", "changes*", "chops", "bots"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "chops", "bots"]);
 		await store.savePreferences({ useChops: false });
 		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "bots"]);
 		expect(changesPanelShown(store.getState())).toBe(true);
 		expect(canToggleSidePanel(store.getState(), "changes")).toBe(true);
 		expect(canToggleSidePanel(store.getState(), "chops")).toBe(false);
-		expect(views(render(store))).toEqual(["Files", "Changes*", "Bots"]);
+		expect(views(render(store))).toEqual(["files", "changes*", "bots"]);
 	});
 
 	test("drawn, it holds Compare with, the base, the counts and Refresh, the files, and the Review section, and reads the changes", async () => {
@@ -87,8 +88,7 @@ describe("the side panel's Changes view", () => {
 		expect(markup).toContain('aria-label="src/deep/b.ts, Modified, Unstaged, 2 lines added, 1 removed"');
 		expect(markup).toContain('<section class="review-panel" aria-label="Review">');
 		expect(markup).toContain('aria-label="Changes panel width"');
-		expect(markup).toContain(`id="${CHANGES_BUTTON_ID}"`);
-		expect(markup).toMatch(new RegExp(`id="${CHANGES_BUTTON_ID}" class="[^"]+" aria-pressed="true"`));
+		expect(markup).toMatch(new RegExp(`id="${railButtonId("changes")}"[^>]* aria-pressed="true"`));
 	});
 
 	test("each file shows its icon before its name, by its own (new) name, in every group, and the row's label is unchanged", async () => {
@@ -280,11 +280,7 @@ describe("words of the Changes view and the diff tab", () => {
 		expect(diffTabTitle({ path: "src/new.ts", previousPath: "src/old.ts" })).toBe("Diff of src/new.ts, renamed from src/old.ts");
 	});
 
-	test("say what the button does, how many notes wait, and when there is no worktree", () => {
-		expect(changesButtonHint(false, false)).toBe("Show changes (Ctrl+Shift+G)");
-		expect(changesButtonHint(true, true)).toBe("Hide changes (Cmd+Shift+G)");
-		expect(describeChangesViewNotes(0)).toBe("");
-		expect(describeChangesViewNotes(2)).toBe(", 2 review notes");
+	test("say what the Review button does, and when there is no worktree", () => {
 		expect(reviewButtonLabel(1)).toBe("Review, 1 review note. Show the Changes view");
 		expect(describeChangesPanelEmpty(true)).toBeNull();
 	});

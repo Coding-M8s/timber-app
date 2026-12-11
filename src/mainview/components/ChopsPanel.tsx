@@ -11,7 +11,7 @@ import {
 	savedChopOrder, soundSaveSaid,
 } from "../chops-panel-steps";
 import {
-	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_FILTER_LABEL, CHOPS_NEW_LABEL, CHOPS_PANEL_ID, CHOPS_PANEL_TITLE, CHOPS_REST_HEADING, CHOPS_TABS,
+	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_FILTER_LABEL, CHOPS_NEW_LABEL, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_TABS,
 	MOVE_CHOP_HINT, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopDropPlace, chopsDragScroll, listedChopArrangement, pendingChopRenames, chopMatches, chopRowMenuItems, chopRowMenuLabel, chopsNewBlockedReason, chopsPanelModel, chopsTabAfterKey, chopsTabLabel,
 	favoriteChopHint, favoriteChopLabel, moveChopLabel, takesChopsPanelKey,
 } from "../chops-panel-format";
@@ -25,14 +25,14 @@ import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-for
 import { ChopFormView, DeleteChopView, FileChopView } from "./ChopEditor";
 import { estimateTerminalSize } from "./TerminalPanel";
 import { WorktreeMenu } from "./WorktreeMenu";
-import { SidePanelTitle, hideSidePanel, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { isMac } from "../platform";
 
 function panelElement(): HTMLElement | null {
 	return document.getElementById(CHOPS_PANEL_ID);
 }
 
-/** Show the chops panel when it is hidden and hide it when it shows, from the title bar button or the shortcut (see ./SidePanel.tsx). */
+/** Show the chops panel when it is hidden and hide it when it shows, from the shortcut (see ./SidePanel.tsx). */
 export function toggleChopsPanel(store: AppStore): boolean {
 	return toggleSidePanel(store, "chops");
 }
@@ -950,29 +950,21 @@ function renderRow(p: Panel, row: ChopsPanelRow) {
 	);
 }
 
-function panelHead(p: Panel) {
+function newChopButton(p: Panel) {
 	return (
-		<div className="chops-panel-head">
-			<SidePanelTitle view="chops" titleId={p.titleId} title={CHOPS_PANEL_TITLE} />
-			<button
-				ref={p.newRef}
-				type="button"
-				className="icon-button chops-panel-new"
-				aria-label={CHOPS_NEW_LABEL}
-				aria-disabled={p.newBlocked !== null}
-				title={p.newBlocked ?? CHOPS_NEW_LABEL}
-				onClick={() => openNew(p)}
-			>
-				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-					<path d="M8 3v10M3 8h10" />
-				</svg>
-			</button>
-			<button type="button" className="icon-button chops-panel-close" aria-label={CHOPS_CLOSE_LABEL} title={CHOPS_CLOSE_LABEL} onClick={() => hideSidePanel(p.store)}>
-				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-					<path d="M4 4l8 8M12 4l-8 8" />
-				</svg>
-			</button>
-		</div>
+		<button
+			ref={p.newRef}
+			type="button"
+			className="icon-button chops-panel-new"
+			aria-label={CHOPS_NEW_LABEL}
+			aria-disabled={p.newBlocked !== null}
+			title={p.newBlocked ?? CHOPS_NEW_LABEL}
+			onClick={() => openNew(p)}
+		>
+			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+				<path d="M8 3v10M3 8h10" />
+			</svg>
+		</button>
 	);
 }
 
@@ -1004,6 +996,7 @@ function panelTools(p: Panel) {
 				placeholder={CHOPS_FILTER_LABEL}
 				aria-label={CHOPS_FILTER_LABEL}
 				aria-controls={listId(p)}
+				data-side-panel-focus=""
 				value={p.query}
 				onChange={event => p.setQuery(event.target.value)}
 			/>
@@ -1071,19 +1064,19 @@ export function offersEmptyNew({ model, newBlocked, editing }: Pick<Panel, "mode
 
 function emptyNewButton(p: Panel) {
 	return offersEmptyNew(p) && (
-		<button type="button" className="button quiet chops-panel-empty-new" onClick={() => openNew(p)}>{CHOPS_NEW_LABEL}</button>
+		<button type="button" className="button quiet chops-panel-empty-new" data-side-panel-focus="state" onClick={() => openNew(p)}>{CHOPS_NEW_LABEL}</button>
 	);
 }
 
 function panelBody(p: Panel) {
 	return (
-		<div className="chops-panel-body">
+		<>
 			{p.editorOnTop && editor(p)}
 			{p.model.failure !== null && <p className="dialog-note">{p.model.failure}</p>}
 			{emptyNote(p)}
 			{emptyNewButton(p)}
 			{p.listed && rowLists(p)}
-		</div>
+		</>
 	);
 }
 
@@ -1112,14 +1105,23 @@ function rowMenu(p: Panel) {
 
 function panelView(p: Panel) {
 	return (
-		<aside id={CHOPS_PANEL_ID} className="chops-panel" data-view="chops" aria-labelledby={p.titleId} tabIndex={-1}>
-			{panelHead(p)}
-			{p.listed && panelTools(p)}
+		<SidePanelShell
+			view="chops"
+			className="chops-view"
+			titleId={p.titleId}
+			closeLabel={CHOPS_CLOSE_LABEL}
+			actions={newChopButton(p)}
+			toolbar={p.listed && panelTools(p)}
+			footer={p.listed && <p id={footerId(p)} className="chops-panel-footer">{p.model.footer}</p>}
+			extra={
+				<>
+					<p className="visually-hidden" role="status" aria-live="polite">{saidText(p.said)}</p>
+					{rowMenu(p)}
+				</>
+			}
+		>
 			{panelBody(p)}
-			{p.listed && <p id={footerId(p)} className="chops-panel-footer">{p.model.footer}</p>}
-			<p className="visually-hidden" role="status" aria-live="polite">{saidText(p.said)}</p>
-			{rowMenu(p)}
-		</aside>
+		</SidePanelShell>
 	);
 }
 
@@ -1163,8 +1165,8 @@ export function ChopsPanel() {
 }
 
 /**
- * Shows or hides the chops panel from the keyboard, as the title bar's
- * Chops button does. It draws nothing. It listens on the window in the
+ * Shows or hides the chops panel from the keyboard, as its rail button
+ * does. It draws nothing. It listens on the window in the
  * capture phase, so it hears the keys of a focused terminal too. The key is
  * taken from the page only when it showed or hid the panel: with chops off,
  * a dialog open, or Timber not ready, it goes on as if the app had no such

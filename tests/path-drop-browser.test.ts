@@ -112,7 +112,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("files dro
 			const { repository, worktree } = ${STORE}.getState().selection;
 			return ${STORE}.getState().repositories.find(candidate => candidate.path === repository).worktrees.find(candidate => candidate.id === worktree).path;
 		})()`);
-		await page.click("#titlebar-files");
+		await page.click("#side-panel-rail-files");
 		await page.until(`document.querySelector('[data-row="README.md"]') !== null`, "the tree was read");
 		for (const [row, path] of [["README.md", `${worktreePath}/README.md`], ["docs", `${worktreePath}/docs`]] as const) {
 			await page.evaluate(`window.written = []`);

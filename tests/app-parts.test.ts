@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { bodyOrder, bodyWidths, zoomStepOf } from "../src/mainview/app-parts";
+import { bodyWidths, panelWidthStyle, zoomStepOf } from "../src/mainview/app-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 
 describe("the window's body", () => {
-	test("sets the side panel's width only while it shows", () => {
-		expect(bodyWidths({ sidebarWidth: 240, chopsWidth: 300 }, true)).toEqual({ "--sidebar-width": "240px", "--chops-width": "300px" } as never);
-		expect(bodyWidths({ sidebarWidth: 240, chopsWidth: 300 }, false)).toEqual({ "--sidebar-width": "240px" } as never);
-	});
-
-	test("puts the sidebar first, or last and reversed on the right", () => {
-		expect(bodyOrder(false, ["sidebar", "resizer"], ["workspace"])).toEqual(["sidebar", "resizer", "workspace"]);
-		expect(bodyOrder(true, ["sidebar", "resizer"], ["workspace"])).toEqual(["workspace", "resizer", "sidebar"]);
+	test("sets the sidebar's width as saved and the side panel's as drawn", () => {
+		expect(bodyWidths({ sidebarWidth: 240 })).toEqual({ "--sidebar-width": "240px" } as never);
+		expect(panelWidthStyle(300)).toEqual({ "--chops-width": "300px" } as never);
 	});
 });
 
