@@ -131,6 +131,44 @@ export function diffFindKey(event: Keys, state: AppState, place: { inFindBar: bo
 export const inTextField = (target: EventTarget | null) =>
 	target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=\"false\"]), .cm-editor") !== null;
 
+/** The class of the diff's search bar. */
+export const FIND_BAR = "diff-find-bar";
+
+/** What the search needs of a page element: where it sits. */
+interface Placed {
+	closest(selector: string): unknown;
+}
+
+/** Where the keyboard goes back to when the bar closes: the element that had it in the diff when the bar opened, or null for the diff's lines. */
+export function focusToReturn<Focused extends Placed>(active: Focused | null, section: { contains(node: NoInfer<Focused>): boolean } | null): Focused | null {
+	if (active === null || section === null || !section.contains(active)) return null;
+	return active.closest(`.${FIND_BAR}`) === null ? active : null;
+}
+
+/** The text selected in the diff's lines, or "" when none is selected there. */
+export function selectedText<Node>(
+	selection: { isCollapsed: boolean; anchorNode: Node | null; focusNode: Node | null; toString(): string } | null,
+	body: { contains(node: Node | null): boolean } | null,
+): string {
+	if (body === null || selection === null || selection.isCollapsed) return "";
+	return body.contains(selection.anchorNode) && body.contains(selection.focusNode) ? selection.toString() : "";
+}
+
+/** The search as the bar shows it. */
+export interface FindState {
+	open: boolean;
+	query: string;
+	caseSensitive: boolean;
+	/** The match stepped to last, kept by its place so it stays put when the matches change. Null until the first step. */
+	stepped: DiffMatch | null;
+}
+
+/** The search once Ctrl+F opened it, with `selected` the text selected in the diff: a new text starts with no match stepped to. */
+export function openedFind(state: FindState, selected: string): FindState {
+	const query = openingQuery(selected, state.query);
+	return { ...state, open: true, query, stepped: query === state.query ? state.stepped : null };
+}
+
 /** The text a search opens with: the selection in the diff, when it is on one line, else what was searched last. */
 export function openingQuery(selected: string, last: string): string {
 	return selected !== "" && !/[\r\n]/.test(selected) ? selected : last;

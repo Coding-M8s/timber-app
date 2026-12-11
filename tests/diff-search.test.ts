@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type DiffMatch, diffFindKey, diffMatches, drawnLineKey, foundByLine, keepCurrent, lineMatches, openingQuery, stepMatch } from "../src/mainview/diff-search";
+import { type DiffMatch, type FindState, diffFindKey, diffMatches, drawnLineKey, focusToReturn, foundByLine, keepCurrent, lineMatches, openedFind, openingQuery, selectedText, stepMatch } from "../src/mainview/diff-search";
 import type { ShownSection } from "../src/mainview/diff-unchanged";
 import { lineSegments } from "../src/mainview/diff-highlight";
 import { initialState } from "../src/mainview/store/state";
@@ -149,5 +149,39 @@ describe("Ctrl+F in the window", () => {
 		expect(openingQuery("value", "old")).toBe("value");
 		expect(openingQuery("two\nlines", "old")).toBe("old");
 		expect(openingQuery("", "old")).toBe("old");
+	});
+});
+
+describe("opening and closing the bar", () => {
+	const closed: FindState = { open: false, query: "value", caseSensitive: false, stepped: null };
+	const stepped = diffMatches([section({ lines: HUNK })], "unified", "value", false)[1]!;
+
+	test("opens with the selection, or the last text, keeping the match stepped to only for the same text", () => {
+		expect(openedFind({ ...closed, stepped }, "")).toEqual({ ...closed, open: true, stepped });
+		expect(openedFind({ ...closed, stepped }, "value")).toEqual({ ...closed, open: true, stepped });
+		expect(openedFind({ ...closed, stepped }, "keep")).toEqual({ ...closed, open: true, query: "keep", stepped: null });
+	});
+
+	/** A pretend element: where it is, and whether it is in the search bar. */
+	const element = (name: string, inBar = false) => ({ name, closest: (selector: string) => (inBar && selector === ".diff-find-bar" ? {} : null) });
+
+	test("gives the keyboard back to where it was in the diff, never to the bar itself, or to the diff's lines", () => {
+		const line = element("line");
+		const inDiff = { contains: (node: { name: string }) => node.name !== "sidebar" };
+		expect(focusToReturn(line, inDiff)).toBe(line);
+		expect(focusToReturn(element("field", true), inDiff)).toBeNull();
+		expect(focusToReturn(element("sidebar"), inDiff)).toBeNull();
+		expect(focusToReturn<ReturnType<typeof element>>(null, inDiff)).toBeNull();
+		expect(focusToReturn(line, null)).toBeNull();
+	});
+
+	test("takes the selection only when it is in the diff's lines", () => {
+		const selection = (anchorNode: string, focusNode = anchorNode, isCollapsed = false) => ({ isCollapsed, anchorNode, focusNode, toString: () => "value" });
+		const body = { contains: (node: string | null) => node !== null && node.startsWith("diff") };
+		expect(selectedText(selection("diff-a", "diff-b"), body)).toBe("value");
+		expect(selectedText(selection("diff-a", "sidebar"), body)).toBe("");
+		expect(selectedText(selection("diff-a", "diff-a", true), body)).toBe("");
+		expect(selectedText(null, body)).toBe("");
+		expect(selectedText(selection("diff-a"), null)).toBe("");
 	});
 });
