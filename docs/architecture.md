@@ -6516,13 +6516,26 @@ Comparing against a backup is a later step.
   pattern so the places are in the line's own text; `diffMatches` walks
   the sections as drawn (`shownSections`), each line in Unified and row by
   row, left then right, in Split (`splitRows`), up to `MAX_MATCHES`, so a
-  gap not opened, which has no lines there, is not searched; `stepMatch`
-  wraps; and `keepCurrent` keeps the match stepped to by its place when
-  the matches change, which holds because opening a gap never moves the
-  index of a hunk or a line. `diffFindKey` decides what Ctrl+F does, as
-  `takesFileStepKey` does for Alt+Up and Alt+Down. The state and the bar
-  are in `src/mainview/components/DiffFind.tsx`, kept in `DiffView` while
-  it shows. `lineSegments` cuts a line at its matches too, and `DiffText`
+  gap not opened, which has no lines there, is not searched.
+  `diffFindKey` decides what Ctrl+F does, as `takesFileStepKey` does for
+  Alt+Up and Alt+Down. The find session (see GLOSSARY.md), the text, Match
+  case, the match stepped to, and where the keyboard goes back to, changes
+  only through `reduceFind`'s named events: `typed`, `caseChanged`, `step`,
+  `opened`, `closed`, and three for the diff shown. `shownEvent` tells them
+  apart: another file is `fileChanged` and another comparison
+  `comparisonChanged`, both of which leave no match stepped to, while other
+  sections of the same diff, read again or with unchanged lines opened or
+  listed, are `contentReread`, which keeps the match stepped to by its
+  place; `currentMatch` finds that place in the matches, or the first one
+  after it, which holds because opening a gap never moves the index of a
+  hunk or a line. Stepping wraps. The helpers behind the events are inside
+  the module, so its tests go through the reducer. `useDiffFind` in
+  `src/mainview/components/DiffFind.tsx` holds the session in
+  `useReducer`, kept in `DiffView` while it shows, and tells it what
+  `shownEvent` finds while drawing, so no frame shows another diff with the
+  old match; that needs the sections to keep their identity while nothing
+  changes, as `useShownSections` memoizes them. The bar is in the same
+  file. `lineSegments` cuts a line at its matches too, and `DiffText`
   draws one `<mark>` around each match's colored pieces; each line gets
   only its own matches, and where the match stepped to starts, so a step
   draws again only the lines it leaves and reaches. Escape in the bar is

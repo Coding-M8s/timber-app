@@ -1,6 +1,6 @@
 # Timber app development guidance
 
-This is the desktop app for Timber: TypeScript on Bun, an Electrobun shell, and a React interface. Read docs/architecture.md and docs/design.md before changing behavior.
+This is the desktop app for Timber: TypeScript on Bun, an Electrobun shell, and a React interface. Read docs/architecture.md and docs/design.md before changing behavior. GLOSSARY.md says what the app's own words mean (worktree, arena, chop, find session, and the rest); use them as it does, and add or fix an entry when a change adds a term or gives one a new meaning.
 
 - Keep README.md short, tidy, and useful: quick start, everyday commands, and links. Put detailed explanations in focused docs and link to them instead of expanding the README.
 - The interface talks only to the `Engine` contract in src/shared/engine.ts. Add a capability there first, then implement it in the Bun main process and in the mock engine, with tests. Keep src/shared/rpc.ts in step.
