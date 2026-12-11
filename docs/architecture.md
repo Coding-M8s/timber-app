@@ -1019,13 +1019,19 @@ workflow's `post_create` scripts after the ordinary ones.
 - **A workflow that is gone.** Removed from the settings between listing and
   creating, it fails with Timber's diagnostic shown as it is ("Unknown
   workflow. ..."), and nothing is created.
-- **Its agent** replaces the app's agent. Timber still runs with
-  `--no-agent`, and the app starts the agent itself, as below. A workflow
-  that sets a command (`agent = { command, args }`) starts that command in
-  place of the picked agent; one that turns the agent off
-  (`agent = false`) starts none; one that leaves the agent unset leaves
-  the pick as it was. While a workflow decides, the Agent field is locked
-  to what it decided and says why. A workflow the dialog cannot look up,
+- **Its agent** is the default of the Agent field, and the person can pick
+  another (issue 769). Timber still runs with `--no-agent`, and the app
+  starts the agent itself, as below. A workflow that sets a command
+  (`agent = { command, args }`) defaults the field to an option named after
+  it, "The <name> workflow's agent", which starts that command in place of
+  the app's agents; one that turns the agent off (`agent = false`) defaults
+  it to None; one that leaves the agent unset leaves the pick as it was.
+  While a workflow decides, the field still lists every saved agent, the
+  multiplexers, and None, and a pick there is that workflow's override,
+  with the workflow's prompt in a Prompt field for a saved agent:
+  kept per workflow name in the dialog controller (`overrides`), so another
+  workflow shows its own default, and the shared pick is untouched. The
+  workflow's setup scripts run whatever starts. A workflow the dialog cannot look up,
   such as a kept one the list has lost, leaves the field to the pick; the
   field and the footer say that the workflow's agent starts instead if it
   sets one.
@@ -1130,15 +1136,26 @@ with `--no-agent`. The app starts the picked agent itself
   selects the worktree, shows the Workspace tab, and calls `openTerminal`
   with the agent's name, so the main process takes the command from the
   saved Settings, never from the dialog, or, with a workflow picked, with
-  `workflowAgent: { workflow, agent? }`. `agent` is the picked agent's
-  name, sent only when the dialog left the field to the pick. The main
-  process then reads the workflow again from Timber, through the same read
+  `workflowAgent: { workflow, agent?, override? }`. `agent` is the picked
+  agent's name, sent when the dialog left the field to the pick, or with
+  `override: true` when the person picked it in place of what the workflow
+  decides (`overridesWorkflow` in `src/shared/open-request.ts`): then the
+  main process (`workflowOf`) does not read the workflow at all, and
+  `workflowAgentOf` answers the picked agent, which starts from Settings as
+  any saved agent does. With `prompt` beside `override`, the workflow's
+  prompt as the dialog's Prompt field had it (`workflowPromptOf`, then the
+  person's edit), `checkOpenRequest` makes it the session's prompt chop
+  (`workflowPromptChopOf`): sent with Enter once the agent is ready, and
+  refused beside another chop or a review, or as text `pasteProblem`
+  refuses. A multiplexer is never named there: it starts as a
+  plain `multiplexer` request, the workflow's setup still beside it.
+  Otherwise the main process reads the workflow again from Timber, through the same read
   as `listWorkflows`, and starts what it reports now: a command starts as
   Timber reports it, even if it changed or was unset when picked; a
   workflow that turns the agent off starts nothing. Otherwise the picked
   agent named with it starts, as the field showed, even when the workflow
-  is gone or cannot be read. A locked field names no picked agent, so then
-  nothing starts, with the reason in the pane: it never falls back to an
+  is gone or cannot be read. The workflow's own agent, the field's default,
+  names no picked agent, so then nothing starts, with the reason in the pane: it never falls back to an
   agent the person did not see. The session starts at 80 by 24 and
   the pane fits it once it shows. An agent that cannot start is shown in the
   worktree's pane as for the "+" menu, never as a failure of the dialog: the

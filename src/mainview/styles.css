@@ -5242,9 +5242,14 @@ pre:focus-visible {
 	}
 }
 
-/* New worktree and Start work: one height for every mode and step, as tall as New branch with its Agent field. */
+/*
+ * New worktree and Start work: one height for every mode and step, tall and wide enough that Existing branch with a
+ * workflow that sets an agent, its Agent field, and the footer's setup and agent lines all show unscrolled where the
+ * window has room. A shorter window still caps it (`.dialog.steady`).
+ */
 .worktree-dialog {
-	--steady-height: 760px;
+	--steady-height: 900px;
+	width: min(600px, calc(100% - 32px));
 }
 
 /* The setup wizard: one step of Timber's settings at a time, then a last look before the one save. */
@@ -8815,7 +8820,8 @@ pre:focus-visible {
  * Runs, and Remove share the next, and wrap onto more lines when the window
  * is too narrow for them. Nothing in a group is wider than the dialog.
  */
-.arena-task {
+.arena-task,
+.workflow-prompt {
 	height: auto;
 	padding: 7px 9px;
 	resize: vertical;

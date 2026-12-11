@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { ArenaLaunch } from "../src/shared/arenas";
 import {
 	attemptLaunchOf, checkOpenRequest, chopRequestProblem, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, reviewChopOf, savedAgentCalled, setupCommandOf,
-	workflowAgentOf, workflowRequestReadable,
+	overridesWorkflow, workflowAgentOf, workflowPromptChopOf, workflowRequestReadable,
 } from "../src/shared/open-request";
 import type { TimberStatus } from "../src/shared/model";
 import type { WorkflowAgent, WorkflowList } from "../src/shared/workflows";
-import type { OpenTerminalRequest } from "../src/shared/terminal";
+import { type OpenTerminalRequest, PASTE_TEXT_LIMIT } from "../src/shared/terminal";
 
 const request = (more: Partial<OpenTerminalRequest> = {}): OpenTerminalRequest => ({ repository: "/repo", worktree: "/repo", cols: 80, rows: 24, ...more });
 const id = "0b6a9f43-6d5f-4b0e-9b1c-2f9a6c1d3e4f";
@@ -66,6 +66,16 @@ describe("workflowRequestReadable", () => {
 		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: 3 as unknown as string } }))).toBe(false);
 		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review" }, agent: "Claude" }))).toBe(false);
 		expect(workflowRequestReadable(request({ workflowAgent: null as unknown as { workflow: string } }))).toBe(false);
+		// An override is only `true`, and only with a picked agent's name (issue 769).
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "Claude", override: true } }))).toBe(true);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", override: true } }))).toBe(false);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "", override: true } }))).toBe(false);
+		// A prompt only with an override, and never blank.
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "Claude", override: true, prompt: "Review it" } }))).toBe(true);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "Claude", prompt: "Review it" } }))).toBe(false);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "Claude", override: true, prompt: " " } }))).toBe(false);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "Claude", override: true, prompt: 3 as unknown as string } }))).toBe(false);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "Claude", override: "yes" as unknown as true } }))).toBe(false);
 	});
 });
 
@@ -81,6 +91,22 @@ describe("checkOpenRequest", () => {
 			ok: false, result: { outcome: "failed", message: "The request for a workflow's agent cannot be read. Nothing was started." },
 		});
 		expect(checkOpenRequest(request({ agent: "a", review: "look" }), undefined, undefined)).toEqual({ ok: true, chop: { kind: "prompt", text: "look", review: true } });
+	});
+});
+
+describe("workflowPromptChopOf (issue 769)", () => {
+	const override = (prompt?: string) => request({ workflowAgent: { workflow: "review", agent: "Claude", override: true, ...(prompt === undefined ? {} : { prompt }) } });
+
+	test("an override's prompt becomes a prompt chop, sent with Enter; none keeps the chop as it was", () => {
+		expect(checkOpenRequest(override("Review the open PR"), undefined, undefined)).toEqual({ ok: true, chop: { kind: "prompt", text: "Review the open PR" } });
+		expect(workflowPromptChopOf(override(), undefined)).toEqual({ ok: true, chop: undefined });
+	});
+
+	test("never beside a chop or a review, and never a text that cannot be pasted", () => {
+		expect(workflowPromptChopOf(override("Review"), { kind: "prompt", text: "other" })).toMatchObject({ ok: false, result: { outcome: "failed" } });
+		expect(checkOpenRequest({ ...override("Review"), review: "notes" }, undefined, undefined)).toMatchObject({ ok: false });
+		const bad = workflowPromptChopOf(override("x".repeat(PASTE_TEXT_LIMIT + 1)), undefined);
+		expect(bad.ok || bad.result.outcome === "opened" ? null : bad.result.message).toStartWith("The workflow's prompt cannot be sent:");
 	});
 });
 
@@ -182,6 +208,17 @@ describe("workflowAgentOf", () => {
 
 	test("a workflow that starts no agent starts nothing, even with a pick", () => {
 		expect(workflowAgentOf(of("Claude"), listing({ kind: "none" }))).toEqual({ ok: false, result: { outcome: "not-configured", message: "The review workflow now starts no agent (agent = false). Nothing was started." } });
+	});
+
+	test("an override starts the picked agent whatever the workflow sets, and needs no list (issue 769)", () => {
+		const override = { repository: "/repo", workflowAgent: { workflow: "review", agent: "Claude", override: true as const } };
+		expect(workflowAgentOf(override, listing(command))).toEqual({ ok: true, command: null, picked: "Claude" });
+		expect(workflowAgentOf(override, listing({ kind: "none" }))).toEqual({ ok: true, command: null, picked: "Claude" });
+		expect(workflowAgentOf(override, null)).toEqual({ ok: true, command: null, picked: "Claude" });
+		expect(overridesWorkflow(override.workflowAgent)).toBe(true);
+		expect(overridesWorkflow({ agent: "Claude" })).toBe(false);
+		// Without an override, a list that was not read starts nothing.
+		expect(workflowAgentOf(of("Claude"), null)).toMatchObject({ ok: false, result: { outcome: "failed" } });
 	});
 
 	test("with no command from Timber, the pick, else why nothing starts", () => {

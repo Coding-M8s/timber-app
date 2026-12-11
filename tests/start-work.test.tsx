@@ -334,6 +334,22 @@ describe("Start work in the mock app", () => {
 		expect(dialog.store.getState().terminals.map(session => session.name)).toContain("Codex");
 	});
 
+	test("with a workflow that sets an agent, another agent picked in its place starts after the workflow's setup (issue 769)", async () => {
+		const dialog = await startWork(engine => boardIssue(engine, "github", "42"));
+		await dialog.controller.readWorkflows();
+		dialog.model.edit({ workflow: "review" });
+		const mode = () => startWorkMode(dialog.model, dialog.model.getState(), dialog.store.getState().repositories.find(candidate => candidate.path === TIMBER)!, dialog.card, "github:42", createSubmission(() => {}), dialog.controller.getState().workflows);
+		expect(dialog.controller.plan(mode().workflow)).toMatchObject({ source: "workflow", kind: "command" });
+		dialog.controller.pickAgent("Codex", mode().workflow);
+		expect(dialog.controller.plan(mode().workflow)).toMatchObject({ source: "override", agent: { name: "Codex" } });
+		expect(await dialog.controller.submit(mode())).toBe(true);
+		await settle();
+		const names = dialog.store.getState().terminals.map(session => session.name);
+		expect(names).toContain("Setup");
+		expect(names).toContain("Codex");
+		expect(names).not.toContain("review");
+	});
+
 	test("GitHub, unassigned: the footer shows --assign first, and the worktree it creates is linked, selected, and assigned", async () => {
 		const dialog = await startWork(engine => boardIssue(engine, "github", "42"));
 		const command = "timber new --assign --no-setup --result-file <temporary file> --no-editor --no-agent -- github:42";

@@ -139,6 +139,16 @@ describe("workflowLaunchOf", () => {
 		expect(failedWith(await workflowLaunchOf(of("Grok"), agents, listing(workflow({ kind: "not-set" }))))).toStartWith(`No agent called "Grok"`);
 	});
 
+	test("an override starts the picked agent and never reads the workflow (issue 769)", async () => {
+		let reads = 0;
+		const counted = async () => (reads += 1, workflow({ kind: "command", command: "codex", args: ["-q"] }));
+		expect(await workflowLaunchOf({ ...base, workflowAgent: { workflow: "review", agent: "Claude", override: true } }, agents, counted)).toEqual({ ok: true, launch: null, agent: claude });
+		expect(reads).toBe(0);
+		// An override naming an agent no longer saved starts nothing, never the workflow's command.
+		expect(failedWith(await workflowLaunchOf({ ...base, workflowAgent: { workflow: "review", agent: "Grok", override: true } }, agents, counted))).toStartWith(`No agent called "Grok"`);
+		expect(reads).toBe(0);
+	});
+
 	test("without a pick: the list cannot be read, the workflow is gone, or it sets no agent", async () => {
 		expect(failedWith(await workflowLaunchOf(of(), agents, async () => { throw new Error("boom"); }))).toBe("Could not read the agent of the review workflow: boom. Nothing was started.");
 		expect(failedWith(await workflowLaunchOf(of(), agents, async () => { throw "odd"; }))).toBe("Could not read the agent of the review workflow: odd. Nothing was started.");

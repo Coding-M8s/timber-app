@@ -204,10 +204,16 @@ export interface OpenTerminalRequest {
 	 * there only, never from the request. With `agent`, the name of an agent
 	 * in the saved Settings, that agent starts unless Timber reports then
 	 * that the workflow sets an agent or turns it off, as the person saw in
-	 * the dialog. Not together with the
-	 * top-level `agent`, `timberWorktreeSetup`, or `arenaAttempt`.
+	 * the dialog. With `override: true`, which needs `agent`, the person
+	 * picked that agent in place of the workflow's (issue 769): it starts,
+	 * and the workflow's agent is not read at all. With `prompt` too, only
+	 * with `override`, that text is sent to the picked agent once it is
+	 * ready, with Enter, as a prompt chop is: the workflow's prompt as the
+	 * person saw and edited it in the dialog. Not together with the
+	 * top-level `agent`, `timberWorktreeSetup`, or `arenaAttempt`, a chop,
+	 * or a review.
 	 */
-	workflowAgent?: { workflow: string; agent?: string };
+	workflowAgent?: { workflow: string; agent?: string; override?: true; prompt?: string };
 	/**
 	 * For an agent from Settings: the conversation to go back to, as saved
 	 * when the app last quit. Only a UUID is read. The main process resumes

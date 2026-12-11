@@ -1702,6 +1702,23 @@ sleep 5
 				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: null, name: null });
 			});
 
+			test("an override starts the picked agent from Settings and never reads the workflow (issue 769)", async () => {
+				let reads = 0;
+				sessions = startWithAgents({ workflows: async () => (reads += 1, { ok: true, workflows: [{ name: "loop-review", description: null, agent: { kind: "command", command: "claude", args: ["/loop-review"] } }] }) });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review", agent: "Claude Code", override: true } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(reads).toBe(0);
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: null, agent: "Claude Code" });
+			});
+
+			test("an override's prompt waits to be sent to the picked agent, as a prompt chop does", async () => {
+				sessions = startWithAgents({ workflows: listing({ kind: "command", command: "claude", args: ["/loop-review"] }) });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review", agent: "Claude Code", override: true, prompt: "/loop-review" } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session).toMatchObject({ kind: "agent", prompt: { state: "pending" } });
+				expect(result.session.prompt).not.toHaveProperty("what");
+			});
+
 			test("a workflow that starts an agent from Settings is no workflow's own agent", async () => {
 				sessions = startWithAgents({ workflows: listing({ kind: "not-set" }) });
 				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review", agent: "Claude Code" } });

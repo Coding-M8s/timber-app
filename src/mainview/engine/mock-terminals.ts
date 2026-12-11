@@ -27,7 +27,7 @@ import {
 import { notFoundOnPath } from "../../shared/search-path";
 import type { WorkflowList } from "../../shared/workflows";
 import {
-	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
 } from "../../shared/open-request";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 
@@ -335,13 +335,14 @@ export function setupOf(
  * Settings to start, which is `agent` unless the pick is used.
  */
 export async function workflowLaunchOf(
-	request: OpenTerminalRequest & { workflowAgent: { workflow: string; agent?: string } },
+	request: OpenTerminalRequest & { workflowAgent: { workflow: string; agent?: string; override?: true } },
 	agents: () => readonly AgentSetting[],
 	workflows: (repository: string) => Promise<WorkflowList>,
 ): Promise<{ ok: true; launch: MockLaunch | null; agent: AgentSetting | null } | OpenRefusal> {
 	const { workflowAgent } = request;
 	const name = workflowAgent.workflow;
-	const list = await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${error instanceof Error ? error.message : String(error)}.` }));
+	// An override (issue 769) starts the picked agent, and the workflow is not read.
+	const list = overridesWorkflow(workflowAgent) ? null : await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${error instanceof Error ? error.message : String(error)}.` }));
 	const chosen = workflowAgentOf(request, list);
 	if (!chosen.ok) return chosen;
 	if (chosen.command !== null) {

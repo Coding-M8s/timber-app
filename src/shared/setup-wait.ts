@@ -28,8 +28,10 @@ const waits = (table: unknown): boolean =>
 /**
  * The wait rule of the settings that apply to a repository. A table replaces
  * a table whole in Timber, so a workflow's agent table that leaves
- * `wait_for_setup` out does not wait, whatever `[agent]` says. A table
- * switched off (`false`) starts no agent, so it waits for nothing.
+ * `wait_for_setup` out does not wait, whatever `[agent]` says. An ordinary
+ * table switched off (`false`) starts no agent, so it waits for nothing. A
+ * workflow's switched off is no table of its own: an agent picked in its
+ * place (issue 769) follows `[agent]`, as a workflow without one does.
  */
 export function setupWaitOf(effective: TimberValues): SetupWait {
 	const workflows: Record<string, boolean | null> = {};
@@ -37,7 +39,7 @@ export function setupWaitOf(effective: TimberValues): SetupWait {
 	if (typeof named === "object" && named !== null) {
 		for (const [name, workflow] of Object.entries(named as Record<string, unknown>)) {
 			const agent = typeof workflow === "object" && workflow !== null ? (workflow as { agent?: unknown }).agent : undefined;
-			workflows[name] = agent === undefined ? null : waits(agent);
+			workflows[name] = agent === undefined || agent === false ? null : waits(agent);
 		}
 	}
 	return { agent: waits(effective.agent), workflows };

@@ -108,7 +108,7 @@ import { describeCleanUpEnded } from "../clean-up-format";
 import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
-import { workflowAgentLabel } from "../agent-format";
+import { requestedWorkflowAgentLabel } from "../agent-format";
 import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackground, sessionAgentLabel, setupWaitReason } from "../setup-format";
 import { type SetupWait, readSetupWaitWith, waitsForSetup } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
@@ -1434,7 +1434,7 @@ function agentRequest(agent: SessionAgent, preferences: Pick<AppState["preferenc
 	// A saved name that is a multiplexer, and no agent, starts a multiplexer (names differ across both lists).
 	if (agent.kind === "saved" && !preferences.agents.some(saved => saved.name === agent.name) && preferences.multiplexers.some(saved => saved.name === agent.name)) return { multiplexer: agent.name };
 	if (agent.kind === "saved") return { agent: agent.name };
-	return { workflowAgent: { workflow: agent.workflow, ...(agent.agent === undefined ? {} : { agent: agent.agent }) } };
+	return { workflowAgent: { workflow: agent.workflow, ...(agent.agent === undefined ? {} : { agent: agent.agent }), ...(agent.override === true ? { override: true as const } : {}), ...(agent.override === true && agent.prompt !== undefined ? { prompt: agent.prompt } : {}) } };
 }
 
 /** The dialogs that do not open on a worktree Timber is removing. */
@@ -5341,7 +5341,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return null;
 		let opened: string | null = null;
 		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, setup, or Timber resolving a rebase.
-		const agent = request.agent ?? request.multiplexer ?? (request.workflowAgent ? workflowAgentLabel(request.workflowAgent.workflow) : null) ?? timberCommandName(request);
+		const agent = request.agent ?? request.multiplexer ?? (request.workflowAgent ? requestedWorkflowAgentLabel(request.workflowAgent) : null) ?? timberCommandName(request);
 		const asking = track({ kind: "open-terminal", worktree: key, agent }, async () => {
 			let message: string;
 			let command: string | null = null;

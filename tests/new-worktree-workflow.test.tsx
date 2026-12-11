@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
-import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
+import { WORKFLOW_AGENT_OPTION, createWorktreeDialogController, pickOfOption } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { existingBranchMode } from "../src/mainview/components/worktree-modes/existing-branch";
 import { createExistingBranchForm } from "../src/mainview/components/worktree-modes/existing-branch-form";
 import { newBranchMode } from "../src/mainview/components/worktree-modes/new-branch";
@@ -56,7 +56,7 @@ async function openedDialog(path = TIMBER, engine = createMockEngine()) {
 		<WorktreeDialogFrame repositoryAgent={null}
 			repository={repository} modes={modes()} selected={controller.getState().selected} submission={submission.getState()}
 			agents={store.getState().preferences.agents} agentLocations={store.getState().agentLocations} plan={controller.plan}
-			onSelect={controller.select} onPickAgent={controller.pickAgent} onSubmit={mode => void controller.submit(mode)} onClose={() => {}}
+			onSelect={controller.select} onPickAgent={controller.pickAgent} onEditPrompt={controller.editPrompt} onSubmit={mode => void controller.submit(mode)} onClose={() => {}}
 		/>,
 	);
 	const submit = async () => {
@@ -358,12 +358,12 @@ describe("a workflow that sets the agent", () => {
 		]);
 	});
 
-	test("a workflow that turns the agent off starts none, and the field says so, locked", async () => {
+	test("a workflow that turns the agent off starts none by default, and the field says so and can still be changed", async () => {
 		const { model, render, submit, store } = await withCodex();
 		model.edit({ name: "feat/login", workflow: "triage" });
 		const markup = render();
-		expect(markup).toContain('<select class="field-input" name="agent" disabled=""><option value="" selected="">None (set by the workflow)</option></select>');
-		expect(markup).toContain("The triage workflow turns the agent off, so none starts. It cannot be changed here.");
+		expect(markup).toContain('<select class="field-input" name="agent"><option value="Claude Code">Claude Code</option><option value="Codex">Codex</option><option value="" selected="">None (set by the workflow)</option></select>');
+		expect(markup).toContain("The triage workflow turns the agent off, so none starts. Pick an agent to start one anyway. The triage workflow&#x27;s setup scripts still run.");
 		// Only setup follows.
 		expect(markup.split("Command that will start next").length).toBe(2);
 		expect(await submit()).toBe(true);
@@ -381,16 +381,126 @@ describe("a workflow that sets the agent", () => {
 		expect(names(store)).toEqual(["Setup", "Codex"]);
 	});
 
-	test("the field is locked to the workflow's command, and the pick is back once the workflow is not", async () => {
+	test("the field defaults to the workflow's agent and can be changed, and the pick is back once the workflow is not", async () => {
 		const { model, render } = await withCodex();
 		model.edit({ name: "feat/login", workflow: "review" });
-		const locked = render();
-		expect(locked).toContain('<select class="field-input" name="agent" disabled=""><option value="" selected="">claude --permission-mode plan</option></select>');
-		expect(locked).toContain("Set by the review workflow, so it cannot be changed here.");
+		const defaulted = render();
+		expect(defaulted).toContain(`<select class="field-input" name="agent"><option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent</option><option value="Claude Code">Claude Code</option><option value="Codex">Codex</option><option value="">None</option></select>`);
+		expect(defaulted).toContain("Set by the review workflow: it starts in place of the app&#x27;s agents, once this dialog has created the worktree. Pick another agent to start that one instead. The review workflow&#x27;s setup scripts still run.");
+		expect(defaulted).not.toContain("disabled");
 		model.edit({ workflow: null });
-		const free = render();
-		expect(free).not.toContain("disabled");
-		expect(free).toContain('<option value="Codex" selected="">Codex</option>');
+		expect(render()).toContain('<option value="Codex" selected="">Codex</option>');
+	});
+
+	describe("another agent picked in place of the workflow's (issue 769)", () => {
+		test("starts that agent after setup, with the workflow's setup, and the request names it as an override, never a command", async () => {
+			const { model, render, submit, store, requests, controller } = await withCodex();
+			model.edit({ name: "feat/login", workflow: "review" });
+			controller.pickAgent("Claude Code", "review");
+			const markup = render();
+			expect(markup).toContain('<option value="Claude Code" selected="">Claude Code</option>');
+			expect(markup).toContain("Starts in place of the review workflow&#x27;s agent, once this dialog has created the worktree. The review workflow&#x27;s setup scripts still run.");
+			expect(markup).toContain("timber open --setup --workflow review --no-editor --no-agent -- &lt;worktree&gt;");
+			expect(markup).toContain("And starts Claude Code in the new worktree");
+			expect(markup).not.toContain(">claude --permission-mode plan</pre>");
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(names(store)).toEqual(["Setup", "Claude Code"]);
+			expect(requests.find(request => request.timberWorktreeSetup !== undefined)?.timberWorktreeSetup).toEqual({ workflow: "review" });
+			expect(requests.filter(request => request.timberWorktreeSetup === undefined)).toEqual([
+				{ repository: TIMBER, worktree: NEW_PATH, cols: 80, rows: 24, workflowAgent: { workflow: "review", agent: "Claude Code", override: true } },
+			]);
+		});
+
+		test("the workflow's prompt shows in a Prompt field, can be edited, and is sent to the picked agent with Enter", async () => {
+			const engine = createMockEngine();
+			engine.setWorkflows(TIMBER, { ok: true, workflows: sampleWorkflows.map(workflow => workflow.name === "review" ? { ...workflow, agent: { kind: "command", command: "claude", args: ["--permission-mode", "plan", "Review the open PR"] } } : workflow) });
+			const { model, render, submit, store, requests, controller } = await withCodex(engine);
+			model.edit({ name: "feat/login", workflow: "review" });
+			// The workflow's own agent shows no Prompt field: its prompt is part of its command.
+			expect(render()).not.toContain('name="workflow-prompt"');
+			controller.pickAgent("Claude Code", "review");
+			const markup = render();
+			expect(markup).toContain('name="workflow-prompt" rows="3">Review the open PR</textarea>');
+			expect(markup).toContain("The review workflow&#x27;s prompt, read from its agent&#x27;s arguments. Sent to Claude Code with Enter once it is ready; empty sends nothing.");
+			expect(markup).toContain("Then sends the review workflow&#x27;s prompt to Claude Code once it is ready, with Enter:");
+			controller.editPrompt("Review only the login form", "review");
+			expect(render()).toContain(">Review only the login form</textarea>");
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(names(store)).toEqual(["Setup", "Claude Code"]);
+			expect(requests.filter(request => request.timberWorktreeSetup === undefined)).toEqual([
+				{ repository: TIMBER, worktree: NEW_PATH, cols: 80, rows: 24, workflowAgent: { workflow: "review", agent: "Claude Code", override: true, prompt: "Review only the login form" } },
+			]);
+			expect(store.getState().terminals[1]?.prompt).toBeDefined();
+		});
+
+		test("starts the picked agent even when the workflow's command changed by the time it starts: the workflow is not read", async () => {
+			const engine = createMockEngine();
+			const { newWorktree } = engine;
+			engine.newWorktree = async request => {
+				const result = await newWorktree(request);
+				engine.setWorkflows(TIMBER, { ok: true, workflows: sampleWorkflows.map(workflow => workflow.name === "review" ? { ...workflow, agent: { kind: "command", command: "codex", args: ["--fresh"] } } : workflow) });
+				return result;
+			};
+			const { model, submit, store, controller } = await withCodex(engine);
+			model.edit({ name: "feat/login", workflow: "review" });
+			controller.pickAgent("Claude Code", "review");
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(names(store)).toEqual(["Setup", "Claude Code"]);
+		});
+
+		test("a saved agent can be picked for a workflow that turns the agent off", async () => {
+			const { model, render, submit, store, controller } = await withCodex();
+			model.edit({ name: "feat/login", workflow: "triage" });
+			controller.pickAgent("Codex", "triage");
+			expect(render()).toContain("Starts although the triage workflow turns the agent off, once this dialog has created the worktree.");
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(names(store)).toEqual(["Setup", "Codex"]);
+		});
+
+		test("None in place of the workflow's command starts setup only", async () => {
+			const { model, render, submit, store, controller } = await withCodex();
+			model.edit({ name: "feat/login", workflow: "review" });
+			controller.pickAgent(null, "review");
+			const markup = render();
+			expect(markup).toContain('<option value="" selected="">None</option>');
+			expect(markup).toContain("No agent starts in place of the review workflow&#x27;s agent.");
+			expect(markup.split("Command that will start next").length).toBe(2);
+			expect(await submit()).toBe(true);
+			await sessionCommands(store);
+			expect(names(store)).toEqual(["Setup"]);
+		});
+
+		test("a pick made while the list cannot say what the workflow sets is kept once it can", async () => {
+			const engine = createMockEngine();
+			const { listWorkflows } = engine;
+			let failing = true;
+			engine.listWorkflows = repository => failing ? Promise.resolve({ ok: false as const, message: "Invalid TOML." }) : listWorkflows(repository);
+			const { controller } = await withCodex(engine);
+			controller.pickAgent("Claude Code", "review");
+			expect(controller.plan("review")).toMatchObject({ source: "pick", unread: true, agent: { name: "Claude Code" } });
+			failing = false;
+			await controller.readWorkflows();
+			expect(controller.plan("review")).toMatchObject({ source: "override", agent: { name: "Claude Code" } });
+		});
+
+		test("each workflow keeps its own override, the shared pick stays, and the workflow's option takes the default back", async () => {
+			const { model, render, controller } = await withCodex();
+			model.edit({ name: "feat/login", workflow: "review" });
+			controller.pickAgent("Claude Code", "review");
+			model.edit({ workflow: "triage" });
+			expect(render()).toContain('<option value="" selected="">None (set by the workflow)</option>');
+			model.edit({ workflow: null });
+			expect(render()).toContain('<option value="Codex" selected="">Codex</option>');
+			model.edit({ workflow: "review" });
+			expect(render()).toContain('<option value="Claude Code" selected="">Claude Code</option>');
+			controller.pickAgent(pickOfOption(WORKFLOW_AGENT_OPTION), "review");
+			expect(render()).toContain(`<option value="${WORKFLOW_AGENT_OPTION}" selected="">The review workflow&#x27;s agent</option>`);
+			expect(controller.getState().overrides).toEqual({});
+		});
 	});
 
 	test("a workflow whose command changed after it was picked starts the command Timber reports now", async () => {
