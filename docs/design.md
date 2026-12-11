@@ -1918,9 +1918,13 @@ logins. The app never reads a tracker login and never signs in.
   it when a worktree is chosen by any route but the arrows in the sidebar: a
   click, Enter, or Space on its row, its chip, the command palette (also for
   the worktree already shown), the issues board, or the jump to the next
-  waiting session, and when the app starts a session. Arrows in the sidebar
-  keep the keyboard in the sidebar, and arrows on the chips keep it on the
-  chips. When the window gets the focus back, by Alt+Tab or a click from
+  waiting session, and when the app starts a session. A click, Enter, or
+  Space on the Workspace tab gives it to the shown session's terminal too,
+  also when that tab already shows; with no session there it stays on the
+  tab. With several panes, the focused pane's shown session takes it. Arrows
+  in the sidebar keep the keyboard in the sidebar, arrows on the chips keep
+  it on the chips, and the arrows, Home, and End in the tab row keep it on
+  the tabs. When the window gets the focus back, by Alt+Tab or a click from
   another app, the keyboard goes back where it was while that still shows.
   Otherwise the open file's editor takes it on a File tab, or the shown
   session's terminal on the Workspace tab, also after a click that brought

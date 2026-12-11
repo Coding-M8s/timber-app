@@ -1,4 +1,4 @@
-import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
+import { SETTINGS_SECTIONS, type WorkspaceTab } from "../src/mainview/store/state";
 import { describe, expect, test } from "bun:test";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -7,6 +7,7 @@ import { Sidebar } from "../src/mainview/components/Sidebar";
 import { createMockEngine, sampleRepositories, sampleStatesRepository, sampleTimberStatuses, sampleUnavailableRepository } from "../src/mainview/engine/mock";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
+import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import { defaultThemeChoice, findTheme } from "../src/shared/theme";
 
 const settle = () => Bun.sleep(0);
@@ -286,6 +287,70 @@ describe("workspace", () => {
 		} finally {
 			Reflect.deleteProperty(globalThis, "document");
 		}
+	});
+
+	test("a click on the Workspace tab asks for the keyboard in the shown terminal, and the arrows do not", async () => {
+		const { store } = await startedStore();
+		const worktree = store.getState().selection!.worktree;
+		const listed = sampleRepositories[0]!;
+		await store.openTerminal({ repository: listed.path, worktree: listed.worktrees.find(candidate => candidate.id === worktree)!.path, cols: 80, rows: 24 });
+		await settle();
+		const { Workspace } = await import("../src/mainview/components/Workspace");
+		let elements: ReactElement<Record<string, unknown>>[] = [];
+		function Probe() {
+			elements = elementsIn(Workspace());
+			return null;
+		}
+		const draw = () => renderToStaticMarkup(<StoreProvider store={store}><Probe /></StoreProvider>);
+		const workspaceTab = () => (draw(), elements.find(element => element.props.id === "tab-workspace")!);
+		// The wish is the window's one: forget any an earlier test left, and let the timer that asks for it run.
+		takeTerminalFocus(worktree);
+		const asked = async () => {
+			await Bun.sleep(5);
+			return takeTerminalFocus(worktree);
+		};
+
+		// From the Pull request tab, and again while the Workspace tab shows.
+		store.showTab("pull-request");
+		(workspaceTab().props.onClick as () => void)();
+		expect(store.getState().tab).toBe("workspace");
+		expect(await asked()).toBe(true);
+		(workspaceTab().props.onClick as () => void)();
+		expect(await asked()).toBe(true);
+
+		// The arrows, Home, and End show the tab they reach, onto the Workspace tab too, and leave the keyboard on the tabs.
+		Object.assign(globalThis, { document: { getElementById: () => null } });
+		try {
+			const presses: [WorkspaceTab, string, WorkspaceTab][] = [["pull-request", "ArrowLeft", "workspace"], ["pull-request", "Home", "workspace"], ["workspace", "End", "pull-request"]];
+			for (const [from, key, to] of presses) {
+				store.showTab(from);
+				draw();
+				const tablist = elements.find(element => element.props.role === "tablist")!;
+				(tablist.props.onKeyDown as (event: unknown) => void)({ key, preventDefault: () => {} });
+				expect(store.getState().tab).toBe(to);
+				expect(await asked()).toBe(false);
+			}
+		} finally {
+			Reflect.deleteProperty(globalThis, "document");
+		}
+	});
+
+	test("a click on the Workspace tab of a worktree with no session asks for nothing, and does not throw", async () => {
+		const { store } = await startedStore();
+		const empty = sampleRepositories[1]!.worktrees[1]!.id;
+		store.select(empty);
+		expect(store.getState().terminals.some(session => session.worktree === empty)).toBe(false);
+		const { Workspace } = await import("../src/mainview/components/Workspace");
+		let tab: ReactElement<Record<string, unknown>> | undefined;
+		function Probe() {
+			tab = elementsIn(Workspace()).find(element => element.props.id === "tab-workspace");
+			return null;
+		}
+		renderToStaticMarkup(<StoreProvider store={store}><Probe /></StoreProvider>);
+		takeTerminalFocus(empty);
+		expect(() => (tab!.props.onClick as () => void)()).not.toThrow();
+		await Bun.sleep(5);
+		expect(takeTerminalFocus(empty)).toBe(false);
 	});
 
 	test("with nothing selected there are no tabs, only the offer to add a repository", async () => {

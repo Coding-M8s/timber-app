@@ -8269,6 +8269,12 @@ each starts when it is shown.
   palette asks for it once the palette has closed (`keyboardToTerminal` in
   `src/mainview/palette-run.ts`), since a terminal on screen would try while
   the palette still holds the keyboard; the issues board asks as a row does.
+  A click on the Workspace tab asks the same way (`clickTab` in
+  `src/mainview/components/Workspace.tsx`), also when the tab already
+  shows; the tab list's arrow keys do not ask. Of the worktree's drawn
+  terminals, only its shown session's (with several panes, the focused
+  pane's) uses the wish up, so another pane cannot take it first; a wish
+  for a session about to show is asked after it shows (`revealSession`).
   Moving through the sidebar with Tab keeps the keyboard there. A worktree
   with no session to show, and none starting, forgets the wish. When the
   window gets the focus back, `src/mainview/focus-return.ts` decides where
