@@ -1150,8 +1150,13 @@ pre:focus-visible {
 	color: var(--error);
 }
 
-.bots-slack-menu {
+.bots-row-head .side-panel-menu-anchor {
 	flex: none;
+}
+
+.bots-needs-you-more {
+	align-self: flex-start;
+	font-size: 12px;
 }
 
 .slack-connect-step {

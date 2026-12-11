@@ -127,14 +127,14 @@ export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: r
 
 /** What the Bots view shows for one repository: its rows, or one line in their place. */
 export type BotsPanelModel =
-	| { kind: "message"; text: string; problem: boolean }
+	| { kind: "message"; text: string; state: "reading" | "unsupported" | "failed" | "empty" }
 	| { kind: "listed"; rows: BotRow[] };
 
 export function botsPanelModel(list: BotList | null, view: BotsView | undefined): BotsPanelModel {
-	if (list === null) return { kind: "message", text: BOTS_NOT_READ, problem: false };
-	if (list.state === "unsupported") return { kind: "message", text: UNSUPPORTED_BOTS_MESSAGE, problem: false };
-	if (list.state === "failed") return { kind: "message", text: list.message, problem: true };
-	if (list.bots.length === 0) return { kind: "message", text: BOTS_EMPTY, problem: false };
+	if (list === null) return { kind: "message", text: BOTS_NOT_READ, state: "reading" };
+	if (list.state === "unsupported") return { kind: "message", text: UNSUPPORTED_BOTS_MESSAGE, state: "unsupported" };
+	if (list.state === "failed") return { kind: "message", text: list.message, state: "failed" };
+	if (list.bots.length === 0) return { kind: "message", text: BOTS_EMPTY, state: "empty" };
 	return { kind: "listed", rows: list.bots.map(bot => botRow(bot, view?.log[bot.name] ?? [], view?.skip[bot.name] ?? [], slackLine(bot, list.slack, view?.slack[bot.name] ?? null))) };
 }
 
@@ -256,4 +256,16 @@ export function describeBotFileUnread(path: string, why: string): string {
 /** What a worktree row's bot badge says, in its tooltip and its description, or null for a worktree no bot took. */
 export function describeBotBadge(bot: string | null): string | null {
 	return bot === null ? null : `Taken by the bot ${bot} on this machine.`;
+}
+
+/** At most this many items that need the person show as cards; the rest wait behind "and N more". */
+export const NEEDS_YOU_SHOWN = 3;
+
+/** The filter shows only with more bots than this, so a short list has nothing to narrow. */
+export const BOTS_FILTER_FROM = 6;
+
+/** The bots whose name holds the filter's text, case ignored. */
+export function filterBotRows<Row extends { bot: { name: string } }>(rows: readonly Row[], text: string): Row[] {
+	const query = text.trim().toLowerCase();
+	return query === "" ? [...rows] : rows.filter(row => row.bot.name.toLowerCase().includes(query));
 }
