@@ -26,7 +26,7 @@ const MARKDOWN = [
 	"",
 	`| ${WORDS.join(" | ")} |`,
 	`| ${WORDS.map(() => "---").join(" | ")} |`,
-	`| ${WORDS.map((word, index) => (index === 0 ? "`readConfigurationFromEnvironment`" : word)).join(" | ")} |`,
+	`| ${WORDS.map((word, index) => (index === 0 ? "`readConfigurationFromEnvironment`" : index === 1 ? "https://example.com/a/long/path/that/must/not/break" : word)).join(" | ")} |`,
 	"",
 	"| Key | Value |",
 	"| --- | --- |",
@@ -43,6 +43,13 @@ const MARKDOWN = [
 	LONG_WORD,
 	"",
 ].join("\n");
+
+/** The pane that holds the rendered body: its width, and whether it stays inside the window without scrolling sideways. */
+const HOST = (host: string) => `(() => {
+	const host = ${host};
+	const box = host.getBoundingClientRect();
+	return { width: Math.round(box.width), still: host.scrollWidth <= host.clientWidth && box.right <= innerWidth + 0.5 };
+})()`;
 
 /** How the tables and the paragraph in `root` lay out, and whether the window itself stays put. */
 const LAYOUT = (root: string) => `(() => {
@@ -102,30 +109,52 @@ describe.skipIf(browserPath === null || process.platform === "win32")("tables in
 		await page?.close();
 	});
 
-	test("in the File tab, words stay whole, a wide table scrolls inside itself, and a small one stays small", async () => {
+	const FILE_HOST = `document.querySelector(".file-viewer-rendered")`;
+
+	async function openMarkdown(path: string, text: string, shown: string) {
 		await page.evaluate(`(() => {
 			const feature = ${STORE}.getState().repositories[0].worktrees[1];
-			${ENGINE}.setWorktreeFile(feature.path, "tables.md", ${JSON.stringify(MARKDOWN)});
-			${STORE}.openFile(feature.id, "tables.md");
+			${ENGINE}.setWorktreeFile(feature.path, ${JSON.stringify(path)}, ${JSON.stringify(text)});
+			${STORE}.openFile(feature.id, ${JSON.stringify(path)});
 		})()`);
-		await page.until(`${STORE}.getState().files[${FEATURE}]?.result?.outcome === "read"`, "the file was read");
-		await page.until(`document.querySelectorAll(".file-viewer-rendered .markdown-table").length === 4`, "the tables showed");
-		expect(await page.evaluate(LAYOUT(`document.querySelector(".file-viewer-rendered .markdown-body")`))).toEqual(EXPECTED);
-	}, 30_000);
+		await page.until(`${STORE}.getState().files[${FEATURE}]?.result?.path === ${JSON.stringify(path)}`, `${path} was read`);
+		await page.until(shown, `${path} showed`);
+	}
 
-	test("in the issue details panel, the same tables lay out the same way", async () => {
+	for (const width of [1280, 800]) {
+		test(`in the File tab at ${width} px wide, words stay whole, a wide table scrolls inside itself, a small one stays small, and the pane keeps its width`, async () => {
+			await page.resize(width, 800);
+			await openMarkdown(`plain-${width}.md`, "# Plain\n\nNo tables here.\n", `document.querySelector(".file-viewer-rendered h1")?.textContent === "Plain"`);
+			const before = await page.evaluate<{ width: number; still: boolean }>(HOST(FILE_HOST));
+			await openMarkdown(`tables-${width}.md`, MARKDOWN, `document.querySelectorAll(".file-viewer-rendered .markdown-table").length === 4`);
+			expect(await page.evaluate(LAYOUT(`document.querySelector(".file-viewer-rendered .markdown-body")`))).toEqual(EXPECTED);
+			expect(await page.evaluate(HOST(FILE_HOST))).toEqual({ width: before.width, still: true });
+		}, 30_000);
+	}
+
+	async function open41(shown: string) {
+		await page.evaluate(`${STORE}.closeIssueDetails(${TIMBER})`);
+		await page.evaluate(`${STORE}.openBoard(${TIMBER})`);
+		await page.evaluate(`${STORE}.pickBoardView(${TIMBER}, "list")`);
+		await page.evaluate(`${STORE}.pickBoardList(${TIMBER}, "open")`);
+		await page.until(`${TITLE_41} != null`, "#41 showed");
+		await page.evaluate(`${TITLE_41}.setAttribute("data-test-title", "41")`);
+		await page.click(`[data-test-title="41"]`);
+		await page.until(shown, "the details showed");
+	}
+
+	test("in the issue details panel, the same tables lay out the same way, and the panel keeps its width", async () => {
+		await page.resize(1280, 800);
+		await open41(`${PANEL}?.querySelector(".markdown-body strong")?.textContent === "Create"`);
+		const before = await page.evaluate<{ width: number; still: boolean }>(HOST(PANEL));
+		expect(before.still).toBe(true);
 		const details = await page.evaluate<{ details: { description: string } }>(`${ENGINE}.readIssueDetails({ repository: "/work/timber", tracker: "github", key: "41" })`);
 		details.details.description = MARKDOWN;
 		await page.evaluate(`${ENGINE}.setIssueDetails(${JSON.stringify(details)})`);
 		try {
-			await page.evaluate(`${STORE}.openBoard(${TIMBER})`);
-			await page.evaluate(`${STORE}.pickBoardView(${TIMBER}, "list")`);
-			await page.evaluate(`${STORE}.pickBoardList(${TIMBER}, "open")`);
-			await page.until(`${TITLE_41} != null`, "#41 showed");
-			await page.evaluate(`${TITLE_41}.setAttribute("data-test-title", "41")`);
-			await page.click(`[data-test-title="41"]`);
-			await page.until(`${PANEL}?.querySelectorAll(".markdown-table").length === 4`, "the tables showed");
-			expect(await page.evaluate(LAYOUT(`${PANEL}.querySelector(".issue-details-section .markdown-body") ?? ${PANEL}.querySelector(".markdown-body")`))).toEqual(EXPECTED);
+			await open41(`${PANEL}?.querySelectorAll(".markdown-table").length === 4`);
+			expect(await page.evaluate(LAYOUT(`${PANEL}.querySelector(".markdown-body")`))).toEqual(EXPECTED);
+			expect(await page.evaluate(HOST(PANEL))).toEqual({ width: before.width, still: true });
 		} finally {
 			await page.evaluate(`${ENGINE}.setIssueDetails(null)`);
 		}
