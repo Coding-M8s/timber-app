@@ -107,6 +107,17 @@ describe("readArenaLaunch", () => {
 		expect(launch.unset).toEqual(["TIMBER_TASK_ID", "TIMBER_WORKFLOW"]);
 	});
 
+	test("an Antigravity CLI attempt, as Timber 0.5.2 launches it, runs agy with its model, effort, and task prompt, and no credential or account", () => {
+		const launch = readArenaLaunch(recordedArena.launchAntigravity, "", 0, "demo", "antigravity-1");
+		if (launch.outcome !== "ready") throw new Error(JSON.stringify(launch));
+		expect(launch.argv.slice(0, 5)).toEqual(["agy", "--model", "gemini-pro-orchestrator", "--effort", "high"]);
+		expect(launch.argv).toHaveLength(6);
+		expect(launch.argv[5]).toStartWith("--prompt-interactive=Read the task instructions from the UTF-8 file at \"/work/sample/.git/timber/arenas/demo/task.txt\".");
+		expect(Object.keys(launch.environment).sort()).toEqual(["TIMBER_ARENA", "TIMBER_ATTEMPT", "TIMBER_BRANCH", "TIMBER_REPO", "TIMBER_TASK_FILE", "TIMBER_WORKTREE"]);
+		expect(launch.unset).toEqual(["TIMBER_TASK_ID", "TIMBER_WORKFLOW"]);
+		expect(JSON.stringify(launch)).not.toMatch(/token|credential|account|secret|api[-_]?key|oauth|--login|HOME/i);
+	});
+
 	test("a manual attempt has no agent, and an unknown label is Timber's failure", () => {
 		expect(readArenaLaunch(recordedArena.launchNoAgent, "", 0, "demo", "manual-1")).toEqual({ outcome: "no-agent" });
 		const failed = readArenaLaunch(recordedArena.launchFailed, "", 1, "demo", "nope-9");
@@ -354,6 +365,16 @@ describe("readArenaTools", () => {
 		expect(JSON.stringify(list)).not.toContain("Gemini CLI");
 	});
 
+	test("reads Timber 0.5.2's list, which adds Antigravity CLI last, with effort; an earlier Timber offers no Antigravity CLI", () => {
+		const list = readArenaTools(recordedArena.tools052, "", 0);
+		if (list.state !== "listed") throw new Error(JSON.stringify(list));
+		expect(list.tools.at(-1)).toEqual({ tool: "antigravity", effort: true, interactive: true });
+		expect(offeredArenaTools(list).at(-1)).toEqual({ tool: "antigravity", agent: "antigravity", name: "Antigravity CLI", effort: true, interactive: true });
+		for (const earlier of [readArenaTools(recordedArena.tools, "", 0), { state: "older" as const }, { state: "failed" as const, message: "boom" }]) {
+			expect(offeredArenaTools(earlier).map(tool => tool.tool)).not.toContain("antigravity");
+		}
+	});
+
 	test("a record without interactive, as Timber's first contract had it, stays open", () => {
 		const list = readArenaTools(edit(recordedArena.tools, record => { for (const tool of record.tools) delete tool.interactive; }), "", 0);
 		expect(list.state === "listed" && list.tools.every(tool => tool.interactive)).toBe(true);
@@ -384,6 +405,14 @@ describe("readArenaModels", () => {
 		expect(list.models[0]).toEqual({ value: "gpt-6.2-sol", label: "GPT-6.2-Sol (gpt-6.2-sol)" });
 		expect(list.models.at(-1)).toEqual({ value: "my-team-model", label: "my-team-model (saved preset)" });
 		expect(list.models.filter(model => model.value === "gpt-6-sol")).toHaveLength(1);
+		expect(list.warning).toBeNull();
+	});
+
+	test("reads Antigravity CLI's models from Timber 0.5.2, each kept as its value and label", () => {
+		const list = readArenaModels(recordedArena.modelsAntigravity, "", 0, "antigravity");
+		if (list.state !== "listed") throw new Error(JSON.stringify(list));
+		expect(list.models[0]).toEqual({ value: "gemini-4-neon-high", label: "Gemini 4 Neon (High) (gemini-4-neon-high)" });
+		expect(list.models.map(model => model.value)).toContain("gemini-pro-orchestrator");
 		expect(list.warning).toBeNull();
 	});
 

@@ -123,6 +123,7 @@ describe("arena words and rules", () => {
 			{ value: "tool:qwen", label: "Qwen Code" },
 			{ value: "tool:amp", label: "Amp (one turn, no replies)" },
 			{ value: "tool:pi", label: "Pi" },
+			{ value: "tool:antigravity", label: "Antigravity CLI" },
 			{ value: "tool:manual", label: "Manual (no agent)" },
 			{ value: "preset:stub", label: "Preset: stub (wrapper)" },
 		]);
@@ -140,6 +141,12 @@ describe("arena words and rules", () => {
 		expect(groupAgent("tool:manual", EVERY, [])).toBeNull();
 		// A tool the Timber found does not run has no mark either: it is not offered.
 		expect(groupAgent("tool:gemini", OLDER, [])).toBeNull();
+		// Antigravity CLI takes a model and an effort, as Codex and Claude Code do, and shows its mark; a Timber without it offers neither.
+		expect(takesModel("tool:antigravity")).toBe(true);
+		expect(takesEffort("tool:antigravity", EVERY)).toBe(true);
+		expect(groupAgent("tool:antigravity", EVERY, [])).toBe("antigravity");
+		expect(takesEffort("tool:antigravity", OLDER)).toBe(false);
+		expect(groupAgent("tool:antigravity", OLDER, [])).toBeNull();
 	});
 
 	test("a group whose tool is not offered takes the first one offered, and a tool without effort drops the effort typed", () => {
@@ -253,7 +260,7 @@ describe("the Arena mode of the New worktree dialog", () => {
 	test("offers each tool the Timber found runs, with its agent's mark, a model, and an effort only where Timber takes one", () => {
 		const older = frame();
 		for (const name of ["Codex", "Claude Code", "Cursor CLI"]) expect(older).toContain(`>${name}</option>`);
-		for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi"]) expect(older).not.toContain(name);
+		for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi", "Antigravity CLI"]) expect(older).not.toContain(name);
 		expect(older).toContain('class="agent-icon agent-icon-codex"');
 
 		for (const tool of NEW_TOOLS) {
@@ -272,6 +279,31 @@ describe("the Arena mode of the New worktree dialog", () => {
 		expect(frame({ tools: EVERY, presets, groups: [{ choice: "preset:stub", model: "", effort: "", runs: "2" }] })).not.toContain("agent-icon");
 		// A manual attempt shows no mark.
 		expect(frame({ groups: [{ choice: "tool:manual", model: "", effort: "", runs: "2" }] })).not.toContain("agent-icon");
+	});
+
+	test("a group of Antigravity CLI takes a model and an effort, shows its mark, and says its attempts run on your own Antigravity plan", () => {
+		const draft = { choice: "tool:antigravity", model: "gemini-pro-orchestrator", effort: "high", runs: "2" };
+		const markup = frame({ tools: EVERY, groups: [draft] });
+		expect(markup).toMatch(/<option value="tool:antigravity" selected="">Antigravity CLI<\/option>/);
+		expect(markup).toContain('class="agent-icon agent-icon-antigravity"');
+		expect(markup).toMatch(/<input [^>]*role="combobox"[^>]*placeholder="Tool default" value="gemini-pro-orchestrator"\/>/);
+		expect(markup).toContain('<input class="field-input" placeholder="Tool default" spellCheck="false" value="high"/>');
+		expect(markup).toContain('<p class="field-hint arena-group-note">Each Antigravity CLI attempt runs on your own Antigravity plan, through its own sign-in.</p>');
+		expect(groupNote("tool:antigravity", EVERY)).toBe("Each Antigravity CLI attempt runs on your own Antigravity plan, through its own sign-in.");
+		expect(groupNote("tool:antigravity", OLDER)).toBeNull();
+		// A saved preset of it, as `timber setup` offers one, says so too; a preset of another tool does not.
+		const presets = [{ name: "agy", tool: "antigravity" }, { name: "fast", tool: "grok" }];
+		expect(groupNote("preset:agy", EVERY, presets)).toBe("Each Antigravity CLI attempt runs on your own Antigravity plan, through its own sign-in.");
+		expect(groupNote("preset:fast", EVERY, presets)).toBeNull();
+		expect(frame({ tools: EVERY, presets, groups: [{ choice: "preset:agy", model: "", effort: "", runs: "2" }] })).toContain('<p class="field-hint arena-group-note">Each Antigravity CLI attempt runs on your own Antigravity plan, through its own sign-in.</p>');
+		const run = async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null });
+		const mode = (groups: ArenaGroupDraft[]) => arenaMode({ setName() {}, setTask() {}, setGroups() {}, setBase() {}, pickIssue() {}, run },
+			{ name: "demo", task: TASK, groups, base: "", tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: undefined }, TIMBER);
+		expect(mode([draft]).command).toContain("--tool=antigravity --model=gemini-pro-orchestrator --effort=high --runs=2");
+		// The form has no field for other agy flags: whatever is typed as a model stays one word of --model, never a flag of its own.
+		const typed = mode([{ ...draft, model: "x --settings=y", effort: "" }]).command;
+		expect(typed).toContain("--tool=antigravity '--model=x --settings=y' --runs=2");
+		expect(groupOf({ ...draft, model: "x --settings=y", effort: "" })).toEqual({ kind: "tool", tool: "antigravity", model: "x --settings=y", effort: null, runs: 2 });
 	});
 
 	test("a group of Amp or Pi says how its model is written, and Amp's that it runs one turn and its session becomes a shell", () => {
@@ -350,6 +382,24 @@ describe("creating an arena from the app", () => {
 			store.select(sessions.find(session => session.program === tool)!.worktree);
 			await settle();
 			expect(render(store)).toMatch(new RegExp(`class="[^"]*session-chip[^"]*"[^>]*>(?:(?!</button>).)*agent-icon-${tool}`, "s"));
+		}
+	});
+
+	test("an arena of Antigravity CLI attempts with a model and an effort gives each attempt's chip Antigravity's mark", async () => {
+		const { store, engine } = await startedStore();
+		const result = await store.newArena({
+			repository: TIMBER, name: "agy", task: TASK, base: null,
+			groups: [{ kind: "tool", tool: "antigravity", model: "gemini-pro-orchestrator", effort: "high", runs: 2 }],
+		});
+		await settle();
+		expect(result.outcome).toBe("created");
+		expect(engine.lastArenaTask()!.command).toContain("--tool=antigravity --model=gemini-pro-orchestrator --effort=high --runs=2");
+		const sessions = store.getState().terminals.filter(session => session.path.includes("arena-agy"));
+		expect(sessions.map(session => [session.name, session.kind, session.program])).toEqual([["antigravity-1", "agent", "antigravity"], ["antigravity-2", "agent", "antigravity"]]);
+		for (const session of sessions) {
+			store.select(session.worktree);
+			await settle();
+			expect(render(store)).toMatch(/class="[^"]*session-chip[^"]*"[^>]*>(?:(?!<\/button>).)*agent-icon-antigravity/s);
 		}
 	});
 
@@ -670,7 +720,7 @@ describe("running the Arena mode through the New worktree dialog", () => {
 		const { form, mode } = await opened();
 		expect(form.getState().tools.map(tool => tool.tool)).toEqual(["codex", "claude", "cursor"]);
 		await form.readChoices();
-		expect(form.getState().tools.map(tool => tool.tool)).toEqual(["codex", "claude", "cursor", ...NEW_TOOLS]);
+		expect(form.getState().tools.map(tool => tool.tool)).toEqual(["codex", "claude", "cursor", ...NEW_TOOLS, "antigravity"]);
 		expect(mode().command).toContain("--tool=codex");
 
 		const again = await opened();

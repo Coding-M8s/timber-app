@@ -62,8 +62,8 @@ interface MockArenaOptions {
 
 /**
  * What a Timber with every native tool lists, as `timber __app-arena tools`
- * printed it on Timber's main branch: the registry's agents, one of which
- * (Amp) ends after its task.
+ * printed it in Timber 0.5.2: the registry's agents, one of which (Amp) ends
+ * after its task, and Antigravity CLI last, with effort.
  */
 export const sampleArenaTools: ArenaToolList = {
 	state: "listed",
@@ -72,14 +72,16 @@ export const sampleArenaTools: ArenaToolList = {
 		...["gemini", "grok", "opencode", "copilot", "qwen"].map(tool => ({ tool, effort: false, interactive: true })),
 		{ tool: "amp", effort: false, interactive: false },
 		{ tool: "pi", effort: false, interactive: true },
+		{ tool: "antigravity", effort: true, interactive: true },
 	],
 };
 
 /**
  * What `timber __app-arena models <tool>` lists for each tool with
  * discovery, shaped as Timber 0.3.0 printed it: Codex from its cache,
- * Claude's aliases with Timber's advice about effort, and a few of Cursor's
- * many. Any other tool lists none.
+ * Claude's aliases with Timber's advice about effort, a few of Cursor's
+ * many, and a few of Antigravity CLI's, as Timber 0.5.2 printed them. Any
+ * other tool lists none.
  */
 export const sampleArenaModels: Readonly<Record<string, ArenaModelList>> = {
 	codex: {
@@ -101,6 +103,16 @@ export const sampleArenaModels: Readonly<Record<string, ArenaModelList>> = {
 			{ value: "sonnet-4.5", label: "Claude 4.5 Sonnet (sonnet-4.5)" },
 			{ value: "sonnet-4.5-thinking", label: "Claude 4.5 Sonnet Thinking (sonnet-4.5-thinking)" },
 			{ value: "composer-1", label: "Composer 1 (composer-1)" },
+		],
+		warning: null,
+	},
+	antigravity: {
+		state: "listed",
+		models: [
+			{ value: "gemini-4-neon-high", label: "Gemini 4 Neon (High) (gemini-4-neon-high)" },
+			{ value: "gemini-4-carbon-medium", label: "Gemini 4 Carbon (Medium) (gemini-4-carbon-medium)" },
+			{ value: "gemini-pro-orchestrator", label: "Orchestrator (Carbon) (gemini-pro-orchestrator)" },
+			{ value: "claude-sonnet-5-5-high", label: "Claude Sonnet 5.5 (High) (claude-sonnet-5-5-high)" },
 		],
 		warning: null,
 	},

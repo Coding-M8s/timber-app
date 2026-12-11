@@ -1633,6 +1633,33 @@ sleep 5
 				}
 			});
 
+			test("an attempt of Antigravity CLI runs agy with exactly Timber's arguments, in the person's own home, and the app adds no credential or account", async () => {
+				// The arguments and environment Timber 0.5.2 gave an antigravity attempt (tests/fixtures/timber-arena/launch-antigravity.json).
+				const argv = ["agy", "--model", "gemini-pro-orchestrator", "--effort", "high", "--prompt-interactive=Read the task instructions from the UTF-8 file at \"/private/task.txt\"."];
+				const environment = { TIMBER_TASK_FILE: "/private/task.txt", TIMBER_ARENA: "demo", TIMBER_ATTEMPT: "antigravity-1", TIMBER_REPO: repository, TIMBER_WORKTREE: worktree, TIMBER_BRANCH: "arena/demo/antigravity-1" };
+				startWithLaunch({ outcome: "ready", argv, cwd: worktree, environment, unset: ["TIMBER_TASK_ID", "TIMBER_WORKFLOW"] });
+				// A stand-in agy that writes what it got, one argument and one environment name per line, then waits as the real one does.
+				const report = join(root, "agy-report");
+				const agy = join(root, "agent bin", "agy");
+				writeFileSync(agy, `#!/bin/sh\nfor arg in "$@"; do printf 'arg %s\\n' "$arg"; done > "${report}.tmp"\nprintf 'home %s\\n' "$HOME" >> "${report}.tmp"\nenv | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/name \\1/p' >> "${report}.tmp"\nmv "${report}.tmp" "${report}"\nwhile read line; do :; done\n`);
+				chmodSync(agy, 0o755);
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, arenaAttempt: { arena: "demo", attempt: "antigravity-1" } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session).toMatchObject({ kind: "agent", name: "antigravity-1", shell: agy, program: "antigravity" });
+				expect(await until(() => existsSync(report))).toBe(true);
+				const lines = readFileSync(report, "utf8").split("\n").filter(line => line !== "");
+				// No word added or dropped: the app passes no account, token, or flag of its own.
+				expect(lines.filter(line => line.startsWith("arg ")).map(line => line.slice(4))).toEqual(argv.slice(1));
+				// The person's own home, as the app was given it: no home or profile of its own for an attempt.
+				expect(lines.filter(line => line.startsWith("home "))).toEqual([`home ${root}`]);
+				const names = lines.filter(line => line.startsWith("name ")).map(line => line.slice(5));
+				for (const name of Object.keys(environment)) expect(names).toContain(name);
+				const given = ["PATH", "HOME", "SHELL", "PS1", "LANG"];
+				const added = names.filter(name => !given.includes(name));
+				expect(added.filter(name => /TOKEN|KEY|CREDENTIAL|SECRET|ACCOUNT|AUTH|OAUTH|GEMINI|GOOGLE|ANTIGRAVITY|CONFIG/i.test(name))).toEqual([]);
+				expect(names).not.toContain("TIMBER_WORKFLOW");
+			});
+
 			test("an attempt of Amp, which ends after its one turn, goes on as a shell that keeps its mark and what it printed", async () => {
 				startWithLaunch({ outcome: "ready", argv: ["amp", "--model", "openai/gpt-6-astra", "--execute", "Read the task"], cwd: worktree, environment: { TIMBER_ARENA: "demo", TIMBER_ATTEMPT: "amp-1" }, unset: [] });
 				// In place of the suite's silent Amp, which starting the sessions wrote: this one does its turn and ends.

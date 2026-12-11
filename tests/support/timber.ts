@@ -358,6 +358,12 @@ const arenaFixture = (name: string) => readFileSync(join(import.meta.dir, "..", 
  *   `/work/sample-worktrees/demo`; `listAfterRename` is the list then.
  *   `pickHelpTakeName` is `arena pick --help` from that Timber, and
  *   `pickHelpOlder` from the released 0.3.0, which has no `--take-name`.
+ * - From the released 0.5.2 (2026-12-11), with Antigravity CLI 1.5.29
+ *   installed and signed in: `tools052`, `__app-arena tools`, which lists
+ *   `antigravity` last; `modelsAntigravity`, `__app-arena models antigravity`;
+ *   and `launchAntigravity`, `__app-arena launch` of `antigravity-1` in an
+ *   arena `demo` made with `--tool=antigravity
+ *   --model=gemini-pro-orchestrator --effort=high --runs=2 --no-agent`.
  */
 export const recordedArena = {
 	newSucceeded: arenaFixture("new-succeeded.json"),
@@ -387,6 +393,9 @@ export const recordedArena = {
 	modelsCodex: arenaFixture("models-codex.json"),
 	modelsClaude: arenaFixture("models-claude.json"),
 	modelsGrok: arenaFixture("models-grok.json"),
+	tools052: arenaFixture("tools-0.5.2.json"),
+	modelsAntigravity: arenaFixture("models-antigravity.json"),
+	launchAntigravity: arenaFixture("launch-antigravity.json"),
 };
 
 /**

@@ -2839,20 +2839,26 @@ logins. The app never reads a tracker login and never signs in.
   how many runs), and an optional start point. The tools are the agents the
   Timber found runs natively, by their names in Settings, Agents (Codex,
   Claude Code, Cursor CLI, and, with a Timber that lists them, Gemini CLI,
-  Grok Build, OpenCode, GitHub Copilot CLI, Qwen Code, Amp, and Pi), then
-  "Manual (no agent)", then the presets. Amp is "Amp (one turn, no
+  Grok Build, OpenCode, GitHub Copilot CLI, Qwen Code, Amp, Pi, and
+  Antigravity CLI), then "Manual (no agent)", then the presets. Amp is "Amp (one turn, no
   replies)", as in Timber's own picker, since Timber lists it as not
   interactive: it runs the task once in execute mode and ends, and its
   session then goes on as a shell with what it printed. A line under a
   group of Amp says so, and that Amp's models are written provider/name,
   such as openai/gpt-6-astra, which Timber refuses otherwise; a group of Pi
   says its model can name its provider, such as deepseek/deepseek-v4-pro.
+  Antigravity CLI (Timber 0.5.2 and later) takes a model and an effort, as
+  Codex and Claude Code do, and a line under its group says "Each
+  Antigravity CLI attempt runs on your own Antigravity plan, through its own
+  sign-in.", as does a group of a saved preset of it. Its plan limits stay where Plan limits shows them. The form has
+  no field for other `agy` flags: Timber starts `agy` with only the model,
+  the effort, and the task.
   Closing an Amp attempt's chip and choosing Start agent in Compare runs
   the task again, unattended, on the work of the first turn. The chosen
   tool's mark sits before its select, and a preset shows its tool's mark when that is one of these agents. Every tool
   takes a model. While the Model field has the keyboard, the models Timber
   knows for the group's tool (`timber __app-arena models <tool>`: Codex's
-  cache, Cursor's and Claude's own lists, then the repository's saved
+  cache, Cursor's, Claude's, and Antigravity CLI's own lists, then the repository's saved
   presets for that tool) are listed under the group's fields, the group's
   full width, each by its value and Timber's label, narrowed by fuzzy search
   over both as the person types, at most 50 rows at a time. Arrow keys mark

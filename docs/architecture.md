@@ -5181,8 +5181,11 @@ run from `src/bun/arenas.ts`.
   three without a word. A run that was stopped, or a record that cannot be read, is
   a failure. `offeredArenaTools` offers, in Timber's order, each agent of the
   registry whose `arenaTool` the list has, and a tool Timber lists without a
-  row is not offered. One that ends after its task (`interactive: false`,
-  Amp in Timber 0.5.0 and 0.5.1) is offered too, as "Amp (one turn, no replies)",
+  row is not offered. Timber 0.5.2 lists `antigravity` last, with effort,
+  and the bundled Timber (0.5.0) does not, so Antigravity CLI is offered
+  only with a newer Timber picked in Settings, Timber, Executable. One that
+  ends after its task (`interactive: false`, Amp in Timber 0.5.0 to 0.5.2)
+  is offered too, as "Amp (one turn, no replies)",
   since its session goes on as a shell with its output: an agent that ends
   by itself always does, its mark kept through `endedAgent`, and Compare
   then offers no Start agent, since the shell counts as running. An older
@@ -9150,8 +9153,9 @@ after a restart, with letters for its mark. Each row has:
   Cursor's is `cursor-agent`, not `agent`, since `agent` may be another
   program's, as above.
 - **`arenaTool`**: its tool for `timber arena new --tool`, as Timber names
-  it, or null when Timber runs no arena of it natively. Every row but
-  Antigravity CLI's has one, equal to its id. An arena group offers the
+  it, or null when Timber runs no arena of it natively. Every row has one,
+  equal to its id; Antigravity CLI's since Timber 0.5.2
+  (Coding-M8s/timber#308), which starts `agy`. An arena group offers the
   tool only while the Timber found lists it (see [arenas](#arenas), "Which
   tools a group offers").
 - **`arenaModelExample`**: a model written as its arena tool takes it,
@@ -9162,6 +9166,16 @@ after a restart, with letters for its mark. Each row has:
   `deepseek/deepseek-v4-pro`, not required (Pi 1.7.0's help says `--model`
   supports `provider/id`, and `pi --list-models deepseek` lists it), checked on
   2026-12-11. Only an example, never sent.
+- **`arenaOwnPlan`**: whether a line under an arena group of it says each
+  attempt runs on the person's own plan of that agent, through its own
+  sign-in. Only Antigravity CLI's is true: Google's Antigravity terms
+  (Section 6 of https://antigravity.google/terms, and
+  https://antigravity.google/docs/faq, read on 2026-12-11) allow running the
+  unmodified `agy` as a tool, signed in as the person, and forbid using its
+  entitlements in other software. The app never reads or passes that
+  sign-in: Timber starts `agy`, which uses it, and an attempt's session gets
+  Timber's arguments and `TIMBER_*` variables, the person's own home, and
+  no config folder variable, since the row has no `resume`.
 - **`mark`**: the official mark as SVG path data (`paths`, each with its
   own `fillRule` or `opacity` when the maker's has one), its view box, its
   fill (a color, `currentColor` for the theme's text color, or the maker's

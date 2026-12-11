@@ -111,20 +111,30 @@ export function takesEffort(choice: string, tools: readonly OfferedArenaTool[]):
 	return offeredOf(choice, tools)?.effort === true;
 }
 
-/**
- * What a group of a tool says under its fields, or null for nothing: how its
- * model is written, when its agent's row has an example, and that a tool
- * which ends after its task leaves its session as a shell.
- */
-export function groupNote(choice: string, tools: readonly OfferedArenaTool[]): string | null {
+/** How a tool's model is written and whether it ends after its task, for `groupNote`; empty for a preset or a manual attempt. */
+function toolNotes(choice: string, tools: readonly OfferedArenaTool[]): string[] {
 	const offered = offeredOf(choice, tools);
-	if (offered === undefined) return null;
-	const example = AGENTS.find(agent => agent.id === offered.agent)?.arenaModelExample ?? null;
+	if (offered === undefined) return [];
+	const example = AGENTS.find(candidate => candidate.id === offered.agent)?.arenaModelExample ?? null;
 	const model = example === null ? null
 		: example.required ? `${offered.name} models are written provider/name, such as ${example.model}.`
 		: `A model for ${offered.name} can name its provider too, as provider/model, such as ${example.model}.`;
 	const oneTurn = offered.interactive ? null : `${offered.name} runs the task for one turn and takes no replies. Its session then becomes a shell.`;
-	const parts = [model, oneTurn].filter(part => part !== null);
+	return [model, oneTurn].filter(part => part !== null);
+}
+
+/**
+ * What a group says under its fields, or null for nothing: for a tool, how
+ * its model is written, when its agent's row has an example, and that a tool
+ * which ends after its task leaves its session as a shell; for a tool or a
+ * saved preset of one, whose plan the attempts run on, when its agent's row
+ * says so (`arenaOwnPlan`).
+ */
+export function groupNote(choice: string, tools: readonly OfferedArenaTool[], presets: readonly ArenaPreset[] = []): string | null {
+	const id = groupAgent(choice, tools, presets);
+	const agent = AGENTS.find(candidate => candidate.id === id);
+	const plan = agent?.arenaOwnPlan ? [`Each ${agent.name} attempt runs on your own ${agent.label} plan, through its own sign-in.`] : [];
+	const parts = [...toolNotes(choice, tools), ...plan];
 	return parts.length === 0 ? null : parts.join(" ");
 }
 
