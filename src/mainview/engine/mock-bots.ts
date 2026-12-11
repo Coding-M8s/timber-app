@@ -167,15 +167,25 @@ const TEMPLATES: Record<string, (name: string) => BotSettings> = {
 /** The pretend Slack app of the sample's `slack-fixer`, held on this machine (see ./mock-slack.ts), so it lists as connected. */
 export const SAMPLE_SLACK_APP = { bot: "slack-fixer", app: "A0MOCKFIX1", owner: "U0MOCK0001" } as const;
 
+/** The sample billing repository's `pr` bot, on Bitbucket with Jira issues, whose pull request is opened and whose merge is checked there (issue 763). */
+export const SAMPLE_BITBUCKET_BOT = "invoice-fixer";
+
 /**
  * The sample Timber repository has a valid start bot, a notify bot, a file
  * Timber refuses, and a bot in each Slack state the file decides:
  * `slack-triage` (issue mode, no app yet: not connected), `slack-fixer`
  * (issue mode, its app held here: connected), `slack-teammate` (issue mode,
- * a teammate's app: owned elsewhere), and `slack-helper` (answer mode). The
- * others have none.
+ * a teammate's app: owned elsewhere), and `slack-helper` (answer mode).
+ * Billing, on Bitbucket, has one `pr` bot. The others have none.
  */
 export function sampleBots(repository: string): BotRecordList {
+	if (repository === "/work/billing") {
+		const invoiceFixer = settingsOf(SAMPLE_BITBUCKET_BOT, "pr", { label: "bot:invoice" }, "Fix small invoice bugs. Reproduce with a failing test first.", {
+			tracker: "jira",
+			events: { claimed: noEvent(), pr: { status: "In Review", fields: {}, comment: "Pull request {pr.url} by {bot}." }, done: { status: "Done", fields: {}, comment: "Merged in {pr.url}." } },
+		});
+		return { state: "listed", bots: [entryOf(repository, invoiceFixer)], slack: true };
+	}
 	if (repository !== "/work/timber") return { state: "listed", bots: [], slack: true };
 	const broken: BotEntry = {
 		name: "broken", path: `${repository}/.timber/bots/broken.md`, digest: digestOf("broken"), workflowDigest: "", settings: null,

@@ -352,9 +352,11 @@ change them here first when they change.
   bot's `pr` event says. A worktree with no commits ahead of its base gets
   a Needs you item instead ("<branch> has no commits ahead of its base, so
   no pull request was opened."), which goes once it has a commit and the
-  pull request opened. Once the pull request merged, Timber checks that
-  every changed file landed, and the issue is marked done as the bot's
-  `done` event says, closing a GitHub issue. A bot never runs `timber done`
+  pull request opened. Once the pull request merged, on GitHub or
+  Bitbucket, Timber checks that every changed file landed, and the issue
+  is marked done as the bot's `done` event says, closing a GitHub issue.
+  A Timber too old to check a Bitbucket merge says so in the bot's log,
+  and the check is tried again less often. A bot never runs `timber done`
   and never removes its worktree: that is Done or Clean up merged, run by the
   person, so a bot's review follows the author rule above. Its pull request
   is the person's to delete the review of only when GitHub says the signed-in

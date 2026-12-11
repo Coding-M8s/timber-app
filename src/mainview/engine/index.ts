@@ -82,6 +82,10 @@ export async function createEngine(): Promise<Engine> {
 	// Slack bots there: slack-triage (not connected), slack-fixer (connected), slack-teammate (a teammate's app), and
 	// slack-helper (answer mode). timberMock.setSlackSupport(false) acts out a Timber older than slack blocks, which lists
 	// neither answer bots nor slack blocks and cannot take --slack or create issues; timberMock.setIssueCreates(result).
+	// /work/billing, on Bitbucket, has the pr bot invoice-fixer: approve it and turn it on, give it an issue with
+	// timberMock.setBotIssues("/work/billing", "invoice-fixer", [...]), end its agent, then make its pull request merged
+	// with timberMock.setPullRequests and its merge checked with timberMock.setBotVerify(path, worktree, { outcome: "verified", ... }).
+	// A failed verify with Timber's words, such as an older Timber's refusal of Bitbucket, shows in the bot's log.
 	// The billing worktree feat/tax-rules shows every kind of change.
 	// A removal and a fetch take a moment here, so the running state can be seen.
 	engine.setDoneDelay(900);

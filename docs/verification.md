@@ -13837,3 +13837,43 @@ Run on 2026-12-11, Linux with Bun 1.4.5 and Git:
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: passed.
 - Not run: the desktop app, Windows, and macOS.
+
+## A pr bot on Bitbucket checks the merge and marks the issue done (issue 763)
+
+Run on 2026-12-11, Linux with Bun 1.4.5:
+
+- `bun run test tests/bot-lifecycle.test.ts`: 21 passed, 0 failed, three
+  runs in a row. The three new tests run the sample billing repository,
+  whose pull requests are on Bitbucket, and its new `pr` bot
+  `invoice-fixer` over the mock engine: the bot takes a Jira issue, its
+  pull request opens at a bitbucket.org link, and once it merged a
+  verified merge sends the `done` event and keeps the work done, with
+  `finishBot` called once; a mismatch raises the same item as on GitHub
+  and writes nothing; and an older Timber's refusal ("The worktree's
+  remote is on Bitbucket; Timber verifies merged pull requests on
+  github.com only.") is logged once over four checks, tried fewer times
+  than the checks, raises no item, and marks nothing done; once the
+  pretend Timber verifies, the next try marks the work done.
+- `bun run test tests/bots.test.ts tests/bots-panel.test.tsx
+  tests/store.test.ts tests/bot-runner.test.ts tests/settings.test.ts`:
+  313 passed, 0 failed.
+- `bun run test tests/app-shell.test.tsx tests/arenas-view.test.tsx
+  tests/bitbucket-login.test.tsx tests/changes-tab.test.tsx
+  tests/pull-request-tab.test.tsx tests/review-helpers.test.tsx
+  tests/reviewer-suggestions.test.tsx tests/sidebar-reveal.test.tsx
+  tests/worktree-tags-ui.test.tsx tests/bot-runner-browser.test.ts
+  tests/files-panel-browser.test.ts tests/slack-format.test.ts
+  tests/slack-items.test.ts tests/slack-setup.test.ts
+  tests/bots-browser.test.ts`, the tests that list billing or bots: 319
+  passed, 0 failed.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
+  origin/main`: passed.
+- Not run: a real Timber with Coding-M8s/timber#305, which no release has
+  yet, a live Bitbucket repository, the desktop app, Windows, and macOS.
+  The links are compared as strings: `timber pr` and `verify` must spell
+  a bitbucket.org link the same way, which a workspace or repository name
+  needing encoding could break; only plain names were tried, in the mock.
+  The longer verify limits (five minutes in the main process, six for the
+  window's `verifyBot` and seven for `finishBot`) were not timed against a
+  slow Bitbucket.

@@ -5337,7 +5337,7 @@ checks the merge, and marks the issue done (#376).
   starts with `-` never reads as an option: for example `__app-bot take
   --digest=<hex> --workflow-digest=<hex> -- <name> <key>`. Each waits longer
   than Timber's own limit (`BOT_TIMEOUTS_MS`: list and new 30 seconds, check
-  and an update 45, take and verify 180), so Timber ends by itself and
+  and an update 45, take 180, and verify 300), so Timber ends by itself and
   prints its record instead of being stopped in the middle of a write. The
   window waits longer still, and for a take without a limit, since a take
   waits for the repository's turn.
@@ -5460,6 +5460,11 @@ checks the merge, and marks the issue done (#376).
   `slack-triage` (issue mode, no app: not connected), `slack-fixer` (issue
   mode, its app held here: connected), `slack-teammate` (issue mode, a
   teammate's app: owned elsewhere), and `slack-helper` (answer mode).
+  `/work/billing`, whose pull requests are on Bitbucket, has the `pr` bot
+  `invoice-fixer` with Jira events, which takes an issue, opens a
+  bitbucket.org pull request, and reaches done once `setBotVerify` says its
+  merge holds (issue 763); a `failed` verify with an older Timber's words
+  acts out that Timber's refusal.
   `setSlackSupport(false)` acts out a Timber older than `slack` blocks: each
   file with a `slack` block, answer bots too, listed as invalid with Timber
   0.4.0's error (`Unknown key "slack" in the settings. Use level, ...`, from
@@ -5641,8 +5646,15 @@ checks the merge, and marks the issue done (#376).
     is tried again. A status already
     further along is logged, never an item.
   - Two calls for one worktree never run at once in the main process.
-    Timber verifies merges on github.com only, so on Bitbucket the
-    window logs once that the work is not marked done and runs nothing.
+    `verify` runs for a pull request on any host, with no version check
+    (issue 763). A Timber with Coding-M8s/timber#305 (after 0.5.1) checks
+    Bitbucket merges as it does GitHub's; an older one refuses a worktree
+    on Bitbucket, and that refusal, like a missing Bitbucket login, is a
+    failure: logged once in Timber's words while it stays the same, and
+    tried again after the backoff above, each try logging its `verify`
+    command first, so a Timber updated later marks the work done. A Bitbucket verify may fetch twice, so the main process
+    waits five minutes for it (`BOT_TIMEOUTS_MS`), longer than Timber's
+    own limit of about four and a half.
   - Not done: `done` at the `start` level for a pull request the person
     opened (the spec allows it; nothing is kept there to tell an older
     pull request of a reused branch from the new one), and the spec's

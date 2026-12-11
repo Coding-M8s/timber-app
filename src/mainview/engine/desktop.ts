@@ -216,7 +216,7 @@ export function createDesktopEngine(): Engine {
 		checkBot: (repository, name, skip) => rpc.request.checkBot({ repository, name, skip }, { maxRequestTime: 90_000 }),
 		// A take waits for the repository's turn, behind setup that takes as long as it takes.
 		takeBot: (repository, name, key, options) => rpc.request.takeBot({ repository, name, key, ...(options === undefined ? {} : { options }) }, { maxRequestTime: Infinity }),
-		verifyBot: (repository, name, worktree) => rpc.request.verifyBot({ repository, name, worktree }, { maxRequestTime: 240_000 }),
+		verifyBot: (repository, name, worktree) => rpc.request.verifyBot({ repository, name, worktree }, { maxRequestTime: 360_000 }),
 		updateIssue: (repository, key, update) => rpc.request.updateIssue({ repository, key, update }, { maxRequestTime: 90_000 }),
 		// The main process waits up to 120 seconds for Timber (src/bun/issue-create.ts).
 		createIssue: (repository, request) => rpc.request.createIssue({ repository, request }, { maxRequestTime: 150_000 }),
@@ -230,7 +230,7 @@ export function createDesktopEngine(): Engine {
 		notifyBot: notice => rpc.request.notifyBot(notice),
 		// `timber pr` waits for the repository's turn; a verify and an update after it each stay under their limits.
 		openBotPullRequest: request => rpc.request.openBotPullRequest(request, { maxRequestTime: Infinity }),
-		finishBot: request => rpc.request.finishBot(request, { maxRequestTime: 360_000 }),
+		finishBot: request => rpc.request.finishBot(request, { maxRequestTime: 420_000 }),
 		// Each chains a few Slack calls (15 seconds each at most) and Timber's bot list (30 seconds), and finish waits for the repository's turn.
 		slackConnectStart: (repository, bot, config) => rpc.request.slackConnectStart(config === undefined ? { repository, bot } : { repository, bot, config }, { maxRequestTime: 120_000 }),
 		slackConnectFinish: (repository, bot, botToken, appToken) => rpc.request.slackConnectFinish({ repository, bot, botToken, appToken }, { maxRequestTime: Infinity }),

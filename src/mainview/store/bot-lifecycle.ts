@@ -175,11 +175,6 @@ export function createBotLifecycle(deps: BotLifecycleDependencies): BotLifecycle
 	}
 
 	async function finish(repository: string, bot: BotSettings, link: BotWorktree): Promise<void> {
-		const list = deps.pullRequests(repository);
-		if (list?.ok === true && list.host === "bitbucket") {
-			failed(repository, link, `The pull request of ${link.key} merged, but Timber checks merges on GitHub only, so ${link.key} is not marked done.`);
-			return;
-		}
 		// A merge found not to hold every change stays so: it is checked once per pull request.
 		if (raised.get(`${link.worktree}\0mismatch`) === link.pullRequest) return;
 		deps.log(repository, link.bot, `Checking the merge of ${link.key}: ${botCommand(botVerifyArguments(link.bot, link.worktree))}${eventCommand(bot, link, "done")}`);
