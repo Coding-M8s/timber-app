@@ -6311,7 +6311,8 @@ Comparing against a backup is a later step.
   read of the list drops the marks whose file left it or has a new version.
   Kept in the window only.
 - **Unchanged lines.** `src/mainview/diff-unchanged.ts` works out, from
-  Git's hunk lines, the unchanged lines before each hunk, and fills them
+  Git's hunk lines, the unchanged lines before each hunk and those after
+  the last one, to the end of the file (`trailingGap`), and fills them
   from the file on disk, since unchanged lines are the same on both sides.
   That holds only where the file on disk is the diff's new side
   (`unchangedReadable`): not for a deletion, a conflict, a type change, an
@@ -6320,7 +6321,8 @@ Comparing against a backup is a later step.
   diff and keeps its lines in `changes.unchanged` only when every new-side
   line of the diff is there at its number (`linesMatchDiff`), so a file
   that changed between the two reads fills nothing until the next read.
-  `shownSections` gives the diff a slot before each hunk, empty or not, so
+  `shownSections` gives the diff a slot before each hunk, empty or not, and
+  one after the last at the end of the section, so
   opening a gap never moves the index of a hunk or a line, and a note being
   written keeps its place. A note can be on an unchanged line: outdated
   notes are judged against the diff with every gap filled

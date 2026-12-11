@@ -301,11 +301,11 @@ interface HunkProps {
 	marks: DiffMarks;
 	/** Split shown anyway in a tab too narrow for it: the hunk keeps its readable width, and the diff scrolls sideways. */
 	cramped: boolean;
-	/** The unchanged lines before a hunk, shown, rather than Git's hunk. */
+	/** The unchanged lines before a hunk or after the last, shown, rather than Git's hunk. */
 	unchanged: boolean;
 }
 
-/** The row that shows the unchanged lines before a hunk. */
+/** The row that shows the unchanged lines before a hunk, or after the last. */
 function UnchangedRow({ count, onExpand }: { count: number; onExpand: () => void }) {
 	return (
 		<button type="button" className="diff-gap" onClick={onExpand}>
@@ -431,7 +431,7 @@ function Section({ section, index, noting, marks, layout, cramped }: { section: 
 			{section.hunks.map((hunk, hunkIndex) => {
 				const gap = hunk.unchanged;
 				if (gap !== null && !gap.shown) return <UnchangedRow key={hunkIndex} count={gap.count} onExpand={() => noting.expand(gap.from, index, hunkIndex)} />;
-				// The slot of unchanged lines before a hunk, with nothing to show.
+				// A slot of unchanged lines, before a hunk or after the last, with nothing to show.
 				if (hunk.lines.length === 0 && hunk.header === "") return null;
 				const props: HunkProps = { lines: hunk.lines, header: hunk.header, section: index, hunkIndex, noting, marks, cramped, unchanged: gap !== null };
 				return layout === "split" ? <SplitHunk key={hunkIndex} {...props} /> : <UnifiedHunk key={hunkIndex} {...props} />;

@@ -58,6 +58,24 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the revie
 		await page.until(`document.querySelector(".diff-body .note-field")?.getAttribute("aria-label") === "Note on line 11"`, "the note's field opened");
 	});
 
+	test("the row after the last hunk shows the lines to the end of the file, with both numbers, in Unified and in Split", async () => {
+		await page.click('.change-file[title="src/spread.ts"]');
+		await page.until(`[...document.querySelectorAll(".diff-gap")].some(row => row.textContent === "Show 13 unchanged lines")`, "the row after the last hunk showed");
+		await page.evaluate(`[...document.querySelectorAll(".diff-gap")].find(row => row.textContent === "Show 13 unchanged lines").click()`);
+		await page.until(`document.querySelectorAll('[data-hunk="0-4"] > .diff-line').length === 13`, "the lines after the last hunk showed");
+		const unified = await page.evaluate<string[][]>(`[...document.querySelectorAll('[data-hunk="0-4"] > .diff-line')].map(row => [...row.querySelectorAll(".diff-number, .diff-text")].map(cell => cell.textContent))`);
+		expect(unified[0]).toEqual(["28", "28", "export const line28 = 28;"]);
+		expect(unified.at(-1)).toEqual(["40", "40", "export const line40 = 40;"]);
+		await page.evaluate(`${STORE}.chooseDiffLayout("split")`);
+		try {
+			await page.until(`document.querySelectorAll('[data-hunk="0-4"] > .diff-split-row').length === 13`, "the lines after the last hunk showed in Split");
+			const split = await page.evaluate<string[]>(`[...document.querySelector('[data-hunk="0-4"] > .diff-split-row').querySelectorAll(".diff-number, .diff-text")].map(cell => cell.textContent)`);
+			expect(split).toEqual(["28", "export const line28 = 28;", "28", "export const line28 = 28;"]);
+		} finally {
+			await page.evaluate(`${STORE}.chooseDiffLayout("unified")`);
+		}
+	});
+
 	test("Alt+Down and Alt+Up step through the files, saying where the keyboard went, and Viewed checks the file and opens the next", async () => {
 		await page.click('.change-file[title="src/spread.ts"]');
 		await page.until(`${OPEN} === "src/spread.ts"`, "the diff opened");
