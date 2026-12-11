@@ -2345,8 +2345,9 @@ logins. The app never reads a tracker login and never signs in.
   version from the objects Git compares and the size and time of the file
   on disk, and a new version clears the mark.
 - Between the hunks of a diff, before the first, and after the last, up
-  to the end of the file, a row says "Show 12 unchanged lines". Choosing it shows them, with both line numbers, and
-  gives the keyboard to the first; they take notes like any line, and a
+  to the end of the file, a row says "Show 12 unchanged lines". Choosing
+  it shows them, with both line numbers, and gives the keyboard to the
+  first; they take notes like any line, and a
   gap that holds a noted line shows by itself. The lines come from the file
   on disk, so they show only where the file is the diff's new side: not for
   a deleted file, a conflict, a type change, or a staged change whose file

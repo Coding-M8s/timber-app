@@ -13787,3 +13787,24 @@ CLI 1.5.28, signed in:
   0 failed.
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: passed.
+
+## The unchanged lines after a diff's last hunk (issue 750)
+
+Run on 2026-12-11, Windows 11 with Bun 1.4.5 and Git for Windows, and in
+WSL Ubuntu with Bun 1.4.2 and Git on a copy of the worktree:
+
+- `bun run test tests/review-helpers.test.tsx tests/file-changes.test.ts
+  tests/judged-diff.test.ts tests/diff-view-parts.test.ts
+  tests/review-notes.test.tsx tests/diff-tab.test.ts` on Windows: 88
+  passed, 20 skipped, 0 failed. The skipped ones are the tests on real
+  repositories in `tests/file-changes.test.ts`, which do not run on Windows.
+- `bun test tests/file-changes.test.ts tests/review-helpers.test.tsx` in
+  WSL Ubuntu: 36 passed, 0 skipped, 0 failed, so the tests on real
+  repositories ran there, among them the new one: a last hunk after added
+  and removed lines, and a last hunk that reaches the end of the file.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.
+- Not run: `tests/review-helpers-browser.test.ts`, which has the new test of
+  opening the row after the last hunk in Unified and Split. It skips on
+  Windows, and WSL has no browser installed. CI runs it. The desktop app was
+  not opened.
