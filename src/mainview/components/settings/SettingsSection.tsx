@@ -16,6 +16,14 @@ export type SectionSave =
 	| { state: "saved"; restart: boolean }
 	| { state: "failed"; message: string };
 
+/** How a section saved at once, without its own Save button, says how the save went. */
+export function saveNote(save: SectionSave) {
+	if (save.state === "saving") return <span className="field-hint" role="status">Saving</span>;
+	if (save.state === "saved") return <span className="field-hint" role="status">Saved</span>;
+	if (save.state === "failed") return <span className="field-hint error" role="alert">{save.message}</span>;
+	return null;
+}
+
 /**
  * Saving one section's preferences through the store: only the preferences
  * the section names, so it never undoes another section's. The store changes

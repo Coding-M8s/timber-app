@@ -763,6 +763,8 @@ const terminals = createTerminalSessions({
 	agents: async () => (await preferences.load()).agents,
 	multiplexers: async () => (await preferences.load()).multiplexers,
 	sessionNaming: async () => (await preferences.load()).sessionNames,
+	// How agents review, told to each new session in variables (issue 775).
+	agentReviews: async () => (await preferences.load()).agentReviews,
 	// `timber rebase` runs the Timber that was found, never a command from the window.
 	timber: () => timber.current(),
 	// An arena attempt's command comes from Timber only (see ./arenas.ts).

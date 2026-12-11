@@ -43,6 +43,7 @@ describe("the Settings search", () => {
 			"setting: When Timber quits (Appearance › Terminal)",
 			"setting: Keep sessions running when Timber quits (Appearance › Terminal › When Timber quits)",
 			"setting: Timber's editor (Workflow › Editor)",
+			"setting: Agents write reviews as Timber reviews (Workflow › Agents › Agent reviews)",
 			"setting: Which Timber (Timber › Executable)",
 		]);
 	});

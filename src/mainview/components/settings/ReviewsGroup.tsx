@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { type ReviewDeleteChoice, reviewDeleteChoice, withReviewDeleteChoice } from "../../../shared/review-delete-setting";
 import { type RemoteReview, type ReviewList, describeReviewDelete } from "../../../shared/timber-reviews";
 import { useAppState, useStore } from "../../store/react";
-import { SettingsCard, SettingsGroup, SettingsRows, type SectionSave, useSectionSave } from "./SettingsSection";
+import { SettingsCard, SettingsGroup, SettingsRows, type SectionSave, saveNote, useSectionSave } from "./SettingsSection";
 import {
 	REVIEWS_TEXT, authoredReviews, describeDeleteOutcome, describeDeleteQuestion, describeNoAuthoredReviews, describeReviewLine,
 } from "./reviews-group-parts";
@@ -26,13 +26,6 @@ export interface ReviewsGroupViewProps {
 	onAsk: (review: RemoteReview) => void;
 	onCancel: () => void;
 	onDelete: (review: RemoteReview) => void;
-}
-
-function saveNote(save: SectionSave) {
-	if (save.state === "saving") return <span className="field-hint" role="status">Saving</span>;
-	if (save.state === "saved") return <span className="field-hint" role="status">Saved</span>;
-	if (save.state === "failed") return <span className="field-hint error" role="alert">{save.message}</span>;
-	return null;
 }
 
 function reviewCard(review: RemoteReview, remote: string, deletion: ReviewDeletion | null, props: ReviewsGroupViewProps) {

@@ -1,3 +1,4 @@
+import { type AgentReviewSetting, agentReviewVariables, defaultAgentReviewSetting } from "../../shared/agent-review-setting";
 import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../../shared/sleep";
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
@@ -149,13 +150,15 @@ export interface MockTerminalOptions {
 	rebasePaused?: (worktree: string) => boolean;
 	/** A pretend `timber rebase --resolve` started: Timber has made its recovery backup of the worktree. */
 	resolveStarted?: (repository: string, worktree: string) => void;
+	/** How agents in sessions review, as saved in Settings (issue 775), read as each session starts. The defaults when left out. */
+	agentReviews?: () => AgentReviewSetting;
 }
 
 /** The folder a pretend `cd` goes to: below the session's own folder, or that folder itself. */
 const folderOf = (top: string, folder: string | undefined) => folder === undefined || folder === "" ? top : `${top}/${folder.replace(/^\.\/|\/+$/g, "")}`;
 
 /** What the mock shell prints for a command that only prints, from the session and the command's arguments. */
-const PRINTED: Record<string, (acted: Pick<Acted, "session" | "size">, args: readonly string[]) => string> = {
+const PRINTED: Record<string, (acted: Pick<Acted, "session" | "size" | "environment">, args: readonly string[]) => string> = {
 	pwd: acted => `${acted.session.path}\r\n`,
 	sample: () => terminalSample(),
 	// A screenshot's long path, broken over rows as Claude Code breaks it, to click whole.
@@ -163,7 +166,15 @@ const PRINTED: Record<string, (acted: Pick<Acted, "session" | "size">, args: rea
 	// Test failures by file name alone, and a pretend `cd` that reports the folder through OSC 7, for terminal links (issue 535).
 	tests: () => testFailures(),
 	cd: (acted, args) => currentFolderReport(folderOf(acted.session.path, args[0])),
+	// The variables the app told the session as it started (issue 775): all of them, or the one named, as printenv prints them.
+	printenv: (acted, args) => printedEnvironment(acted.environment, args[0]),
 };
+
+/** What `printenv` prints of the variables a pretend session was given: `NAME=value` lines, or the named one's value alone. */
+function printedEnvironment(environment: Readonly<Record<string, string>>, name: string | undefined): string {
+	if (name !== undefined) return Object.hasOwn(environment, name) ? `${environment[name]}\r\n` : "";
+	return Object.entries(environment).map(([key, value]) => `${key}=${value}\r\n`).join("");
+}
 
 interface Acted {
 	session: TerminalSession;
@@ -199,6 +210,8 @@ interface Acted {
 	attempt: boolean;
 	/** The workflow whose own agent command it runs (issue 640), until it ends; null for any other session. */
 	workflow: string | null;
+	/** The variables the app told it as it started, as the main process sets them (`sessionEnvironment`): how agents review. */
+	environment: Readonly<Record<string, string>>;
 }
 
 /** A new id for a conversation. A phone's plain http page has no crypto.randomUUID, so the demo falls back to random bytes. */
@@ -555,6 +568,7 @@ export function greetingOf(session: TerminalSession, parts: Pick<MockSessionPart
 export function actedOf(
 	session: TerminalSession, request: OpenTerminalRequest, parts: Pick<MockSessionParts, "chop" | "launch" | "attempt" | "agent" | "savedName">,
 	started: { resumable: ResumableAgent | null; conversation: string | null }, restored: RestoreTag | null, terminalBase: string,
+	reviews: AgentReviewSetting = defaultAgentReviewSetting(),
 ): Acted {
 	const { chop, launch, attempt } = parts;
 	return {
@@ -566,6 +580,7 @@ export function actedOf(
 		attempt: attempt != null && session.kind === "agent",
 		// A workflow's own command, as the main process marks it: no agent from Settings or attempt started; an editor is no agent.
 		workflow: request.workflowAgent !== undefined && launch !== null && parts.agent === null && attempt == null && session.kind === "agent" ? request.workflowAgent.workflow : null,
+		environment: { ...agentReviewVariables(reviews) },
 	};
 }
 
@@ -591,6 +606,7 @@ export function createMockTerminals(
 	const links: string[] = [];
 	const storage = options.savedSessions ?? memorySessionStorage();
 	const multiplexers = options.multiplexers ?? (() => []);
+	const agentReviews = options.agentReviews ?? defaultAgentReviewSetting;
 	// What the last run saved, read once, as the main process reads sessions.json at launch.
 	let saved: SavedSessions | null = (() => {
 		const text = storage.read();
@@ -866,7 +882,7 @@ export function createMockTerminals(
 		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, setup, savedName, shell, args };
 		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
 		const session = keptIfWanted(opened);
-		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false));
+		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews());
 		sessions.set(session.id, acted);
 		announce({ id: session.id, session: acted.session });
 		greet(acted, request, parts, resumeNoteOf(agent, resume, started.conversation));

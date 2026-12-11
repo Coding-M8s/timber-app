@@ -19,6 +19,7 @@ import {
 import { recordsForWindow, withWorkingSince } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
+import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
 import { asWin32KeyEvents } from "../shared/win32-input";
@@ -103,6 +104,12 @@ export interface TerminalDependencies {
 	 * Plain when left out, or when it cannot be read.
 	 */
 	sessionNaming?: () => Promise<SessionNaming>;
+	/**
+	 * How agents in sessions review, as saved in Settings (issue 775), told to
+	 * each new session in variables. The defaults when left out, or when it
+	 * cannot be read.
+	 */
+	agentReviews?: () => Promise<AgentReviewSetting>;
 	/** Where Timber is, for worktree setup sessions. Setup never starts while it is not ready. */
 	timber?: () => Promise<TimberStatus>;
 	/**
@@ -630,7 +637,9 @@ export const OTHER_TERMINAL_VARIABLES = [...SILENCING_VARIABLES, ...COMPANION_VA
  * folder with `TIMBER_APP_HANDOFF_SETUP=1` beside it, the session's status
  * file, and the Timber the app runs (`sessionTimberOf` in ./timber.ts): its
  * folder first on the search path, so `timber` in the session is the app's,
- * and its path in `TIMBER_CLI`, where Timber's agent skill looks first.
+ * and its path in `TIMBER_CLI`, where Timber's agent skill looks first. And
+ * how agents review (issue 775): `TIMBER_AGENT_REVIEWS=on|off` and
+ * `TIMBER_REVIEW_PUBLISH=auto|ask`, which Timber's review guide reads.
  */
 export function sessionEnvironment(
 	environment: Record<string, string | undefined>,
@@ -638,14 +647,18 @@ export function sessionEnvironment(
 	status: string | null = null,
 	timber: SessionTimber | null = null,
 	platform: NodeJS.Platform = process.platform,
+	reviews: AgentReviewSetting = defaultAgentReviewSetting(),
 ): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "timber-app" };
 	for (const name of OTHER_TERMINAL_VARIABLES) delete env[name];
 	// A folder or file from the app's own environment, as when it was started from one of its terminals, belongs to another run or session.
 	for (const name of HANDOFF_VARIABLES) delete env[name];
 	delete env[STATUS_VARIABLE];
-	// So does the Timber another run of the app named.
+	// So does the Timber another run of the app named, and how it told agents to review.
 	delete env[TIMBER_CLI_VARIABLE];
+	delete env[AGENT_REVIEWS_VARIABLE];
+	delete env[REVIEW_PUBLISH_VARIABLE];
+	Object.assign(env, agentReviewVariables(reviews));
 	if (handoff !== null) {
 		env[HANDOFF_VARIABLE] = handoff;
 		// The app runs the setup Timber leaves to it, in a Setup session in the new worktree.
@@ -757,7 +770,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -1227,6 +1240,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		naming: SessionNaming;
 		/** Whether a terminal or agent session starts in the session host. */
 		keep: boolean;
+		/** How agents in the session review, read as it starts (see `sessionEnvironment`). */
+		reviews: AgentReviewSetting;
 		handoff: string | null;
 		/** The Timber the app runs, as the session learns of it, or null while there is none (see `sessionEnvironment`). */
 		timberOfSession: SessionTimber | null;
@@ -1456,7 +1471,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * from Timber, the agent from Settings, Timber for a worktree's setup, and
 	 * a workflow's agent.
 	 */
-	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "keep" | "handoff" | "timberOfSession" | "folder" | "worktree"> } | OpenRefusal> {
+	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "keep" | "reviews" | "handoff" | "timberOfSession" | "folder" | "worktree"> } | OpenRefusal> {
 		const checked = checkOpenRequest(request, chop, editor);
 		if (!checked.ok) return checked;
 		// Timber is asked first, since nothing may wait between finding the worktree and keeping the session.
@@ -1500,11 +1515,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** Read the session's naming and folders, and find the worktree in the app's list, the last wait before the session starts. */
-	async function place(plan: Omit<OpenPlan, "naming" | "keep" | "handoff" | "timberOfSession" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
+	async function place(plan: Omit<OpenPlan, "naming" | "keep" | "reviews" | "handoff" | "timberOfSession" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
 		const { request, chop, run, attempt, agent } = plan;
 		// Naming is a convenience: when it cannot be read, the session is named as it always was.
 		const naming = run === null && chop?.kind !== "command" ? await sessionNaming().catch((): SessionNaming => "plain") : "plain";
 		const keep = await keepsInHost();
+		// So is how agents review: when it cannot be read, the session gets the defaults, which never publish without asking.
+		const reviews = await agentReviews().catch(defaultAgentReviewSetting);
 		const handoff = await handoffFolder().catch(() => null);
 		// The locator keeps its last answer, so this does not ask Timber again.
 		const timberOfSession = await timber().then(sessionTimberOf, () => null);
@@ -1516,7 +1533,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const finders = run === null && findKnownRepository !== undefined ? { known: findKnownRepository, fresh: findRepository } : findRepository;
 		const listed = await findListedWorktree(finders, request.repository, request.worktree, consequence);
 		if (!listed.ok) return { ok: false, result: { outcome: "not-listed", message: listed.message } };
-		return { ok: true, plan: { ...plan, naming, keep, handoff, timberOfSession, folder, worktree: listed.worktree } };
+		return { ok: true, plan: { ...plan, naming, keep, reviews, handoff, timberOfSession, folder, worktree: listed.worktree } };
 	}
 
 	/** The agent from Settings the request names, or null when it names none. A request for one never falls back to a shell. */
@@ -1660,7 +1677,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const id = crypto.randomUUID();
 		const statusFile = folder === null ? null : folder.add(id);
 		// The shell that may take over from an agent gets the same environment, and so the same file.
-		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform);
+		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform, plan.reviews);
 		let live: Live | undefined;
 		let started: StartedChild;
 		try {
@@ -1715,7 +1732,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const folders = port.folders();
 			// The host makes the session's status file in its own folder, and its handoff folder is the one `timber new` hands to.
 			const statusFile = folders.status === null ? null : join(folders.status, id);
-			const baseEnvironment = sessionEnvironment(environment, folders.handoff, statusFile);
+			// A kept session is told how agents review as one in the app is (issue 775).
+			const baseEnvironment = sessionEnvironment(environment, folders.handoff, statusFile, null, platform, plan.reviews);
 			const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored, true);
 			let live: Live | undefined;
 			const sink = keptSink(() => live);

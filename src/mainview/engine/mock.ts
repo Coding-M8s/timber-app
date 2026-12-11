@@ -1497,6 +1497,8 @@ export function createMockEngine(
 		...(options.terminalMilliseconds ? { terminalMilliseconds: options.terminalMilliseconds } : {}),
 		unsavedFiles: () => unsaved,
 		multiplexers: () => preferences.multiplexers,
+		// Told to each new session as it starts, as the main process tells it (issue 775).
+		agentReviews: () => preferences.agentReviews,
 		// As Git would say in the worktree, before Timber is asked to resolve its rebase.
 		rebasePaused: worktreePath => pausedRebases.has(worktreePath),
 		resolveStarted: (repositoryPath, worktreePath) => {
