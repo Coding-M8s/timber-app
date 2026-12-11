@@ -296,13 +296,37 @@ function discardQuestion({ store, worktree, notes, discardButton, setDiscarding,
 }
 
 function reviewBar(parts: ReviewSectionParts) {
-	const { store, worktree, discardButton, setDiscarding } = parts;
+	const { discardButton, setDiscarding } = parts;
 	if (parts.discarding) return discardQuestion(parts);
 	return (
 		<div className="review-bar">
 			<button ref={discardButton} type="button" className="text-button" onClick={() => setDiscarding(true)}>Discard</button>
 			<button type="button" className="button quiet" onClick={() => void copyNotes(parts)}>Copy review</button>
-			<button type="button" className="button primary" onClick={() => store.openDialog({ kind: "send-review", worktree })}>Send review</button>
+		</div>
+	);
+}
+
+/** The Review section's one line: its fold, with the count, and Send review…, which is "Send…" in a narrow panel. */
+function ReviewHead({ store, worktree, count, open, bodyId, onFold }: { store: AppStore; worktree: string; count: number; open: boolean; bodyId: string; onFold: () => void }) {
+	return (
+		<div className="review-head">
+			<h3 className="change-group-title">
+				{/* Folded, the review is one line, so the commit box keeps its room (issue 757). */}
+				<button type="button" className="review-fold" aria-expanded={open} aria-controls={bodyId} onClick={onFold}>
+					<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+						<path d={open ? "M3 6l5 5 5-5" : "M6 3l5 5-5 5"} />
+					</svg>
+					Review
+					{count > 0 && <span className="change-group-count" aria-hidden="true">{count}</span>}
+					<span className="visually-hidden">{describeNoteCount(count)}</span>
+				</button>
+			</h3>
+			{count > 0 && (
+				<button type="button" className="button primary small review-send" aria-label="Send review…" onClick={() => store.openDialog({ kind: "send-review", worktree })}>
+					<span className="review-send-long">Send review…</span>
+					<span className="review-send-short" aria-hidden="true">Send…</span>
+				</button>
+			)}
 		</div>
 	);
 }
@@ -325,6 +349,7 @@ export function ReviewSection({ worktree, onGone }: { worktree: string; onGone: 
 	const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
 	const [copyProblem, setCopyProblem] = useState<string | null>(null);
 	const [discarding, setDiscarding] = useState(false);
+	const [open, setOpen] = useState(true);
 	const chosen = state.chosenNote?.worktree === worktree ? state.chosenNote.id : null;
 
 	// A review that went some other way, such as sent, does not come back asking to be discarded.
@@ -336,20 +361,17 @@ export function ReviewSection({ worktree, onGone }: { worktree: string; onGone: 
 	}, [notes.length]);
 
 	const parts: ReviewSectionParts = { store, worktree, notes, chosen, panel, discardButton, problem, setProblem, setCopyProblem, discarding, setDiscarding, onGone };
+	const bodyId = `review-body-${worktree}`;
 	return (
 		<section ref={panel} className="review-panel" aria-label="Review">
-			<div className="review-head">
-				<h3 className="change-group-title">
-					Review
-					{notes.length > 0 && <span className="change-group-count" aria-hidden="true">{notes.length}</span>}
-					<span className="visually-hidden">{describeNoteCount(notes.length)}</span>
-				</h3>
+			<ReviewHead store={store} worktree={worktree} count={notes.length} open={open} bodyId={bodyId} onFold={() => setOpen(value => !value)} />
+			<div id={bodyId} className="review-body" hidden={!open}>
+				{notes.length === 0 ? <p className="review-hint">{NO_NOTES_HINT}</p> : reviewItems(parts)}
+				{copyProblem !== null && <p className="review-problem" role="alert">{copyProblem}</p>}
+				{notes.length > 0 && reviewBar(parts)}
 			</div>
-			{notes.length === 0 ? <p className="review-hint">{NO_NOTES_HINT}</p> : reviewItems(parts)}
 			{/* Always there, so what choosing a reference found is heard; the note's box shows it too. */}
 			<p className="visually-hidden" role="status">{problem?.text ?? ""}</p>
-			{copyProblem !== null && <p className="review-problem" role="alert">{copyProblem}</p>}
-			{notes.length > 0 && reviewBar(parts)}
 		</section>
 	);
 }

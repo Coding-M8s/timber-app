@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	describeChangesPanelEmpty, diffTabLabel, diffTabTitle, isChangesPanelShortcut, reviewButtonLabel, takesChangesPanelKey,
+	diffTabLabel, diffTabTitle, isChangesPanelShortcut, reviewButtonLabel, takesChangesPanelKey,
 } from "../src/mainview/changes-panel-format";
 import { settleTabs } from "../src/mainview/file-view-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -74,7 +74,7 @@ describe("the side panel's Changes view", () => {
 		expect(views(render(store))).toEqual(["files", "changes*", "bots"]);
 	});
 
-	test("drawn, it holds Compare with, the base, the counts and Refresh, the files, and the Review section, and reads the changes", async () => {
+	test("drawn, it holds Refresh and ⋯ in its header, Compare with in its toolbar, the base, the counts, the files, and Review and the commit box at its foot", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("changes");
 		expect(changesWanted(store.getState())).toBe(true);
@@ -84,9 +84,9 @@ describe("the side panel's Changes view", () => {
 		expect(markup).toContain('<span class="changes-compare-label" aria-hidden="true">Compare with</span>');
 		expect(markup).toContain(">Change base…</button>");
 		expect(markup).toContain('<span class="changes-count" role="status" title="2 unstaged">2 unstaged<span class="visually-hidden">, 4 lines added, 2 removed</span></span>');
-		expect(markup).toMatch(/>Refresh<\/button>/);
-		expect(markup).toContain('aria-label="src/deep/b.ts, Modified, Unstaged, 2 lines added, 1 removed"');
-		expect(markup).toContain('<section class="review-panel" aria-label="Review">');
+		const order = ['class="side-panel-refresh"', 'aria-label="More changes actions"', "chops-panel-close", 'class="side-panel-toolbar"', "Compare with", 'class="changes-count"', 'aria-label="src/deep/b.ts, Modified, Unstaged, 2 lines added, 1 removed"', 'class="side-panel-footer"', '<section class="review-panel" aria-label="Review">', 'class="commit-box'].map(part => markup.indexOf(part.replace('class="side-panel-refresh"', "side-panel-refresh")));
+		expect(order.every(at => at >= 0)).toBe(true);
+		expect([...order].sort((a, b) => a - b)).toEqual(order);
 		expect(markup).toContain('aria-label="Changes panel width"');
 		expect(markup).toMatch(new RegExp(`id="${railButtonId("changes")}"[^>]* aria-pressed="true"`));
 	});
@@ -133,12 +133,12 @@ describe("the side panel's Changes view", () => {
 		expect(markup).toContain('<img class="change-file-icon" src="/assets/material-icons/typescript.svg" alt="" aria-hidden="true" width="16" height="16" loading="lazy" decoding="async" draggable="false"/><span class="change-file-name">report.ts</span>');
 	});
 
-	test("with no worktree selected, it says so", async () => {
+	test("with no worktree selected, it says to pick one", async () => {
 		const store = createAppStore(createMockEngine([]), () => () => {});
 		store.start();
 		await settle();
 		store.toggleSidePanel("changes");
-		expect(render(store)).toContain(describeChangesPanelEmpty(false)!);
+		expect(render(store)).toContain("<h3>No worktree selected</h3><p>Pick a worktree in the sidebar to see its changes.</p>");
 	});
 });
 
@@ -280,8 +280,7 @@ describe("words of the Changes view and the diff tab", () => {
 		expect(diffTabTitle({ path: "src/new.ts", previousPath: "src/old.ts" })).toBe("Diff of src/new.ts, renamed from src/old.ts");
 	});
 
-	test("say what the Review button does, and when there is no worktree", () => {
+	test("say what the Review button does", () => {
 		expect(reviewButtonLabel(1)).toBe("Review, 1 review note. Show the Changes view");
-		expect(describeChangesPanelEmpty(true)).toBeNull();
 	});
 });

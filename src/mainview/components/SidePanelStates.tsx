@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { rowAfterKey } from "../palette";
 import type { SidePanelView } from "../../shared/layout";
 import { RAIL_ICONS } from "./SidePanelRail";
 
@@ -98,5 +99,101 @@ export function PanelFilter({ label, value, onChange, disabled = false, focusTar
 				</button>
 			)}
 		</div>
+	);
+}
+
+/** One entry of a view's ⋯ menu, with why it cannot act now when it cannot. */
+export interface PanelMenuItem {
+	label: string;
+	onSelect: () => void;
+	unavailable?: string | null;
+}
+
+/**
+ * A view's ⋯ button and its menu, in the header before Close: what the view
+ * offers that is not worth a button of its own. Up, Down, Home, and End move
+ * through it; Escape or Tab closes it, and Escape gives the keyboard back to
+ * the button.
+ */
+export function PanelMenu({ label, items, disabled = null }: { label: string; items: readonly PanelMenuItem[]; disabled?: string | null }) {
+	const [open, setOpen] = useState(false);
+	const button = useRef<HTMLButtonElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
+	const id = useId();
+	useEffect(() => {
+		if (open) menu.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+	}, [open]);
+	const close = (focusBack: boolean) => {
+		setOpen(false);
+		if (focusBack) button.current?.focus();
+	};
+	const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		const entries = [...(menu.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])];
+		if (event.key === "Escape" || event.key === "Tab") {
+			if (event.key === "Escape") event.preventDefault();
+			event.stopPropagation();
+			close(event.key === "Escape");
+			return;
+		}
+		const next = rowAfterKey(entries.length, Math.max(entries.indexOf(document.activeElement as HTMLElement), 0), event.key);
+		if (next === null) return;
+		event.preventDefault();
+		entries[next]?.focus();
+	};
+	return (
+		<span className="side-panel-menu-anchor">
+			<button
+				ref={button}
+				type="button"
+				className="icon-button side-panel-more"
+				aria-label={label}
+				title={disabled === null ? label : `${label}. ${disabled}`}
+				aria-haspopup="menu"
+				aria-expanded={open}
+				aria-controls={open ? id : undefined}
+				aria-disabled={disabled !== null}
+				onClick={() => {
+					if (disabled === null) setOpen(value => !value);
+				}}
+			>
+				<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+					<circle cx="3.5" cy="8" r="1.2" />
+					<circle cx="8" cy="8" r="1.2" />
+					<circle cx="12.5" cy="8" r="1.2" />
+				</svg>
+			</button>
+			{open && (
+				<div
+					ref={menu}
+					id={id}
+					className="session-menu side-panel-menu"
+					role="menu"
+					aria-label={label}
+					onKeyDown={onKeyDown}
+					onBlur={event => {
+						if (!event.currentTarget.contains(event.relatedTarget as Node | null) && event.relatedTarget !== button.current) setOpen(false);
+					}}
+				>
+					{items.map(item => (
+						<button
+							key={item.label}
+							type="button"
+							role="menuitem"
+							className="session-menu-item"
+							tabIndex={-1}
+							aria-disabled={item.unavailable ? true : undefined}
+							title={item.unavailable ?? undefined}
+							onClick={() => {
+								if (item.unavailable) return;
+								close(false);
+								item.onSelect();
+							}}
+						>
+							{item.label}
+						</button>
+					))}
+				</div>
+			)}
+		</span>
 	);
 }

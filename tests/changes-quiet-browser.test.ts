@@ -29,7 +29,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		expect(await page.evaluate<boolean>(`getComputedStyle(document.querySelector(".change-groups")).opacity === "1"`)).toBe(true);
 		// The keyboard stays on the file it was on, and Refresh stays ready.
 		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-label")`)).toStartWith("src/a.ts");
-		expect(await page.evaluate<boolean>(`[...document.querySelectorAll(".changes-bar .text-button")].find(button => button.textContent === "Refresh").disabled`)).toBe(false);
+		expect(await page.evaluate<string | null>(`document.querySelector(".side-panel-refresh").getAttribute("aria-disabled")`)).toBe("false");
 	}, 30_000);
 
 	test("changes reported with the same result keep an open dialog and the list", async () => {
@@ -47,7 +47,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 
 	test("the person's own Refresh still dims the list and shows the spinner", async () => {
 		await page.evaluate(`${WATCH}`);
-		await page.evaluate(`[...document.querySelectorAll(".changes-bar .text-button")].find(button => button.textContent === "Refresh").click()`);
+		await page.evaluate(`document.querySelector(".side-panel-refresh").click()`);
 		await page.until(`window.__seen.dimmed && window.__seen.spinner`, "the list dimmed and the spinner showed");
 	}, 30_000);
 

@@ -12650,3 +12650,129 @@ pre:focus-visible {
 	width: 12px;
 	height: 12px;
 }
+
+/* A view's ⋯ menu opens under its button, toward the inside of the panel, and never wider than the panel. */
+.side-panel-menu-anchor {
+	position: relative;
+	flex: none;
+	display: inline-flex;
+}
+
+.side-panel-menu.session-menu {
+	left: auto;
+	right: 0;
+	min-width: 200px;
+	max-width: calc(var(--chops-width, 320px) - 16px);
+}
+
+.side-panel-more svg {
+	width: 14px;
+	height: 14px;
+}
+
+.side-panel-refresh svg {
+	width: 14px;
+	height: 14px;
+}
+
+.side-panel-refresh[aria-disabled="true"] svg {
+	animation: side-panel-spin 0.9s linear infinite;
+}
+
+@keyframes side-panel-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.side-panel-refresh[aria-disabled="true"] svg {
+		animation: none;
+	}
+}
+
+/* The Changes view's footer: the review gives way first, so the commit box and Commit stay in sight. */
+.changes-panel .side-panel-footer {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	max-height: 60%;
+}
+
+.changes-panel .side-panel-footer .review-panel {
+	flex: 0 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.changes-panel .side-panel-footer .review-items {
+	flex: 0 1 auto;
+	min-height: 0;
+	max-height: 168px;
+	overflow-y: auto;
+	position: relative;
+}
+
+.changes-panel .side-panel-footer .commit-box {
+	flex: none;
+}
+
+.review-send-short {
+	display: none;
+}
+
+@container side-panel (max-width: 299px) {
+	.review-send-long {
+		display: none;
+	}
+
+	.review-send-short {
+		display: inline;
+	}
+}
+
+/* Below 280 pixels a changed file's folder goes, and stays in its tooltip, so the name has the room. */
+@container side-panel (max-width: 279px) {
+	.change-file-folder {
+		display: none;
+	}
+}
+
+.review-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.review-head .change-group-title {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.review-fold {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-transform: inherit;
+	letter-spacing: inherit;
+}
+
+.review-send {
+	flex: none;
+}
+
+.changes-panel .side-panel-footer .review-body {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.changes-panel .side-panel-footer .review-body[hidden] {
+	display: none;
+}

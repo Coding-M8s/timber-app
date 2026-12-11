@@ -43,11 +43,6 @@ export function takesFileStepKey(event: Keys, state: AppState, inTextField: bool
 	return step;
 }
 
-/** What the Changes view says in place of the list when no worktree is selected, or null when it shows the list. */
-export function describeChangesPanelEmpty(selected: boolean): string | null {
-	return selected ? null : "Select a worktree to see its changes.";
-}
-
 /** The diff tab's name: the file's name, without its folders. */
 export function diffTabLabel(file: Pick<FileChangeTarget, "path">): string {
 	return file.path.slice(file.path.lastIndexOf("/") + 1) || file.path;

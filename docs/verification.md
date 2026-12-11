@@ -14037,3 +14037,26 @@ Run on 2026-12-11, Linux x64 with Bun 1.4.5 and Chromium, in the worktree:
   filter, Enter on a match, "No files match", and Escape clearing it.
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: passed.
+
+### Changes in the side panel's shell (issue 757, third step)
+
+- `bun run test tests/changes-panel.test.tsx tests/review-notes.test.tsx
+  tests/commit-box.test.tsx tests/changes-tab.test.tsx
+  tests/stage-files.test.tsx tests/discard-files-view.test.tsx
+  tests/set-base.test.tsx tests/generate-store.test.tsx
+  tests/review-helpers.test.tsx tests/changes-icons-browser.test.ts
+  tests/changes-quiet-browser.test.ts tests/changes-quiet-long-browser.test.ts
+  tests/commit-box-browser.test.ts tests/diff-split-browser.test.ts
+  tests/discard-files-browser.test.ts tests/generate-box-browser.test.ts
+  tests/generate-text-browser.test.ts tests/review-gutter-browser.test.ts
+  tests/review-helpers-browser.test.ts tests/review-link-browser.test.ts
+  tests/review-panel-browser.test.ts tests/review-tab-browser.test.ts
+  tests/stage-files-browser.test.ts tests/tab-names-browser.test.ts
+  tests/side-panel-rail-browser.test.ts tests/shortcut-keys-browser.test.ts`:
+  "Ran 311 tests across 26 files", 311 passed, 0 failed. Among them, in a
+  browser: the commit box in sight in a 520 pixel tall window, the review
+  folding, "Send…" and the folder hidden at a 240 pixel panel,
+  Ctrl+Shift+G giving the keyboard to the selected file, and the ⋯ menu
+  with Escape giving the keyboard back to its button.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.

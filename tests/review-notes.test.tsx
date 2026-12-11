@@ -302,7 +302,7 @@ describe("the Changes view with notes", () => {
 		expect(panel).toBeGreaterThan(files);
 		expect(markup.indexOf('data-view="changes"')).toBeLessThan(files);
 		expect(markup).toContain('<span class="visually-hidden">2 review notes</span>');
-		expect(markup).toContain(">Send review</button>");
+		expect(markup).toContain('aria-label="Send review…"><span class="review-send-long">Send review…</span><span class="review-send-short" aria-hidden="true">Send…</span></button>');
 		expect(markup).toContain(">Copy review</button>");
 		expect(markup).toContain(">Discard</button>");
 		// The Changes view shows, so the diff needs no Review button of its own.
@@ -416,7 +416,7 @@ describe("the Changes view with notes", () => {
 		const markup = render(store);
 		expect(markup).not.toContain("side-panel-rail-badge");
 		expect(markup).not.toContain("review-toggle");
-		expect(markup).not.toContain(">Send review</button>");
+		expect(markup).not.toContain("review-send-long");
 		expect(markup).toContain(`<p class="review-hint">${NO_NOTES_HINT}</p>`);
 	});
 
