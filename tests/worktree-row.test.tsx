@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WorktreeRow } from "../src/mainview/components/WorktreeRow";
+import { Marker, WorktreeRow, pickableReview } from "../src/mainview/components/WorktreeRow";
 import { browserSampleRepositories } from "../src/mainview/engine/mock";
 import { describeRowMarkers } from "../src/mainview/format";
+import type { ReactElement } from "react";
 import type { Worktree } from "../src/shared/model";
 import type { PullRequestEntry } from "../src/shared/pull-requests";
 import type { IssueEntry } from "../src/mainview/store/state";
@@ -298,5 +299,34 @@ describe("a new review round on the row (issue 731)", () => {
 		const seen = render(rest);
 		expect(seen).not.toContain("row-new-review");
 		expect(descriptionOf(seen) ?? "").not.toContain("review");
+	});
+});
+
+describe("a click on the new review round's chip (issue 745)", () => {
+	const reviewed: Worktree = { ...clean, review: { round: 3, by: "alice" }, newReview: { round: 3, by: "alice" } };
+	const chip = describeRowMarkers(reviewed).find(marker => marker.kind === "new-review")!;
+	const withClick = renderToStaticMarkup(<WorktreeRow worktree={reviewed} selected={false} onSelect={() => {}} onShowReview={() => {}} />);
+
+	test("wraps the chip as it was drawn, with no focus, role, or button of its own, and leaves the tooltip and description alone", () => {
+		const plain = render(reviewed);
+		const drawn = /<span class="row-new-review".*?<\/span>/.exec(plain)![0];
+		expect(withClick).toContain(`<span class="row-review-pick">${drawn}</span>`);
+		expect(drawn).not.toMatch(/tabindex|role=/);
+		expect(withClick).not.toMatch(/<button[^>]*row-new-review/);
+		expect(descriptionOf(withClick)).toBe(descriptionOf(plain));
+		// Without a way to show the review, nothing wraps it, and a click on it selects the row as before.
+		expect(plain).not.toContain("row-review-pick");
+	});
+
+	test("shows the review and keeps the click from the rest of the line, which would select the row", () => {
+		const heard: string[] = [];
+		const [picked] = pickableReview([<Marker key="new-review" marker={chip} />], () => heard.push("review")) as ReactElement<{ onClick: (event: unknown) => void }>[];
+		picked!.props.onClick({ stopPropagation: () => heard.push("stopped") });
+		expect(heard).toEqual(["stopped", "review"]);
+	});
+
+	test("without a way to show the review, the chips are left as they are", () => {
+		const chips = [<Marker key="new-review" marker={chip} />];
+		expect(pickableReview(chips, undefined)).toBe(chips);
 	});
 });

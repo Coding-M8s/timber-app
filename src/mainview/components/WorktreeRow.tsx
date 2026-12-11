@@ -233,6 +233,13 @@ interface WorktreeRowProps {
 	 * show.
 	 */
 	onShowSession?: ((id: string) => void) | undefined;
+	/**
+	 * The new review round's chip was clicked (issue 745): select the worktree
+	 * and show its Review tab. A shortcut for the pointer, as an agent's mark
+	 * is; the keyboard reaches the review through the row and the Review tab.
+	 * Without it the chip only shows, and a click on it selects the row.
+	 */
+	onShowReview?: (() => void) | undefined;
 	/** The Done, Error, and crash statuses the person has seen, which show quiet (see ../seen-status.ts). */
 	seen?: SeenStatuses;
 	/** The worktree's tag (issue 409), washed over the row in its color and said in its tooltip and description. Work unless given. */
@@ -532,6 +539,27 @@ function rowFlags({ p }: RowParts, flags: ReactNode[]) {
 	);
 }
 
+/**
+ * The new review round's chip (issue 745), a click on which shows the
+ * worktree's Review tab when `onShow` is given, rather than selecting the
+ * row. The chip itself is drawn as without it: no focus, no role.
+ */
+export function pickableReview(chips: ReactNode[], onShow: (() => void) | undefined): ReactNode[] {
+	if (!onShow) return chips;
+	return chips.map((chip, index) => (
+		<span
+			key={index}
+			className="row-review-pick"
+			onClick={event => {
+				event.stopPropagation();
+				onShow();
+			}}
+		>
+			{chip}
+		</span>
+	));
+}
+
 /** The other sessions, as a count. */
 function otherSessions(running: RowParts["look"]["running"]) {
 	return running.others > 0 && (
@@ -589,7 +617,7 @@ function rowMeta(parts: RowParts) {
 		<div className="row-line row-meta" title={title} onClick={p.onSelect}>
 			{look.progress !== null && <ProgressMark progress={look.progress} />}
 			<RowLeadPart lead={look.lead} onOpen={p.onOpenLink} />
-			{at(parts, "review")}
+			{pickableReview(at(parts, "review"), p.onShowReview)}
 			{rowFlags(parts, flags)}
 			{rowSessions(look.running, p.onShowSession)}
 			{look.editing !== null && <EditingMark editing={look.editing} />}

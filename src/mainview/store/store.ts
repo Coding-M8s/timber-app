@@ -570,6 +570,14 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	/** Show one of the views of the selected worktree. The diff and File tabs show only while a diff or a file is open there. */
 	showTab(tab: WorkspaceTab): void;
 	/**
+	 * Select a worktree and show its Review tab at the latest round, for a
+	 * click on its row's new-round chip (issue 745). A review not read yet is
+	 * read first, and the tab shows once it brings a round, while the worktree
+	 * is still selected. Brought up to a round the listing has and the tab does
+	 * not yet. Never throws.
+	 */
+	showReview(worktreeId: string): void;
+	/**
 	 * Close the diff tab of a worktree, named by its identity, and show the
 	 * tab it was opened from when it showed.
 	 */
@@ -4417,6 +4425,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		for (const path of paths) await setWorktreeTag(repository, path, tag);
 	}
 
+	function showReview(worktreeId: string): void {
+		select(worktreeId);
+		const selection = state.selection;
+		const worktree = selection?.worktree === worktreeId ? worktreeOf(selection.repository, worktreeId) : undefined;
+		if (!selection || !worktree?.branch || !timberReady(state)) return;
+		void reviewTabs.reveal(selection.repository, worktreeId, worktree.path, worktree.branch).then(() => catchUpReview());
+	}
+
 	function select(worktreeId: string): void {
 		const selection = selectionFor(state.repositories, worktreeId);
 		if (!selection) return;
@@ -6630,6 +6646,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.notice) update({ notice: null });
 		},
 		select,
+		showReview,
 		openBoard(repository) {
 			if (!state.repositories.some(candidate => candidate.path === repository)) return;
 			if (state.board !== repository) update({ board: repository });

@@ -302,6 +302,7 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 				store.select(worktree.id);
 				store.showSession(id);
 			}}
+			onShowReview={() => store.showReview(worktree.id)}
 			edited={editedThisTurnOf(state, worktree)}
 			seen={state.seenStatuses}
 			tag={tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path))}

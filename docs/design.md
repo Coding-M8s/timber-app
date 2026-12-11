@@ -1055,8 +1055,14 @@ change them here first when they change.
   `review 3`, in the text color with a thin outline of the same color. Its
   tooltip is the sentence, "New review round 3 by alice." (the round's
   `ranBy`, or "New review round 3." when the round does not say), and the
-  row's description says it too. It is not a button: a click on it selects
-  the row. It goes once the worktree's Review tab shows that round in a
+  row's description says it too. A click on it (issue 745) selects the
+  worktree and shows its Review tab at the latest round, from any tab or the
+  issues board, as a click on an agent's mark shows its session; a review not
+  read yet is read first. The click does not also select the row the usual
+  way, and a click anywhere else on the line still only selects the row. Like
+  the agent marks, it takes no focus and has no role: the keyboard reaches
+  the review through the row and the Review tab. The phone's chip has no
+  click of its own. It goes once the worktree's Review tab shows that round in a
   window that shows and has the focus, and stays gone after a restart; while
   the tab cannot bring that round, as offline, it stays. A
   round someone else pushes shows after the next background fetch; one

@@ -83,3 +83,100 @@ describe("a new review round on its row", () => {
 		expect(render(store)).toContain(`New review round ${round + 5} by bob.`);
 	});
 });
+
+/**
+ * A click on the chip (issue 745): `store.showReview` selects the worktree
+ * and shows its Review tab at the latest round, which marks the round seen.
+ */
+describe("a click on the new round's chip", () => {
+	/** The app started, another worktree selected, and the review's worktree marked with a round its tab never read. */
+	async function unread() {
+		const engine = createMockEngine();
+		const store = createAppStore(engine);
+		store.start();
+		await settle();
+		const worktrees = store.getState().repositories.flatMap(repository => repository.worktrees);
+		const worktree = worktrees.find(entry => entry.path === MOCK_REVIEW_WORKTREE)!;
+		store.select(worktrees.find(entry => entry.id !== worktree.id)!.id);
+		expect(engine.markNewReview(TIMBER, worktree.branch!, 2, "alice")).toBe(true);
+		await settle();
+		expect(store.getState().reviewTabs[worktree.id]).toBeUndefined();
+		return { engine, store, id: worktree.id, branch: worktree.branch! };
+	}
+
+	test("on a worktree not selected, whose review was never read, selects it and shows its Review tab at the latest round", async () => {
+		const { engine, store, id, branch } = await unread();
+		store.showReview(id);
+		expect(store.getState().selection?.worktree).toBe(id);
+		await settle();
+		const state = store.getState();
+		expect(state.tab).toBe("review");
+		expect(state.reviewTabs[id]!.record!.round).toBe(2);
+		expect(state.reviewTabs[id]!.round).toBeNull();
+		expect(engine.seenReviewRounds()).toEqual([{ repository: TIMBER, branch, round: 2 }]);
+		await settle();
+		expect(render(store)).not.toContain("row-new-review");
+		// After a restart the chip stays gone: the engine kept that the round was seen.
+		const again = createAppStore(engine);
+		again.start();
+		await settle();
+		expect(render(again)).not.toContain("row-new-review");
+	});
+
+	test("still shows the tab when the selection's own look at the review takes the place of the click's read", async () => {
+		const { engine, store, id } = await unread();
+		// The second read, the look's, answers only after the click's read is over, as over a real engine it may.
+		const read = engine.readReview.bind(engine);
+		let reads = 0;
+		engine.readReview = async request => {
+			const late = ++reads === 2;
+			const answer = await read(request);
+			if (late) await Bun.sleep(20);
+			return answer;
+		};
+		store.showReview(id);
+		// As the Workspace does once the worktree shows: a newer read, so the click's answer is dropped.
+		store.lookReview(TIMBER, id);
+		await Bun.sleep(40);
+		await settle();
+		expect(reads).toBeGreaterThanOrEqual(2);
+		expect(store.getState().tab).toBe("review");
+		expect(store.getState().reviewTabs[id]!.record!.round).toBe(2);
+	});
+
+	test("on the selected worktree, switches to the Review tab from another tab at once", async () => {
+		const { engine, store, id, branch, round } = await marked();
+		expect(store.getState().tab).toBe("workspace");
+		store.showReview(id);
+		expect(store.getState().tab).toBe("review");
+		expect(engine.seenReviewRounds()).toEqual([{ repository: TIMBER, branch, round }]);
+	});
+
+	test("on the selected worktree, puts the issues board away and shows the Review tab", async () => {
+		const { store, id } = await marked();
+		store.openBoard(TIMBER);
+		expect(store.getState().board).toBe(TIMBER);
+		store.showReview(id);
+		expect(store.getState().board).toBeNull();
+		expect(store.getState().tab).toBe("review");
+	});
+
+	test("shows the latest round, not an older one picked in the tab before", async () => {
+		const { engine, store, id, branch, round } = await marked();
+		await store.showReviewRound(id, round - 1);
+		expect(store.getState().reviewTabs[id]!.round?.round).toBe(round - 1);
+		store.showReview(id);
+		expect(store.getState().tab).toBe("review");
+		expect(store.getState().reviewTabs[id]!.round).toBeNull();
+		expect(engine.seenReviewRounds()).toEqual([{ repository: TIMBER, branch, round }]);
+	});
+
+	test("shows nothing on a worktree whose review has no round", async () => {
+		const { store } = await unread();
+		const other = store.getState().selection!.worktree;
+		store.showTab("workspace");
+		store.showReview(other);
+		await settle();
+		expect(store.getState().tab).toBe("workspace");
+	});
+});
