@@ -5873,22 +5873,46 @@ pre:focus-visible {
 	cursor: default;
 }
 
-/* Generate, or Stop, over the corner of the box it writes in, which keeps room for it. */
+/*
+ * The box Generate writes in: the text, and below it a strip that holds
+ * Generate, or Stop, in the box's lower right corner. The border is the box's
+ * and goes around both, so the text scrolls above the strip and no line is
+ * ever under the button.
+ */
 .generate-box {
-	position: relative;
 	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--bg-pane);
+}
+
+.generate-box:has(> textarea:focus) {
+	outline: 2px solid var(--focus);
+	outline-offset: -1px;
 }
 
 .generate-box > textarea {
 	flex: 1 1 auto;
 	min-width: 0;
-	padding-bottom: 32px;
+	border: 0;
+	border-radius: 7px 7px 0 0;
+	background: transparent;
+	outline: none;
 }
 
-.generate-box > .generate-in-box {
-	position: absolute;
-	right: 8px;
-	bottom: 7px;
+.generate-box > textarea:focus-visible {
+	outline: none;
+}
+
+.generate-strip {
+	display: flex;
+	justify-content: flex-end;
+	padding: 0 8px 7px;
+}
+
+.generate-strip > .generate-in-box {
 	margin: 0;
 	background: var(--bg-raised);
 }
