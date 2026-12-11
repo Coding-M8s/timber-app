@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type DiffMatch, type FindState, diffFindKey, diffMatches, drawnLineKey, focusToReturn, foundByLine, keepCurrent, lineMatches, openedFind, openingQuery, selectedText, stepMatch } from "../src/mainview/diff-search";
+import { type DiffMatch, type FindEvent, type FindSession, type ShownDiff, currentMatch, diffFindKey, diffMatches, drawnLineKey, foundByLine, initialFind, lineMatches, reduceFind, selectedText, shownEvent } from "../src/mainview/diff-search";
+import type { DiffLayout } from "../src/shared/layout";
 import type { ShownSection } from "../src/mainview/diff-unchanged";
 import { lineSegments } from "../src/mainview/diff-highlight";
 import { initialState } from "../src/mainview/store/state";
@@ -67,38 +68,86 @@ describe("matches in the diff as drawn", () => {
 	});
 });
 
-describe("stepping through the matches", () => {
-	test("goes to the next and the previous, wrapping around at the ends", () => {
-		expect(stepMatch(0, 3, false)).toBe(1);
-		expect(stepMatch(2, 3, false)).toBe(0);
-		expect(stepMatch(0, 3, true)).toBe(2);
-		expect(stepMatch(2, 3, true)).toBe(1);
-	});
+describe("a find session", () => {
+	/** A pretend element: what it is, and whether it is in the search bar. */
+	type Element = { name: string; closest(selector: string): unknown };
+	const element = (name: string, inBar = false): Element => ({ name, closest: (selector: string) => (inBar && selector === ".diff-find-bar" ? {} : null) });
+	/** The diff's section holds everything but the sidebar. */
+	const inDiff = { contains: (node: Element) => node.name !== "sidebar" };
 
-	test("starts at the first, or the last going back, and has nowhere to go with none", () => {
-		expect(stepMatch(-1, 3, false)).toBe(0);
-		expect(stepMatch(-1, 3, true)).toBe(2);
-		expect(stepMatch(5, 3, false)).toBe(0);
-		expect(stepMatch(-1, 0, false)).toBe(-1);
-	});
+	const GAP = [context(1, "hidden value")];
+	/** A gap not opened, then HUNK: "value" is at 1:0@5, 1:1@6, and 1:2@6. */
+	const SHOWN: ShownDiff = { file: "a", comparison: "uncommitted", sections: [section({ lines: GAP, gap: { shown: false } }, { lines: HUNK })] };
+	/** The same diff with its gap opened: a match before the others, at 0:0@7. */
+	const GAP_OPENED: ShownDiff = { ...SHOWN, sections: [section({ lines: GAP, gap: { shown: true } }, { lines: HUNK })] };
+	/** The same diff read again with the removed line's "value" gone. */
+	const READ_AGAIN: ShownDiff = { ...SHOWN, sections: [section({ lines: GAP, gap: { shown: false } }, { lines: [HUNK[0]!, removed(2, "const other = 1;"), HUNK[2]!, HUNK[3]!] })] };
 
-	test("keeps the match stepped to when the matches change, or goes to the next one after it", () => {
-		const gap = [context(1, "hidden value")];
-		const before = diffMatches([section({ lines: gap, gap: { shown: false } }, { lines: HUNK })], "unified", "value", false);
-		const after = diffMatches([section({ lines: gap, gap: { shown: true } }, { lines: HUNK })], "unified", "value", false);
-		// The second match before the section opened is the third after it.
-		expect(keepCurrent(before[1]!, after)).toBe(2);
-		// A match gone: the next one after its place, or the first past the end.
-		expect(keepCurrent({ ...before[1]!, from: 3 }, after)).toBe(2);
-		expect(keepCurrent({ ...before[2]!, from: 99 }, after)).toBe(0);
-		expect(keepCurrent(null, after)).toBe(-1);
-		expect(keepCurrent(before[0]!, [])).toBe(-1);
-	});
+	type Step = FindEvent<Element> | ((session: FindSession<Element>) => FindEvent<Element>);
+	const opened = (selected: string, active: Element | null = null, section: typeof inDiff | null = inDiff): Step => ({ type: "opened", selected, active, section });
+	/** A step over the matches the session shows now, as the bar steps. */
+	const step = (backwards = false, layout: DiffLayout = "unified"): Step => session =>
+		({ type: "step", backwards, matches: diffMatches(session.shown.sections, layout, session.query, session.caseSensitive) });
+	const run = (steps: readonly Step[]) => steps.reduce((session, event) => reduceFind(session, typeof event === "function" ? event(session) : event), initialFind<Element>(SHOWN));
 
-	test("in Split, a kept line's match on the right stays on the right", () => {
-		const matches = diffMatches([section({ lines: HUNK })], "split", "value", false);
-		expect(keepCurrent(matches[1]!, matches)).toBe(1);
-	});
+	/** What the bar shows of a session: whether it is open, its text, the match stepped to, and where the keyboard goes back to. */
+	const seen = (session: FindSession<Element>, layout: DiffLayout) => {
+		const matches = diffMatches(session.shown.sections, layout, session.query, session.caseSensitive);
+		const current = currentMatch(session, matches);
+		return { open: session.open, query: session.query, current: current < 0 ? null : places([matches[current]!])[0], returnTo: session.returnTo?.name ?? null };
+	};
+
+	const line = element("line");
+	const rows: { name: string; steps: Step[]; layout?: DiffLayout; want: Partial<ReturnType<typeof seen>> }[] = [
+		{ name: "opening with a selection on one line seeds the query", steps: [opened("value")], want: { open: true, query: "value", current: null } },
+		{ name: "opening with a selection over lines keeps the last text", steps: [opened("value"), { type: "closed" }, opened("two\nlines")], want: { open: true, query: "value" } },
+		{ name: "opening again with no selection keeps the text and the match stepped to", steps: [opened("value"), step(), opened("")], want: { query: "value", current: "1:0@5" } },
+		{ name: "opening with the same text keeps the match stepped to", steps: [opened("value"), step(), opened("value")], want: { current: "1:0@5" } },
+		{ name: "opening with another text starts with none stepped to", steps: [opened("value"), step(), opened("keep")], want: { query: "keep", current: null } },
+		{ name: "stepping goes to the first, then the next, wrapping at the end", steps: [opened("value"), step(), step(), step(), step()], want: { current: "1:0@5" } },
+		{ name: "stepping back goes first to the last, then the one before", steps: [opened("value"), step(true), step(true)], want: { current: "1:1@6" } },
+		{ name: "stepping back from the first wraps to the last", steps: [opened("value"), step(), step(true)], want: { current: "1:2@6" } },
+		{ name: "stepping with no matches stays with none", steps: [opened("nothing here"), step()], want: { current: null } },
+		{ name: "typing starts with none stepped to", steps: [opened("value"), step(), { type: "typed", query: "value" }], want: { current: null } },
+		{ name: "Match case keeps the match stepped to", steps: [opened("value"), step(), { type: "caseChanged", caseSensitive: true }], want: { current: "1:0@5" } },
+		{ name: "a re-read keeps the stepped match", steps: [opened("value"), step(), step(), { type: "contentReread", shown: GAP_OPENED }], want: { current: "1:1@6" } },
+		{ name: "a re-read without the stepped match goes to the next one after its place", steps: [opened("value"), step(), step(), { type: "contentReread", shown: READ_AGAIN }], want: { current: "1:2@6" } },
+		{ name: "a re-read without any match after its place wraps to the first", steps: [opened("value"), step(true), { type: "contentReread", shown: { ...READ_AGAIN, sections: [section({ lines: [context(1, "value")] })] } }], want: { current: "0:0@0" } },
+		{ name: "in Split, a re-read keeps a kept line's match on the right", layout: "split", steps: [opened("value"), step(false, "split"), step(false, "split"), { type: "contentReread", shown: GAP_OPENED }], want: { current: "1:0/new@5" } },
+		{ name: "another file resets the match stepped to, keeping the text", steps: [opened("value"), step(), { type: "fileChanged", shown: { ...SHOWN, file: "b" } }], want: { open: true, query: "value", current: null } },
+		{ name: "another comparison resets the match stepped to", steps: [opened("value"), step(), { type: "comparisonChanged", shown: { ...SHOWN, comparison: "base" } }], want: { current: null } },
+		{ name: "closing returns focus where it came from, with none stepped to", steps: [opened("value", line), step(), { type: "closed" }], want: { open: false, current: null, returnTo: "line" } },
+		{ name: "opening from the bar itself returns focus to the diff's lines", steps: [opened("value", line), opened("", element("field", true)), { type: "closed" }], want: { returnTo: null } },
+		{ name: "opening from outside the diff returns focus to the diff's lines", steps: [opened("value", element("sidebar")), { type: "closed" }], want: { returnTo: null } },
+		{ name: "opening with nothing focused returns focus to the diff's lines", steps: [opened("value", line), { type: "closed" }, opened("value", null), { type: "closed" }], want: { returnTo: null } },
+		{ name: "opening with no section returns focus to the diff's lines", steps: [opened("value", line, null), { type: "closed" }], want: { returnTo: null } },
+	];
+
+	for (const row of rows) {
+		test(row.name, () => {
+			const layout = row.layout ?? "unified";
+			expect(seen(run(row.steps), layout)).toMatchObject(row.want);
+		});
+	}
+
+	const changes: { name: string; shown: ShownDiff; want: string | null }[] = [
+		{ name: "the same diff is no change", shown: { ...SHOWN }, want: null },
+		{ name: "other lines of the same file and comparison are a re-read", shown: { ...SHOWN, sections: [...SHOWN.sections] }, want: "contentReread" },
+		{ name: "another file", shown: { ...SHOWN, file: "b" }, want: "fileChanged" },
+		{ name: "another comparison", shown: { ...SHOWN, comparison: "base" }, want: "comparisonChanged" },
+		{ name: "a comparison where there was none", shown: { ...SHOWN, comparison: null }, want: "comparisonChanged" },
+		{ name: "another file and comparison, as another file", shown: { ...SHOWN, file: "b", comparison: "base" }, want: "fileChanged" },
+	];
+
+	for (const row of changes) {
+		test(`what changed in the diff shown: ${row.name}`, () => {
+			const session = initialFind<Element>(SHOWN);
+			const event = shownEvent(session, row.shown);
+			expect<string | null>(event?.type ?? null).toBe(row.want);
+			// Once told, the session is over that diff, so drawing again tells it nothing.
+			if (event !== null) expect(shownEvent(reduceFind(session, event), row.shown)).toBeNull();
+		});
+	}
 });
 
 describe("the marks of each line", () => {
@@ -144,37 +193,9 @@ describe("Ctrl+F in the window", () => {
 		expect(diffFindKey(key(), { ...diffShown, shownDocs: {} }, anywhere)).toBeNull();
 		expect(diffFindKey(key(), { ...diffShown, dialog: { kind: "settings", section: "editor" } }, anywhere)).toBeNull();
 	});
-
-	test("opens with the selection when it is on one line, else with what was searched last", () => {
-		expect(openingQuery("value", "old")).toBe("value");
-		expect(openingQuery("two\nlines", "old")).toBe("old");
-		expect(openingQuery("", "old")).toBe("old");
-	});
 });
 
-describe("opening and closing the bar", () => {
-	const closed: FindState = { open: false, query: "value", caseSensitive: false, stepped: null };
-	const stepped = diffMatches([section({ lines: HUNK })], "unified", "value", false)[1]!;
-
-	test("opens with the selection, or the last text, keeping the match stepped to only for the same text", () => {
-		expect(openedFind({ ...closed, stepped }, "")).toEqual({ ...closed, open: true, stepped });
-		expect(openedFind({ ...closed, stepped }, "value")).toEqual({ ...closed, open: true, stepped });
-		expect(openedFind({ ...closed, stepped }, "keep")).toEqual({ ...closed, open: true, query: "keep", stepped: null });
-	});
-
-	/** A pretend element: where it is, and whether it is in the search bar. */
-	const element = (name: string, inBar = false) => ({ name, closest: (selector: string) => (inBar && selector === ".diff-find-bar" ? {} : null) });
-
-	test("gives the keyboard back to where it was in the diff, never to the bar itself, or to the diff's lines", () => {
-		const line = element("line");
-		const inDiff = { contains: (node: { name: string }) => node.name !== "sidebar" };
-		expect(focusToReturn(line, inDiff)).toBe(line);
-		expect(focusToReturn(element("field", true), inDiff)).toBeNull();
-		expect(focusToReturn(element("sidebar"), inDiff)).toBeNull();
-		expect(focusToReturn<ReturnType<typeof element>>(null, inDiff)).toBeNull();
-		expect(focusToReturn(line, null)).toBeNull();
-	});
-
+describe("the selection", () => {
 	test("takes the selection only when it is in the diff's lines", () => {
 		const selection = (anchorNode: string, focusNode = anchorNode, isCollapsed = false) => ({ isCollapsed, anchorNode, focusNode, toString: () => "value" });
 		const body = { contains: (node: string | null) => node !== null && node.startsWith("diff") };

@@ -1,0 +1,71 @@
+# Glossary
+
+The words this app uses for its own things, as the code and the docs use
+them. Each entry names the main types and files. When a change adds a term,
+or gives an old one a new meaning, add or fix its entry here in the same PR.
+
+- **Arena.** A beta feature that gives two or more agents the same task from
+  the same commit, each in its own worktree, and keeps one. Timber owns its
+  rules. `Arena` in src/shared/arenas.ts; `listArenas` on the `Engine`.
+  See attempt, pick.
+- **Attempt.** One agent's worktree in an arena, named by a label such as
+  `codex-1`. A sidebar row is matched to it by path, never by branch.
+  `ArenaAttempt` and `AttemptState` in src/shared/arenas.ts.
+- **Bot.** A file in a repository's `.timber/bots/` that watches its tracker
+  and takes issues with a label or in a status. A bot needs approval and has
+  an on and off switch. src/shared/bots.ts, src/bun/bots.ts, the Bots view.
+- **Chop.** A saved, named thing to run in a worktree: a command (shell text)
+  or a prompt (text for an agent). Chops are the person's own or come from
+  the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
+- **Default agent.** The agent that starts when nothing picked or named one:
+  the repository's agent from Settings, Agents, else the first saved agent
+  whose executable was found, else none. `defaultAgent` and
+  `whyNoDefaultAgent` in src/shared/agent-lookup.ts.
+- **Find session.** A diff tab's search (Ctrl+F) over the diff it shows:
+  whether its bar is open, the text, Match case, the match stepped to, and
+  where the keyboard goes back to when the bar closes. It lasts while the
+  diff tab shows, open or closed. It changes only through named events (`typed`,
+  `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
+  `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
+  Not search in files (Ctrl+Shift+F), nor the editor's own search.
+- **Main view.** The React interface in `src/mainview`, which runs in the
+  webview. It never touches Git, files, or processes; it asks the `Engine`
+  contract. Not the main process (`src/bun`).
+- **Pick, winner.** Picking an arena keeps one attempt, the winner, and
+  removes or archives the others under `refs/timber/arena/`. The button says
+  "Keep". `pickArena` on the `Engine`. "Picked" also means an agent
+  someone chose, which has nothing to do with arenas.
+- **Review comments.** The comments on a worktree's open pull request, shown
+  on their lines in the Base comparison. src/mainview/store/review-comments.ts,
+  src/bun/pull-request-comments.ts. Not review notes.
+- **Review notes.** The person's own notes on lines of a diff tab, kept in
+  the Review section of the Changes view and sent to an agent as one message.
+  `ReviewNote` in src/shared/review.ts. Not review comments.
+- **Review round.** One round of a Timber review of a branch, kept on
+  `refs/timber/reviews/<branch>`. A round not seen yet shows a `review 3` chip
+  on the worktree's row. src/shared/review-rounds.ts.
+- **Session, chip.** A session is one process in a pseudo terminal in a
+  worktree: a terminal, an agent, Timber, an editor, or a multiplexer. Its
+  chip is its tab in the Workspace panes, and the docs often say "chip" for
+  the session as people see it. `TerminalSession` and `SessionKind` in
+  src/shared/terminal.ts. "Chip" also names small labels, such as the review
+  chip.
+- **Settle.** A stage, unstage, or discard in the Changes view settles at the
+  first read of the list that began after it ended; that read says which
+  paths the write moved. src/mainview/store/changes-view.ts.
+- **Sleep, snooze.** Both free memory. A session sleeps: its chip stays with a
+  hollow dot, and Start brings it back in the same conversation. A worktree
+  is snoozed: its sessions stay asleep until Wake. src/shared/sleep.ts,
+  src/bun/session-sleep.ts.
+- **Unheard.** An engine call that failed or never answered, so the app
+  learned nothing from it, and keeps what it showed. `unheard` in
+  src/mainview/store/store.ts; `unheardRead` in
+  src/mainview/store/open-file.ts.
+- **Workflow.** A named workflow Timber offers for a repository: a name, a
+  description, and an agent command, from the machine's defaults and the
+  repository's `.timber.toml`. src/shared/workflows.ts, src/bun/workflows.ts.
+  Not the Workflow group of Settings, Shortcuts.
+- **Worktree.** A Git worktree as Timber lists it (`timber ls --json`), one
+  row in the sidebar; the primary checkout is one too. It is known by its
+  common Git directory and its path, never by its branch or label.
+  `Worktree` in src/shared/model.ts.

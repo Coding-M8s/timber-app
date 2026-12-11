@@ -1,7 +1,6 @@
-import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { DiffLayout } from "../../shared/layout";
-import { type DiffMatch, FIND_BAR, type FindState, diffFindKey, diffMatches, focusToReturn, foundByLine, inTextField, keepCurrent, openedFind, selectedText, stepMatch } from "../diff-search";
-import type { ShownSection } from "../diff-unchanged";
+import { type DiffMatch, FIND_BAR, type ShownDiff, currentMatch, diffFindKey, diffMatches, foundByLine, inTextField, initialFind, reduceFind, selectedText, shownEvent } from "../diff-search";
 import type { AppStore } from "../store/store";
 import { describeMatches } from "../text-editor-format";
 import { findFieldKey } from "./text-editor-parts";
@@ -46,32 +45,31 @@ function useAfterDraw(asked: number, then: () => void) {
  * keyboard; again from the field, it selects the field's text. Closing gives
  * the keyboard back to where it was in the diff, or to the diff's lines.
  */
-export function useDiffFind({ store, sections, layout, section, body, shownWith }: {
+export function useDiffFind({ store, shown, layout, section, body }: {
 	store: AppStore;
-	sections: readonly ShownSection[];
+	/** The diff shown: another file or comparison starts with no match stepped to, other lines keep it. */
+	shown: ShownDiff;
 	layout: DiffLayout;
 	section: RefObject<HTMLElement | null>;
 	body: RefObject<HTMLDivElement | null>;
-	/** What, when it changes, shows another diff: none is stepped to there yet. */
-	shownWith: readonly unknown[];
 }): DiffFind {
-	const [find, setFind] = useState<FindState>({ open: false, query: "", caseSensitive: false, stepped: null });
+	const [find, dispatch] = useReducer(reduceFind<HTMLElement>, shown, initialFind<HTMLElement>);
+	// Told while drawing, so no frame shows another diff with the old match stepped to. `shownEvent` is null once the session is over
+	// these very sections, so the sections must keep their identity while nothing changes (`useShownSections` memoizes them).
+	const change = shownEvent(find, shown);
+	if (change !== null) dispatch(change);
+	const { sections } = shown;
 	const field = useRef<HTMLInputElement>(null);
-	const returnTo = useRef<HTMLElement | null>(null);
 	const [focusAsked, setFocusAsked] = useState(0);
 	const [scrollAsked, setScrollAsked] = useState(0);
 	const matches = useMemo(() => (find.open ? diffMatches(sections, layout, find.query, find.caseSensitive) : []), [find.open, sections, layout, find.query, find.caseSensitive]);
 	const byLine = useMemo(() => foundByLine(matches), [matches]);
-	const current = keepCurrent(find.stepped, matches);
-
-	useEffect(() => setFind(state => ({ ...state, stepped: null })), shownWith);
+	const current = currentMatch(find, matches);
 
 	useEffect(() => {
 		const openFind = () => {
-			const selected = selectedText(window.getSelection(), body.current);
 			const active = document.activeElement;
-			returnTo.current = focusToReturn(active instanceof HTMLElement ? active : null, section.current);
-			setFind(state => openedFind(state, selected));
+			dispatch({ type: "opened", selected: selectedText(window.getSelection(), body.current), active: active instanceof HTMLElement ? active : null, section: section.current });
 		};
 		const onKey = (event: globalThis.KeyboardEvent) => {
 			const action = diffFindKey(event, store.getState(), { inFindBar: inFindBar(event.target), inTextField: inTextField(event.target) });
@@ -99,17 +97,16 @@ export function useDiffFind({ store, sections, layout, section, body, shownWith 
 		current,
 		found: { byLine, current: matches[current] ?? null },
 		field,
-		type: query => setFind(state => ({ ...state, query, stepped: null })),
-		matchCase: caseSensitive => setFind(state => ({ ...state, caseSensitive })),
+		type: query => dispatch({ type: "typed", query }),
+		matchCase: caseSensitive => dispatch({ type: "caseChanged", caseSensitive }),
 		step(backwards) {
-			const next = stepMatch(current, matches.length, backwards);
-			if (next < 0) return;
-			setFind(state => ({ ...state, stepped: matches[next]! }));
+			if (matches.length === 0) return;
+			dispatch({ type: "step", backwards, matches });
 			setScrollAsked(count => count + 1);
 		},
 		close() {
-			setFind(state => ({ ...state, open: false, stepped: null }));
-			const back = returnTo.current;
+			dispatch({ type: "closed" });
+			const back = find.returnTo;
 			(back?.isConnected ? back : body.current)?.focus();
 		},
 	};

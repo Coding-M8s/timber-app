@@ -14806,3 +14806,27 @@ hello lists have a replay taken for the greeting.
   load stalled 4 of 48 runs.
 - Not run: the installed app. The loss needs a session that prints faster
   than the app reads, which was only made to happen in tests.
+
+## The diff search's state in a reducer (issue 797)
+
+- tests/diff-search.test.ts: the find session goes through `reduceFind`
+  only, in a table: opening with a selection on one line seeds the text,
+  over lines keeps the last one; the match stepped to stays when opening
+  again with the same text and goes with another; stepping wraps both ways
+  and does nothing with no matches; typing resets it and Match case keeps
+  it; a re-read keeps it, or goes to the next match after its place, in
+  Unified and on the right of Split; another file or comparison resets it;
+  closing gives the keyboard back where it came from, and to the diff's
+  lines when the bar opened from itself, from outside the diff, or with
+  nothing focused. A second table checks `shownEvent`: the same sections
+  are no change, other sections a re-read, and another file or comparison
+  a reset, and once told the session hears nothing more. The tests of
+  `stepMatch`, `keepCurrent`, `openedFind`, `openingQuery`, and
+  `focusToReturn` are gone; those helpers are inside the module. Making a
+  re-read reset the match failed four rows. 41 passed.
+- tests/diff-search-browser.test.ts, unchanged: 7 passed in headless
+  Chrome.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick` and
+  `bunx --no-install fallow audit --base origin/main`: no issues.
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs
+  it).

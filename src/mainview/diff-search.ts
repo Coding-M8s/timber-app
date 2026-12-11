@@ -1,15 +1,16 @@
 import { type DiffSide, splitRows } from "../shared/diff-split";
 import type { DiffLayout } from "../shared/layout";
-import type { DiffLine } from "../shared/file-changes";
+import type { Comparison, DiffLine } from "../shared/file-changes";
 import type { ShownSection } from "./diff-unchanged";
 import { type AppState, shownDiffTab } from "./store/state";
 import { MAX_MATCHES } from "./text-editor-format";
 
 /**
  * A diff tab's search (Ctrl+F): the matches of the text typed in the
- * lines the diff shows, in the order it draws them, and stepping through
- * them. Pure, so it can be tested without a window. The bar is drawn by
- * ./components/DiffView.tsx, with the editor's words and styles.
+ * lines the diff shows, in the order it draws them, and the find session,
+ * which changes only through the named events of `reduceFind`. Pure, so it
+ * can be tested without a window. The bar is drawn by
+ * ./components/DiffFind.tsx, with the editor's words and styles.
  */
 
 /** Where a match is: its line, on a side of Split or in Unified (null), and its characters in the line's text. */
@@ -63,7 +64,7 @@ export function diffMatches(sections: readonly ShownSection[], layout: DiffLayou
 }
 
 /** The match after `current`, or before it going `backwards`, wrapping around at the ends. With none chosen yet (-1), the first or the last. -1 when there are none. */
-export function stepMatch(current: number, count: number, backwards: boolean): number {
+function stepMatch(current: number, count: number, backwards: boolean): number {
 	if (count === 0) return -1;
 	if (current < 0 || current >= count) return backwards ? count - 1 : 0;
 	return (current + (backwards ? count - 1 : 1)) % count;
@@ -89,7 +90,7 @@ function drawnBefore(one: DiffMatch, other: DiffMatch): boolean {
  * Expanding never moves the index of a hunk or its lines, so places compare
  * across it. -1 stays -1: none was stepped to.
  */
-export function keepCurrent(previous: DiffMatch | null, matches: readonly DiffMatch[]): number {
+function keepCurrent(previous: DiffMatch | null, matches: readonly DiffMatch[]): number {
 	if (previous === null || matches.length === 0) return -1;
 	const after = matches.findIndex(match => !drawnBefore(match, previous));
 	return after < 0 ? 0 : after;
@@ -140,7 +141,7 @@ interface Placed {
 }
 
 /** Where the keyboard goes back to when the bar closes: the element that had it in the diff when the bar opened, or null for the diff's lines. */
-export function focusToReturn<Focused extends Placed>(active: Focused | null, section: { contains(node: NoInfer<Focused>): boolean } | null): Focused | null {
+function focusToReturn<Focused extends Placed>(active: Focused | null, section: { contains(node: NoInfer<Focused>): boolean } | null): Focused | null {
 	if (active === null || section === null || !section.contains(active)) return null;
 	return active.closest(`.${FIND_BAR}`) === null ? active : null;
 }
@@ -154,22 +155,97 @@ export function selectedText<Node>(
 	return body.contains(selection.anchorNode) && body.contains(selection.focusNode) ? selection.toString() : "";
 }
 
-/** The search as the bar shows it. */
-export interface FindState {
+/** What the diff shows: its file, its comparison, and its sections as drawn. */
+export interface ShownDiff {
+	/** The file, by `fileKey`. */
+	file: string;
+	comparison: Comparison | null;
+	sections: readonly ShownSection[];
+}
+
+/**
+ * A find session: the diff's search as the bar shows it, from the moment it
+ * opens, over the diff shown. `Focus` is a page element, or a pretend one in
+ * tests.
+ */
+export interface FindSession<Focus extends Placed = Placed> {
 	open: boolean;
 	query: string;
 	caseSensitive: boolean;
 	/** The match stepped to last, kept by its place so it stays put when the matches change. Null until the first step. */
 	stepped: DiffMatch | null;
+	/** Where the keyboard goes back to when the bar closes, kept from when it opened; null for the diff's lines. */
+	returnTo: Focus | null;
+	shown: ShownDiff;
 }
 
-/** The search once Ctrl+F opened it, with `selected` the text selected in the diff: a new text starts with no match stepped to. */
-export function openedFind(state: FindState, selected: string): FindState {
-	const query = openingQuery(selected, state.query);
-	return { ...state, open: true, query, stepped: query === state.query ? state.stepped : null };
+/** What happens to a find session. */
+export type FindEvent<Focus extends Placed = Placed> =
+	| { type: "typed"; query: string }
+	| { type: "caseChanged"; caseSensitive: boolean }
+	/** Enter, Shift+Enter, F3, or Previous and Next, over the matches as they are now. */
+	| { type: "step"; backwards: boolean; matches: readonly DiffMatch[] }
+	/** The same file and comparison show other lines: the diff was read again, or unchanged lines opened or were listed. */
+	| { type: "contentReread"; shown: ShownDiff }
+	| { type: "fileChanged"; shown: ShownDiff }
+	| { type: "comparisonChanged"; shown: ShownDiff }
+	/** Ctrl+F, with the text selected in the diff's lines, the element that had the keyboard, and the diff's section. */
+	| { type: "opened"; selected: string; active: Focus | null; section: { contains(node: Focus): boolean } | null }
+	| { type: "closed" };
+
+/** A find session not opened yet, over the diff shown. */
+export function initialFind<Focus extends Placed>(shown: ShownDiff): FindSession<Focus> {
+	return { open: false, query: "", caseSensitive: false, stepped: null, returnTo: null, shown };
 }
 
 /** The text a search opens with: the selection in the diff, when it is on one line, else what was searched last. */
-export function openingQuery(selected: string, last: string): string {
+function openingQuery(selected: string, last: string): string {
 	return selected !== "" && !/[\r\n]/.test(selected) ? selected : last;
 }
+
+/** The session once Ctrl+F opened it: a new text starts with no match stepped to. */
+function opened<Focus extends Placed>(session: FindSession<Focus>, event: Extract<FindEvent<Focus>, { type: "opened" }>): FindSession<Focus> {
+	const query = openingQuery(event.selected, session.query);
+	const stepped = query === session.query ? session.stepped : null;
+	return { ...session, open: true, query, stepped, returnTo: focusToReturn(event.active, event.section) };
+}
+
+/** The session after a step: the match after the current one, or before it, wrapping. Nothing to step to leaves it as it was. */
+function stepped<Focus extends Placed>(session: FindSession<Focus>, backwards: boolean, matches: readonly DiffMatch[]): FindSession<Focus> {
+	const next = stepMatch(currentMatch(session, matches), matches.length, backwards);
+	return next < 0 ? session : { ...session, stepped: matches[next]! };
+}
+
+/**
+ * The find session after `event`. Another file or comparison starts with no
+ * match stepped to; the same diff with other lines keeps the one stepped to
+ * by its place. Closing keeps `returnTo`, for the bar to give the keyboard
+ * back to.
+ */
+export function reduceFind<Focus extends Placed>(session: FindSession<Focus>, event: FindEvent<Focus>): FindSession<Focus> {
+	switch (event.type) {
+		case "typed": return { ...session, query: event.query, stepped: null };
+		case "caseChanged": return { ...session, caseSensitive: event.caseSensitive };
+		case "step": return stepped(session, event.backwards, event.matches);
+		case "contentReread": return { ...session, shown: event.shown };
+		case "fileChanged":
+		case "comparisonChanged": return { ...session, shown: event.shown, stepped: null };
+		case "opened": return opened(session, event);
+		case "closed": return { ...session, open: false, stepped: null };
+	}
+}
+
+/**
+ * What changed between the diff the session is over and the one `shown`:
+ * another file, else another comparison, else other lines (the same
+ * sections, by reference, are no change). Null when nothing did.
+ */
+export function shownEvent(session: FindSession<Placed>, shown: ShownDiff): Extract<FindEvent, { shown: ShownDiff }> | null {
+	const before = session.shown;
+	if (before.file !== shown.file) return { type: "fileChanged", shown };
+	if (before.comparison !== shown.comparison) return { type: "comparisonChanged", shown };
+	return before.sections === shown.sections ? null : { type: "contentReread", shown };
+}
+
+/** The index of the match stepped to in `matches`, kept by its place, or -1 when none was stepped to. */
+export const currentMatch = (session: FindSession<Placed>, matches: readonly DiffMatch[]) => keepCurrent(session.stepped, matches);
