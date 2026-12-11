@@ -2361,7 +2361,7 @@ logins. The app never reads a tracker login and never signs in.
   its button, and Enter still opens its diff. Each group's heading ends
   with Stage all, Unstage all, or Mark all resolved, for the files the
   group shows through the filter. Above the groups, the row with the
-  counts has one more Stage all, before Refresh, for the whole list: one
+  counts has one more Stage all, at its end, for the whole list: one
   `git add` of every file shown in Unstaged and Untracked through the
   filter, and its label says how many ("Stage all: 4 files"). It never
   takes Merge conflicts, which stay with that group's Mark all resolved,
