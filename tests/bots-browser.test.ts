@@ -156,7 +156,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		await page.evaluate(`${STORE}.skipBotKey(${JSON.stringify(TIMBER)}, "bug-fixer", "88")`);
 		await page.evaluate(`${STORE}.addBotItem(${JSON.stringify(TIMBER)}, { bot: "review-watcher", key: "91", kind: "notify", detail: "Review the docs", worktree: null, url: "https://github.com/example/timber/issues/91" })`);
 		await page.until(`document.querySelector("#side-panel-rail-bots .side-panel-rail-badge")?.textContent === "1"`, "the rail counted the item");
-		await page.click('[data-bot="bug-fixer"] .bots-log summary');
+		await page.click('[data-bot="bug-fixer"] .bots-log-toggle');
+		await page.until(`document.querySelector('[aria-label="Retry #88 for bug-fixer"]') !== null`, "the log unfolded with its skip list");
 		await page.click('[aria-label="Retry #88 for bug-fixer"]');
 		await page.until(`document.querySelector('[data-bot-skip="bug-fixer"]') === null`, "the skip list emptied");
 		expect(await page.evaluate<unknown>(`${STORE}.getState().bots[${JSON.stringify(TIMBER)}].skip`)).toEqual({});

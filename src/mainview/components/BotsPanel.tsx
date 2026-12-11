@@ -74,12 +74,12 @@ function SlackLineView({ store, repository, name, line }: { store: AppStore; rep
 	};
 	return (
 		<div className={`bots-slack bots-slack-${line.tone}`} data-bot-slack={line.tone}>
-			<span className="bots-slack-text">
+			<span className="bots-slack-text" title={line.reason === null ? line.text : `${line.text} ${line.reason}`}>
 				{line.text}
 				{line.reason !== null && <> <span className="bots-slack-reason">{line.reason}</span></>}
 			</span>
 			{line.action !== null && (
-				<button type="button" className="button quiet" aria-label={`${SLACK_ACTION_WORDS[line.action]} for ${name}`} onClick={act}>{SLACK_ACTION_WORDS[line.action]}</button>
+				<button type="button" className="button small bots-slack-action" aria-label={`${SLACK_ACTION_WORDS[line.action]} for ${name}`} onClick={act}>{SLACK_ACTION_WORDS[line.action]}</button>
 			)}
 		</div>
 	);
@@ -96,12 +96,11 @@ function botMenuItems(store: AppStore, repository: string, row: BotRow): PanelMe
 	return botMenuEntries(row.slack).map(entry => ({ label: entry.label, onSelect: actions[entry.id] }));
 }
 
-/** A bot's Log, folded in its row: its latest lines, newest first, then the skip list with Retry on each. */
-function BotLog({ store, repository, row }: { store: AppStore; repository: string; row: BotRow }) {
+/** A bot's Log, unfolded in its row under its actions line: its latest lines, newest first, then the skip list with Retry on each. */
+function BotLog({ store, repository, row, id, open }: { store: AppStore; repository: string; row: BotRow; id: string; open: boolean }) {
 	const { bot } = row;
 	return (
-		<details className="bots-log">
-			<summary>Log{row.log.length > 0 ? ` (${row.log.length})` : ""}</summary>
+		<div id={id} className="bots-log" hidden={!open}>
 			{row.log.length === 0 ? <p className="bots-log-empty">{BOTS_LOG_EMPTY}</p> : (
 				<ol className="bots-log-list" data-bot-log={bot.name}>
 					{[...row.log].reverse().map((entry, index) => (
@@ -122,19 +121,41 @@ function BotLog({ store, repository, row }: { store: AppStore; repository: strin
 					</ul>
 				</>
 			)}
-		</details>
+		</div>
+	);
+}
+
+/** A bot's actions line, as the approved mock (issue 757): Approve… when it needs it and Log on the left, its ⋯ menu at the right. */
+function BotActions({ store, repository, row, first, logOpen, logId, onLog }: { store: AppStore; repository: string; row: BotRow; first: boolean; logOpen: boolean; logId: string; onLog: () => void }) {
+	const { bot } = row;
+	return (
+		<div className="bots-actions">
+			{row.canApprove && (
+				<button type="button" className="button small primary" onClick={() => void store.askBotApproval(repository, bot.name)}>Approve…</button>
+			)}
+			<button type="button" className="button small quiet bots-log-toggle" aria-expanded={logOpen} aria-controls={logId} onClick={onLog}>
+				<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+					<path d={logOpen ? "M3 6l5 5 5-5" : "M6 3l5 5-5 5"} />
+				</svg>
+				{`Log${row.log.length > 0 ? ` (${row.log.length})` : ""}`}
+			</button>
+			<span className="bots-actions-end">
+				<PanelMenu label={`Actions for ${bot.name}`} items={botMenuItems(store, repository, row)} focusTarget={first && !row.canSwitch} />
+			</span>
+		</div>
 	);
 }
 
 function BotRowView({ store, repository, row, first }: { store: AppStore; repository: string; row: BotRow; first: boolean }) {
 	const { bot } = row;
 	const stateId = useId();
+	const logId = useId();
+	const [logOpen, setLogOpen] = useState(false);
 	return (
 		<li className="chops-panel-item bots-row" data-bot={bot.name} data-bot-state={row.state}>
 			<div className="bots-row-head">
-				<span className="bots-row-name">{bot.name}</span>
+				<span className="bots-row-name" title={bot.name}>{bot.name}</span>
 				<span id={stateId} className={`bots-state bots-state-${row.state}`}>{row.stateWords}</span>
-				<PanelMenu label={`Actions for ${bot.name}`} items={botMenuItems(store, repository, row)} focusTarget={first && !row.canSwitch} />
 				{row.canSwitch && (
 					<button
 						type="button"
@@ -151,16 +172,12 @@ function BotRowView({ store, repository, row, first }: { store: AppStore; reposi
 					</button>
 				)}
 			</div>
-			{row.summary !== null && <div className="bots-row-summary">{row.summary}</div>}
+			{row.summary !== null && <div className="bots-row-summary" title={row.summary}>{row.summary}</div>}
 			{row.problem !== null && <div className="bots-row-problem" role="note">{row.problem}</div>}
 			{row.slack !== null && <SlackLineView store={store} repository={repository} name={bot.name} line={row.slack} />}
-			{row.last !== null && <div className="bots-row-last">Last: {row.last}</div>}
-			{row.canApprove && (
-				<div className="bots-actions">
-					<button type="button" className="button quiet" onClick={() => void store.askBotApproval(repository, bot.name)}>Approve…</button>
-				</div>
-			)}
-			<BotLog store={store} repository={repository} row={row} />
+			{row.last !== null && <div className="bots-row-last" title={`Last: ${row.last}`}>Last: {row.last}</div>}
+			<BotActions store={store} repository={repository} row={row} first={first} logOpen={logOpen} logId={logId} onLog={() => setLogOpen(value => !value)} />
+			<BotLog store={store} repository={repository} row={row} id={logId} open={logOpen} />
 		</li>
 	);
 }

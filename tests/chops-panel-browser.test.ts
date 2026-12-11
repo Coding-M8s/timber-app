@@ -346,7 +346,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		expect(await page.evaluate<string>(`${TEXT}.nextElementSibling.textContent`)).toBe("Show less");
 	}, 30_000);
 
-	test("a prompt's menu has Copy prompt, which puts its text on the clipboard; the grip and the menu button show only with the pointer or the keyboard on the row (issue 757)", async () => {
+	test("a prompt's menu has Copy prompt, which puts its text on the clipboard; the grip and the menu button show only with the pointer or the keyboard on the row, and the row is one grid (issue 757)", async () => {
 		await openPanel();
 		await page.evaluate(`document.querySelector('#chops-panel [role="tab"][aria-selected="false"]').click()`);
 		await page.until(`document.querySelector('[data-chop-row="Review the diff"]') !== null`, "the prompt was listed");
@@ -357,8 +357,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		expect(await opacity(".chops-panel-handle")).toBe("0");
 		await page.hover('[data-chop-row="Review the diff"] .chop-item-name');
 		await page.until(`getComputedStyle(document.querySelector('[data-chop-row="Review the diff"] .chops-panel-actions')).opacity === "1"`, "the menu button showed with the pointer");
-		// Where it comes from sits under the name.
-		expect(await page.evaluate<boolean>(`document.querySelector('[data-chop-row="Review the diff"] .chop-item-meta').getBoundingClientRect().top >= document.querySelector('[data-chop-row="Review the diff"] .chop-item-name').getBoundingClientRect().bottom - 1`)).toBe(true);
+		// Where it comes from shares the name's line while both fit, and the text sits under the name, not at the row's edge.
+		expect(await page.evaluate<boolean>(`(() => { const row = document.querySelector('[data-chop-row="Review the diff"]'); const name = row.querySelector(".chop-item-name").getBoundingClientRect(); const meta = row.querySelector(".chop-item-meta").getBoundingClientRect(); const text = row.querySelector(".chops-panel-text").getBoundingClientRect(); return Math.abs(meta.bottom - name.bottom) < 4 && meta.left > name.right && Math.abs(text.left - name.left) < 1; })()`)).toBe(true);
 		await page.evaluate(`document.querySelector('[data-chop-row="Review the diff"] .chops-panel-actions').focus()`);
 		await page.press("Enter");
 		await page.until(`document.querySelector('[role="menu"][aria-label="Actions for Review the diff"]') !== null`, "the menu opened");

@@ -376,7 +376,7 @@ describe("Slack in the Bots view (issue 672)", () => {
 	const CONFIG = { configToken: token("xoxe.xoxp", "1-secretaccess"), refreshToken: token("xoxe", "1-secretrefresh") };
 	const slackLineOf = (markup: string, bot: string) => {
 		const row = new RegExp(`data-bot="${bot}"[\\s\\S]*?</li>`).exec(markup)?.[0] ?? "";
-		return /data-bot-slack="([a-z-]+)"><span class="bots-slack-text">([^<]*)/.exec(row)?.slice(1) ?? null;
+		return /data-bot-slack="([a-z-]+)"><span class="bots-slack-text"[^>]*>([^<]*)/.exec(row)?.slice(1) ?? null;
 	};
 	const rowOf = (markup: string, bot: string) => new RegExp(`data-bot="${bot}"[\\s\\S]*?</li>`).exec(markup)?.[0] ?? "";
 	const view = (props: Partial<SlackConnectViewProps>) => renderToStaticMarkup(
@@ -458,7 +458,7 @@ describe("Slack in the Bots view (issue 672)", () => {
 		engine.setSlackLost(TIMBER, "slack-fixer", "Slack could not be reached.");
 		await store.readSlackStates(TIMBER);
 		const markup = render(store);
-		expect(rowOf(markup, "slack-fixer")).toContain('<span class="bots-slack-text">Slack: connection lost: <span class="bots-slack-reason">Slack could not be reached.</span></span>');
+		expect(rowOf(markup, "slack-fixer")).toContain('<span class="bots-slack-text" title="Slack: connection lost: Slack could not be reached.">Slack: connection lost: <span class="bots-slack-reason">Slack could not be reached.</span></span>');
 		expect(rowOf(markup, "slack-fixer")).toContain('aria-label="Reconnect for slack-fixer"');
 		engine.setSlackLost(TIMBER, "slack-fixer", null);
 		await store.disconnectSlack(TIMBER, "slack-fixer");

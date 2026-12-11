@@ -839,7 +839,7 @@ function rowStar(p: Panel, row: ChopsPanelRow) {
 function rowHead(p: Panel, row: ChopsPanelRow) {
 	return (
 		<p className="chop-item-head" title={row.chop.source === "repository-file" ? "Double-click to view" : "Double-click to edit"} onDoubleClick={() => openChop(p, row.chop, "edit")}>
-			<span className="chop-item-name">{row.chop.name}</span>{" "}
+			<span className="chop-item-name" title={row.chop.name}>{row.chop.name}</span>{" "}
 			<span className="chop-item-meta" title={row.sourceTitle}>{row.source}</span>
 			{row.sound !== null && <span className="chop-item-meta chop-item-sound" title={row.soundTitle ?? undefined}>{row.sound}</span>}
 		</p>
@@ -912,14 +912,17 @@ function ChopText({ id, name, text }: { id: string; name: string; text: string }
 function rowView(p: Panel, row: ChopsPanelRow, index: number) {
 	return (
 		<>
+			{/* One grid, as the approved mock (issue 757): grip, star, the name with its text under it, ⋯, and Run. */}
 			<div className="chops-panel-row">
 				{rowHandle(p, row)}
 				{rowStar(p, row)}
-				{rowHead(p, row)}
+				<div className="chops-panel-main">
+					{rowHead(p, row)}
+					<ChopText id={textId(p, index)} name={row.chop.name} text={row.chop.text} />
+				</div>
 				{rowActions(p, row, index)}
 				{rowRun(p, row, index)}
 			</div>
-			<ChopText id={textId(p, index)} name={row.chop.name} text={row.chop.text} />
 		</>
 	);
 }

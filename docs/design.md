@@ -303,10 +303,14 @@ change them here first when they change.
   that finds more than three at once raises three and then one saying how
   many more need you. A click brings the window forward. At most three
   cards show; "and N more" shows the rest (issue 757). Below is one row
-  per bot: its name, its state, its "⋯" menu, and its on switch at the
-  right edge, then its level, trigger, cap, and
+  per bot: its name, cut with an ellipsis and whole in its tooltip, its
+  state as a pill with a dot, tinted by state, and its on switch at the
+  right edge; under them, each on one line cut with an ellipsis and whole
+  in its tooltip, its level, trigger, cap, and
   interval ("Start · label bot:bug · cap 2 · every 5m"), and its last log
-  line. The state is Invalid, with Timber's error, for a file Timber
+  line; then its Slack line, with Connect Slack or Reconnect at its end;
+  then its actions line, with Approve… when it needs it and Log on the
+  left and its "⋯" menu at the right. The state is Invalid, with Timber's error, for a file Timber
   refused, and for a Slack answer bot whose agent has no read-only mode
   ("<agent> cannot answer from Slack: it has no read-only mode Timber
   knows"); Cannot run, with why, for a bot whose workflow `.timber.toml`
@@ -326,8 +330,8 @@ change them here first when they change.
   approve, and "Approve and turn on" saves the approval and turns the bot
   on. A file that cannot be read, is binary or too large, or is not right
   in `.timber/bots/` cannot be approved. Turning a bot off keeps its
-  approval. Each row's Log, folded, holds its latest 50 lines, newest
-  first, and under it the skip list, the issues its checks leave out, with
+  approval. Each row's Log, folded until its button unfolds it under the
+  actions line, holds its latest 50 lines, newest first, and under it the skip list, the issues its checks leave out, with
   Retry on each. The "+" (New bot) opens a dialog with the seven
   templates, Bug fixer, Security fixer, Dependency bump, Docs fixer,
   Planner, Review watcher, and Column picker, each with what it does, and
@@ -447,8 +451,11 @@ change them here first when they change.
   "Delete…", since it asks first; a prompt's menu also has "Copy prompt",
   which puts its text as listed on the clipboard. A row's grip and ⋯ show
   while the row has the pointer or the keyboard, or its menu is open; they
-  keep their place, so a click and Tab reach them. Where the chop comes
-  from and its sound sit under its name. With no worktree selected the chops last
+  keep their place, so a click and Tab reach them. A row is one grid, as
+  the approved mock: grip, star, the name with its text under it, ⋯, and
+  Run. Where the chop comes from and its sound share the name's line and
+  wrap under it only when they do not fit; a name too long for its line
+  ends in an ellipsis, whole in its tooltip. With no worktree selected the chops last
   read stay listed, and Run is disabled with the reason. Running a command
   or sending a prompt shows the Workspace tab, and the keyboard stays on
   the Run or Send that was clicked, since the panel stays open (the palette
@@ -2322,7 +2329,9 @@ logins. The app never reads a tracker login and never signs in.
   folds it to one line with its count, and "Send review…" sits on that
   line ("Send…" below 300 pixels); unfolded, its notes scroll within 168
   pixels with Discard and Copy review under them, so the review gives way
-  before the commit box, which stays in sight. Below 280 pixels a row's
+  before the commit box, which stays in sight: when the footer is short,
+  the review keeps its heading and its hint or notes scroll in what is
+  left, so nothing of it runs under the commit box or Commit…. Below 280 pixels a row's
   folder goes, and stays in its tooltip. Shown by its key or the palette,
   the view gives the keyboard to the selected file. With no worktree
   selected it says to pick one, and a failed read is a red note with the
