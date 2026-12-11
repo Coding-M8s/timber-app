@@ -33,6 +33,10 @@ import { type TerminalAppearance, defaultTerminalAppearance, readTerminalAppeara
 export const SIDEBAR_SIDES = ["left", "right"] as const;
 export type SidebarSide = typeof SIDEBAR_SIDES[number];
 
+/** The sides of the window the side panel and its rail can be on (issue 757): the same two as the sidebar's. */
+export const SIDE_PANEL_SIDES = SIDEBAR_SIDES;
+export type SidePanelSide = SidebarSide;
+
 /** Where the plan limits readout shows: in the title bar, or at the foot of the sidebar beside Settings. */
 export const PLAN_LIMITS_PLACES = ["title-bar", "sidebar"] as const;
 export type PlanLimitsPlace = typeof PLAN_LIMITS_PLACES[number];
@@ -40,6 +44,13 @@ export type PlanLimitsPlace = typeof PLAN_LIMITS_PLACES[number];
 export interface Preferences {
 	/** Which side of the window the sidebar is on. */
 	sidebarSide: SidebarSide;
+	/**
+	 * Which side of the window the side panel and its rail are on (issue
+	 * 757). The right by default, and so is a file saved before it. It may be
+	 * the sidebar's side too: then the rail and the panel sit between the
+	 * window's edge and the sidebar.
+	 */
+	sidePanelSide: SidePanelSide;
 	/** Where the plan limits readout shows (issue 555). The title bar by default. */
 	planLimitsPlace: PlanLimitsPlace;
 	/** Custom colors for the plan limit ranges. Unset ranges follow the current theme. */
@@ -267,6 +278,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	sidebarSide: {
 		fallback: () => "left",
 		read: value => SIDEBAR_SIDES.includes(value as SidebarSide) ? value as SidebarSide : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	sidePanelSide: {
+		fallback: () => "right",
+		read: value => SIDE_PANEL_SIDES.includes(value as SidePanelSide) ? value as SidePanelSide : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

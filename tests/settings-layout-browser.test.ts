@@ -50,11 +50,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 11; step += 1) {
+		for (let step = 0; step < 12; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Save"]);
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("Side panel side, under Sidebar side, moves the panel at once and draws the arrangement", async () => {
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector('input[name="side-panel-side"]') != null`, "Layout showed Side panel side");
+		const drawing = `[...${PANEL}.querySelectorAll(".settings-arrangement > span")].map(part => part.className.replace("settings-arrangement-", ""))`;
+		expect(await page.evaluate<string[]>(drawing)).toEqual(["sidebar", "workspace", "panel", "rail"]);
+		await page.evaluate(`${PANEL}.querySelector('input[name="side-panel-side"][value="left"]').click()`);
+		await page.until(`${STORE}.getState().preferences.sidePanelSide === "left"`, "the side was saved without Save");
+		await page.until(`document.querySelector(".side-panel-rail.at-left") !== null`, "the rail moved to the left");
+		// Both on the left: from the window's edge, the rail, the panel, the sidebar, then the workspace.
+		expect(await page.evaluate<string[]>(drawing)).toEqual(["rail", "panel", "sidebar", "workspace"]);
+		await page.evaluate(`${PANEL}.querySelector('input[name="side-panel-side"][value="right"]').click()`);
+		await page.until(`${STORE}.getState().preferences.sidePanelSide === "right"`, "the side was saved back");
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 

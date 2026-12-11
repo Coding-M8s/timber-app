@@ -13968,3 +13968,59 @@ Run on 2026-12-11, Linux x64 with Bun 1.4.5:
   real model through Pi, which needs a sign-in; the desktop app; Windows
   and macOS. The agent versions named are those of issue 356's runs (Qwen
   Code 0.28.4, Amp 0.0.1795809628-g8ae72c) and Pi 1.7.0 here.
+## The side panel's rail, on either side of the window (issue 757)
+
+Run on 2026-12-11, Linux x64 with Bun 1.4.5 and Chromium, in the worktree:
+
+- `bun run test tests/side-panel-format.test.ts tests/review-notes.test.tsx
+  tests/file-marks-panel.test.tsx tests/app-identity.test.tsx
+  tests/app-parts.test.ts tests/app-shell.test.tsx tests/preferences.test.ts
+  tests/shortcuts.test.ts tests/shell.test.ts tests/editor.test.ts
+  tests/open-in-editor.test.tsx tests/changes-panel.test.tsx
+  tests/bots-panel.test.tsx tests/chops-panel.test.tsx tests/file-tree.test.ts
+  tests/run-chop.test.tsx tests/shortcuts-section.test.tsx
+  tests/files-panel.test.tsx tests/palette.test.ts
+  tests/settings-search-format.test.ts`: "Ran 530 tests across 20 files",
+  530 passed, 0 failed.
+- Every unit test file that draws the whole app, `bun run test $(grep -l
+  '<App\b\|<App />\|App }' tests/*.tsx tests/*.ts | grep -v browser)`:
+  "Ran 2097 tests across 94 files", 2097 passed, 0 failed.
+- Every browser test file, other than the phone's, that names the side
+  panel, the layout, or measures the page, `bun run test $(ls
+  tests/*browser*.ts | grep -v phone- | while read f; do grep -q
+  'resize(\|getBoundingClientRect\|chops-panel\|sidePanel\|chopsOpen\|sidebarSide\|window-body\|\.body\b\|side-panel-rail'
+  $f && echo $f; done)`: the first run "Ran 484 tests across 75 files",
+  482 passed and 2 failed: `tests/review-helpers-browser.test.ts` (the
+  diff's title line wrapping) and `tests/settings-timber-browser.test.ts`
+  (its browser did not start within 60 seconds). Both passed twice when run
+  alone (17 passed, 0 failed). The second run of the whole command: "Ran
+  495 tests across 75 files", 495 passed, 0 failed.
+- `tests/side-panel-rail-browser.test.ts` is among them, and was run again
+  alone after the rail's keys moved into `railKey`: 15 passed. It
+  covers the rail's buttons and keys, show, switch, and hide with the
+  keyboard staying on the rail, Ctrl+Shift+B, the counts to 99+ with the
+  full count in the name and the tooltip, the tooltip inside the window on
+  either side, the rail's menu by Shift+F10, the four arrangements of the
+  sidebar and the panel with the resize edge's arrows, no overlap at a 240
+  pixel panel on either side, the panel on top in an 800 pixel window
+  (Escape on the rail and in the panel, a press outside, Close, and Escape
+  in a chop's menu closing only the menu), at 427 by 300 pixels (1280 by
+  900 at 300% zoom), and the page staying the window's height while the
+  panel's body scrolls.
+- Rewritten for the rail's 44 pixels: `tests/tab-names-browser.test.ts`
+  (windows 44 pixels wider, and the panel hidden where it lies on top),
+  `tests/setup-prompt-browser.test.ts`, `tests/review-gutter-browser.test.ts`,
+  and `tests/session-chips-wrap-browser.test.ts`.
+  `tests/agent-marks-browser.test.ts` failed in Timber Dark on this branch
+  and passed on origin/main: the first row name's color was read while
+  the buttons still eased into the theme's colors. The test now waits for
+  the page's animations to end; why the branch reads it sooner was not
+  found.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.
+- Ctrl+Shift+B for the bots was checked against the app's own shortcuts
+  and fixed keys, the menu accelerators in `src/bun`, the text editor's
+  keys and CodeMirror's Mod-Shift bindings, and the terminal's keys: none
+  uses it. It was not checked against each desktop's own keys.
+- Not run: the desktop app, the full test suite, and any platform other
+  than Linux.

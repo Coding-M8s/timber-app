@@ -5,6 +5,7 @@ import { takesFilesPanelKey } from "./files-panel-format";
 import { takesQuickOpenKey } from "./quick-open-format";
 import { takesRunChopKey } from "./run-chop-format";
 import { takesSearchFilesKey } from "./search-files-format";
+import { takesSidePanelKey } from "./side-panel-format";
 import type { AppState } from "./store/state";
 import { workspaceShortcutOf } from "./workspace-keys";
 
@@ -31,5 +32,6 @@ export function terminalLeavesToApp(event: ChordKeys, state: AppState, mac: bool
 		|| takesSearchFilesKey(event, state, mac)
 		|| takesFilesPanelKey(event, state, mac)
 		|| takesChangesPanelKey(event, state, mac)
+		|| takesSidePanelKey(event, state, mac, "bots")
 		|| workspaceShortcutOf(event, state, mac) !== null;
 }

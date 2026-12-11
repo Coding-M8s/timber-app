@@ -2205,8 +2205,8 @@ scrolls is the positioned box of its own hidden labels (as decided in
 [docs/decision-window-never-scrolls.md](decision-window-never-scrolls.md)).
 
 - **Title bar.** The logo, a breadcrumb of the selected repository and
-  worktree, the Chops button while chops are in use, and the command
-  palette button.
+  worktree, and the command palette button. The side panel's views open
+  from its rail (see "One side panel, four views").
 - **Sidebar.** The filter, Refresh, and New group, one collapsible section per
   repository with a "+" for a new worktree and a More menu, the repository
   groups, "Add repository" after the list, and the Settings cog fixed at the
@@ -2352,22 +2352,15 @@ scrolls is the positioned box of its own hidden labels (as decided in
   which a plain click on a row calls, asks for nothing.
 - **Chops panel.** `src/mainview/components/ChopsPanel.tsx`, with its
   words and key in `src/mainview/chops-panel-format.ts`. It is one of the
-  side panel's three views; the others are [the file explorer](#the-file-explorer)
-  and [the Changes view](#the-changes-view), and what they share (the keyboard as the panel shows, switches, and hides,
-  its edge, and the switch in its header) is in
-  `src/mainview/components/SidePanel.tsx`. Drawn on the
-  workspace's right, after it in the page, with its own edge
-  (`SidePanelResizer`), whichever side the sidebar is on: on the right the body
-  is workspace, chops edge, panel, sidebar edge, sidebar. The edge works as
-  a sidebar's on the right (`chopsWidthAfterKey`, `chopsWidthAfterDrag` in
-  `shell.ts`), between 240 and 560 pixels, and CSS keeps the panel under a
-  third of the window; keys and drags step from the width on screen, so
-  each one changes what is seen. Stacked in the narrow layout, it sits below the
-  workspace. The title bar's Chops button (`aria-pressed`) and Ctrl+Shift+K
-  (Cmd+Shift+K, or the key set in Settings, Shortcuts) call `toggleChopsPanel` in the panel's module, which asks
-  the store and moves the keyboard: shown that way, the panel takes focus
+  side panel's views; the others are [the file explorer](#the-file-explorer),
+  [the Changes view](#the-changes-view), and the Bots view, and what they share (the frame,
+  the keyboard as the panel shows, switches, and hides, and its edge) is in
+  `src/mainview/components/SidePanel.tsx`; see "One side panel, four views" below.
+  Its rail button (`aria-pressed`) calls `toggleSidePanel`, and Ctrl+Shift+K
+  (Cmd+Shift+K, or the key set in Settings, Shortcuts) `toggleChopsPanel`, which asks
+  the store and moves the keyboard: shown by the key, the panel takes focus
   and remembers what had it; hidden while focus is inside it, focus goes
-  back there, or to the Chops button. Focus elsewhere stays where it is,
+  back there, or to the Chops rail button. Focus elsewhere stays where it is,
   and a panel shown from the saved layout at start takes nothing. The
   store knows nothing of focus. Its Close button only hides it. What it
   shows is `chopsPanelModel` in `chops-panel-format.ts`, pure: the counts
@@ -6326,7 +6319,7 @@ Comparing against a backup is a later step.
   (`selectChangedFile`). Its words and Ctrl+Shift+G are in
   `src/mainview/changes-panel-format.ts`, and the rest of the side panel is
   shared with the chops and the files (see
-  [the file explorer](#the-file-explorer), "One side panel, three views").
+  [the file explorer](#the-file-explorer), "One side panel, four views").
 - **The diff tab.** `diffs` in the store holds each worktree's diff tab, by
   its identity: the file, and the tab it was opened from (`DiffTab` in the
   store's state), never saved. `changes.selected` is the file of the
@@ -7451,24 +7444,50 @@ wrote and never mentioned can be found.
   app, so nothing loads from the network and a browser fetches only the
   icons of the rows that show. The lookup takes a bare name, so the File
   tab and the Changes list can use it later.
-- **One side panel, three views.** `chopsOpen` and `chopsWidth` in the
+- **One side panel, four views** (issue 757). `chopsOpen` and `chopsWidth` in the
   layout are the side panel's, whichever view it shows, and `sidePanel`
-  ("chops", "files", or "changes", written only when it is not "chops") is
-  the view. A layout saved before the Changes view reads as it was. The
-  title bar's Files button and Ctrl+Shift+E (Cmd+Shift+E), and its Changes
-  button, Ctrl+Shift+G (Cmd+Shift+G), and "Show changes" in the command
-  palette, call `toggleSidePanel` in `src/mainview/components/SidePanel.tsx`,
-  as the Chops button and its shortcut do with the chops: the panel shows
-  with that view, switches to it, or hides when it shows it already, and
-  the keyboard moves as it does for the chops panel. `showSidePanel` in the
-  store shows a view and never hides it. The switch in the panel's header
-  changes the view and keeps the keyboard on the switch; Changes there
-  counts the worktree's review notes. With "Use chops" off, the switch
-  offers Files and Changes (`offeredSidePanelViews`, `sidePanelView`); a
-  panel left on the chops stays hidden then rather than showing the files
-  unasked (`sidePanelShown`). A drawn terminal keeps Ctrl+Shift+E and
-  Ctrl+Shift+G from its program only while they show or hide a view
-  (`takesFilesPanelKey`, `takesChangesPanelKey`), as for the chops key.
+  ("chops", "files", "changes", or "bots", written only when it is not "chops") is
+  the view. A layout saved before the Changes view reads as it was.
+  `src/mainview/components/SidePanelRail.tsx` draws the rail, a vertical
+  toolbar with a roving tab stop at the window's edge on the panel's side,
+  one button per view in `offeredSidePanelViews` order (Files, Changes,
+  Chops, Bots; Chops only with "Use chops" on), its counts, tooltips, and
+  its menu (move to the other side, Side panel settings, Hide). Its words,
+  counts, ids, and keys are pure in `src/mainview/side-panel-format.ts`.
+  The rail buttons call `toggleSidePanel(store, view, "rail")`, which keeps
+  the keyboard on the button; the keys Ctrl+Shift+E, G, K, and B (Cmd on
+  macOS, or as set), the palette's "Show ..." entries, and the diff's
+  Review button call it from the keys, which give the panel the keyboard at
+  the element marked `data-side-panel-focus` (`"state"` for Retry or an
+  empty view's button, which wins) and remember what had it. Hidden while
+  focus is inside, focus goes back there, or to the view's rail button.
+  `showSidePanel` in the store shows a view and never hides it. With "Use
+  chops" off, the rail offers Files, Changes, and Bots
+  (`offeredSidePanelViews`, `sidePanelView`); a panel left on the chops
+  stays hidden then rather than showing the files unasked
+  (`sidePanelShown`). A drawn terminal keeps each of these keys from its
+  program only while it shows or hides a view (`takesFilesPanelKey`,
+  `takesChangesPanelKey`, and `takesSidePanelKey` for the bots), as for
+  the chops key.
+  `SidePanelShell` is every view's frame: header with the title, a quiet
+  context (the worktree or repository), the view's actions, and Close;
+  then a toolbar, the scrolling body (`position: relative`), and a footer.
+  The preference `sidePanelSide` ("left" or "right", default "right")
+  says where the panel and its rail go, independent of `sidebarSide`.
+  `ReadyBody` in `App.tsx` draws `.window-body` with the rail at its edge
+  and `.body` with the parts in `bodyArrangement(sidebarSide,
+  sidePanelSide)` order: on the same side, rail, panel, sidebar,
+  workspace from the window's edge. `panelGeometry`, pure, takes the
+  window's width (a resize listener), the sidebar's width, and the saved
+  panel width: the workspace keeps 360 pixels, the panel is 240 to 560
+  and at most a third of the window, and when 240 does not fit beside the
+  workspace (or below 640 pixels, where the sidebar stacks over the
+  workspace) the panel is drawn on top, absolutely placed next to the
+  rail, with a shadow and a note; Escape, a press outside it, Close, or its
+  rail button hides it then. The panel's edge (`SidePanelResizer`) is on
+  its inner side; `chopsWidthAfterKey` and `chopsWidthAfterDrag` in
+  `shell.ts` take the side, so the arrow away from the panel's side
+  widens it, and Shift steps by 64 pixels.
 - **Trying it.** In `bun run dev:web` every worktree also has a
   `.gitignore`, a `debug.log`, and `node_modules/left-pad/index.js`, which
   the mock counts as ignored. `timberMock.setWorktreeFile` tells the window
@@ -11290,7 +11309,8 @@ None of it should have to change after a first release.
   the notices of the palettes that built-in themes use, the MIT licenses of
   node-pty and of the ConPTY it ships (Windows only), of CodeMirror and
   the packages it uses, of Material Icon Theme, whose icons the Files
-  panel shows, and the notice for
+  panel shows, the ISC license of Lucide, whose axe the Chops rail button
+  shows (`lucide.txt`), and the notice for
   the logo, which is copyright Coding-M8s with all rights
   reserved and is not covered by the MIT license of the code, and
   `sounds.txt`, the source and license of each recorded sound in `sounds/`,

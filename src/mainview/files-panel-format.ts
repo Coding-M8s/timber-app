@@ -1,7 +1,6 @@
-import type { SidePanelView } from "../shared/layout";
 import { hasOpenFolder, treeRows } from "./file-tree";
 import { worktreeLabel } from "./format";
-import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/state";
 
 /**
@@ -9,11 +8,6 @@ import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/sta
  * between it and the chops. Pure, so they can be tested without a window.
  */
 
-/** The `id` of the title bar's Files button, where focus goes back when nothing else can take it. */
-export const FILES_BUTTON_ID = "titlebar-files";
-
-export const FILES_PANEL_TITLE = "Files";
-export const FILES_BUTTON_LABEL = "Files";
 export const FILES_CLOSE_LABEL = "Hide the files panel";
 export const FILES_IGNORED_LABEL = "Show ignored files";
 /** How a screen reader names the row of controls under the panel's header. */
@@ -21,13 +15,6 @@ export const FILES_TOOLS_LABEL = "File actions";
 export const COLLAPSE_FOLDERS_LABEL = "Collapse all folders";
 export const NO_FOLDER_OPEN = "No folder is open.";
 export const FILES_NOT_READ = "The files are not read yet.";
-export const SIDE_PANEL_SWITCH_LABEL = "Show in the side panel";
-
-/** The words of each view, on the switch in the panel's header. */
-export const SIDE_PANEL_VIEW_LABELS: Readonly<Record<SidePanelView, string>> = { chops: "Chops", files: "Files", changes: "Changes", bots: "Bots" };
-
-/** The `id` of a view's button on the switch, so focus can land on it after the switch draws anew. */
-export const sidePanelViewButtonId = (view: SidePanelView) => `side-panel-view-${view}`;
 
 /**
  * The shortcut that shows or hides the file explorer. Ctrl+Shift+E keeps
@@ -37,16 +24,6 @@ export const sidePanelViewButtonId = (view: SidePanelView) => `side-panel-view-$
  */
 export const FILES_PANEL_SHORTCUT = "Ctrl+Shift+E";
 export const FILES_PANEL_SHORTCUT_MAC = "Cmd+Shift+E";
-
-/** The key as set in Settings, Shortcuts, Ctrl+Shift+E until another is, for this platform. */
-export function filesPanelShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["files-panel"]): string {
-	return describeChord(chord, mac);
-}
-
-/** The Files button's tooltip: what a click does now, and the key as set, for this platform. */
-export function filesButtonHint(open: boolean, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["files-panel"]): string {
-	return `${open ? "Hide" : "Show"} files (${filesPanelShortcut(mac, chord)})`;
-}
 
 /** Whether a key press is the chord set in Settings, Shortcuts, Ctrl+Shift+E until another is, with Cmd for Ctrl on macOS (`matchesChord`). */
 export function isFilesPanelShortcut(event: ChordKeys, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["files-panel"]): boolean {

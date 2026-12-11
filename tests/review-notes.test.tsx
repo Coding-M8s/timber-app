@@ -290,11 +290,11 @@ describe("review notes", () => {
 });
 
 describe("the Changes view with notes", () => {
-	test("counts the notes on the panel's switch, lists them in the Review section under the files, and shows each under its lines", async () => {
+	test("counts the notes on the Changes rail button, lists them in the Review section under the files, and shows each under its lines", async () => {
 		const { store } = await startedStore();
 		await notesOnTwoFiles(store);
 		const markup = render(store);
-		expect(markup).toContain('Changes<span class="tab-count" aria-hidden="true">2</span><span class="visually-hidden">, 2 review notes</span></button>');
+		expect(markup).toMatch(/id="side-panel-rail-changes"[^>]* aria-label="Changes, 2 review notes"[^>]*>.*?<span class="side-panel-rail-badge" aria-hidden="true">2<\/span><\/button>/);
 		// The Review section is at the foot of the Changes view, after the file list.
 		const files = markup.indexOf('class="changes-files"');
 		const panel = markup.indexOf('<section class="review-panel" aria-label="Review">');
@@ -414,7 +414,7 @@ describe("the Changes view with notes", () => {
 	test("has no notes, no Review button, and no count without notes, and says how to leave one", async () => {
 		const { store } = await startedStore();
 		const markup = render(store);
-		expect(markup).not.toContain("tab-count");
+		expect(markup).not.toContain("side-panel-rail-badge");
 		expect(markup).not.toContain("review-toggle");
 		expect(markup).not.toContain(">Send review</button>");
 		expect(markup).toContain(`<p class="review-hint">${NO_NOTES_HINT}</p>`);

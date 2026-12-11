@@ -92,20 +92,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.activeElement?.classList.contains("change-file") === true`, "the keyboard went to the list");
 	}, 30_000);
 
-	test("Ctrl+Shift+G hides the view and gives the keyboard to its button, and with it hidden the diff's Review button shows it again", async () => {
+	test("Ctrl+Shift+G hides the view and gives the keyboard to its rail button, and with it hidden the diff's Review button shows it again", async () => {
 		await page.click(".change-file");
 		await page.press("G", "ctrlShift");
 		await page.until(`document.querySelector('[data-view="changes"]') === null`, "the view hid");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("titlebar-changes");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Changes, 2 review notes");
 		await page.until(`document.querySelector(".review-toggle") !== null`, "the diff showed Review");
 		expect(await page.evaluate<string>(`document.querySelector(".review-toggle").getAttribute("aria-label")`)).toBe("Review, 2 review notes. Show the Changes view");
 		await page.click(".review-toggle");
 		await page.until(`document.querySelector('[data-view="changes"]') !== null`, "the view showed again");
 		await page.until(`document.querySelector('[data-view="changes"]').contains(document.activeElement)`, "the view took the keyboard");
 		await page.until(`document.querySelector(".review-toggle") === null`, "the button went with the view on screen");
-		// Pressed again from inside the view, the shortcut hides it. The Review button it came from went, so the keyboard goes to the title bar's Changes.
+		// Pressed again from inside the view, the shortcut hides it. The Review button it came from went, so the keyboard goes to the Changes rail button.
 		await page.press("G", "ctrlShift");
 		await page.until(`document.querySelector('[data-view="changes"]') === null`, "the view hid again");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("titlebar-changes");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Changes, 2 review notes");
 	}, 30_000);
 });

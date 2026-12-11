@@ -1,6 +1,6 @@
 import type { FileChangeTarget } from "../shared/file-changes";
 import { describeNoteCount } from "./review-format";
-import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type AppState, canToggleSidePanel, shownDiffTab } from "./store/state";
 
 /**
@@ -8,31 +8,10 @@ import { type AppState, canToggleSidePanel, shownDiffTab } from "./store/state";
  * opens. Pure, so they can be tested without a window.
  */
 
-/** The `id` of the title bar's Changes button, where focus goes back when nothing else can take it. */
-export const CHANGES_BUTTON_ID = "titlebar-changes";
-
-export const CHANGES_PANEL_TITLE = "Changes";
-export const CHANGES_BUTTON_LABEL = "Changes";
 export const CHANGES_CLOSE_LABEL = "Hide the changes panel";
 
 /** The hint in the Review section before the first note. */
 export const NO_NOTES_HINT = "Click a line number in a diff to leave a note. Notes collect here, and Send review pastes them into an agent.";
-
-/**
- * The key as set in Settings, Shortcuts, Ctrl+Shift+G until another is, for
- * this platform. Ctrl+Shift+G keeps the app's own pattern (Ctrl+Shift+E for
- * the files, Ctrl+Shift+K for the chops), is where code editors put their
- * source control view, and takes nothing from a terminal program, which
- * cannot tell it from Ctrl+G.
- */
-export function changesPanelShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["changes-panel"]): string {
-	return describeChord(chord, mac);
-}
-
-/** The Changes button's tooltip: what a click does now, and the key as set, for this platform. */
-export function changesButtonHint(open: boolean, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["changes-panel"]): string {
-	return `${open ? "Hide" : "Show"} changes (${changesPanelShortcut(mac, chord)})`;
-}
 
 type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
 
@@ -77,11 +56,6 @@ export function diffTabLabel(file: Pick<FileChangeTarget, "path">): string {
 /** The diff tab's tooltip: the whole path, and where it was renamed from. */
 export function diffTabTitle(file: Pick<FileChangeTarget, "path" | "previousPath">): string {
 	return file.previousPath === null ? `Diff of ${file.path}` : `Diff of ${file.path}, renamed from ${file.previousPath}`;
-}
-
-/** The words the side panel's switch says for the Changes view with notes waiting, as a screen reader hears them. */
-export function describeChangesViewNotes(count: number): string {
-	return count === 0 ? "" : `, ${describeNoteCount(count)}`;
 }
 
 /** The Review button of a diff tab, which opens the Changes view at its Review section. */

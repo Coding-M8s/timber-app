@@ -5,7 +5,7 @@ import { type BrowserPage, openSidebarPageForEach } from "./browser";
 export const STORE = "window.timberTestStore";
 export const PANEL_SHOWN = `document.getElementById("chops-panel") !== null`;
 export const PANEL_HIDDEN = `document.getElementById("chops-panel") === null`;
-export const BUTTON = "#titlebar-chops";
+export const BUTTON = "#side-panel-rail-chops";
 export const FOCUS_IN_PANEL = `document.getElementById("chops-panel")?.contains(document.activeElement) === true`;
 export const ACTIVE = `(() => {
 	const active = document.activeElement;

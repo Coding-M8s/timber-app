@@ -84,7 +84,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 
 	beforeAll(async () => {
 		page = await openSidebarPage();
-		await page.resize(520, 700);
+		// 520 pixels for the workspace beside the side panel's 44 pixel rail (issue 757).
+		await page.resize(564, 700);
 		await page.until(`${STORE}.getState().selection !== null`, "a worktree was selected");
 		await sessions(1);
 	}, 60_000);

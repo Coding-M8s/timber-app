@@ -13,7 +13,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 const STORE = "window.timberTestStore";
 const FILES_SHOWN = `document.querySelector('[data-view="files"]') !== null`;
 const PANEL_HIDDEN = `document.getElementById("chops-panel") === null`;
-const BUTTON = "#titlebar-files";
+const BUTTON = "#side-panel-rail-files";
 const FOCUS_IN_PANEL = `document.getElementById("chops-panel")?.contains(document.activeElement) === true`;
 const ACTIVE = `(() => {
 	const active = document.activeElement;
@@ -42,13 +42,25 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`document.querySelector(${JSON.stringify(BUTTON)}) !== null`, "the Files button showed");
 	}, 30_000);
 
-	test("the button shows the files and gives them the keyboard; pressed again it hides them and gives it back", async () => {
+	test("the rail button shows the files and keeps the keyboard, as a tab does; pressed again it hides them", async () => {
 		await page.click(BUTTON);
 		await page.until(FILES_SHOWN, "the files showed");
-		await page.until(FOCUS_IN_PANEL, "the panel took the keyboard");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(BUTTON)}).getAttribute("aria-pressed")`)).toBe("true");
 		await page.click(BUTTON);
 		await page.until(PANEL_HIDDEN, "the panel hid");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
+	}, 30_000);
+
+	test("the shortcut shows the files and gives them the keyboard; pressed again it hides them and gives it back", async () => {
+		await page.evaluate(`document.querySelector(".sidebar .filter")?.focus()`);
+		const before = await page.evaluate<string>(ACTIVE);
+		await page.press("E", "ctrlShift");
+		await page.until(FILES_SHOWN, "the files showed");
+		await page.until(FOCUS_IN_PANEL, "the panel took the keyboard");
+		await page.press("E", "ctrlShift");
+		await page.until(PANEL_HIDDEN, "the panel hid");
+		expect(await page.evaluate<string>(ACTIVE)).toBe(before);
 	}, 30_000);
 
 	test("the tree works by keyboard: the arrows move, open, and close, and Enter opens a file in the File tab", async () => {
@@ -56,8 +68,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`window.timberTestEngine.botCalls().some(call => call.method === "listBots" && call.repository === "/work/timber")`, "the bots were listed");
 		await page.press("E", "ctrlShift");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "the tree was read");
-		// Tab goes through the switch, Close, and Collapse all folders, then reaches the tree's one tab stop: its first row.
-		for (const expected of ["side-panel-view-chops", "side-panel-view-files", "side-panel-view-changes", "side-panel-view-bots", "Hide the files panel", COLLAPSE_FOLDERS_LABEL, ".timber"]) {
+		// Tab goes through Close and Collapse all folders, then reaches the tree's one tab stop: its first row.
+		for (const expected of ["Hide the files panel", COLLAPSE_FOLDERS_LABEL, ".timber"]) {
 			await page.press("Tab");
 			expect(await page.evaluate<string>(ACTIVE)).toBe(expected);
 		}
@@ -119,13 +131,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 			await page.evaluate(`${STORE}.closeDialog()`);
 			await page.until(`(${NODE_MODULES} !== null) === ${shown}`, shown ? "ignored entries showed again" : "ignored entries hid");
 		}
-		await page.click("#side-panel-view-chops");
+		await page.click("#side-panel-rail-chops");
 		await page.until(`document.querySelector('[data-view="chops"]') !== null`, "the chops showed");
-		await page.until(`document.activeElement?.id === "side-panel-view-chops"`, "the keyboard stayed on the switch");
-		await page.press("Tab");
+		await page.until(`document.activeElement?.id === "side-panel-rail-chops"`, "the keyboard stayed on the rail");
+		await page.press("Home");
 		await page.press("Enter");
 		await page.until(FILES_SHOWN, "the files showed again");
-		await page.until(`document.activeElement?.id === "side-panel-view-files"`, "the keyboard stayed on the switch");
+		await page.until(`document.activeElement?.id === "side-panel-rail-files"`, "the keyboard stayed on the rail");
 		// The tree is as it was: what was read is kept while the chops show.
 		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(ROW("node_modules"))}) !== null`)).toBe(true);
 	}, 30_000);
@@ -274,7 +286,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 			expect(drawn.button.bottom).toBeLessThanOrEqual(drawn.tools.bottom);
 			expect(drawn.button.left).toBeGreaterThanOrEqual(drawn.panel.left);
 			// At the row's right edge, inside the panel.
-			expect(drawn.panel.right - drawn.button.right).toBe(8);
+			expect(drawn.panel.right - drawn.button.right).toBe(10);
 			expect(drawn.reached).toBe(true);
 		}
 	}, 30_000);

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
 	BOT_TEMPLATE_WORDS, BOTS_EMPTY, botFileInCheckout, botRow, botRowState, botsPanelModel, describeBotInterval, describeBotItem, describeBotTrigger,
-	describeBotsViewCount, newBotBlockedReason, newBotCommand,
+	newBotBlockedReason, newBotCommand,
 } from "../src/mainview/bots-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { sampleBots } from "../src/mainview/engine/mock-bots";
@@ -128,8 +128,6 @@ describe("the Bots view's words", () => {
 	test("an item says what it is, and only a staged one offers Start agent", () => {
 		expect(describeBotItem({ bot: "scout", key: "88", kind: "staged" })).toEqual({ title: "scout staged #88", startAgent: true });
 		expect(describeBotItem({ bot: "sentry", key: "ABU-9", kind: "notify" })).toEqual({ title: "ABU-9 matches sentry", startAgent: false });
-		expect(describeBotsViewCount(2)).toBe(", 2 bot items need you");
-		expect(describeBotsViewCount(0)).toBe("");
 	});
 });
 
@@ -328,7 +326,7 @@ describe("the Bots view as drawn", () => {
 		expect(render(store)).not.toContain("Retry #88");
 	});
 
-	test("Needs you lists the items, with Start agent for staged and Open issue, and the switch counts them", async () => {
+	test("Needs you lists the items, with Start agent for staged and Open issue, and the rail counts them", async () => {
 		const { engine, store } = await botsShown();
 		expect(render(store)).not.toContain(">Needs you<");
 		const worktree = await takenWorktree(engine, store);
@@ -340,7 +338,7 @@ describe("the Bots view as drawn", () => {
 		expect(markup).toContain(">Needs you<");
 		const items = [...markup.matchAll(/data-bot-item="([^"]+)">(.*?)<\/li>/g)].map(match => ({ id: match[1], startAgent: match[2]!.includes(">Start agent<"), openIssue: match[2]!.includes(">Open issue<") }));
 		expect(items).toEqual([{ id: "bug-fixer:88", startAgent: true, openIssue: true }, { id: "review-watcher:91", startAgent: false, openIssue: true }]);
-		expect(markup).toMatch(/id="side-panel-view-bots"[^>]*>Bots<span class="tab-count" aria-hidden="true">2<\/span><span class="visually-hidden">, 2 bot items need you<\/span>/);
+		expect(markup).toMatch(/id="side-panel-rail-bots"[^>]* aria-label="Bots, 2 need you"[^>]*>.*?<span class="side-panel-rail-badge needs-you" aria-hidden="true">2<\/span><\/button>/);
 		await store.openLink(notify.url);
 		expect(engine.openedLinks()).toEqual([notify.url]);
 		await store.startBotItem(TIMBER, staged, { cols: 80, rows: 24 });
@@ -348,9 +346,10 @@ describe("the Bots view as drawn", () => {
 		expect(store.getState().bots[TIMBER]!.needsYou.map(each => each.key)).toEqual(["91"]);
 		const id = store.getState().repositories[0]!.worktrees.find(each => each.path === worktree)!.id;
 		expect(store.getState().terminals.some(session => session.worktree === id && session.name === "Claude Code")).toBe(true);
-		expect(render(store)).toMatch(/id="side-panel-view-bots"[^>]*>Bots<span class="tab-count" aria-hidden="true">1<\/span>/);
+		expect(render(store)).toMatch(/id="side-panel-rail-bots"[^>]* aria-label="Bots, 1 needs you"/);
 		store.dismissBotItem(TIMBER, "review-watcher", "91");
-		expect(render(store)).toMatch(/id="side-panel-view-bots"[^>]*>Bots<\/button>/);
+		expect(render(store)).toMatch(/id="side-panel-rail-bots"[^>]* aria-label="Bots"/);
+		expect(render(store)).not.toContain("side-panel-rail-badge needs-you");
 	});
 
 	test("Start agent for a bot that names an agent not in Settings starts nothing", async () => {

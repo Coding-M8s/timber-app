@@ -48,7 +48,7 @@ describe("the side panel's views", () => {
 		expect(sidePanelView(restarted.getState())).toBe("files");
 	});
 
-	test("with chops off, the files still show, with a switch of Files, Changes, and Bots, and a panel left on the chops stays hidden", async () => {
+	test("with chops off, the files still show, with a rail of Files, Changes, and Bots, and a panel left on the chops stays hidden", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("chops");
 		await store.savePreferences({ useChops: false });
@@ -58,11 +58,11 @@ describe("the side panel's views", () => {
 		expect(store.toggleSidePanel("files")).toBe(true);
 		await settle();
 		const markup = render(store);
-		expect(markup).toContain('id="titlebar-files"');
-		expect(markup).not.toContain('id="titlebar-chops"');
+		expect(markup).toContain('id="side-panel-rail-files"');
+		expect(markup).not.toContain('id="side-panel-rail-chops"');
 		expect(markup).toContain('data-view="files"');
-		const views = [...markup.matchAll(/class="side-panel-view" aria-pressed="(?:true|false)">([A-Za-z]+)/g)].map(match => match[1]);
-		expect(views).toEqual(["Files", "Changes", "Bots"]);
+		const views = [...markup.matchAll(/class="side-panel-rail-button" data-rail-view="([a-z]+)"/g)].map(match => match[1]);
+		expect(views).toEqual(["files", "changes", "bots"]);
 		expect(markup).toContain('<h2 id="');
 	});
 
@@ -74,13 +74,14 @@ describe("the side panel's views", () => {
 		expect(takesFilesPanelKey(chord, store.getState(), false)).toBe(false);
 	});
 
-	test("drawn, the files view has the switch, Close, and the tree of the selected worktree, and no Ignored button", async () => {
+	test("drawn, the files view has its title, Close, and the tree of the selected worktree, its rail button is pressed, and no Ignored button", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("files");
 		await settle();
 		const markup = render(store);
-		expect(markup).toContain('aria-pressed="true">Files</button>');
-		expect(markup).toContain('aria-pressed="false">Chops</button>');
+		expect(markup).toMatch(/id="side-panel-rail-files"[^>]* aria-pressed="true"/);
+		expect(markup).toMatch(/id="side-panel-rail-chops"[^>]* aria-pressed="false"/);
+		expect(markup).toMatch(/class="chops-panel-title">Files<\/h2><span class="side-panel-context" title="main">main<\/span>/);
 		expect(markup).not.toContain("files-panel-ignored");
 		expect(markup).not.toMatch(/>Ignored<\/button>/);
 		expect(markup).toContain('role="tree"');
@@ -130,7 +131,7 @@ describe("collapsing all folders", () => {
 		await settle();
 		const markup = render(store);
 		expect(markup.match(/class="files-panel-tools"/g)).toHaveLength(1);
-		const order = ['class="chops-panel-head"', 'class="files-panel-tools" role="group" aria-label="File actions"', 'class="chops-panel-body files-panel-body"'].map(part => markup.indexOf(part));
+		const order = ['class="chops-panel-head', 'class="files-panel-tools" role="group" aria-label="File actions"', 'class="chops-panel-body side-panel-body files-panel-body"'].map(part => markup.indexOf(part));
 		expect(order.every(at => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);
 		expect(button(store)).toContain(`aria-label="${COLLAPSE_FOLDERS_LABEL}"`);

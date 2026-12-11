@@ -47,6 +47,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the + in 
 
 	beforeAll(async () => {
 		page = await openSidebarPage();
+		// Room for 33 rows of the diff under its tab row, which stays on one line beside the side panel and its rail.
+		await page.resize(1344, 900);
 	}, 60_000);
 
 	afterAll(async () => {

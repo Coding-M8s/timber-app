@@ -19,7 +19,7 @@ const ALERT = (id: string) => `${field(id)}.querySelector('[role="alert"]')?.tex
 const VALUE = (id: string) => `${field(id)}.querySelector("input").value`;
 const PALETTE_OPEN = `${STORE}.getState().dialog?.kind === "palette"`;
 const NO_DIALOG = `${STORE}.getState().dialog === null`;
-const FILES_SHOWN = `document.querySelector(".titlebar-files").getAttribute("aria-pressed") === "true"`;
+const FILES_SHOWN = `document.querySelector("#side-panel-rail-files").getAttribute("aria-pressed") === "true"`;
 /** What the terminal sent to its program since the test started listening. */
 const SENT = `window.sentToTerminal.join("")`;
 
@@ -82,7 +82,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("shortcuts
 		await page.evaluate(`${STORE}.closeDialog()`);
 		await page.until(NO_DIALOG, "Settings closed");
 		expect(await page.evaluate<string>(`document.querySelector(".titlebar-palette").title`)).toContain("(Ctrl+I)");
-		expect(await page.evaluate<string>(`document.querySelector(".titlebar-files").title`)).toContain("(Ctrl+5)");
+		expect(await page.evaluate<string>(`document.querySelector("#side-panel-rail-files").getAttribute("aria-description")`)).toContain("(Ctrl+5)");
+		expect(await page.evaluate<string>(`document.querySelector("#side-panel-rail-files").getAttribute("aria-keyshortcuts")`)).toBe("Control+5");
 	}, 30_000);
 
 	test("the keys as set work from the sidebar, and the default set aside does nothing", async () => {

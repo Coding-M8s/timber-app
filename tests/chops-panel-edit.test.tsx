@@ -236,7 +236,7 @@ describe("saving from the panel over the mock engine", () => {
 		await store.readChops(REPO);
 		panel = renderToStaticMarkup(<App store={store} />).split('id="chops-panel"')[1]!;
 		expect(panel).toContain("Chops are saved commands and agent prompts to run in a worktree. None yet. Make one with New chop");
-		expect(panel).toContain('class="button quiet chops-panel-empty-new">New chop</button>');
+		expect(panel).toContain('class="button quiet chops-panel-empty-new" data-side-panel-focus="state">New chop</button>');
 	});
 
 	test("with the saved settings unread, New chop is off and says why", async () => {

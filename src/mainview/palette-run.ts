@@ -62,6 +62,9 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 		case "side-panel":
 			toggleSidePanel(store, action.view);
 			return;
+		case "side-panel-side":
+			void store.savePreferences({ sidePanelSide: action.side });
+			return;
 		case "redraw-terminal":
 			redrawTerminal(action.session);
 			keyboardToTerminal(store, action.worktree);

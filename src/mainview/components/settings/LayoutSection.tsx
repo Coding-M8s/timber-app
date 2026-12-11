@@ -4,7 +4,9 @@ import { reviewTextSizeChoices } from "../../../shared/review-text-size";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { SIDEBAR_SIDE_LABELS } from "../../shell";
-import { useAppState } from "../../store/react";
+import { useAppState, useStore } from "../../store/react";
+import { SIDE_PANEL_SIDE_LABEL } from "../../side-panel-format";
+import { SIDE_PANEL_SIDES, type SidePanelSide, type SidebarSide } from "../../../shared/preferences";
 import { PlanLimitsColorFields } from "./PlanLimitsColorFields";
 import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
@@ -16,6 +18,49 @@ const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
 
 /** The preferences Layout sets. */
 type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "zoom" | "reviewTextSize">;
+
+/**
+ * A small drawing of the window's arrangement, left to right: the sidebar,
+ * the workspace, the side panel, and its rail of buttons (issue 757).
+ */
+function ArrangementDrawing({ sidebar, panel }: { sidebar: SidebarSide; panel: SidePanelSide }) {
+	const fromLeft = panel === "left"
+		? (sidebar === "left" ? ["rail", "panel", "sidebar", "workspace"] : ["rail", "panel", "workspace", "sidebar"])
+		: (sidebar === "left" ? ["sidebar", "workspace", "panel", "rail"] : ["workspace", "sidebar", "panel", "rail"]);
+	return (
+		<span className="settings-arrangement" aria-hidden="true">
+			{fromLeft.map(part => <span key={part} className={`settings-arrangement-${part}`} />)}
+		</span>
+	);
+}
+
+/**
+ * Side panel side: Left or Right, under Sidebar side. Unlike the rest of
+ * Layout it is saved at once, as the rail's menu and the palette save it,
+ * so all three are the one setting. The drawing follows Sidebar side as
+ * chosen, before it is saved.
+ */
+function SidePanelSideField({ sidebarSide }: { sidebarSide: SidebarSide }) {
+	const store = useStore();
+	const { sidePanelSide } = useAppState().preferences;
+	const hintId = useId();
+	return (
+		<fieldset className="settings-choice" aria-describedby={hintId}>
+			<legend className="field-label">{SIDE_PANEL_SIDE_LABEL}</legend>
+			{SIDE_PANEL_SIDES.map(option => (
+				<label key={option} className="check">
+					<input type="radio" name="side-panel-side" value={option} checked={sidePanelSide === option} onChange={() => void store.savePreferences({ sidePanelSide: option })} />
+					<span className="check-text">{SIDEBAR_SIDE_LABELS[option]}</span>
+				</label>
+			))}
+			<ArrangementDrawing sidebar={sidebarSide} panel={sidePanelSide} />
+			<span id={hintId} className="field-hint">
+				Where Files, Changes, Chops, and Bots open, with their strip of buttons at the window's edge. Applied at once.
+				{sidebarSide === sidePanelSide && " On the sidebar's side, the panel sits between the window's edge and the sidebar."}
+			</span>
+		</fieldset>
+	);
+}
 
 /**
  * Where the window's parts go, how large they are drawn, what the Files view
@@ -55,7 +100,7 @@ export function LayoutSection() {
 			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || focusAfterStart !== saved.focusAfterStartWork || copyOnSelect !== saved.copyOnSelect || zoom !== saved.zoom || reviewTextSize !== saved.reviewTextSize}
 			onSave={() => void commit(draft)}
 		>
-			<SettingsGroup title="Window" description="Where the sidebar sits, how large everything is drawn, and how large the Review tab's text is.">
+			<SettingsGroup title="Window" description="Where the sidebar and the side panel sit, how large everything is drawn, and how large the Review tab's text is.">
 				<SettingsRows>
 					<fieldset className="settings-choice">
 						<legend className="field-label">Sidebar side</legend>
@@ -66,6 +111,7 @@ export function LayoutSection() {
 							</label>
 						))}
 					</fieldset>
+					<SidePanelSideField sidebarSide={side} />
 					<div className="field">
 						<label className="field-label" htmlFor={zoomId}>Zoom</label>
 						<select id={zoomId} className="field-input" aria-describedby={zoomHintId} value={String(zoom)} onChange={event => choose({ zoom: Number(event.target.value) })}>

@@ -10,14 +10,14 @@ import { zoomKey } from "./zoom-keys";
  * so they are tested without a window.
  */
 
-/** The sidebar's width, and the side panel's while it shows, as the style variables the stylesheet reads. */
-export function bodyWidths(layout: Pick<Layout, "sidebarWidth" | "chopsWidth">, shown: boolean): CSSProperties {
-	return { "--sidebar-width": `${layout.sidebarWidth}px`, ...(shown ? { "--chops-width": `${layout.chopsWidth}px` } : {}) } as CSSProperties;
+/** The sidebar's width as saved, as the style variable the stylesheet reads, which a narrow window can still overrule. */
+export function bodyWidths(layout: Pick<Layout, "sidebarWidth">): CSSProperties {
+	return { "--sidebar-width": `${layout.sidebarWidth}px` } as CSSProperties;
 }
 
-/** The body's parts in the order they are seen: the sidebar's first, or last and reversed when it is on the right. */
-export function bodyOrder<T>(right: boolean, sidebar: T[], main: T[]): T[] {
-	return right ? [...main, ...sidebar.reverse()] : [...sidebar, ...main];
+/** The side panel's width as drawn (`panelGeometry`), as the style variable the stylesheet reads. */
+export function panelWidthStyle(width: number): CSSProperties {
+	return { "--chops-width": `${width}px` } as CSSProperties;
 }
 
 /**

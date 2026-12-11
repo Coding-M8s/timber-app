@@ -3,7 +3,7 @@ import { isRunChopShortcut } from "../src/mainview/run-chop-format";
 import { DEFAULT_SHORTCUTS } from "../src/shared/shortcuts";
 import { type FolderListing, type TreeRow, type WorktreeTree, describeMore, hasOpenFolder, keptFocus, shownFolders, treeKeyAction, treeRows, withAllClosed, withFolder } from "../src/mainview/file-tree";
 import {
-	FILES_PANEL_SHORTCUT, FILES_PANEL_SHORTCUT_MAC, describeFilesPanelEmpty, filesButtonHint, isFilesPanelShortcut,
+	FILES_PANEL_SHORTCUT, FILES_PANEL_SHORTCUT_MAC, describeFilesPanelEmpty, isFilesPanelShortcut,
 } from "../src/mainview/files-panel-format";
 import { isChopsPanelShortcut } from "../src/mainview/chops-panel-format";
 import { isPaletteShortcut } from "../src/mainview/palette";
@@ -152,8 +152,6 @@ describe("the files panel's words and shortcut", () => {
 		const chord = key("E", { ctrlKey: true, shiftKey: true });
 		expect(isPaletteShortcut(chord, false) || isWaitingShortcut(chord, false) || isChopsPanelShortcut(chord, false) || isRunChopShortcut(chord, false, DEFAULT_SHORTCUTS["run-chop"])).toBe(false);
 		expect([FILES_PANEL_SHORTCUT, FILES_PANEL_SHORTCUT_MAC]).toEqual(["Ctrl+Shift+E", "Cmd+Shift+E"]);
-		expect(filesButtonHint(false, false)).toBe("Show files (Ctrl+Shift+E)");
-		expect(filesButtonHint(true, true)).toBe("Hide files (Cmd+Shift+E)");
 	});
 
 	test("says what to do with no worktree selected or its folder missing", () => {

@@ -1,6 +1,6 @@
 import { type ArrangedChop, type ChopArrangement, type ChopRename, NO_CHOP_ARRANGEMENT, arrangeChops, chopArrangementOf, renameInArrangements } from "../shared/chop-order";
 import { defaultAgent, defaultAgentName, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
-import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type ChopKind, type ChopList, type ChopSource, type ListedChop, listedChops } from "../shared/chops";
 import { promptTarget } from "./agent-sessions";
 import { type ChopAction, chopAction, chopButtonLabel, describeChopSource } from "./chop-format";
@@ -22,20 +22,13 @@ import { type AppState, canToggleChopsPanel, offeredChops, repositoryPick, selec
 
 /** The `id` of the panel, which the button and the panel's edge say they control. */
 export const CHOPS_PANEL_ID = "chops-panel";
-/** The `id` of the title bar's Chops button, where focus goes back when nothing else can take it. */
-export const CHOPS_BUTTON_ID = "titlebar-chops";
-
-export const CHOPS_PANEL_TITLE = "Chops";
 /**
- * What a chop is, in one sentence: the tooltip of the side panel switch's
- * Chops button, the panel's visible title, and the first sentence the panel
- * says while it has no chops.
+ * What a chop is, in one sentence: the first sentence the panel says while
+ * it has no chops.
  */
 export const CHOPS_DEFINITION = "Chops are saved commands and agent prompts to run in a worktree.";
-export const CHOPS_BUTTON_LABEL = "Chops";
 export const CHOPS_CLOSE_LABEL = "Hide the chops panel";
 export const CHOPS_NEW_LABEL = "New chop";
-export const CHOPS_WIDTH_LABEL = "Chops panel width";
 
 /**
  * The shortcut that shows or hides the chops panel. The design mock's
@@ -50,16 +43,6 @@ export const CHOPS_WIDTH_LABEL = "Chops panel width";
  */
 export const CHOPS_PANEL_SHORTCUT = "Ctrl+Shift+K";
 export const CHOPS_PANEL_SHORTCUT_MAC = "Cmd+Shift+K";
-
-/** The panel's shortcut for this platform: the key set in Settings, Shortcuts, or Ctrl+Shift+K (Cmd+Shift+K on macOS). */
-export function chopsPanelShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["chops-panel"]): string {
-	return describeChord(chord, mac);
-}
-
-/** The Chops button's tooltip: what a click does now, and the shortcut as set, for this platform. */
-export function chopsButtonHint(open: boolean, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["chops-panel"]): string {
-	return `${open ? "Hide" : "Show"} chops (${chopsPanelShortcut(mac, chord)})`;
-}
 
 /** Whether a key press is the chord set in Settings, Shortcuts, Ctrl+Shift+K until another is, with Cmd for Ctrl on macOS (`matchesChord`). */
 export function isChopsPanelShortcut(event: ChordKeys, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["chops-panel"]): boolean {

@@ -1,32 +1,47 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../../shared/layout";
-import { CHOPS_BUTTON_ID, CHOPS_DEFINITION, CHOPS_PANEL_ID, CHOPS_WIDTH_LABEL } from "../chops-panel-format";
-import { FILES_BUTTON_ID, SIDE_PANEL_SWITCH_LABEL, SIDE_PANEL_VIEW_LABELS, sidePanelViewButtonId } from "../files-panel-format";
-import { CHANGES_BUTTON_ID, describeChangesViewNotes } from "../changes-panel-format";
-import { describeBotsViewCount } from "../bots-format";
+import type { SidePanelSide } from "../../shared/preferences";
+import { CHOPS_PANEL_ID } from "../chops-panel-format";
+import { OVERLAY_NOTE, SIDE_PANEL_VIEW_LABELS, railButtonId } from "../side-panel-format";
 import { chopsWidthAfterDrag, chopsWidthAfterKey } from "../shell";
 import { useAppState, useStore } from "../store/react";
-import { offeredSidePanelViews, selectedWorktree, sidePanelShown, sidePanelView } from "../store/state";
+import { sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
 
 /*
- * The side panel beside the workspace, which shows the chops, the files, or
- * the changes (see docs/architecture.md, "Chops panel", "File explorer", and
- * "The Changes view"). Each view
- * draws its own panel, with the same `id` and a `data-view`, and this module
- * keeps what they share: the keyboard as the panel shows, switches, and
- * hides, its edge, and the switch in its header.
+ * The side panel beside the workspace, which shows the files, the changes,
+ * the chops, or the bots (see docs/architecture.md, "Side panel"), and its
+ * shell, the frame every view draws in: a header with the view's title,
+ * what it is about, at most two buttons of its own, and Close; an optional
+ * toolbar; the body, the only part that scrolls; and an optional footer.
+ * The rail at the window's edge shows, switches, and hides it
+ * (./SidePanelRail.tsx). Each view keeps the panel's `id` and a `data-view`.
  *
  * Where the keyboard goes is kept here, as the store knows nothing of the
- * page: the element that had focus when a button or a shortcut showed the
- * panel, and what should take focus once the view asked for is drawn. A
- * panel shown again at start-up, from the saved layout, takes nothing.
+ * page: the element that had focus when a shortcut or the palette showed
+ * the panel, and what should take focus once the view asked for is drawn.
+ * A panel shown again at start-up, from the saved layout, takes nothing.
  */
 let returnTo: HTMLElement | null = null;
-let pendingFocus: { view: SidePanelView; on: "panel" | "switch" } | null = null;
+let pendingFocus: { view: SidePanelView; on: "panel" | "rail" } | null = null;
+
+/** How the panel is placed now: its side, and whether it lies on top of a narrow window. App.tsx provides it. */
+export const SidePanelPlace = createContext<{ side: SidePanelSide; overlay: boolean }>({ side: "right", overlay: false });
 
 function panelElement(): HTMLElement | null {
 	return document.getElementById(CHOPS_PANEL_ID);
+}
+
+/**
+ * What in a view takes the keyboard when a shortcut or the palette shows
+ * it: Retry or the empty state's button when the view shows one, else the
+ * element the view marked (the selected row, the filter, or the first
+ * item), else the panel itself.
+ */
+function focusTargetIn(panel: HTMLElement): HTMLElement {
+	return panel.querySelector<HTMLElement>("[data-side-panel-focus='state']")
+		?? panel.querySelector<HTMLElement>("[data-side-panel-focus]")
+		?? panel;
 }
 
 /** Focus what was asked for, once the panel of that view is drawn. Each view's panel calls this as it mounts. */
@@ -35,7 +50,7 @@ export function takeSidePanelFocus(view: SidePanelView): void {
 	if (pendingFocus === null || pendingFocus.view !== view || panel === null || panel.dataset.view !== view) return;
 	const on = pendingFocus.on;
 	pendingFocus = null;
-	(on === "switch" ? document.getElementById(sidePanelViewButtonId(view)) ?? panel : panel).focus();
+	(on === "rail" ? document.getElementById(railButtonId(view)) ?? panel : focusTargetIn(panel)).focus();
 }
 
 /** Ask a panel that mounts to take focus as it is drawn. */
@@ -43,44 +58,48 @@ export function useSidePanelFocus(view: SidePanelView): void {
 	useEffect(() => takeSidePanelFocus(view), [view]);
 }
 
-/**
- * The title bar button of each view, where focus goes back when nothing else
- * can take it. The bots have no button of their own, so the Files button,
- * always there, takes it.
- */
-const VIEW_BUTTON_IDS: Readonly<Record<SidePanelView, string>> = { chops: CHOPS_BUTTON_ID, files: FILES_BUTTON_ID, changes: CHANGES_BUTTON_ID, bots: FILES_BUTTON_ID };
-
-/** How the resizer names the panel, for each view. */
-const VIEW_WIDTH_NAMES: Readonly<Record<SidePanelView, string>> = { chops: "chops", files: "files", changes: "changes", bots: "bots" };
-
 function giveFocusBack(view: SidePanelView): void {
-	const target = returnTo !== null && returnTo.isConnected ? returnTo : document.getElementById(VIEW_BUTTON_IDS[view]);
+	const target = returnTo !== null && returnTo.isConnected ? returnTo : document.getElementById(railButtonId(view));
 	returnTo = null;
 	pendingFocus = null;
 	target?.focus();
 }
 
+/** The element that has the keyboard, unless that is the page itself. */
+function focusedElement(): HTMLElement | null {
+	const active = document.activeElement;
+	return active instanceof HTMLElement && active !== document.body ? active : null;
+}
+
 /**
  * Show the side panel with this view, switch it to this view, or hide it
- * when it shows this view already, from a title bar button or a shortcut.
- * Shown or switched, it takes the keyboard, and remembers where the
- * keyboard came from when it was hidden. Hidden while it had the keyboard,
- * the keyboard goes back there, or to the view's button when that is gone.
- * Hidden while the keyboard is elsewhere, the keyboard stays where it is.
- * Answers whether the panel changed.
+ * when it shows this view already, from a shortcut, the palette, or the
+ * view's rail button (`from`). From the keys, shown or switched, the panel
+ * takes the keyboard and remembers where it came from; hidden while it had
+ * the keyboard, the keyboard goes back there, or to the view's rail button
+ * when that is gone. From the rail, the keyboard stays on the rail button,
+ * as with tabs. Hidden while the keyboard is elsewhere, the keyboard stays
+ * where it is. Answers whether the panel changed.
  */
-export function toggleSidePanel(store: AppStore, view: SidePanelView): boolean {
-	const before = store.getState();
-	const wasShown = sidePanelShown(before);
-	const active = document.activeElement;
+export function toggleSidePanel(store: AppStore, view: SidePanelView, from: "keys" | "rail" = "keys"): boolean {
+	const wasShown = sidePanelShown(store.getState());
+	const active = focusedElement();
 	const hadFocus = panelElement()?.contains(active) ?? false;
 	if (!store.toggleSidePanel(view)) return false;
 	if (!sidePanelShown(store.getState())) {
-		if (hadFocus) giveFocusBack(view);
+		if (from === "rail") document.getElementById(railButtonId(view))?.focus();
+		else if (hadFocus) giveFocusBack(view);
+		returnTo = null;
 		return true;
 	}
-	if (!wasShown) returnTo = active instanceof HTMLElement && active !== document.body ? active : null;
-	pendingFocus = { view, on: "panel" };
+	if (from === "rail") {
+		// The panel never took the keyboard, so Close later gives it to the rail button.
+		returnTo = null;
+		pendingFocus = { view, on: "rail" };
+	} else {
+		if (!wasShown) returnTo = active;
+		pendingFocus = { view, on: "panel" };
+	}
 	// Drawn already when React rendered at once; otherwise the panel takes focus as it mounts.
 	takeSidePanelFocus(view);
 	return true;
@@ -99,40 +118,28 @@ export function showSidePanel(store: AppStore, view: SidePanelView): boolean {
 	return true;
 }
 
-/** The element that has the keyboard, unless that is the page itself. */
-function focusedElement(): HTMLElement | null {
-	const active = document.activeElement;
-	return active instanceof HTMLElement && active !== document.body ? active : null;
-}
-
 /** The panel shows already: it takes the keyboard. */
 function focusShownPanel() {
 	const panel = panelElement();
 	const active = focusedElement();
 	// Hidden later, the keyboard goes back to the button that asked, as when it showed the panel.
 	if (active !== null && panel?.contains(active) !== true) returnTo = active;
-	panel?.focus();
+	if (panel !== null) focusTargetIn(panel).focus();
 }
 
-/** Switch the side panel to this view from the switch in its header. The keyboard stays on the switch. */
-export function switchSidePanel(store: AppStore, view: SidePanelView): void {
-	if (!store.switchSidePanel(view)) return;
-	pendingFocus = { view, on: "switch" };
-	takeSidePanelFocus(view);
-}
-
-/** Hide the panel from its Close button, which only hides it. The keyboard goes back where it came from. */
+/** Hide the panel from its Close button, Escape, or a press outside it, which only hide it. The keyboard goes back where it came from. */
 export function hideSidePanel(store: AppStore): void {
 	const view = sidePanelView(store.getState());
 	const hadFocus = panelElement()?.contains(document.activeElement) ?? false;
 	store.hideChopsPanel();
 	if (hadFocus) giveFocusBack(view);
+	else returnTo = null;
 }
 
 /**
- * The panel's width as drawn, which the stylesheet keeps under a third of
- * the window, or the saved width when it is not drawn. A resize steps from
- * this, so a key or a drag always changes what is on screen.
+ * The panel's width as drawn, which can be narrower than the saved width in
+ * a narrow window, or the saved width when it is not drawn. A resize steps
+ * from this, so a key or a drag always changes what is on screen.
  */
 function drawnWidth(saved: number): number {
 	const drawn = panelElement()?.getBoundingClientRect().width;
@@ -140,17 +147,19 @@ function drawnWidth(saved: number): number {
 }
 
 /**
- * The side panel's left edge, between the workspace and the panel. Drag it,
- * or focus it and use the arrow keys, Home, and End, as the sidebar's edge.
- * The width follows at once and is saved when the drag ends or the key is
- * let go. Both views share the width.
+ * The side panel's inner edge, between it and the workspace or the
+ * sidebar. Drag it, or focus it and use the arrow keys, Home, and End, as
+ * the sidebar's edge: the arrow pointing away from the panel's side
+ * widens it, and Shift takes bigger steps. The width follows at once and is
+ * saved when the drag ends or the key is let go. Every view shares it.
  */
 export function SidePanelResizer() {
 	const store = useStore();
 	const state = useAppState();
+	const { side } = useContext(SidePanelPlace);
 	const width = state.layout.chopsWidth;
 	const view = sidePanelView(state);
-	const name = VIEW_WIDTH_NAMES[view];
+	const name = SIDE_PANEL_VIEW_LABELS[view];
 	const drag = useRef<{ x: number; width: number } | null>(null);
 	const [dragging, setDragging] = useState(false);
 
@@ -164,7 +173,7 @@ export function SidePanelResizer() {
 	};
 	const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
 		const start = drag.current;
-		if (start) store.resizeChopsPanel(chopsWidthAfterDrag(start.width, event.clientX - start.x));
+		if (start) store.resizeChopsPanel(chopsWidthAfterDrag(start.width, event.clientX - start.x, side));
 	};
 	const endDrag = () => {
 		if (!drag.current) return;
@@ -174,7 +183,7 @@ export function SidePanelResizer() {
 	};
 	const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		// From the store, not from the last render: keys can arrive faster than the window is drawn again.
-		const next = chopsWidthAfterKey(drawnWidth(store.getState().layout.chopsWidth), event.key);
+		const next = chopsWidthAfterKey(drawnWidth(store.getState().layout.chopsWidth), event.key, side, event.shiftKey);
 		if (next === null) return;
 		event.preventDefault();
 		store.resizeChopsPanel(next);
@@ -185,13 +194,13 @@ export function SidePanelResizer() {
 			className={dragging ? "resizer chops-resizer dragging" : "resizer chops-resizer"}
 			role="separator"
 			aria-orientation="vertical"
-			aria-label={view === "chops" ? CHOPS_WIDTH_LABEL : `${SIDE_PANEL_VIEW_LABELS[view]} panel width`}
+			aria-label={`${name} panel width`}
 			aria-controls={CHOPS_PANEL_ID}
 			aria-valuemin={MIN_CHOPS_WIDTH}
 			aria-valuemax={MAX_CHOPS_WIDTH}
 			aria-valuenow={width}
 			aria-valuetext={`${width} pixels`}
-			title={`Drag to resize the ${name} panel, or focus this and use the arrow keys`}
+			title={`Drag to resize the ${name.toLowerCase()} panel, or focus this and use the arrow keys`}
 			tabIndex={0}
 			onPointerDown={startDrag}
 			onPointerMove={moveDrag}
@@ -205,48 +214,104 @@ export function SidePanelResizer() {
 	);
 }
 
-/**
- * The panel's title, and the switch between its views: the chops, the
- * files, the changes, and the bots, or the last three with chops off.
- * Changes counts the review notes of the selected worktree, and Bots the
- * bot items of its repository that need the person.
- */
-export function SidePanelTitle({ view, titleId, title }: { view: SidePanelView; titleId: string; title: string }) {
-	const store = useStore();
-	const state = useAppState();
-	const selected = selectedWorktree(state);
-	const notes = selected === null ? 0 : state.reviews[selected.worktree.id]?.length ?? 0;
-	const botItems = selected === null ? 0 : state.bots[selected.repository.path]?.needsYou.length ?? 0;
+/** What a view draws in the shell. */
+export interface SidePanelShellProps {
+	view: SidePanelView;
+	/** Extra classes on the panel, such as "files-panel". */
+	className: string;
+	/** Extra classes on the body. */
+	bodyClassName?: string;
+	titleId: string;
+	/** What the view is about, in muted text after the title, cut with an ellipsis: the worktree or the repository. */
+	context?: string | null;
+	/** At most two buttons of the view's own, before Close. */
+	actions?: ReactNode;
+	/** The words of Close, which only hides the panel. */
+	closeLabel: string;
+	/** The row under the header: a mode switch, then a filter. */
+	toolbar?: ReactNode;
+	/** What sits pinned under the body. */
+	footer?: ReactNode;
+	/** What the panel holds outside its parts, such as a live region or a menu. */
+	extra?: ReactNode;
+	children: ReactNode;
+}
+
+/** The panel's header: the view's name, what it is about, its own buttons, and Close. */
+function SidePanelHead({ view, titleId, context, actions, closeLabel, onClose }: { view: SidePanelView; titleId: string; context: string | null | undefined; actions: ReactNode; closeLabel: string; onClose: () => void }) {
 	return (
-		<>
-			<h2 id={titleId} className="visually-hidden">{title}</h2>
-			<div className="side-panel-switch" role="group" aria-label={SIDE_PANEL_SWITCH_LABEL}>
-				{offeredSidePanelViews(state).map(option => (
-					<button
-						key={option}
-						id={sidePanelViewButtonId(option)}
-						type="button"
-						title={option === "chops" ? CHOPS_DEFINITION : undefined}
-						className="side-panel-view"
-						aria-pressed={option === view}
-						onClick={() => switchSidePanel(store, option)}
-					>
-						{SIDE_PANEL_VIEW_LABELS[option]}
-						{option === "changes" && notes > 0 && (
-							<>
-								<span className="tab-count" aria-hidden="true">{notes}</span>
-								<span className="visually-hidden">{describeChangesViewNotes(notes)}</span>
-							</>
-						)}
-						{option === "bots" && botItems > 0 && (
-							<>
-								<span className="tab-count" aria-hidden="true">{botItems}</span>
-								<span className="visually-hidden">{describeBotsViewCount(botItems)}</span>
-							</>
-						)}
-					</button>
-				))}
+		<div className="chops-panel-head side-panel-head">
+			<div className="side-panel-title">
+				<h2 id={titleId} className="chops-panel-title">{SIDE_PANEL_VIEW_LABELS[view]}</h2>
+				{context && <span className="side-panel-context" title={context}>{context}</span>}
 			</div>
-		</>
+			{actions}
+			{actions && <span className="side-panel-divider" aria-hidden="true" />}
+			<button type="button" className="icon-button chops-panel-close" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
+				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+					<path d="M4 4l8 8M12 4l-8 8" />
+				</svg>
+			</button>
+		</div>
 	);
+}
+
+/** The line under the header while the panel lies on top. */
+function OverlayNote() {
+	return (
+		<p className="side-panel-overlay-note">
+			<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M8 2.2 14.3 13H1.7z" />
+				<path d="M8 6.5v3M8 11.3v.2" />
+			</svg>
+			<span>{OVERLAY_NOTE}</span>
+		</p>
+	);
+}
+
+/**
+ * The frame every view of the side panel draws in. While the window is too
+ * narrow for the panel beside the workspace, it lies on top, next to the
+ * rail, with a shadow and a line that says so; Escape, a press outside it,
+ * Close, or its rail button hides it then.
+ */
+export function SidePanelShell({ view, className, bodyClassName, titleId, context, actions, closeLabel, toolbar, footer, extra, children }: SidePanelShellProps) {
+	const store = useStore();
+	const { side, overlay } = useContext(SidePanelPlace);
+	useOverlayDismiss(store, overlay);
+	const classes = ["chops-panel", "side-panel", className, overlay ? `overlay at-${side}` : ""].filter(Boolean).join(" ");
+	const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+		if (!overlay || event.key !== "Escape" || event.defaultPrevented) return;
+		event.preventDefault();
+		hideSidePanel(store);
+	};
+	return (
+		<aside id={CHOPS_PANEL_ID} className={classes} data-view={view} aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
+			<SidePanelHead view={view} titleId={titleId} context={context} actions={actions} closeLabel={closeLabel} onClose={() => hideSidePanel(store)} />
+			{overlay && <OverlayNote />}
+			{toolbar && <div className="side-panel-toolbar">{toolbar}</div>}
+			<div className={["chops-panel-body", "side-panel-body", bodyClassName].filter(Boolean).join(" ")}>{children}</div>
+			{footer && <div className="side-panel-footer">{footer}</div>}
+			{extra}
+		</aside>
+	);
+}
+
+/**
+ * While the panel lies on top, a press outside it hides it, as for a menu.
+ * A press on the rail is the rail's: its buttons show, switch, and hide. A
+ * press in a dialog or a menu, which sit over everything, leaves it.
+ */
+function useOverlayDismiss(store: AppStore, overlay: boolean): void {
+	useEffect(() => {
+		if (!overlay) return;
+		const onPointerDown = (event: globalThis.PointerEvent) => {
+			const target = event.target;
+			if (!(target instanceof Element)) return;
+			if (target.closest(`#${CHOPS_PANEL_ID}, .side-panel-rail, dialog, [role="menu"], [role="dialog"], .toasts`)) return;
+			hideSidePanel(store);
+		};
+		document.addEventListener("pointerdown", onPointerDown, true);
+		return () => document.removeEventListener("pointerdown", onPointerDown, true);
+	}, [store, overlay]);
 }

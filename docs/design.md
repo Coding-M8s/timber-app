@@ -171,25 +171,57 @@ change them here first when they change.
   typed in the sidebar is left as it is: a row it hides stays hidden, and
   nothing scrolls. A plain click on a row does not scroll, since that row
   is in sight already.
-- The side panel sits on the workspace's right, wherever the sidebar is,
-  and shows the chops, the selected worktree's files, its changes, or its
-  repository's bots. A switch in its header, Chops, Files, Changes, and
-  Bots, swaps between them, and the panel remembers which one showed. Chops on the switch, the panel's
-  title, says what a chop is in its tooltip: "Chops are saved commands and
-  agent prompts to run in a worktree." Changes on the switch counts the
-  worktree's review notes, and Bots the bot items of the selected
-  worktree's repository that need you ("Bots 2"); other repositories'
-  items are not counted there. The title bar's Files button, or Ctrl+Shift+E
-  (Cmd+Shift+E on macOS), shows or hides the files from any focus, as the
-  Chops button and its shortcut do for the chops; pressed while the panel
-  shows another view, it switches. The Changes button and Ctrl+Shift+G
-  (Cmd+Shift+G on macOS) do the same for the changes (see Workspace). The
-  command palette has "Show chops", "Show files", "Show changes", and
-  "Show bots", each "Hide" while it shows. The bots have no title bar
-  button or shortcut of their own; hidden while the Bots view has the
-  keyboard and nothing else can take it, the keyboard goes to the Files
-  button. With "Use chops" off, the switch
-  offers Files, Changes, and Bots. The files are a tree of the
+- The side panel shows the selected worktree's files, its changes, the
+  chops, or its repository's bots, one at a time, and remembers which one
+  showed. There is one way to open each view: a strip of buttons, the rail,
+  44 pixels wide at the window's edge on the panel's side, always in sight,
+  with Files, Changes, Chops, and Bots from the top (Chops only while "Use
+  chops" is on). A rail button shows its view, switches the panel to it,
+  or, pressed while its view shows, hides the panel; the keyboard stays on
+  the button. The rail is a vertical toolbar with one tab stop: Up, Down,
+  Home, and End move between its buttons. Each button's tooltip, opening
+  toward the inside of the window, says "Show files" or "Hide files", the
+  key as set, and the count; Chops adds "saved commands and agent
+  prompts". Changes counts the worktree's review notes (blue) and Bots the
+  bot items of the selected worktree's repository that need you (amber);
+  other repositories' items are not counted there. A count shows on the
+  button's corner up to 99, then "99+", with the full count in its tooltip
+  and its name ("Bots, 2 need you"), and shows while the panel is hidden
+  too; at 0 there is none. A right click, Shift+F10, or the menu key on
+  the rail opens a menu: "Move side panel to the left" (or right), "Side
+  panel settings…", and "Hide side panel" while it shows. The title bar
+  has no panel buttons. Ctrl+Shift+E (Cmd+Shift+E on macOS) shows or hides
+  the files from any focus, Ctrl+Shift+G the changes, Ctrl+Shift+K the
+  chops, and Ctrl+Shift+B the bots, each pressed while another view shows
+  switching to its own. The bots' key is a first choice, checked against
+  the app's own keys and the editor's, but not yet on each desktop, whose
+  own keys may take it; it can be set in Settings, Shortcuts. Shown by a
+  key or the palette, a view takes the keyboard: Files its selected row,
+  Changes its selected file, Chops its filter, Bots its first item, or
+  Retry or the empty view's button. Hidden by its key, the keyboard goes
+  back where it was, or to the view's rail button when that is gone; Close
+  does the same. Hidden while the keyboard is elsewhere, the keyboard
+  stays where it is. The command palette has "Show chops", "Show files",
+  "Show changes", and "Show bots", each "Hide" while it shows, and "Move
+  side panel to the left" (or right). The diff's Review button, "All
+  chops", and "Hide side panel" under a narrow diff still lead there
+  too.
+- Settings, Layout, Window has "Side panel side", Left or Right, under
+  Sidebar side, right by default, with a small drawing of the window's
+  parts. It applies at once, as the rail's menu and the palette do. The
+  panel and the sidebar may sit on the same side: then, from the window's
+  edge, come the rail, the panel, the sidebar, and the workspace. Each
+  resize edge stays on its panel's inner side, toward the workspace. On
+  the panel's edge an arrow key moves the edge the way it points, so the
+  arrow away from the panel's side widens it; Shift takes bigger steps,
+  and Home and End go to the limits.
+- The workspace keeps at least 360 pixels. The panel is 240 to 560 pixels
+  wide and never more than a third of the window. When it cannot fit
+  beside the workspace, as in a narrow window or at a large zoom, it opens
+  on top of it next to the rail, with a shadow and the line "The window
+  is narrow, so the panel lies on top. Esc hides it." Escape, a press
+  outside it, Close, or its rail button hides it then.
+- The files are a tree of the
   worktree's folders, folders first, `.git` left out. A click or Enter on a
   file opens it in the File tab, and its row stays marked while it is
   open; a click, Enter, or the Right and Left arrows open and close a
@@ -367,13 +399,13 @@ change them here first when they change.
   marked done. An issue already further along is said in the log and left
   where it is. The log shows each Timber command before it runs. A
   worktree stops counting against the cap once its pull request is open.
-- The chops panel is the side panel's other view.
-  The title bar's Chops button, or Ctrl+Shift+K (Cmd+Shift+K on macOS,
+- The chops panel is the side panel's Chops view.
+  Its rail button, or Ctrl+Shift+K (Cmd+Shift+K on macOS,
   or the key set in Settings, Shortcuts; the button's tooltip names the key
-  as set), shows or hides it from any focus, also from a terminal. Shown that way,
+  as set), shows or hides it from any focus, also from a terminal. Shown by the key,
   it takes the keyboard; hidden while it has the keyboard, the keyboard
-  goes back where it was, or to the Chops button when that is gone. Its
-  Close button only hides it. Its left edge resizes it like the sidebar's
+  goes back where it was, or to the Chops rail button when that is gone. Its
+  Close button only hides it. Its inner edge resizes it like the sidebar's
   (240 to 560 pixels, never above a third of the window), and whether it
   shows and its width are remembered. It has a Commands and a Prompts
   tab, each with its count, and a filter over names and text that says
@@ -408,8 +440,8 @@ change them here first when they change.
   never the repository file; with the saved settings unreadable, the panel
   changes nothing and says why. A chop for every repository hidden by one
   of the same name for this repository is not listed, so it is changed in
-  Settings. With no chops, the panel says what a chop is, in the same
-  sentence as the switch's tooltip, then that there are none and how to
+  Settings. With no chops, the panel says what a chop is ("Chops are saved
+  commands and agent prompts to run in a worktree."), then that there are none and how to
   make one, and offers New chop. Each
   row starts with a drag handle and a star. The star pins a chop to
   Favorites, listed first under a "Favorites" heading, with the rest under
@@ -555,7 +587,8 @@ change them here first when they change.
   worktree (Ctrl+Shift+F), Settings (Ctrl+,), the next session that needs you
   (Ctrl+Shift+J), the next working agent (Ctrl+Shift+M), and the session
   chips from a terminal (Ctrl+Shift+S)), Panels (show or hide the files
-  (Ctrl+Shift+E) and the changes (Ctrl+Shift+G)), New (New worktree for
+  (Ctrl+Shift+E), the changes (Ctrl+Shift+G), and the bots
+  (Ctrl+Shift+B)), New (New worktree for
   the selected worktree's repository (Ctrl+N), a new terminal session in
   the selected worktree (Ctrl+T), and a new agent session there with the
   default agent (no key until one is set)), and Chops (the chops panel
@@ -2628,7 +2661,7 @@ logins. The app never reads a tracker login and never signs in.
   notes or a conflict's combined diff, hunk headers, and binary or very
   large files, take no notes, show no `+`, and do not light up. Notes
   collect in the Review section at the foot of the side panel's Changes
-  view, with a count beside Changes on the panel's switch and in the
+  view, with a count on the Changes rail button and in the
   section's heading. Before the first note it says how to leave one. The
   section takes at most half the panel: many notes scroll inside it, while
   the file list and its Discard, Copy review, and Send review stay where
@@ -2648,7 +2681,7 @@ logins. The app never reads a tracker login and never signs in.
 - While the worktree has notes and the Changes view is not on screen (the
   side panel hidden, or on another view), the diff's title line shows a
   "Review" button with the count. It shows the side panel at Changes, with
-  the keyboard there, as the title bar's Changes button does. Copy review
+  the keyboard there, as Ctrl+Shift+G does. Copy review
   puts the whole review on the clipboard, as the Send review dialog's Copy
   review does, and the notes stay.
 - Send review opens a preview of the whole review as one message, exactly
@@ -3529,7 +3562,7 @@ logins. The app never reads a tracker login and never signs in.
 - **Chops:** a Settings section for saved commands and prompts to run in a
   worktree, in three groups. In "Behaviour", a "Use chops" switch, on by
   default, saved with the section's Save (on its own while the cards are
-  as saved), removes the chops panel, its title bar button, the chop
+  as saved), removes the chops panel, its rail button, the chop
   shortcuts, and every other place chops are offered when off, and keeps
   the saved chops. A chop has a name, a kind (Command or Prompt), its
   text, and an optional description; a prompt can name the agent that

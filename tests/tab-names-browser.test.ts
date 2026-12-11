@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { MAX_SIDEBAR_WIDTH } from "../src/shared/layout";
+import { RAIL_WIDTH, panelGeometry } from "../src/mainview/side-panel-format";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
@@ -17,14 +18,15 @@ const LONG_FILE = "docs/plans/the-second-long-named-plan-that-is-open-in-the-fil
 const SHORT = "src/split.ts";
 
 /**
- * Window and sidebar widths. The narrowest workspace is beside a sidebar at
- * half the window and a side panel at a third, just above the window width
- * at which the three stack.
+ * Window and sidebar widths. The side panel shows beside the workspace
+ * where it fits and is hidden where it would lie on top; the narrowest
+ * workspace is beside a sidebar at its widest, just above the window width
+ * at which the two stack.
  */
 const SIZES: readonly { window: number; sidebar: number }[] = [
-	{ window: 1500, sidebar: 272 },
-	{ window: 1280, sidebar: 272 },
-	{ window: 1000, sidebar: 272 },
+	{ window: 1544, sidebar: 272 },
+	{ window: 1324, sidebar: 272 },
+	{ window: 1044, sidebar: 272 },
 	{ window: 800, sidebar: 272 },
 	{ window: 641, sidebar: MAX_SIDEBAR_WIDTH },
 	{ window: 480, sidebar: 272 },
@@ -114,8 +116,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tab r
 		await page.resize(size.window, 900);
 		await page.evaluate(`${STORE}.resizeSidebar(${size.sidebar})`);
 		await page.until(`document.querySelector(".body").style.getPropertyValue("--sidebar-width") === "${size.sidebar}px"`, "the sidebar took its width");
-		// The side panel shows, so the workspace has the least room this window leaves it.
-		expect(await page.evaluate<boolean>(`document.querySelector(".chops-panel") !== null`)).toBe(true);
+		// The side panel shows beside the workspace where it fits, so the workspace has the least room this window leaves it.
+		// Where it does not, it lies on top of the workspace until hidden (issue 757), and the row is seen with it hidden.
+		await page.evaluate(`${STORE}.showSidePanel("changes")`);
+		const onTop = panelGeometry(size.window, Math.min(size.sidebar, Math.floor((size.window - RAIL_WIDTH) / 2)), await page.evaluate<number>(`${STORE}.getState().layout.chopsWidth`), size.window <= 640).overlay;
+		await page.until(`document.querySelector(".chops-panel")?.classList.contains("overlay") === ${onTop}`, "the side panel showed, beside the workspace or on top");
+		if (onTop) {
+			await page.evaluate(`${STORE}.hideChopsPanel()`);
+			await page.until(`document.querySelector(".chops-panel") === null`, "the side panel on top hid");
+		}
 	}
 
 	test("nothing in the row passes the workspace's edges at any width, and long names end in an ellipsis", async () => {
@@ -148,9 +157,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tab r
 			}
 			if (alone === "file") await open(LONG, LONG_FILE);
 		}
-		// The sizes reach the narrowest workspace the layout allows: half the window to the sidebar, a third to the side panel.
+		// The sizes reach the narrowest workspace the layout allows: half the window, less the rail, to the sidebar, with the side panel on top and hidden.
 		expect(Math.min(...workspaces)).toBe(workspaces[SIZES.indexOf(NARROWEST)]!);
-		expect(Math.min(...workspaces)).toBeLessThan(641 * 0.17);
+		expect(Math.min(...workspaces)).toBeLessThan((641 - RAIL_WIDTH) / 2);
 	}, 60_000);
 
 	test("a long name does not take the whole row where there is room, and hovering gives the full path", async () => {
@@ -222,7 +231,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tab r
 		// With one file open, a narrower row puts the switch under the tabs before it shortens a short name.
 		await page.evaluate(`${STORE}.closeFile(${STORE}.getState().selection.worktree)`);
 		await page.until(`document.querySelector("#tab-file") === null`, "the File tab closed");
-		await layOut({ window: 1000, sidebar: 272 });
+		await layOut({ window: 1044, sidebar: 272 });
 		expect(await page.evaluate<boolean>(`document.querySelector(".diff-layout").getBoundingClientRect().top >= document.querySelector(".tabs").getBoundingClientRect().bottom`)).toBe(true);
 		expect(await page.evaluate<boolean>(SHORTENED("diff"))).toBe(false);
 		expect(await page.evaluate<string[]>(MISFITS)).toEqual([]);
@@ -243,11 +252,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tab r
 				};
 			})()`);
 		};
-		expect(await at(1500)).toEqual({ switchBeside: true, lines: 1, diff: 260, closeBeside: true });
-		const middle = await at(1280);
+		// Each window 44 pixels wider than before the side panel's rail (issue 757), so the workspace is as wide.
+		expect(await at(1544)).toEqual({ switchBeside: true, lines: 1, diff: 260, closeBeside: true });
+		const middle = await at(1324);
 		expect(middle).toEqual({ switchBeside: false, lines: 1, diff: middle.diff, closeBeside: true });
 		expect(middle.diff).toBeLessThan(260);
-		expect(await at(1000)).toMatchObject({ switchBeside: false, lines: 2, closeBeside: true });
+		expect(await at(1044)).toMatchObject({ switchBeside: false, lines: 2, closeBeside: true });
 	}, 30_000);
 
 	test("the unsaved mark is whole after a name at any width, says so, and goes with a save, which the sidebar's row shows at once", async () => {
@@ -286,6 +296,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tab r
 		expect(await page.accessibleName("#tab-file + .tab-close")).toBe(`Close ${name}`);
 
 		await page.resize(1500, 900);
+		// The narrowest sizes hid the side panel, which lay on top there.
+		await page.evaluate(`${STORE}.showSidePanel("changes")`);
+		await page.until(`document.querySelector(".chops-panel:not(.overlay)") !== null`, "the Changes view showed beside the workspace");
 		expect(await page.evaluate<boolean>(`${ROW}.some(element => element.textContent === "3M")`)).toBe(true);
 		// The other file is no longer changed, which only reading the Changes list again shows.
 		const patch = [`diff --git a/${LONG_FILE} b/${LONG_FILE}`, "index 1111111..2222222 100644", `--- a/${LONG_FILE}`, `+++ b/${LONG_FILE}`, "@@ -1 +1 @@", "-old", "+new", ""].join("\n");

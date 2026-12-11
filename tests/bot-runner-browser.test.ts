@@ -14,7 +14,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 const ENGINE = "window.timberTestEngine";
 const STORE = "window.timberTestStore";
 const TIMBER = "/work/timber";
-const FILES_BUTTON = "#titlebar-files";
+const BOTS_BUTTON = "#side-panel-rail-bots";
 const ISSUE = { key: "88", title: "Fix crash on resize", url: "https://github.com/example/timber/issues/88" };
 const CLICK_TEXT = (text: string) => `[...document.querySelectorAll("button")].find(button => button.textContent === ${JSON.stringify(text)}).click()`;
 const BADGE = `[...document.querySelectorAll(".row-bot")].map(badge => badge.textContent)`;
@@ -33,10 +33,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the bot r
 
 	beforeEach(async () => {
 		await page.reload();
-		await page.until(`document.querySelector(${JSON.stringify(FILES_BUTTON)}) !== null`, "the Files button showed");
-		await page.click(FILES_BUTTON);
-		await page.until(`document.getElementById("side-panel-view-bots") !== null`, "the switch showed");
-		await page.click("#side-panel-view-bots");
+		await page.until(`document.querySelector(${JSON.stringify(BOTS_BUTTON)}) !== null`, "the Bots rail button showed");
+		await page.click(BOTS_BUTTON);
 		await page.until(`document.querySelector('[data-bot="bug-fixer"]') !== null`, "the bots were read");
 	}, 30_000);
 

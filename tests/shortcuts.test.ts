@@ -107,7 +107,7 @@ describe("a changeable shortcut's chord", () => {
 
 	test("each defaults to the key it always had, and the new ones to theirs or none", () => {
 		expect(DEFAULT_SHORTCUTS).toEqual({
-			palette: "Ctrl+Shift+P", "quick-open": "Ctrl+P", "search-files": "Ctrl+Shift+F", "next-waiting": "Ctrl+Shift+J", "next-working": "Ctrl+Shift+M", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "chops-panel": "Ctrl+Shift+K",
+			palette: "Ctrl+Shift+P", "quick-open": "Ctrl+P", "search-files": "Ctrl+Shift+F", "next-waiting": "Ctrl+Shift+J", "next-working": "Ctrl+Shift+M", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "bots-panel": "Ctrl+Shift+B", "chops-panel": "Ctrl+Shift+K",
 			"run-chop": "Ctrl+Shift+T", "new-worktree": "Ctrl+N", "new-terminal": "Ctrl+T", "new-agent-session": null, settings: "Ctrl+,",
 		});
 		// Settings lists the new ones last.

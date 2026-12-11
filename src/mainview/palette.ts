@@ -22,6 +22,8 @@ import type { TerminalSession } from "../shared/terminal";
 import { defaultAgent } from "../shared/agent-lookup";
 import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, sessionOnScreen, waitingSessions, workingAgents } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
+import type { SidePanelSide } from "../shared/preferences";
+import { moveSidePanelLabel, otherSide } from "./side-panel-format";
 import { type RowSessionMark, describeRowSessions, typedAgentName } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
 import { NONE_WORKING, WORKING_LABEL, describeWorking, describeWorkingWhere, goToAgentLabel, type WorkingAgent } from "./working-agents";
@@ -58,6 +60,7 @@ export type PaletteAction =
 	| { kind: "chop"; repository: string; worktree: string; chop: string }
 	/** Show, switch to, or hide this view of the side panel, as its title bar button does. */
 	| { kind: "side-panel"; view: SidePanelView }
+	| { kind: "side-panel-side"; side: SidePanelSide }
 	/** Close every folder in the file explorer of a worktree, by its identity. */
 	| { kind: "collapse-folders"; worktree: string }
 	/** Have the program of this session, the one on screen, draw its whole screen again (issue 709). */
@@ -542,7 +545,10 @@ function sidePanelEntries(state: AppState, mac: boolean): PaletteEntry[] {
 			changesShown ? "Hides the Changes view of the side panel." : "Shows the selected worktree's changes and review in the side panel.", null,
 			{ kind: "side-panel", view: "changes" }, ["diff", "review", "git status", "side panel", "files changed"], "", shortcutKeys(state.preferences.shortcuts, "changes-panel", mac)),
 		actionEntry(inApp("bots"), "bots", botsShown ? "Hide bots" : "Show bots", botsShown ? "Hides the Bots view of the side panel." : "Shows the selected worktree's repository's bots in the side panel.", null,
-			{ kind: "side-panel", view: "bots" }, ["bots", "automation", "tracker", "side panel"], ""),
+			{ kind: "side-panel", view: "bots" }, ["bots", "automation", "tracker", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "bots-panel", mac)),
+		actionEntry(inApp("settings"), "side-panel-side", moveSidePanelLabel(state.preferences.sidePanelSide),
+			"Moves the side panel and its strip of buttons to the other side of the window. The same as Settings, Layout, Side panel side.", null,
+			{ kind: "side-panel-side", side: otherSide(state.preferences.sidePanelSide) }, ["side panel", "rail", "layout", "left", "right"], ""),
 	];
 }
 

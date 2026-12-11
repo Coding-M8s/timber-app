@@ -8,6 +8,7 @@ import {
 import { REBASE_FOLDER_MISSING } from "../src/mainview/rebase-format";
 import { type AppState, initialState, sessionOnScreen } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import { runPaletteEntry } from "../src/mainview/palette-run";
 import type { Repository, Worktree } from "../src/shared/model";
 
 const settle = () => Bun.sleep(0);
@@ -30,11 +31,11 @@ describe("palette shortcuts", () => {
 	test("every command with a key shows it, with Ctrl off macOS and Cmd on macOS", async () => {
 		const { state } = await sampleState();
 		expect(keys(state, false)).toEqual({
-			"action:quick-open": "Ctrl+P", "action:search-files": "Ctrl+Shift+F", "action:next-waiting": "Ctrl+Shift+J", "action:next-working": "Ctrl+Shift+M", "action:chops": "Ctrl+Shift+K", "action:run-chop": "Ctrl+Shift+T", "action:files": "Ctrl+Shift+E", "action:changes": "Ctrl+Shift+G",
+			"action:quick-open": "Ctrl+P", "action:search-files": "Ctrl+Shift+F", "action:next-waiting": "Ctrl+Shift+J", "action:next-working": "Ctrl+Shift+M", "action:chops": "Ctrl+Shift+K", "action:run-chop": "Ctrl+Shift+T", "action:files": "Ctrl+Shift+E", "action:changes": "Ctrl+Shift+G", "action:bots": "Ctrl+Shift+B",
 			"action:new": "Ctrl+N", "action:terminal": "Ctrl+T", "action:settings": "Ctrl+,",
 		});
 		expect(keys(state, true)).toEqual({
-			"action:quick-open": "Cmd+P", "action:search-files": "Cmd+Shift+F", "action:next-waiting": "Cmd+Shift+J", "action:next-working": "Cmd+Shift+M", "action:chops": "Cmd+Shift+K", "action:run-chop": "Cmd+Shift+T", "action:files": "Cmd+Shift+E", "action:changes": "Cmd+Shift+G",
+			"action:quick-open": "Cmd+P", "action:search-files": "Cmd+Shift+F", "action:next-waiting": "Cmd+Shift+J", "action:next-working": "Cmd+Shift+M", "action:chops": "Cmd+Shift+K", "action:run-chop": "Cmd+Shift+T", "action:files": "Cmd+Shift+E", "action:changes": "Cmd+Shift+G", "action:bots": "Cmd+Shift+B",
 			"action:new": "Cmd+N", "action:terminal": "Cmd+T", "action:settings": "Cmd+,",
 		});
 	});
@@ -153,8 +154,18 @@ describe("palette entries", () => {
 		const labels = entries.filter(entry => entry.kind === "action").map(entry => entry.label);
 		expect(labels).toEqual([
 			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Quick open a file", "Search in files", "Open in editor", "Set tag...", "Done", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now", "Set up Timber",
-			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Settings", "Add repository", "Open review link…",
+			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Move side panel to the left", "Settings", "Add repository", "Open review link…",
 		]);
+	});
+
+	test("Move side panel moves it to the other side, as Settings and the rail's menu do, and then offers the way back", async () => {
+		const { store } = await sampleState();
+		const move = byLabel(store.getState(), "Move side panel to the left");
+		expect(move.action).toEqual({ kind: "side-panel-side", side: "left" });
+		runPaletteEntry(store, move, () => ({ cols: 80, rows: 24 }));
+		await settle();
+		expect(store.getState().preferences.sidePanelSide).toBe("left");
+		expect(byLabel(store.getState(), "Move side panel to the right").action).toEqual({ kind: "side-panel-side", side: "right" });
 	});
 
 	test("Push is listed for a worktree that is ahead, and Pull for one that is behind, each saying what its dialog shows", async () => {

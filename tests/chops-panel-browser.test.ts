@@ -15,28 +15,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 	let page: BrowserPage;
 	openChopsPage(opened => (page = opened));
 
-	test("the button shows the panel and gives it the keyboard; Close only hides it and gives the keyboard back", async () => {
+	test("the rail button shows the panel and keeps the keyboard; Close only hides it and gives the keyboard back to the rail", async () => {
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(BUTTON)}).getAttribute("aria-pressed")`)).toBe("false");
 		await page.click(BUTTON);
 		await page.until(PANEL_SHOWN, "the panel showed");
-		await page.until(FOCUS_IN_PANEL, "the panel took the keyboard");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-chops");
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(BUTTON)}).getAttribute("aria-pressed")`)).toBe("true");
-		// By keyboard: Tab reaches the switch to the files, the changes, and the bots, New chop, then the Close button inside the panel, and Enter hides it.
-		await page.press("Tab");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-view-chops");
-		await page.press("Tab");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-view-files");
-		await page.press("Tab");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-view-changes");
-		await page.press("Tab");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-view-bots");
+		// By keyboard: from the panel, Tab reaches New chop, then the Close button, and Enter hides it.
+		await page.evaluate(`document.getElementById("chops-panel").focus()`);
 		await page.press("Tab");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("New chop");
 		await page.press("Tab");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("Hide the chops panel");
 		await page.press("Enter");
 		await page.until(PANEL_HIDDEN, "the panel hid");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("titlebar-chops");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-chops");
 		expect(await page.evaluate<boolean>(`${STORE}.getState().layout.chopsOpen`)).toBe(false);
 		// Hidden, not turned off: the button is still there.
 		expect(await page.evaluate<boolean>(`${STORE}.getState().preferences.useChops`)).toBe(true);
@@ -90,14 +83,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.until(`${DRAWN} === ${widest - 16}`, "the drawn panel narrowed");
 	}, 30_000);
 
-	test("hidden after what had the keyboard is gone, the keyboard goes to the Chops button", async () => {
+	test("hidden after what had the keyboard is gone, the keyboard goes to the Chops rail button", async () => {
 		await page.evaluate(`(() => { const field = document.createElement("button"); field.id = "chops-test-origin"; document.body.append(field); field.focus(); })()`);
 		await page.press("K", "ctrlShift");
 		await page.until(FOCUS_IN_PANEL, "the panel took the keyboard");
 		await page.evaluate(`document.getElementById("chops-test-origin").remove()`);
 		await page.press("K", "ctrlShift");
 		await page.until(PANEL_HIDDEN, "the panel hid");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("titlebar-chops");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-chops");
 	}, 30_000);
 
 	test("the shortcut does nothing while a dialog is open, and leaves the key to the page", async () => {
@@ -214,9 +207,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 	}, 30_000);
 
 
+	/** Show the panel by its shortcut, so it has the keyboard, as a click in it would give it. */
 	async function openPanel() {
 		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
-		await page.click(BUTTON);
+		await page.press("K", "ctrlShift");
 		await page.until(`document.querySelector('#chops-panel [aria-label="Run Dev server"]') !== null`, "the panel listed the repository's chops");
 	}
 
