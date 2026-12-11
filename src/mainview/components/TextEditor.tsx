@@ -106,6 +106,8 @@ interface Latest { baseText: Text; onSave: () => void; editable: boolean }
 interface EditorSetup {
 	store: AppStore;
 	worktreeId: string;
+	/** The file tab's id, which names the file in the store. */
+	fileId: string;
 	path: string;
 	draft: string;
 	editable: boolean;
@@ -139,7 +141,7 @@ interface Committer {
 	later: (editor: EditorView) => void;
 }
 
-function createCommitter({ store, worktreeId, latest }: EditorSetup, memory: FileEditMemory): Committer {
+function createCommitter({ store, fileId, latest }: EditorSetup, memory: FileEditMemory): Committer {
 	// The text last given to the store; the editor starts with the draft.
 	let committed: Text | null = null;
 	let timer: ReturnType<typeof setTimeout> | null = null;
@@ -154,7 +156,7 @@ function createCommitter({ store, worktreeId, latest }: EditorSetup, memory: Fil
 		// Read-only gives nothing; nor does an editor whose draft was dropped, as by Discard, while it goes.
 		if (!latest.current.editable || memory.forgotten || given(doc)) return;
 		committed = doc;
-		store.changeDraft(worktreeId, doc.toString());
+		store.changeDraft(fileId, doc.toString());
 	};
 	return {
 		commit,
@@ -176,7 +178,7 @@ function showFound(setFound: (found: Found) => void, state: EditorState) {
 }
 
 /** A text change goes to the store: at once when the file turns unsaved or saved, else after a pause. */
-function giveChange(update: ViewUpdate, { store, worktreeId, latest }: EditorSetup, committer: Committer) {
+function giveChange(update: ViewUpdate, { store, fileId, latest }: EditorSetup, committer: Committer) {
 	const { state } = update;
 	if (update.transactions.some(transaction => transaction.annotation(fromDisk))) {
 		// The file as it is on disk now, which the store holds already: nothing to give it.
@@ -186,7 +188,7 @@ function giveChange(update: ViewUpdate, { store, worktreeId, latest }: EditorSet
 	// The file turning unsaved, or saved again, goes to the store at once, so quitting asks about it. What the store
 	// holds now is the measure, since a save changes the file without a change here.
 	const unsaved = !state.doc.eq(latest.current.baseText);
-	const shown = store.getState().files[worktreeId];
+	const shown = store.getState().files[fileId];
 	if (!shown || unsaved !== hasUnsavedEdits(shown)) committer.commit(update.view);
 	else committer.later(update.view);
 }
@@ -288,7 +290,7 @@ function loadLanguage(editor: EditorView, { language, languageSlot, setLanguageP
 
 /** Makes the editor in `parent`, and gives back what keeps its state and takes it away. */
 function mountEditor(parent: HTMLElement, setup: EditorSetup): () => void {
-	const memory = setup.store.fileEditMemory(setup.worktreeId, setup.path);
+	const memory = setup.store.fileEditMemory(setup.fileId, setup.path);
 	const committer = createCommitter(setup, memory);
 	const state = keptState(memory, editorExtensions(setup, committer), setup.draft, setup.historySlot);
 	const editor = new EditorView({ state, parent });
@@ -339,9 +341,9 @@ function useReloadFromDisk(view: EditorView | null, baseText: Text, draft: strin
 }
 
 /** The place a link asks for, the read-only switch, and the search field taking the keyboard, as they change. */
-function useEditorFollows({ store, worktreeId, view, goTo, readOnly, editable, saving, panel, field, fieldTakesKeyboard }: {
+function useEditorFollows({ store, fileId, view, goTo, readOnly, editable, saving, panel, field, fieldTakesKeyboard }: {
 	store: AppStore;
-	worktreeId: string;
+	fileId: string;
 	view: EditorView | null;
 	goTo: FilePlace | null;
 	readOnly: Compartment;
@@ -357,8 +359,8 @@ function useEditorFollows({ store, worktreeId, view, goTo, readOnly, editable, s
 		const at = placeOffset(view.state.doc, goTo);
 		view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
 		view.focus();
-		store.wentTo(worktreeId, goTo);
-	}, [goTo, store, view, worktreeId]);
+		store.wentTo(fileId, goTo);
+	}, [goTo, store, view, fileId]);
 
 	useEffect(() => {
 		view?.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(!editable || saving)) });
@@ -471,7 +473,8 @@ function statusLine({ caret, language, languageProblem, editable, notice }: {
 }
 
 interface TextEditorProps {
-	worktreeId: string;
+	/** The file tab: its id, which names the file in the store, and its worktree's, for go to definition and go back. */
+	tab: { id: string; worktree: string };
 	path: string;
 	/** The text to show: the store's draft, or the file as read while there is none. Taken when the editor appears, and again when the file is read again with nothing unsaved. */
 	draft: string;
@@ -521,7 +524,7 @@ function useEditorSlots(path: string, draft: string) {
 }
 
 /**
- * The File tab's editor, on CodeMirror: one file's text with line numbers,
+ * A file tab's editor, on CodeMirror: one file's text with line numbers,
  * undo and redo, search, Save, coloring by language (`editor-language.ts`),
  * matching and closing brackets, and Ctrl+/ to toggle a line comment. F12
  * and Ctrl+click go to a name's definition, Shift+F12 finds its references,
@@ -544,7 +547,7 @@ function useEditorSlots(path: string, draft: string) {
  * keyboard in the text, then tells the store it is done. It is a line of
  * the text shown, the draft while there is one.
  */
-export function TextEditor({ worktreeId, path, draft, base, editable, saving, font, goTo, onSave }: TextEditorProps) {
+export function TextEditor({ tab, path, draft, base, editable, saving, font, goTo, onSave }: TextEditorProps) {
 	const store = useStore();
 	const host = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLInputElement>(null);
@@ -557,11 +560,11 @@ export function TextEditor({ worktreeId, path, draft, base, editable, saving, fo
 	useLayoutEffect(() => {
 		const parent = host.current;
 		if (!parent) return;
-		return mountEditor(parent, { store, worktreeId, path, draft, editable, saving, ...shown, ...handles, ...slots });
+		return mountEditor(parent, { store, worktreeId: tab.worktree, fileId: tab.id, path, draft, editable, saving, ...shown, ...handles, ...slots });
 		// Made once as the editor appears: later drafts come from this editor itself.
 	}, []);
 	useReloadFromDisk(view, handles.baseText, draft, slots.historySlot);
-	useEditorFollows({ store, worktreeId, view, goTo, readOnly: slots.readOnly, editable, saving, panel, field, fieldTakesKeyboard });
+	useEditorFollows({ store, fileId: tab.id, view, goTo, readOnly: slots.readOnly, editable, saving, panel, field, fieldTakesKeyboard });
 
 	return (
 		<div className="text-editor">

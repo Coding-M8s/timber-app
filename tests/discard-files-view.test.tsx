@@ -7,6 +7,7 @@ import { type MockFileChange, answerMockDiscard, sampleNewFilePatch, samplePatch
 import { createAppStore } from "../src/mainview/store/store";
 import type { FileChange } from "../src/shared/file-changes";
 import { defaultLayout } from "../src/shared/layout";
+import { fileIdOf, fileTabOf } from "./support/doc-tabs";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -171,16 +172,16 @@ describe("discarding from the Changes view", () => {
 		disk(engine);
 		store.openFile(FEATURE.id, "src/total.ts");
 		await settle();
-		expect(store.getState().files[FEATURE.id]?.result).toMatchObject({ content: { text: "edited on disk\n" } });
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "unsaved text\n");
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("unsaved text\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.result).toMatchObject({ content: { text: "edited on disk\n" } });
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "unsaved text\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("unsaved text\n");
 		store.openDialog({ kind: "discard-files", repository: TIMBER, worktree: FEATURE.id, files: [file(store, "unstaged", "src/total.ts")] });
 		expect(render(store)).toContain("src/total.ts is open in the editor with unsaved edits. They are lost too");
 		store.closeDialog();
 		await store.discardFiles([file(store, "unstaged", "src/total.ts")]);
 		await settle();
-		const open = store.getState().files[FEATURE.id]!;
+		const open = fileTabOf(store.getState(), FEATURE.id)!;
 		expect(open.draft).toBeNull();
 		expect(open.result).toMatchObject({ outcome: "read", content: { text: "as committed\n" } });
 	});
@@ -190,12 +191,12 @@ describe("discarding from the Changes view", () => {
 		disk(engine);
 		store.openFile(FEATURE.id, "src/total.ts");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "unsaved text\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "unsaved text\n");
 		engine.failIndexWrites("fatal: Unable to create '/work/.git/index.lock': File exists.");
 		await store.discardFiles([file(store, "unstaged", "src/total.ts")]);
 		await settle();
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("unsaved text\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("unsaved text\n");
 	});
 
 	test("an open untracked file that is deleted shows as missing", async () => {
@@ -203,10 +204,10 @@ describe("discarding from the Changes view", () => {
 		disk(engine);
 		store.openFile(FEATURE.id, "notes/todo.md");
 		await settle();
-		expect(store.getState().files[FEATURE.id]?.result?.outcome).toBe("read");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.result?.outcome).toBe("read");
 		await store.discardFiles([file(store, "untracked", "notes/todo.md")]);
 		await settle();
-		expect(store.getState().files[FEATURE.id]?.result?.outcome).toBe("missing");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.result?.outcome).toBe("missing");
 	});
 
 	test("the mock puts a staged file back only once there is a commit, and a staged rename with its old path", () => {

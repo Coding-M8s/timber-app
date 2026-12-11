@@ -8,6 +8,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import type { FileChange } from "../src/shared/file-changes";
 import { indexCommand } from "../src/shared/index-writes";
 import { defaultLayout } from "../src/shared/layout";
+import { diffShows, diffTabOf } from "./support/doc-tabs";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -273,10 +274,10 @@ describe("staging and unstaging from the Changes view", () => {
 	test("the diff tab of a file just staged stays open, on its staged entry", async () => {
 		const { store } = await started();
 		await store.selectChangedFile(file(store, "unstaged", "src/total.ts"));
-		expect(store.getState().tab).toBe("diff");
+		expect(diffShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
 		await store.writeIndex("stage", [file(store, "unstaged", "src/total.ts")]);
-		expect(store.getState().tab).toBe("diff");
-		expect(store.getState().diffs[FEATURE.id]?.file).toEqual({ area: "staged", path: "src/total.ts", previousPath: null });
+		expect(diffShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
+		expect(diffTabOf(store.getState(), FEATURE.id)?.file).toEqual({ area: "staged", path: "src/total.ts", previousPath: null });
 		expect(store.getState().changes?.selected).toEqual({ area: "staged", path: "src/total.ts", previousPath: null });
 	});
 
@@ -287,7 +288,7 @@ describe("staging and unstaging from the Changes view", () => {
 		const writing = store.writeIndex("stage", [file(store, "unstaged", "src/total.ts")]);
 		const watcher = store.readChanges(TIMBER, FEATURE.id);
 		await Promise.all([writing, watcher]);
-		expect(store.getState().diffs[FEATURE.id]?.file).toEqual({ area: "staged", path: "src/total.ts", previousPath: null });
+		expect(diffTabOf(store.getState(), FEATURE.id)?.file).toEqual({ area: "staged", path: "src/total.ts", previousPath: null });
 		expect(store.getState().changes!.settledWrites).toBe(before + 1);
 		// A later read with nothing written moves nothing.
 		await store.readChanges(TIMBER, FEATURE.id);

@@ -11,7 +11,7 @@ change them here first when they change.
   turned past a panel's end goes nowhere (see
   [docs/decision-window-never-scrolls.md](decision-window-never-scrolls.md)).
 - No built-in code editor beyond a small text editor for quick fixes in the
-  File tab (see File viewer). "Open in editor" launches the configured one; a terminal editor
+  file tabs (see File viewer). "Open in editor" launches the configured one; a terminal editor
   opens as a new session.
 - A command palette (Ctrl+Shift+P, Cmd+Shift+P on macOS, or the title bar
   button) searches actions and worktrees. It opens the same dialogs as the
@@ -237,8 +237,9 @@ change them here first when they change.
   outside it, Close, or its rail button hides it then.
 - The files are a tree of the
   worktree's folders, folders first, `.git` left out. A click or Enter on a
-  file opens it in the File tab, and its row stays marked while it is
-  open; a click, Enter, or the Right and Left arrows open and close a
+  file opens it in a preview file tab of the Workspace panes, and a double
+  click in a kept one (see File and diff tabs); its row stays marked while
+  it shows; a click, Enter, or the Right and Left arrows open and close a
   folder. Up, Down, Home, and End move through the rows, and Tab reaches
   the tree as one stop. What Git ignores shows too, dimmed, and a screen
   reader hears "Ignored"; an ignored folder such as `node_modules` opens
@@ -335,7 +336,7 @@ change them here first when they change.
   one that cannot run has a switch, unless it is still on, so it can be
   turned off. If the file changes while the approval is open, the bot
   still needs approval after "Approve and turn on", and the app says so. Edit, in the row's "⋯" menu, opens the bot's file, an invalid
-  one too, in the File tab of the primary checkout, where the approval is
+  one too, in a file tab of the primary checkout, where the approval is
   read from. Turning a bot on that was approved for its file as it is
   turns it on at once. Otherwise the approval dialog shows the file
   exactly as read, and says that approving also covers what `.timber.toml`
@@ -350,7 +351,7 @@ change them here first when they change.
   templates, Bug fixer, Security fixer, Dependency bump, Docs fixer,
   Planner, Review watcher, and Column picker, each with what it does, and
   a name; it shows the `timber __app-bot new` command, and once Timber
-  wrote the file it opens in the primary checkout's File tab. A new bot is
+  wrote the file it opens in a file tab of the primary checkout. A new bot is
   off. With a Timber that has no bots for apps the view says so, and New
   bot is dimmed with the reason. The header has New bot before Close and
   the repository's name under the title; with more than six bots a
@@ -591,8 +592,8 @@ change them here first when they change.
   query ending in `:line`, or `:line:column`, such as `store.ts:120`,
   opens the file there, and the line under the list says so ("Enter opens
   src/store.ts at line 120."). Enter or a click opens the highlighted file
-  in the File tab, as the Files view does; with unsaved edits in the open
-  file, the person is asked first. Ignored files are listed, as the Files
+  in a file tab, as the Files view does. A file with unsaved edits keeps
+  its own tab, since typing kept it, so nothing is asked. Ignored files are listed, as the Files
   view lists them, while Settings, Layout, "Show ignored files" is on, as
   it is by default: after the others and marked "ignored". The files are listed once when the box opens, at most
   50,000; past that, or when Git takes too long over the ignored ones,
@@ -630,8 +631,8 @@ change them here first when they change.
   dimmed ("docs/plan.md:6"). A very long line shows the part around its
   first match, with "..." where it was cut. While a newer search runs, the
   last rows stay and the line under the list says "Searching...". Enter or
-  a click opens the file in the File tab with the caret on the match; with
-  unsaved edits in the open file, the person is asked first. At most 500
+  a click opens the file in a file tab with the caret on the match; a file
+  with unsaved edits keeps its own tab, so nothing is asked. At most 500
   lines show; past that the line under the list says "Only the first 500
   matches are shown.", and a search still running after 10 seconds stops
   and says only the matches found by then are shown. No replace, no
@@ -1864,28 +1865,51 @@ logins. The app never reads a tracker login and never signs in.
   winner took the arena's name leaves the arena no header, so the winner
   is selected and shows. Sessions watched in tiles still count as unseen
   until their worktree shows, as for any session off screen.
-- Two tabs, Workspace (panes) and Pull request, then a diff tab while a
-  changed file's diff is open, and a File tab while a file is. The changed
-  files are in the side panel's Changes view, so the agent stays in sight
-  while they are read.
-- The diff and File tabs show a file's name, whole while it fits. A tab is
-  never wider than 260 pixels, so one long name does not take the row, and
-  a name with less room than it needs ends in an ellipsis; hovering gives
-  the full path. Where the row is too narrow, the Unified | Split switch
-  goes under the tabs first, then the file names shrink, and once a file's
-  tab and its close button would together have under 120 pixels, or under
-  their own width if that is less, they go on the next line. Workspace, Pull request,
-  the "diff" marker, the close buttons, and the switch are never shortened,
-  and nothing in the row passes the workspace's edges.
-- While the open file has unsaved edits, the File tab has a dot after the
-  name, whichever tab shows. The dot is never shortened with the name, the
-  tab's tooltip ends in "(unsaved)", and assistive technology hears the same
-  word after the name. Saving or discarding the edits, or undoing them all,
-  takes it away.
+- Two tabs, Workspace (panes) and Pull request. The changed files are in
+  the side panel's Changes view, so the agent stays in sight while they
+  are read.
+- File and diff tabs (issue 746). A file opens, and a changed file's diff
+  opens, as a tab of the Workspace panes, beside the sessions' chips, in
+  the pane that last had the keyboard. They drag, split, reorder, pin, and
+  close as sessions' chips do (see Tab groups), and the top row never
+  holds them.
+  - A single click on a file in Files, on a changed file in Changes, on a
+    link in a terminal, or a pick in quick open or search in files, opens
+    a preview tab: its name is in italics, and the next file opened that
+    way takes its place, in the same tab. A preview with unsaved edits is
+    never replaced.
+  - A preview becomes a kept tab, whose name is upright, by a double click
+    on its file in Files or Changes, a double click on the tab itself,
+    typing in it, or dragging it to another pane. A double click opens a
+    kept tab straight away.
+  - A worktree holds any number of kept file and diff tabs. Opening a file
+    or diff that is open already shows its tab, with its unsaved edits.
+  - A file tab has the file's icon before its name and a diff tab a small
+    "diff" mark; a long name ends in an ellipsis inside the chip, and
+    hovering gives the full path. While the file has unsaved edits, the
+    tab has a dot after the name, its tooltip ends in "(unsaved)", and
+    assistive technology hears the same word after the name. Saving or
+    discarding the edits, or undoing them all, takes it away.
+  - Closing a file tab with unsaved edits asks Save, Discard, or Keep
+    editing. A closed tab that showed gives way to the tab of its pane
+    used before it, as a closed session does; the last tab of a pane gives
+    way to a file or diff tab another pane shows. Pinning a preview keeps
+    it. Showing a file or diff tab gives the keyboard to its text.
+  - Alt+1 to Alt+9, Ctrl+Tab, Ctrl+Shift+[ and ], and the pane keys work
+    on them as on sessions. Their menu has the tab entries without Rename.
+  - Each worktree has its own; another worktree shows none of them, and
+    coming back shows the one that showed. They are kept in memory only,
+    as the layout is.
+  - One diff is read at a time. A second diff tab shown in another pane
+    says another diff is read and offers "Show this diff". When the diff
+    read goes out of sight, a diff tab still in sight is read by itself.
+  - Closing a diff opened from the Review or Pull request tab no longer
+    goes back to that tab: the Workspace tab stays, showing what its pane
+    showed before.
 - Copy on select (issue 415). Text selected with the mouse anywhere in
   the workspace center is copied when the button is released, as Claude
-  Code and Codex do: a terminal or agent session, the File tab (Edit, and a
-  Markdown file's Rendered and Source), the diff tab, the Pull request
+  Code and Codex do: a terminal or agent session, a file tab (Edit, and a
+  Markdown file's Rendered and Source), a diff tab, the Pull request
   tab, and the Review tab. A drag copies once, on release, never while it
   is held; a double click copies the word and a triple click the line.
   Only a selection the press itself made counts: a click that leaves an
@@ -1926,7 +1950,7 @@ logins. The app never reads a tracker login and never signs in.
   it on the chips, and the arrows, Home, and End in the tab row keep it on
   the tabs. When the window gets the focus back, by Alt+Tab or a click from
   another app, the keyboard goes back where it was while that still shows.
-  Otherwise the open file's editor takes it on a File tab, or the shown
+  Otherwise the shown file tab's editor takes it, or the shown
   session's terminal on the Workspace tab, also after a click that brought
   the window back and landed where nothing takes the keyboard. An open
   dialog or palette keeps it, and with no session or file showing it is not
@@ -2420,15 +2444,16 @@ logins. The app never reads a tracker login and never signs in.
   the view gives the keyboard to the selected file. With no worktree
   selected it says to pick one, and a failed read is a red note with the
   reason and Retry. Create pull request stays at the top of the commit box. A
-  click or Enter on a file opens its diff in the diff tab, after Pull
-  request, named after the file with a small "diff" before the name and a
-  close button beside it, as the File tab is; the file's row stays marked
-  while it is open. Up, Down, Home, and End move through the files without
-  opening them. Another file replaces the diff. Closing it, from its close
-  button or the Close at the end of its title line, goes back to the tab it
-  was opened from. The diff tab closes by itself when its file is no
-  longer changed, and when "Compare with" switches, since the other
-  comparison lists other files. Each worktree keeps its own diff tab. A
+  click or Enter on a file opens its diff in a preview diff tab of the
+  Workspace panes (see File and diff tabs), named after the file with a
+  small "diff" before the name; a double click opens a kept one. The
+  file's row stays marked while its diff is open. Up, Down, Home, and End
+  move through the files without opening them. Another file opened with
+  one click replaces the preview. Closing it, from its close button or the
+  Close at the end of its title line, shows what its pane showed before. A
+  diff tab closes by itself when its file is no longer changed, and when
+  "Compare with" switches, since the other comparison lists other files.
+  Each worktree keeps its own diff tabs. A
   layout saved before the Changes view moved here reads as it was.
 - With Uncommitted the groups are Merge conflicts, Staged, Unstaged, and
   Untracked; with Base, Merge conflicts, Changed, and Untracked. A group
@@ -2443,8 +2468,8 @@ logins. The app never reads a tracker login and never signs in.
   app's own files only when its row shows, and screen readers skip it, so
   the row's label is as before. A long name ends in an ellipsis once its
   folder has given way, and the counts and letter stay at the row's end.
-  The diff tab's title, the File tab, and the phone's Changes list have
-  no icon.
+  A diff tab's title and chip and the phone's Changes list have no icon; a
+  file tab's chip has its file's icon.
 - With Uncommitted, each file can be staged or unstaged from the list. A
   file of Unstaged or Untracked has Stage, a file of Staged has Unstage,
   and a file of Merge conflicts has "Mark resolved", since that is what
@@ -2531,10 +2556,10 @@ logins. The app never reads a tracker login and never signs in.
   takes the list's place when none does. Down goes from the box into the
   list; Escape empties it. The filter is kept for each worktree while the
   window is open.
-- The diff tab's title line starts with Previous file and Next file, which
+- A diff tab's title line starts with Previous file and Next file, which
   go through the files the list shows, in its order and through the filter,
-  going round at either end. Alt+Up and Alt+Down do the same from anywhere
-  in the window while the diff tab shows, except in a field that edits
+  going round at either end, in that same tab. Alt+Up and Alt+Down do the same from anywhere
+  in the window while a diff tab shows, except in a field that edits
   text, where they move the cursor. A hidden polite status says where the
   keyboard went, such as "src/a.ts, file 3 of 12". After the file's area
   come its counts, then a "Viewed" box. Ticking it dims the file's row,
@@ -2553,9 +2578,7 @@ logins. The app never reads a tracker login and never signs in.
   a deleted file, a conflict, a type change, or a staged change whose file
   was edited again on disk, and not when the file changed since the diff
   was read, until it is read again.
-- While the diff tab shows, the end of the worktree's tab row has a
-  Unified | Split switch; the diff's own title line is full. Where the row
-  is too narrow, the switch goes under the tabs, at the right.
+- A diff tab's header has a Unified | Split switch, beside its title.
   Unified is one column, each removed line above what it became. Split
   puts the old file on the left, with its old line numbers, and the new
   file on the right, with its new ones: a kept line on both sides, and an
@@ -2570,8 +2593,8 @@ logins. The app never reads a tracker login and never signs in.
   room for Split, and "Show Split anyway", which shows Split in that tab
   with its columns at their readable width and the diff scrolling
   sideways.
-- Ctrl+F (Cmd+F on macOS) searches the diff (issue 762), with the File
-  tab editor's bar: from anywhere in the window while the diff tab shows,
+- Ctrl+F (Cmd+F on macOS) searches the diff (issue 762), with the file
+  tab editor's bar: from anywhere in the window while a diff tab shows,
   except in another field that edits text, such as a note being written,
   it opens a bar above the diff's lines, inside the diff panel, filled
   from the text selected in the diff when that is on one line, with the
@@ -2626,7 +2649,7 @@ logins. The app never reads a tracker login and never signs in.
   shows the new base as elsewhere in Changes (`name @ hash`, or a commit
   base by its short hash), and the workspace header and the row's tooltip
   name the new base. A remote base shows there only once it is fetched.
-- A diff's code is colored as the File tab's editor colors that file, in
+- A diff's code is colored as a file tab's editor colors that file, in
   the same theme, and a theme change recolors it. In a removed line and
   the added line paired with it, the words that changed are marked with a
   stronger tint of the line's color, in the text color so they stay
@@ -2643,12 +2666,11 @@ logins. The app never reads a tracker login and never signs in.
   `implements`, `new`, `use`, and `::` and namespace names in the type
   color, and parameters and `foreach` variables in the definition color,
   with other variables plain, as TypeScript's are.
-- File viewer: a File tab after Pull request shows one file of the worktree,
-  or one outside it by its complete path (below), with line numbers, in
-  the terminal's font. The tab is there only while a file is open in that
-  worktree, named after the file, with a close
-  button beside it; closing goes back to the tab the file was opened from.
-  A file opens from "View file" beside the diff in the diff tab, or by
+- File viewer: a file tab of the Workspace panes (see File and diff tabs)
+  shows one file of the worktree, or one outside it by its complete path
+  (below), with line numbers, in the terminal's font, named after the file,
+  with a close button beside it.
+  A file opens from "View file" beside the diff in a diff tab, or by
   a plain click on a file path in a terminal, read from the worktree's
   folder. A path with a line, such as `src/shared/engine.ts:45` or
   `src/a.ts:1770:4`, as agents write them, opens with the caret on that
@@ -2678,7 +2700,7 @@ logins. The app never reads a tracker login and never signs in.
   open quick open over just those files, its box saying how many end in
   the path; Enter or a click opens the one picked at the link's line, and
   typing narrows them. Files Git ignores are matched only when no other
-  file is. When nothing matches, the path opens as before and the File
+  file is. When nothing matches, the path opens as before and its file
   tab says it is missing. Complete paths, and paths that step out of the
   worktree, keep their rules.
   Images (PNG, JPEG, GIF, WebP, BMP, and SVG, told by what the file holds,
@@ -2688,13 +2710,13 @@ logins. The app never reads a tracker login and never signs in.
   The title line shows the width and height in pixels and the size. An
   image is view-only: no Edit, no Save, and a line in its link is ignored.
   An SVG shows only as a picture, so a script in it never runs and nothing
-  it links to loads; it no longer opens as text in the File tab, though a
+  it links to loads; it no longer opens as text in a file tab, though a
   diff still shows its text. An image rewritten on disk, such as a
   screenshot an agent takes again, shows the new picture by itself. One
   over 20 MB, other binary files, files over 1 MB or 20,000 lines,
   missing files, and folders get a plain notice in place of the text.
   The open file keeps up with the disk by itself, as other editors do, so
-  there is no button to read it again. While its File tab shows, it is
+  there is no button to read it again. While its file tab shows in a pane, it is
   checked every 2 seconds, and an edit an agent makes, a second one to a
   file that is modified already too, shows in place: the caret line and
   column, the scroll, an open search bar, and the Markdown view (Rendered,
@@ -2704,7 +2726,7 @@ logins. The app never reads a tracker login and never signs in.
   shows again once it is back. A file whose text did not change is not
   loaded into the editor again.
 - Files outside the worktree: a complete path to a file anywhere, such as
-  an agent's scratch notes, a plan, or a log, opens in the File tab too,
+  an agent's scratch notes, a plan, or a log, opens in a file tab too,
   and so does the target of a link in the worktree that leads out. Such a
   file is read-only: no Edit, no Save, and no Open in editor, with the note
   "Read-only here. It is outside this worktree. Open it in your own editor
@@ -2743,7 +2765,7 @@ logins. The app never reads a tracker login and never signs in.
   and Shift+F3) go to the next and previous match, around the ends, with
   "3 of 12" or "No matches", a Match case box, and Escape to close and go
   back to the text. Ctrl+F with the bar open goes back to its field, and
-  Ctrl+S saves from it too. A bar left open is still open when the File
+  Ctrl+S saves from it too. A bar left open is still open when the file
   tab shows again, with the keyboard in the text. Every match is marked,
   and the selected one stands out even while the bar has the keyboard.
   Lines do not wrap. Typing stays smooth in a colored file of 10,000
@@ -2776,7 +2798,7 @@ logins. The app never reads a tracker login and never signs in.
   the same way. Save shows beside the file once it can be
   edited, and Discard once it has unsaved edits.
 - Markdown reader: a `.md` or `.markdown` file opens rendered, in the
-  interface's font, with a Rendered / Source / Edit switch in the File tab's
+  interface's font, with a Rendered / Source / Edit switch in a file tab's
   title line. Source is the editor above, read-only, and Edit the editor
   itself, both colored as Markdown, so switching does not change how the
   text looks. Rendered has no caret, so it shows a focus outline when
@@ -2801,7 +2823,7 @@ logins. The app never reads a tracker login and never signs in.
   whose worktree leaves the list is dropped with its edits. Rendered
   Markdown runs nothing: HTML written in the file shows as text, images show
   their description and are never loaded, a web link opens in the browser,
-  a relative link opens that file of the worktree in the File tab, a `#`
+  a relative link opens that file of the worktree in a file tab, a `#`
   link goes to the heading, and any other link is plain text with its
   address in the tooltip. A task's box in Rendered can be clicked, as on
   GitHub: it flips that task's `[ ]` or `[x]` in the text and saves the file
@@ -2811,7 +2833,7 @@ logins. The app never reads a tracker login and never signs in.
   done"). Boxes stay disabled in a file outside the worktree, in an issue's
   text, while a save runs, and while the text holds unsaved edits.
 - Review comments: in Base, for a worktree with an open pull request on
-  GitHub or Bitbucket Cloud, the reviewers' comments show in the diff tab,
+  GitHub or Bitbucket Cloud, the reviewers' comments show in its diff tab,
   read by Timber with its own login (see docs/architecture.md, "Review
   comments from the pull request"). Under the compared base one line says
   how many there are ("7 review comments on #42"), that there is no open
@@ -2828,7 +2850,7 @@ logins. The app never reads a tracker login and never signs in.
   and comments on the whole file show at the top of the file's diff under
   "Not on a current line", each with where it was written. Comments are
   read-only and drawn as plain text. Uncommitted shows none.
-- Review notes: in the diff tab, in either comparison, hovering a line
+- Review notes: in a diff tab, in either comparison, hovering a line
   that takes notes lights its row and shows a small `+` in the focus color
   at the left edge of its numbers. A click on `+` starts a note on that
   line. Pressing `+` and dragging over more lines marks them with a range's
@@ -2860,7 +2882,7 @@ logins. The app never reads a tracker login and never signs in.
   line" beside it, and under that its first line with Git's `+` or `-`
   ("empty line" when it is blank). Then the note, and Edit and Delete;
   Edit opens the note's field in its box. Choosing a reference opens the
-  file's diff in the diff tab, scrolls to the lines, and marks them for a
+  file's diff in a diff tab, scrolls to the lines, and marks them for a
   moment; the
   reference keeps its mark until another is chosen. An outdated note goes
   to its old lines where some are still there as they were, with the same

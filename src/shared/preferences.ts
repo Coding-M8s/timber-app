@@ -80,7 +80,7 @@ export interface Preferences {
 	focusAfterStartWork: boolean;
 	/**
 	 * Whether text selected with the mouse in the workspace center, in a
-	 * terminal, the File tab, a diff, the Pull request tab, or the Review
+	 * terminal, a file tab, a diff, the Pull request tab, or the Review
 	 * tab, is copied when the button is released (issue 415), as Claude Code
 	 * and Codex do. On by default, and so is a file saved before it. The copy
 	 * keys work either way.

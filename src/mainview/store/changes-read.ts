@@ -11,18 +11,18 @@ export function emptyChanges(repository: string, worktree: string): ChangesView 
 /** What a list of changed files that was read comes to. */
 export interface ChangesAfterRead {
 	next: ChangesView;
-	/** The file the diff tab now shows, or null. */
+	/** The file a diff tab now shows, or null. */
 	selected: FileChangeTarget | null;
-	/** The entry of the diff tab's file in the new list, if it is still changed. */
+	/** The entry of a diff tab's file in the new list, if it is still changed. */
 	kept: FileChange | undefined;
 }
 
 /**
- * The changes view once a list was read. `open` is the worktree's diff tab,
+ * The changes view once a list was read. `open` is a diff tab whose diff is read,
  * `moved` the paths of the last stage or unstage this read is the first
  * after, and `settledWrites` the count of writes settled with this read.
  */
-export function changesAfterRead(view: ChangesView, answer: Extract<FileChangesResult, { outcome: "read" }>, open: DiffTab | undefined, moved: readonly string[], settledWrites: number): ChangesAfterRead {
+export function changesAfterRead(view: ChangesView, answer: Extract<FileChangesResult, { outcome: "read" }>, open: Pick<DiffTab, "file"> | undefined, moved: readonly string[], settledWrites: number): ChangesAfterRead {
 	const wanted = open?.file ?? null;
 	// A file just staged or unstaged keeps its diff tab, now on its new group's entry.
 	const kept = wanted === null ? undefined : answer.files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? movedEntry(answer.files, wanted.path) : undefined);
@@ -52,9 +52,38 @@ export function readChangedNothing(view: ChangesView, next: ChangesView): boolea
 		&& sameJson(next.operation, view.operation) && sameJson(next.base, view.base) && next.diff === view.diff && next.unchanged === view.unchanged;
 }
 
-/** The diff tabs with a worktree's tab moved to the entry its file has now, or nothing to change. */
-export function retargetedDiffs(diffs: Readonly<Record<string, DiffTab>>, worktreeId: string, open: DiffTab | undefined, selected: FileChangeTarget | null): { diffs?: Readonly<Record<string, DiffTab>> } {
-	return open && selected !== null && !sameFileChange(open.file, selected) ? { diffs: { ...diffs, [worktreeId]: { ...open, file: selected } } } : {};
+/** The entry a diff tab's file has in a list read again: the same, or its new group's after a stage or unstage. */
+function keptEntry(files: readonly FileChange[], wanted: FileChangeTarget, moved: readonly string[]): FileChange | undefined {
+	return files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? movedEntry(files, wanted.path) : undefined);
+}
+
+/**
+ * The diff tabs of a worktree after its list was read again: each moved to
+ * the entry its file has now, and those whose file is no longer listed, or
+ * that would show a file another tab shows, closed. `diffs` is undefined
+ * when nothing changes.
+ */
+export function diffTabsAfterRead(all: Readonly<Record<string, DiffTab>>, worktreeId: string, files: readonly FileChange[], moved: readonly string[]): { diffs?: Readonly<Record<string, DiffTab>>; closed: string[] } {
+	const diffs: Record<string, DiffTab> = { ...all };
+	const closed: string[] = [];
+	const shown = new Set<string>();
+	let changed = false;
+	for (const tab of Object.values(all)) {
+		if (tab.worktree !== worktreeId) continue;
+		const kept = keptEntry(files, tab.file, moved);
+		const key = kept && JSON.stringify([kept.area, kept.path, kept.previousPath ?? null]);
+		if (!kept || shown.has(key!)) {
+			delete diffs[tab.id];
+			closed.push(tab.id);
+			changed = true;
+			continue;
+		}
+		shown.add(key!);
+		if (sameFileChange(tab.file, kept)) continue;
+		diffs[tab.id] = { ...tab, file: { area: kept.area, path: kept.path, previousPath: kept.previousPath } };
+		changed = true;
+	}
+	return changed ? { diffs, closed } : { closed };
 }
 
 /** Viewed marks and filters of worktrees that left the list, dropped; null when there are none. */

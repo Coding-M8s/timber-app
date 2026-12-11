@@ -8,7 +8,7 @@ import { TERMINAL_COLOR_PROPERTIES } from "../shared/theme";
 import { type TokenTag, isPhpCode, phpTags, phpTokenTags } from "./php-language";
 
 /**
- * How the File tab's editor colors a file: the language it is picked by its
+ * How a file tab's editor colors a file: the language it is picked by its
  * name and extension, from `@codemirror/language-data`, whose parsers each
  * load only when a file of their kind opens. A kind it does not know, and a
  * file too long to color, stay plain, with the reason in the status line.

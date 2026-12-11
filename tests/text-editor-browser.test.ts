@@ -159,7 +159,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the edito
 		await page.until(CARET_LINE_CENTERED, "the caret's line was in the middle of the view");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("cm-content");
 		expect(await page.evaluate<boolean>(CARET_SHOWS)).toBe(true);
-		expect(await page.evaluate<boolean>(`${STORE}.getState().files[${STORE}.getState().selection.worktree].goTo === null`)).toBe(true);
+		expect(await page.evaluate<boolean>(`${STORE}.getState().files[${STORE}.getState().shownDocs[${STORE}.getState().selection.worktree]].goTo === null`)).toBe(true);
 
 		// Asked again while the File tab shows, the editor that is there goes.
 		await openAt("src/long.ts", "{ line: 120 }");

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { describeWorkspacePull, isClosableTab, pullMarkerClass } from "../src/mainview/components/workspace-parts";
+import { describeWorkspacePull, pullMarkerClass } from "../src/mainview/components/workspace-parts";
 import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
 
 const PATH = "/work/timber-feature";
@@ -33,13 +33,6 @@ describe("the workspace header's pull request", () => {
 });
 
 describe("the workspace tabs", () => {
-	test("only the diff and File tabs have a Close beside them", () => {
-		expect(isClosableTab("diff")).toBe(true);
-		expect(isClosableTab("file")).toBe(true);
-		expect(isClosableTab("workspace")).toBe(false);
-		expect(isClosableTab("pull-request")).toBe(false);
-	});
-
 	test("failing checks and requested changes stand out among the markers", () => {
 		expect(pullMarkerClass("checks-failing")).toBe("pull-marker failing");
 		expect(pullMarkerClass("review-changes")).toBe("pull-marker failing");

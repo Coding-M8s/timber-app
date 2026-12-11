@@ -1,10 +1,10 @@
 /**
- * Images the File tab shows as pictures. Pure: the main process and the
+ * Images a file tab shows as pictures. Pure: the main process and the
  * mock engine decide with these functions whether a file's bytes are an
  * image, and of which type, from its opening bytes, never from its name.
  */
 
-/** The kinds of image the File tab shows. */
+/** The kinds of image a file tab shows. */
 export type ImageType = "png" | "jpeg" | "gif" | "webp" | "bmp" | "svg";
 
 /** The media type each kind of image is shown as. */
@@ -54,7 +54,7 @@ function isSvg(bytes: Uint8Array): boolean {
 	}
 }
 
-/** The kind of image a file's opening bytes are, or null when they are not one the File tab shows. */
+/** The kind of image a file's opening bytes are, or null when they are not one a file tab shows. */
 export function imageTypeOf(bytes: Uint8Array): ImageType | null {
 	if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png";
 	if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "jpeg";

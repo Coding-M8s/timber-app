@@ -809,7 +809,7 @@ const readSetupWait = (repository: string) => readSetupWaitWith(request => timbe
 const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => watchTargets }), leaders: () => terminals.leaders(), attention: () => attention });
 
 
-// Files with unsaved edits in the File tab, as the window last said. Quitting asks while there are any.
+// Files with unsaved edits in a file tab, as the window last said. Quitting asks while there are any.
 let unsavedFiles = 0;
 const quitGuard = createQuitGuard({
 	liveCount: () => terminals.liveCount(),

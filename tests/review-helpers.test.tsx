@@ -15,6 +15,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import { type DiffSection, type FileChange, type FileDiff, parseDiff } from "../src/shared/file-changes";
 import { OUTDATED_MARK } from "../src/shared/review";
 import type { Repository } from "../src/shared/model";
+import { diffTabOf } from "./support/doc-tabs";
 
 const settle = () => Bun.sleep(0);
 const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
@@ -183,11 +184,11 @@ describe("words and keys of the review helpers", () => {
 		expect(fileStepOf(key("ArrowDown", { altKey: false }))).toBeNull();
 		expect(fileStepOf(key("ArrowDown", { shiftKey: true }))).toBeNull();
 		expect(fileStepOf(key("ArrowDown", { ctrlKey: true }))).toBeNull();
-		const diffShown = { ...initialState, tab: "diff" as const, selection: { repository: "/r", worktree: "w" }, diffs: { w: { file: { area: "unstaged" as const, path: "a", previousPath: null }, from: "workspace" as const } } };
+		const diffShown = { ...initialState, tab: "workspace" as const, selection: { repository: "/r", worktree: "w" }, shownDocs: { w: "doc-1" }, diffs: { "doc-1": { id: "doc-1", worktree: "w", file: { area: "unstaged" as const, path: "a", previousPath: null }, preview: false } } };
 		expect(takesFileStepKey(key("ArrowDown"), diffShown, false)).toBe(1);
 		expect(takesFileStepKey(key("ArrowDown"), diffShown, true)).toBeNull();
-		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, tab: "workspace" }, false)).toBeNull();
-		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, diffs: {} }, false)).toBeNull();
+		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, tab: "pull-request" }, false)).toBeNull();
+		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, shownDocs: {} }, false)).toBeNull();
 		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, dialog: { kind: "settings", section: "editor" } }, false)).toBeNull();
 	});
 });
@@ -236,7 +237,7 @@ describe("the review helpers in the store and the diff tab", () => {
 		await store.selectChangedFile(listed()[0]!);
 		await store.toggleViewed(listed()[0]!);
 		expect(fileViewed(store.getState(), worktree.id, "uncommitted", listed()[0]!)).toBe(true);
-		expect(store.getState().diffs[worktree.id]?.file.path).toBe("src/b.ts");
+		expect(diffTabOf(store.getState(), worktree.id)?.file.path).toBe("src/b.ts");
 		const markup = render(store);
 		expect(markup).toContain('aria-label="src/a.ts, Modified, Unstaged, 2 lines added, 1 removed, viewed"');
 		expect(markup).toContain('class="change-file viewed"');
@@ -260,7 +261,7 @@ describe("the review helpers in the store and the diff tab", () => {
 		await store.selectChangedFile(a!);
 		await store.toggleViewed(a!);
 		expect(fileViewed(store.getState(), worktree.id, "uncommitted", a!)).toBe(false);
-		expect(store.getState().diffs[worktree.id]?.file.path).toBe("src/a.ts");
+		expect(diffTabOf(store.getState(), worktree.id)?.file.path).toBe("src/a.ts");
 		const markup = render(store);
 		expect(markup).toContain('aria-label="Previous file" title="Previous file (Alt+Up)" aria-keyshortcuts="Alt+ArrowUp"');
 		expect(markup).toContain('aria-label="Next file" title="Next file (Alt+Down)" aria-keyshortcuts="Alt+ArrowDown"');

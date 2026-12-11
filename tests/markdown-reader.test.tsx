@@ -15,6 +15,7 @@ import type { Engine } from "../src/shared/engine";
 import type { WorktreeFileResult } from "../src/shared/worktree-files";
 import type { ReactElement } from "react";
 import { editableText, isMarkdownPath, textToSave, textToSaveProblem, usesCrLf } from "../src/shared/worktree-files";
+import { fileIdOf, fileShows, fileTabOf } from "./support/doc-tabs";
 
 const settle = () => Bun.sleep(0);
 const FEATURE = sampleRepositories[0]!.worktrees[1]!;
@@ -31,7 +32,7 @@ const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarku
 const markdown = (text: string, path = "docs/plan.md") => renderToStaticMarkup(<MarkdownView text={text} path={path} onOpenLink={nothing} onOpenFile={nothing} />);
 
 const view = (change: Partial<FileView> = {}): FileView => ({
-	repository: "/work/timber", worktreePath: FEATURE.path, path: "notes.md", outside: false, from: "workspace",
+	id: "doc-1", worktree: FEATURE.id, preview: false, repository: "/work/timber", worktreePath: FEATURE.path, path: "notes.md", outside: false,
 	result: { outcome: "read", path: "notes.md", content: { kind: "text", text: "a\r\nb\r\n", lines: 2 } },
 	mode: "edit", draft: null, saving: false, saveProblem: null, diskChange: null, goTo: null, ...change,
 });
@@ -212,7 +213,6 @@ describe("editing and saving text", () => {
 
 	test("asks in plain words", () => {
 		expect(describeUnsavedFileQuestion("docs/plan.md", { kind: "close" })).toEqual({ title: "Save plan.md?", text: "docs/plan.md has edits that are not saved. Closing it drops them unless you save first." });
-		expect(describeUnsavedFileQuestion("docs/plan.md", { kind: "open", path: "src/a.ts" }).text).toContain("Opening a.ts in its place drops them");
 		expect(describeUnsavedFiles([])).toBeNull();
 		expect(describeUnsavedFiles(["docs/plan.md"])).toBe("plan.md has unsaved edits, which will be lost.");
 		expect(describeUnsavedFiles(["a.md", "b.md"])).toBe("2 files have unsaved edits, which will be lost.");
@@ -227,12 +227,12 @@ describe("the Markdown reader in the File tab", () => {
 		store.openFile(FEATURE.id, "docs/plan.md");
 		await settle();
 		let markup = render(store);
-		expect(store.getState().files[FEATURE.id]?.mode).toBe("rendered");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("rendered");
 		expect(markup).toContain('<h1 id="markdown-plan" tabindex="-1">Plan</h1>');
 		expect(markup).toContain('role="radiogroup" aria-label="How to show docs/plan.md"');
 		expect(markup).not.toContain("Read-only");
 
-		store.showFileAs(FEATURE.id, "source");
+		store.showFileAs(fileIdOf(store.getState(), FEATURE.id), "source");
 		markup = render(store);
 		// Source is the editor, read-only, colored as Edit is.
 		expect(markup).toContain('<div class="text-editor-host"');
@@ -242,16 +242,16 @@ describe("the Markdown reader in the File tab", () => {
 		store.openFile(FEATURE.id, "report.txt");
 		await settle();
 		markup = render(store);
-		expect(store.getState().files[FEATURE.id]?.mode).toBe("edit");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("edit");
 		expect(markup).not.toContain("Read-only");
 		expect(markup).not.toContain("radiogroup");
 		expect(markup).toContain('<div class="text-editor-host"');
 		expect(markup).toContain("Ctrl+S to save");
 		expect(markup).toContain('<span class="text-editor-language">Plain text: no coloring for this kind of file</span>');
 		// Its draft starts with the first change.
-		expect(store.getState().files[FEATURE.id]?.draft).toBeNull();
-		store.changeDraft(FEATURE.id, "line 1: changed\n");
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("line 1: changed\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBeNull();
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "line 1: changed\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("line 1: changed\n");
 	});
 
 	test("edits the source, keeps the draft across tabs, previews it rendered, and saves only that file", async () => {
@@ -261,86 +261,85 @@ describe("the Markdown reader in the File tab", () => {
 		const store = await started(engine);
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
 		let markup = render(store);
 		// The editor itself is drawn in the window, by CodeMirror; here only its frame and status line show.
 		expect(markup).toContain('<div class="text-editor-host"');
 		expect(markup).toContain("<span>Ln 1, Col 1</span><span>2 lines</span>");
 		expect(engine.unsavedFilesReported()).toBe(0);
 
-		store.changeDraft(FEATURE.id, "# Notes\n\nNew line\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "# Notes\n\nNew line\n");
 		expect(engine.unsavedFilesReported()).toBe(1);
 		expect(render(store)).toContain(">Unsaved</span>");
 
 		// Another tab, and back: the draft is still there.
 		store.showTab("workspace");
-		store.showTab("file");
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("# Notes\n\nNew line\n");
-		store.showFileAs(FEATURE.id, "rendered");
+		store.showSession(fileIdOf(store.getState(), store.getState().selection!.worktree));
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("# Notes\n\nNew line\n");
+		store.showFileAs(fileIdOf(store.getState(), FEATURE.id), "rendered");
 		expect(render(store)).toContain("<p>New line</p>");
-		store.editFile(FEATURE.id);
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
 
-		expect(await store.saveFile(FEATURE.id)).toBe(true);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "notes.md")).toBe("# Notes\n\nNew line\n");
 		expect(engine.readWorktreeFileNow(FEATURE.path, "other.md")).toBe("# Other\n");
 		expect(engine.unsavedFilesReported()).toBe(0);
 		markup = render(store);
 		expect(markup).not.toContain(">Unsaved</span>");
 		expect(markup).toContain(">Done</button>");
-		store.discardEdits(FEATURE.id);
-		expect(store.getState().files[FEATURE.id]?.mode).toBe("rendered");
-		expect(store.getState().files[FEATURE.id]?.draft).toBeNull();
+		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
+		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("rendered");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBeNull();
 	});
 
-	test("asks before closing, loading from disk, or opening another file over unsaved edits", async () => {
+	test("asks before closing or loading from disk over unsaved edits, and opens another file in its own tab", async () => {
 		const engine = createMockEngine();
 		engine.setWorktreeFile(FEATURE.path, "notes.md", "# Notes\n");
 		const store = await started(engine);
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "edited\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "edited\n");
 
 		for (const [act, then] of [
-			[() => store.closeFile(FEATURE.id), { kind: "close" }],
-			[() => store.loadFromDisk(FEATURE.id), { kind: "load" }],
-			[() => store.openFile(FEATURE.id, "docs/plan.md"), { kind: "open", path: "docs/plan.md" }],
+			[() => store.closeFile(fileIdOf(store.getState(), FEATURE.id)), { kind: "close" }],
+			[() => store.loadFromDisk(fileIdOf(store.getState(), FEATURE.id)), { kind: "load" }],
 		] as const) {
 			act();
 			await settle();
-			expect(store.getState().dialog).toEqual({ kind: "unsaved-file", worktree: FEATURE.id, then });
-			expect(store.getState().files[FEATURE.id]?.path).toBe("notes.md");
-			expect(store.getState().files[FEATURE.id]?.draft).toBe("edited\n");
+			expect(store.getState().dialog).toEqual({ kind: "unsaved-file", file: fileIdOf(store.getState(), FEATURE.id), then });
+			expect(fileTabOf(store.getState(), FEATURE.id)?.path).toBe("notes.md");
+			expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("edited\n");
 			expect(render(store)).toContain("Save notes.md?");
 			await store.answerUnsavedFile("keep");
 			expect(store.getState().dialog).toBeNull();
-			expect(store.getState().files[FEATURE.id]?.draft).toBe("edited\n");
+			expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("edited\n");
 		}
 
 		// Opening the same file again shows it, edits and all, without asking.
 		store.showTab("workspace");
 		store.openFile(FEATURE.id, "notes.md");
 		expect(store.getState().dialog).toBeNull();
-		expect(store.getState().tab).toBe("file");
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("edited\n");
+		expect(fileShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("edited\n");
 
 		// Save, then go on: the file is written, then closed.
-		store.closeFile(FEATURE.id);
+		store.closeFile(fileIdOf(store.getState(), FEATURE.id));
 		await store.answerUnsavedFile("save");
 		expect(engine.readWorktreeFileNow(FEATURE.path, "notes.md")).toBe("edited\n");
-		expect(store.getState().files[FEATURE.id]).toBeUndefined();
+		expect(fileTabOf(store.getState(), FEATURE.id)).toBeUndefined();
 		expect(store.getState().dialog).toBeNull();
 
 		// Discard, then go on: nothing is written, and the other file opens.
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "thrown away\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "thrown away\n");
 		store.openFile(FEATURE.id, "docs/plan.md");
 		await store.answerUnsavedFile("discard");
 		await settle();
 		expect(engine.readWorktreeFileNow(FEATURE.path, "notes.md")).toBe("edited\n");
-		expect(store.getState().files[FEATURE.id]?.path).toBe("docs/plan.md");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.path).toBe("docs/plan.md");
 	});
 
 	test("does not overwrite a file an agent changed meanwhile, unless asked, and keeps the draft", async () => {
@@ -349,20 +348,20 @@ describe("the Markdown reader in the File tab", () => {
 		const store = await started(engine);
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		engine.setWorktreeFile(FEATURE.path, "notes.md", "the agent's\n");
 
-		expect(await store.saveFile(FEATURE.id)).toBe(false);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(false);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "notes.md")).toBe("the agent's\n");
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("mine\n");
-		expect(store.getState().files[FEATURE.id]?.saveProblem?.kind).toBe("changed");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("mine\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.saveProblem?.kind).toBe("changed");
 		expect(render(store)).toContain("notes.md changed on disk since it was opened. Nothing was saved.");
 		expect(render(store)).toContain(">Save over it</button>");
 
-		expect(await store.saveFile(FEATURE.id, { overwrite: true })).toBe(true);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id), { overwrite: true })).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "notes.md")).toBe("mine\n");
-		expect(store.getState().files[FEATURE.id]?.saveProblem).toBeNull();
+		expect(fileTabOf(store.getState(), FEATURE.id)?.saveProblem).toBeNull();
 	});
 
 	test("a read that lands after editing started does not move what a save checks against", async () => {
@@ -384,18 +383,18 @@ describe("the Markdown reader in the File tab", () => {
 		// An agent writes the file; Load from disk starts and is held; editing starts from what was read before.
 		engine.setWorktreeFile(FEATURE.path, "notes.md", "the agent's\n");
 		release = () => {};
-		store.loadFromDisk(FEATURE.id);
+		store.loadFromDisk(fileIdOf(store.getState(), FEATURE.id));
 		// The read has the new text and waits to be let go.
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "first\nmine\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "first\nmine\n");
 		release!();
 		await settle();
 		await settle();
 		// The edits stay over the text they started from, and the File tab says the file changed on disk.
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ draft: "first\nmine\n", diskChange: "changed" });
-		expect(await store.saveFile(FEATURE.id)).toBe(false);
-		expect(store.getState().files[FEATURE.id]?.saveProblem?.kind).toBe("changed");
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ draft: "first\nmine\n", diskChange: "changed" });
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(false);
+		expect(fileTabOf(store.getState(), FEATURE.id)?.saveProblem?.kind).toBe("changed");
 		expect(engine.readWorktreeFileNow(FEATURE.path, "notes.md")).toBe("the agent's\n");
 	});
 
@@ -405,18 +404,18 @@ describe("the Markdown reader in the File tab", () => {
 		const store = await started(engine);
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		engine.failTimber(sampleRepositories[0]!.path, "Timber broke");
 		await store.reloadRepository(sampleRepositories[0]!.path);
 		engine.failReads("Disk gone");
 		await store.refresh();
 		await settle();
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("mine\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("mine\n");
 		engine.failReads(null);
 		engine.failTimber(sampleRepositories[0]!.path, null);
 		await store.refresh();
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("mine\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("mine\n");
 	});
 
 	test("a failed save says why and keeps the edits", async () => {
@@ -425,11 +424,11 @@ describe("the Markdown reader in the File tab", () => {
 		const store = await started(engine);
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		engine.setWorktreeFile(FEATURE.path, "notes.md", null);
-		expect(await store.saveFile(FEATURE.id, { overwrite: true })).toBe(false);
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("mine\n");
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id), { overwrite: true })).toBe(false);
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("mine\n");
 		expect(render(store)).toContain("notes.md is not in this worktree. It may have been moved or deleted. Nothing was saved.");
 	});
 
@@ -439,8 +438,8 @@ describe("the Markdown reader in the File tab", () => {
 		const store = await started(engine);
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		expect(engine.requestQuit()).toBe(false);
 		expect(store.getState().quitRequest).not.toBeNull();
 		expect(render(store)).toContain("notes.md has unsaved edits, which will be lost.");
@@ -456,7 +455,7 @@ describe("the Markdown reader in the File tab", () => {
 		await store.restartForUpdate(false);
 		expect(store.getState().appUpdateStep).toEqual({ kind: "confirm", live: 0 });
 
-		store.discardEdits(FEATURE.id);
+		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
 		expect(engine.unsavedFilesReported()).toBe(0);
 	});
 });
@@ -511,12 +510,12 @@ describe("ticking a task in the rendered Markdown", () => {
 		const { engine, store } = await opened("# Tasks\n\n- [ ] one\n  - [X] two\n\n1. [ ] three\n");
 		expect(enabled(render(store))).toHaveLength(3);
 
-		expect(await store.toggleTask(FEATURE.id, 1, true)).toBe(true);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 1, true)).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("# Tasks\n\n- [ ] one\n  - [ ] two\n\n1. [ ] three\n");
-		expect(await store.toggleTask(FEATURE.id, 2, false)).toBe(true);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 2, false)).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("# Tasks\n\n- [ ] one\n  - [ ] two\n\n1. [x] three\n");
 		// The file is not edited: no draft, no Save, nothing unsaved.
-		const view = store.getState().files[FEATURE.id]!;
+		const view = fileTabOf(store.getState(), FEATURE.id)!;
 		expect(view).toMatchObject({ mode: "rendered", draft: null, saveProblem: null });
 		const markup = render(store);
 		expect(markup).not.toContain(">Unsaved</span>");
@@ -526,7 +525,7 @@ describe("ticking a task in the rendered Markdown", () => {
 
 	test("a file with CR LF line endings keeps them", async () => {
 		const { engine, store } = await opened("- [ ] one\r\n- [ ] two\r\n");
-		expect(await store.toggleTask(FEATURE.id, 1, false)).toBe(true);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 1, false)).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\r\n- [x] two\r\n");
 	});
 
@@ -534,76 +533,76 @@ describe("ticking a task in the rendered Markdown", () => {
 		const { engine, store } = await opened("- [ ] one\n");
 		engine.setWorktreeFile(FEATURE.path, "tasks.md", "- [ ] one\n- [ ] the agent's\n");
 
-		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\n- [ ] the agent's\n");
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ draft: "- [x] one\n", saveProblem: { kind: "changed" } });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ draft: "- [x] one\n", saveProblem: { kind: "changed" } });
 		const markup = render(store);
 		expect(markup).toContain("tasks.md changed on disk since it was opened. Nothing was saved.");
 		expect(markup).toContain(">Save over it</button>");
 		// The ticked text is unsaved now, so no box can be clicked until it is saved or dropped.
 		expect(enabled(markup)).toEqual([]);
 
-		expect(await store.saveFile(FEATURE.id, { overwrite: true })).toBe(true);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id), { overwrite: true })).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [x] one\n");
 	});
 
 	test("a draft with nothing unsaved follows the ticked file, and Edit shows it", async () => {
 		const { engine, store } = await opened("- [ ] one\n");
-		store.editFile(FEATURE.id);
-		store.showFileAs(FEATURE.id, "rendered");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.showFileAs(fileIdOf(store.getState(), FEATURE.id), "rendered");
 		expect(enabled(render(store))).toHaveLength(1);
 
-		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(true);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [x] one\n");
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("- [x] one\n");
-		expect(hasUnsavedEdits(store.getState().files[FEATURE.id]!)).toBe(false);
-		store.editFile(FEATURE.id);
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("- [x] one\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("- [x] one\n");
+		expect(hasUnsavedEdits(fileTabOf(store.getState(), FEATURE.id)!)).toBe(false);
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("- [x] one\n");
 		expect(render(store)).not.toContain(">Unsaved</span>");
 	});
 
 	test("a draft started while the tick saves follows the file, and one typed meanwhile stays", async () => {
 		const { engine, store } = await opened("- [ ] one\n");
 		engine.delayFileSaves(20);
-		const saving = store.toggleTask(FEATURE.id, 0, false);
-		store.editFile(FEATURE.id);
+		const saving = store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false);
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
 		expect(await saving).toBe(true);
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("- [x] one\n");
-		expect(hasUnsavedEdits(store.getState().files[FEATURE.id]!)).toBe(false);
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("- [x] one\n");
+		expect(hasUnsavedEdits(fileTabOf(store.getState(), FEATURE.id)!)).toBe(false);
 
-		store.discardEdits(FEATURE.id);
-		const again = store.toggleTask(FEATURE.id, 0, true);
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "typed\n");
+		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
+		const again = store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, true);
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "typed\n");
 		expect(await again).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\n");
-		expect(store.getState().files[FEATURE.id]?.draft).toBe("typed\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("typed\n");
 	});
 
 	test("nothing is ticked over unsaved edits, while saving, for a task shown otherwise, or in a file that is not Markdown", async () => {
 		const { engine, store } = await opened("- [ ] one\n");
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "- [ ] one\n- [ ] typed\n");
-		store.showFileAs(FEATURE.id, "rendered");
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "- [ ] one\n- [ ] typed\n");
+		store.showFileAs(fileIdOf(store.getState(), FEATURE.id), "rendered");
 		expect(boxes(render(store))).toHaveLength(2);
 		expect(enabled(render(store))).toEqual([]);
-		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
-		store.discardEdits(FEATURE.id);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
+		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
 
 		// A box drawn before the file was read again: the task no longer shows as it did.
-		expect(await store.toggleTask(FEATURE.id, 0, true)).toBe(false);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, true)).toBe(false);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\n");
 
 		engine.delayFileSaves(20);
-		const saving = store.toggleTask(FEATURE.id, 0, false);
-		expect(store.getState().files[FEATURE.id]?.saving).toBe(true);
+		const saving = store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false);
+		expect(fileTabOf(store.getState(), FEATURE.id)?.saving).toBe(true);
 		expect(enabled(render(store))).toEqual([]);
-		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 		expect(await saving).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [x] one\n");
 
 		const text = await opened("- [ ] one\n", "tasks.txt");
-		expect(await text.store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		expect(await text.store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 		expect(text.engine.readWorktreeFileNow(FEATURE.path, "tasks.txt")).toBe("- [ ] one\n");
 	});
 
@@ -618,10 +617,10 @@ describe("ticking a task in the rendered Markdown", () => {
 		});
 		store.openFile(FEATURE.id, outside);
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ outside: true, mode: "rendered" });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ outside: true, mode: "rendered" });
 		const markup = render(store);
 		expect(boxes(markup)).toHaveLength(1);
 		expect(enabled(markup)).toEqual([]);
-		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		expect(await store.toggleTask(fileIdOf(store.getState(), FEATURE.id), 0, false)).toBe(false);
 	});
 });

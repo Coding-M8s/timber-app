@@ -5,7 +5,7 @@ import type { WordRange } from "./diff-words";
 import { type EditorLanguage, codeHighlightStyle, languageHooks, pickLanguage, tokenClass } from "./editor-language";
 
 /**
- * How the Changes tab colors a diff: as the File tab's editor colors the
+ * How the Changes tab colors a diff: as a file tab's editor colors the
  * file, with the same language, parser, and colors, but no editor. Each
  * hunk's old side (context and removed lines) and new side (context and
  * added lines) is parsed as one piece of code. A hunk that starts inside a

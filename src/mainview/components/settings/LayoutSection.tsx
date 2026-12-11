@@ -197,7 +197,7 @@ export function LayoutSection() {
 						<span className="check-text">
 							{COPY_ON_SELECT_LABEL}
 							<span className="check-hint">
-								Selecting text with the mouse in a terminal, the File tab, a diff, the Pull request tab, or the Review tab copies it when the button is released. Never while a program in the terminal takes the mouse, such as Claude Code or Codex, which copy by themselves: Shift+drag copies there. The copy keys work either way. Off, selecting a word in the editor and pasting over it replaces it with what was copied before.
+								Selecting text with the mouse in a terminal, a file tab, a diff, the Pull request tab, or the Review tab copies it when the button is released. Never while a program in the terminal takes the mouse, such as Claude Code or Codex, which copy by themselves: Shift+drag copies there. The copy keys work either way. Off, selecting a word in the editor and pasting over it replaces it with what was copied before.
 							</span>
 						</span>
 					</label>

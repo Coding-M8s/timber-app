@@ -7,6 +7,7 @@ import { FILE_CHECK_MILLISECONDS, createAppStore } from "../src/mainview/store/s
 import { caretAfterReload, changeBetween } from "../src/mainview/text-editor-format";
 import { manualClock } from "./support/clock";
 import type { WorktreeFileResult } from "../src/shared/worktree-files";
+import { fileIdOf, fileTabOf } from "./support/doc-tabs";
 
 const TIMBER = "/work/timber";
 const FEATURE = sampleRepositories[0]!.worktrees[1]!;
@@ -86,7 +87,7 @@ describe("keeping the open file up to date, without a window", () => {
 		store.select(FEATURE.id);
 		store.openFile(FEATURE.id, "notes.md");
 		const shown = () => {
-			const result = store.getState().files[FEATURE.id]?.result;
+			const result = fileTabOf(store.getState(), FEATURE.id)?.result;
 			return result?.outcome === "read" && result.content.kind === "text" ? result.content.text : null;
 		};
 		for (let round = 0; round < 50 && shown() === null; round++) await Bun.sleep(1);
@@ -95,7 +96,7 @@ describe("keeping the open file up to date, without a window", () => {
 		clock.advance(FILE_CHECK_MILLISECONDS);
 		for (let round = 0; round < 50 && shown() !== "second\n"; round++) await Bun.sleep(1);
 		expect(shown()).toBe("second\n");
-		expect(store.getState().files[FEATURE.id]?.mode).toBe("rendered");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("rendered");
 	});
 
 	test("a read that fails is no news: the text and the edits stay, and the next check reads again", async () => {
@@ -108,7 +109,7 @@ describe("keeping the open file up to date, without a window", () => {
 		await Bun.sleep(0);
 		store.select(FEATURE.id);
 		store.openFile(FEATURE.id, "notes.txt");
-		const view = () => store.getState().files[FEATURE.id];
+		const view = () => fileTabOf(store.getState(), FEATURE.id);
 		const shown = () => {
 			const result = view()?.result;
 			return result?.outcome === "read" && result.content.kind === "text" ? result.content.text : null;
@@ -124,7 +125,7 @@ describe("keeping the open file up to date, without a window", () => {
 		await tick();
 		expect(shown()).toBe("first\n");
 		// With unsaved edits, a failure does not say the file changed.
-		store.changeDraft(FEATURE.id, "mine\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "mine\n");
 		await tick();
 		expect(view()).toMatchObject({ draft: "mine\n", diskChange: null });
 		engine.failFileChanges(null);
@@ -132,9 +133,9 @@ describe("keeping the open file up to date, without a window", () => {
 		expect(view()).toMatchObject({ draft: "mine\n", diskChange: "changed" });
 
 		// A save refused over the change, then every edit undone: the text on disk shows, and the refusal goes with it.
-		expect(await store.saveFile(FEATURE.id)).toBe(false);
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(false);
 		expect(view()?.saveProblem?.kind).toBe("changed");
-		store.changeDraft(FEATURE.id, "first\n");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "first\n");
 		for (let round = 0; round < 50 && shown() !== "second\n"; round++) await Bun.sleep(1);
 		expect(view()).toMatchObject({ diskChange: null, saveProblem: null, draft: "second\n" });
 	});
@@ -150,7 +151,7 @@ describe("keeping the open file up to date, without a window", () => {
 		await Bun.sleep(0);
 		store.select(FEATURE.id);
 		store.openFile(FEATURE.id, "notes.txt");
-		const result = () => store.getState().files[FEATURE.id]?.result;
+		const result = () => fileTabOf(store.getState(), FEATURE.id)?.result;
 		for (let round = 0; round < 50 && result() === null; round++) await Bun.sleep(1);
 		expect(result()?.outcome).toBe("failed");
 		engine.failFileChanges(null);

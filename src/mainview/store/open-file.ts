@@ -1,10 +1,10 @@
 import { type WorktreeFileResult, isMarkdownPath } from "../../shared/worktree-files";
 import { canEditFile, editableFileText, fileText, hasUnsavedEdits, openFileMode, outsideResult, sameFileResult } from "../file-view-format";
-import { type AppState, type FileMode, type FilePlace, type FileView, mainShown } from "./state";
+import { type AppState, type FileMode, type FilePlace, type FileView } from "./state";
 
-/** Whether a change to the state may open, close, or move files and diffs, so the File and diff tabs are settled again. */
+/** Whether a change to the state may open, close, or move files and diffs, so the file and diff tabs are settled again. */
 export function movesOpenFiles(change: Partial<AppState>): boolean {
-	return change.tab !== undefined || change.selection !== undefined || change.files !== undefined || change.diffs !== undefined || change.repositories !== undefined;
+	return change.files !== undefined || change.diffs !== undefined || change.shownDocs !== undefined || change.repositories !== undefined;
 }
 
 /** A read that failed, or a worktree not listed for a moment, says nothing new about the file. */
@@ -43,7 +43,7 @@ function stepWithoutLoad(now: FileView, result: WorktreeFileResult): FileReadSte
 	// The same as shown: nothing is loaded into the editor again. The disk is back to what the edits started from.
 	if (sameFileResult(now.result, result)) return now.diskChange !== null ? { kind: "change", change: { diskChange: null } } : KEEP;
 	// Unsaved edits are never touched by what happened on disk: the file as read stays what a save checks against, so
-	// newer text is reported as a change, never written over, and the File tab offers Load from disk and Save over it.
+	// newer text is reported as a change, never written over, and a file tab offers Load from disk and Save over it.
 	if (hasUnsavedEdits(now)) {
 		const diskChange = result.outcome === "missing" ? "deleted" : "changed";
 		return now.diskChange !== diskChange ? { kind: "change", change: { diskChange } } : KEEP;
@@ -86,20 +86,17 @@ export function reopened(open: FileView, place: FilePlace | null): { goTo: FileP
 	return { goTo, mode };
 }
 
-/** The tab a file opened in a worktree goes back to when it closes. */
-export function fileFrom(state: Pick<AppState, "selection" | "main" | "repositories" | "arenas" | "tab">, worktreeId: string, open: FileView | undefined): FileView["from"] {
-	const shownHere = state.selection?.worktree === worktreeId && mainShown(state) === null;
-	return shownHere && state.tab !== "file" ? state.tab : open?.from ?? "workspace";
-}
-
 /** What a new file to open asks for. `wanted` is the path that opens, or null when `path` does not open. */
 export interface NewFile {
+	id: string;
+	/** The worktree's identity. */
+	worktree: string;
+	preview: boolean;
 	repository: string;
 	worktreePath: string;
 	path: string;
 	wanted: string | null;
 	outside: boolean;
-	from: FileView["from"];
 	place: FilePlace | null;
 }
 
@@ -109,7 +106,8 @@ export function newFileView(file: NewFile): FileView {
 	// A path that does not open has no lines to go to.
 	const goTo = file.wanted === null ? null : file.place;
 	return {
-		repository: file.repository, worktreePath: file.worktreePath, path: shownPath, outside: file.outside, from: file.from, result: file.wanted === null ? outsideResult(file.path) : null,
+		id: file.id, worktree: file.worktree, preview: file.preview,
+		repository: file.repository, worktreePath: file.worktreePath, path: shownPath, outside: file.outside, result: file.wanted === null ? outsideResult(file.path) : null,
 		mode: openFileMode(shownPath, goTo), draft: null, saving: false, saveProblem: null, diskChange: null, goTo,
 	};
 }

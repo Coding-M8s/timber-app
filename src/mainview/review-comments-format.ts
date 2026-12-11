@@ -1,5 +1,5 @@
 /**
- * The pull request's review comments in the diff tab (issue 753): which
+ * The pull request's review comments in a diff tab (issue 753): which
  * thread goes under which line of a file's diff against the base, which
  * show at the top of the file as "Not on a current line", how many each file
  * has, the one line that says how the read went, and the review note a

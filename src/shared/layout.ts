@@ -87,7 +87,7 @@ export interface Layout {
 	chopsWidth: number;
 	/** What the side panel shows: the chops, the selected worktree's files or changes, or its repository's bots. */
 	sidePanel: SidePanelView;
-	/** How the diff tab lays out a diff's lines, for every worktree: one column, or old and new side by side. */
+	/** How a diff tab lays out a diff's lines, for every worktree: one column, or old and new side by side. */
 	diffLayout: DiffLayout;
 	/**
 	 * The person's own GitHub login or Bitbucket account ID for reviews, by

@@ -79,7 +79,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.querySelectorAll(".diff-line.shown").length === 1`, "its line was marked");
 		expect(await page.evaluate<string>(`document.activeElement.closest(".diff-body") === null ? "outside" : "diff"`)).toBe("diff");
 		expect(await page.evaluate<string>(`document.querySelector('.review-ref[aria-current="true"]').getAttribute("aria-label")`)).toBe("Show README.md:1");
-		expect(await page.evaluate<string>(`document.querySelector('[role="tab"][aria-selected="true"]').id`)).toBe("tab-diff");
+		// The diff is a tab of the Workspace panes, and Workspace is the top row's tab that shows.
+		expect(await page.evaluate<string>(`document.querySelector('[role="tab"][aria-selected="true"]').id`)).toBe("tab-workspace");
+		expect(await page.evaluate<boolean>(`document.querySelector(".doc-chip.selected") !== null`)).toBe(true);
 		await page.until(`document.querySelectorAll(".diff-line.shown").length === 0`, "the mark went after a moment");
 	}, 30_000);
 

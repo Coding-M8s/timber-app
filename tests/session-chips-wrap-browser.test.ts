@@ -96,7 +96,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 
 	test("the tablist lays its chips out in the chip area and still names them for assistive technology", async () => {
 		expect(await page.evaluate<string>(`getComputedStyle(document.querySelector(".session-chips")).display`)).toBe("contents");
-		expect(await page.accessibleName(".session-chips")).toBe("Sessions in this worktree");
+		expect(await page.accessibleName(".session-chips")).toBe("Tabs in this worktree");
 	});
 
 	test("with one chip, it, +, and the controls share one line, and nothing is covered", async () => {

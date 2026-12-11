@@ -2,11 +2,11 @@ import { type DiffSide, splitRows } from "../shared/diff-split";
 import type { DiffLayout } from "../shared/layout";
 import type { DiffLine } from "../shared/file-changes";
 import type { ShownSection } from "./diff-unchanged";
-import { type AppState, mainShown, shownDiffTab } from "./store/state";
+import { type AppState, shownDiffTab } from "./store/state";
 import { MAX_MATCHES } from "./text-editor-format";
 
 /**
- * The diff tab's search (Ctrl+F): the matches of the text typed in the
+ * A diff tab's search (Ctrl+F): the matches of the text typed in the
  * lines the diff shows, in the order it draws them, and stepping through
  * them. Pure, so it can be tested without a window. The bar is drawn by
  * ./components/DiffView.tsx, with the editor's words and styles.
@@ -122,7 +122,7 @@ type Keys = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "al
 export function diffFindKey(event: Keys, state: AppState, place: { inFindBar: boolean; inTextField: boolean }): DiffFindKey {
 	if (event.key.toLowerCase() !== "f" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return null;
 	if (state.dialog !== null || state.quitRequest !== null) return null;
-	if (state.tab !== "diff" || mainShown(state) !== null || shownDiffTab(state) === null) return null;
+	if (shownDiffTab(state) === null) return null;
 	if (place.inFindBar) return "field";
 	return place.inTextField ? null : "open";
 }

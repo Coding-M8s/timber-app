@@ -4,7 +4,7 @@ import type { FileView } from "../src/mainview/store/state";
 import { countLines } from "../src/shared/worktree-files";
 
 const view = (path: string, change: Partial<FileView> = {}): FileView => ({
-	repository: "/work/timber", worktreePath: "/work/timber-feature", path, outside: false, from: "workspace",
+	id: "doc-1", worktree: "feature", preview: false, repository: "/work/timber", worktreePath: "/work/timber-feature", path, outside: false,
 	result: { outcome: "read", path, content: { kind: "text", text: "one\n", lines: countLines("one\n") } },
 	mode: "rendered", draft: null, saving: false, saveProblem: null, diskChange: null, goTo: null, ...change,
 });

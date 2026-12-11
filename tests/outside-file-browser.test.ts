@@ -53,10 +53,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a full pa
 		expect(over).not.toBeNull();
 		await page.clickAt(over!);
 
-		await page.until(`${STORE}.getState().tab === "file"`, "the File tab showed");
+		await page.until(`(() => { const state = ${STORE}.getState(); return state.tab === "workspace" && state.files[state.shownDocs[state.selection?.worktree]] !== undefined; })()`, "the File tab showed");
 		const view = await page.evaluate<{ path: string; outside: boolean; outcome: string }>(`(() => {
 			const state = ${STORE}.getState();
-			const view = state.files[state.selection.worktree];
+			const view = state.files[state.shownDocs[state.selection.worktree]];
 			return { path: view.path, outside: view.outside, outcome: view.result?.outcome };
 		})()`);
 		expect(view).toEqual({ path: PATH, outside: true, outcome: "read" });
@@ -69,6 +69,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a full pa
 		await page.type("typed here");
 		await Bun.sleep(100);
 		expect(await page.evaluate<string>(`document.querySelector(".file-viewer .cm-content").textContent`)).not.toContain("typed here");
-		expect(await page.evaluate<string | null>(`(() => { const state = ${STORE}.getState(); return state.files[state.selection.worktree].draft; })()`)).toBeNull();
+		expect(await page.evaluate<string | null>(`(() => { const state = ${STORE}.getState(); return state.files[state.shownDocs[state.selection.worktree]].draft; })()`)).toBeNull();
 	}, 60_000);
 });

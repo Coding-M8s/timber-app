@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { FileChange, FileChangesResult } from "../src/shared/file-changes";
 import type { Repository } from "../src/shared/model";
-import { changesAfterRead, emptyChanges, retargetedDiffs, unlistedDropped } from "../src/mainview/store/changes-read";
+import { changesAfterRead, diffTabsAfterRead, emptyChanges, unlistedDropped } from "../src/mainview/store/changes-read";
 import type { ChangesView, DiffTab } from "../src/mainview/store/state";
 
 function change(area: FileChange["area"], path: string): FileChange {
@@ -33,7 +33,7 @@ describe("changesAfterRead", () => {
 
 	test("the diff tab's file keeps its diff while the comparison is the same", () => {
 		const view: ChangesView = { ...emptyChanges("/repo", "w"), compared: "uncommitted", selected: target(a), diff: diffShown, unchanged: ["x"] };
-		const after = changesAfterRead(view, read([a]), { file: target(a), from: "workspace" }, [], 0);
+		const after = changesAfterRead(view, read([a]), { file: target(a) }, [], 0);
 		expect(after.kept).toBe(a);
 		expect(after.selected).toEqual(target(a));
 		expect(after.next.diff).toBe(diffShown);
@@ -42,36 +42,51 @@ describe("changesAfterRead", () => {
 
 	test("another comparison drops the diff shown", () => {
 		const view: ChangesView = { ...emptyChanges("/repo", "w"), compared: "base", selected: target(a), diff: diffShown };
-		expect(changesAfterRead(view, read([a]), { file: target(a), from: "workspace" }, [], 0).next.diff).toBeNull();
+		expect(changesAfterRead(view, read([a]), { file: target(a) }, [], 0).next.diff).toBeNull();
 	});
 
 	test("a file just staged moves the tab to its new entry", () => {
 		const staged = change("staged", "a.txt");
-		const after = changesAfterRead(emptyChanges("/repo", "w"), read([staged]), { file: target(a), from: "workspace" }, ["a.txt"], 1);
+		const after = changesAfterRead(emptyChanges("/repo", "w"), read([staged]), { file: target(a) }, ["a.txt"], 1);
 		expect(after.kept).toBe(staged);
 		expect(after.selected).toEqual(target(staged));
 	});
 
 	test("a file no longer changed, and not moved, is not kept", () => {
-		const after = changesAfterRead(emptyChanges("/repo", "w"), read([]), { file: target(a), from: "workspace" }, [], 0);
+		const after = changesAfterRead(emptyChanges("/repo", "w"), read([]), { file: target(a) }, [], 0);
 		expect(after.kept).toBeUndefined();
 		expect(after.selected).toBeNull();
 	});
 });
 
-describe("retargetedDiffs", () => {
-	const a = target(change("unstaged", "a.txt"));
-	const staged = target(change("staged", "a.txt"));
-	const open: DiffTab = { file: a, from: "workspace" };
+describe("diffTabsAfterRead", () => {
+	const a = change("unstaged", "a.txt");
+	const b = change("unstaged", "b.txt");
+	const staged = change("staged", "a.txt");
+	const tab = (id: string, file: FileChange, worktree = "w"): DiffTab => ({ id, worktree, file: target(file), preview: false });
 
-	test("moves the tab to the file's new entry", () => {
-		expect(retargetedDiffs({ w: open }, "w", open, staged)).toEqual({ diffs: { w: { file: staged, from: "workspace" } } });
+	test("moves each tab of the worktree to its file's new entry", () => {
+		const diffs = { "doc-1": tab("doc-1", a), "doc-2": tab("doc-2", b) };
+		expect(diffTabsAfterRead(diffs, "w", [staged, b], ["a.txt"])).toEqual({ diffs: { "doc-1": tab("doc-1", staged), "doc-2": diffs["doc-2"] }, closed: [] });
 	});
 
-	test("changes nothing for the same entry, no tab, or nothing selected", () => {
-		expect(retargetedDiffs({ w: open }, "w", open, a)).toEqual({});
-		expect(retargetedDiffs({}, "w", undefined, staged)).toEqual({});
-		expect(retargetedDiffs({ w: open }, "w", open, null)).toEqual({});
+	test("closes the tabs whose file is no longer listed, and leaves other worktrees' tabs", () => {
+		const diffs = { "doc-1": tab("doc-1", a), "doc-2": tab("doc-2", b), "doc-3": tab("doc-3", a, "v") };
+		const after = diffTabsAfterRead(diffs, "w", [b], []);
+		expect(after.closed).toEqual(["doc-1"]);
+		expect(Object.keys(after.diffs!)).toEqual(["doc-2", "doc-3"]);
+	});
+
+	test("two tabs that come to show one file keep the first", () => {
+		const diffs = { "doc-1": tab("doc-1", staged), "doc-2": tab("doc-2", a) };
+		const after = diffTabsAfterRead(diffs, "w", [staged], ["a.txt"]);
+		expect(after.closed).toEqual(["doc-2"]);
+		expect(Object.keys(after.diffs!)).toEqual(["doc-1"]);
+	});
+
+	test("changes nothing when every tab's entry is the same", () => {
+		expect(diffTabsAfterRead({ "doc-1": tab("doc-1", a) }, "w", [a], [])).toEqual({ closed: [] });
+		expect(diffTabsAfterRead({}, "w", [a], [])).toEqual({ closed: [] });
 	});
 });
 

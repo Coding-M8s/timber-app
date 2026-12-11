@@ -3,7 +3,7 @@ import { isMac } from "../platform";
 import { runPaletteEntry } from "../palette-run";
 import { useStore } from "../store/react";
 import { workspaceShortcutEntry, workspaceShortcutOf } from "../workspace-keys";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 
 /**
  * The keys for New worktree, a new terminal or agent session, and Settings,

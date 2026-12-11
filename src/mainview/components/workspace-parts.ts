@@ -1,6 +1,5 @@
 import { type PullRequestList, pullRequestOf } from "../../shared/pull-requests";
 import { describeOpenPullRequest, describePullRequestMarkers, describeWorktreePullRequestProblem } from "../pull-request-format";
-import type { WorkspaceTab } from "../store/state";
 
 /**
  * What the workspace header shows of a worktree's pull request, worked out
@@ -20,11 +19,6 @@ export function describeWorkspacePull(pullRequests: PullRequestList | undefined,
 }
 
 export type WorkspacePull = ReturnType<typeof describeWorkspacePull>;
-
-/** The diff and File tabs each have a Close beside them; the others do not. */
-export function isClosableTab(tab: WorkspaceTab): boolean {
-	return tab === "diff" || tab === "file";
-}
 
 /** The class of a pull request marker that is not the link: the failing ones stand out. */
 export function pullMarkerClass(kind: string): string {

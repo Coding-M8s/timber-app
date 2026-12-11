@@ -12,7 +12,7 @@ import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
 import { PanelEmpty, PanelError, PanelFilter, PanelLoading, PanelMenu, type PanelMenuItem } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 
 /*
  * The side panel's Bots view: the bots of the selected worktree's

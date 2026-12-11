@@ -10,6 +10,7 @@ import { runPaletteEntry } from "../src/mainview/palette-run";
 import { chopsPanelShown, filesPanelShown, sidePanelView } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { WorktreeFolderRequest, WorktreeFolderResult } from "../src/shared/worktree-folders";
+import { fileShows, fileTabOf } from "./support/doc-tabs";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -200,12 +201,12 @@ describe("collapsing all folders", () => {
 		const { store } = await opened();
 		store.openFile(PRIMARY.id, "docs/plan.md");
 		await settle();
-		const file = store.getState().files[PRIMARY.id];
+		const file = fileTabOf(store.getState(), PRIMARY.id);
 		const marked = () => /data-row="docs\/plan\.md"[^>]*aria-current="true"/.test(render(store));
 		expect(marked()).toBe(true);
 		store.closeAllFolders(PRIMARY.id);
-		expect(store.getState().files[PRIMARY.id]).toBe(file!);
-		expect(store.getState().tab).toBe("file");
+		expect(fileTabOf(store.getState(), PRIMARY.id)).toBe(file!);
+		expect(fileShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
 		expect(render(store)).not.toContain('data-row="docs/plan.md"');
 		store.setFolderOpen(PRIMARY.id, "docs", true);
 		await settle();

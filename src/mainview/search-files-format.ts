@@ -7,7 +7,7 @@ import type { AppState } from "./store/state";
  * Search in files without React: a box over the text of every file of the
  * selected worktree, opened by a shortcut. What it shows for a search's
  * answer, where the query falls in each line, and when the shortcut is
- * taken. Choosing a line opens the file there in the File tab (`openFile`
+ * taken. Choosing a line opens the file there in a file tab (`openFile`
  * in the store). Pure, so it can be tested without a window.
  */
 

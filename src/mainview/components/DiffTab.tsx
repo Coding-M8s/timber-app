@@ -4,10 +4,10 @@ import type { Repository, Worktree } from "../../shared/model";
 import { NEXT_FILE, PREVIOUS_FILE, describeSteppedTo, filterFiles, listedOrder } from "../changes-format";
 import { reviewButtonLabel, takesFileStepKey } from "../changes-panel-format";
 import { useAppState, useStore } from "../store/react";
-import { changesPanelShown, fileViewed } from "../store/state";
+import { type DiffTab as DiffTabState, changesPanelShown, fileViewed } from "../store/state";
 import type { AppStore } from "../store/store";
 import { FOLDER_MISSING_CHANGES } from "./ChangesList";
-import { DiffView } from "./DiffView";
+import { DiffLayoutSwitch, DiffView } from "./DiffView";
 import { inTextField } from "../diff-search";
 import { toggleSidePanel } from "./SidePanel";
 
@@ -33,7 +33,7 @@ async function toggle(store: AppStore, file: FileChange): Promise<string> {
 	return view !== null && fileViewed(store.getState(), view.worktree, view.compared, file) ? "Viewed" : "Not viewed";
 }
 
-/** Alt+Up and Alt+Down open the previous and next file while the diff tab shows (see `takesFileStepKey`). It draws nothing. */
+/** Alt+Up and Alt+Down open the previous and next file while a diff tab shows (see `takesFileStepKey`). It draws nothing. */
 function FileStepShortcut({ onStep }: { onStep: (by: 1 | -1) => void }) {
 	const store = useStore();
 	useEffect(() => {
@@ -57,7 +57,7 @@ function StepIcon({ up }: { up: boolean }) {
 	);
 }
 
-/** The diff tab's Viewed box: ticking it marks the file and opens the next one. */
+/** A diff tab's Viewed box: ticking it marks the file and opens the next one. */
 function ViewedBox({ worktree, file, compared, onToggle }: { worktree: string; file: FileChange; compared: Comparison | null; onToggle: () => void }) {
 	const state = useAppState();
 	const viewed = fileViewed(state, worktree, compared, file);
@@ -69,7 +69,7 @@ function ViewedBox({ worktree, file, compared, onToggle }: { worktree: string; f
 	);
 }
 
-/** The diff tab's body before a file's diff can show: the problem reading the changes, or that they are being read. */
+/** A diff tab's body before a file's diff can show: the problem reading the changes, or that they are being read. */
 function notReady(problem: string | null | undefined) {
 	if (problem != null) {
 		return (
@@ -107,21 +107,34 @@ function stepButtons(several: boolean, onStep: (by: 1 | -1) => void) {
 	);
 }
 
-/** The changed file the diff tab shows, when the Changes view still lists it. */
+/** The changed file a diff tab shows, when the Changes view still lists it. */
 function shownFile(tab: { file: FileChangeTarget } | undefined, files: readonly FileChange[] | null | undefined): FileChange | undefined {
 	if (!tab) return undefined;
 	return files?.find(candidate => sameFileChange(candidate, tab.file));
 }
 
+/** A diff tab shown in another pane while another diff tab's diff is read: one diff is read at a time. */
+function otherDiffShows(store: AppStore, tab: DiffTabState) {
+	return (
+		<div className="empty">
+			<p className="empty-title">{tab.file.path}</p>
+			<p className="empty-text">Another diff tab of this worktree shows its diff now. One diff is read at a time.</p>
+			<div className="empty-actions">
+				<button type="button" className="button" onClick={() => store.showSession(tab.id)}>Show this diff</button>
+			</div>
+		</div>
+	);
+}
+
 /**
- * A worktree's diff tab:the diff of the changed file chosen in the side
- * panel's Changes view, as the File tab shows a file. While the Changes
- * view is not on screen and the worktree has review notes, its title line
- * has a Review button with their count, which shows the Changes view. Its
- * title line also has the previous and next file buttons, Alt+Up and
- * Alt+Down, and the Viewed box.
+ * A diff tab of a worktree's panes (issue 746): the diff of a changed file
+ * chosen in the side panel's Changes view, as a file tab shows a file.
+ * While the Changes view is not on screen and the worktree has review
+ * notes, its title line has a Review button with their count, which shows
+ * the Changes view. Its title line also has the previous and next file
+ * buttons, Alt+Up and Alt+Down, the Viewed box, and Unified | Split.
  */
-export function DiffTab({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
+export function DiffTab({ repository, worktree, tab }: { repository: Repository; worktree: Worktree; tab: DiffTabState }) {
 	const store = useStore();
 	const state = useAppState();
 	const [stepped, setStepped] = useState("");
@@ -136,8 +149,10 @@ export function DiffTab({ repository, worktree }: { repository: Repository; work
 			</div>
 		);
 	}
-	const file = shownFile(state.diffs[worktree.id], view?.files);
+	const file = shownFile(tab, view?.files);
 	if (!view || !file) return notReady(view?.problem);
+	// The diff read is another tab's: this one asks to be shown first.
+	if (view.selected === null || !sameFileChange(view.selected, tab.file)) return state.shownDocs[worktree.id] === tab.id ? notReady(null) : otherDiffShows(store, tab);
 	const review = reviewButton(store, state.reviews[worktree.id]?.length ?? 0, changesPanelShown(state));
 	const several = filterFiles(view.files ?? [], state.changeFilters[worktree.id] ?? "").length > 1;
 	const steps = stepButtons(several, onStep);
@@ -153,8 +168,13 @@ export function DiffTab({ repository, worktree }: { repository: Repository; work
 				layout={state.layout.diffLayout}
 				steps={steps}
 				review={review}
-				viewed={<ViewedBox worktree={worktree.id} file={file} compared={view.compared} onToggle={() => void toggle(store, file).then(setStepped)} />}
-				onClose={() => store.closeDiff(worktree.id)}
+				viewed={(
+					<>
+						<ViewedBox worktree={worktree.id} file={file} compared={view.compared} onToggle={() => void toggle(store, file).then(setStepped)} />
+						<DiffLayoutSwitch />
+					</>
+				)}
+				onClose={() => store.closeDiff(tab.id)}
 			/>
 		</>
 	);

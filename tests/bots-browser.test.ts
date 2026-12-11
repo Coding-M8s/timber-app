@@ -146,7 +146,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		await page.evaluate(SET_VALUE('input[name="bot-name"]', "scout"));
 		await page.until(`document.querySelector(".dialog").textContent.includes("timber __app-bot new -- planner scout")`, "the command showed");
 		await page.evaluate(CLICK_TEXT("Write bot"));
-		await page.until(`(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "file" && id ? state.files[id]?.path === ".timber/bots/scout.md" : false; })()`, "the file opened");
+		await page.until(`(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "workspace" && id ? state.files[state.shownDocs[id]]?.path === ".timber/bots/scout.md" : false; })()`, "the file opened");
 		expect(await page.evaluate<boolean>(`${STORE}.getState().repositories[0].worktrees.find(worktree => worktree.primary).id === ${STORE}.getState().selection.worktree`)).toBe(true);
 		await page.until(`document.querySelector('[data-bot="scout"]') !== null`, "the new bot is listed");
 		expect(await page.evaluate<string | null>(ROW_STATE("scout"))).toBe("off");

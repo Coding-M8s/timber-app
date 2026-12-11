@@ -2,7 +2,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { FilePlace } from "./store/state";
 
 /**
- * The File tab editor's rules and words. Pure, so they can be tested
+ * A file tab editor's rules and words. Pure, so they can be tested
  * without a window.
  */
 

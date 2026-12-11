@@ -405,7 +405,7 @@ function worktreeToolEntries(state: AppState, { repository, worktree }: Selectio
 	const running = state.operations.some(operation => operation.kind === "open-in-editor" && operation.worktree === worktree.path);
 	const editor: EditorAction = describeEditorAction(state.preferences.editor, worktree, running);
 	const entries = [
-		actionEntry(inWorktree("files", repository), "quick-open", QUICK_OPEN_PALETTE_LABEL, `Opens quick open, to find a file of ${name} by name and open it in the File tab.`, quickOpenBlockedReason(state),
+		actionEntry(inWorktree("files", repository), "quick-open", QUICK_OPEN_PALETTE_LABEL, `Opens quick open, to find a file of ${name} by name and open it in a file tab.`, quickOpenBlockedReason(state),
 			{ kind: "dialog", request: { kind: "quick-open", worktree: worktree.id } }, QUICK_OPEN_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "quick-open", mac)),
 		actionEntry(inWorktree("files", repository), "search-files", SEARCH_FILES_LABEL, `Opens search in files, to find text in the files of ${name} and open the file at that line.`, quickOpenBlockedReason(state),
 			{ kind: "dialog", request: { kind: "search-files", worktree: worktree.id } }, SEARCH_FILES_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "search-files", mac)),

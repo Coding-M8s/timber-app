@@ -118,7 +118,7 @@ export type TerminalColor = typeof TERMINAL_COLORS[number];
 
 /**
  * The terminal's text and sixteen ANSI colors, each with a CSS custom
- * property, for what the interface draws in them too: the File tab's editor
+ * property, for what the interface draws in them too: a file tab's editor
  * colors code with them, so it matches the terminals in every theme.
  */
 export const TERMINAL_COLOR_PROPERTIES = {

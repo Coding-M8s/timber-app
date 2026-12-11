@@ -77,7 +77,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an image 
 			expect(look.buttons).not.toContain("Save");
 			expect(look.buttons).not.toContain("Edit");
 			checkers.push(`${await page.evaluate<string>(`getComputedStyle(document.querySelector(".file-image")).backgroundColor`)} ${look.background}`);
-			await page.evaluate(`${STORE}.closeFile(${STORE}.getState().selection.worktree)`);
+			await page.evaluate(`${STORE}.closeFile(${STORE}.getState().shownDocs[${STORE}.getState().selection.worktree])`);
 		}
 		// The ground follows the theme.
 		expect(checkers[0]).not.toBe(checkers[1]);

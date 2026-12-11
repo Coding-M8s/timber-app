@@ -122,7 +122,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the edito
 
 	test("Markdown's read-only Source draws no outline either, and marks the caret's line", async () => {
 		await openMarkdown();
-		await page.evaluate(`${STORE}.showFileAs(${STORE}.getState().selection.worktree, "source")`);
+		await page.evaluate(`${STORE}.showFileAs(${STORE}.getState().shownDocs[${STORE}.getState().selection.worktree], "source")`);
 		await page.until(`document.querySelector(".cm-content") !== null`, "Source showed the editor");
 		await page.click(".cm-content");
 		await page.until(`document.querySelector(".cm-editor").classList.contains("cm-focused")`, "the click gave Source the keyboard");

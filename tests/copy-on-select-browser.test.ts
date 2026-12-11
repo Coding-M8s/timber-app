@@ -225,7 +225,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 				${STORE}.select(feature.id);
 				${STORE}.openFile(feature.id, ${JSON.stringify(path)});
 			})()`);
-			await page.until(`${STORE}.getState().files[${STORE}.getState().selection.worktree]?.result?.outcome === "read"`, "the file was read");
+			await page.until(`${STORE}.getState().files[${STORE}.getState().shownDocs[${STORE}.getState().selection.worktree]]?.result?.outcome === "read"`, "the file was read");
 		};
 
 		test("a drag, a double click, and a triple click in the editor copy what they select", async () => {

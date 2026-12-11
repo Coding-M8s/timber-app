@@ -2,7 +2,7 @@ import { decisionsMessageFor } from "../review-artifact-format";
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { reviewWaiting, runningAgents, waitsOnPerson } from "../agent-sessions";
 import { AgentChoices } from "./AgentChoices";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 import { type AgentSetting, describeAgentCommand } from "../../shared/agent";
 import { defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import { type ReviewNote, noteLocation, noteSpan, quotedParts } from "../../shared/review";
@@ -249,7 +249,7 @@ async function copyNotes({ store, worktree, setCopyProblem }: ReviewSectionParts
 
 function showNote({ store, worktree, setProblem }: ReviewSectionParts, note: ReviewNote) {
 	setProblem(null);
-	// The diff tab shows the lines; when they cannot show, the note says why.
+	// A diff tab shows the lines; when they cannot show, the note says why.
 	void store.showReviewNote(worktree, note.id).then(text => setProblem(text === null ? null : { id: note.id, text }));
 }
 

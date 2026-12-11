@@ -10,7 +10,7 @@ import { type AppState, type ChangesView, writesWait } from "./state";
  * The Changes view's reads and writes, and the order between them: the
  * latest read of the list and of a diff wins; a stage, unstage, or discard
  * settles at the first read of the list that began after it ended, which
- * moves the diff tab to the file's new entry and tells the list where the
+ * moves a diff tab to the file's new entry and tells the list where the
  * keyboard goes; and every write runs, then reads the list again, through
  * one path. The command a button's tooltip shows and the command a write
  * sends come from the same functions here. The store composes it (see

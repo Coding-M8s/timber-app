@@ -3,8 +3,8 @@ import { canEditFile, describeDiskChange, describeFileNotice, editRefusal, edita
 import type { FileMode, FileView } from "../store/state";
 
 /**
- * What the File tab shows for one file, worked out from its view alone. Pure,
- * so the File tab's choices can be tested without a window.
+ * What a file tab shows for one file, worked out from its view alone. Pure,
+ * so a file tab's choices can be tested without a window.
  */
 export interface FileViewerLook {
 	/** The file's text as read, when it can be shown as text. */

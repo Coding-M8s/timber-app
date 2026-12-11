@@ -7,7 +7,7 @@ import { createSavedPreferences } from "../src/bun/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
 import { TerminalSectionView, type TerminalSectionViewProps } from "../src/mainview/components/settings/TerminalSection";
-import { estimateTerminalSize } from "../src/mainview/components/TerminalPanel";
+import { estimateTerminalSize } from "../src/mainview/terminal-look";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import {

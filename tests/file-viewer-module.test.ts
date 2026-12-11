@@ -35,7 +35,8 @@ type OnDisk = { text: string } | { link: string };
 
 function setup() {
 	const worktreePaths: Record<string, string> = { [W]: "/repo/w", [OTHER]: "/repo/other" };
-	const state: Pick<AppState, "files" | "tab" | "main" | "repositories" | "arenas" | "selection"> = { files: {}, tab: "file", main: null, repositories: [], arenas: {}, selection: { repository: REPO, worktree: W } };
+	// Each worktree's file tab has the worktree's id as its tab id here, and shows in its Workspace tab.
+	const state: Pick<AppState, "files" | "shownDocs" | "tab" | "main" | "repositories" | "arenas" | "selection"> = { files: {}, shownDocs: {}, tab: "workspace", main: null, repositories: [], arenas: {}, selection: { repository: REPO, worktree: W } };
 	// The pretend disk, by worktree path and path, and outside every worktree by complete path.
 	const disk = new Map<string, OnDisk>();
 	const keyOf = (request: WorktreeFileRequest | OutsideFileRequest) => ("worktree" in request ? `${request.worktree}:${request.path}` : request.path);
@@ -111,6 +112,7 @@ function setup() {
 			};
 		},
 		watching: () => true,
+		visibleTabs: () => [],
 		reloadRepository: path => reloads.push(path),
 		unheard: what => `No answer about ${what}.`,
 	};
@@ -136,8 +138,8 @@ function setup() {
 		},
 		/** Open `path` in a worktree, as the store's `openFile` does, and read it. */
 		async open(worktreeId: string, path: string) {
-			const view = newFileView({ repository: REPO, worktreePath: worktreePaths[worktreeId]!, path, wanted: path, outside: false, from: "workspace", place: null });
-			host.update({ files: { ...state.files, [worktreeId]: view } });
+			const view = newFileView({ id: worktreeId, worktree: worktreeId, preview: false, repository: REPO, worktreePath: worktreePaths[worktreeId]!, path, wanted: path, outside: false, place: null });
+			host.update({ files: { ...state.files, [worktreeId]: view }, shownDocs: { ...state.shownDocs, [worktreeId]: worktreeId } });
 			await module.read(worktreeId);
 			await settle();
 		},
@@ -173,7 +175,7 @@ describe("a late read over a draft", () => {
 	test("a read that began before the first edit keeps the draft and the text it started from, and says the disk changed (274a187)", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
-		viewer.state.tab = "workspace";
+		viewer.state.tab = "pull-request";
 		await viewer.open(W, "notes.txt");
 		viewer.holdReads(true);
 		const late = viewer.module.read(W);
@@ -194,7 +196,7 @@ describe("a late read over a draft", () => {
 	test("a read that began before a save does not land over the save's answer", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
-		viewer.state.tab = "workspace";
+		viewer.state.tab = "pull-request";
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "saved text" });
 		viewer.holdReads(true);
@@ -213,7 +215,7 @@ describe("a late read over a draft", () => {
 	test("a read that began while a save ran does not land over the save's answer", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
-		viewer.state.tab = "workspace";
+		viewer.state.tab = "pull-request";
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "saved text" });
 		viewer.holdSaves(true);
@@ -238,7 +240,7 @@ describe("a link that leads out", () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		viewer.writeOutside(OUTSIDE, "outside text");
-		viewer.state.tab = "workspace";
+		viewer.state.tab = "pull-request";
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "first, edited" });
 		const memory = viewer.module.editMemory(W, "notes.txt");
@@ -252,7 +254,7 @@ describe("a link that leads out", () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		viewer.writeOutside(OUTSIDE, "outside text");
-		viewer.state.tab = "workspace";
+		viewer.state.tab = "pull-request";
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "first" });
 		const memory = viewer.module.editMemory(W, "notes.txt");
@@ -309,11 +311,11 @@ describe("the disk check", () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		viewer.write(OTHER, "plan.md", { text: "plan" });
-		viewer.state.tab = "workspace";
+		viewer.state.tab = "pull-request";
 		await viewer.open(W, "notes.txt");
 		await viewer.open(OTHER, "plan.md");
 		viewer.holdStamps(true);
-		viewer.state.tab = "file";
+		viewer.state.tab = "workspace";
 		viewer.module.follow();
 		await settle();
 		expect(viewer.stamps.at(-1)).toBe("/repo/w:notes.txt");

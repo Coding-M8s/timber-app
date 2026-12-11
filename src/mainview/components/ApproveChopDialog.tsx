@@ -4,7 +4,7 @@ import { describeChopApproval, describeEditedApproval } from "../chop-format";
 import { repositoryPick } from "../store/state";
 import { useAppState, useStore } from "../store/react";
 import { OperationDialog } from "./OperationDialog";
-import { estimateTerminalSize } from "./TerminalPanel";
+import { estimateTerminalSize } from "../terminal-look";
 
 export interface ApproveChopViewProps {
 	chop: ListedChop;

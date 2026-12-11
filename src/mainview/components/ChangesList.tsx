@@ -30,6 +30,8 @@ import { isMac } from "../platform";
 import { iconFor } from "../file-icons";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { FileIcon } from "./FileIcon";
+import { useTabLayout } from "../tiling/layout-state";
+import { visibleTabs } from "../store/panes";
 
 export const FOLDER_MISSING_CHANGES = "The worktree's folder is missing, so there are no changes to read.";
 
@@ -173,7 +175,9 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange, comm
 				else buttons.current.delete(key);
 			}}
 			onFocus={() => setFocused(key)}
+			// A click opens the diff in the pane's preview tab, a double click in a tab of its own (issue 746).
 			onClick={() => void store.selectChangedFile(file)}
+			onDoubleClick={() => void store.selectChangedFile(file, true)}
 			onKeyDown={event => onRowKey(parts, row, file, event)}
 		>
 			<FileIcon className="change-file-icon" icon={iconFor(row.name, "file", false, appearance)} />
@@ -296,7 +300,7 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
 
 /**
  * The list of changed files, grouped as `git status` groups them, through
- * the filter. Choosing one opens its diff in the diff tab, which marks it
+ * the filter. Choosing one opens its diff in a diff tab, which marks it
  * here. One file is a tab stop; the arrows move the keyboard to the others
  * without opening them. A file marked Viewed is dimmed and checked. Each
  * file shows the icon the Files panel shows for its name.
@@ -644,7 +648,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 /**
  * The side panel's Changes view: what changed in the selected worktree,
  * with Stage, Unstage, Discard, and Commit in Uncommitted and the review of its notes at its foot. Choosing a file opens
- * its diff in the diff tab. The changes are read by `ChangesReader`.
+ * its diff in a diff tab. The changes are read by `ChangesReader`.
  */
 export function ChangesList() {
 	const state = useAppState();
@@ -673,7 +677,9 @@ export function ChangesReader() {
 	const store = useStore();
 	const state = useAppState();
 	const selected = selectedWorktree(state);
-	const wanted = changesWanted(state);
+	// A diff tab shown in any pane wants the changes, so its diff keeps up (issue 746).
+	useTabLayout(selected?.worktree.id ?? "");
+	const wanted = changesWanted(state, selected ? visibleTabs(selected.worktree.id) : []);
 	const repository = selected?.repository.path ?? null;
 	// `worktree` is a new object after every reload of its repository, so this follows the rest of the status.
 	const worktree = selected?.worktree ?? null;

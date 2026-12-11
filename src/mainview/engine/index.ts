@@ -49,7 +49,7 @@ export async function createEngine(): Promise<Engine> {
 	// For an agent writing files: timberMock.announceChangesEvery("/work/timber", 1000, true) reports a change every second and adds a file each time (null stops it).
 	// For the Changes view: timberMock.failFileChanges("Git is busy"), or timberMock.setFileChanges(path, files).
 	// For the file viewer: timberMock.setWorktreeFile(worktree, "notes.md", "text"), { kind: "bytes", bytes: [0] }, or null for a missing file.
-	// Changing the open file acts out an agent writing it: the File tab shows it within a few seconds, or, while it holds
+	// Changing the open file acts out an agent writing it: a file tab shows it within a few seconds, or, while it holds
 	// unsaved edits, says it changed on disk. timberMock.delayFileSaves(2000) slows saves.
 	// For themes: timberMock.setThemeImport(text) gives Import a file, and timberMock.exportedThemes() lists what Export wrote.
 	// For icons: timberMock.setIconFile(bytes) gives Choose image file its bytes (else the browser's picker opens), and

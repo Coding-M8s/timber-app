@@ -35,9 +35,10 @@ function stillListed(files: readonly FileChangeTarget[], listed: readonly FileCh
 	return listed !== null && files.every(file => listed.some(candidate => sameFileChange(candidate, file)));
 }
 
-/** The path of the worktree's open file when it holds unsaved edits the discard would lose. */
-export function unsavedDiscardPath(open: FileView | undefined, files: readonly FileChangeTarget[]): string | null {
-	return open && hasUnsavedEdits(open) && discardPaths(files).includes(open.path) ? open.path : null;
+/** The path of the first of the worktree's open files that holds unsaved edits the discard would lose, or null. */
+export function unsavedDiscardPath(open: readonly FileView[], files: readonly FileChangeTarget[]): string | null {
+	const paths = discardPaths(files);
+	return open.find(view => !view.outside && hasUnsavedEdits(view) && paths.includes(view.path))?.path ?? null;
 }
 
 export function describeDiscardDialog(
@@ -54,7 +55,7 @@ export function describeDiscardDialog(
 		planned,
 		blocked: !running && (!stillListed(files, listed) || !planned.ok),
 		command: planned.ok ? describeGitCommand(planned.command) : "",
-		unsaved: unsavedDiscardPath(state.files[request.worktree], files),
+		unsaved: unsavedDiscardPath(Object.values(state.files).filter(view => view.worktree === request.worktree), files),
 		also: listed === null ? null : describeAlsoUnstaged(alsoUnstaged(files, listed)),
 	};
 }

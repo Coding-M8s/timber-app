@@ -13,7 +13,7 @@ import { type BrowserPage, browserPath, openSidebarPageForEach } from "./support
 const STORE = "window.timberTestStore";
 const ENGINE = "window.timberTestEngine";
 const VIEW = `document.querySelector(".cm-content").cmTile.view`;
-const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "file" && id ? state.files[id]?.path ?? null : null; })()`;
+const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "workspace" && id ? state.files[state.shownDocs[id]]?.path ?? null : null; })()`;
 /** The caret's line and column, counted from 1. */
 const CARET = `(() => { const view = ${VIEW}; const head = view.state.selection.main.head; const line = view.state.doc.lineAt(head); return line.number + ":" + (head - line.from + 1); })()`;
 const HINT = `document.querySelector(".text-editor-hint").textContent`;

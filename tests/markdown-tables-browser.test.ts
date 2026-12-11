@@ -117,7 +117,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("tables in
 			${ENGINE}.setWorktreeFile(feature.path, ${JSON.stringify(path)}, ${JSON.stringify(text)});
 			${STORE}.openFile(feature.id, ${JSON.stringify(path)});
 		})()`);
-		await page.until(`${STORE}.getState().files[${FEATURE}]?.result?.path === ${JSON.stringify(path)}`, `${path} was read`);
+		await page.until(`${STORE}.getState().files[${STORE}.getState().shownDocs[${FEATURE}]]?.result?.path === ${JSON.stringify(path)}`, `${path} was read`);
 		await page.until(shown, `${path} showed`);
 	}
 

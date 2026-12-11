@@ -154,8 +154,8 @@ function beforePress(target: Element): Before {
 
 /**
  * Copy what a mouse press selects in the workspace center, outside its
- * terminals, once the button is released: the File tab (Edit, Rendered, and
- * Source), the diff tab, the Pull request tab, and the Review tab. Listens on
+ * terminals, once the button is released: a file tab (Edit, Rendered, and
+ * Source), a diff tab, the Pull request tab, and the Review tab. Listens on
  * the whole window, from before any part of the page handles the press to
  * after every part handled the release, so the editor and the page have set
  * their selection by then. Answers a function that stops listening.

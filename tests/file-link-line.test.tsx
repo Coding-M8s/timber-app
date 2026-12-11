@@ -6,6 +6,7 @@ import { openFileMode } from "../src/mainview/file-view-format";
 import { createAppStore } from "../src/mainview/store/store";
 import { placeOffset } from "../src/mainview/text-editor-format";
 import type { Engine } from "../src/shared/engine";
+import { fileIdOf, fileShows, fileTabOf } from "./support/doc-tabs";
 
 /**
  * A terminal link with a line, such as `src/a.ts:45:4`: the store keeps the
@@ -63,52 +64,52 @@ describe("opening a file at a line", () => {
 		const store = await started(withFiles());
 		store.openFile(FEATURE.id, "src/a.ts", { line: 45 });
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ path: "src/a.ts", mode: "edit", goTo: { line: 45, column: null }, result: { outcome: "read" } });
-		expect(store.getState().tab).toBe("file");
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ path: "src/a.ts", mode: "edit", goTo: { line: 45, column: null }, result: { outcome: "read" } });
+		expect(fileShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
 
-		store.closeFile(FEATURE.id);
+		store.closeFile(fileIdOf(store.getState(), FEATURE.id));
 		store.openFile(FEATURE.id, "src/a.ts");
 		await settle();
-		expect(store.getState().files[FEATURE.id]?.goTo).toBeNull();
+		expect(fileTabOf(store.getState(), FEATURE.id)?.goTo).toBeNull();
 	});
 
 	test("opens Markdown with a line in Source, and without one rendered", async () => {
 		const store = await started(withFiles());
 		store.openFile(FEATURE.id, "notes.md", { line: 3, column: 2 });
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ mode: "source", goTo: { line: 3, column: 2 } });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ mode: "source", goTo: { line: 3, column: 2 } });
 
-		store.closeFile(FEATURE.id);
+		store.closeFile(fileIdOf(store.getState(), FEATURE.id));
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ mode: "rendered", goTo: null });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ mode: "rendered", goTo: null });
 	});
 
 	test("the editor's word that it went there drops the place, unless a newer one came", async () => {
 		const store = await started(withFiles());
 		store.openFile(FEATURE.id, "src/a.ts", { line: 10 });
 		await settle();
-		const first = store.getState().files[FEATURE.id]!.goTo!;
+		const first = fileTabOf(store.getState(), FEATURE.id)!.goTo!;
 		store.openFile(FEATURE.id, "src/a.ts", { line: 10 });
-		const second = store.getState().files[FEATURE.id]!.goTo!;
+		const second = fileTabOf(store.getState(), FEATURE.id)!.goTo!;
 		// The same place asked again is a new request, so it is gone to again.
 		expect(second).not.toBe(first);
-		store.wentTo(FEATURE.id, first);
-		expect(store.getState().files[FEATURE.id]?.goTo).toBe(second);
-		store.wentTo(FEATURE.id, second);
-		expect(store.getState().files[FEATURE.id]?.goTo).toBeNull();
+		store.wentTo(fileIdOf(store.getState(), FEATURE.id), first);
+		expect(fileTabOf(store.getState(), FEATURE.id)?.goTo).toBe(second);
+		store.wentTo(fileIdOf(store.getState(), FEATURE.id), second);
+		expect(fileTabOf(store.getState(), FEATURE.id)?.goTo).toBeNull();
 	});
 
 	test("a second link into the open file moves the caret and keeps unsaved edits, with no question", async () => {
 		const store = await started(withFiles());
 		store.openFile(FEATURE.id, "src/a.ts", { line: 5 });
 		await settle();
-		store.changeDraft(FEATURE.id, `edited\n${LINES}`);
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), `edited\n${LINES}`);
 		store.showTab("workspace");
 		store.openFile(FEATURE.id, "src/a.ts", { line: 40, column: 3 });
 		expect(store.getState().dialog).toBeNull();
-		expect(store.getState().tab).toBe("file");
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ draft: `edited\n${LINES}`, goTo: { line: 40, column: 3 } });
+		expect(fileShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ draft: `edited\n${LINES}`, goTo: { line: 40, column: 3 } });
 	});
 
 	test("a link into open Markdown shows its source, and stays in Edit while editing", async () => {
@@ -116,15 +117,15 @@ describe("opening a file at a line", () => {
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
 		store.openFile(FEATURE.id, "notes.md", { line: 3 });
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ mode: "source", goTo: { line: 3, column: null } });
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "# Notes\n\nEdited.\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ mode: "source", goTo: { line: 3, column: null } });
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "# Notes\n\nEdited.\n");
 		store.openFile(FEATURE.id, "notes.md", { line: 1 });
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ mode: "edit", draft: "# Notes\n\nEdited.\n", goTo: { line: 1, column: null } });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ mode: "edit", draft: "# Notes\n\nEdited.\n", goTo: { line: 1, column: null } });
 		// Edited, then previewed rendered: back to Edit, where the draft can be typed in, not read-only Source.
-		store.showFileAs(FEATURE.id, "rendered");
+		store.showFileAs(fileIdOf(store.getState(), FEATURE.id), "rendered");
 		store.openFile(FEATURE.id, "notes.md", { line: 2 });
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ mode: "edit", draft: "# Notes\n\nEdited.\n", goTo: { line: 2, column: null } });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ mode: "edit", draft: "# Notes\n\nEdited.\n", goTo: { line: 2, column: null } });
 	});
 
 	test("a click without a line drops a place not gone to yet, so the file shows where it was left", async () => {
@@ -133,35 +134,35 @@ describe("opening a file at a line", () => {
 		store.showTab("workspace");
 		store.openFile(FEATURE.id, "src/a.ts");
 		await settle();
-		expect(store.getState().files[FEATURE.id]?.goTo).toBeNull();
-		expect(store.getState().tab).toBe("file");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.goTo).toBeNull();
+		expect(fileShows(store.getState(), store.getState().selection!.worktree)).toBe(true);
 	});
 
 	test("switching Markdown to Rendered drops the place, as Rendered has no lines", async () => {
 		const store = await started(withFiles());
 		store.openFile(FEATURE.id, "notes.md", { line: 3 });
-		store.showFileAs(FEATURE.id, "rendered");
+		store.showFileAs(fileIdOf(store.getState(), FEATURE.id), "rendered");
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ mode: "rendered", goTo: null });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ mode: "rendered", goTo: null });
 	});
 
 	test("a file shown as a notice ignores the line", async () => {
 		const store = await started(withFiles());
 		store.openFile(FEATURE.id, "trace.bin", { line: 4 });
-		expect(store.getState().files[FEATURE.id]?.goTo).toEqual({ line: 4, column: null });
+		expect(fileTabOf(store.getState(), FEATURE.id)?.goTo).toEqual({ line: 4, column: null });
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ result: { outcome: "read", content: { kind: "binary" } }, goTo: null });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ result: { outcome: "read", content: { kind: "binary" } }, goTo: null });
 		// Open already as a notice, a second link asks for nothing either.
 		store.openFile(FEATURE.id, "trace.bin", { line: 4 });
-		expect(store.getState().files[FEATURE.id]?.goTo).toBeNull();
+		expect(fileTabOf(store.getState(), FEATURE.id)?.goTo).toBeNull();
 
 		store.openFile(FEATURE.id, "gone.ts", { line: 2 });
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ path: "gone.ts", result: { outcome: "missing" }, goTo: null });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ path: "gone.ts", result: { outcome: "missing" }, goTo: null });
 
 		// A relative path that steps out does not open, so it has nothing to go to.
 		store.openFile(FEATURE.id, "../elsewhere/a.ts", { line: 2 });
-		expect(store.getState().files[FEATURE.id]?.goTo).toBeNull();
+		expect(fileTabOf(store.getState(), FEATURE.id)?.goTo).toBeNull();
 	});
 
 	test("a link in the worktree that leads out to Markdown shows its target's source at the line", async () => {
@@ -171,35 +172,21 @@ describe("opening a file at a line", () => {
 		store.openFile(FEATURE.id, "plan.md", { line: 2 });
 		await settle();
 		await settle();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ path: `${MOCK_NOTES_FOLDER}/plan.md`, outside: true, mode: "source", goTo: { line: 2, column: null } });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ path: `${MOCK_NOTES_FOLDER}/plan.md`, outside: true, mode: "source", goTo: { line: 2, column: null } });
 	});
 
-	test("the place waits behind the question about unsaved edits, then goes with the file", async () => {
-		for (const answer of ["save", "discard"] as const) {
-			const engine = withFiles();
-			const store = await started(engine);
-			store.openFile(FEATURE.id, "notes.md");
-			await settle();
-			store.editFile(FEATURE.id);
-			store.changeDraft(FEATURE.id, "edited\n");
-			store.openFile(FEATURE.id, "src/a.ts", { line: 45, column: 4 });
-			expect(store.getState().dialog).toEqual({ kind: "unsaved-file", worktree: FEATURE.id, then: { kind: "open", path: "src/a.ts", at: { line: 45, column: 4 } } });
-			await store.answerUnsavedFile(answer);
-			await settle();
-			expect(store.getState().files[FEATURE.id]).toMatchObject({ path: "src/a.ts", goTo: { line: 45, column: 4 } });
-		}
-	});
-
-	test("keeping the unsaved edits drops the link and its place", async () => {
-		const store = await started(withFiles());
+	test("a link over a file with unsaved edits opens in a tab of its own, with its place, and asks nothing (issue 746)", async () => {
+		const engine = withFiles();
+		const store = await started(engine);
 		store.openFile(FEATURE.id, "notes.md");
 		await settle();
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "edited\n");
-		store.openFile(FEATURE.id, "src/a.ts", { line: 45 });
-		await store.answerUnsavedFile("keep");
+		const notes = fileIdOf(store.getState(), FEATURE.id);
+		store.editFile(notes);
+		store.changeDraft(notes, "edited\n");
+		store.openFile(FEATURE.id, "src/a.ts", { line: 45, column: 4 });
 		await settle();
 		expect(store.getState().dialog).toBeNull();
-		expect(store.getState().files[FEATURE.id]).toMatchObject({ path: "notes.md", draft: "edited\n", goTo: null });
+		expect(store.getState().files[notes]).toMatchObject({ path: "notes.md", draft: "edited\n", preview: false });
+		expect(fileTabOf(store.getState(), FEATURE.id)).toMatchObject({ path: "src/a.ts", goTo: { line: 45, column: 4 } });
 	});
 });

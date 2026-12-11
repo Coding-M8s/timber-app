@@ -122,8 +122,8 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 			// A key per worktree, so another one starts from nothing. It closes itself when the worktree leaves the list.
 			return <SetTagDialog key={`${dialog.repository}\n${dialog.worktree}`} repository={dialog.repository} worktree={dialog.worktree} />;
 		case "unsaved-file":
-			// A key per worktree and step, so another question starts from nothing.
-			return <UnsavedFileDialog key={`${dialog.worktree}\n${JSON.stringify(dialog.then)}`} worktree={dialog.worktree} then={dialog.then} />;
+			// A key per file tab and step, so another question starts from nothing.
+			return <UnsavedFileDialog key={`${dialog.file}\n${JSON.stringify(dialog.then)}`} file={dialog.file} then={dialog.then} />;
 		case "discard-files":
 			// A key per worktree and files, so another discard starts from nothing.
 			return <DiscardFilesDialog key={`${dialog.worktree}\n${JSON.stringify(dialog.files)}`} request={dialog} />;

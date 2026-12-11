@@ -13,7 +13,7 @@ import {
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
-import { type AppState, selectedWorktree } from "../store/state";
+import { type AppState, selectedWorktree, shownDoc } from "../store/state";
 import type { AppStore } from "../store/store";
 import { describeTreeEntry, hasTreeModifier, treeRowPlace } from "./files-panel-parts";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
@@ -158,6 +158,10 @@ function entryRow(parts: FilesParts, row: Extract<TreeRow, { kind: "entry" }>) {
 				focusRow(parts, row.id);
 				choose(parts, row);
 			}}
+			// A click opens a file in the pane's preview tab, a double click in a tab of its own (issue 746).
+			onDoubleClick={() => {
+				if (row.expanded === null && parts.worktreeId !== null) parts.store.openFile(parts.worktreeId, row.entry.path, undefined, undefined, true);
+			}}
 			// Dragged onto a session, its absolute path pastes at the prompt (see ../path-drop.ts).
 			draggable={selected !== null}
 			onDragStart={event => {
@@ -238,7 +242,13 @@ function collapseButton({ store, state, worktreeId }: FilesParts) {
 	);
 }
 
-/** What the Files view draws from the state: the selected worktree, its tree, the state of its body, its rows, and the file open in the File tab. */
+/** The path of the file tab that shows in a worktree, if a file tab shows, for its row's mark. */
+function shownFilePath(state: AppState, worktreeId: string): string | null {
+	const shown = shownDoc(state, worktreeId);
+	return shown?.kind === "file" && !shown.view.outside ? shown.view.path : null;
+}
+
+/** What the Files view draws from the state: the selected worktree, its tree, the state of its body, its rows, and the path of the file tab that shows. */
 function filesViewOf(state: AppState) {
 	const selected = selectedWorktree(state);
 	if (selected === null) return { selected, worktreeId: null, tree: undefined, name: null, shows: filesBody(null, undefined), rows: [], openPath: null };
@@ -247,12 +257,12 @@ function filesViewOf(state: AppState) {
 	const name = worktreeLabel(selected.worktree);
 	const shows = filesBody({ name, pathExists: selected.worktree.pathExists }, tree);
 	const rows = tree && shows.kind === "tree" ? treeRows(tree) : [];
-	return { selected, worktreeId, tree, name, shows, rows, openPath: state.files[worktreeId]?.path ?? null };
+	return { selected, worktreeId, tree, name, shows, rows, openPath: shownFilePath(state, worktreeId) };
 }
 
 /**
  * The selected worktree's files, in the side panel: a tree of its folders
- * that opens a file in the File tab. Folders are read as they open, and read
+ * that opens a file in a file tab. Folders are read as they open, and read
  * again when what is in them changes. It works by keyboard as a WAI-ARIA
  * tree: one row is a tab stop, the arrows move and open, Enter opens.
  */

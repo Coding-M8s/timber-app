@@ -13,7 +13,7 @@ const STORE = "window.timberTestStore";
 const ENGINE = "window.timberTestEngine";
 const SPREAD = sampleSpreadEdit("src/spread.ts", 40, [6, 24]);
 const OTHERS = ["src/other.ts", "docs/notes.md"].map(path => ({ change: { area: "unstaged", kind: "modified", path, previousPath: null, added: null, removed: null, version: "" }, patch: samplePatch(path) }));
-const OPEN = `${STORE}.getState().diffs[${STORE}.getState().selection?.worktree]?.file.path ?? null`;
+const OPEN = `${STORE}.getState().diffs[${STORE}.getState().shownDocs[${STORE}.getState().selection?.worktree]]?.file.path ?? null`;
 const FOCUSED = `(() => { const at = document.activeElement; return at ? (at.getAttribute("aria-label") ?? at.getAttribute("placeholder") ?? at.textContent) : null; })()`;
 const STEPPED = `[...document.querySelectorAll('.visually-hidden[role="status"]')].map(status => status.textContent).join("|")`;
 

@@ -5,6 +5,7 @@ import {
 	diffTabLabel, diffTabTitle, isChangesPanelShortcut, reviewButtonLabel, takesChangesPanelKey,
 } from "../src/mainview/changes-panel-format";
 import { settleTabs } from "../src/mainview/file-view-format";
+import { diffShows, diffTabOf } from "./support/doc-tabs";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockFileChange, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { paletteEntries } from "../src/mainview/palette";
@@ -144,36 +145,47 @@ describe("the side panel's Changes view", () => {
 });
 
 describe("the diff tab", () => {
-	test("opens after Pull request from the tab that showed, and closes back to it", async () => {
+	test("opens as a tab in the Workspace panes, not the top row, and closes to the chip (issue 746)", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("changes");
 		store.showTab("pull-request");
 		await store.readChanges(TIMBER, FEATURE.id);
 		await store.selectChangedFile(file("src/deep/b.ts"));
-		expect(store.getState().tab).toBe("diff");
-		expect(store.getState().diffs[FEATURE.id]).toEqual({ file: { area: "unstaged", path: "src/deep/b.ts", previousPath: null }, from: "pull-request" });
-		expect(tabIds(render(store))).toEqual(["workspace", "pull-request", "diff"]);
+		expect(store.getState().tab).toBe("workspace");
+		const opened = diffTabOf(store.getState(), FEATURE.id)!;
+		expect(opened).toMatchObject({ worktree: FEATURE.id, file: { area: "unstaged", path: "src/deep/b.ts", previousPath: null }, preview: true });
+		expect(store.getState().shownDocs[FEATURE.id]).toBe(opened.id);
+		expect(tabIds(render(store))).toEqual(["workspace", "pull-request"]);
 
-		// Another file replaces it, and still closes back to Pull request.
+		// A single click replaces the preview tab.
 		await store.selectChangedFile(file("src/a.ts"));
-		expect(store.getState().diffs[FEATURE.id]?.from).toBe("pull-request");
+		expect(Object.keys(store.getState().diffs)).toEqual([opened.id]);
+		expect(diffTabOf(store.getState(), FEATURE.id)?.file.path).toBe("src/a.ts");
 		expect(store.getState().changes?.selected?.path).toBe("src/a.ts");
 
-		store.closeDiff(FEATURE.id);
-		expect(store.getState().tab).toBe("pull-request");
-		expect(store.getState().diffs).toEqual({});
-		expect(store.getState().changes).toMatchObject({ selected: null, diff: null });
-		expect(tabIds(render(store))).toEqual(["workspace", "pull-request"]);
-	});
-
-	test("closed while another tab shows, it goes and that tab stays", async () => {
-		const { store } = await startedStore();
-		await store.readChanges(TIMBER, FEATURE.id);
-		await store.selectChangedFile(file("src/a.ts"));
-		store.showTab("workspace");
-		store.closeDiff(FEATURE.id);
+		store.closeDiff(opened.id);
 		expect(store.getState().tab).toBe("workspace");
 		expect(store.getState().diffs).toEqual({});
+		expect(store.getState().shownDocs).toEqual({});
+		expect(store.getState().changes).toMatchObject({ selected: null, diff: null });
+	});
+
+	test("a double click opens a tab of its own, which a single click does not replace", async () => {
+		const { store } = await startedStore();
+		await store.readChanges(TIMBER, FEATURE.id);
+		await store.selectChangedFile(file("src/a.ts"), true);
+		const kept = diffTabOf(store.getState(), FEATURE.id)!;
+		expect(kept.preview).toBe(false);
+		await store.selectChangedFile(file("src/deep/b.ts"));
+		expect(Object.values(store.getState().diffs).map(tab => [tab.file.path, tab.preview])).toEqual([["src/a.ts", false], ["src/deep/b.ts", true]]);
+		// Opening one that is open already shows its tab.
+		await store.selectChangedFile(file("src/a.ts"));
+		expect(store.getState().shownDocs[FEATURE.id]).toBe(kept.id);
+		expect(Object.keys(store.getState().diffs)).toHaveLength(2);
+		// Double-clicking the preview keeps it.
+		const preview = Object.values(store.getState().diffs).find(tab => tab.preview)!;
+		store.keepTab(preview.id);
+		expect(store.getState().diffs[preview.id]?.preview).toBe(false);
 	});
 
 	test("belongs to its worktree: another worktree has none, and coming back reads its diff again", async () => {
@@ -182,14 +194,12 @@ describe("the diff tab", () => {
 		await store.selectChangedFile(file("src/deep/b.ts"));
 		store.select(PRIMARY.id);
 		expect(store.getState().tab).toBe("workspace");
-		expect(tabIds(render(store))).toEqual(["workspace", "pull-request"]);
+		expect(render(store)).not.toContain("Diff of src/deep/b.ts");
 		await store.readChanges(TIMBER, PRIMARY.id);
 		expect(store.getState().changes).toMatchObject({ worktree: PRIMARY.id, selected: null });
 
 		store.select(FEATURE.id);
-		store.showTab("diff");
-		expect(store.getState().tab).toBe("diff");
-		// With the side panel hidden, the diff tab alone asks for the changes.
+		// With the side panel hidden, the diff tab that shows alone asks for the changes.
 		expect(sidePanelShown(store.getState())).toBe(false);
 		expect(changesWanted(store.getState())).toBe(true);
 		expect(render(store)).toContain("Reading the diff");
@@ -197,17 +207,17 @@ describe("the diff tab", () => {
 		expect(store.getState().changes?.selected?.path).toBe("src/deep/b.ts");
 		const markup = render(store);
 		expect(markup).toContain('aria-label="Diff of src/deep/b.ts"');
-		expect(markup).toContain('<span class="tab-name" title="Diff of src/deep/b.ts"><span class="tab-kind" aria-hidden="true">diff</span><span class="visually-hidden">Diff of </span><span class="tab-label">b.ts</span></span>');
+		expect(markup).toContain('<span class="tab-kind" aria-hidden="true">diff</span>');
 		expect(markup).toContain(">Close</button>");
+		// Unified | Split is in the diff tab's own header.
+		expect(markup).toContain("diff-layout");
 	});
 
-	test("a diff tab of a worktree that left the list goes, and the tab gives way to Workspace", () => {
-		const diffs = { [FEATURE.id]: { file: file("a.ts"), from: "workspace" as const } };
-		const state = { ...initialState, tab: "diff" as const, selection: { repository: TIMBER, worktree: FEATURE.id }, repositories: [], diffs };
-		expect(settleTabs(state)).toEqual({ diffs: {}, tab: "workspace" });
+	test("a diff tab of a worktree that left the list goes, and its worktree shows its chip", () => {
+		const diffs = { "doc-1": { id: "doc-1", worktree: FEATURE.id, file: file("a.ts"), preview: false } };
+		const state = { ...initialState, selection: { repository: TIMBER, worktree: FEATURE.id }, repositories: [], diffs, shownDocs: { [FEATURE.id]: "doc-1" } };
+		expect(settleTabs(state)).toEqual({ diffs: {}, shownDocs: {} });
 		expect(settleTabs({ ...state, repositories: sampleRepositories })).toBeNull();
-		// A File tab opened from a diff that has closed since closes to Workspace.
-		expect(settleTabs({ ...state, repositories: sampleRepositories, diffs: {} })).toEqual({ tab: "workspace" });
 	});
 
 	test("choosing a note's reference opens its file's diff and marks its lines", async () => {
@@ -219,13 +229,12 @@ describe("the diff tab", () => {
 		const diff = view.diff?.outcome === "read" && view.diff.diff.kind === "text" ? view.diff.diff : null;
 		const lines = notedLines(diff!.sections[0]!.hunks[0]!.lines, 2, 4)!;
 		expect(store.addReviewNote(FEATURE.id, { comparison: view.compared!, file: view.selected!, lines, text: "Why?" })).toBeNull();
-		store.closeDiff(FEATURE.id);
-		store.showTab("workspace");
+		store.closeDiff(diffTabOf(store.getState(), FEATURE.id)!.id);
 
 		const [note] = store.getState().reviews[FEATURE.id]!;
 		expect(await store.showReviewNote(FEATURE.id, note!.id)).toBeNull();
-		expect(store.getState().tab).toBe("diff");
-		expect(store.getState().diffs[FEATURE.id]?.file.path).toBe("src/a.ts");
+		expect(diffShows(store.getState(), FEATURE.id)).toBe(true);
+		expect(diffTabOf(store.getState(), FEATURE.id)?.file.path).toBe("src/a.ts");
 		expect(render(store).match(/class="diff-line [a-z]+ notable shown"/g)).toHaveLength(3);
 	});
 });

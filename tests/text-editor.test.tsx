@@ -13,6 +13,7 @@ import { SearchQuery, gotoLine, search, searchKeymap, selectNextOccurrence, setS
 import { MAX_MATCHES, describeCaret, describeLineCount, describeMatches, indentUnitOf } from "../src/mainview/text-editor-format";
 import type { Engine } from "../src/shared/engine";
 import { countLines, lineEndingProblem } from "../src/shared/worktree-files";
+import { fileIdOf, fileTabOf } from "./support/doc-tabs";
 
 const settle = () => Bun.sleep(0);
 const FEATURE = sampleRepositories[0]!.worktrees[1]!;
@@ -27,7 +28,7 @@ async function started(engine: Engine = createMockEngine()) {
 const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
 
 const textView = (text: string, change: Partial<FileView> = {}): FileView => ({
-	repository: "/work/timber", worktreePath: FEATURE.path, path: "src/a.ts", outside: false, from: "workspace",
+	id: "doc-1", worktree: FEATURE.id, preview: false, repository: "/work/timber", worktreePath: FEATURE.path, path: "src/a.ts", outside: false,
 	result: { outcome: "read", path: "src/a.ts", content: { kind: "text", text, lines: countLines(text) } },
 	mode: "source", draft: null, saving: false, saveProblem: null, diskChange: null, goTo: null, ...change,
 });
@@ -125,9 +126,9 @@ describe("which files can be edited", () => {
 		expect(markup).toContain("Read-only. Ctrl+F to find");
 		expect(markup).not.toContain("radiogroup");
 		expect(markup).not.toContain(">Save<");
-		store.editFile(FEATURE.id);
-		store.changeDraft(FEATURE.id, "c\n");
-		expect(store.getState().files[FEATURE.id]?.draft).toBeNull();
+		store.editFile(fileIdOf(store.getState(), FEATURE.id));
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "c\n");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBeNull();
 	});
 });
 
@@ -139,15 +140,15 @@ describe("the editor in the File tab", () => {
 		store.openFile(FEATURE.id, "src/a.ts");
 		await settle();
 		// Straight in the editor, with no switch.
-		expect(store.getState().files[FEATURE.id]?.mode).toBe("edit");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("edit");
 		const markup = render(store);
 		expect(markup).toContain('<div class="text-editor-host"');
 		expect(markup).not.toContain("radiogroup");
 		expect(markup).toContain('<span>Ln 1, Col 1</span><span>3 lines</span><span class="text-editor-language">TypeScript</span>');
 		expect(markup).toContain("Escape then Tab to leave the text");
 
-		store.changeDraft(FEATURE.id, "const a = 10;\nconst b = 2;\n");
-		expect(await store.saveFile(FEATURE.id)).toBe(true);
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "const a = 10;\nconst b = 2;\n");
+		expect(await store.saveFile(fileIdOf(store.getState(), FEATURE.id))).toBe(true);
 		expect(engine.readWorktreeFileNow(FEATURE.path, "src/a.ts")).toBe("const a = 10;\nconst b = 2;\n");
 	});
 
@@ -157,40 +158,43 @@ describe("the editor in the File tab", () => {
 		const store = await started(engine);
 		store.openFile(FEATURE.id, "src/a.ts");
 		await settle();
-		const memory = store.fileEditMemory(FEATURE.id, "src/a.ts");
+		const memory = store.fileEditMemory(fileIdOf(store.getState(), FEATURE.id), "src/a.ts");
 		memory.state = EditorState.create({ doc: "x\n" });
-		store.changeDraft(FEATURE.id, "y\n");
-		store.discardEdits(FEATURE.id);
-		expect(store.getState().files[FEATURE.id]?.mode).toBe("edit");
-		expect(store.getState().files[FEATURE.id]?.draft).toBeNull();
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "y\n");
+		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
+		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("edit");
+		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBeNull();
 		expect(memory.forgotten).toBe(true);
-		const next = store.fileEditMemory(FEATURE.id, "src/a.ts");
+		const next = store.fileEditMemory(fileIdOf(store.getState(), FEATURE.id), "src/a.ts");
 		expect(next.state).toBeNull();
 		expect(next.id).not.toBe(memory.id);
 
-		store.changeDraft(FEATURE.id, "y\n");
-		store.discardEdits(FEATURE.id);
-		store.loadFromDisk(FEATURE.id);
-		expect(store.getState().files[FEATURE.id]?.mode).toBe("edit");
+		store.changeDraft(fileIdOf(store.getState(), FEATURE.id), "y\n");
+		store.discardEdits(fileIdOf(store.getState(), FEATURE.id));
+		store.loadFromDisk(fileIdOf(store.getState(), FEATURE.id));
+		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("edit");
 		expect(next.forgotten).toBe(true);
-		expect(store.fileEditMemory(FEATURE.id, "src/a.ts").state).toBeNull();
+		expect(store.fileEditMemory(fileIdOf(store.getState(), FEATURE.id), "src/a.ts").state).toBeNull();
 	});
 
-	test("keeps the editor across tabs, and forgets it when the file closes or another opens", async () => {
+	test("keeps the editor across tabs, and forgets it when the file closes or another takes its preview tab", async () => {
 		const store = await started();
 		store.openFile(FEATURE.id, "report.txt");
 		await settle();
-		store.editFile(FEATURE.id);
-		const memory = store.fileEditMemory(FEATURE.id, "report.txt");
+		const report = fileIdOf(store.getState(), FEATURE.id);
+		store.editFile(report);
+		const memory = store.fileEditMemory(report, "report.txt");
+		store.showTab("pull-request");
 		store.showTab("workspace");
-		store.showTab("file");
-		expect(store.fileEditMemory(FEATURE.id, "report.txt")).toBe(memory);
+		expect(store.fileEditMemory(report, "report.txt")).toBe(memory);
+		// Another file opened with one click takes the preview tab, and the editor of report.txt is forgotten.
 		store.openFile(FEATURE.id, "docs/plan.md");
 		await settle();
-		expect(store.fileEditMemory(FEATURE.id, "report.txt")).not.toBe(memory);
-		const plan = store.fileEditMemory(FEATURE.id, "docs/plan.md");
-		store.closeFile(FEATURE.id);
-		expect(store.fileEditMemory(FEATURE.id, "docs/plan.md")).not.toBe(plan);
+		expect(fileIdOf(store.getState(), FEATURE.id)).toBe(report);
+		expect(store.fileEditMemory(report, "report.txt")).not.toBe(memory);
+		const plan = store.fileEditMemory(report, "docs/plan.md");
+		store.closeFile(report);
+		expect(store.fileEditMemory(report, "docs/plan.md")).not.toBe(plan);
 	});
 });
 

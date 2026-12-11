@@ -4403,19 +4403,6 @@ pre:focus-visible {
 	overflow-x: clip;
 }
 
-/*
- * The diff or File tab with its close button: as wide as its name needs where
- * there is room. Where there is not, the tabs wrap once this would be under
- * 120px, or its name's own width if that is less.
- */
-.tab-file {
-	flex: 1 1 120px;
-	min-width: 0;
-	max-width: max-content;
-	display: flex;
-	gap: 2px;
-}
-
 .tab {
 	flex: none;
 	position: relative;
@@ -4428,39 +4415,6 @@ pre:focus-visible {
 	font-size: 12.5px;
 	font-weight: 500;
 	white-space: nowrap;
-}
-
-.tab-file .tab {
-	flex: 0 1 auto;
-	min-width: 0;
-	max-width: 260px;
-}
-
-/* In the narrowest workspace, so a letter and the ellipsis fit after the diff's marker. */
-@container (max-width: 160px) {
-	.tab-file .tab {
-		padding: 0 3px;
-	}
-
-	.tab-file .tab.selected::after {
-		left: 3px;
-		right: 3px;
-	}
-}
-
-/* What a diff or File tab says: what must stay whole, such as the diff's marker, and the file's name, which shrinks. */
-.tab-name {
-	display: flex;
-	align-items: baseline;
-}
-
-/* A name too long for its tab ends in an ellipsis. The 2px at each side are room for a letter's edge that would be cut. */
-.tab-label {
-	min-width: 0;
-	margin: 0 -2px;
-	padding: 0 2px;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .tab:hover,
@@ -4480,7 +4434,7 @@ pre:focus-visible {
 	background: var(--text);
 }
 
-/* The small "diff" before the diff tab's file name, so it is not taken for the File tab. */
+/* The small "diff" before a diff tab's file name, so it is not taken for a file tab. */
 .tab-kind {
 	flex: none;
 	margin-right: 6px;
@@ -4493,7 +4447,7 @@ pre:focus-visible {
 	font-weight: 400;
 }
 
-/* The dot after the File tab's name while its edits are not saved. A character, so it shows in forced colors too. */
+/* The dot after a file tab's name while its edits are not saved. A character, so it shows in forced colors too. */
 .tab-unsaved {
 	flex: none;
 	align-self: center;
@@ -4501,27 +4455,6 @@ pre:focus-visible {
 	color: var(--modified);
 	font-size: 9px;
 	line-height: 1;
-}
-
-/* Closes the diff or File tab beside it. */
-.tab-close {
-	flex: none;
-	align-self: center;
-	width: 22px;
-	height: 22px;
-	margin-left: -6px;
-	padding: 0;
-	border: 0;
-	border-radius: 5px;
-	background: transparent;
-	color: var(--text-3);
-	font-size: 15px;
-	line-height: 1;
-}
-
-.tab-close:hover {
-	background: var(--fill-hover);
-	color: var(--text);
 }
 
 .tab:focus-visible,
@@ -5506,6 +5439,26 @@ pre:focus-visible {
 	flex-direction: column;
 }
 
+/* A file or diff tab's pane (issue 746): it fills the pane as a terminal does, and only its own parts scroll. */
+.doc-pane {
+	position: relative;
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* A preview tab's name is in italics: the next file opened with one click replaces it. */
+.doc-chip.preview .session-name {
+	font-style: italic;
+}
+
+.doc-chip .doc-icon {
+	width: 14px;
+	height: 14px;
+}
+
 /*
  * The shown session's shell, state, Rename, and Close, at the right of the chips' first line.
  * They keep their width, so the chips wrap onto more lines beside them instead.
@@ -6407,7 +6360,7 @@ pre:focus-visible {
 	white-space: nowrap;
 }
 
-/* A file marked Viewed in the diff tab: dimmed, with a check, until its diff changes. */
+/* A file marked Viewed in a diff tab: dimmed, with a check, until its diff changes. */
 .change-file.viewed {
 	opacity: 0.55;
 }
@@ -8924,7 +8877,7 @@ pre:focus-visible {
 	padding: 0;
 }
 
-/* The diff tab's Review button, while the Changes view is not on screen: it shows the view. */
+/* A diff tab's Review button, while the Changes view is not on screen: it shows the view. */
 .review-toggle {
 	flex: none;
 	display: inline-flex;
@@ -11210,7 +11163,7 @@ pre:focus-visible {
 	}
 }
 
-/* The File tab: one file, numbers beside the text. */
+/* A file tab: one file, numbers beside the text. */
 .file-viewer {
 	flex: 1 1 auto;
 	display: flex;
@@ -12310,7 +12263,7 @@ pre:focus-visible {
 	}
 }
 
-/* An image in the File tab: fit into the panel, never larger than it is, centered on a checkerboard drawn from the theme, so a transparent one stays readable in a light or a dark theme. */
+/* An image in a file tab: fit into the panel, never larger than it is, centered on a checkerboard drawn from the theme, so a transparent one stays readable in a light or a dark theme. */
 .file-image {
 	display: flex;
 	align-items: center;

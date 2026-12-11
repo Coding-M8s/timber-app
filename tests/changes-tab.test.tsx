@@ -17,6 +17,7 @@ import type { Engine } from "../src/shared/engine";
 import type { Comparison, FileChange, FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
 import type { Repository } from "../src/shared/model";
 import { defaultLayout } from "../src/shared/layout";
+import { diffShows, diffTabOf } from "./support/doc-tabs";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -74,8 +75,8 @@ describe("the store's Changes view", () => {
 
 		await store.selectChangedFile(file("staged", "added", "a.ts"));
 		const opened = store.getState();
-		expect(opened.tab).toBe("diff");
-		expect(opened.diffs[FEATURE.id]).toEqual({ file: { area: "staged", path: "a.ts", previousPath: null }, from: "workspace" });
+		expect(diffShows(opened, opened.selection!.worktree)).toBe(true);
+		expect(diffTabOf(opened, FEATURE.id)).toMatchObject({ worktree: FEATURE.id, file: { area: "staged", path: "a.ts", previousPath: null }, preview: true });
 		expect(opened.changes?.selected).toEqual({ area: "staged", path: "a.ts", previousPath: null });
 		expect(opened.changes?.diff?.outcome === "read" && opened.changes.diff.diff.kind).toBe("text");
 	});
@@ -100,12 +101,12 @@ describe("the store's Changes view", () => {
 		const added = view.diff?.outcome === "read" && view.diff.diff.kind === "text" ? view.diff.diff.sections[0]!.hunks[0]!.lines.filter(line => line.kind === "added").map(line => line.text) : [];
 		expect(added).toContain("export const retries = 9;");
 
-		// b.ts is no longer changed: its diff tab closes, back to the tab it was opened from.
+		// b.ts is no longer changed: its diff tab closes, and the worktree shows its chip again.
 		engine.setFileChanges(FEATURE.path, [a]);
 		await store.readChanges(TIMBER, FEATURE.id);
 		expect(store.getState().changes).toMatchObject({ selected: null, diff: null });
 		expect(store.getState().diffs).toEqual({});
-		expect(store.getState().tab).toBe("pull-request");
+		expect(store.getState().shownDocs).toEqual({});
 
 		engine.setFileChanges(FEATURE.path, []);
 		await store.readChanges(TIMBER, FEATURE.id);
@@ -207,15 +208,16 @@ describe("the Changes tab", () => {
 		expect(markup).not.toContain('aria-label="Diff of ');
 	});
 
-	test("choosing a file marks it in the list and shows its diff in a tab named after it, after Pull request", async () => {
+	test("choosing a file marks it in the list and shows its diff in a pane tab named after it (issue 746)", async () => {
 		const store = await gallery();
 		await store.selectChangedFile(file("staged", "modified", "src/tax/rules.ts"));
 		const markup = render(store);
 		expect(markup.match(/class="change-file selected" aria-current="true"[^>]*tabindex="0"/g)).toHaveLength(1);
 		const tabs = [...markup.matchAll(/role="tab" id="tab-([a-z-]+)"/g)].map(match => match[1]);
-		expect(tabs).toEqual(["workspace", "pull-request", "diff"]);
-		expect(markup).toContain('<span class="tab-name" title="Diff of src/tax/rules.ts"><span class="tab-kind" aria-hidden="true">diff</span><span class="visually-hidden">Diff of </span><span class="tab-label">rules.ts</span></span>');
-		expect(markup).toContain('aria-label="Close the diff of rules.ts"');
+		expect(tabs).toEqual(["workspace", "pull-request"]);
+		expect(markup).toContain('<span class="tab-kind" aria-hidden="true">diff</span><span class="session-name"><span class="visually-hidden">Diff of </span>rules.ts</span>');
+		expect(markup).toContain('class="session-chip doc-chip selected preview"');
+		expect(markup).toContain('aria-label="Close rules.ts"');
 		expect(markup).toContain('aria-label="Diff of src/tax/rules.ts"');
 	});
 

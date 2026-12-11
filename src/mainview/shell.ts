@@ -61,16 +61,11 @@ export const TAB_LABELS: Record<WorkspaceTab, string> = {
 	workspace: "Workspace",
 	"pull-request": "Pull request",
 	review: "Review",
-	diff: "Diff",
-	file: "File",
 };
 
-/**
- * The tabs a worktree shows: the diff only while a diff is open there, File
- * only while a file is, and Review only when its branch has a review.
- */
-export function visibleTabs(fileOpen: boolean, diffOpen = false, reviewed = false): WorkspaceTab[] {
-	return WORKSPACE_TABS.filter(tab => (tab !== "file" || fileOpen) && (tab !== "diff" || diffOpen) && (tab !== "review" || reviewed));
+/** The tabs a worktree shows: Review only when its branch has a review. Files and diffs are tabs in the Workspace tab's panes. */
+export function visibleTabs(reviewed = false): WorkspaceTab[] {
+	return WORKSPACE_TABS.filter(tab => tab !== "review" || reviewed);
 }
 
 /** The tab that shows: the one chosen when this worktree has it, else Workspace, as when another worktree has no review. */
@@ -82,7 +77,7 @@ export function shownTab(chosen: WorkspaceTab, tabs: readonly WorkspaceTab[]): W
  * The tab a key moves to from `current`: the arrows step and wrap around, Home
  * and End jump to the first and the last. Null for any other key.
  */
-export function tabAfterKey(current: WorkspaceTab, key: string, tabs: readonly WorkspaceTab[] = visibleTabs(false)): WorkspaceTab | null {
+export function tabAfterKey(current: WorkspaceTab, key: string, tabs: readonly WorkspaceTab[] = visibleTabs()): WorkspaceTab | null {
 	const count = tabs.length;
 	const index = Math.max(0, tabs.indexOf(current));
 	switch (key) {

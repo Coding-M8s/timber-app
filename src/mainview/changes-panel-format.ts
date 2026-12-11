@@ -1,10 +1,10 @@
 import type { FileChangeTarget } from "../shared/file-changes";
 import { describeNoteCount } from "./review-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
-import { type AppState, canToggleSidePanel, mainShown, shownDiffTab } from "./store/state";
+import { type AppState, canToggleSidePanel, shownDiffTab } from "./store/state";
 
 /**
- * Words and keys of the side panel's Changes view and of the diff tab it
+ * Words and keys of the side panel's Changes view and of a diff tab it
  * opens. Pure, so they can be tested without a window.
  */
 
@@ -25,7 +25,7 @@ export function takesChangesPanelKey(event: ChordKeys, state: AppState, mac: boo
 	return isChangesPanelShortcut(event, mac, shortcutChord(state.preferences.shortcuts, "changes-panel")) && canToggleSidePanel(state, "changes");
 }
 
-/** Alt+Up or Alt+Down alone: the step to the diff tab's previous or next file, or null for any other key. */
+/** Alt+Up or Alt+Down alone: the step to a diff tab's previous or next file, or null for any other key. */
 export function fileStepOf(event: Keys): 1 | -1 | null {
 	if (event.type !== "keydown" || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
 	return event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
@@ -39,16 +39,16 @@ export function fileStepOf(event: Keys): 1 | -1 | null {
 export function takesFileStepKey(event: Keys, state: AppState, inTextField: boolean): 1 | -1 | null {
 	const step = fileStepOf(event);
 	if (step === null || inTextField || state.dialog !== null || state.quitRequest !== null) return null;
-	if (state.tab !== "diff" || mainShown(state) !== null || shownDiffTab(state) === null) return null;
+	if (shownDiffTab(state) === null) return null;
 	return step;
 }
 
-/** The diff tab's name: the file's name, without its folders. */
+/** A diff tab's name: the file's name, without its folders. */
 export function diffTabLabel(file: Pick<FileChangeTarget, "path">): string {
 	return file.path.slice(file.path.lastIndexOf("/") + 1) || file.path;
 }
 
-/** The diff tab's tooltip: the whole path, and where it was renamed from. */
+/** A diff tab's tooltip: the whole path, and where it was renamed from. */
 export function diffTabTitle(file: Pick<FileChangeTarget, "path" | "previousPath">): string {
 	return file.previousPath === null ? `Diff of ${file.path}` : `Diff of ${file.path}, renamed from ${file.previousPath}`;
 }

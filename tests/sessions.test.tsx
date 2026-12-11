@@ -215,7 +215,7 @@ describe("several sessions in one worktree", () => {
 	test("the chips are a tablist with one tab stop, and only the shown session's panel is drawn", async () => {
 		const { store, one, three } = await withThreeSessions();
 		const markup = render(store);
-		expect(markup).toContain('role="tablist" aria-label="Sessions in this worktree"');
+		expect(markup).toContain('role="tablist" aria-label="Tabs in this worktree"');
 		const tabs = [...markup.matchAll(/<button type="button" role="tab" id="session-chip-([^"]+)"[^>]*>/g)];
 		expect(tabs.map(match => match[1])).toEqual(sessionsOf(store.getState(), featureId).map(session => session.id));
 		const selected = tabs.filter(match => match[0].includes('aria-selected="true"'));
