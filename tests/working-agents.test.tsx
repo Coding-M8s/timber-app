@@ -160,6 +160,35 @@ async function inTwoRepositories() {
 	return { engine, store, codex: codex!, claude: claude!, shell: shell!, report };
 }
 
+describe("the title bar's agent status, at its left or right (issue 783)", () => {
+	/** Where each part of the title bar starts in its markup, in the order drawn, which is the order the keyboard reaches them. */
+	const titleBarOrder = (store: ReturnType<typeof createAppStore>) => {
+		const html = render(store);
+		const header = html.slice(html.indexOf('<header class="titlebar"'), html.indexOf("</header>"));
+		const parts = { logo: 'class="titlebar-logo"', breadcrumb: 'class="breadcrumb"', waiting: 'class="titlebar-waiting"', working: 'class="titlebar-working"', palette: "titlebar-palette" };
+		const found = Object.entries(parts).map(([name, pattern]) => [name, header.indexOf(pattern)] as const);
+		expect(found.every(([, at]) => at > -1)).toBe(true);
+		return found.sort((one, other) => one[1] - other[1]).map(([name]) => name);
+	};
+
+	test("at the right by default, after the breadcrumb; at the left, after the logo and before the breadcrumb, once saved", async () => {
+		const { store, codex, claude, report } = await inTwoRepositories();
+		await report(codex.id, "state=working");
+		await report(claude.id, "state=blocked:kind=permission");
+		expect(store.getState().preferences.agentChipsPlace).toBe("right");
+		expect(titleBarOrder(store)).toEqual(["logo", "breadcrumb", "waiting", "working", "palette"]);
+		await store.savePreferences({ agentChipsPlace: "left" });
+		expect(titleBarOrder(store)).toEqual(["logo", "waiting", "working", "breadcrumb", "palette"]);
+		// The same buttons in both places: their words, names, and tooltips.
+		const html = render(store);
+		expect(html).toContain(`aria-label="${describeWorkingButton(1)}"`);
+		expect(html).toContain(`title="${workingHint(false)}"`);
+		expect(html).toContain('class="titlebar-waiting" aria-label="1 needs you"');
+		await store.savePreferences({ agentChipsPlace: "right" });
+		expect(titleBarOrder(store)).toEqual(["logo", "breadcrumb", "waiting", "working", "palette"]);
+	});
+});
+
 describe("the next working agent, across repositories", () => {
 	test("none working: the shortcut does nothing, the title bar shows nothing, the palette says why", async () => {
 		const { store, shell, report } = await inTwoRepositories();

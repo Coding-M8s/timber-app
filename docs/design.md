@@ -87,8 +87,22 @@ change them here first when they change.
   shortcut, which then goes back to its own default, or to no key. `bun run dev:web`
   starts with agents working in timber and api-server, one that needs you,
   and one done.
-- **Plan limits** (issue 555). A button after the waiting button and
-  before Chops shows each agent's mark and its 5-hour window, such as "42%",
+- **Where the agent status sits** (issue 783). Settings, Layout, Window has
+  "Agent status", Top left or Top right, right by default, after Side
+  panel side. Top right is the order above: the breadcrumb, then the
+  waiting button and the working agents, then the plan limits and the
+  palette button. Top left draws the waiting button and the working agents
+  right after the logo, before the breadcrumb; the plan limits and the
+  palette button stay at the right. Their order, tooltips, shortcut hints,
+  and clicks are the same in both places, and the working agents' menu
+  opens under its button. The chips never shrink or wrap: in a narrow
+  window the breadcrumb is cut short, with its tooltip, wherever they sit.
+  At the left, the breadcrumb moves aside as the chips come and go. The
+  choice is saved with Save, as Sidebar side is, and moves the chips with
+  no restart. The Settings search finds it by "agent status", "needs you",
+  and "working".
+- **Plan limits** (issue 555). A button after the waiting button (after
+  the breadcrumb, with Agent status at Top left) and before Chops shows each agent's mark and its 5-hour window, such as "42%",
   by the owner's choice even when the weekly window is more used; a plan
   without one, such as Codex Free, shows its first window (monthly). The
   percentage and each detailed meter use their own reading's color: green
@@ -3540,7 +3554,7 @@ logins. The app never reads a tracker login and never signs in.
   agent skill" with the command, and no buttons. The group is read again
   each time the section shows.
   Settings, Layout has five groups, in this order: "Window" (Sidebar side,
-  then Zoom, then Review text size), "Plan limits" ("Where the limits
+  then Side panel side, then Agent status, then Zoom, then Review text size), "Plan limits" ("Where the limits
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files),
   "Issues board" (Show the new worktree after Start work, issue 701), and

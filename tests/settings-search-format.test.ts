@@ -45,6 +45,16 @@ describe("the Settings search", () => {
 		]);
 	});
 
+	test("finds Agent status by its label and by the words the title bar shows, marking only its label (issue 783)", () => {
+		const row = "setting: Agent status (Appearance › Layout › Window)";
+		expect(rows("agent status")).toEqual([row]);
+		expect(rows("needs you")).toContain(row);
+		expect(rows("working")).toContain(row);
+		expect(rows("working layout")).toEqual([row]);
+		const found = settingsSearch("working")!.find(result => result.label === "Agent status")!;
+		expect(found.marks).toEqual([]);
+	});
+
 	test("finds sections by the list's group, and About, which has none", () => {
 		expect(rows("activity")).toEqual(["section: Notifications (Activity)", "section: Fetching (Activity)", "section: Pull (Activity)"]);
 		expect(rows("about")).toEqual(["section: About ()"]);

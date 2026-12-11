@@ -379,6 +379,22 @@ describe("settings dialog", () => {
 		expect(markup).toContain('<input type="radio" name="sidebar-side" value="right"/>');
 	});
 
+	test("Layout, Window has Agent status, Top right by default, and shows the saved place (issue 783)", async () => {
+		const { store } = await startedStore();
+		store.openDialog({ kind: "settings" });
+		const radios = () => [...render(store).matchAll(/<input type="radio" name="agent-chips-place"[^>]*\/><span class="check-text">([^<]+)(?=<)/g)].map(match => match[0]);
+		expect(render(store)).toMatch(/<fieldset class="settings-choice" aria-describedby="[^"]+"><legend class="field-label">Agent status<\/legend>/);
+		expect(radios()).toEqual([
+			'<input type="radio" name="agent-chips-place" value="left"/><span class="check-text">Top left',
+			'<input type="radio" name="agent-chips-place" checked="" value="right"/><span class="check-text">Top right',
+		]);
+		await store.savePreferences({ agentChipsPlace: "left" });
+		expect(radios()).toEqual([
+			'<input type="radio" name="agent-chips-place" checked="" value="left"/><span class="check-text">Top left',
+			'<input type="radio" name="agent-chips-place" value="right"/><span class="check-text">Top right',
+		]);
+	});
+
 	test("Layout has Show ignored files, on by default, and shows it off once that is saved", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings" });
@@ -494,6 +510,9 @@ describe("settings dialog", () => {
 		const order = [
 			at(">Window</h4>"),
 			at('name="sidebar-side"'),
+			at('<legend class="field-label">Agent status</legend>'),
+			at(">Top left<"),
+			at(">Top right<"),
 			at(">Zoom</label>"),
 			at(">Plan limits</h4>"),
 			at('name="plan-limits-place"'),
