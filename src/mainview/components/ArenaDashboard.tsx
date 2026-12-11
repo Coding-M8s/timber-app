@@ -4,7 +4,7 @@ import { type ArenaTile, arenaTiles, describeArenaSummary, previewPlacement } fr
 import { ARENA_BETA_NOTE, BETA, describeArenaHeader, groupArenaRows } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
-import { sessionsOf } from "../store/state";
+import { sessionsOf, sleepsAnAgent } from "../store/state";
 import type { TerminalPreview } from "../terminal-preview";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 
@@ -161,7 +161,7 @@ export function ArenaDashboard({ repository, arena }: { repository: string; aren
 	const found = arenaOf(state.arenas[repository], arena);
 	const attempts = found?.outcome === "read" ? found.attempts : [];
 	const header = groupArenaRows(worktrees, state.arenas[repository]).arenas.find(candidate => candidate.name === arena);
-	const tiles = arenaTiles(arena, attempts, worktrees, worktree => sessionsOf(state, worktree.id), state.seenStatuses, inspection);
+	const tiles = arenaTiles(arena, attempts, worktrees, worktree => sessionsOf(state, worktree.id), state.seenStatuses, inspection, worktree => sleepsAnAgent(state, worktree.id));
 
 	const inspect = useCallback(async () => {
 		const ticket = ++asking.current;

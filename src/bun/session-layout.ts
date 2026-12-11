@@ -294,8 +294,13 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	const READ_NONE: Reading = { attempts: false, workflows: false };
-	/** At quit a workflow's own agent is read as typed, so a running one comes back after a restart; an arena attempt's only when asked to sleep. */
-	const QUIT_READING: Reading = { attempts: false, workflows: true };
+	/** At quit a workflow's own agent and an arena attempt's are read as typed, so a running one comes back after a restart (issues 640 and 791). */
+	const QUIT_READING: Reading = { attempts: true, workflows: true };
+
+	/** At quit an arena attempt's agent read as typed is saved under its chip's name, its label (issue 791); asleep it is saved as any typed agent, so Pick's winner does not keep the label. */
+	function underLabels(live: RunningSession[]): RunningSession[] {
+		return live.map(session => session.attempt && session.typed !== null && session.name === null ? { ...session, name: session.label } : session);
+	}
 
 	/** `attempt`: an arena attempt's agent, which Timber started in a new conversation with arguments of its own. */
 	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string; attempt: boolean }
@@ -491,7 +496,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	 * saved, and why it could not come back whole if it slept now, or null.
 	 * Every session is read, so the rules that tell conversations apart see
 	 * all of them, as at quit. A workflow's own agent is always read as typed
-	 * here (issue 640), and at quit too (`QUIT_READING`).
+	 * here (issue 640), and at quit too (`QUIT_READING`), as is an arena
+	 * attempt's (issue 791), which is read here only with `attempts`.
 	 */
 	function inspect(ids: readonly string[], attempts = false): Inspected[] {
 		const all = running();
@@ -664,7 +670,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			if (saved || newer || discarded) return;
 			saved = true;
 			try {
-				const live = withConversations(running(), undefined, QUIT_READING);
+				const live = underLabels(withConversations(running(), undefined, QUIT_READING));
 				write(serializeSavedSessions(buildSavedSessions(live, shown, selected, carry)));
 			} catch (error) {
 				warn(`Could not save which sessions are open to ${file}: ${messageOf(error)}`);

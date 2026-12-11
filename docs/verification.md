@@ -14373,3 +14373,45 @@ x64 with Bun 1.4.5, Git 2.43, and Timber 0.5.2 on the PATH:
   scores estimated without coverage on the new readers; no errors.
 - Not run: the desktop app, a pull request with real review comments on
   GitHub or Bitbucket, Windows and macOS.
+
+## An arena attempt's agent still running at quit comes back after a restart (issue 791)
+
+On 2026-12-11, on Linux x64 with Bun 1.4.5:
+
+- tests/session-layout.test.ts, "an arena attempt's agent, before its
+  winner takes the arena's name (issue 530)": at quit a running Claude Code
+  attempt agent is saved as its agent typed into a Terminal chip under its
+  label, in the conversation of its own process, reading only its own
+  process, and the task among its arguments is not in the file; at quit
+  one whose conversation cannot be found (a Codex the search does not
+  find) or that is not the agent Timber named is left out; two Claude Code
+  attempts in different worktrees each keep their own conversation; one
+  the person renamed keeps that name; put to sleep it keeps no name, as
+  before.
+- tests/sleep-window.test.tsx, "an arena attempt's agent in the mock at
+  quit (issue 791)": the mock engine saves two Codex attempts at quit as
+  typed chips under codex-1 and codex-2, each in its own conversation,
+  without the task; asleep one keeps no name; after a restart the chip
+  sleeps under its label, Compare reads "Agent asleep", counts it as
+  running and offers no Start agent, and Start brings it back as codex-1.
+- tests/arena-dashboard.test.tsx and tests/arenas-view.test.tsx: a
+  sleeping agent's chip makes the tile "Asleep" with no Start agent, even
+  beside a running shell; an agent typed into a Terminal chip counts as
+  the attempt's agent; Compare's words say the same, and its view shows
+  "Agent asleep" with no Start agent on that row.
+- tests/terminals.test.ts: a running attempt's agent reports its label
+  for the save at quit.
+- The four new "saved at quit" tests fail with the quit reading of
+  attempts turned off (main process and mock) and pass with it.
+- `bun run test tests/arena-dashboard.test.tsx tests/arenas-view.test.tsx
+  tests/session-layout.test.ts tests/sleep-window.test.tsx
+  tests/session-sleep.test.ts tests/session-layout-split.test.ts
+  tests/terminals.test.ts tests/mock-arenas.test.ts
+  tests/mock-terminals.test.ts`: 426 pass, 0 fail. `bun run typecheck`,
+  `bun run check:fallow:quick`, and `bunx --no-install fallow audit --base
+  origin/main` pass (the audit warns only on inherited complexity).
+- This changes what the entry for the workflow's own agent at quit
+  (follows issue 640) recorded: an arena attempt's agent is now read at
+  quit.
+- Not run: the desktop app with a real restart, macOS, Windows, and the
+  full suite (CI runs it).

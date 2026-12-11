@@ -336,6 +336,8 @@ export interface RunningSession {
 	typed: TypedRun | null;
 	/** It runs the agent of an arena attempt, as Timber started it (`OpenTerminalRequest.arenaAttempt`), which begins a new conversation. */
 	attempt: boolean;
+	/** The chip's name of an arena attempt's agent, such as codex-1, which it is saved under at quit (issue 791); null for any other session. Sleeping it does not keep it. */
+	label: string | null;
 	/** The workflow whose own agent command it runs, as Timber reported it (issue 640); null for any other session, a workflow's Settings agent included. */
 	workflow: string | null;
 }
@@ -1737,7 +1739,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				resumable: live.typed === null ? live.resumable : null, program: live.typed === null ? live.program : null,
 				// A workflow's own agent keeps its chip's name when it sleeps as typed (issue 640).
 				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed || live.workflow !== null ? session.name : null, restored: live.restored,
-				pid: live.process.pid, typed: live.typed, attempt: live.attempt, workflow: live.workflow,
+				pid: live.process.pid, typed: live.typed, attempt: live.attempt, label: live.attempt ? session.name : null, workflow: live.workflow,
 			}];
 		}),
 		activity: () => [...sessions.values()].flatMap(live => {

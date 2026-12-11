@@ -206,16 +206,21 @@ export function describeAttemptState(state: AttemptState): string {
 	return STATE_WORDS[state];
 }
 
+/** Whether a session is or was an agent: one started as an agent, as an attempt's agent is again after a restart, one that ended and left a shell (`endedAgent`), or one the person typed into a Terminal chip (`typed`, issue 791). */
+export const isAgentSession = (session: TerminalSession) => session.kind === "agent" || session.endedAgent !== undefined || session.typed !== undefined;
+
 /**
  * Where an attempt's agent stands in this app: its newest agent session,
  * running or ended, or none. An agent that ended and left a shell in its
  * chip (`endedAgent`) counts as the agent, and still counts as running, since
- * its chip is a working shell.
+ * its chip is a working shell. With nothing running, an agent's sleeping chip
+ * (`asleep`), such as the attempt's agent saved at quit (issue 791), counts as
+ * running too, so Start agent does not run the task again beside it.
  */
-export function describeAttemptSession(sessions: readonly TerminalSession[]): { text: string; running: boolean } {
-	const agents = sessions.filter(session => session.kind === "agent" || session.endedAgent !== undefined);
-	const newest = agents.at(-1);
+export function describeAttemptSession(sessions: readonly TerminalSession[], asleep = false): { text: string; running: boolean } {
+	const newest = sessions.filter(isAgentSession).at(-1);
 	const running = sessions.some(session => session.state.kind === "running");
+	if (!running && asleep) return { text: "Agent asleep", running: true };
 	if (!newest) return { text: running ? "A terminal runs" : "No agent", running };
 	if (newest.state.kind === "running") {
 		if (newest.endedAgent === undefined) return { text: "Agent running", running: true };

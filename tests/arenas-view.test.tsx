@@ -186,6 +186,10 @@ describe("arena words and rules", () => {
 		expect(describeAttemptSession([ended(3, null)])).toEqual({ text: "Agent exited with 3", running: true });
 		expect(describeAttemptSession([ended(null, "SIGKILL")])).toEqual({ text: "Agent stopped by SIGKILL", running: true });
 		expect(describeAttemptSession([ended(0, null, { kind: "exited", exitCode: 1, signal: null })])).toEqual({ text: "Agent exited with 0", running: false });
+		// An attempt's agent back after a restart (issue 791): asleep with nothing running it counts as running, so Start agent is not offered. An agent typed into a Terminal chip by hand counts as the attempt's agent.
+		expect(describeAttemptSession([], true)).toEqual({ text: "Agent asleep", running: true });
+		expect(describeAttemptSession([{ ...session({ kind: "running" }), kind: "terminal" }], true)).toEqual({ text: "A terminal runs", running: true });
+		expect(describeAttemptSession([{ ...session({ kind: "running" }), kind: "terminal", typed: { program: "codex", executable: "codex" } }])).toEqual({ text: "Agent running", running: true });
 	});
 
 	test("the dialog opens on Arena when asked, or on New branch when the Timber found has no arenas", () => {
@@ -455,7 +459,7 @@ describe("comparing and keeping an attempt", () => {
 		label, tool: "codex", preset: "codex", model: null, effort: null, branch: `arena/demo/${label}`, path: `/w/${label}`, state: "prepared", stage: "ready", removed: false, archiveRef: null,
 		comparison: { commits: 2, committed: { files: 3, insertions: 40, deletions: 5 }, uncommitted: { files: 1, insertions: 4, deletions: 0 }, untracked: 2, ignored: 0 }, reason: null, ...fields,
 	});
-	const row = (label: string, fields: Partial<CompareRow> = {}): CompareRow => ({ attempt: attempt(label), worktree: worktree(`/w/${label}`), sessions: [], outcome: null, ...fields });
+	const row = (label: string, fields: Partial<CompareRow> = {}): CompareRow => ({ attempt: attempt(label), worktree: worktree(`/w/${label}`), sessions: [], asleep: false, outcome: null, ...fields });
 	const props = (change: Partial<ArenaCompareViewProps> = {}): ArenaCompareViewProps => ({
 		arena: "demo",
 		inspection: { state: "inspected", arena: "demo", base: { ref: "refs/heads/main", commit: "abcdef0123456789" }, winner: null, attempts: [attempt("codex-1"), attempt("claude-1")], takesName: false },
@@ -472,6 +476,12 @@ describe("comparing and keeping an attempt", () => {
 		expect(markup.match(/>Keep this one</g)).toHaveLength(2);
 		expect(markup.match(/>Open in Changes</g)).toHaveLength(2);
 		expect(markup.match(/>Start agent</g)).toHaveLength(2);
+	});
+
+	test("an attempt whose agent's chip sleeps, as after a restart, reads Agent asleep and offers no Start agent (issue 791)", () => {
+		const markup = renderToStaticMarkup(<ArenaCompareView {...props({ rows: [row("codex-1", { asleep: true }), row("claude-1")] })} />);
+		expect(markup).toContain("Agent asleep");
+		expect(markup.match(/>Start agent</g)).toHaveLength(1);
 	});
 
 	test("Keep this one shows the exact pick command and the sessions it ends and keeps before it runs, and running agents never block it", () => {

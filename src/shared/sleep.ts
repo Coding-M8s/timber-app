@@ -79,6 +79,8 @@ export interface OwnCommandSession {
  * Whether an agent started from Timber's own command is read as its agent
  * typed into a Terminal chip, by its own name: a workflow's own agent with
  * `workflows` (issue 640), an arena attempt's with `attempts` (issue 530).
+ * The save at quit reads both (issue 791); sleeping reads an attempt's only
+ * when asked.
  * A workflow's command may be a wrapper that names no agent, such as a
  * `claude-personal` script that sets the config folder and runs `claude`:
  * then the one agent in front of it is read. An attempt's command always

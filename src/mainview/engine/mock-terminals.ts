@@ -612,9 +612,15 @@ export function createMockTerminals(
 	}
 
 	function saveSessions(): void {
-		// One left out of saves still sleeps as any other does; only the save skips it. A workflow's own agent is saved as it would sleep, as the main process reads it at quit.
-		const running = [...sessions.values()].filter(acted => !unsaved.has(acted.session.id)).flatMap(acted => sleepingOf(acted, false) ?? []);
+		// One left out of saves still sleeps as any other does; only the save skips it. A workflow's own agent and an arena attempt's are saved as they would sleep, as the main process reads them at quit (issue 791).
+		const running = [...sessions.values()].filter(acted => !unsaved.has(acted.session.id)).flatMap(acted => savedAtQuit(acted) ?? []);
 		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry)));
+	}
+
+	/** A session as the save at quit keeps it: as it would sleep, and an arena attempt's agent read as typed under its chip's name, its label, as the main process saves it (issue 791). */
+	function savedAtQuit(acted: Acted): LiveSession | null {
+		const live = sleepingOf(acted, true);
+		return live !== null && acted.attempt && live.typed != null && live.name === null ? { ...live, name: acted.session.name } : live;
 	}
 
 	/**

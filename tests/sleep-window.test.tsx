@@ -3,7 +3,8 @@ import { type MockEngine, createMockEngine, sampleRepositories } from "../src/ma
 import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
 import { BUSY_NOTE, asleepNote, sleepMenuItem, snoozeEntry } from "../src/mainview/sleep-format";
 import { sleepingChipName } from "../src/mainview/sleeping-chip";
-import { type SavedChip, chipsOf, isSnoozed, sessionsOf, shownChip, withSleptSessions } from "../src/mainview/store/state";
+import { describeAttemptSession, offersAttemptAgent } from "../src/mainview/arena-format";
+import { type SavedChip, chipsOf, isSnoozed, sessionsOf, shownChip, sleepsAnAgent, withSleptSessions } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { parseSavedSessions } from "../src/shared/saved-sessions";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -185,6 +186,71 @@ describe("a workflow's own agent in the mock (issue 640)", () => {
 		const reason = "It runs the loop-review workflow's own command, and Timber could not find that agent's conversation.";
 		expect(await engine.sleepable([agent.id])).toEqual({ [agent.id]: reason });
 		expect(await engine.sleepSessions({ sessions: [agent.id], snooze: featureId })).toEqual([{ id: agent.id, outcome: "kept", reason }]);
+	});
+});
+
+describe("an arena attempt's agent in the mock at quit (issue 791)", () => {
+	const ATTEMPT = "/work/timber-worktrees/arena-demo-codex-1";
+	const SECOND = "/work/timber-worktrees/arena-demo-codex-2";
+	const TASK = "Fix the flaky test";
+	const listed = (store: Store) => store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees;
+	const idOf = (store: Store, path: string) => listed(store).find(entry => entry.path === path)!.id;
+
+	/** An arena of two Codex attempts, each with its agent running in its own worktree. */
+	async function withAttempts() {
+		const storage = memorySessionStorage();
+		const { engine, store } = run(storage);
+		await settle();
+		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
+		await settle();
+		return { engine, store, storage };
+	}
+
+	test("a running one is saved as its agent typed into a Terminal chip, under its label, in its own conversation, without the task", async () => {
+		const { engine, store, storage } = await withAttempts();
+		await quit(engine, store);
+		const read = parseSavedSessions(storage.read()!);
+		if (!read.ok) throw new Error(`The saved file is ${read.reason}.`);
+		const [one] = read.saved.worktrees[idOf(store, ATTEMPT)]?.sessions ?? [];
+		const [two] = read.saved.worktrees[idOf(store, SECOND)]?.sessions ?? [];
+		expect(one).toMatchObject({ kind: "terminal", name: "codex-1", typed: { program: "codex", executable: "codex" } });
+		expect(two).toMatchObject({ kind: "terminal", name: "codex-2", typed: { program: "codex", executable: "codex" } });
+		const conversation = (saved: typeof one) => saved?.kind === "terminal" ? saved.typed?.conversation : undefined;
+		expect(conversation(one)).toBeString();
+		expect(conversation(one)).not.toBe(conversation(two));
+		expect(storage.read()).not.toContain(TASK);
+	});
+
+	test("asleep, as when Pick moves the winner, it keeps no name", async () => {
+		const { engine, store } = await withAttempts();
+		const [agent] = sessionsOf(store.getState(), idOf(store, ATTEMPT));
+		expect(agent).toMatchObject({ kind: "agent", name: "codex-1" });
+		const slept = await engine.sleepSessions({ sessions: [agent!.id], attempts: true });
+		expect(slept).toMatchObject([{ outcome: "asleep", saved: { kind: "terminal", typed: { program: "codex" } } }]);
+		expect(slept[0]).not.toHaveProperty("saved.name");
+	});
+
+	test("after a restart its chip sleeps under its label, Compare counts it as running and offers no Start agent, and Start brings it back", async () => {
+		const first = await withAttempts();
+		const repositories = first.store.getState().repositories;
+		const id = idOf(first.store, ATTEMPT);
+		// Another worktree is selected, so the restored chip waits asleep; selecting its own starts it, as any saved chip.
+		first.store.select(primaryId);
+		await quit(first.engine, first.store);
+		const store = createAppStore(createMockEngine([...repositories], undefined, { savedSessions: first.storage }), () => () => {});
+		store.start();
+		await until(() => chipsOf(store.getState(), id).length === 1);
+		const [chip] = chipsOf(store.getState(), id);
+		expect(chip?.kind === "sleeping" && chip.chip.saved).toMatchObject({ kind: "terminal", name: "codex-1", typed: { program: "codex" } });
+		expect(sleepsAnAgent(store.getState(), id)).toBe(true);
+		const asleep = describeAttemptSession(sessionsOf(store.getState(), id), true);
+		expect(asleep).toEqual({ text: "Agent asleep", running: true });
+		expect(offersAttemptAgent({ tool: "codex", branch: "arena/demo/codex-1" }, "demo", asleep.running)).toBe(false);
+		if (chip?.kind === "sleeping") await store.startSavedChip(chip.chip.id);
+		await until(() => sessionsOf(store.getState(), id).length === 1);
+		expect(sessionsOf(store.getState(), id)[0]!.name).toBe("codex-1");
+		expect(sleepsAnAgent(store.getState(), id)).toBe(false);
+		expect(describeAttemptSession(sessionsOf(store.getState(), id)).running).toBe(true);
 	});
 });
 

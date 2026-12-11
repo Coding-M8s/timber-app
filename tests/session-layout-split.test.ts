@@ -5,7 +5,7 @@ import type { RunningSession } from "../src/bun/terminals";
 function session(overrides: Partial<RunningSession>): RunningSession {
 	return {
 		id: "s", worktree: "w", path: "/repo", kind: "agent", agent: "Codex", resumable: "codex", program: "codex",
-		conversation: null, conversationFolder: "/home/.codex", startedAt: 10_000, name: null, restored: null, pid: 0, typed: null, attempt: false, workflow: null, ...overrides,
+		conversation: null, conversationFolder: "/home/.codex", startedAt: 10_000, name: null, restored: null, pid: 0, typed: null, attempt: false, label: null, workflow: null, ...overrides,
 	};
 }
 
