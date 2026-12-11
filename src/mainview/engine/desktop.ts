@@ -153,8 +153,9 @@ export function createDesktopEngine(): Engine {
 		statusHooks: () => rpc.request.statusHooks({}),
 		installStatusHook: request => rpc.request.installStatusHook(request),
 		removeStatusHook: request => rpc.request.removeStatusHook(request),
-		agentSkill: () => rpc.request.agentSkill({}),
-		changeAgentSkill: action => rpc.request.changeAgentSkill({ action }),
+		// Timber runs once per Claude Code Config folder, one after another, each allowed 30 seconds (issue 776).
+		agentSkill: () => rpc.request.agentSkill({}, { maxRequestTime: 120_000 }),
+		changeAgentSkill: action => rpc.request.changeAgentSkill({ action }, { maxRequestTime: 240_000 }),
 		// Both wait for the person to pick in a file dialog.
 		exportTheme: theme => rpc.request.exportTheme({ theme }, { maxRequestTime: Infinity }),
 		importTheme: () => rpc.request.importTheme({}, { maxRequestTime: Infinity }),

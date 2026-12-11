@@ -10976,8 +10976,8 @@ could find another `timber` on PATH than the one the app runs.
   sessions get this; the app's own environment is unchanged. A shell
   startup file that prepends folders can still put another `timber` first;
   `TIMBER_CLI` is the skill's backstop. `timber skills` runs with the app's
-  own environment, so Claude Code's target follows the app's
-  `CLAUDE_CONFIG_DIR`, not an agent row's Config folder.
+  own environment, and again for each Claude Code row's Config folder (see
+  **Config folders** below).
 - **Agent skill.** `src/bun/agent-skill.ts` runs the ready Timber in the
   home folder as executable plus arguments: `skills status --global --json`
   to read, `skills install --global` (Install and Update) or `skills remove
@@ -10991,6 +10991,41 @@ could find another `timber` on PATH than the one the app runs.
   it; the store keeps `agentSkill` and drops an older answer than the one
   shown. The mock (`src/mainview/engine/mock-agent-skill.ts`) acts out
   status, install, and remove as Timber 0.5.0 does, edited stubs included.
+- **Config folders (issue 776).** Timber puts Claude Code's stub in
+  `$CLAUDE_CONFIG_DIR/skills`, so a row whose sessions use another folder
+  (such as `~/.claude-personal`) needs a run of its own. `claudeSkillFolders`
+  (`src/shared/agent-skill.ts`, pure) takes the saved rows whose agent is
+  Claude Code, picked or known by the executable, through a leading `env`
+  too, and collects their folders: the command's own `env
+  CLAUDE_CONFIG_DIR=<full path>` when it sets one, since that wins when the
+  agent runs, else the Config folder with `~/` expanded. Trailing
+  separators are dropped; a folder already listed, or the one the app's own
+  environment gives (`claudeConfigFolder`), is left out, so rows sharing a
+  folder make one run, and no folder at all leaves one run with the app's
+  environment, as before. The service runs `timber skills` with the app's
+  environment first, then once per folder with `CLAUDE_CONFIG_DIR` set to
+  it, one after another, since each run touches the shared folder too. The
+  folders come from the saved preferences in the main process only; the
+  window never passes a path. The status merges the runs' targets by path,
+  so the shared folder's line is shown once, and marks each folder run's
+  own targets with `configFolder`. Every folder that runs is in
+  `configFolders`, even one whose run adds no target, so every command run
+  is shown. Install and Remove run the folders of the last reading, whose
+  commands the window shows, never rows saved since; the reading after
+  takes the rows as saved now. One run that
+  cannot be read fails the whole reading, with that run's command, prefix
+  included. Install and Remove go on after a failed run, so a Remove that
+  leaves an edited shared stub still takes out each folder's own, and the
+  first failure is shown. A folder run's lines about the first run's
+  targets (`Up to date` for the shared stub just written) are left out.
+  Each button shows one line per run, `CLAUDE_CONFIG_DIR=<folder> timber
+  skills ...` for a folder (`agentSkillCommand`). Settings, Agents reads the
+  skill again whenever the saved rows change, by their contents. The
+  window allows the reading 2 minutes and a change 4, as each run may take
+  30 seconds. Codex and Grok read the
+  shared `~/.agents/skills` folder whatever `CODEX_HOME` or `GROK_HOME`
+  says, so only Claude Code's folder varies. The mock gives each Claude Code
+  row's folder a target of its own, from the mock's saved preferences.
 - **Pin.** `timber-pin.json` names Timber 0.5.0, the first release with
   `skills`. The required version stays 0.3.0: a Timber without `skills`
   only hides the group.

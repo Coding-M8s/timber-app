@@ -99,9 +99,13 @@ const PLAIN_ARGUMENT = /^[A-Za-z0-9_@%+=:,./-]+$/;
  * Timber is always run from the argument array, never from this text.
  */
 export function describeTimberCommand(timberArguments: readonly string[]): string {
-	const shown = timberArguments.map(argument =>
-		PLACEHOLDERS.includes(argument) || PLAIN_ARGUMENT.test(argument) ? argument : `'${argument.replaceAll("'", `'\\''`)}'`);
+	const shown = timberArguments.map(argument => PLACEHOLDERS.includes(argument) ? argument : shownWord(argument));
 	return ["timber", ...shown].join(" ");
+}
+
+/** One word as a POSIX shell would need it quoted, for reading only. */
+export function shownWord(word: string): string {
+	return PLAIN_ARGUMENT.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
 /**

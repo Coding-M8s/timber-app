@@ -544,14 +544,19 @@ function defaultsOrBlocked(unread: boolean, repositoryDefaults: NonNullable<Agen
  * Each agent found is asked again whether it is signed in, with its own status command, which its line shows.
  * Each agent's status hook is read again too: a file may have changed since. So is Timber's agent skill, with `timber skills status`. Nothing is written.
  */
-function useAgentChecks(store: AppStore): void {
+function useAgentChecks(store: AppStore, saved: readonly AgentSetting[]): void {
 	useEffect(() => {
 		void store.locateAgents();
 		void store.loadAgentSignIns();
 		void store.loadStatusHooks();
 		void store.loadAgentUsageKeys();
-		void store.loadAgentSkill();
 	}, [store]);
+	// The skill goes to each Claude Code row's Config folder too, so it is read again whenever the saved rows change (issue 776),
+	// by what they hold: a save of other preferences gives the same rows anew.
+	const rows = JSON.stringify(saved);
+	useEffect(() => {
+		void store.loadAgentSkill();
+	}, [store, rows]);
 }
 
 /** The rows as drawn from what is saved, and the draft of them the person edits. */
@@ -567,7 +572,7 @@ function useAgentDrafts(saved: readonly AgentSetting[]) {
 export function AgentsSection() {
 	const store = useStore();
 	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents, agentUsageKeys, agentSkill } = useAppState();
-	useAgentChecks(store);
+	useAgentChecks(store, saved);
 	const { fromSaved, drafts, save, change, commit, reset } = useAgentDrafts(saved);
 	const multiplexerNames = useAppState().preferences.multiplexers.map(multiplexer => multiplexer.name);
 

@@ -12618,6 +12618,27 @@ On 2026-12-06, Pop!_OS 24.04 (COSMIC) on Linux x64 with Bun 1.4.5, Git
   watched running `timber new` with the app selecting it. Windows (`Path`,
   `;`) is covered by tests only; macOS is untried.
 
+## The agent skill in each Claude Code Config folder (issue 776)
+
+On 2026-12-11, Linux x64 with Bun 1.4.5 and Timber 0.5.2 on PATH.
+
+- Timber 0.5.2 run by hand with `HOME` on a scratch folder: `skills status
+  --global --json` with `CLAUDE_CONFIG_DIR` set put the `claude` target in
+  that folder's `skills/timber/SKILL.md`; `CODEX_HOME` and `GROK_HOME` moved
+  no target, so Codex and Grok read the shared folder only.
+- `bun run test tests/agent-skill.test.ts tests/agent-skill-ui.test.tsx
+  tests/agents.test.tsx tests/store.test.ts tests/mock.test.ts
+  tests/timber-result-parse.test.ts`: 200 passed, 0 failed, including the
+  real Timber installing the stub in both `~/.claude` and a row's
+  `~/.claude-personal` and removing both, and a stand-in Timber recording
+  `CLAUDE_CONFIG_DIR` per run: one run with no Config folder, one more for
+  rows sharing a folder, a Remove that goes on after an edited shared stub.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues in 18 changed files.
+- Not run: the desktop window, so Settings, Agents was not seen in the app
+  itself. macOS and Windows are untried.
+
 ## Working agents: agents typed into a Terminal chip (issue 693)
 
 Run for agents typed into a Terminal chip among the working agents (issue

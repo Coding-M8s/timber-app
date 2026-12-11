@@ -8,11 +8,12 @@ import { createMockAgentSkill } from "../src/mainview/engine/mock-agent-skill";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import type { AgentSetting } from "../src/shared/agent";
-import type { AgentSkillResult, AgentSkillTarget, AgentSkillView } from "../src/shared/agent-skill";
+import { type AgentSkillResult, type AgentSkillTarget, type AgentSkillView, agentSkillCommand } from "../src/shared/agent-skill";
 
 const shared = (more: Partial<AgentSkillTarget> = {}): AgentSkillTarget => ({ id: "shared", agents: ["codex", "gemini"], path: "/home/you/.agents/skills/timber/SKILL.md", detected: true, state: "missing", ...more });
 const claude = (more: Partial<AgentSkillTarget> = {}): AgentSkillTarget => ({ id: "claude", agents: ["claude"], path: "/home/you/.claude/skills/timber/SKILL.md", detected: true, state: "missing", ...more });
-const status = (...targets: AgentSkillTarget[]): AgentSkillView => ({ kind: "status", status: { timberVersion: "0.5.0", targets } });
+const status = (...targets: AgentSkillTarget[]): AgentSkillView => ({ kind: "status", status: { timberVersion: "0.5.0", targets, configFolders: targets.flatMap(target => target.configFolder === undefined ? [] : [target.configFolder]) } });
+const personal = (more: Partial<AgentSkillTarget> = {}): AgentSkillTarget => claude({ path: "/home/you/.claude-personal/skills/timber/SKILL.md", configFolder: "/home/you/.claude-personal", ...more });
 const never = async (): Promise<AgentSkillResult> => {
 	throw new Error("not run");
 };
@@ -51,6 +52,22 @@ describe("the Agent skill group's words", () => {
 		]);
 	});
 
+	test("each Claude Code Config folder has its own line, and the buttons show a command per folder", () => {
+		const model = describeAgentSkill(status(shared({ state: "current" }), claude({ state: "current" }), personal(), personal({ path: "/srv/claude/skills/timber/SKILL.md", configFolder: "/srv/claude", detected: false })))!;
+		expect(model.lines.slice(1)).toEqual([
+			{ id: "claude", label: "Claude Code", text: "Installed.", path: "/home/you/.claude/skills/timber/SKILL.md", tone: "hint" },
+			{ id: "claude", label: "Claude Code (/home/you/.claude-personal)", text: "Not installed.", path: "/home/you/.claude-personal/skills/timber/SKILL.md", tone: "hint" },
+			{ id: "claude", label: "Claude Code (/srv/claude)", text: "Not installed. The folder /srv/claude does not exist, so Install skips it.", path: "/srv/claude/skills/timber/SKILL.md", tone: "hint" },
+		]);
+		expect(model.buttons).toEqual([
+			{ action: "install", label: "Install", command: "timber skills install --global\nCLAUDE_CONFIG_DIR=/home/you/.claude-personal timber skills install --global\nCLAUDE_CONFIG_DIR=/srv/claude timber skills install --global" },
+			{ action: "remove", label: "Remove", command: "timber skills remove --global\nCLAUDE_CONFIG_DIR=/home/you/.claude-personal timber skills remove --global\nCLAUDE_CONFIG_DIR=/srv/claude timber skills remove --global" },
+		]);
+		const states = (state: AgentSkillTarget["state"]) => describeAgentSkill(status(shared({ state: "current" }), claude({ state: "current" }), personal({ state })))!;
+		expect(states("outdated").lines[2]).toMatchObject({ text: "From an older Timber. Update replaces it.", tone: "warning" });
+		expect(states("modified").lines[2]!.tone).toBe("warning");
+	});
+
 	test("a status that could not be read shows why, with no buttons", () => {
 		const failure = { command: "timber skills status --global --json", diagnostic: "could not read the home folder", output: null };
 		expect(describeAgentSkill({ kind: "failed", failure })).toEqual({ lines: [], notice: null, failure, buttons: [] });
@@ -63,6 +80,13 @@ describe("the Agent skill group as drawn", () => {
 		expect(markup).toContain("Agent skill");
 		expect(markup).toMatch(/<pre id="([^"]+)-install" class="dialog-command" aria-label="Command Install runs">timber skills install --global<\/pre><button type="button" class="button quiet" aria-describedby="\1-install">Install<\/button>/);
 		expect(markup).toContain("<code>/home/you/.claude/skills/timber/SKILL.md</code>");
+	});
+
+	test("several commands are named as such, and lines for the same agent are told apart by path", () => {
+		const markup = renderToStaticMarkup(<AgentSkillGroup view={status(shared(), claude(), personal())} onRun={never} />);
+		expect(markup).toContain(`aria-label="Commands Install runs">timber skills install --global\nCLAUDE_CONFIG_DIR=/home/you/.claude-personal timber skills install --global</pre>`);
+		expect(markup).toContain("Claude Code (/home/you/.claude-personal)");
+		expect(markup).toContain("<code>/home/you/.claude-personal/skills/timber/SKILL.md</code>");
 	});
 
 	test("draws nothing, and no error, for a Timber without skills", () => {
@@ -107,6 +131,33 @@ describe("the mock engine and the store", () => {
 		const removed = await store.changeAgentSkill("remove");
 		expect(removed).toMatchObject({ outcome: "failed", said: ["Removed /home/you/.claude/skills/timber/SKILL.md"] });
 		expect(store.getState().agentSkill).toMatchObject({ status: { targets: [{ state: "modified" }, { state: "missing" }] } });
+	});
+
+	test("a saved Claude Code row's Config folder gets its own target in the mock, and Install and Remove take it in", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine);
+		await store.loadAgentSkill();
+		expect(store.getState().agentSkill).toMatchObject({ status: { configFolders: [] } });
+		const agents: AgentSetting[] = [
+			{ name: "Claude Code", command: "claude" },
+			{ name: "Personal", command: "claude-personal", agent: "claude", configFolder: "~/.claude-personal" },
+			{ name: "Personal too", command: "claude", configFolder: "/home/you/.claude-personal" },
+			{ name: "Work", command: "claude", configFolder: "~/.claude-work" },
+		];
+		await engine.savePreferences({ agents });
+		await store.loadAgentSkill();
+		const read = store.getState().agentSkill;
+		expect(read).toMatchObject({ status: { configFolders: ["/home/you/.claude-personal", "/home/you/.claude-work"] } });
+		expect(describeAgentSkill(read)!.lines.map(line => line.label)).toEqual(["Shared folder", "Claude Code", "Claude Code (/home/you/.claude-personal)", "Claude Code (/home/you/.claude-work)"]);
+
+		const installed = await store.changeAgentSkill("install");
+		expect(installed).toMatchObject({ outcome: "done", command: agentSkillCommand("install", ["/home/you/.claude-personal", "/home/you/.claude-work"]) });
+		expect(installed.said).toContain("Wrote /home/you/.claude-personal/skills/timber/SKILL.md");
+
+		engine.setAgentSkill({ target: "claude", configFolder: "/home/you/.claude-work", state: "modified" });
+		const removed = await store.changeAgentSkill("remove");
+		expect(removed.outcome).toBe("failed");
+		expect(store.getState().agentSkill).toMatchObject({ status: { targets: [{ state: "missing" }, { state: "missing" }, { state: "missing" }, { state: "modified" }] } });
 	});
 
 	test("an older answer than the one shown is dropped", async () => {
