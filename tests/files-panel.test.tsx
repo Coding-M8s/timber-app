@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { keyboardToFileTree } from "../src/mainview/components/FilesPanel";
+import { NewFileBox } from "../src/mainview/components/NewFileBox";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { treeRows } from "../src/mainview/file-tree";
 import { COLLAPSE_FOLDERS_LABEL, FILES_NOT_READ, NEW_FILE_LABEL, NO_FOLDER_OPEN, collapseUnavailable, newFileUnavailable, takesFilesPanelKey } from "../src/mainview/files-panel-format";
@@ -539,5 +540,17 @@ describe("New file in the file explorer (issue 755)", () => {
 		expect(await store.createFile(PRIMARY.id, "README.md")).toBe("README.md is there already. Nothing was made.");
 		expect(await store.createFile(PRIMARY.id, "a|b.md")).toBe("a|b.md has |, which Windows does not allow in a name. Nothing was made.");
 		expect(store.getState().files).toEqual({});
+	});
+});
+
+describe("the New file box, drawn", () => {
+	test("is a row of the tree with the plain file icon, a named field that takes the keyboard, and no problem yet", () => {
+		const markup = renderToStaticMarkup(<NewFileBox folder="docs" level={2} appearance="dark" onCreate={async () => null} onCancel={() => {}} />);
+		expect(markup).toContain('<li role="none" class="files-tree-row files-tree-new" style="padding-inline-start:20px">');
+		expect(markup).toContain('aria-label="Name of the new file in docs"');
+		expect(markup).toContain('aria-invalid="false"');
+		expect(markup).not.toContain("aria-describedby");
+		expect(markup).toContain("files-tree-icon");
+		expect(markup).not.toContain("files-tree-new-problem");
 	});
 });

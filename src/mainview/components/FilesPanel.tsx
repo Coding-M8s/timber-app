@@ -15,7 +15,7 @@ import { useAppState, useStore } from "../store/react";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { type AppState, selectedWorktree, shownDoc } from "../store/state";
 import type { AppStore } from "../store/store";
-import { describeTreeEntry, hasTreeModifier, newFileFolder, treeRowPlace } from "./files-panel-parts";
+import { describeTreeEntry, focusAfterRows, hasTreeModifier, newFileFolder, treeRowPlace } from "./files-panel-parts";
 import { NewFileBox } from "./NewFileBox";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { PanelEmpty, PanelError, PanelFilter, PanelLoading } from "./SidePanelStates";
@@ -97,16 +97,11 @@ function useKeptFocus(rows: TreeRow[], worktreeId: string | null, treeRef: RefOb
 	const wanted = useRef<string | null>(null);
 	const current = keptFocus(lastRows.current, rows, focused);
 	useEffect(() => {
-		const before = lastRows.current;
+		const { focus, reached, follow } = focusAfterRows(lastRows.current !== rows, rows, current, wanted.current);
 		lastRows.current = rows;
-		if (wanted.current !== null && rows.some(row => row.id === wanted.current)) {
-			setFocused(wanted.current);
-			wanted.current = null;
-			return;
-		}
-		if (current !== focused) setFocused(current);
-		if (before === rows || current === null) return;
-		keyboardFollows(treeRef.current, current);
+		if (reached) wanted.current = null;
+		if (focus !== focused) setFocused(focus);
+		if (follow) keyboardFollows(treeRef.current, focus!);
 	});
 	// Another worktree selected: start again from its first row.
 	useEffect(() => {
