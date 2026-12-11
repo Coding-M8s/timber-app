@@ -1,6 +1,8 @@
 import type { FolderEntry } from "../../shared/worktree-folders";
 import { type RowMark, type TreeMarks, describeRowMark, rowMark } from "../file-marks";
 import type { TreeRow } from "../file-tree";
+import { NEW_FILE_NAME_LABEL } from "../files-panel-format";
+import { newFilePath, newFilePathProblem } from "../../shared/new-file";
 
 /**
  * What one entry row of the file explorer says about itself, worked out from
@@ -57,6 +59,43 @@ export function newFileFolder(rows: readonly TreeRow[], chosen: string | null, o
 	const file = row?.kind === "entry" ? row.entry.path : openPath;
 	const slash = file?.lastIndexOf("/") ?? -1;
 	return slash === -1 ? "" : file!.slice(0, slash);
+}
+
+/**
+ * What the tree's focus does after its rows were drawn: the row to focus,
+ * whether the row asked for ahead (`wanted`, as a new file before its
+ * folder is read again) was reached and is done, and whether the keyboard
+ * follows the focus. A wanted row wins once it shows; otherwise the kept
+ * row (`current`, from `keptFocus`) stays, and the keyboard follows it only
+ * when the rows changed.
+ */
+export function focusAfterRows(rowsChanged: boolean, rows: readonly TreeRow[], current: string | null, wanted: string | null): { focus: string | null; reached: boolean; follow: boolean } {
+	if (wanted !== null && rows.some(row => row.id === wanted)) return { focus: wanted, reached: true, follow: false };
+	return { focus: current, reached: false, follow: rowsChanged && current !== null };
+}
+
+/** What a key does in the New file box: Escape cancels, Enter makes the file unless one is being made, and the rest type. */
+export function newFileBoxKey(key: string, busy: boolean): "cancel" | "submit" | null {
+	if (key === "Escape") return "cancel";
+	return key === "Enter" && !busy ? "submit" : null;
+}
+
+/** Whether leaving the New file box cancels it: only when it is empty and nothing is being made. */
+export const cancelsOnLeave = (name: string, busy: boolean) => name.trim() === "" && !busy;
+
+/** The New file box's name for a screen reader, with the folder it is in. */
+export function newFileBoxLabel(folder: string): string {
+	return folder === "" ? NEW_FILE_NAME_LABEL : `${NEW_FILE_NAME_LABEL} in ${folder}`;
+}
+
+/** The name whose icon the New file box shows: the last part of what is typed, "" before anything is. */
+export const newFileIconName = (typed: string) => typed.trim().split("/").pop() ?? "";
+
+/** The path to make from the box, or why not: an empty name is said as one, not as an empty part after the folder. */
+export function newFileSubmit(folder: string, typed: string): { path: string } | { problem: string } {
+	const path = newFilePath(folder, typed);
+	const problem = newFilePathProblem(typed.trim() === "" ? "" : path);
+	return problem === null ? { path } : { problem };
 }
 
 /** Whether a key comes with Alt, Ctrl, or Cmd, which the tree leaves to others. */

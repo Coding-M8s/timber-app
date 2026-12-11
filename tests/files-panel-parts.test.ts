@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { describeTreeEntry, hasTreeModifier, newFileFolder, treeIndent, treeRowPlace } from "../src/mainview/components/files-panel-parts";
+import { cancelsOnLeave, describeTreeEntry, focusAfterRows, hasTreeModifier, newFileBoxKey, newFileBoxLabel, newFileFolder, newFileIconName, newFileSubmit, treeIndent, treeRowPlace } from "../src/mainview/components/files-panel-parts";
 import { MAX_FILTERED_FILES, describeNoFilteredFiles, filesBody, filteredFileRows } from "../src/mainview/files-panel-format";
 import { type WorktreeTree, treeRows } from "../src/mainview/file-tree";
 import type { TreeMarks } from "../src/mainview/file-marks";
@@ -138,5 +138,51 @@ describe("where the New file box opens", () => {
 	test("in the worktree's own folder when nothing is chosen or open", () => {
 		expect(newFileFolder(rows, null, null)).toBe("");
 		expect(newFileFolder(rows, "gone/file.ts", null)).toBe("");
+	});
+});
+
+describe("the tree's focus after its rows were drawn", () => {
+	const rows = treeRows({
+		repository: "/r", worktree: "/w", expanded: [],
+		listings: { "": { entries: [entry("README.md"), entry("new.md")], more: 0, reading: false, failure: null } },
+	});
+
+	test("a row asked for ahead is focused once it shows, and the keyboard stays where it is", () => {
+		expect(focusAfterRows(true, rows, "README.md", "new.md")).toEqual({ focus: "new.md", reached: true, follow: false });
+	});
+
+	test("until then, the kept row stays, and the keyboard follows it only when the rows changed", () => {
+		expect(focusAfterRows(true, rows, "README.md", "later.md")).toEqual({ focus: "README.md", reached: false, follow: true });
+		expect(focusAfterRows(false, rows, "README.md", null)).toEqual({ focus: "README.md", reached: false, follow: false });
+		expect(focusAfterRows(true, [], null, null)).toEqual({ focus: null, reached: false, follow: false });
+	});
+});
+
+describe("the New file box's parts", () => {
+	test("Escape cancels, Enter makes the file unless one is being made, other keys type", () => {
+		expect(newFileBoxKey("Escape", false)).toBe("cancel");
+		expect(newFileBoxKey("Escape", true)).toBe("cancel");
+		expect(newFileBoxKey("Enter", false)).toBe("submit");
+		expect(newFileBoxKey("Enter", true)).toBeNull();
+		expect(newFileBoxKey("ArrowDown", false)).toBeNull();
+	});
+
+	test("leaving it cancels only when it is empty and nothing is being made", () => {
+		expect(cancelsOnLeave("  ", false)).toBe(true);
+		expect(cancelsOnLeave("", true)).toBe(false);
+		expect(cancelsOnLeave("a.md", false)).toBe(false);
+	});
+
+	test("its name says the folder, and its icon goes by the last part typed", () => {
+		expect(newFileBoxLabel("")).toBe("Name of the new file");
+		expect(newFileBoxLabel("docs")).toBe("Name of the new file in docs");
+		expect(newFileIconName("")).toBe("");
+		expect(newFileIconName(" src/util/new.ts ")).toBe("new.ts");
+	});
+
+	test("Enter makes the path in its folder, or says why not; an empty name is said as one", () => {
+		expect(newFileSubmit("docs", " a/b.md ")).toEqual({ path: "docs/a/b.md" });
+		expect(newFileSubmit("docs", "")).toEqual({ problem: "Type a name for the new file." });
+		expect(newFileSubmit("", "a|b")).toEqual({ problem: "a|b has |, which Windows does not allow in a name." });
 	});
 });
