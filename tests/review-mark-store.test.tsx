@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { createMockEngine } from "../src/mainview/engine/mock";
-import { MOCK_REVIEW_WORKTREE } from "../src/mainview/engine/mock-review-artifacts";
+import { MOCK_REVIEW_WORKTREE, sampleReviewRound } from "../src/mainview/engine/mock-review-artifacts";
 import { createAppStore } from "../src/mainview/store/store";
 
 /**
@@ -123,8 +123,10 @@ describe("a click on the new round's chip", () => {
 		expect(render(again)).not.toContain("row-new-review");
 	});
 
-	test("still shows the tab when the selection's own look at the review takes the place of the click's read", async () => {
+	test.each([true, false])("still shows the tab when the selection's own look at the review takes the place of the click's read (background fetching %p)", async background => {
 		const { engine, store, id } = await unread();
+		await store.savePreferences({ fetch: { ...store.getState().preferences.fetch, background } });
+		expect(store.getState().preferences.fetch.background).toBe(background);
 		// The second read, the look's, answers only after the click's read is over, as over a real engine it may.
 		const read = engine.readReview.bind(engine);
 		let reads = 0;
@@ -171,12 +173,40 @@ describe("a click on the new round's chip", () => {
 		expect(engine.seenReviewRounds()).toEqual([{ repository: TIMBER, branch, round }]);
 	});
 
-	test("shows nothing on a worktree whose review has no round", async () => {
-		const { store } = await unread();
-		const other = store.getState().selection!.worktree;
-		store.showTab("workspace");
-		store.showReview(other);
+	/** Another worktree of the review's repository with a branch, which has no review. */
+	const another = (store: ReturnType<typeof createAppStore>) =>
+		store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.find(worktree => worktree.path !== MOCK_REVIEW_WORKTREE && !worktree.primary && worktree.branch !== null)!;
+
+	test("on a round that is on the review remote only, brings it with a sync and then shows the tab", async () => {
+		const { engine, store, id: elsewhere } = await unread();
+		const worktree = another(store);
+		store.select(elsewhere);
+		engine.publishReviewRound(worktree.path, sampleReviewRound(1));
+		expect(engine.markNewReview(TIMBER, worktree.branch!, 1, "bob")).toBe(true);
 		await settle();
+		store.showReview(worktree.id);
+		store.lookReview(TIMBER, worktree.id);
+		await settle();
+		expect(store.getState().tab).toBe("review");
+		expect(store.getState().reviewTabs[worktree.id]!.record!.round).toBe(1);
+		expect(engine.seenReviewRounds()).toEqual([{ repository: TIMBER, branch: worktree.branch!, round: 1 }]);
+	});
+
+	test("shows nothing on a worktree whose review has no round, even after a sync", async () => {
+		const { engine, store } = await unread();
+		const worktree = another(store);
+		store.showReview(worktree.id);
+		await settle();
+		expect(store.getState().selection?.worktree).toBe(worktree.id);
+		// The click read and synced it.
+		expect(engine.reviewRuns().filter(run => run.worktree === worktree.path).map(run => run.action)).toContain("sync");
+		expect(store.getState().reviewTabs[worktree.id]!.record!.round).toBeNull();
+		expect(store.getState().tab).toBe("workspace");
+		// A round published later, and brought by a fetch's sync, does not pull the tab over.
+		engine.publishReviewRound(worktree.path, sampleReviewRound(1));
+		await store.syncReview(worktree.id);
+		await settle();
+		expect(store.getState().reviewTabs[worktree.id]!.record!.round).toBe(1);
 		expect(store.getState().tab).toBe("workspace");
 	});
 });

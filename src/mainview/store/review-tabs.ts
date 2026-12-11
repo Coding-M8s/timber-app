@@ -66,10 +66,12 @@ export interface ReviewTabs {
 	/**
 	 * Show a worktree's Review tab at its latest round, for a click on its row's
 	 * new-round chip (issue 745): at once when its review was read, else as
-	 * soon as the current read or sync of it brings a round. Nothing shows when
-	 * it brings none, or fails.
+	 * soon as a read or sync of it brings a round. A round on the review remote
+	 * only comes with a sync, so with background fetching on one follows a read
+	 * that brought none. Nothing shows when neither brings a round, or the
+	 * current one fails.
 	 */
-	reveal(repository: string, worktreeId: string, path: string, branch: string): Promise<void>;
+	reveal(repository: string, worktreeId: string, path: string, branch: string, background: boolean): Promise<void>;
 }
 
 const emptyTab = (repository: string, path: string, branch: string): ReviewTab => ({ repository, path, branch, record: null, problem: null, syncing: false, syncFailure: null, syncedAt: null, round: null, pending: {} });
@@ -96,9 +98,9 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	/** The latest listed round each worktree's tab was brought up to, by `catchUp`. */
 	const caughtUp = new Map<string, number>();
 	/**
-	 * Worktrees whose Review tab shows once a round is read, by `reveal`. The
-	 * current answer settles it, whoever asked: a read the selection started
-	 * may take the place of reveal's own.
+	 * Worktrees whose Review tab shows once a round is read, by `reveal`, until
+	 * its reads end. The current answer with a round shows it, whoever asked:
+	 * a read the selection started may take the place of reveal's own.
 	 */
 	const revealing = new Set<string>();
 
@@ -123,7 +125,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		const round = current.round !== null && record.rounds.includes(current.round.round) && current.round.round !== record.round ? current.round : null;
 		change(worktreeId, { record, problem: null, round, ...patch });
 		showWanted(worktreeId, record);
-		if (revealing.delete(worktreeId) && record.round !== null) deps.showTab?.(worktreeId);
+		if (record.round !== null && revealing.delete(worktreeId)) deps.showTab?.(worktreeId);
 	};
 
 	/** A review link waits for this worktree: once its review has a round, the tab shows, at the round asked for when there is one. */
@@ -363,7 +365,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			const record = tab(worktreeId)?.record;
 			return record && record.round !== null ? [...record.rounds] : null;
 		},
-		async reveal(repository, worktreeId, path, branch) {
+		async reveal(repository, worktreeId, path, branch, background) {
 			if (state().reviewUnsupported) return;
 			tabFor(repository, worktreeId, path, branch);
 			const current = tab(worktreeId);
@@ -374,7 +376,15 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 				return;
 			}
 			revealing.add(worktreeId);
-			await read(worktreeId);
+			try {
+				await read(worktreeId);
+				// No round yet: the round may be on the review remote only, or another read's answer may have taken the place of this one.
+				// With background fetching on, a sync brings it, as the catch-up does; else a read once more is the newest.
+				if (revealing.has(worktreeId)) await (background ? sync(worktreeId, true) : read(worktreeId));
+			} finally {
+				// A round that comes later, from a fetch, does not pull the tab over.
+				revealing.delete(worktreeId);
+			}
 		},
 	};
 }

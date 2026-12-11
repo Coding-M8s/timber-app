@@ -4430,7 +4430,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const selection = state.selection;
 		const worktree = selection?.worktree === worktreeId ? worktreeOf(selection.repository, worktreeId) : undefined;
 		if (!selection || !worktree?.branch || !timberReady(state)) return;
-		void reviewTabs.reveal(selection.repository, worktreeId, worktree.path, worktree.branch).then(() => catchUpReview());
+		void reviewTabs.reveal(selection.repository, worktreeId, worktree.path, worktree.branch, state.preferences.fetch.background).then(() => catchUpReview());
 	}
 
 	function select(worktreeId: string): void {

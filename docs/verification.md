@@ -14307,11 +14307,16 @@ and Antigravity CLI (`agy`) 1.5.29:
   shows its Review tab at round 2, the latest, which is told seen, the
   chip goes, and a new store on the same engine (a restart) shows no chip;
   the tab still shows when the Workspace's own look at the review answers
-  after the click's read is over (this test fails when the click's want is
-  cleared as its own read returns); on the selected worktree it switches
-  from the Workspace tab at once and puts the issues board away; it shows
-  the latest round, not an older one picked before; and a worktree whose
-  review has no round shows nothing.
+  after the click's read is over, with background fetching on and off; a
+  round on the review remote only is brought by a sync and then shows; on
+  the selected worktree it switches from the Workspace tab at once and puts
+  the issues board away; it shows the latest round, not an older one picked
+  before; and on a worktree whose review has no round the click reads and
+  syncs, shows nothing, and a round a later sync brings does not pull the
+  tab over. Three mutations of `reveal` each fail these tests: any answer
+  clearing the request (fails the remote-only case), clearing it once the
+  click's own read returns (fails the late-look and remote-only cases),
+  and never clearing it (fails the later-sync case).
 - `tests/worktree-row.test.tsx`: with `onShowReview` the chip is wrapped
   as it was drawn, in `row-review-pick`, with no tabindex, role, or button,
   and the row's description is unchanged; its click stops propagation,
@@ -14325,7 +14330,7 @@ and Antigravity CLI (`agy`) 1.5.29:
   review-tabs, review-link-store, review-tab-view, reviews-seen,
   repository-groups-sidebar, repository-section-parts, phone-rows,
   row-progress, store, review-chip-click-browser, review-tab-browser, and
-  sidebar-row-width-browser: 247 pass, 36 skip (browser tests, no browser
+  sidebar-row-width-browser: 249 pass, 36 skip (browser tests, no browser
   installed), 0 fail.
 - `bun run typecheck` and `bun run check:fallow:quick`: pass. `bunx
   --no-install fallow audit --base origin/main`: no introduced issues; one
