@@ -1000,7 +1000,7 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 	const { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap, comments } = useNotesHere({ store, state, worktree, view, file, body });
 	const noting = notingFor({ worktree, comparison, file, fileNotes, comments: comments.placed, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap });
 	const sections = useShownSections(view.diff, view.unchanged, gapShown);
-	const find = useDiffFind({ store, sections, layout: shown.layout, section, body, shownWith: [view.selected, view.compared] });
+	const find = useDiffFind({ store, sections, layout: shown.layout, section, body, shownWith: [fileKey(file), view.compared] });
 	return (
 		<section className="changes-diff" ref={section} data-layout={shown.layout} aria-label={`Diff of ${file.path}`} onKeyDown={event => onDiffFindKey(find, event)}>
 			{diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose })}
