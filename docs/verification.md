@@ -14090,3 +14090,13 @@ Run on 2026-12-11, Linux x64 with Bun 1.4.5 and Chromium, in the worktree:
   and Disconnect Slack by keyboard.
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: passed.
+
+### The side panel after all five steps (issue 757)
+
+- `bun run test $(grep -l '<App\b\|<App />\|App }' tests/*.tsx tests/*.ts | grep -v browser)`:
+  "Ran 2099 tests across 94 files", 0 failed.
+- The 75 browser test files that resize the window, measure layout, or
+  touch the side panel (chosen as in the first step): "Ran 500 tests across
+  75 files", 0 failed.
+- Not run: the full suite, `bun run check:fallow` with coverage, and a
+  desktop build. Only Linux with Chromium was used.
