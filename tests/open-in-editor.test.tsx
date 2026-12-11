@@ -14,6 +14,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
 import { defaultFetchSetting } from "../src/shared/fetch-setting";
 import { defaultPullConfirmSetting } from "../src/shared/pull-confirm-setting";
+import { defaultAgentReviewSetting } from "../src/shared/agent-review-setting";
 import { defaultReviewDeleteSetting } from "../src/shared/review-delete-setting";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { defaultThemeChoice } from "../src/shared/theme";
@@ -400,7 +401,7 @@ describe("the Editor section of Settings", () => {
 		expect(markup).toContain('<h3 id="');
 		expect(markup).toMatch(/class="settings-section-title">Editor</);
 		await store.savePreferences({ editor: { command: "zed", terminal: false } });
-		expect(await engine.loadPreferences()).toEqual({ sidebarSide: "left", sidePanelSide: "right" as const, planLimitsPlace: "title-bar" as const, agentChipsPlace: "right" as const, planLimitsColors: {}, showIgnoredFiles: true, focusAfterStartWork: true, copyOnSelect: true, tags: writeTags(DEFAULT_TAGS), mergedName: "purple" as const, editor: { command: "zed", terminal: false }, agents: DEFAULT_AGENTS, multiplexers: MULTIPLEXER_PRESETS, generateWith: "", idleSleep: 0 as const, chops: [], useChops: true, chopOrder: {}, fileChopSounds: {}, playChopSounds: true, shortcuts: {}, fetch: defaultFetchSetting(), pull: defaultPullConfirmSetting(), reviewDelete: defaultReviewDeleteSetting(), zoom: 1, reviewTextSize: 1, theme: defaultThemeChoice(), customThemes: [], terminal: defaultTerminalAppearance(), sessionNames: "plain" as const, statusNotifications: true, notifyStates: ["needs-you", "done", "error", "crashed"] as const, sounds: defaultStateSounds(), dmabuf: "auto" as const, keepSessions: false, timber: { kind: "bundled" as const } });
+		expect(await engine.loadPreferences()).toEqual({ sidebarSide: "left", sidePanelSide: "right" as const, planLimitsPlace: "title-bar" as const, agentChipsPlace: "right" as const, planLimitsColors: {}, showIgnoredFiles: true, focusAfterStartWork: true, copyOnSelect: true, tags: writeTags(DEFAULT_TAGS), mergedName: "purple" as const, editor: { command: "zed", terminal: false }, agents: DEFAULT_AGENTS, multiplexers: MULTIPLEXER_PRESETS, generateWith: "", idleSleep: 0 as const, chops: [], useChops: true, chopOrder: {}, fileChopSounds: {}, playChopSounds: true, shortcuts: {}, fetch: defaultFetchSetting(), pull: defaultPullConfirmSetting(), reviewDelete: defaultReviewDeleteSetting(), agentReviews: defaultAgentReviewSetting(), zoom: 1, reviewTextSize: 1, theme: defaultThemeChoice(), customThemes: [], terminal: defaultTerminalAppearance(), sessionNames: "plain" as const, statusNotifications: true, notifyStates: ["needs-you", "done", "error", "crashed"] as const, sounds: defaultStateSounds(), dmabuf: "auto" as const, keepSessions: false, timber: { kind: "bundled" as const } });
 	});
 });
 

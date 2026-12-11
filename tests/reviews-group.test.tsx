@@ -8,6 +8,12 @@ import {
 	REVIEW_DELETE_LIMIT, defaultReviewDeleteSetting, forgetReviewDeleteRepository, readReviewDeleteSetting, reviewDeleteChoice, withReviewDeleteChoice,
 } from "../src/shared/review-delete-setting";
 import type { RemoteReview, ReviewList } from "../src/shared/timber-reviews";
+import { AgentReviewsGroupView } from "../src/mainview/components/settings/AgentReviewsGroup";
+import { AGENT_REVIEWS_TEXT } from "../src/mainview/components/settings/agent-reviews-text";
+import { type AgentReviewSetting, agentReviewVariables, defaultAgentReviewSetting, readAgentReviewSetting } from "../src/shared/agent-review-setting";
+import { applyPreferenceChange, defaultPreferences } from "../src/shared/preferences";
+import type { SectionSave } from "../src/mainview/components/settings/SettingsSection";
+import { until } from "./support/runtime";
 
 /** Settings, Repository, Reviews (issue 688). */
 
@@ -45,6 +51,59 @@ describe("\"Delete my review on Done\"", () => {
 		expect(readReviewDeleteSetting({ always: "/work/a" })).toBeUndefined();
 		expect(readReviewDeleteSetting([])).toBeUndefined();
 		expect(readReviewDeleteSetting({ always: Array.from({ length: REVIEW_DELETE_LIMIT + 1 }, (_, index) => `/work/${index}`) })).toBeUndefined();
+	});
+});
+
+describe("Settings, Agents, Agent reviews (issue 775)", () => {
+	const draw = (setting: AgentReviewSetting, save: SectionSave = { state: "idle" }) => renderToStaticMarkup(<AgentReviewsGroupView setting={setting} save={save} onChange={() => {}} />);
+	/** The switch whose label is `label`, as drawn. */
+	const switchOf = (markup: string, label: string) => {
+		const at = markup.indexOf(label);
+		return markup.slice(markup.lastIndexOf("<input", at), markup.indexOf(">", markup.lastIndexOf("<input", at)) + 1);
+	};
+
+	test("Timber reviews are on and publishing without asking is off by default", () => {
+		expect(defaultAgentReviewSetting()).toEqual({ timberReviews: true, publishWithoutAsking: false });
+		expect(defaultPreferences().agentReviews).toEqual(defaultAgentReviewSetting());
+		const markup = draw(defaultAgentReviewSetting());
+		expect(switchOf(markup, AGENT_REVIEWS_TEXT.timberReviews)).toContain('checked=""');
+		expect(switchOf(markup, AGENT_REVIEWS_TEXT.publish)).not.toContain("checked");
+		expect(switchOf(markup, AGENT_REVIEWS_TEXT.publish)).not.toContain("disabled");
+		expect(markup).not.toContain(AGENT_REVIEWS_TEXT.publishOff.replaceAll('"', "&quot;"));
+	});
+
+	test("says published reviews are readable by anyone with access to the repository, and that changes apply to new sessions", () => {
+		expect(AGENT_REVIEWS_TEXT.publishHint).toContain("review remote");
+		expect(AGENT_REVIEWS_TEXT.publishHint).toContain("Anyone with access to the repository can read a published review.");
+		expect(AGENT_REVIEWS_TEXT.description).toContain("Changes apply to sessions opened after them");
+		const markup = draw(defaultAgentReviewSetting());
+		expect(markup).toContain("Anyone with access to the repository can read a published review.");
+		expect(markup).toContain(AGENT_REVIEWS_TEXT.title);
+	});
+
+	test("with agent reviews off, the publish switch is disabled, says why, and keeps its saved value", () => {
+		const markup = draw({ timberReviews: false, publishWithoutAsking: true });
+		const publish = switchOf(markup, AGENT_REVIEWS_TEXT.publish);
+		expect(publish).toContain("disabled");
+		expect(publish).toContain('checked=""');
+		expect(markup).toContain(AGENT_REVIEWS_TEXT.publishOff.replaceAll('"', "&quot;"));
+		expect(agentReviewVariables({ timberReviews: false, publishWithoutAsking: true })).toEqual({ TIMBER_AGENT_REVIEWS: "off", TIMBER_REVIEW_PUBLISH: "ask" });
+	});
+
+	test("both switches wait while saving, and a failed save says why", () => {
+		const markup = draw(defaultAgentReviewSetting(), { state: "saving" });
+		expect(switchOf(markup, AGENT_REVIEWS_TEXT.timberReviews)).toContain("disabled");
+		expect(switchOf(markup, AGENT_REVIEWS_TEXT.publish)).toContain("disabled");
+		expect(draw(defaultAgentReviewSetting(), { state: "failed", message: "Could not write settings.json" })).toContain('role="alert">Could not write settings.json');
+	});
+
+	test("a saved value that cannot be read whole takes the defaults, never publishing without asking", () => {
+		expect(readAgentReviewSetting({ timberReviews: false, publishWithoutAsking: true })).toEqual({ timberReviews: false, publishWithoutAsking: true });
+		expect(readAgentReviewSetting({ publishWithoutAsking: true })).toBeUndefined();
+		expect(readAgentReviewSetting({ timberReviews: true, publishWithoutAsking: "yes" })).toBeUndefined();
+		expect(readAgentReviewSetting([true, true])).toBeUndefined();
+		expect(readAgentReviewSetting(null)).toBeUndefined();
+		expect(applyPreferenceChange(defaultPreferences(), { agentReviews: { timberReviews: true } as unknown as AgentReviewSetting }).unreadable).toEqual(["agentReviews"]);
 	});
 });
 
@@ -175,6 +234,41 @@ describe("the reviews, acted out by the mock as Timber would", () => {
 		engine.setReviewAuthorship(BILLING, "sign-in-needed");
 		const signIn = await store.listReviews(BILLING);
 		expect(signIn.ok && signIn.authorship?.diagnostic).toContain("BITBUCKET_API_TOKEN");
+	});
+
+	test("how agents review is saved in the preferences, and each new session is told it, as the main process tells it (issue 775)", async () => {
+		const { engine, store } = await started();
+		expect(store.getState().preferences.agentReviews).toEqual({ timberReviews: true, publishWithoutAsking: false });
+		/** What the session printed, once it printed `marker` and the prompt after it. */
+		const printedAfter = async (id: string, marker: string) => {
+			let data = "";
+			await until(async () => {
+				data = (await engine.readTerminal(id))!.data;
+				const at = data.lastIndexOf(marker);
+				return at >= 0 && data.indexOf("\r\n", at + marker.length) >= 0;
+			});
+			return data;
+		};
+		const told = async () => {
+			const opened = await engine.openTerminal({ repository: TIMBER, worktree: TIMBER, cols: 80, rows: 24 });
+			if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+			engine.writeTerminal(opened.session.id, "printenv\r");
+			return { id: opened.session.id, printed: await printedAfter(opened.session.id, "TIMBER_REVIEW_PUBLISH=") };
+		};
+		const first = await told();
+		expect(first.printed).toContain("TIMBER_AGENT_REVIEWS=on\r\nTIMBER_REVIEW_PUBLISH=ask\r\n");
+		expect((await store.savePreferences({ agentReviews: { timberReviews: true, publishWithoutAsking: true } })).outcome).toBe("saved");
+		expect((await told()).printed).toContain("TIMBER_AGENT_REVIEWS=on\r\nTIMBER_REVIEW_PUBLISH=auto\r\n");
+		// With agent reviews off, a session is told to ask, though the publish choice stays saved.
+		await store.savePreferences({ agentReviews: { timberReviews: false, publishWithoutAsking: true } });
+		expect(store.getState().preferences.agentReviews.publishWithoutAsking).toBe(true);
+		const off = await told();
+		expect(off.printed).toContain("TIMBER_AGENT_REVIEWS=off\r\nTIMBER_REVIEW_PUBLISH=ask\r\n");
+		engine.writeTerminal(off.id, "printenv TIMBER_REVIEW_PUBLISH\r");
+		expect(await printedAfter(off.id, "printenv TIMBER_REVIEW_PUBLISH\r\n")).toContain("printenv TIMBER_REVIEW_PUBLISH\r\nask\r\n");
+		// The session already running keeps what it started with.
+		engine.writeTerminal(first.id, "printenv TIMBER_REVIEW_PUBLISH\r");
+		expect(await printedAfter(first.id, "printenv TIMBER_REVIEW_PUBLISH\r\n")).toContain("printenv TIMBER_REVIEW_PUBLISH\r\nask\r\n");
 	});
 
 	test("the choice is saved in the app's preferences, by repository", async () => {

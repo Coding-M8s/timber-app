@@ -2691,7 +2691,15 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   Editor: the editor that "Open in editor" starts (see
   [opening a worktree in an editor](#opening-a-worktree-in-an-editor)).
   Agents: the coding agents the "+" menu starts (see
-  [agent sessions](#agent-sessions)). Chops: "Use chops" (`useChops`, on by
+  [agent sessions](#agent-sessions)), and the Agent reviews group (issue
+  775, `agentReviews`): "Agents write reviews as Timber reviews", on by
+  default, and "Publish agent reviews without asking", off by default and
+  disabled while the first is off, each saved as soon as it changes
+  (`AgentReviewsGroup.tsx`). They are app-wide, so they sit here rather
+  than in Repository's Reviews group; new sessions get them as variables
+  (see "How agents review" under Timber in sessions and the agent skill),
+  and a saved value that cannot be read whole takes the defaults.
+  Chops: "Use chops" (`useChops`, on by
   default), "Play each chop's sound" (`playChopSounds`, on by default), and
   the person's saved commands and prompts (see [chops](#chops)); each
   switch saves with the section's Save, on its own
@@ -11247,6 +11255,30 @@ could find another `timber` on PATH than the one the app runs.
   `TIMBER_CLI` is the skill's backstop. `timber skills` runs with the app's
   own environment, and again for each Claude Code row's Config folder (see
   **Config folders** below).
+- **How agents review (issue 775).** `sessionEnvironment` also tells every
+  new session how its agents review, from the `agentReviews` preference
+  (`src/shared/agent-review-setting.ts`), read once per session open beside
+  the naming (`agentReviews` in `TerminalDependencies`):
+  `TIMBER_AGENT_REVIEWS=on` (the default) or `off`, from "Agents write
+  reviews as Timber reviews", and `TIMBER_REVIEW_PUBLISH=auto` or `ask` (the
+  default), from "Publish agent reviews without asking". While agent reviews
+  are off the session always gets `ask`, though the saved publish choice is
+  kept for when they are turned on again. Timber's review guide
+  (`timber skills get review`, Coding-M8s/timber#311) reads both: `on`
+  writes every branch or pull request review as a Timber review, `auto`
+  publishes it without asking. Values inherited from another run of the app
+  are dropped first, as `TIMBER_CLI` is, so a session gets each once. A
+  preference that cannot be read whole, or cannot be read at all, gives the
+  defaults, which never publish without asking. A running session keeps the
+  values it started with, and so does the shell that takes over from its
+  agent; a change applies to sessions opened after it, including one
+  restored after a restart or woken from sleep. A session started in the
+  session host is told the same, and one the app takes over from the host
+  keeps what it started with. A multiplexer session that
+  attaches to a server already running keeps that server's environment
+  until the server ends, which Settings says. The mock engine tells
+  its pretend sessions the same, and its pretend shell prints them with
+  `printenv`.
 - **Agent skill.** `src/bun/agent-skill.ts` runs the ready Timber in the
   home folder as executable plus arguments: `skills status --global --json`
   to read, `skills install --global` (Install and Update) or `skills remove

@@ -587,6 +587,18 @@ describe.skipIf(!linux)("kept sessions through a real session host", () => {
 		expect(await until(() => host?.count() === 0)).toBe(true);
 	});
 
+	test("a session started in the host is told how agents review, as one in the app is (issue 775)", async () => {
+		const made = run(client(), { agentReviews: async () => ({ timberReviews: true, publishWithoutAsking: true }) });
+		const opened = await made.open({ repository: worktree, worktree, cols: 80, rows: 24 });
+		if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+		const id = opened.session.id;
+		expect(opened.session.kept).toBe(true);
+		made.write(id, 'echo "reviews:$TIMBER_AGENT_REVIEWS:$TIMBER_REVIEW_PUBLISH:end"\n');
+		expect(await until(() => made.read(id)!.data.includes("reviews:on:auto:end"))).toBe(true);
+		await made.stopAll();
+		expect(await until(() => host?.count() === 0)).toBe(true);
+	});
+
 	test("an ended kept session is dismissed when the app lets go, so the host does not outlive the app for nothing", async () => {
 		const first = run(client());
 		const opened = await first.open({ repository: worktree, worktree, cols: 80, rows: 24 });

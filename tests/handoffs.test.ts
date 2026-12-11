@@ -130,7 +130,7 @@ describe("a terminal session's environment", () => {
 		const kept = { PATH: "/bin", HOME: "/home/a", SSH_AUTH_SOCK: "/run/ssh", SSH_TTY: "/dev/pts/1", GIT_ASKPASS: "/code/askpass.sh", VSCODE_GIT_ASKPASS_MAIN: "/code/askpass-main.js", GROK_HOME: "/home/a/.grok" };
 		const inherited = { ...kept, TERM: "tmux-256color", TERM_PROGRAM: "tmux", ...Object.fromEntries(OTHER_TERMINAL_VARIABLES.map(name => [name, "1"])) };
 		const before = { ...inherited };
-		expect(sessionEnvironment(inherited, null)).toEqual({ ...kept, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "timber-app" });
+		expect(sessionEnvironment(inherited, null)).toEqual({ ...kept, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "timber-app", TIMBER_AGENT_REVIEWS: "on", TIMBER_REVIEW_PUBLISH: "ask" });
 		expect(inherited).toEqual(before);
 	});
 });

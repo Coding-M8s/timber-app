@@ -10,7 +10,8 @@ import { FOLDER_VARIABLES, createSessionLayout, endedKey, sessionsFilePath } fro
 import { type SavedTyped, parseSavedSessions } from "../src/shared/saved-sessions";
 import { typedAgent } from "../src/shared/typed-agent";
 import type { ConversationStore } from "../src/shared/agent-registry";
-import { type AgentLaunch, OTHER_TERMINAL_VARIABLES, PART_LIMIT, type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
+import { type AgentLaunch, OTHER_TERMINAL_VARIABLES, PART_LIMIT, type TerminalDependencies, type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
+import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE } from "../src/shared/agent-review-setting";
 import type { AgentSetting } from "../src/shared/agent";
 import type { Repository } from "../src/shared/model";
 import { describeSearchPath } from "../src/shared/search-path";
@@ -68,6 +69,20 @@ describe("terminal sessions where Bun has no pseudo terminal", () => {
 		expect(result).toEqual({ outcome: "unsupported", message: TERMINAL_UNSUPPORTED_REASON });
 		expect(asked).toBe(false);
 		expect(sessions.list()).toEqual([]);
+	});
+});
+
+describe("how a session is told agents review (issue 775)", () => {
+	test("sessionEnvironment sets both variables from the setting, replacing inherited ones, and asks while agent reviews are off", () => {
+		const told = (setting?: AgentReviewSetting) => {
+			const env = sessionEnvironment({ PATH: "/usr/bin", [AGENT_REVIEWS_VARIABLE]: "off", [REVIEW_PUBLISH_VARIABLE]: "auto" }, null, null, null, "linux", setting);
+			return [env[AGENT_REVIEWS_VARIABLE], env[REVIEW_PUBLISH_VARIABLE]];
+		};
+		expect(told()).toEqual(["on", "ask"]);
+		expect(told({ timberReviews: true, publishWithoutAsking: false })).toEqual(["on", "ask"]);
+		expect(told({ timberReviews: true, publishWithoutAsking: true })).toEqual(["on", "auto"]);
+		expect(told({ timberReviews: false, publishWithoutAsking: false })).toEqual(["off", "ask"]);
+		expect(told({ timberReviews: false, publishWithoutAsking: true })).toEqual(["off", "ask"]);
 	});
 });
 
@@ -164,12 +179,41 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		await run(result.session.id, 'echo "handoff:$TIMBER_APP_HANDOFF:$TIMBER_APP_HANDOFF_SETUP:end"', "handoff:/run/handoff-now:1:end");
 	});
 
+	describe("how agents review (issue 775)", () => {
+		const inherited = { PATH: process.env.PATH, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8", TIMBER_AGENT_REVIEWS: "off", TIMBER_REVIEW_PUBLISH: "auto" };
+		const REVIEWS_LINE = 'echo "reviews:$TIMBER_AGENT_REVIEWS:$TIMBER_REVIEW_PUBLISH:$(env | grep -c ^TIMBER_AGENT_REVIEWS=):end"';
+
+		test("a new session gets the saved setting, in place of what the app's own environment had", async () => {
+			let setting: AgentReviewSetting = { timberReviews: true, publishWithoutAsking: true };
+			start({ agentReviews: async () => setting, environment: inherited });
+			const first = await opened();
+			await run(first.session.id, REVIEWS_LINE, "reviews:on:auto:1:end");
+			// A change applies to the next session only; the running one keeps what it started with.
+			setting = { timberReviews: true, publishWithoutAsking: false };
+			const second = await opened();
+			await run(second.session.id, REVIEWS_LINE, "reviews:on:ask:1:end");
+			await run(first.session.id, REVIEWS_LINE, /reviews:on:auto:1:end[\s\S]*reviews:on:auto:1:end/);
+		});
+
+		test("with agent reviews off, a session is told to ask, whatever publishing was set to", async () => {
+			start({ agentReviews: async () => ({ timberReviews: false, publishWithoutAsking: true }), environment: inherited });
+			const result = await opened();
+			await run(result.session.id, REVIEWS_LINE, "reviews:off:ask:1:end");
+		});
+
+		test("a setting that cannot be read gives the defaults, which never publish without asking", async () => {
+			start({ agentReviews: () => Promise.reject(new Error("unreadable")), environment: inherited });
+			const result = await opened();
+			await run(result.session.id, REVIEWS_LINE, "reviews:on:ask:1:end");
+		});
+	});
+
 	test("a session, and the shell an agent ends into, never see the terminal or multiplexer the app was started from", async () => {
 		const bin = join(root, "ender bin");
 		mkdirSync(bin, { recursive: true });
 		// Prints which of them, and which that is kept, it was given.
 		const names = [...OTHER_TERMINAL_VARIABLES, "SSH_TTY"].map(name => `-e ${name}`).join(" ");
-		writeFileSync(join(bin, "fake-ender"), `#!/bin/sh\necho "given:$(env | cut -d= -f1 | grep -x ${names} | tr '\\n' ' '):end"\n`);
+		writeFileSync(join(bin, "fake-ender"), `#!/bin/sh\necho "given:$(env | cut -d= -f1 | grep -x ${names} | tr '\\n' ' '):end"\necho "reviews:$TIMBER_AGENT_REVIEWS:$TIMBER_REVIEW_PUBLISH:end"\n`);
 		chmodSync(join(bin, "fake-ender"), 0o755);
 		start({
 			environment: {
@@ -177,6 +221,7 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 				...Object.fromEntries(OTHER_TERMINAL_VARIABLES.map(name => [name, "inherited"])),
 			},
 			agents: async () => [{ name: "Ender", command: "fake-ender" }],
+			agentReviews: async () => ({ timberReviews: true, publishWithoutAsking: true }),
 		});
 		const agent = await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Ender" });
 		if (agent.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(agent)}`);
@@ -190,6 +235,8 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		sessions.write(shell.session.id, "fake-ender\r");
 		expect(await until(() => given(shell.session.id).length === 1)).toBe(true);
 		expect([...given(id), ...given(shell.session.id)]).toEqual(["SSH_TTY ", "SSH_TTY ", "SSH_TTY "]);
+		// The shell that took over from the agent keeps how agents review, as the agent started with it (issue 775).
+		expect([...printed(id).matchAll(/reviews:([a-z]+:[a-z]+):end/g)].map(match => match[1])).toEqual(["on:auto", "on:auto"]);
 	});
 
 	describe("the Program Status Protocol (OSC 7501)", () => {

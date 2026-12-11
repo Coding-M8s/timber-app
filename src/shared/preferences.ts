@@ -20,6 +20,7 @@ import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } fr
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
 import { type FetchSetting, defaultFetchSetting, readFetchSetting, salvageFetchSetting, sameFetchSetting, writeFetchSetting } from "./fetch-setting";
 import { type PullConfirmSetting, defaultPullConfirmSetting, readPullConfirmSetting, samePullConfirmSetting, writePullConfirmSetting } from "./pull-confirm-setting";
+import { type AgentReviewSetting, defaultAgentReviewSetting, readAgentReviewSetting, sameAgentReviewSetting, writeAgentReviewSetting } from "./agent-review-setting";
 import { type ReviewDeleteSetting, defaultReviewDeleteSetting, readReviewDeleteSetting, sameReviewDeleteSetting, writeReviewDeleteSetting } from "./review-delete-setting";
 import { type StateSounds, defaultStateSounds, legacyStateSounds, readStateSounds, salvageStateSounds, sameStateSounds, writeStateSounds } from "./sound-setting";
 import { ALERT_STATES, type AlertState } from "./status-notices";
@@ -171,6 +172,13 @@ export interface Preferences {
 	 * merged" everywhere by default, and for a saved value that cannot be read whole.
 	 */
 	reviewDelete: ReviewDeleteSetting;
+	/**
+	 * How agents in the app's sessions review (issue 775): as Timber reviews,
+	 * on by default, and publishing them without asking, off by default
+	 * (./agent-review-setting.ts). New sessions get both as variables; a
+	 * saved value that cannot be read whole takes the defaults.
+	 */
+	agentReviews: AgentReviewSetting;
 	/** How large the interface is drawn, where 1 is the size the window system gives. */
 	zoom: number;
 	/**
@@ -443,6 +451,13 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: sameReviewDeleteSetting,
 		write: writeReviewDeleteSetting,
 		// No salvage: a value that cannot be read whole is "When the PR merged" everywhere, never "Always".
+	},
+	agentReviews: {
+		fallback: defaultAgentReviewSetting,
+		read: readAgentReviewSetting,
+		same: sameAgentReviewSetting,
+		write: writeAgentReviewSetting,
+		// No salvage: a value that cannot be read whole takes the defaults, never publishing without asking.
 	},
 	zoom: {
 		fallback: () => DEFAULT_ZOOM,

@@ -1,3 +1,4 @@
+import { AGENT_REVIEWS_TEXT } from "./components/settings/agent-reviews-text";
 import { SIDE_PANEL_SIDE_LABEL } from "./side-panel-format";
 import { PLAN_LIMITS_COLOR_LABELS } from "./plan-limits-colors";
 import { wordsOf } from "../shared/issue-search";
@@ -88,6 +89,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: "Per repository" },
 		...inGroup("Plan limits", ["Cursor API key for plan limits"]),
 		{ label: "Agent skill" },
+		...inGroup(AGENT_REVIEWS_TEXT.title, [AGENT_REVIEWS_TEXT.timberReviews, AGENT_REVIEWS_TEXT.publish]),
 		// Timber's handoff, for the machine and then one repository, whose heading names it (issue 779).
 		...inGroup("Rebase conflicts", ["Resolve rebase conflicts as"]),
 		{ label: "Rebase conflicts in this repository" },

@@ -18,6 +18,7 @@ import type { StatusHookRequest, StatusHookResult, StatusHookView } from "../../
 import type { HookAction } from "../../status-hook-format";
 import { StatusHookDialog, StatusHookLine } from "./StatusHookParts";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "../../../shared/agent-skill";
+import { AgentReviewsGroup } from "./AgentReviewsGroup";
 import { AgentSkillGroup } from "./AgentSkillGroup";
 import { NameCommandFields, draftHandlers, useSavedDrafts } from "./AgentDraftRows";
 import { agentsSavable, firstFoundLabel, generatePick, shownGenerateOption } from "./agents-section-parts";
@@ -639,6 +640,8 @@ export function AgentsSection() {
 			agentSkill={{ view: agentSkill, onRun: action => store.changeAgentSkill(action) }}
 			multiplexerNames={multiplexerNames}
 		/>
+		{/* How agents in sessions review (issue 775): app-wide switches, saved at once, so outside the agents' form. */}
+		<AgentReviewsGroup />
 		{/* Timber's handoff for timber rebase --resolve (issue 779): read and saved through Timber with its own Save, so outside the agents' form. */}
 		<RebaseConflictsGroups />
 		</>
