@@ -196,17 +196,17 @@ describe("a line's pieces", () => {
 	test("cut the code's colors at the changed words", () => {
 		const spans: CodeSpan[] = [{ from: 0, to: 6, className: "keyword" }, { from: 7, to: 12, className: "name" }];
 		expect(lineSegments("return value;", spans, { from: 9, to: 12 })).toEqual([
-			{ text: "return", className: "keyword", word: false },
-			{ text: " ", className: null, word: false },
-			{ text: "va", className: "name", word: false },
-			{ text: "lue", className: "name", word: true },
-			{ text: ";", className: null, word: false },
+			{ text: "return", className: "keyword", word: false, found: null },
+			{ text: " ", className: null, word: false, found: null },
+			{ text: "va", className: "name", word: false, found: null },
+			{ text: "lue", className: "name", word: true, found: null },
+			{ text: ";", className: null, word: false, found: null },
 		]);
 	});
 
 	test("plain text, with and without a changed word", () => {
-		expect(lineSegments("abc", [], null)).toEqual([{ text: "abc", className: null, word: false }]);
-		expect(lineSegments("abc", [], { from: 1, to: 3 })).toEqual([{ text: "a", className: null, word: false }, { text: "bc", className: null, word: true }]);
+		expect(lineSegments("abc", [], null)).toEqual([{ text: "abc", className: null, word: false, found: null }]);
+		expect(lineSegments("abc", [], { from: 1, to: 3 })).toEqual([{ text: "a", className: null, word: false, found: null }, { text: "bc", className: null, word: true, found: null }]);
 		expect(lineSegments("", [], null)).toEqual([]);
 	});
 });

@@ -25,6 +25,8 @@ import { KindLetter, fileKey } from "./KindLetter";
 import { LineCounts } from "./ChangesList";
 import { type ShownSection, type UnchangedGap, describeUnchangedLines, fillUnchanged, gapHoldsLine, shownSections } from "../diff-unchanged";
 import { speakLineCounts } from "../changes-format";
+import { type DiffMatch, drawnLineKey } from "../diff-search";
+import { DiffFindBar, inFindBar, onDiffFindKey, useDiffFind } from "./DiffFind";
 
 /*
  * The diff of one changed file, with review notes on its lines: a click or
@@ -88,9 +90,24 @@ export function lineTone(line: Pick<DiffLine, "kind">, marks: LineMarks): string
 	return `diff-line ${line.kind}${marks.notable ? " notable" : ""}${marks.noting ? " noting" : ""}${marks.dragAnchor ? " drag-anchor" : ""}${marks.shown ? " shown" : ""}`;
 }
 
-/** The text of a line, after its numbers and marker. The one place a line's content is drawn. */
-function LineContent({ line, spans, word }: { line: DiffLine; spans: readonly CodeSpan[] | undefined; word: WordRange | null }) {
-	return <DiffText text={line.text} kind={line.kind} spans={spans} word={word} />;
+/** The matches of the diff's search on each line as drawn, and the one stepped to. */
+interface FoundMarks {
+	byLine: ReadonlyMap<string, readonly { from: number; to: number }[]>;
+	current: DiffMatch | null;
+}
+
+/** The text of a line, after its numbers and marker, with the search's matches on it. The one place a line's content is drawn. */
+function LineContent({ line, spans, word, found, at }: {
+	line: DiffLine;
+	spans: readonly CodeSpan[] | undefined;
+	word: WordRange | null;
+	found: FoundMarks;
+	/** Where the line is drawn: its section, hunk, index, and side in Split. */
+	at: { section: number; hunk: number; line: number; side: DiffSide | null };
+}) {
+	const { current } = found;
+	const here = current !== null && current.section === at.section && current.hunk === at.hunk && current.line === at.line && current.side === at.side;
+	return <DiffText text={line.text} kind={line.kind} spans={spans} word={word} found={found.byLine.get(drawnLineKey(at.section, at.hunk, at.line, at.side))} current={here ? current.from : null} />;
 }
 
 /** What the diff of one file needs to take notes. */
@@ -307,6 +324,7 @@ interface HunkProps {
 	cramped: boolean;
 	/** The unchanged lines before a hunk or after the last, shown, rather than Git's hunk. */
 	unchanged: boolean;
+	found: FoundMarks;
 }
 
 /** The row that shows the unchanged lines before a hunk, or after the last. */
@@ -332,7 +350,7 @@ function LineThreads({ noting, line }: { noting: Noting; line: DiffLine }) {
 const markerOf = (line: DiffLine) => line.kind === "added" ? "+" : line.kind === "removed" ? "-" : "";
 
 /** A hunk in one column: each line with its old and new numbers, removed lines above what they became. */
-function UnifiedHunk({ lines, header, section, hunkIndex, noting, marks, unchanged }: HunkProps) {
+function UnifiedHunk({ lines, header, section, hunkIndex, noting, marks, unchanged, found }: HunkProps) {
 	const { drafting, inDraft, chosen, anchored } = hunkMarks(noting, section, hunkIndex, lines);
 	const high = drafting === null ? -1 : Math.max(drafting.anchor, drafting.end);
 	return (
@@ -354,7 +372,7 @@ function UnifiedHunk({ lines, header, section, hunkIndex, noting, marks, unchang
 								</>
 							)}
 							<span className="diff-marker" aria-hidden="true">{markerOf(line)}</span>
-							<LineContent line={line} spans={marks.colors?.[section]?.[hunkIndex]?.[lineIndex]} word={marks.words[section]?.[hunkIndex]?.[lineIndex] ?? null} />
+							<LineContent line={line} spans={marks.colors?.[section]?.[hunkIndex]?.[lineIndex]} word={marks.words[section]?.[hunkIndex]?.[lineIndex] ?? null} found={found} at={{ section, hunk: hunkIndex, line: lineIndex, side: null }} />
 						</div>
 						{here.map(note => <InlineNote key={note.id} worktree={noting.worktree} note={note} />)}
 						<LineThreads noting={noting} line={line} />
@@ -389,7 +407,7 @@ function splitFormPlace(rows: readonly SplitRow[], lines: readonly DiffLine[], h
  * what it became, and a hatched empty cell where a side has no line. Notes
  * and the note's field go under the row, across both sides.
  */
-function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, unchanged }: HunkProps) {
+function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, unchanged, found }: HunkProps) {
 	const { drafting, inDraft, chosen, anchored } = hunkMarks(noting, section, hunkIndex, lines);
 	const rows = useMemo(() => splitRows(lines), [lines]);
 	// The note's field goes under the last row with a line of its range.
@@ -406,7 +424,7 @@ function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, 
 					? <NoteTarget noting={noting} section={section} lines={lines} hunkIndex={hunkIndex} index={index} side={side} numbers={[number]} />
 					: <span className="diff-number">{number ?? ""}</span>}
 				<span className="diff-marker" aria-hidden="true">{markerOf(line)}</span>
-				<LineContent line={line} spans={marks.colors?.[section]?.[hunkIndex]?.[index]} word={marks.words[section]?.[hunkIndex]?.[index] ?? null} />
+				<LineContent line={line} spans={marks.colors?.[section]?.[hunkIndex]?.[index]} word={marks.words[section]?.[hunkIndex]?.[index] ?? null} found={found} at={{ section, hunk: hunkIndex, line: index, side }} />
 			</div>
 		);
 	};
@@ -436,7 +454,7 @@ function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, 
 	);
 }
 
-function Section({ section, index, noting, marks, layout, cramped }: { section: ShownSection; index: number; noting: Noting; marks: DiffMarks; layout: DiffLayout; cramped: boolean }) {
+function Section({ section, index, noting, marks, layout, cramped, found }: { section: ShownSection; index: number; noting: Noting; marks: DiffMarks; layout: DiffLayout; cramped: boolean; found: FoundMarks }) {
 	return (
 		<div className="diff-section">
 			{section.header.length > 0 && (
@@ -449,7 +467,7 @@ function Section({ section, index, noting, marks, layout, cramped }: { section: 
 				if (gap !== null && !gap.shown) return <UnchangedRow key={hunkIndex} count={gap.count} onExpand={() => noting.expand(gap.from, index, hunkIndex)} />;
 				// A slot of unchanged lines, before a hunk or after the last, with nothing to show.
 				if (hunk.lines.length === 0 && hunk.header === "") return null;
-				const props: HunkProps = { lines: hunk.lines, header: hunk.header, section: index, hunkIndex, noting, marks, cramped, unchanged: gap !== null };
+				const props: HunkProps = { lines: hunk.lines, header: hunk.header, section: index, hunkIndex, noting, marks, cramped, unchanged: gap !== null, found };
 				return layout === "split" ? <SplitHunk key={hunkIndex} {...props} /> : <UnifiedHunk key={hunkIndex} {...props} />;
 			})}
 		</div>
@@ -459,9 +477,15 @@ function Section({ section, index, noting, marks, layout, cramped }: { section: 
 /** A diff with no text, so its marks have nothing to color. */
 const NO_SECTIONS: readonly ShownSection[] = [];
 
+/** The sections as the diff draws them: Git's hunks, and the unchanged lines between them, filled in and shown or not. */
+function useShownSections(result: FileDiffResult | null, unchanged: readonly string[] | null, gapShown: (gap: UnchangedGap) => boolean): readonly ShownSection[] {
+	const diff = result?.outcome === "read" ? result.diff : null;
+	return useMemo(() => (diff === null ? NO_SECTIONS : shownSections(diff, unchanged, gapShown)), [diff, unchanged, gapShown]);
+}
+
 const NOTHING_OPENED: readonly number[] = [];
 
-function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, unchanged, gapShown }: {
+function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, sections, found }: {
 	file: FileChange;
 	/** The pull request's review threads on this file that are on no line of its diff, shown at its top. */
 	elsewhere: readonly CommentThread[];
@@ -470,13 +494,10 @@ function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, un
 	noting: Noting;
 	layout: DiffLayout;
 	cramped: boolean;
-	/** The file's lines on disk, when they are its diff's new side. */
-	unchanged: readonly string[] | null;
-	/** Whether the unchanged lines of a gap show. */
-	gapShown: (gap: UnchangedGap) => boolean;
+	/** The sections as drawn (`useShownSections`). */
+	sections: readonly ShownSection[];
+	found: FoundMarks;
 }) {
-	const diff = result?.outcome === "read" ? result.diff : null;
-	const sections = useMemo(() => (diff === null ? NO_SECTIONS : shownSections(diff, unchanged, gapShown)), [diff, unchanged, gapShown]);
 	const marks = useDiffMarks(file.path, sections);
 	if (result === null) return <p className="diff-reading" role="status">Reading the diff</p>;
 	if (result.outcome !== "read") {
@@ -500,7 +521,7 @@ function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, un
 				</div>
 			)}
 			<ElsewhereThreads threads={elsewhere} />
-			{sections.map((section, index) => <Section key={index} section={section} index={index} noting={withStop} marks={marks} layout={layout} cramped={cramped} />)}
+			{sections.map((section, index) => <Section key={index} section={section} index={index} noting={withStop} marks={marks} layout={layout} cramped={cramped} found={found} />)}
 		</>
 	);
 }
@@ -615,7 +636,8 @@ function useDragEnds(kit: DragKit, dragActive: boolean, shownWith: readonly unkn
 	useEffect(() => {
 		if (!dragActive) return;
 		const onKey = (event: globalThis.KeyboardEvent) => {
-			if (event.key !== "Escape") return;
+			// Escape in the search bar closes the bar, and the drag goes on.
+			if (event.key !== "Escape" || inFindBar(event.target)) return;
 			event.preventDefault();
 			event.stopPropagation();
 			dropDrag(kit, true);
@@ -977,10 +999,13 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 	useDragEnds(kit, drag !== null, [view.diff, view.selected, view.compared, shown.layout]);
 	const { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap, comments } = useNotesHere({ store, state, worktree, view, file, body });
 	const noting = notingFor({ worktree, comparison, file, fileNotes, comments: comments.placed, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap });
+	const sections = useShownSections(view.diff, view.unchanged, gapShown);
+	const find = useDiffFind({ store, sections, layout: shown.layout, section, body, shownWith: [view.selected, view.compared] });
 	return (
-		<section className="changes-diff" ref={section} data-layout={shown.layout} aria-label={`Diff of ${file.path}`}>
+		<section className="changes-diff" ref={section} data-layout={shown.layout} aria-label={`Diff of ${file.path}`} onKeyDown={event => onDiffFindKey(find, event)}>
 			{diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose })}
 			{shown.reason !== null && layoutNoteLine({ store, state, reason: shown.reason, layoutNote, setForced })}
+			<DiffFindBar find={find} path={file.path} />
 			<div
 				className={noting.drag === null ? "diff-body" : "diff-body dragging"}
 				ref={body}
@@ -997,8 +1022,8 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 					elsewhere={comments.elsewhere}
 					layout={shown.layout}
 					cramped={shown.cramped}
-					unchanged={view.unchanged}
-					gapShown={gapShown}
+					sections={sections}
+					found={find.found}
 				/>
 			</div>
 			{dragLabelLayer(kit, noting.drag)}

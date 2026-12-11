@@ -27,6 +27,7 @@ export const browserPath: string | null = (() => {
 const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
 	Enter: { code: "Enter", keyCode: 13, text: "\r" },
 	Escape: { code: "Escape", keyCode: 27 },
+	F3: { code: "F3", keyCode: 114 },
 	" ": { code: "Space", keyCode: 32, text: " " },
 	ArrowUp: { code: "ArrowUp", keyCode: 38 },
 	ArrowDown: { code: "ArrowDown", keyCode: 40 },

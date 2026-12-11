@@ -2502,6 +2502,24 @@ logins. The app never reads a tracker login and never signs in.
   room for Split, and "Show Split anyway", which shows Split in that tab
   with its columns at their readable width and the diff scrolling
   sideways.
+- Ctrl+F (Cmd+F on macOS) searches the diff (issue 762), with the File
+  tab editor's bar: from anywhere in the window while the diff tab shows,
+  except in another field that edits text, such as a note being written,
+  it opens a bar above the diff's lines, inside the diff panel, filled
+  from the text selected in the diff when that is on one line, with the
+  keyboard in its field; Ctrl+F again goes back to the field. The text is
+  searched as typed, with no patterns, and a Match case box matches case.
+  Every match is marked, and the one stepped to stands out. Enter or F3
+  goes to the next, Shift+Enter or Shift+F3 to the previous, round at
+  either end, and scrolls it into view; F3 also works from the diff's
+  lines while the bar is open. The bar says "3 of 12", "12 matches" before
+  the first step, or "No matches". It searches the lines the diff shows:
+  Git's hunks and the unchanged lines opened, not those behind a "Show 12
+  unchanged lines" row, as a browser's find skips what is not shown, and
+  opening them updates the count. In Split each side is searched, so a
+  kept line's match shows on both. Escape closes the bar and gives the
+  keyboard back to where it was in the diff, or to its lines; it does not
+  cancel a note being written or end a drag.
 - Changes has a "Compare with" switch: Base or Uncommitted. Base is
   everything the branch changed since it left its saved base, committed or
   not, so the work stays visible after an agent commits; commits on the base

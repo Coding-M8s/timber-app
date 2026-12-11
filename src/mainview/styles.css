@@ -6803,6 +6803,29 @@ pre:focus-visible {
 	background: var(--diff-removed-word);
 }
 
+/*
+ * The diff's search (Ctrl+F): every match marked as the editor marks its
+ * own, the one stepped to standing out. A mark keeps its line's code colors.
+ */
+.diff-find-bar {
+	flex: none;
+}
+
+:where(mark.diff-match) {
+	color: inherit;
+}
+
+.diff-line .diff-match {
+	border-radius: 2px;
+	background: var(--fill-strong);
+	outline: 1px solid var(--modified);
+}
+
+.diff-line .diff-match.current {
+	background: var(--fill-selected);
+	outline: 2px solid var(--focus);
+}
+
 .diff-line.note .diff-text {
 	font-style: italic;
 	color: var(--text-3);

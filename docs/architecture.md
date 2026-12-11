@@ -6404,6 +6404,26 @@ Comparing against a backup is a later step.
   Split anyway", kept in `DiffView` while it shows and never saved, which
   draws Split `cramped`: each hunk keeps `MIN_SPLIT_WIDTH` as its least
   width and the diff scrolls sideways.
+- **Searching the diff.** The search (Ctrl+F, issue 762) is the diff's
+  own, since the diff is drawn as React rows, not by CodeMirror; its bar
+  reuses the editor's words (`describeMatches`, `findFieldKey`) and styles.
+  The matching is pure, in `src/mainview/diff-search.ts`: `lineMatches`
+  finds the text as typed, without overlapping, through an escaped
+  pattern so the places are in the line's own text; `diffMatches` walks
+  the sections as drawn (`shownSections`), each line in Unified and row by
+  row, left then right, in Split (`splitRows`), up to `MAX_MATCHES`, so a
+  gap not opened, which has no lines there, is not searched; `stepMatch`
+  wraps; and `keepCurrent` keeps the match stepped to by its place when
+  the matches change, which holds because opening a gap never moves the
+  index of a hunk or a line. `diffFindKey` decides what Ctrl+F does, as
+  `takesFileStepKey` does for Alt+Up and Alt+Down. The state and the bar
+  are in `src/mainview/components/DiffFind.tsx`, kept in `DiffView` while
+  it shows. `lineSegments` cuts a line at its matches too, and `DiffText`
+  draws one `<mark>` around each match's colored pieces; each line gets
+  only its own matches, and where the match stepped to starts, so a step
+  draws again only the lines it leaves and reaches. Escape in the bar is
+  stopped there, so the side panel stays, and the drag's Escape listener
+  leaves keys from the bar alone.
 - **Refreshing.** `ChangesReader` reads the list while the Changes view
   shows or the diff tab does (`changesWanted`), and again whenever the
   worktree's status on screen is read again, which is whenever its
