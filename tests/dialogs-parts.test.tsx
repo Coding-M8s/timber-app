@@ -79,6 +79,7 @@ describe("the dialog for a request", () => {
 			[{ kind: "new-worktree", repository: R }, NewWorktreeDialog, `${R}\nnew`],
 			[{ kind: "new-worktree", repository: R, mode: "arena" }, NewWorktreeDialog, `${R}\narena`],
 			[{ kind: "new-worktree", repository: R, mode: "existing", selector: "feat/x" }, NewWorktreeDialog, `${R}\nexisting\nfeat/x`],
+			[{ kind: "new-worktree", repository: R, workflow: "review" }, NewWorktreeDialog, `${R}\nnew\nworkflow review`],
 			[{ kind: "restore-backup", repository: R, backup: { id: "b1" } }, RestoreBackupDialog, `${R}\nb1`],
 			[{ kind: "delete-backup", repository: R, backup: { id: "b1" } }, DeleteBackupDialog, `${R}\nb1`],
 			[{ kind: "arena-compare", repository: R, arena: "a" }, ArenaCompareDialog, `${R}\na`],
