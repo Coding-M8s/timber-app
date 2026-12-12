@@ -15075,3 +15075,36 @@ Run on 2026-12-11 on Linux, in headless Chrome where a browser is named.
 - Not run: a real recognizer, a real microphone, an iPhone, an Android
   phone, the phone keyboard's own dictation, the desktop app, macOS,
   Windows, and the full suite (CI runs it).
+
+## Who last changed the cursor's line (issue 856)
+
+Run on Linux x64 on 2026-12-12, with Bun 1.4.5 and Git 2.56.1.
+
+- `bun run test` with tests/line-blame.test.ts, line-blame-format.test.ts,
+  line-blame-browser.test.ts, and the 55 other files that cover file tabs,
+  the editor, Settings, the preferences, and the file reads: 722 passed, 0
+  failed, in 58 files.
+- tests/line-blame.test.ts over a real temporary repository with two
+  commits by two authors and a linked worktree: each line names its own
+  commit, also with unsaved lines above it; new, edited, and staged but
+  never committed lines have none; CR LF endings, a byte order mark, and a
+  link inside the worktree do not make a line look changed; an untracked
+  file, a file or link outside, a missing line, an unlisted worktree, a
+  missing or failing Git, and one that takes too long are all unknown. The
+  files, refs, worktrees, status, and index were the same before and after.
+- tests/line-blame-browser.test.ts in headless Chrome over the mock engine:
+  the line shown, its tooltip, the copied hash, a late answer dropped, one
+  request for a run of 40 cursor moves, asking again at a new commit,
+  Markdown's three modes, the setting off, and the status line's height
+  unchanged as answers come and go.
+- The status line's height, measured in headless Chrome in a pane 983 px
+  wide, before and after: 23 and 42 px for a TypeScript file, whose key
+  hints now go on a second row, and 56 and 42 px for a plain text file,
+  which had them there already.
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors. `bun run
+  check:fallow:quick`: "No issues found". `bunx --no-install fallow audit
+  --base origin/main`: verdict "pass", no dead code, complexity, or
+  duplication introduced; it lists one styling warning as new, the font
+  size at src/mainview/styles.css:4563, which this change does not touch.
+- Not run: the desktop app itself, macOS, Windows, and the full suite (CI
+  runs it).

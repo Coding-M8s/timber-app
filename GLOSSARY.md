@@ -28,6 +28,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
   `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
   Not search in files (Ctrl+Shift+F), nor the editor's own search.
+- **Line blame.** Who last changed the cursor's line in a file tab, and in
+  which commit, in the editor's status line: from `git blame` on the text the
+  editor shows, unsaved edits included. Interface text says "who last changed
+  the cursor's line". `LineBlameResult` in src/shared/line-blame.ts;
+  `blameLine` on the `Engine`.
 - **Main view.** The React interface in `src/mainview`, which runs in the
   webview. It never touches Git, files, or processes; it asks the `Engine`
   contract. Not the main process (`src/bun`).

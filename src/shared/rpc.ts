@@ -24,6 +24,7 @@ import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileWriteRequest 
 import type { WorktreeFileCreateRequest } from "./new-file";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderWatch } from "./worktree-folders";
 import type { WorktreeFilesRequest } from "./worktree-file-list";
+import type { LineBlameRequest } from "./line-blame";
 import type { WorktreeTextSearchRequest } from "./worktree-text-search";
 import type { Layout } from "./layout";
 import type { PortsRequest } from "./ports";
@@ -255,6 +256,7 @@ export type AppRPC = {
 			listWorktreeFolder: { params: WorktreeFolderRequest; response: Answer<"listWorktreeFolder"> };
 			listWorktreeFiles: { params: WorktreeFilesRequest; response: Answer<"listWorktreeFiles"> };
 			searchWorktreeText: { params: WorktreeTextSearchRequest; response: Answer<"searchWorktreeText"> };
+			blameLine: { params: LineBlameRequest; response: Answer<"blameLine"> };
 			readPorts: { params: PortsRequest; response: Answer<"readPorts"> };
 			listChops: { params: ChopsRequest; response: Answer<"listChops"> };
 			runChop: { params: RunChopRequest; response: Answer<"runChop"> };

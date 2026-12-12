@@ -2823,7 +2823,8 @@ logins. The app never reads a tracker login and never signs in.
   (see Markdown reader).
 - Editor: the text with line numbers, in the terminal's font, colored by
   its language, the caret's line marked, and a status line with the
-  caret's line and column, the line count, and the language. With the
+  caret's line and column, the line count, the language, and who last
+  changed the caret's line (see Who last changed a line). With the
   keyboard in it, clicked or tabbed into, the caret and its marked line
   show where typing goes; no outline is drawn around the editor, in Edit
   or in Markdown's Source. It is for
@@ -2878,6 +2879,24 @@ logins. The app never reads a tracker login and never signs in.
   change lines nobody touched. A file outside the worktree shows read-only
   the same way. Save shows beside the file once it can be
   edited, and Discard once it has unsaved edits.
+- Who last changed a line (issue 856): the editor's status line shows the
+  last change to the caret's line, such as "Rafal, 3 weeks ago: List
+  worktrees from timber ls --json (1cfe712)": the author, the age, the
+  commit's subject, and seven characters of its hash. A subject too long
+  for the room is cut before the hash. Hovering shows the full hash, the
+  author, the date, and the subject; clicking copies the full hash, says
+  "Copied 1cfe712" in the status line, and leaves the keyboard in the text.
+  It follows the text as it is in the editor, so unsaved lines above do not
+  shift it, and a new or edited line says "Not committed yet". It shows
+  after a short pause (200 ms) and goes at once when the caret leaves the
+  line or the text changes; its place in the status line stays, so nothing
+  moves. It shows in Markdown's Source and Edit too, not in Rendered. For an
+  untracked or ignored file, a file outside the worktree, the empty line
+  after the last new line, and when Git fails or takes over ten seconds,
+  nothing shows, with no error. "Show who last changed the cursor's line"
+  in Settings, Editor turns it off; it is on by default. There are no names
+  beside every line, no blame view, no stepping back to earlier versions,
+  and none of it in diff tabs.
 - Markdown reader: a `.md` or `.markdown` file opens rendered, in the
   interface's font, with a Rendered / Source / Edit switch in a file tab's
   title line. Source is the editor above, read-only, and Edit the editor
@@ -3776,13 +3795,15 @@ logins. The app never reads a tracker login and never signs in.
   an Editor button back. The executable's field is called Command in all
   three places; in Timber's groups its hint says it holds the executable
   only, with the arguments below.
-  Settings, Editor (issue 594) has three groups, in this order: "Editor"
+  Settings, Editor (issue 594) has four groups, in this order: "Editor"
   (the choice, with "With no editor, Open in editor brings you here to
   choose one." under it while None is chosen, then Timber's editor note
   and its buttons), "Command" (Command, then Runs in a terminal), and
   "Preview" ("For a worktree at ... this runs", then the exact command,
   with the note on other names the executable is looked for under, such as
-  zeditor for zed, under it). With None chosen Command and Preview are
+  zeditor for zed, under it), and "File tabs" ("Show who last changed the
+  cursor's line", issue 856, saved at once, so a command that cannot be
+  saved does not hold it). With None chosen Command and Preview are
   left out, and Preview is too while the command cannot be read or is
   empty. Under Command is one line: its hint (two sentences), or in its
   place why the command cannot be read, as an alert, what to type when it

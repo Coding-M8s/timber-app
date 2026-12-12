@@ -4,11 +4,12 @@ import { bracketMatching, indentUnit } from "@codemirror/language";
 import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, gotoLine, search, searchKeymap, searchPanelOpen, selectNextOccurrence, selectSelectionMatches, setSearchQuery } from "@codemirror/search";
 import { Annotation, Compartment, EditorState, type Extension, StateEffect, Text, Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, type KeyBinding, type ViewUpdate, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
-import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type EditorLanguage, codeHighlighting, describeLanguage, pickLanguage } from "../editor-language";
 import { hasUnsavedEdits } from "../file-view-format";
 import { useStore } from "../store/react";
+import { LineBlame } from "./LineBlame";
 import type { AppStore } from "../store/store";
 import type { FilePlace } from "../store/state";
 import { type FileEditMemory, MAX_MATCHES, caretAfterReload, changeBetween, describeCaret, describeLineCount, describeMatches, indentUnitOf, placeOffset } from "../text-editor-format";
@@ -451,10 +452,15 @@ function findBar(parts: FindParts) {
 	);
 }
 
-function statusLine({ caret, language, languageProblem, editable, notice }: {
+/** The search bar in the panel CodeMirror made for it, while that is open. */
+const findPanelBar = (panel: HTMLElement | null, parts: FindParts) => panel !== null && createPortal(findBar(parts), panel);
+
+function statusLine({ caret, language, languageProblem, blame, editable, notice }: {
 	caret: { line: number; column: number; lines: number };
 	language: EditorLanguage;
 	languageProblem: string | null;
+	/** Who last changed the caret's line, or null when that is not shown. */
+	blame: ReactNode;
 	editable: boolean;
 	notice: string | null;
 }) {
@@ -463,6 +469,7 @@ function statusLine({ caret, language, languageProblem, editable, notice }: {
 			<span>{describeCaret(caret.line, caret.column)}</span>
 			<span>{describeLineCount(caret.lines)}</span>
 			<span className="text-editor-language">{languageProblem ?? describeLanguage(language)}</span>
+			{blame}
 			<span className="text-editor-hint" aria-live="polite">
 				{notice ?? (editable
 					? `${MOD}+S to save, ${MOD}+F to find, ${MOD}+Z to undo, ${MOD}+/ to comment, F12 to go to a definition, Escape then Tab to leave the text`
@@ -486,6 +493,8 @@ interface TextEditorProps {
 	font: { fontFamily: string; fontSize: number };
 	/** Where to put the caret, once; null when nowhere. */
 	goTo: FilePlace | null;
+	/** Show who last changed the caret's line, with the commit the worktree is at; null to show nothing, as for a file outside it. */
+	blame: { head: string | null } | null;
 	onSave: () => void;
 }
 
@@ -497,6 +506,12 @@ function useEditorShown(draft: string) {
 	const [found, setFound] = useState<Found>({ query: "", caseSensitive: false, count: 0, current: -1 });
 	const [notice, setNotice] = useState<string | null>(null);
 	return { view, setView, panel, setPanel, caret, setCaret, found, setFound, notice, setNotice };
+}
+
+/** Who last changed the caret's line, once the editor is there, unless `blame` is null. */
+function blameItem(blame: TextEditorProps["blame"], fileId: string, { view, caret, setNotice }: ReturnType<typeof useEditorShown>): ReactNode {
+	if (blame === null || view === null) return null;
+	return <LineBlame fileId={fileId} doc={view.state.doc} line={caret.line} head={blame.head} say={setNotice} />;
 }
 
 /** What the editor's handlers, made once, reach for when they run. */
@@ -547,7 +562,7 @@ function useEditorSlots(path: string, draft: string) {
  * keyboard in the text, then tells the store it is done. It is a line of
  * the text shown, the draft while there is one.
  */
-export function TextEditor({ tab, path, draft, base, editable, saving, font, goTo, onSave }: TextEditorProps) {
+export function TextEditor({ tab, path, draft, base, editable, saving, font, goTo, blame, onSave }: TextEditorProps) {
 	const store = useStore();
 	const host = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLInputElement>(null);
@@ -569,8 +584,11 @@ export function TextEditor({ tab, path, draft, base, editable, saving, font, goT
 	return (
 		<div className="text-editor">
 			<div ref={host} className="text-editor-host" style={font} />
-			{panel !== null && createPortal(findBar({ path, editable, found, field, commitNow, onSave, view }), panel)}
-			{statusLine({ caret: shown.caret, language: slots.language, languageProblem: slots.languageProblem, editable, notice: shown.notice })}
+			{findPanelBar(panel, { path, editable, found, field, commitNow, onSave, view })}
+			{statusLine({
+				caret: shown.caret, language: slots.language, languageProblem: slots.languageProblem, editable, notice: shown.notice,
+				blame: blameItem(blame, tab.id, shown),
+			})}
 		</div>
 	);
 }

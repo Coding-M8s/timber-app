@@ -7,7 +7,7 @@ import { MAX_IMAGE_BYTES } from "../shared/image-files";
 import { type FileContent, MAX_FILE_BYTES, type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, NOT_SAVED, changedOnDisk, readAnswer, textToSaveProblem } from "../shared/worktree-files";
 import type { WorktreeFileCreateRequest, WorktreeFileCreateResult } from "../shared/new-file";
 import { createWorktreeFile } from "./create-worktree-file";
-import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 
 const NOT_READ = "The file was not read.";
 
@@ -41,11 +41,13 @@ function inside(outer: string, inner: string): boolean {
 type Refusal = Exclude<WorktreeFileResult, { outcome: "read" }>;
 
 /** The byte order mark some editors put at the start of a UTF-8 file. Reading drops it, and saving keeps it. */
-const BOM = [0xef, 0xbb, 0xbf];
-const startsWithBom = (bytes: Uint8Array) => bytes.length >= 3 && BOM.every((byte, index) => bytes[index] === byte);
+export const BOM = [0xef, 0xbb, 0xbf];
+export const startsWithBom = (bytes: Uint8Array) => bytes.length >= 3 && BOM.every((byte, index) => bytes[index] === byte);
 
 /** Where a file really is, or why it may not be touched. */
 type Located = { ok: true; real: string } | { ok: false; refusal: Refusal };
+/** As `Located`, with the real path of the worktree the file is in. */
+type LocatedInside = { ok: true; real: string; root: string } | { ok: false; refusal: Refusal };
 
 const refused = (refusal: Refusal) => ({ ok: false as const, refusal });
 
@@ -96,8 +98,10 @@ async function plainFileProblem(real: string, path: string, missing: string, ver
  *   followed, must still be inside the real path of the worktree, so a link
  *   cannot lead out of it.
  * - Only a plain file that is there already.
+ *
+ * Also used by ./line-blame.ts, which runs Git on the file.
  */
-async function locate(findRepository: FindRepository, request: WorktreeFileRequest, untouched: string): Promise<Located> {
+export async function locate(findRepository: FindRepository | LaunchFinders, request: WorktreeFileRequest, untouched: string): Promise<LocatedInside> {
 	const { path } = request;
 	const problem = relativePathProblem(path);
 	if (problem !== null) return refused({ outcome: "outside", path, message: `${problem} ${untouched}` });
@@ -118,7 +122,7 @@ async function locate(findRepository: FindRepository, request: WorktreeFileReque
 	if (!inside(root, real)) return refused({ outcome: "outside", path, message: `${path} leads outside this worktree, to ${real}. ${untouched}`, target: real });
 	if (real === root) return refused({ outcome: "outside", path, message: `${path} leads to the worktree folder itself. ${untouched}` });
 	const notPlain = await plainFileProblem(real, path, missing, untouched === NOT_READ ? "read" : "saved");
-	return notPlain === null ? { ok: true, real } : refused(notPlain);
+	return notPlain === null ? { ok: true, real, root } : refused(notPlain);
 }
 
 /**

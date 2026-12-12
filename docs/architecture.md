@@ -2695,7 +2695,10 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   Start work's Afterwards under the issues board). Theme: the colors (see
   [themes](#themes)).
   Editor: the editor that "Open in editor" starts (see
-  [opening a worktree in an editor](#opening-a-worktree-in-an-editor)).
+  [opening a worktree in an editor](#opening-a-worktree-in-an-editor)),
+  and "Show who last changed the cursor's line" (`showLineBlame`, on by
+  default, issue 856, saved at once by `LineBlameGroup`; see "Who last
+  changed a line" under the file viewer).
   Agents: the coding agents the "+" menu starts (see
   [agent sessions](#agent-sessions)), and the Agent reviews group (issue
   775, `agentReviews`): "Agents write reviews as Timber reviews", on by
@@ -7434,6 +7437,36 @@ edited and saved in a small editor.
   dialog's `then`, so Keep keeps nothing and takes nothing. A line
   picked from search in files opened by Shift+F12, or from a list of
   definitions, is a jump from the place the box carries (`from`).
+- **Who last changed a line (issue 856).**
+  `blameLine({ repository, worktree, path, text, line })` on the `Engine`
+  contract answers the commit that last changed one line (`committed`, with
+  its hash, author, author date, and subject), `uncommitted`, `stopped`, or
+  `unknown`, which covers every refusal and failure and shows as nothing.
+  Types and the parser are in `src/shared/line-blame.ts`, the main process
+  side is `src/bun/line-blame.ts`, and the mock's is
+  `src/mainview/engine/mock-line-blame.ts`.
+  The file goes through `locate` of `src/bun/worktree-files.ts`, the checks
+  of a read, with the last listing first as search in files does. Then one
+  `git blame --porcelain -L n,n --contents -` runs through `readGit`, an
+  executable with an argument array, without optional locks, with
+  `core.fsmonitor` off, `--no-textconv`, and `--encoding=UTF-8`, for at most
+  `LINE_BLAME_MILLISECONDS` (10 seconds). The editor's text goes in on
+  standard input. Git compares bytes, so it must get the ones a save would
+  write: `shownTextForGit` (`src/mainview/file-view-format.ts`) puts CR LF
+  back, or gives the file as read while nothing changed, and the main
+  process puts back a byte order mark. Git is asked about the file a link
+  leads to, since blaming the link would compare with the link's own text.
+  `-L` also takes patterns, so only a whole number passes
+  (`lineBlameProblem`), and a text with a lone carriage return is not asked
+  about, as the editor and Git count its lines differently. An all-zero
+  hash is Git's name for a line no commit holds. A new request stops the
+  one before for the same file only, so two panes do not stop each other.
+  `src/mainview/components/LineBlame.tsx` asks 200 ms after the text, the
+  line, or the worktree's commit last changed, through the store's
+  `blameLine`, which never throws. It keeps an answer with what it was asked
+  for and shows it only while that is still so, so a late one is dropped.
+  The answer is in the component's own state: nothing else renders. The
+  mock's `holdLineBlame` and `releaseLineBlame` hold an answer back.
 - **Coloring.** `src/mainview/editor-language.ts`. `pickLanguage` matches
   the file's name and extension against `@codemirror/language-data`, whose
   descriptions import each parser on demand, so opening a file loads only

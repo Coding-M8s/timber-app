@@ -109,6 +109,12 @@ export interface Preferences {
 	/** The editor that "Open in editor" starts. Null until one is chosen. */
 	editor: EditorSetting | null;
 	/**
+	 * Whether a file tab's status line shows who last changed the cursor's
+	 * line, and in which commit (issue 856, ./line-blame.ts). On by default,
+	 * and so is a file saved before it. Off, Git is not asked.
+	 */
+	showLineBlame: boolean;
+	/**
 	 * The coding agents the "+" menu of a worktree's sessions starts, in menu
 	 * order. Claude Code and Codex until a list is saved; a saved empty list
 	 * stays empty. Each has a name and a command, and may pick its agent and
@@ -381,6 +387,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: readEditorSetting,
 		same: sameEditorSetting,
 		write: writeEditorSetting,
+	},
+	showLineBlame: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
 	},
 	agents: {
 		fallback: () => DEFAULT_AGENTS.map(agent => ({ ...agent })),

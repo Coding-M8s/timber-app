@@ -11594,7 +11594,7 @@ pre:focus-visible {
 .text-editor-status {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 16px;
+	gap: 2px 16px;
 	padding: 3px 12px;
 	border-top: 1px solid var(--line);
 	color: var(--text-3);
@@ -11603,6 +11603,39 @@ pre:focus-visible {
 
 .text-editor-hint {
 	margin-left: auto;
+}
+
+/* Takes the room left beside the rest, and cuts a long subject short. Its width does not follow what it holds, so an answer never moves the text. */
+.text-editor-blame {
+	flex: 1 1 280px;
+	min-width: 0;
+	white-space: nowrap;
+}
+
+.text-editor-blame button {
+	display: inline-flex;
+	gap: 0.5ch;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.text-editor-blame button:hover {
+	color: var(--text);
+	text-decoration: underline;
+}
+
+.text-editor-blame button:focus-visible {
+	outline: 2px solid var(--focus);
+}
+
+.text-editor-blame-summary {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 /* Why a text file cannot be edited here, quietly, under the title line. */

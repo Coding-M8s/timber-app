@@ -49,6 +49,7 @@ import { type FolderListing, type WorktreeTree, parentFolders, readingListing, s
 import { sameTreeMarks, treeMarks } from "../file-marks";
 import type { WorktreeFolderChange, WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
+import type { LineBlameResult } from "../../shared/line-blame";
 import type { WorktreeTextSearchResult } from "../../shared/worktree-text-search";
 import { quickOpenBlockedReason, quickOpenShowsIgnored } from "../quick-open-format";
 import { shellFolderInWorktree, terminalPathTarget } from "../terminal-path-target";
@@ -151,7 +152,7 @@ import { type GenerateKind, type GenerateTextResult, type GeneratedText, describ
 import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { DiscardResult } from "../../shared/discard-files";
 import type { FileEditMemory } from "../text-editor-format";
-import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
+import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount, shownTextForGit } from "../file-view-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
@@ -1144,6 +1145,12 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * Never throws: an engine that could not answer is a failure with the reason.
 	 */
 	searchWorktreeText(worktreeId: string, query: string, wholeWord?: boolean): Promise<WorktreeTextSearchResult>;
+	/**
+	 * Who last changed a line of an open file, from 1, in the text its editor
+	 * shows now. Read-only. Never throws: what is not known, as for a file
+	 * outside the worktree, is `unknown`.
+	 */
+	blameLine(fileId: string, shown: string, line: number): Promise<LineBlameResult>;
 	/** Stop the search in files still running, if any. */
 	stopWorktreeTextSearch(): void;
 	/**
@@ -3151,6 +3158,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return await engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query, ...(wholeWord ? { wholeWord } : {}) });
 		} catch (error) {
 			return { outcome: "failed", message: notHeard("back about the search", error, ". The files were not searched.") };
+		}
+	}
+
+	/** Who last changed a line of an open file. Never throws. */
+	async function blameLine(fileId: string, shown: string, line: number): Promise<LineBlameResult> {
+		const view = state.files[fileId];
+		const text = view === undefined || view.outside ? null : shownTextForGit(view, shown);
+		if (view === undefined || text === null) return { outcome: "unknown", message: "The file is not one of a worktree that shows as text." };
+		try {
+			return await engine.blameLine({ repository: view.repository, worktree: view.worktreePath, path: view.path, text, line });
+		} catch (error) {
+			return { outcome: "unknown", message: notHeard("back about the line", error, ".") };
 		}
 	}
 
@@ -7601,6 +7620,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		listWorktreeFiles: worktreeId => listFilesOf(worktreeId, quickOpenShowsIgnored(state)),
 		toggleSearchFiles,
 		searchWorktreeText,
+		blameLine,
 		stopWorktreeTextSearch() {
 			try {
 				engine.stopWorktreeTextSearch();

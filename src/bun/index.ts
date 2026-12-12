@@ -42,6 +42,7 @@ import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
 import { createWorktreeFileList } from "./worktree-file-list";
+import { createLineBlame } from "./line-blame";
 import { createWorktreeTextSearch } from "./worktree-text-search";
 import { createPorts } from "./ports";
 import { createWorktreePaths } from "./worktree-paths";
@@ -493,6 +494,10 @@ const worktreeFolders = createWorktreeFolders({
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
 // The text of every file of a worktree, for the search in files box, from `git grep`, one search at a time (see ./worktree-text-search.ts).
 const worktreeTextSearch = createWorktreeTextSearch({
+	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+});
+// Who last changed the line the editor's cursor is on, from `git blame` on the editor's text (see ./line-blame.ts).
+const lineBlame = createLineBlame({
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 });
 // Personal chops come from the saved preferences only; the repository's are read from its main checkout's file on every request.
@@ -1159,6 +1164,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listWorktreeFolder: request => worktreeFolders.list(request),
 			listWorktreeFiles: request => worktreeFileList.list(request),
 			searchWorktreeText: request => worktreeTextSearch.search(request),
+			// Read-only Git, only on a file a read would open (see ./line-blame.ts). It holds file contents: never log it.
+			blameLine: request => lineBlame.read(request),
 			// Read-only Docker and process table, only in a worktree Timber lists, never while the window is hidden (see ./ports.ts).
 			readPorts: request => ports.read(request),
 			listChops: request => chops.list(request),

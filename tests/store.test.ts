@@ -255,6 +255,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		listWorktreeFolder: async request => ({ outcome: "listed", folder: request.folder, entries: [], more: 0 }),
 		listWorktreeFiles: async () => ({ outcome: "listed", files: [], complete: true }),
 		searchWorktreeText: async () => ({ outcome: "found", matches: [], cut: null }),
+		blameLine: async () => ({ outcome: "uncommitted" }),
 		stopWorktreeTextSearch: () => {},
 		watchWorktreeFolders: () => {},
 		onWorktreeFolderChanged: () => () => {},
