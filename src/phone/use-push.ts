@@ -6,9 +6,9 @@ import { type PushSync, disablePush, enablePush, syncPush, toggleAction, toggled
 import { type PushView, pushRow } from "./push-state";
 
 /**
- * The "Notify this phone" switch's state (issue 460): read on every connect
+ * The "Notify this phone" row's state (issue 460): read on every connect
  * (syncPush), turned on inside the tap, and off through the desktop first.
- * The demo has none, so it answers null.
+ * The row is only in the Settings screen (issue 808). The demo has none, so it answers null.
  */
 export function usePush(platform: PhonePlatform, engine: () => PhoneEngine | null, connected: boolean, demo: boolean): PushView | null {
 	const [known, setKnown] = useState<PushSync>({ state: null, held: false });

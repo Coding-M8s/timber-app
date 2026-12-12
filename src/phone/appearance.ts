@@ -40,7 +40,7 @@ export const appearanceTheme = (appearance: PhoneAppearance, systemDark: boolean
 	resolveTheme(appearanceThemeChoice(appearance), systemDark, BUILT_IN);
 
 /**
- * What the header, the tabs, the rows, and the footer are drawn on, as
+ * What the header, the tabs, and the rows are drawn on, as
  * `--surface`: the screen's own `bgApp` in a dark theme, and white
  * `bgRaised` over it in a light one, as in the mock. The main button's
  * label is drawn in it too.

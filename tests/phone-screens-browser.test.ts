@@ -9,7 +9,7 @@ import type { TerminalSession } from "../src/shared/terminal";
 import { NO_OFFER_REASON } from "../src/phone/app-parts";
 import { USED_REASON } from "../src/phone/App";
 import { browserPath, openPhonePage } from "./support/browser";
-import { EMPTY, confirmField, connectionShown, onScreen, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, shownRows, startBridge, usePhone } from "./support/phone-page";
+import { EMPTY, confirmField, connectionShown, disconnectFromSettings, onScreen, openSettings, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, shownRows, startBridge, usePhone } from "./support/phone-page";
 
 /*
  * The phone page as it ships, served by the real bridge and opened in headless Chrome at a phone's size: its
@@ -160,7 +160,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect((await style(".welcome-lead")).color).toBe(colors[0]!);
 		expect((await style(".welcome-note")).color).toBe(colors[1]!);
 
-		// Try the demo: Workspace on the sample repositories, an amber Demo badge, the sample footer.
+		// Try the demo: Workspace on the sample repositories, an amber Demo badge, and no footer.
 		const { sampleRepositories } = await import("../src/mainview/engine/mock");
 		await phone!.tap(".button-second");
 		await onScreen("workspace");
@@ -178,7 +178,6 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 			return getComputedStyle(probe).color;
 		})()`);
 		expect(await phone!.evaluate(`getComputedStyle(document.querySelector("[data-connection] .dot")).backgroundColor`)).toBe(behind);
-		expect(await phone!.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Sample data · nothing leaves the phone");
 
 		// A worktree with sessions, with the same badge, and back.
 		const timber = sampleRepositories[0]!;
@@ -197,7 +196,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelectorAll("button[data-worktree]").length === ${sampleRepositories.reduce((sum, repository) => sum + repository.worktrees.length, 0)} && !document.querySelector(".pull").textContent`, "the list was read again");
 
 		// Disconnect leaves the demo for Welcome, with nothing saved and no socket.
-		await phone!.tap(".footer button");
+		await disconnectFromSettings();
 		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
 		expect(await phone!.evaluate(`document.querySelector("#pairing-reason")`)).toBeNull();
@@ -214,7 +213,6 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the paired workspace showed");
 		expect(await phone!.evaluate(`window.__sockets.length`)).toBe(1);
 		expect(await phone!.evaluate(`document.querySelector("[data-connection]").textContent`)).toBe("Live");
-		expect(await phone!.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Updates as you work");
 	});
 
 	test("a link that arrives during the demo leaves it: Confirm, then no sample rows remain, and the desktop's list shows", async () => {
@@ -229,7 +227,6 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.tap(".button-main");
 		await phone!.until(`document.querySelector("[data-connection]")?.textContent === "Live" && document.querySelector(".empty")?.textContent === "No repositories"`, "the link left the demo");
 		expect(await phone!.evaluate(`document.querySelectorAll("button[data-worktree]").length`)).toBe(0);
-		expect(await phone!.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Updates as you work");
 		expect(await savedDesktop()).not.toBeNull();
 	});
 
@@ -256,7 +253,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.tap(".button-second");
 		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
 		await phone!.evaluate(`localStorage.setItem("timber-phone-desktop", "saved-desktop-for-the-test")`);
-		await phone!.tap(".footer button");
+		await disconnectFromSettings();
 		await onScreen("welcome");
 		expect(await savedDesktop()).toBe("saved-desktop-for-the-test");
 	});
@@ -291,12 +288,12 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await looks()).toEqual({ ...dark, label: "Theme: System" });
 		expect(await phone!.evaluate(`window.notReloaded`)).toBe(true);
 
-		// The sun button: an 18px sun in a 44px button, in the header beside the connection, which keeps the header's height.
+		// The sun button: an 18px sun in a 44px button, in the header beside the gear and the connection, which keeps the header's height.
 		expect(await phone!.evaluate(`(() => {
 			const button = document.querySelector(".header button.appearance").getBoundingClientRect();
 			const sun = document.querySelector("button.appearance svg").getBoundingClientRect();
-			return [button.width, button.height, sun.width, sun.height, document.querySelector("button.appearance").nextElementSibling.dataset.connection];
-		})()`)).toEqual([44, 44, 18, 18, "connected"]);
+			return [button.width, button.height, sun.width, sun.height, document.querySelector("button.appearance").nextElementSibling.dataset.open];
+		})()`)).toEqual([44, 44, 18, 18, "settings"]);
 		const headerHeight = await phone!.evaluate<number>(`document.querySelector(".header").getBoundingClientRect().height`);
 		expect(await phone!.evaluate<number>(`(() => {
 			const button = document.querySelector("button.appearance");
@@ -336,7 +333,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await phone!.evaluate(`[".header", ".tabs"].map(part => getComputedStyle(document.querySelector(part)).backgroundColor)`)).toEqual([light.header, light.header]);
 		await phone!.tap(`button[aria-label="Back to Workspace"]`);
 		await onScreen("workspace");
-		await phone!.tap(".footer button");
+		await disconnectFromSettings();
 		await onScreen("welcome");
 		expect(await phone!.evaluate(`[getComputedStyle(document.querySelector(".welcome")).backgroundColor, getComputedStyle(document.querySelector("input")).backgroundColor, getComputedStyle(document.querySelector(".button-main")).color]`))
 			.toEqual([light.app, "rgb(255, 255, 255)", "rgb(255, 255, 255)"]);
@@ -347,6 +344,80 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await onScreen("confirm");
 		expect(await phone!.evaluate(`[".confirm", ".confirm-card"].map(part => getComputedStyle(document.querySelector(part)).backgroundColor)`)).toEqual([light.app, "rgb(255, 255, 255)"]);
 		expect(await phone!.evaluate(`document.querySelector("meta[name=theme-color]").content`)).toBe("#f4f4f5");
+	});
+
+	test("Notify this phone with the desktop's switch off: Workspace has no notification row and no footer, and Settings has the row with the reason and no switch", async () => {
+		const { link } = startBridge({ handlers: { listRepositories: async () => [], listTerminals: async () => [], ...otherReads } });
+		await pairWith(link());
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Live"`, "the phone connected");
+		// Give the desktop time to answer: no row ever shows on Workspace.
+		await new Promise(resolve => setTimeout(resolve, 300));
+		expect(await phone!.evaluate(`document.querySelector("[data-push]")`)).toBeNull();
+		expect(await phone!.evaluate(`document.querySelector(".footer")`)).toBeNull();
+		// The page does not scroll, and the scroller reaches the bottom of the screen.
+		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
+		expect(await phone!.evaluate(`document.querySelector(".scroller").getBoundingClientRect().bottom === window.innerHeight`)).toBe(true);
+
+		// On a 375px phone that is not connected, the widest the header gets, "Workspace" is still whole beside the sun and the gear.
+		expect(await phone!.evaluate(`(() => {
+			const screen = document.querySelector("[data-screen=workspace]");
+			const status = document.querySelector(".header .status");
+			const words = status.lastChild.textContent;
+			screen.style.width = "375px";
+			status.lastChild.textContent = "Not connected";
+			const title = document.querySelector(".header h1");
+			const whole = title.scrollWidth <= title.clientWidth;
+			status.lastChild.textContent = words;
+			screen.style.width = "";
+			return whole;
+		})()`)).toBe(true);
+		// With no footer under it, the list ends clear of the home indicator: its padding grows by the phone's bottom safe area.
+		expect(await phone!.evaluate(`(() => {
+			document.documentElement.style.setProperty("--safe-bottom", "34px");
+			const padding = getComputedStyle(document.querySelector(".scroller.workspace-list")).paddingBottom;
+			document.documentElement.style.removeProperty("--safe-bottom");
+			return padding;
+		})()`)).toBe("42px");
+
+		await openSettings();
+		await phone!.until(`document.querySelector("[data-push=desktop-off]")`, "the row showed in Settings");
+		expect(await phone!.evaluate(`(() => {
+			const row = document.querySelector("[data-screen=settings] [data-push]");
+			return [row.querySelector(".push-title").textContent, row.querySelector(".push-note").textContent, row.querySelector(".switch"), row.querySelectorAll("button").length];
+		})()`)).toEqual(["Notify this phone", "Turn on Notify phones when an agent needs you in Settings, Phone on the desktop.", null, 0]);
+		// Settings scrolls inside itself: the page stays the window's height, and its rows reach the bottom of the screen.
+		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
+		expect(await phone!.evaluate(`document.querySelector("[data-screen=settings] .scroller").getBoundingClientRect().bottom === window.innerHeight`)).toBe(true);
+		expect(await phone!.evaluate(`getComputedStyle(document.querySelector("[data-screen=settings] .scroller")).position`)).toBe("relative");
+		expect(await phone!.evaluate(`document.querySelector("[data-action=disconnect]").closest(".push-row").querySelector(".push-title").textContent`)).toBe("Disconnect this phone from the desktop");
+		await phone!.tap("button.back");
+		await onScreen("workspace");
+		expect(await phone!.evaluate(`document.querySelector("[data-push]")`)).toBeNull();
+	});
+
+	test("the Settings button is a 44px gear beside the sun that keeps the header's height, and Settings holds Disconnect with a Back to Workspace", async () => {
+		const { link } = startBridge({ handlers: EMPTY });
+		await pairWith(link());
+		await onScreen("workspace");
+		expect(await phone!.evaluate(`(() => {
+			const button = document.querySelector(".header button.settings-open");
+			const box = button.getBoundingClientRect();
+			const gear = button.querySelector("svg").getBoundingClientRect();
+			return [box.width, box.height, gear.width, gear.height, button.getAttribute("aria-label"), button.previousElementSibling.classList.contains("appearance"), button.nextElementSibling.dataset.connection];
+		})()`)).toEqual([44, 44, 18, 18, "Settings", true, "connected"]);
+		const headerHeight = await phone!.evaluate<number>(`document.querySelector(".header").getBoundingClientRect().height`);
+		expect(await phone!.evaluate<number>(`(() => {
+			const button = document.querySelector("button.settings-open");
+			button.style.display = "none";
+			const height = document.querySelector(".header").getBoundingClientRect().height;
+			button.style.display = "";
+			return height;
+		})()`)).toBe(headerHeight);
+		await openSettings();
+		expect(await phone!.evaluate(`[document.querySelector("h1").textContent, document.querySelector("[data-action=disconnect]").textContent, document.querySelector("[data-action=disconnect]").getBoundingClientRect().height]`)).toEqual(["Settings", "Disconnect", 36]);
+		await phone!.tap("button.back");
+		await onScreen("workspace");
 	});
 
 	test("each agent session shows its agent's mark as the desktop draws it, and shells and unknown agents keep their icons", async () => {

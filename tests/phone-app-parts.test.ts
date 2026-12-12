@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
@@ -248,5 +248,12 @@ describe("the tapped notification's effect", () => {
 		expect(shownWorktree(repositories, { name: "worktree", id: "w1" })?.key).toBe("w1\0");
 		expect(shownWorktree(repositories, { name: "worktree", id: "gone" })).toBeNull();
 		expect(shownWorktree(repositories, { name: "workspace" })).toBeNull();
+	});
+});
+
+describe("which screens have a header", () => {
+	test("every screen but Welcome and Confirm, Settings included", () => {
+		for (const name of ["workspace", "worktree", "new-worktree", "settings"]) expect(hasHeader(name)).toBe(true);
+		for (const name of ["welcome", "confirm"]) expect(hasHeader(name)).toBe(false);
 	});
 });

@@ -65,7 +65,8 @@ describe("dictation on the phone", () => {
 		["too long a time", JSON.stringify({ whenQuiet: "keep", quietSeconds: 11 }), { whenQuiet: "keep", quietSeconds: 2 }],
 		["not a number", JSON.stringify({ whenQuiet: "keep", quietSeconds: null }), { whenQuiet: "keep", quietSeconds: 2 }],
 		["valid", JSON.stringify({ whenQuiet: "keep", quietSeconds: 3.775 }), { whenQuiet: "keep", quietSeconds: 3.775 }],
-		["more than thousandths", JSON.stringify({ whenQuiet: "send", quietSeconds: 1.23456 }), { whenQuiet: "send", quietSeconds: 1.235 }],
+		["five decimal places", JSON.stringify({ whenQuiet: "send", quietSeconds: 1.23456 }), { whenQuiet: "send", quietSeconds: 1.23456 }],
+		["more than five decimal places", JSON.stringify({ whenQuiet: "send", quietSeconds: 1.2345678 }), { whenQuiet: "send", quietSeconds: 1.23457 }],
 		["the bounds", JSON.stringify({ whenQuiet: "send", quietSeconds: 0.5 }), { whenQuiet: "send", quietSeconds: 0.5 }],
 	] as const)("settings read from %s", (_name, raw, expected) => {
 		expect(readDictationSettings(raw)).toEqual(expected);
@@ -77,7 +78,7 @@ describe("dictation on the phone", () => {
 	});
 
 	test.each([
-		["1", 1], ["1.5", 1.5], ["3.775", 3.775], ["3,5", 3.5], ["abc", 4], ["", 4], ["  ", 4], ["0", 0.5], ["99", 10], [" 2 ", 2], ["1.23456", 1.235], ["-3", 0.5], ["Infinity", 4],
+		["1", 1], ["1.5", 1.5], ["3.775", 3.775], ["3,5", 3.5], ["abc", 4], ["", 4], ["  ", 4], ["0", 0.5], ["99", 10], [" 2 ", 2], ["1.23456", 1.23456], ["1.2345678", 1.23457], ["2,12345", 2.12345], ["-3", 0.5], ["Infinity", 4],
 	])("the box's %p is %p, with 4 saved", (typed, expected) => {
 		expect(quietSecondsFrom(typed, 4)).toBe(expected);
 	});

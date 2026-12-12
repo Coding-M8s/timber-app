@@ -187,6 +187,18 @@ export const shownRows = () => phone!.evaluate<ShownRow[]>(`[...document.querySe
 })`);
 
 export const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
+/** Open the Settings screen from Workspace's header. */
+export async function openSettings(): Promise<void> {
+	await phone!.tap("[data-open=settings]");
+	await onScreen("settings");
+}
+
+/** Open Settings and press Disconnect. */
+export async function disconnectFromSettings(): Promise<void> {
+	await openSettings();
+	await phone!.tap("[data-action=disconnect]");
+}
+
 export const connectionShown = () => phone!.evaluate<string>(`document.querySelector("[data-connection]").textContent`);
 export const reasonShown = () => phone!.evaluate<string | null>(`document.querySelector("#pairing-reason")?.textContent ?? null`);
 export const savedDesktop = () => phone!.evaluate<string | null>(`localStorage.getItem("timber-phone-desktop")`);

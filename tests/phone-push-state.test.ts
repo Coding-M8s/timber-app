@@ -1,19 +1,56 @@
 import { describe, expect, test } from "bun:test";
 import type { BrowserPush } from "../src/phone/platform";
-import { DESKTOP_OFF_REASON, pushRow, pushRowView, resubscribeStep } from "../src/phone/push-state";
+import { DESKTOP_OFF_REASON, NEEDS_HOME_SCREEN, NEEDS_HTTPS, NO_PUSH, PUSH_BLOCKED, type PushFacts, pushAvailabilityOf, pushRow, resubscribeStep } from "../src/phone/push-state";
 import { disablePush, enablePush, stopPush, syncPush, toggleAction, toggled } from "../src/phone/push-sync";
 import type { PushState, PushSubscriptionData } from "../src/shared/phone/push";
 
 const state = (change: Partial<PushState> = {}): PushState => ({ key: "K1", enabled: true, subscribed: false, ...change });
 const data: PushSubscriptionData = { endpoint: "https://push.example/abc", p256dh: "p", auth: "a" };
 
+/** An Android phone in Chrome over the HTTPS address, where notifications work. */
+const facts = (change: Partial<PushFacts> = {}): PushFacts => ({ demo: false, secure: true, supported: true, apple: false, standalone: false, permission: "default", ...change });
+const unavailable = { ok: false as const, reason: "why", steps: ["one", "two"] };
+
+describe("whether this phone can show notifications", () => {
+	test("Android Chrome and the installed home-screen app can, asked or not", () => {
+		expect(pushAvailabilityOf(facts())).toEqual({ ok: true });
+		expect(pushAvailabilityOf(facts({ permission: "granted" }))).toEqual({ ok: true });
+		expect(pushAvailabilityOf(facts({ standalone: true }))).toEqual({ ok: true });
+		expect(pushAvailabilityOf(facts({ apple: true, standalone: true, permission: "granted" }))).toEqual({ ok: true });
+	});
+
+	test("an iPhone in Safari on the HTTPS address gets the three steps, and is not told to go to the address it is on", () => {
+		const answer = pushAvailabilityOf(facts({ apple: true, supported: false, permission: "unsupported" }));
+		expect(answer).toEqual({ ok: false, reason: NEEDS_HOME_SCREEN, steps: ["Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon and pair with a new code from Settings, Phone on the desktop."] });
+		expect(JSON.stringify(answer).toLowerCase()).not.toContain("https");
+	});
+
+	test("off the HTTPS address the first step is the https link, then the home screen on iPhone, even from an icon made there", () => {
+		const android = pushAvailabilityOf(facts({ secure: false, supported: false }));
+		expect(android).toEqual({ ok: false, reason: NEEDS_HTTPS, steps: ["Open the https link from Settings, Phone on the desktop.", "Pair there."] });
+		for (const standalone of [false, true]) {
+			const iphone = pushAvailabilityOf(facts({ secure: false, supported: false, apple: true, standalone }));
+			if (iphone.ok) throw new Error("an iPhone off the HTTPS address cannot notify");
+			expect(iphone.reason).toBe(NEEDS_HTTPS);
+			expect(iphone.steps).toEqual(["Open the https link from Settings, Phone on the desktop.", "Tap Share.", "Tap Add to Home Screen.", "Open Timber from the icon and pair with a new code from Settings, Phone on the desktop."]);
+		}
+	});
+
+	test("a browser without push, a home-screen app without it, blocked notifications, and the demo have a reason and no steps", () => {
+		expect(pushAvailabilityOf(facts({ supported: false }))).toEqual({ ok: false, reason: NO_PUSH, steps: [] });
+		expect(pushAvailabilityOf(facts({ supported: false, apple: true, standalone: true }))).toEqual({ ok: false, reason: NO_PUSH, steps: [] });
+		expect(pushAvailabilityOf(facts({ permission: "denied" }))).toEqual({ ok: false, reason: PUSH_BLOCKED, steps: [] });
+		expect(pushAvailabilityOf(facts({ demo: true }))).toEqual({ ok: false, reason: NO_PUSH, steps: [] });
+	});
+});
+
 describe("the Notify this phone row", () => {
-	test("says why it is unavailable before anything else", () => {
-		expect(pushRow({ ok: false, reason: "why" }, state({ enabled: false }), true)).toEqual({ kind: "unavailable", reason: "why" });
+	test("says why it is unavailable, with the steps, before anything else", () => {
+		expect(pushRow(unavailable, state({ enabled: false }), true)).toEqual({ kind: "unavailable", reason: "why", steps: ["one", "two"] });
 	});
 
 	test("says to turn it on at the desktop when the desktop's setting is off", () => {
-		expect(pushRow({ ok: true }, state({ enabled: false }), true)).toEqual({ kind: "desktop-off", reason: DESKTOP_OFF_REASON });
+		expect(pushRow({ ok: true }, state({ enabled: false }), true)).toEqual({ kind: "desktop-off", reason: DESKTOP_OFF_REASON, steps: [] });
 		expect(DESKTOP_OFF_REASON).toContain("Notify phones when an agent needs you");
 	});
 
@@ -26,6 +63,11 @@ describe("the Notify this phone row", () => {
 	test("is not ready while the desktop has not said, so the switch cannot be tapped", () => {
 		expect(pushRow({ ok: true }, null, true)).toEqual({ kind: "switch", on: false, ready: false });
 		expect(pushRow({ ok: true }, null, false)).toEqual({ kind: "switch", on: false, ready: false });
+	});
+
+	test("is never hidden: it is the Settings row", () => {
+		expect(pushRow(unavailable, null, false)).toEqual({ kind: "unavailable", reason: "why", steps: ["one", "two"] });
+		expect(pushRow({ ok: true }, null, true)).toEqual({ kind: "switch", on: false, ready: false });
 	});
 });
 
@@ -52,7 +94,7 @@ function fakePush(held: { data: PushSubscriptionData; key: string } | null, perm
 	const log: string[] = [];
 	let current = held;
 	const push: BrowserPush = {
-		availability: () => available ? { ok: true } : { ok: false, reason: "no" },
+		availability: () => available ? { ok: true } : { ok: false, reason: "no", steps: [] },
 		permission: () => permission,
 		subscription: async () => current,
 		enable: async key => {
@@ -168,19 +210,6 @@ describe("turning on and off", () => {
 		await stopPush(null, stuck, 30);
 		expect(Date.now() - waited).toBeLessThan(1500);
 		await stopPush({ setPush: () => Promise.reject(new Error("no")) }, push, 30);
-	});
-});
-
-describe("the switch row's parts", () => {
-	test("a row that is not a switch has a note and a disabled, off switch", () => {
-		expect(pushRowView({ kind: "unavailable", reason: "why" }, false)).toEqual({ note: "why", checked: false, disabled: true });
-		expect(pushRowView({ kind: "desktop-off", reason: "off" }, true)).toEqual({ note: "off", checked: false, disabled: true });
-	});
-
-	test("a switch has no note, is checked when on, and is disabled until ready or while busy", () => {
-		expect(pushRowView({ kind: "switch", on: true, ready: true }, false)).toEqual({ note: null, checked: true, disabled: false });
-		expect(pushRowView({ kind: "switch", on: false, ready: false }, false)).toEqual({ note: null, checked: false, disabled: true });
-		expect(pushRowView({ kind: "switch", on: true, ready: true }, true)).toEqual({ note: null, checked: true, disabled: true });
 	});
 });
 

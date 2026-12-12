@@ -194,6 +194,12 @@ async function pairToWorkspace(link: string, options: OpenOptions = {}): Promise
 	await onScreen("workspace");
 }
 
+/** Open the Settings screen from Workspace's header. */
+async function openSettings(): Promise<void> {
+	await phone!.tap("[data-open=settings]");
+	await onScreen("settings");
+}
+
 /** Pair, open the linked worktree, and tap the agent's session. */
 async function openAgent(link: string, options: OpenOptions = {}): Promise<void> {
 	await pairToWorkspace(link, options);
@@ -485,7 +491,10 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await pairToWorkspace(`http://${named}/#${offer}`, { flags: ["--host-resolver-rules=MAP timber.test 127.0.0.1"] });
 			expect(await phone!.evaluate(`[isSecureContext, location.protocol, typeof webkitSpeechRecognition]`)).toEqual([false, "http:", "function"]);
 			expect(await phone!.evaluate(`location.port`)).toBe(String(port));
+			await openSettings();
 			expect(await phone!.evaluate(`document.querySelectorAll("[data-dictation]").length`)).toBe(0);
+			await phone!.tap("button.back");
+			await onScreen("workspace");
 			const row = `button[data-path="${repository.worktrees[1]!.path}"]`;
 			await phone!.until(`document.querySelector(${JSON.stringify(row)})`, "the worktrees showed");
 			await phone!.tap(row);
@@ -498,8 +507,9 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(await phone!.evaluate(`document.querySelectorAll(".input-row button").length`)).toBe(1);
 		});
 
-		test("the Workspace rows save the phone's choices: the switch, the slider, and the box", async () => {
+		test("the Settings rows save the phone's choices: the switch, the slider, and the box", async () => {
 			await pairToWorkspace(startBridge().link, { settings: null });
+			await openSettings();
 			const saved = () => phone!.evaluate<{ whenQuiet: string; quietSeconds: number }>(`JSON.parse(localStorage.getItem("timber-phone-dictation"))`);
 			const box = () => phone!.evaluate<string>(`document.querySelector("#dictation-seconds").value`);
 			await phone!.until(`document.querySelector("[data-dictation=settings]")`, "the dictation rows showed");

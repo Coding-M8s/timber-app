@@ -12,19 +12,9 @@ import { waitingBanner, worktreeName } from "../phone-format";
 import { usePull } from "../use-pull";
 import { useSyncActions } from "../use-sync-actions";
 import { type PhoneAppearance, appearanceLabel } from "../appearance";
-import type { BrowserDictation } from "../platform";
-import { type PushView, pushRowView } from "../push-state";
-import { ConnectionStatus, PullStrip, type Status, SunIcon, logo } from "./parts";
-import { DictationRows } from "./DictationRows";
+import { ConnectionStatus, GearIcon, PullStrip, type Status, SunIcon, logo } from "./parts";
 import { SyncSheet } from "./SyncSheet";
 import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
-
-/** The footer's note: the demo says its rows are samples. */
-const FOOTER_TEXT: Record<Status, string> = {
-	connected: "Updates as you work",
-	"not-connected": "Updates as you work",
-	demo: "Sample data · nothing leaves the phone",
-};
 
 export interface WorkspaceScreenProps {
 	/** Null until the first answer. */
@@ -58,18 +48,15 @@ export interface WorkspaceScreenProps {
 	onRevealed: () => void;
 	/** A Push ran, or tried to: read that repository and its pull requests again. */
 	onSynced: (path: string) => void;
-	onDisconnect: () => void;
+	/** Open the Settings screen: Notify this phone, dictation, and Disconnect. */
+	onSettings: () => void;
 	/** The theme chosen with the sun button, which steps through System, Light, and Dark. */
 	appearance: PhoneAppearance;
 	onChangeAppearance: () => void;
-	/** The "Notify this phone" row, or null where it does not apply (the demo). */
-	push: PushView | null;
-	/** The phone's dictation (issue 461): its settings rows show where it is available. Absent means none. */
-	dictation?: BrowserDictation | undefined;
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onNewWorktree, reveal, onRevealed, onSynced, onDisconnect, appearance, onChangeAppearance, push, dictation } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onNewWorktree, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -102,9 +89,12 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<button type="button" className="appearance" aria-label={appearanceLabel(appearance)} title={appearanceLabel(appearance)} data-appearance={appearance} onClick={onChangeAppearance}>
 					<SunIcon />
 				</button>
+				<button type="button" className="settings-open" aria-label="Settings" title="Settings" data-open="settings" onClick={onSettings}>
+					<GearIcon />
+				</button>
 				<ConnectionStatus status={status} />
 			</header>
-			<div ref={scroller} className="scroller" {...touch}>
+			<div ref={scroller} className="scroller workspace-list" {...touch}>
 				<PullStrip refreshing={refreshing} pull={pull} />
 				<NeedsYouBanner banner={banner} onOpen={onOpen} />
 				<Problem problem={problem} />
@@ -115,13 +105,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 			</div>
-			<PushRow push={push} />
-			<DictationRows dictation={dictation} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
-			<footer className="footer">
-				<span className="footer-text">{FOOTER_TEXT[status]}</span>
-				<button type="button" className="button-small" onClick={onDisconnect}>Disconnect</button>
-			</footer>
 		</main>
 	);
 }
@@ -129,25 +113,6 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 /** The row of the worktree at this path inside the list, or null while it is not there. */
 function findWorktreeRow(list: HTMLElement | null, path: string): Element | null {
 	return [...(list?.querySelectorAll("[data-worktree-path]") ?? [])].find(row => row.getAttribute("data-worktree-path") === path) ?? null;
-}
-
-/** The switch for this phone's notifications (issue 460). Off and disabled, with the reason, where it cannot work. */
-function PushRow({ push }: { push: PushView | null }) {
-	if (push === null) return null;
-	const { row, busy, error, onToggle } = push;
-	const { note, checked, disabled } = pushRowView(row, busy);
-	return (
-		<section className="push-row" data-push={row.kind}>
-			<div className="push-line">
-				<div className="push-text">
-					<span className="push-title" id="push-title">Notify this phone</span>
-					{note !== null && <span className="push-note">{note}</span>}
-				</div>
-				<button type="button" role="switch" className="switch" aria-labelledby="push-title" aria-checked={checked} disabled={disabled} onClick={onToggle} />
-			</div>
-			{error !== null && <p className="push-error" role="alert">{error}</p>}
-		</section>
-	);
 }
 
 /** The session that has waited longest for you, and how many more wait. Open goes to its worktree. */

@@ -3,7 +3,7 @@ import { type DictationSettings, QUIET_MAX, QUIET_MIN, quietSecondsFrom, readDic
 import type { BrowserDictation } from "../platform";
 
 /**
- * The phone's own dictation settings (issue 461, see docs/phone.md), under "Notify this phone" on the Workspace
+ * The phone's own dictation settings (issue 461, see docs/phone.md), under "Notify this phone" on the Settings
  * screen: send the words after a pause or keep them in the field, and how long the pause is, by slider or typed in
  * a box. Kept on the phone, so every change is written at once. Shown only where dictation is available.
  */

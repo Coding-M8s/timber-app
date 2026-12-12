@@ -5,7 +5,7 @@ import type { Repository } from "../src/shared/model";
 import { REMOVED_REASON, STALE_REASON, USED_REASON } from "../src/phone/App";
 import { browserPath, openPhonePage } from "./support/browser";
 import { fingerprint, git, realTimber } from "./support/timber";
-import { EMPTY, confirmField, connectionShown, linked, onScreen, pairWith, phone, primary, reasonShown, repositories, root, savedDesktop, setUpPhonePage, shownRows, startBridge, terminals, usePhone } from "./support/phone-page";
+import { EMPTY, confirmField, connectionShown, disconnectFromSettings, linked, onScreen, pairWith, phone, primary, reasonShown, repositories, root, savedDesktop, setUpPhonePage, shownRows, startBridge, terminals, usePhone } from "./support/phone-page";
 
 /*
  * The Goal of issues 449 and 451, end to end: the phone page built as it ships, served by the real bridge on 127.0.0.1, over
@@ -142,7 +142,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(pairing.list()).toHaveLength(1);
 
 		// Disconnect forgets the desktop and goes back to Welcome, which shows no connection.
-		await phone!.tap(`.footer button`);
+		await disconnectFromSettings();
 		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
 		expect(await phone!.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();

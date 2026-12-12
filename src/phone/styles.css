@@ -1,8 +1,8 @@
 /*
  * The phone page's look: Timber Light or Timber Dark through the desktop's
  * own theme variables (set from src/phone/appearance.ts, which builds on
- * src/shared/theme.ts), plus `--surface`, what the header, tabs, rows, and
- * footer are drawn on: bgApp in dark, white bgRaised over it in light. Every
+ * src/shared/theme.ts), plus `--surface`, what the header, tabs, and
+ * rows are drawn on: bgApp in dark, white bgRaised over it in light. Every
  * color here is a theme variable, and each pair of them the page draws is
  * listed in tests/phone-appearance.test.ts and checked for contrast in both
  * themes. A new screen must work in both, and adds its pairs to that list.
@@ -325,8 +325,9 @@ button {
 	white-space: nowrap;
 }
 
-/* The sun button: 44px to tap, kept from growing the 28px-high header. */
-.appearance {
+/* The sun and gear buttons: 44px to tap, kept from growing the 28px-high header. */
+.appearance,
+.settings-open {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -339,19 +340,34 @@ button {
 	color: var(--text-2);
 }
 
+/* The gear sits against the sun with no gap, and 4px into the gap before the connection, so "Workspace" stays whole on a 375px phone that is not connected. */
+.settings-open {
+	margin-left: -10px;
+	margin-right: -4px;
+}
+
 .header .status {
 	gap: 6px;
 	font-size: 12px;
 	color: var(--text-2);
 }
 
-/* Workspace */
-
 .scroller {
 	flex-grow: 1;
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
 	padding: 8px 0;
+}
+
+/* Workspace (issue 808): no footer, so the list ends clear of the home indicator. */
+.scroller.workspace-list {
+	padding-bottom: calc(8px + var(--safe-bottom));
+}
+
+/* The Settings screen's rows end clear of the home indicator too. */
+.scroller.settings-rows {
+	position: relative;
+	padding-bottom: var(--safe-bottom);
 }
 
 .pull {
@@ -526,9 +542,9 @@ button {
 	color: var(--behind);
 }
 
-/* Notify this phone (issue 460): a row on the surface above the footer, a switch at its end. */
+/* Notify this phone (issue 460), the dictation rows, and Disconnect: a row on the surface, a switch or button at its end. */
 .push-row {
-	padding: 12px 20px 0;
+	padding: 12px 20px;
 	border-top: 1px solid var(--line);
 	background: var(--surface);
 }
@@ -556,6 +572,15 @@ button {
 	font-size: 12px;
 	line-height: 1.4;
 	color: var(--text-2);
+}
+
+.push-steps {
+	margin: 6px 0 0;
+	padding-left: 20px;
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--text-2);
+	list-style: decimal;
 }
 
 .push-error {
@@ -602,10 +627,6 @@ button {
 }
 
 /* Dictation settings (issue 461): two rows in the push row's style, the pause with a slider and a box. */
-.dictation-rows {
-	padding-bottom: 12px;
-}
-
 .dictation-pause {
 	margin-top: 8px;
 }
@@ -626,7 +647,7 @@ button {
 
 .dictation-box {
 	flex: none;
-	width: 64px;
+	width: 88px;
 	height: 44px;
 	padding: 0 8px;
 	border-radius: 10px;
@@ -641,21 +662,6 @@ button {
 	flex: none;
 	font-size: 12px;
 	color: var(--text-2);
-}
-
-.footer {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	padding: 12px 20px calc(var(--safe-bottom) + 16px);
-	border-top: 1px solid var(--line);
-	background: var(--surface);
-}
-
-.footer-text {
-	flex-grow: 1;
-	font-size: 12px;
-	color: var(--text-3);
 }
 
 .button-small {
