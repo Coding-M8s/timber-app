@@ -6,6 +6,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import { describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
 import type { ReadChanges } from "../commit-plan";
+import type { BrowserDictation } from "../platform";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { useRead } from "../use-read";
 import { ActionsPanel } from "./ActionsPanel";
@@ -27,6 +28,8 @@ export interface WorktreeScreenProps {
 	reloadTick: number;
 	/** The page's light or dark choice, which the Terminal screen's xterm draws in. */
 	appearance: PhoneAppearance;
+	/** The phone's dictation (issue 461), for the Terminal screen's microphone. Absent means none. */
+	dictation?: BrowserDictation | undefined;
 	onBack: () => void;
 	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */
 	onReload: () => void;
@@ -44,7 +47,7 @@ type Tab = "sessions" | "changes" | "actions";
  * Rebase, and Open pull request (issue 455). A session
  * closed on the desktop while open here goes back to the list with a note.
  */
-export function WorktreeScreen({ engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload, onSession, onNewWorktree }: WorktreeScreenProps) {
+export function WorktreeScreen({ engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, dictation, onBack, onReload, onSession, onNewWorktree }: WorktreeScreenProps) {
 	const [tab, setTab] = useState<Tab>("sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
 	const onChanges = tab === "changes";
@@ -56,7 +59,7 @@ export function WorktreeScreen({ engine, openSession, repository, worktree, sess
 		open(session.id);
 	};
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, onReload, shownSession, close, changes, commit: onChanges ? commit : null });
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, dictation, onReload, shownSession, close, changes, commit: onChanges ? commit : null });
 	if (over !== null) return over;
 
 	// Only the chosen tab's panel is drawn.
@@ -82,6 +85,7 @@ function screenOver(view: {
 	status: Status;
 	reloadTick: number;
 	appearance: PhoneAppearance;
+	dictation: BrowserDictation | undefined;
 	onReload: () => void;
 	shownSession: TerminalSession | null;
 	close: () => void;
@@ -89,9 +93,9 @@ function screenOver(view: {
 	/** The commit, only while the Changes tab is open. */
 	commit: ReturnType<typeof useCommit> | null;
 }): ReactNode {
-	const { engine, repository, worktree, status, reloadTick, appearance, onReload, shownSession, close, changes, commit } = view;
+	const { engine, repository, worktree, status, reloadTick, appearance, dictation, onReload, shownSession, close, changes, commit } = view;
 	if (shownSession !== null) {
-		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} onBack={close} />;
+		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} dictation={dictation} onBack={close} />;
 	}
 	if (commit !== null && commit.shown !== null) {
 		const changed = () => {

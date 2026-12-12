@@ -765,6 +765,134 @@ key row and a field for typing.
   value back while Ctrl is held may misbehave with some Android keyboards'
   composition; that is not checked on a real phone yet.
 
+## Issue 461: talking to agents by voice
+
+Two ways to speak to an agent from the phone. The first needs nothing from
+Timber and is the phone keyboard's own. The second is a microphone button on the Terminal
+screen.
+
+### The phone keyboard's own dictation
+
+The keyboard's microphone key dictates into the "Send to terminal" field on any
+address, plain http included. The field is an ordinary text field, so the
+words land in it and wait for Enter.
+
+- **iPhone.** Tap the field, then tap the microphone key on the keyboard. If
+  there is no microphone key, turn on Settings, General, Keyboard, Enable
+  Dictation.
+- **Android with Gboard.** Tap the field, then tap the microphone on the
+  keyboard's top row. If it is missing, open Gboard's settings and turn on
+  Voice typing.
+
+### The microphone button
+
+On the Terminal screen a microphone button sits in the input row between the
+field and Enter. It dictates into the field with the phone browser's own Web
+Speech API (`SpeechRecognition`, or `webkitSpeechRecognition` where the browser
+still names it that way). Nothing new crosses the bridge: no engine method, no
+phone call, no desktop preference. The words are sent like typed text.
+
+- **When it shows.** Only when the page is a secure context (the HTTPS address
+  from "The HTTPS address through Tailscale", or localhost) and the browser has
+  a recognizer. Otherwise it is not drawn at all, not drawn off. Browsers give
+  the microphone and speech recognition only to a secure context, so over plain
+  http there is no button. A browser with no recognizer, such as Firefox on
+  Android, shows none. The dev demo on localhost is a secure context and shows
+  it where the browser has a recognizer.
+- **Who hears the audio.** The phone browser's speech service does: Apple's on
+  iPhone, Google's in Chrome on Android. The Timber desktop never hears it, and
+  nothing of the audio crosses the bridge. The language is the phone's
+  (`navigator.language`).
+- **Listening.** A tap starts listening. The call that starts the recognizer is
+  made inside the tap with nothing awaited before it, because iPhone needs
+  that. The recognizer is continuous and gives interim results. Starting to
+  listen lets Ctrl go. The button is drawn filled, like Ctrl held, its label is
+  "Stop dictating", and a line over the field says what happens: "Listening.
+  Sends after 2 seconds of quiet. Tap the microphone to stop without sending."
+  or, when the phone is set to keep the words, "Listening. Stops after 2
+  seconds of quiet, or tap the microphone." The number is the setting.
+- **The words.** On every result the field's text is rebuilt as the text the
+  field held when listening began, then all the transcripts of that
+  recognition, final and interim, in order, never added to as deltas. One space
+  joins them when the field already held text that does not end in a space,
+  and spaces the words begin with are dropped. A
+  control character in the words, a newline included, becomes a space, and the
+  text is cut to the field's 4,096 characters. The words are put in the field
+  directly, never through the typing path, so Ctrl never turns them into a
+  control byte (`src/phone/dictation.ts`).
+- **The quiet time.** A timer starts again at every result. Before the first
+  word it waits 8 seconds, or the quiet time when that is longer, since the
+  phone may still be asking for the microphone, and its end then sends
+  nothing: text typed before the tap is never sent by silence alone. When it runs out, listening is aborted, and then, if a word
+  was heard, the phone is set to send, the keys are still on, and the field
+  holds more than spaces, the field's text is sent
+  exactly as Enter sends it (the text and a carriage return), the field clears
+  and Ctrl lets go. If the phone is set to keep, or the field is empty or only
+  spaces, nothing is sent and the words stay in the field. The timer never sends
+  a carriage return alone.
+- **Stopping.** Tapping the microphone again aborts listening, stops the timer,
+  keeps the words, and sends nothing. Enter while listening aborts and sends as
+  Enter always does. Typing in the field by hand while listening aborts and
+  keeps what was typed. So do Stop and every key of the key row, so words
+  heard before an interrupt are not sent after it. The keys turning off, or leaving the screen, aborts. A
+  result that arrives when the page is not listening is dropped, so a late
+  final result after Enter does not fill the cleared field. Stopping always
+  uses `abort()`.
+- **When the recognizer ends by itself.** Browsers end a recognition after a
+  while of silence, or early. While the timer still runs, the page starts a new
+  recognition from the field's text, once per end, so a person can go on
+  talking. If that does not start or fails, nothing is said about it: the timer
+  runs out and does what it does. A recognition that ended within 300 ms of
+  its start is not started again, since it would only end again. The end does
+  not restart the timer.
+- **Problems.** A small line over the input row, in the `error` color, and the
+  button goes back to idle. "The microphone is blocked for Timber in this
+  phone's settings." (not allowed), "This phone has no microphone Timber can
+  use." (no microphone), "Dictation needs the internet on this phone." (the
+  speech service is reached over the network), and "Dictation stopped. Try
+  again." for anything else, including a start the browser refuses at once.
+  Silence and an abort say nothing. Starting again clears the line.
+
+### The phone's settings
+
+Two settings, kept on the phone and not on the desktop, as the sun button's
+theme is: they are not desktop preferences and are not in the desktop's
+Settings. They are JSON in localStorage under `timber-phone-dictation`, through
+the platform (`platform.dictation.settings`).
+
+- `whenQuiet`: "send" (the default) or "keep".
+- `quietSeconds`: 2 by default, from 0.5 to 10, kept to thousandths (1, 1.5 and
+  3.775 are all valid).
+
+A value that cannot be read or is out of range is the default, field by field.
+They show on the Workspace screen right under "Notify this phone", and only
+where the button would show. The switch "Send dictated words after a pause"
+says under it "Off: the words stay in the field until Enter." Under it, "Pause
+before sending" (it reads "Pause before listening stops" with the switch off)
+has a slider from 0.5 to 10 in steps of a quarter second, which saves at once,
+and a box with "seconds" next to it. The box saves when it loses focus or on
+Enter: a number in range is kept and shown as kept, a number out of range
+becomes 0.5 or 10, and text that is not a number goes back to the saved value.
+A comma works as the decimal point.
+The Terminal screen reads the settings when listening starts.
+
+### Not checked on a real phone
+
+None of this has been tried on a real phone. Not known yet:
+
+- Whether the iPhone home-screen app offers the recognizer and then refuses to
+  start it.
+- Whether iPhone honors continuous listening or ends early. The page then
+  listens again, and otherwise the quiet time just runs out.
+- Whether clearing the field on Enter during keyboard dictation brings words
+  back on iPhone.
+- The keyboard dictation steps above on either phone, and Gboard's.
+- Whether Chrome on Android, listening continuously, repeats words it already
+  gave in later results. The page joins every result, so repeats would show
+  twice in the field and be sent.
+- Whether a recognition started again after an end is refused. The line then
+  still says "Listening" until the quiet time runs out, with nothing heard.
+
 ## The home-screen app (issue 459)
 
 The page has a web app manifest (`src/phone/public/manifest.webmanifest`),
@@ -1031,3 +1159,7 @@ committing (454), new worktrees and actions (455), Timber Light and agent
 marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in
 [what has been verified](verification.md) when it is done.
+
+Not done for talking to agents by voice (461): a floating dictation control
+that stays on screen between screens, which needs a design mock first, and
+dictation through the desktop's speech-to-text.

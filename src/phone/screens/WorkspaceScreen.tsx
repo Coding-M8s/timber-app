@@ -12,8 +12,10 @@ import { waitingBanner, worktreeName } from "../phone-format";
 import { usePull } from "../use-pull";
 import { useSyncActions } from "../use-sync-actions";
 import { type PhoneAppearance, appearanceLabel } from "../appearance";
+import type { BrowserDictation } from "../platform";
 import { type PushView, pushRowView } from "../push-state";
 import { ConnectionStatus, PullStrip, type Status, SunIcon, logo } from "./parts";
+import { DictationRows } from "./DictationRows";
 import { SyncSheet } from "./SyncSheet";
 import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
 
@@ -56,10 +58,12 @@ export interface WorkspaceScreenProps {
 	onChangeAppearance: () => void;
 	/** The "Notify this phone" row, or null where it does not apply (the demo). */
 	push: PushView | null;
+	/** The phone's dictation (issue 461): its settings rows show where it is available. Absent means none. */
+	dictation?: BrowserDictation | undefined;
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onSynced, onDisconnect, appearance, onChangeAppearance, push } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onSynced, onDisconnect, appearance, onChangeAppearance, push, dictation } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -98,6 +102,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				/>
 			</div>
 			<PushRow push={push} />
+			<DictationRows dictation={dictation} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 			<footer className="footer">
 				<span className="footer-text">{FOOTER_TEXT[status]}</span>

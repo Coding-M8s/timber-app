@@ -1,13 +1,16 @@
-import { type FormEvent, type PointerEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type PointerEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../../shared/error-message";
 import type { Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
+import { FIELD_LIMIT, listeningLine } from "../dictation";
+import type { BrowserDictation } from "../platform";
 import { createTerminalFeed } from "../terminal-feed";
 import { INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, enterBytes, fieldChange, rowKeyBytes } from "../terminal-keys";
-import { Chevron, type Status } from "./parts";
+import { useDictation } from "../use-dictation";
+import { Chevron, MicrophoneIcon, type Status } from "./parts";
 import { type TerminalDrawing, TerminalView } from "./TerminalView";
 
 /**
@@ -26,10 +29,12 @@ export interface TerminalScreenProps {
 	session: TerminalSession;
 	status: Status;
 	appearance: PhoneAppearance;
+	/** The phone's dictation (issue 461). Absent means no microphone button. */
+	dictation?: BrowserDictation | undefined;
 	onBack: () => void;
 }
 
-export function TerminalScreen({ engine, worktree, session, status, appearance, onBack }: TerminalScreenProps) {
+export function TerminalScreen({ engine, worktree, session, status, appearance, dictation, onBack }: TerminalScreenProps) {
 	const [drawing, setDrawing] = useState<TerminalDrawing | null>(null);
 	const live = status !== "not-connected";
 	const follow = useFollow(engine, session.id, live, drawing);
@@ -38,6 +43,12 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const theme = appearanceTheme(appearance, useSystemDark());
 	const send = useCallback((bytes: string) => engine.writeTerminal(session.id, bytes), [engine, session.id]);
 	const keyboard = useKeyboardInset();
+	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
+	const stopListening = useRef<() => void>(() => undefined);
+	const stop = () => {
+		stopListening.current();
+		send(INTERRUPT);
+	};
 
 	return (
 		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} style={{ height: `calc(100dvh - ${keyboard}px)` }}>
@@ -49,12 +60,12 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 					<h1 className="terminal-name">{session.name}</h1>
 					<span className="row-detail terminal-subtitle">{terminalSubtitle(worktree, session)}</span>
 				</div>
-				<button type="button" className="stop" disabled={!takes} onClick={() => send(INTERRUPT)}>Stop</button>
+				<button type="button" className="stop" disabled={!takes} onClick={stop}>Stop</button>
 			</header>
 			{!live && <p className="terminal-notice" role="status">Not connected</p>}
 			{notice !== null && <p className="terminal-notice" role="status">{notice}</p>}
 			<TerminalView theme={theme} onReady={setDrawing} />
-			<KeyRow disabled={!takes} send={send} drawing={drawing} />
+			<KeyRow disabled={!takes} send={send} drawing={drawing} dictation={dictation} stopListening={stopListening} />
 		</main>
 	);
 }
@@ -135,33 +146,51 @@ function useKeyboardInset(): number {
 /** Keeps a tap on a key from taking focus off the field, so the phone's keyboard stays up. */
 const keepFocus = (event: PointerEvent) => event.preventDefault();
 
-/** The key row, which scrolls sideways, and under it the field and Enter. */
-function KeyRow({ disabled, send, drawing }: { disabled: boolean; send: (bytes: string) => void; drawing: TerminalDrawing | null }) {
+/** The key row, which scrolls sideways, and under it the field, the microphone where there is one, and Enter. */
+function KeyRow({ disabled, send, drawing, dictation, stopListening }: { disabled: boolean; send: (bytes: string) => void; drawing: TerminalDrawing | null; dictation: BrowserDictation | undefined; stopListening: RefObject<() => void> }) {
 	const [ctrl, setCtrl] = useState(false);
 	const [text, setText] = useState("");
+	// The field's text as of now, which dictation reads when its timer runs out.
+	const current = useRef("");
+	const put = (next: string) => {
+		current.current = next;
+		setText(next);
+	};
+	const submit = () => {
+		send(enterBytes(current.current));
+		put("");
+		setCtrl(false);
+	};
+	const voice = useDictation({ dictation, disabled, text: () => current.current, put, submit, started: () => setCtrl(false) });
+	stopListening.current = voice.stop;
 	useEffect(() => {
 		if (disabled) setCtrl(false);
 	}, [disabled]);
 
 	const press = (key: RowKey) => {
+		// A key of the row ends listening and keeps the words, as typing by hand does.
+		voice.stop();
 		if (key === "ctrl") return setCtrl(held => !held);
 		const bytes = rowKeyBytes(key, drawing?.applicationCursor() ?? false);
 		if (bytes !== null) send(bytes);
 		setCtrl(false);
 	};
 	const typed = (next: string) => {
+		// Typing by hand while listening ends it and keeps what was typed.
+		voice.stop();
 		const change = fieldChange(text, next, ctrl);
 		if (change.send !== null) send(change.send);
-		setText(change.value);
+		put(change.value);
 		setCtrl(change.ctrlHeld);
 	};
 	const enter = (event: FormEvent) => {
 		event.preventDefault();
 		if (disabled) return;
-		send(enterBytes(text));
-		setText("");
-		setCtrl(false);
+		voice.stop();
+		submit();
 	};
+	const line = voice.listening === null ? voice.problem : listeningLine(voice.listening);
+	const microphone = dictation?.available() === true;
 
 	return (
 		<div className="terminal-input">
@@ -182,6 +211,7 @@ function KeyRow({ disabled, send, drawing }: { disabled: boolean; send: (bytes: 
 					</button>
 				))}
 			</div>
+			{line !== null && <p className={voice.listening === null ? "dictation-line dictation-problem" : "dictation-line"} role="status">{line}</p>}
 			<form className="input-row" onSubmit={enter}>
 				<label className="visually-hidden" htmlFor="terminal-field">Send to terminal</label>
 				<input
@@ -189,7 +219,7 @@ function KeyRow({ disabled, send, drawing }: { disabled: boolean; send: (bytes: 
 					value={text}
 					placeholder="Type, then Enter"
 					disabled={disabled}
-					maxLength={4096}
+					maxLength={FIELD_LIMIT}
 					autoCapitalize="off"
 					autoCorrect="off"
 					autoComplete="off"
@@ -197,6 +227,19 @@ function KeyRow({ disabled, send, drawing }: { disabled: boolean; send: (bytes: 
 					enterKeyHint="send"
 					onChange={event => typed(event.target.value)}
 				/>
+				{microphone && (
+					<button
+						type="button"
+						className="mic"
+						aria-label={voice.listening === null ? "Dictate" : "Stop dictating"}
+						aria-pressed={voice.listening !== null}
+						disabled={disabled}
+						onPointerDown={keepFocus}
+						onClick={voice.toggle}
+					>
+						<MicrophoneIcon />
+					</button>
+				)}
 				<button type="submit" className="enter" disabled={disabled} onPointerDown={keepFocus}>Enter</button>
 			</form>
 		</div>

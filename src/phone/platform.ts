@@ -1,5 +1,6 @@
 import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
+import { dictationAvailable, transcriptsOf } from "./dictation";
 import type { PushAvailability } from "./push-state";
 
 /**
@@ -23,6 +24,42 @@ export interface PhonePlatform {
 	vibrate(milliseconds: number): void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
 	push: BrowserPush;
+	/** Dictation (issue 461): the browser's own speech recognition, and the phone's settings for it. */
+	dictation: BrowserDictation;
+}
+
+/** What a listening recognizer tells the page. After `abort` it tells nothing more. */
+export interface DictationListener {
+	/** Every transcript of this recognition so far, final and interim, in order. */
+	words(transcripts: string[]): void;
+	/** The recognizer ended by itself. */
+	ended(): void;
+	/** The recognizer's error code, as the browser says it ("not-allowed", "network", and the rest). */
+	failed(code: string): void;
+}
+
+export interface BrowserDictation {
+	/** Whether this page is a secure context and the browser has a speech recognizer. */
+	available(): boolean;
+	/** Start listening, in the phone's language. Call it inside the tap, with nothing awaited before it. Throws when the browser refuses at once. */
+	start(listener: DictationListener): { abort(): void };
+	/** The phone's dictation settings as JSON (`src/phone/dictation.ts` writes it), or null when none are kept. */
+	settings: {
+		get(): string | null;
+		set(value: string): void;
+	};
+}
+
+/** The part of the browser's speech recognizer the page uses, declared here so no dependency or DOM library has to have it. */
+interface PageRecognizer {
+	continuous: boolean;
+	interimResults: boolean;
+	lang: string;
+	onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }> | undefined> }) => void) | null;
+	onend: (() => void) | null;
+	onerror: ((event: { error: string }) => void) | null;
+	start(): void;
+	abort(): void;
 }
 
 export interface BrowserPush {
@@ -49,6 +86,7 @@ const SECRET_KEY = "timber-phone-desktop";
 /** Before secure pairing the page kept the pairing token here. It is removed on load. */
 const OLD_SECRET_KEY = "timber-phone-token";
 const APPEARANCE_KEY = "timber-phone-appearance";
+const DICTATION_KEY = "timber-phone-dictation";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -107,6 +145,7 @@ export function browserPlatform(): PhonePlatform {
 				}
 			},
 		},
+		dictation: browserDictation(storage),
 		notify(title, body) {
 			if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
 			new Notification(title, { body });
@@ -115,6 +154,60 @@ export function browserPlatform(): PhonePlatform {
 			navigator.vibrate?.(milliseconds);
 		},
 		push: browserPush(),
+	};
+}
+
+/** The browser's speech recognizer, which Chrome and Safari still name with a prefix, or null. */
+function recognizerConstructor(): (new () => PageRecognizer) | null {
+	const named = window as unknown as { SpeechRecognition?: new () => PageRecognizer; webkitSpeechRecognition?: new () => PageRecognizer };
+	return named.SpeechRecognition ?? named.webkitSpeechRecognition ?? null;
+}
+
+/** The browser's dictation: its recognizer for a secure page, and the settings in localStorage beside the theme. */
+function browserDictation(storage: () => Storage | null): BrowserDictation {
+	return {
+		available: () => dictationAvailable({ secure: window.isSecureContext, recognizer: recognizerConstructor() !== null }),
+		start(listener) {
+			const Recognizer = recognizerConstructor();
+			if (Recognizer === null) throw new Error("This browser cannot dictate.");
+			const recognizer = new Recognizer();
+			let heard = true;
+			recognizer.continuous = true;
+			recognizer.interimResults = true;
+			recognizer.lang = navigator.language;
+			recognizer.onresult = event => {
+				if (heard) listener.words(transcriptsOf(event.results));
+			};
+			recognizer.onend = () => {
+				if (heard) listener.ended();
+			};
+			recognizer.onerror = event => {
+				if (heard) listener.failed(event.error);
+			};
+			recognizer.start();
+			return {
+				abort() {
+					heard = false;
+					recognizer.abort();
+				},
+			};
+		},
+		settings: {
+			get() {
+				try {
+					return storage()?.getItem(DICTATION_KEY) ?? null;
+				} catch {
+					return null;
+				}
+			},
+			set(value) {
+				try {
+					storage()?.setItem(DICTATION_KEY, value);
+				} catch {
+					// Kept for this visit only.
+				}
+			},
+		},
 	};
 }
 

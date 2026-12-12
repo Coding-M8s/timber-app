@@ -543,12 +543,12 @@ function deeperScreen(view: ScreenView, screen: Screen) {
 }
 
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
-function worktreeScreen({ phone, appearance, reload }: ScreenView, screen: Screen) {
+function worktreeScreen({ phone, platform, appearance, reload }: ScreenView, screen: Screen) {
 	const found = shownWorktree(phone.workspace.repositories, screen);
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} dictation={platform.dictation} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -675,6 +675,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			appearance={appearance.appearance}
 			onChangeAppearance={appearance.change}
 			push={push}
+			dictation={platform.dictation}
 		/>
 	);
 }

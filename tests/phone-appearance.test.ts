@@ -130,6 +130,14 @@ const PAIRS: readonly Pair[] = [
 	{ what: "why turning it on or off failed", color: "error", on: "surface", kind: "text" },
 	{ what: "the switch's knob when on, on its filled track", color: "surface", on: "text", kind: "meaning" },
 	{ what: "the switch's knob when off", color: "text3", on: "surface", kind: "meaning" },
+	// Dictation (issue 461): the microphone on a key's fill, drawn filled while listening; its settings are rows on the surface.
+	{ what: "the microphone", color: "text", on: "bgRaised", kind: "meaning" },
+	{ what: "the microphone while listening, on its fill", color: "surface", on: "text", kind: "meaning" },
+	{ what: "the line while listening", color: "text2", on: "surface", kind: "text" },
+	{ what: "why dictation stopped", color: "error", on: "surface", kind: "text" },
+	{ what: "the dictation rows' titles", color: "text", on: "surface", kind: "text" },
+	{ what: "the dictation rows' note and the seconds unit", color: "text2", on: "surface", kind: "text" },
+	{ what: "the seconds typed in the box", color: "text", on: "bgRaised", kind: "text" },
 	// Worktree: header and tabs on the surface, sessions in rows.
 	{ what: "back chevron", color: "text", on: "surface", kind: "meaning" },
 	{ what: "repository and sync in the header", color: "text2", on: "surface", kind: "text" },
