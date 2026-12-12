@@ -14830,3 +14830,45 @@ hello lists have a replay taken for the greeting.
   `bunx --no-install fallow audit --base origin/main`: no issues.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs
   it).
+
+## Repositories in no group show below the groups (issue 759)
+
+- tests/repository-groups.test.ts: `arrange` and `shownOrder` put each group
+  first, then the loose repositories; a repository added at the end of the
+  list shows last with groups, with every repository grouped, and with no
+  groups. `placeInOrder` takes a repository out to the end of the shown
+  order when no other is loose, and puts one in an empty group after the
+  groups before it and before the loose ones. `stepAmongSiblings` stops at
+  the first loose repository even though a group shows above it. 38 passed.
+- tests/repository-order.test.ts: `dropPlace` with the groups above the
+  loose ones: above the first header is that group's end, below the
+  bottom of the groups is loose, below everything is the end of the loose
+  ones, and with one group and nothing loose, below it is loose.
+- tests/repository-groups-sidebar.test.tsx: `dropSlotsOf` gives the group
+  slots, then where the loose ones start (the bottom of everything drawn
+  in the groups, the dragged repository included), then the loose
+  sections; the drop mark with no other loose repository is a line under
+  the last group; a repository added through the store, with a group and
+  without, is the last section drawn. tests/sidebar-parts.test.ts: that
+  mark is `drop-after` on the group's section. tests/phone-rows.test.tsx:
+  the phone draws the groups, then the loose repositories.
+- tests/store.test.ts and tests/repository-list.test.ts: placing a
+  repository in a new group, and making a group with a repository, save
+  it above the loose ones, where it shows.
+- tests/repository-groups-browser.test.ts in headless Chrome: dragging a
+  repository into a group and out below the group's bottom, with the line
+  under the group while held there, and back in just above that bottom;
+  Tab goes from a group's header through its repository to the loose
+  repository below it. 13 passed. One run had "Alt+Down moved Work down"
+  time out; it passed in the next two runs unchanged.
+- Also passed: app, backups-store, done-background, feedback,
+  phone-bridge, port-addresses-ui, pull-request-markers,
+  repository-agents, reviews-group, setup-prompt, sidebar-icons-ui,
+  sidebar-reveal, sync-action-ui, unsaved-tab, worktree-tags-ui, the phone
+  screen tests, clean-up-merged-group, and the browser tests for clean up
+  merged in a group, sidebar icons, tag colors, focus return, header look,
+  worktree tags, and the phone.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick` and
+  `bunx --no-install fallow audit --base origin/main`: no issues.
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs
+  it).

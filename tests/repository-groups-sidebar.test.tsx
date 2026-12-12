@@ -5,6 +5,7 @@ import { App } from "../src/mainview/App";
 import { Sidebar } from "../src/mainview/components/Sidebar";
 import { RepositoryGroupNameView } from "../src/mainview/components/RepositoryGroupName";
 import { MOVE_GROUP_HINT } from "../src/mainview/format";
+import { dropPlace } from "../src/mainview/repository-drag";
 import { createMockEngine, sampleRepositories, sampleUnavailableRepository } from "../src/mainview/engine/mock";
 import { StoreProvider } from "../src/mainview/store/react";
 import { sessionsOf } from "../src/mainview/store/state";
@@ -116,7 +117,7 @@ describe("with no groups", () => {
 });
 
 describe("groups in the sidebar", () => {
-	test("loose repositories come first, then each group holding its repositories", async () => {
+	test("each group holding its repositories comes first, then the loose repositories", async () => {
 		const { store } = await startedStore();
 		await store.createGroup("Work", TIMBER);
 		await store.createGroup("Empty");
@@ -126,11 +127,31 @@ describe("groups in the sidebar", () => {
 		expect(work).toContain('aria-label="timber"');
 		expect(work).not.toContain('aria-label="api-server"');
 		expect(work).toMatch(/class="repository-group-header" aria-expanded="true"[^>]*>.*?Work/);
-		expect(markup.indexOf('aria-label="api-server"')).toBeLessThan(markup.indexOf('aria-label="Group Work"'));
+		// Below every group, the empty one too (issue 759).
+		expect(markup.indexOf('aria-label="Group Empty"')).toBeLessThan(markup.indexOf('aria-label="api-server"'));
 		// An empty group is shown too, with nothing under its header.
 		expect(sectionOf(markup, "Group Empty")).toContain('class="repository-group-count">0<');
 		expect(sectionOf(markup, "Group Empty")).not.toContain("repository-group-members");
 		expect(markup).toContain('aria-label="More for group Work"');
+	});
+
+	// The last repository section drawn in the sidebar, by its name.
+	const lastSection = (markup: string) => [...markup.matchAll(/<section class="group[^"]*" aria-label="([^"]+)"/g)].at(-1)?.[1];
+
+	test("a repository added with groups present shows at the bottom of the sidebar (issue 759)", async () => {
+		const { store } = await startedStore();
+		await store.createGroup("Work", TIMBER);
+		await store.addRepository();
+		const markup = render(store);
+		expect(lastSection(markup)).toBe("docs-site");
+		expect(markup.indexOf('aria-label="Group Work"')).toBeLessThan(markup.indexOf('aria-label="docs-site"'));
+		expect(markup.indexOf('aria-label="api-server"')).toBeLessThan(markup.indexOf('aria-label="docs-site"'));
+	});
+
+	test("a repository added with no groups shows at the bottom of the sidebar", async () => {
+		const { store } = await startedStore();
+		await store.addRepository();
+		expect(lastSection(render(store))).toBe("docs-site");
 	});
 
 	test("a header click folds its group, which is remembered, and hides its repositories", async () => {
@@ -195,9 +216,9 @@ describe("groups in the sidebar", () => {
 		const header = sidebarElements(store).elements.find(element => element.props.className === "group-header" && String(element.props.title).startsWith("timber"))!;
 		(header.props.onKeyDown as (event: unknown) => void)(key("ArrowUp", { altKey: true }).event);
 		await settle();
-		// timber is the only one in Work, so there is nowhere to go, and it stays in Work.
+		// timber is the only one in Work, so there is nowhere to go, and it stays in Work, shown above the loose api-server.
 		expect(store.getState().repositoryGroups.membership).toEqual({ [TIMBER]: "group-1" });
-		expect(store.getState().repositories.map(repository => repository.path)).toEqual([API_SERVER, TIMBER]);
+		expect(store.getState().repositories.map(repository => repository.path)).toEqual([TIMBER, API_SERVER]);
 	});
 
 	test("Shift+F10 on a repository header opens its menu instead of the browser's", async () => {
@@ -414,22 +435,43 @@ describe("dragging", () => {
 		expect(canDragRepositories(1, 1)).toBe(true);
 	});
 
-	test("the places to drop are the sections and group headers shown, without the dragged one", () => {
-		const arranged = {
-			loose: [{ repository: { path: "/a" } }, { repository: { path: "/b" } }],
-			grouped: [
-				{ group: { id: "work", name: "Work" }, open: true, items: [{ repository: { path: "/c" } }], children: [] },
-				{ group: { id: "home", name: "Home" }, open: false, items: [{ repository: { path: "/d" } }], children: [] },
-			],
-		};
-		const boxes: Record<string, { top: number; height: number }> = {
-			"/a": { top: 0, height: 20 }, "/b": { top: 20, height: 20 }, "group:work": { top: 40, height: 20 }, "/c": { top: 60, height: 20 }, "group:home": { top: 80, height: 20 },
-		};
-		expect(dropSlotsOf(arranged, "/b", name => boxes[name])).toEqual([
-			{ kind: "repository", path: "/a", group: null, middle: 10 },
-			{ kind: "group", id: "work", top: 40, bottom: 60, open: true },
-			{ kind: "repository", path: "/c", group: "work", middle: 70 },
-			{ kind: "group", id: "home", top: 80, bottom: 100, open: false },
+	// Shown top to bottom: Work (open) with /c, Home (folded) with /d, then loose /a and /b (issue 759).
+	const dragArranged = {
+		loose: [{ repository: { path: "/a" } }, { repository: { path: "/b" } }],
+		grouped: [
+			{ group: { id: "work", name: "Work" }, open: true, items: [{ repository: { path: "/c" } }], children: [] },
+			{ group: { id: "home", name: "Home" }, open: false, items: [{ repository: { path: "/d" } }], children: [] },
+		],
+	};
+	const dragBoxes: Record<string, { top: number; height: number }> = {
+		"group:work": { top: 0, height: 20 }, "/c": { top: 20, height: 40 }, "group:home": { top: 60, height: 20 }, "/a": { top: 80, height: 20 }, "/b": { top: 100, height: 20 },
+	};
+
+	test("the places to drop are the group headers and sections shown, then where the loose ones start, without the dragged one", () => {
+		expect(dropSlotsOf(dragArranged, "/b", name => dragBoxes[name])).toEqual([
+			{ kind: "group", id: "work", top: 0, bottom: 20, open: true },
+			{ kind: "repository", path: "/c", group: "work", middle: 40 },
+			{ kind: "group", id: "home", top: 60, bottom: 80, open: false },
+			{ kind: "loose", top: 80 },
+			{ kind: "repository", path: "/a", group: null, middle: 90 },
+		]);
+	});
+
+	test("the loose ones start below a dragged grouped repository too, so a short move keeps it in its group", () => {
+		const lastInGroup = { loose: dragArranged.loose, grouped: [dragArranged.grouped[0]!] };
+		expect(dropSlotsOf(lastInGroup, "/c", name => dragBoxes[name])).toEqual([
+			{ kind: "group", id: "work", top: 0, bottom: 20, open: true },
+			{ kind: "loose", top: 60 },
+			{ kind: "repository", path: "/a", group: null, middle: 90 },
+			{ kind: "repository", path: "/b", group: null, middle: 110 },
+		]);
+		expect(dropPlace(dropSlotsOf(lastInGroup, "/c", name => dragBoxes[name]), 50)).toEqual({ group: "work", before: null });
+		expect(dropPlace(dropSlotsOf(lastInGroup, "/c", name => dragBoxes[name]), 70)).toEqual({ group: null, before: "/a" });
+	});
+
+	test("with no group drawn, the places are the loose sections alone", () => {
+		expect(dropSlotsOf({ loose: dragArranged.loose, grouped: [] }, "/a", name => dragBoxes[name])).toEqual([
+			{ kind: "repository", path: "/b", group: null, middle: 110 },
 		]);
 	});
 });
@@ -458,9 +500,9 @@ describe("the mark of a dragged repository's drop", () => {
 		expect(repositoryDropMark(arranged, "/c", { group: null, before: null })).toEqual({ kind: "repository", path: "/b", side: "after" });
 	});
 
-	test("is above the first group when a grouped repository leaves and no loose one shows", () => {
+	test("is below the last group when a grouped repository leaves and no loose one shows", () => {
 		const onlyGroups = { loose: [], grouped: arranged.grouped };
-		expect(repositoryDropMark(onlyGroups, "/c", { group: null, before: null })).toEqual({ kind: "above-group", group: "g-work" });
+		expect(repositoryDropMark(onlyGroups, "/c", { group: null, before: null })).toEqual({ kind: "below-group", group: "g-personal" });
 	});
 
 	test("is nothing while it would land where it already is", () => {
@@ -530,8 +572,9 @@ describe("nested groups", () => {
 			"/a": { top: 0, height: 20 }, "group:work": { top: 20, height: 20 }, "/b": { top: 40, height: 20 }, "group:client": { top: 60, height: 20 },
 			"/c": { top: 80, height: 20 }, "group:deep": { top: 100, height: 20 }, "group:home": { top: 120, height: 20 }, "/e": { top: 140, height: 20 },
 		};
-		expect(dropSlotsOf(arranged, "/a", name => boxes[name]).map(slot => (slot.kind === "group" ? `group ${slot.id}` : `${slot.path} in ${slot.group}`))).toEqual([
-			"group work", "/b in work", "group client", "/c in client", "group deep", "group home", "/e in home",
+		const named = (slot: ReturnType<typeof dropSlotsOf>[number]) => (slot.kind === "group" ? `group ${slot.id}` : slot.kind === "loose" ? `loose from ${slot.top}` : `${slot.path} in ${slot.group}`);
+		expect(dropSlotsOf(arranged, "/a", name => boxes[name]).map(named)).toEqual([
+			"group work", "/b in work", "group client", "/c in client", "group deep", "group home", "/e in home", "loose from 160",
 		]);
 	});
 

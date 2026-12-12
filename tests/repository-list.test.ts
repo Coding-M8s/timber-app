@@ -499,12 +499,12 @@ describe("groups", () => {
 		expect(await groupsOn().listGroups()).toEqual({ groups: [{ id, name: "Work" }], membership: {} });
 	});
 
-	test("making a group with a repository puts it in, at the end of the shown order", async () => {
+	test("making a group with a repository puts it in, where the group shows: above the loose ones", async () => {
 		savedWith({ repositories: [one, two, three] });
 		const result = await groupsOn().createGroup("Work", two.path);
 		const id = onDisk().groups![0]!.id;
 		expect(result).toEqual({ outcome: "saved", groups: { groups: [{ id, name: "Work" }], membership: { [two.path]: id } } });
-		expect(onDisk().repositories).toEqual([one, three, { ...two, group: id }]);
+		expect(onDisk().repositories).toEqual([{ ...two, group: id }, one, three]);
 	});
 
 	test("making a group with a repository that is not listed still makes the group", async () => {

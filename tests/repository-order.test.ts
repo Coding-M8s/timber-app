@@ -111,52 +111,60 @@ describe("moveStep", () => {
 });
 
 describe("dropPlace", () => {
-	// Shown top to bottom: loose a and b, then Work (open) with c and d, then Home (folded), then Spare (open, empty).
+	// Shown top to bottom: Work (open) with c and d, then Home (folded), then Spare (open, empty), then loose a and b (issue 759).
 	const slots: DropSlot[] = [
-		{ kind: "repository", path: "/a", group: null, middle: 10 },
-		{ kind: "repository", path: "/b", group: null, middle: 30 },
-		{ kind: "group", id: "work", top: 40, bottom: 60, open: true },
-		{ kind: "repository", path: "/c", group: "work", middle: 70 },
-		{ kind: "repository", path: "/d", group: "work", middle: 90 },
-		{ kind: "group", id: "home", top: 110, bottom: 130, open: false },
-		{ kind: "group", id: "spare", top: 140, bottom: 160, open: true },
+		{ kind: "group", id: "work", top: 0, bottom: 20, open: true },
+		{ kind: "repository", path: "/c", group: "work", middle: 30 },
+		{ kind: "repository", path: "/d", group: "work", middle: 50 },
+		{ kind: "group", id: "home", top: 70, bottom: 90, open: false },
+		{ kind: "group", id: "spare", top: 100, bottom: 120, open: true },
+		{ kind: "loose", top: 130 },
+		{ kind: "repository", path: "/a", group: null, middle: 140 },
+		{ kind: "repository", path: "/b", group: null, middle: 160 },
 	];
 
-	test("above the middle of a repository lands before it, in its group", () => {
-		expect(dropPlace(slots, 5)).toEqual({ group: null, before: "/a" });
-		expect(dropPlace(slots, 25)).toEqual({ group: null, before: "/b" });
-		expect(dropPlace(slots, 65)).toEqual({ group: "work", before: "/c" });
-		expect(dropPlace(slots, 80)).toEqual({ group: "work", before: "/d" });
-	});
-
-	test("below the last loose repository and above the first group lands at the end of the loose ones", () => {
-		expect(dropPlace(slots, 35)).toEqual({ group: null, before: null });
+	test("above the middle of a repository lands before it, in its group or among the loose ones", () => {
+		expect(dropPlace(slots, 25)).toEqual({ group: "work", before: "/c" });
+		expect(dropPlace(slots, 45)).toEqual({ group: "work", before: "/d" });
+		expect(dropPlace(slots, 135)).toEqual({ group: null, before: "/a" });
+		expect(dropPlace(slots, 155)).toEqual({ group: null, before: "/b" });
 	});
 
 	test("over a group's header lands at the end of that group", () => {
-		expect(dropPlace(slots, 40)).toEqual({ group: "work", before: null });
-		expect(dropPlace(slots, 55)).toEqual({ group: "work", before: null });
+		expect(dropPlace(slots, 0)).toEqual({ group: "work", before: null });
+		expect(dropPlace(slots, 15)).toEqual({ group: "work", before: null });
 	});
 
 	test("below the last member of an open group, above the next group, lands at the end of that group", () => {
-		expect(dropPlace(slots, 100)).toEqual({ group: "work", before: null });
+		expect(dropPlace(slots, 60)).toEqual({ group: "work", before: null });
 	});
 
-	test("over a folded group, or an empty one, lands at the end of it", () => {
-		expect(dropPlace(slots, 120)).toEqual({ group: "home", before: null });
-		expect(dropPlace(slots, 150)).toEqual({ group: "spare", before: null });
+	test("over a folded group, or an empty one, lands at the end of it, down to the bottom of the groups", () => {
+		expect(dropPlace(slots, 80)).toEqual({ group: "home", before: null });
+		expect(dropPlace(slots, 110)).toEqual({ group: "spare", before: null });
+		expect(dropPlace(slots, 125)).toEqual({ group: "spare", before: null });
 	});
 
-	test("above everything lands first, and below everything at the end of the last group", () => {
-		expect(dropPlace(slots, -100)).toEqual({ group: null, before: "/a" });
-		expect(dropPlace(slots, 999)).toEqual({ group: "spare", before: null });
+	test("below the bottom of the groups is loose: before the first loose one, then at the end of them", () => {
+		expect(dropPlace(slots, 130)).toEqual({ group: null, before: "/a" });
+		expect(dropPlace(slots, 165)).toEqual({ group: null, before: null });
 	});
 
-	test("with a single group and no loose repositories, above it is loose, and over it is in it", () => {
-		const single: DropSlot[] = [{ kind: "group", id: "work", top: 40, bottom: 60, open: true }];
-		expect(dropPlace(single, 10)).toEqual({ group: null, before: null });
-		expect(dropPlace(single, 50)).toEqual({ group: "work", before: null });
-		expect(dropPlace(single, 200)).toEqual({ group: "work", before: null });
+	test("above everything lands in the first group, and below everything at the end of the loose ones", () => {
+		expect(dropPlace(slots, -100)).toEqual({ group: "work", before: null });
+		expect(dropPlace(slots, 999)).toEqual({ group: null, before: null });
+	});
+
+	test("with a single group and no loose repositories, over it is in it, and below it is loose", () => {
+		const single: DropSlot[] = [{ kind: "group", id: "work", top: 0, bottom: 20, open: true }, { kind: "loose", top: 20 }];
+		expect(dropPlace(single, 10)).toEqual({ group: "work", before: null });
+		expect(dropPlace(single, 200)).toEqual({ group: null, before: null });
+	});
+
+	test("with no group shown, it is among the loose ones", () => {
+		const loose: DropSlot[] = [{ kind: "repository", path: "/a", group: null, middle: 10 }];
+		expect(dropPlace(loose, 5)).toEqual({ group: null, before: "/a" });
+		expect(dropPlace(loose, 50)).toEqual({ group: null, before: null });
 	});
 
 	test("with nothing else shown, lands loose", () => {

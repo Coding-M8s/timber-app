@@ -21,10 +21,10 @@ function groupDragMarks(id: string, groupDrag: GroupDrag | null, groupMark: Grou
 	return [groupDrag?.id === id ? "dragging" : "", mark];
 }
 
-/** The marks a dragged repository leaves on a group's section: a ring when it lands at the group's end, a line when above it. */
+/** The marks a dragged repository leaves on a group's section: a ring when it lands at the group's end, a line when below it. */
 function repositoryDragMarks(id: string, dropMark: RepositoryDropMark | null): string[] {
 	if (dropMark === null || dropMark.kind === "repository" || dropMark.group !== id) return [];
-	return [dropMark.kind === "into" ? "drop-into" : "drop-before"];
+	return [dropMark.kind === "into" ? "drop-into" : "drop-after"];
 }
 
 /** The class of a group's section, with the marks of whatever is dragged over or beside it. */

@@ -42,9 +42,9 @@ describe("the class of a group's section", () => {
 		expect(groupSectionClass("work", { id: "work" }, { kind: "refused", id: "work" }, null)).toBe("repository-group dragging drop-refused");
 	});
 
-	test("shows a dragged repository landing at its end or above it", () => {
+	test("shows a dragged repository landing at its end or below it", () => {
 		expect(groupSectionClass("work", null, null, { kind: "into", group: "work" })).toBe("repository-group drop-into");
-		expect(groupSectionClass("work", null, null, { kind: "above-group", group: "work" })).toBe("repository-group drop-before");
+		expect(groupSectionClass("work", null, null, { kind: "below-group", group: "work" })).toBe("repository-group drop-after");
 		expect(groupSectionClass("home", null, null, { kind: "into", group: "work" })).toBe("repository-group");
 		expect(groupSectionClass("work", null, null, { kind: "repository", path: "/a", side: "before" })).toBe("repository-group");
 	});

@@ -198,7 +198,10 @@ export interface ArrangedGroup<Item> {
 	children: ArrangedGroup<Item>[];
 }
 
-/** Loose items first in their order, then each top-level group in group order, each holding its members in their order and then its subgroups. */
+/**
+ * Each top-level group in group order, each holding its members in their order and then its subgroups, and the
+ * loose items in their order, which the sidebar shows after every group (issue 759).
+ */
 export function arrange<Item extends { path: string }>(items: readonly Item[], groups: RepositoryGroups): { loose: Item[]; grouped: ArrangedGroup<Item>[] } {
 	const loose = items.filter(item => groupOf(groups, item.path) === null);
 	const build = (parent: string | null, seen: ReadonlySet<string>): ArrangedGroup<Item>[] => childrenOf(groups.groups, parent)
@@ -236,7 +239,7 @@ export function itemsInGroup<Item extends { path: string }>(items: readonly Item
 /** The paths in the order the sidebar shows them: arrange(), flattened. */
 export function shownOrder(paths: readonly string[], groups: RepositoryGroups): string[] {
 	const { loose, grouped } = arrange(paths.map(path => ({ path })), groups);
-	return [...loose, ...grouped.flatMap(itemsWithin)].map(item => item.path);
+	return [...grouped.flatMap(itemsWithin), ...loose].map(item => item.path);
 }
 
 /**
@@ -260,17 +263,17 @@ export function placeInOrder(paths: readonly string[], groups: RepositoryGroups,
 }
 
 /**
- * Where a destination with no other member starts in the shown order: after loose ones and the members of every
- * group shown before it, which are its ancestors and the groups ahead of it, since a group's members come before its
- * subgroups.
+ * Where a destination with no other member starts in the shown order. The loose ones start at the end, after every
+ * group. A group starts after the members of every group shown before it, which are its ancestors and the groups
+ * ahead of it, since a group's members come before its subgroups.
  */
 function endOfEmpty(rest: readonly string[], groups: RepositoryGroups, destination: string | null): number {
-	if (destination === null) return 0;
+	if (destination === null) return rest.length;
 	const shown = preorder(groups.groups);
 	const earlier = shown.slice(0, shown.findIndex(group => group.id === destination)).map(group => group.id);
 	return rest.filter(candidate => {
 		const id = groupOf(groups, candidate);
-		return id === null || earlier.includes(id);
+		return id !== null && earlier.includes(id);
 	}).length;
 }
 
@@ -341,7 +344,7 @@ function nameFor(groups: readonly RepositoryGroup[], name: string, parent: strin
 
 /**
  * A new group with id `id`, at the end of the groups inside `parent` (null or left out for the top level). With
- * `repository` (when listed), that repository goes in it, at the end of the shown order. A `parent` that names no
+ * `repository` (when listed), that repository goes in it, where the new group shows in the shown order. A `parent` that names no
  * group changes nothing; one at the deepest level is refused.
  */
 export function createGroupIn<Entry extends { path: string; group?: string }>(list: GroupedList<Entry>, id: string, name: string, repository?: string, parent: string | null = null): GroupChange<Entry> {

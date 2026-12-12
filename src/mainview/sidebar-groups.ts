@@ -27,8 +27,9 @@ export function shownGroupsOf<Group extends { children: readonly Group[] }>(grou
 }
 
 /**
- * The repository sections in the order shown: the loose ones, then each
- * group, holding its own repositories and then its subgroups. While a filter
+ * The repository sections in the order shown: each group, holding its own
+ * repositories and then its subgroups, then the loose ones below every group
+ * (issue 759), so a repository just added shows last. While a filter
  * is typed, a group opens exactly when anything inside it, at any depth, has
  * a match, and a group without one is left out. Otherwise a group is open
  * unless it is folded; each subgroup is folded on its own.
@@ -89,8 +90,10 @@ export function canDragRepositories(repositories: number, groups: number): boole
 
 /**
  * The places a dragged repository can go, top to bottom as shown, from the
- * boxes of what is drawn: each repository section by its path, and each group
- * header row as `group:<id>`. The dragged one, and anything not drawn, is left out.
+ * boxes of what is drawn: each group header row as `group:<id>`, each
+ * repository section by its path, and where the loose ones start, at the
+ * bottom of everything drawn in the groups, the dragged one included. The
+ * dragged one, and anything not drawn, is left out.
  */
 export function dropSlotsOf(
 	arranged: { loose: readonly { repository: { path: string } }[]; grouped: readonly SlotGroup[] },
@@ -98,23 +101,31 @@ export function dropSlotsOf(
 	box: (name: string) => { top: number; height: number } | undefined,
 ): DropSlot[] {
 	const slots: DropSlot[] = [];
+	// The bottom of everything drawn in the groups so far.
+	let bottom: number | null = null;
+	const measure = (name: string) => {
+		const found = box(name);
+		if (found) bottom = Math.max(bottom ?? found.top + found.height, found.top + found.height);
+		return found;
+	};
 	const repositories = (rows: readonly { repository: { path: string } }[], group: string | null) => {
 		for (const { repository } of rows) {
-			const found = repository.path === dragged ? undefined : box(repository.path);
-			if (found) slots.push({ kind: "repository", path: repository.path, group, middle: found.top + found.height / 2 });
+			const found = group === null ? box(repository.path) : measure(repository.path);
+			if (found && repository.path !== dragged) slots.push({ kind: "repository", path: repository.path, group, middle: found.top + found.height / 2 });
 		}
 	};
 	const groups = (shown: readonly SlotGroup[]) => {
 		for (const { group, open, items, children } of shown) {
-			const head = box(`group:${group.id}`);
+			const head = measure(`group:${group.id}`);
 			if (head) slots.push({ kind: "group", id: group.id, top: head.top, bottom: head.top + head.height, open });
 			if (!open) continue;
 			repositories(items, group.id);
 			groups(children);
 		}
 	};
-	repositories(arranged.loose, null);
 	groups(arranged.grouped);
+	if (bottom !== null) slots.push({ kind: "loose", top: bottom });
+	repositories(arranged.loose, null);
 	return slots;
 }
 
@@ -243,13 +254,14 @@ export type RepositoryDropMark =
 	| { kind: "repository"; path: string; side: "before" | "after" }
 	/** Around the group it lands at the end of, so a folded or empty one shows it too. */
 	| { kind: "into"; group: string }
-	/** Above the first group: the end of the loose list while no other loose repository shows. */
-	| { kind: "above-group"; group: string };
+	/** Below the last group: the end of the loose list while no other loose repository shows. */
+	| { kind: "below-group"; group: string };
 
 /**
  * The mark for a repository dragged to `place`: before the section it lands
  * before, around the group it lands at the end of, or after the last loose
- * section. Null while it would land where it already is.
+ * section, or below the last group while no other loose one shows. Null
+ * while it would land where it already is.
  */
 export function repositoryDropMark(
 	arranged: { loose: readonly { repository: { path: string } }[]; grouped: readonly MarkGroup[] },
@@ -267,6 +279,6 @@ export function repositoryDropMark(
 	if (place.group !== null) return { kind: "into", group: place.group };
 	const loose = arranged.loose.filter(row => row.repository.path !== dragged);
 	if (loose.length > 0) return { kind: "repository", path: loose[loose.length - 1]!.repository.path, side: "after" };
-	const first = arranged.grouped[0];
-	return first ? { kind: "above-group", group: first.group.id } : null;
+	const last = arranged.grouped.at(-1);
+	return last ? { kind: "below-group", group: last.group.id } : null;
 }

@@ -49,14 +49,14 @@ export interface WorkspaceListProps {
 	onFetch: (path: string) => void;
 }
 
-/** Every repository, the loose ones first, then each group with its repositories and subgroups. */
+/** Every repository: each group with its repositories and subgroups, then the loose ones, as the sidebar shows them. */
 export function WorkspaceList(props: WorkspaceListProps) {
 	const rows = props.repositories.map(repository => ({ repository, matches: [] as never[] }));
 	const { loose, grouped } = arrangeSidebar(rows, props.groups, [], "");
 	return (
 		<>
-			{loose.map(row => <RepositorySection key={row.repository.path} repository={row.repository} {...props} />)}
 			{grouped.map(group => <GroupSection key={group.group.id} shown={group} {...props} />)}
+			{loose.map(row => <RepositorySection key={row.repository.path} repository={row.repository} {...props} />)}
 		</>
 	);
 }

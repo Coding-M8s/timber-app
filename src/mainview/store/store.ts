@@ -4584,7 +4584,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	function createGroup(name: string, repository?: string, parent?: string): Promise<boolean> {
 		return changeGroups(() => engine.createRepositoryGroup(name, repository, parent), null, groups => {
-			// The engine put the repository at the end of the shown order; so does the screen.
+			// The engine put the repository where its new group shows in the shown order; so does the screen.
 			if (repository !== undefined) update({ repositories: applyOrder(state.repositories, shownOrder(pathsOnScreen(), groups)) });
 		});
 	}

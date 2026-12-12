@@ -882,8 +882,9 @@ change them here first when they change.
   repository's menu, and "Rename" in a group's menu type the name in place:
   Enter saves, Escape cancels. An empty name or one another group has,
   among the groups with the same parent, ignoring case, is said under the
-  field. Loose repositories come first, then each group in order with its
-  repositories indented; an empty group shows.
+  field. Each group comes first, in order, with its repositories indented,
+  and an empty group shows. Then come the repositories in no group, so a
+  repository just added, which is in none, shows at the bottom (issue 759).
 - A group can sit inside another, such as Work › Client A, at most three
   levels deep so the indentation stays readable. Inside a group its own
   repositories come first, then its subgroups, each indented one step more.
@@ -906,9 +907,9 @@ change them here first when they change.
   Deleting never asks, because its repositories and subgroups move up into
   its parent, or to the top level, and stay in the list.
 - Dragging a repository header can reorder it, put it in a group (over the
-  group's header, or anywhere in an open one), or take it out (above the
-  first group). Alt+Up and Alt+Down move it among the repositories of its
-  group, or among the loose ones.
+  group's header, or anywhere in an open one), or take it out (below the
+  last group, where a line under that group shows it). Alt+Up and Alt+Down
+  move it among the repositories of its group, or among the loose ones.
 - Dragging a group header over the middle of another group's header puts it
   inside that group, at the end of its subgroups, outlined while held there.
   Over the top of a header, or between groups, it lands before that group at
