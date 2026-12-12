@@ -137,7 +137,7 @@ export function syncMenuEntries(worktree: Worktree, options: SyncOptions = ASKIN
  * Pull when that applies, and otherwise the same Pull, also when the branch
  * is not behind, is ahead, or its upstream was rewritten: Pull fetches first
  * and only fast-forwards, so Git refuses whatever cannot be one and nothing
- * is rewritten. The More menu and the palette both ask this, so they agree.
+ * is rewritten. The More menu, the row's menu, and the palette all ask this, so they agree.
  */
 export function pullInsteadOfRebase(repository: Pick<Repository, "fallbackBase">, worktree: Worktree, options: SyncOptions = ASKING_SYNC): SyncMenuEntry | null {
 	if (!pullsInsteadOfRebase(repository, worktree)) return null;

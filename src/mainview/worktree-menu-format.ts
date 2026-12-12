@@ -12,16 +12,18 @@ import type { DialogRequest } from "./store/state";
 import { type SyncActionKind, isSyncActionKind } from "../shared/sync-actions";
 import { type FolderActionId, folderMenuEntries, isFolderActionId } from "./folder-actions-format";
 import { windowFileManager } from "./platform";
-import { ASKING_SYNC, PULLING_REASON, type SyncOptions, syncMenuEntries } from "./sync-action-format";
+import { ASKING_SYNC, PULLING_REASON, type SyncMenuEntry, type SyncOptions, syncMenuEntries } from "./sync-action-format";
+import { REBASE_CONTROL_TITLE } from "./rebase-format";
+import { rebaseReason } from "./workspace-actions-format";
 
 /**
  * Words and rules for the menu a worktree row opens on a right-click or from
  * the keyboard, and for the one a repository's header opens the same way.
  * Pure but for the file manager's name, read from `navigator.platform`, so
- * they can be tested without a window. A row's menu holds the sync
- * actions that apply to its branch, such as Pull, the folder's entries, such
- * as Copy path, then Done; a header's holds
- * only Clean up merged.
+ * they can be tested without a window. A row's menu holds Rebase (or Pull
+ * in its place, as More has), the sync actions that apply to its branch,
+ * such as Pull, the folder's entries, such as Copy path, then Done; a
+ * header's holds only Clean up merged.
  */
 
 /** The keys that open a focused row's menu, as `aria-keyshortcuts` says them. */
@@ -32,7 +34,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  * merged a repository header's; "insert-chop:" and a chop's name are of a
  * session chip's menu (see ./chop-format.ts).
  */
-export type WorktreeMenuItemId = FolderActionId | "adopt" | "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
+export type WorktreeMenuItemId = FolderActionId | "adopt" | "rebase" | "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
 
 /** One entry of a row's menu. A disabled entry says why in `note`, shown under it. */
 export interface WorktreeMenuItem {
@@ -57,19 +59,21 @@ export interface WorktreeMenuItem {
 }
 
 /**
- * The entries of a worktree's menu: each sync action that applies to its
- * branch, such as Pull, then Copy path, Show in the file manager, and Open
- * terminal here (see ./folder-actions-format.ts), then Done. A sync action that does not apply is not
- * listed, and while Timber removes the worktree one that does is off. As in
- * the workspace header, Done is never offered for a primary checkout, nor
- * while Timber removes the worktree.
+ * The entries of a worktree's menu: Rebase, as in the workspace header's
+ * More (issue 758), then each sync action that applies to its branch, such
+ * as Pull, then Copy path, Show in the file manager, and Open terminal here
+ * (see ./folder-actions-format.ts), then Done. `pull` is the Pull that takes
+ * Rebase's place, from `pullInsteadOfRebase`, as More is given it: then
+ * there is no Rebase, and Pull is listed once, first. A sync action that
+ * does not apply is not listed, and while Timber removes the worktree one
+ * that does is off. As in the workspace header, Done is never offered for a
+ * primary checkout, nor while Timber removes the worktree.
  */
-export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }, snooze?: SnoozeEntry): WorktreeMenuItem[] {
+export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }, snooze?: SnoozeEntry, pull: SyncMenuEntry | null = null): WorktreeMenuItem[] {
 	const reason = worktree.primary ? DONE_PRIMARY_NOTE : removing ? BEING_REMOVED_REASON : null;
-	const sync = syncMenuEntries(worktree, options).map((entry): WorktreeMenuItem => {
-		const off = removing ? BEING_REMOVED_REASON : entry.busy ? PULLING_REASON : null;
-		return { id: `sync:${entry.action}`, label: entry.label, disabled: off !== null, note: off, description: off === null ? entry.title : null };
-	});
+	const listed = syncMenuEntries(worktree, options).filter(entry => pull === null || entry.action !== "pull");
+	const sync = listed.map(entry => syncMenuItem(entry, removing));
+	const first = pull === null ? rebaseMenuItem(worktree, removing) : syncMenuItem(pull, removing);
 	// Tag, before Done, when the tags are known: a worktree's own label, so it is offered while Timber removes it too.
 	const tag: WorktreeMenuItem[] = tags === undefined ? [] : [{
 		id: "tag",
@@ -82,7 +86,19 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 	// Timber creates and sets up linked worktrees only, so a primary checkout has no Run setup.
 	const setup = worktree.primary ? [] : [runSetupMenuItem(worktree, removing)];
 	const folder = folderMenuEntries(worktree, removing, windowFileManager());
-	return [...adoptMenuItems(worktree, removing), ...sync, ...folder, ...tag, ...setup, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...tag, ...setup, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+}
+
+/** A sync action's entry, such as Pull: off while Timber removes the worktree or a pull runs there. */
+function syncMenuItem(entry: SyncMenuEntry, removing: boolean): WorktreeMenuItem {
+	const off = removing ? BEING_REMOVED_REASON : entry.busy ? PULLING_REASON : null;
+	return { id: `sync:${entry.action}`, label: entry.label, disabled: off !== null, note: off, description: off === null ? entry.title : null };
+}
+
+/** Rebase, which opens the dialog that shows the Timber command. Off when More's is (`rebaseReason`). */
+function rebaseMenuItem(worktree: Worktree, removing: boolean): WorktreeMenuItem {
+	const off = rebaseReason(worktree, removing);
+	return { id: "rebase", label: "Rebase…", disabled: off !== null, note: off, description: off === null ? REBASE_CONTROL_TITLE : null };
 }
 
 /**
@@ -162,16 +178,18 @@ export function describeWorktreeMenu(worktree: Worktree): string {
 
 /**
  * The dialog choosing an entry opens, for the row's own worktree and never
- * the selected one. Null for a disabled entry, which does nothing.
+ * the selected one, with the same `pull` the menu was drawn with. Null for a
+ * disabled entry, which does nothing.
  */
-export function worktreeMenuChoice(repository: string, worktree: Worktree, id: WorktreeMenuItemId, removing = false, options: SyncOptions = ASKING_SYNC): DialogRequest | null {
-	const item = worktreeMenuItems(worktree, removing, options).find(candidate => candidate.id === id);
+export function worktreeMenuChoice(repository: string, worktree: Worktree, id: WorktreeMenuItemId, removing = false, options: SyncOptions = ASKING_SYNC, pull: SyncMenuEntry | null = null): DialogRequest | null {
+	const item = worktreeMenuItems(worktree, removing, options, undefined, undefined, pull).find(candidate => candidate.id === id);
 	// Tag and its entries open no dialog: the row sets the tag itself. Nor do the folder's entries, which act at once.
 	if (!item || item.disabled || item.submenu !== undefined || isFolderActionId(item.id)) return null;
 	if (item.id.startsWith("sync:")) {
 		const action = item.id.slice("sync:".length);
 		return isSyncActionKind(action) ? { kind: "sync-action", action, repository, worktree: worktree.id } : null;
 	}
+	if (item.id === "rebase") return { kind: "rebase-worktree", repository, worktree: worktree.id };
 	if (item.id === "adopt") return { kind: "adopt-worktree", repository, worktree: worktree.id };
 	if (item.id === "run-setup") return { kind: "run-setup", repository, worktree: worktree.id };
 	return { kind: "done-worktree", repository, worktree: worktree.id };

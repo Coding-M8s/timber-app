@@ -92,16 +92,16 @@ describe("the Pull control on a row", () => {
 
 describe("Pull in the worktree menu", () => {
 	test("comes before Done while it applies, and opens the dialog for the row's worktree", () => {
-		expect(worktreeMenuItems(behind).map(item => item.id)).toEqual(["sync:pull", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
-		expect(worktreeMenuItems(behind)[0]).toMatchObject({ label: "Pull", disabled: false, note: null });
+		expect(worktreeMenuItems(behind).map(item => item.id)).toEqual(["rebase", "sync:pull", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
+		expect(worktreeMenuItems(behind)[1]).toMatchObject({ label: "Pull", disabled: false, note: null });
 		expect(worktreeMenuChoice("/work/app", behind, "sync:pull")).toEqual({ kind: "sync-action", action: "pull", repository: "/work/app", worktree: behind.id });
 	});
 
 	test("is not listed when it does not apply, and is off while Timber removes the worktree", () => {
 		const diverged = { ...behind, sync: tracking(1, 3) };
-		expect(worktreeMenuItems(diverged).map(item => item.id)).toEqual(["copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
+		expect(worktreeMenuItems(diverged).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
 		expect(worktreeMenuChoice("/work/app", diverged, "sync:pull")).toBeNull();
-		expect(worktreeMenuItems(behind, true)[0]).toMatchObject({ id: "sync:pull", disabled: true, note: BEING_REMOVED_REASON });
+		expect(worktreeMenuItems(behind, true)[1]).toMatchObject({ id: "sync:pull", disabled: true, note: BEING_REMOVED_REASON });
 		expect(worktreeMenuChoice("/work/app", behind, "sync:pull", true)).toBeNull();
 	});
 });
@@ -248,16 +248,16 @@ describe("the Push control on a row", () => {
 
 describe("Push in the worktree menu", () => {
 	test("comes before Done while it applies, and opens the dialog for the row's worktree", () => {
-		expect(worktreeMenuItems(ahead).map(item => item.id)).toEqual(["sync:push", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
-		expect(worktreeMenuItems(ahead)[0]).toMatchObject({ label: "Push", disabled: false, note: null });
+		expect(worktreeMenuItems(ahead).map(item => item.id)).toEqual(["rebase", "sync:push", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
+		expect(worktreeMenuItems(ahead)[1]).toMatchObject({ label: "Push", disabled: false, note: null });
 		expect(worktreeMenuChoice("/work/app", ahead, "sync:push")).toEqual({ kind: "sync-action", action: "push", repository: "/work/app", worktree: ahead.id });
 	});
 
 	test("is not listed for a branch that is behind or diverged, and is off while Timber removes the worktree", () => {
-		expect(worktreeMenuItems(behind).map(item => item.id)).toEqual(["sync:pull", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
+		expect(worktreeMenuItems(behind).map(item => item.id)).toEqual(["rebase", "sync:pull", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
 		expect(worktreeMenuChoice("/work/app", behind, "sync:push")).toBeNull();
-		expect(worktreeMenuItems({ ...behind, sync: tracking(1, 3) }).map(item => item.id)).toEqual(["copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
-		expect(worktreeMenuItems(ahead, true)[0]).toMatchObject({ id: "sync:push", disabled: true, note: BEING_REMOVED_REASON });
+		expect(worktreeMenuItems({ ...behind, sync: tracking(1, 3) }).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
+		expect(worktreeMenuItems(ahead, true)[1]).toMatchObject({ id: "sync:push", disabled: true, note: BEING_REMOVED_REASON });
 		expect(worktreeMenuChoice("/work/app", ahead, "sync:push", true)).toBeNull();
 	});
 });
@@ -383,7 +383,7 @@ describe("Pull without its dialog", () => {
 		const pulling = { pullAsks: false, pulling: true };
 		expect(describeSyncControls(behind, pulling)[0]).toMatchObject({ busy: true, title: "Pulling origin/feat/x into feat/x." });
 		expect(renderToStaticMarkup(<WorktreeRow worktree={behind} selected={false} onSelect={() => {}} onSyncAction={() => {}} syncOptions={pulling} />)).toContain("aria-disabled=\"true\"");
-		expect(worktreeMenuItems(behind, false, pulling)[0]).toMatchObject({ id: "sync:pull", disabled: true, note: "Pulling now." });
+		expect(worktreeMenuItems(behind, false, pulling)[1]).toMatchObject({ id: "sync:pull", disabled: true, note: "Pulling now." });
 		expect(worktreeMenuChoice("/work/app", behind, "sync:pull", false, pulling)).toBeNull();
 	});
 
@@ -550,7 +550,7 @@ describe("Push for a branch that was never published", () => {
 	test("one with no commits of its own, or not counted, keeps local only and gets no Push; a detached HEAD and an upstream that is gone are unchanged", () => {
 		for (const worktree of [unpublished(0), unpublished()]) {
 			expect(describeSyncControls(worktree)).toEqual([]);
-			expect(worktreeMenuItems(worktree).map(item => item.id)).toEqual(["copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
+			expect(worktreeMenuItems(worktree).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
 			const markup = renderRow(worktree);
 			expect(markup).toContain("local only");
 			expect(markup).not.toContain("row-sync");
@@ -564,8 +564,8 @@ describe("Push for a branch that was never published", () => {
 
 	test("Push is in the row's menu, before Done, and opens the same dialog; Pull is never offered", () => {
 		const worktree = unpublished(1);
-		expect(worktreeMenuItems(worktree).map(item => item.id)).toEqual(["sync:push", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
-		expect(worktreeMenuItems(worktree)[0]).toMatchObject({ label: "Push", disabled: false, note: null });
+		expect(worktreeMenuItems(worktree).map(item => item.id)).toEqual(["rebase", "sync:push", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "done"]);
+		expect(worktreeMenuItems(worktree)[1]).toMatchObject({ label: "Push", disabled: false, note: null });
 		expect(worktreeMenuChoice("/work/app", worktree, "sync:push")).toEqual({ kind: "sync-action", action: "push", repository: "/work/app", worktree: worktree.id });
 		expect(worktreeMenuChoice("/work/app", worktree, "sync:pull")).toBeNull();
 		expect(actionTargetOfWorktree("push", worktree)).toEqual(NO_UPSTREAM);

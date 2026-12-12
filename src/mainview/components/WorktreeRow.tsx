@@ -22,7 +22,7 @@ import { describeEditing } from "../row-activity-format";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 import { WorktreeMenu } from "./WorktreeMenu";
 import type { SyncActionKind } from "../../shared/sync-actions";
-import { ASKING_SYNC, type SyncControl, type SyncOptions, describeSyncControls } from "../sync-action-format";
+import { ASKING_SYNC, type SyncControl, type SyncMenuEntry, type SyncOptions, describeSyncControls } from "../sync-action-format";
 
 export function Arrow({ direction }: { direction: "up" | "down" }) {
 	return (
@@ -279,6 +279,12 @@ interface WorktreeRowProps {
 	onSyncAction?: (action: SyncActionKind) => void;
 	/** Whether Pull asks first here, and whether a pull without a dialog runs now. Asking, and none, by default. */
 	syncOptions?: SyncOptions;
+	/**
+	 * The Pull that takes Rebase's place in the row's menu, from
+	 * `pullInsteadOfRebase`, or null where the menu offers Rebase (issue 758).
+	 * Null by default.
+	 */
+	pullInstead?: SyncMenuEntry | null;
 	/**
 	 * Snoozing (issue 533): whether the worktree is snoozed, so the row says
 	 * only that, and why the menu's Snooze is off, or null when it is on.
@@ -657,7 +663,7 @@ function rowMenu(parts: RowParts) {
 	return (
 		<WorktreeMenu
 			label={describeWorktreeMenu(worktree)}
-			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id }, p.snooze)}
+			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id }, p.snooze, p.pullInstead ?? null)}
 			at={menuAt}
 			onClose={backToRow => closeMenu(parts, backToRow)}
 			onChoose={onMenuChoice}
