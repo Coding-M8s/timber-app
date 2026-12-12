@@ -120,7 +120,7 @@ const waits: SetupWait = { agent: true, workflows: {} };
 describe("Create worktree", () => {
 	test("tags, runs setup beside an agent that does not wait, and starts the agent", async () => {
 		const { engine, calls } = fake(succeeded());
-		expect(await runNewWorktree(engine, input)).toEqual({ problem: null, changed: true, notes: [], waiting: null });
+		expect(await runNewWorktree(engine, input)).toEqual({ problem: null, changed: true, notes: [], waiting: null, made: made.path });
 		expect(calls).toEqual(["new", "tag:review", "setup", "rule", "agent:Codex"]);
 	});
 
@@ -156,7 +156,7 @@ describe("Create worktree", () => {
 
 	test("a worktree that was already there gets no tag, agent, or shell", async () => {
 		const { engine, calls } = fake(succeeded({ created: false, setupSkipped: false }));
-		expect(await runNewWorktree(engine, input)).toEqual({ problem: null, changed: true, notes: [], waiting: null });
+		expect(await runNewWorktree(engine, input)).toEqual({ problem: null, changed: true, notes: [], waiting: null, made: made.path });
 		expect(calls).toEqual(["new"]);
 	});
 
@@ -170,7 +170,7 @@ describe("Create worktree", () => {
 
 	test("a refusal shows Timber's words and changes nothing", async () => {
 		const { engine, calls } = fake({ outcome: "failed", failure, worktree: null, created: false, setupSkipped: false });
-		expect(await runNewWorktree(engine, input)).toEqual({ problem: "Timber said no.\nmore words", changed: false, notes: [], waiting: null });
+		expect(await runNewWorktree(engine, input)).toEqual({ problem: "Timber said no.\nmore words", changed: false, notes: [], waiting: null, made: null });
 		expect(calls).toEqual(["new"]);
 		const cancelled = fake({ outcome: "cancelled" });
 		expect((await runNewWorktree(cancelled.engine, input)).problem).toContain("cancelled");

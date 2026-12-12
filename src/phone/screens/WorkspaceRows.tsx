@@ -47,6 +47,8 @@ export interface WorkspaceListProps {
 	onOpen: (worktreeId: string, sessionId?: string) => void;
 	onPush: (repository: Repository, worktree: Worktree) => void;
 	onFetch: (path: string) => void;
+	/** Open New worktree for the repository at this path. */
+	onNewWorktree: (path: string) => void;
 }
 
 /** Every repository, the loose ones first, then each group with its repositories and subgroups. */
@@ -75,6 +77,9 @@ function GroupSection({ shown, ...props }: WorkspaceListProps & { shown: ShownGr
 	);
 }
 
+/** Why the + does nothing while the phone is not connected. */
+const NEW_WORKTREE_OFF = "Not connected to Timber, so no worktree can be made.";
+
 function FetchIcon() {
 	return (
 		<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -84,11 +89,32 @@ function FetchIcon() {
 	);
 }
 
-/** A repository's header: its name, the quiet words for a failed fetch and unreadable pull requests, its worktree count, and Fetch. */
+/** The + after Fetch: New worktree for the repository. Off, with the reason, while the phone is not connected. */
+function NewWorktreeButton({ path, label, connected, onNewWorktree }: { path: string; label: string; connected: boolean; onNewWorktree: (path: string) => void }) {
+	return (
+		<button
+			type="button"
+			className="icon-button group-new"
+			data-new-worktree={path}
+			aria-label={label}
+			title={connected ? label : NEW_WORKTREE_OFF}
+			aria-disabled={!connected}
+			onClick={() => {
+				if (connected) onNewWorktree(path);
+			}}
+		>
+			<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+				<path d="M5.5 1.5v8M1.5 5.5h8" />
+			</svg>
+		</button>
+	);
+}
+
+/** A repository's header: its name, the quiet words for a failed fetch and unreadable pull requests, its worktree count, Fetch, and the + for New worktree. */
 function RepositoryHead({ repository, ...props }: WorkspaceListProps & { repository: Repository }) {
-	const { fetches, pullRequests, fetchAsked, fetchNotes, connected, now, onFetch } = props;
+	const { fetches, pullRequests, fetchAsked, fetchNotes, connected, now, onFetch, onNewWorktree } = props;
 	const head = describeRepositoryHead({ repository, fetch: fetches[repository.path], pullRequests: pullRequests[repository.path], now, fetchAsked: fetchAsked.has(repository.path) });
-	const { fetching, fetchMarker, pullProblem, nothingToFetch, fetchLabel } = head;
+	const { fetching, fetchMarker, pullProblem, nothingToFetch, fetchLabel, newWorktreeLabel } = head;
 	const notes = [fetchMarker?.tooltip, pullProblem?.tooltip, fetchNotes[repository.path]].filter((note): note is string => note !== undefined);
 	return (
 		<>
@@ -101,20 +127,23 @@ function RepositoryHead({ repository, ...props }: WorkspaceListProps & { reposit
 				? <span className="group-count">{repository.worktrees.length}</span>
 				: <span className="group-flag">unavailable</span>}
 			{repository.available && (
-				<button
-					type="button"
-					className={fetching ? "icon-button group-fetch fetching" : "icon-button group-fetch"}
-					data-fetch={repository.path}
-					aria-label={fetchLabel}
-					title={fetchLabel}
-					aria-busy={fetching}
-					aria-disabled={fetching || nothingToFetch !== null || !connected}
-					onClick={() => {
-						if (!fetching && nothingToFetch === null && connected) onFetch(repository.path);
-					}}
-				>
-					<FetchIcon />
-				</button>
+				<>
+					<button
+						type="button"
+						className={fetching ? "icon-button group-fetch fetching" : "icon-button group-fetch"}
+						data-fetch={repository.path}
+						aria-label={fetchLabel}
+						title={fetchLabel}
+						aria-busy={fetching}
+						aria-disabled={fetching || nothingToFetch !== null || !connected}
+						onClick={() => {
+							if (!fetching && nothingToFetch === null && connected) onFetch(repository.path);
+						}}
+					>
+						<FetchIcon />
+					</button>
+					<NewWorktreeButton path={repository.path} label={newWorktreeLabel} connected={connected} onNewWorktree={onNewWorktree} />
+				</>
 			)}
 		</div>
 		{notes.map(note => <p key={note} className="repository-note" data-note="repository">{note}</p>)}

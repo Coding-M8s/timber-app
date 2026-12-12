@@ -48,6 +48,12 @@ export interface WorkspaceScreenProps {
 	onOpen: (worktreeId: string, sessionId?: string) => void;
 	/** Fetch now for a repository. Answers when the desktop has. */
 	onFetch: (path: string) => Promise<FetchAnswer | null>;
+	/** Open New worktree for the repository at this path. */
+	onNewWorktree: (path: string) => void;
+	/** The path of a worktree just made, to scroll into view, or null. */
+	reveal: string | null;
+	/** The row for `reveal` was scrolled into view. */
+	onRevealed: () => void;
 	/** A Push ran, or tried to: read that repository and its pull requests again. */
 	onSynced: (path: string) => void;
 	onDisconnect: () => void;
@@ -59,7 +65,7 @@ export interface WorkspaceScreenProps {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onSynced, onDisconnect, appearance, onChangeAppearance, push } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onNewWorktree, reveal, onRevealed, onSynced, onDisconnect, appearance, onChangeAppearance, push } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -75,6 +81,14 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch } = usePull(scroller, onRefresh);
 	const banner = waitingBanner(waitingOrder, sessions, repositories);
+	// The row of a worktree just made comes with the next read of the list: it is scrolled to once it is there.
+	useEffect(() => {
+		if (reveal === null) return;
+		const row = findWorktreeRow(scroller.current, reveal);
+		if (row === null) return;
+		row.scrollIntoView({ block: "nearest" });
+		onRevealed();
+	}, [reveal, repositories]);
 
 	return (
 		<main className="screen" data-screen="workspace">
@@ -93,7 +107,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={engine !== null && status !== "not-connected"} onOpen={onOpen} onFetch={fetchPressed}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={engine !== null && status !== "not-connected"} onOpen={onOpen} onFetch={fetchPressed} onNewWorktree={onNewWorktree}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 			</div>
@@ -105,6 +119,11 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 			</footer>
 		</main>
 	);
+}
+
+/** The row of the worktree at this path inside the list, or null while it is not there. */
+function findWorktreeRow(list: HTMLElement | null, path: string): Element | null {
+	return [...(list?.querySelectorAll("[data-worktree-path]") ?? [])].find(row => row.getAttribute("data-worktree-path") === path) ?? null;
 }
 
 /** The switch for this phone's notifications (issue 460). Off and disabled, with the reason, where it cannot work. */

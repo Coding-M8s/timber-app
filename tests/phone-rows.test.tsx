@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { describeRepositoryHead } from "../src/mainview/repository-head-format";
@@ -42,6 +43,15 @@ const agent = (worktree: Worktree, id: string, name: string): TerminalSession =>
 
 /** The visible text of markup: its tags gone, its spaces folded. */
 const textOf = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+/** The first element, going down a rendered tree and into the components that have no state, for which `wanted` is true. */
+function findElement(node: ReactNode, wanted: (props: Record<string, unknown>) => boolean): ReactElement<Record<string, unknown>> | undefined {
+	if (Array.isArray(node)) return node.map(child => findElement(child, wanted)).find(found => found !== undefined);
+	if (typeof node !== "object" || node === null || !("props" in node)) return undefined;
+	const element = node as ReactElement<Record<string, unknown>>;
+	if (wanted(element.props)) return element;
+	if (typeof element.type === "function") return findElement((element.type as (props: unknown) => ReactNode)(element.props), wanted);
+	return findElement(element.props.children as ReactNode, wanted);
+}
 const attributes = (markup: string, attribute: string) => [...markup.matchAll(new RegExp(`${attribute}="([^"]*)"`, "g"))].map(found => found[1]!);
 
 describe.skipIf(windows || realTimber === null)("the phone's rows say what the desktop's rows say", () => {
@@ -114,7 +124,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, groups: emptyGroups(),
-		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onPush: () => undefined, onFetch: () => undefined, ...over,
+		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
 	const rowMarkup = (markup: string, worktree: Worktree) => {
@@ -212,6 +222,29 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(fetching).toContain('aria-busy="true" aria-disabled="true"');
 		expect(renderToStaticMarkup(<WorkspaceList {...props({ connected: false })} />)).toContain('aria-disabled="true"');
 		expect(renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, available: false, worktrees: [] }] })} />)).toContain("unavailable");
+	});
+
+	test("the + comes after Fetch, says what the desktop's does, opens New worktree, and is off while not connected", () => {
+		const head = describeRepositoryHead({ repository, fetch: undefined, pullRequests: found(), now: 3000, fetchAsked: false });
+		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
+		expect(markup.indexOf("group-new")).toBeGreaterThan(markup.indexOf("group-fetch"));
+		expect(markup).toContain(`data-new-worktree="${mine}" aria-label="${head.newWorktreeLabel}" title="${head.newWorktreeLabel}"`);
+		expect(markup.match(/<button[^>]*group-new[^>]*>/)![0]).not.toContain("aria-haspopup");
+		// A repository that is not there has neither button; one whose worktrees could not be listed keeps its +.
+		const unavailable = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, available: false, worktrees: [] }] })} />);
+		expect(unavailable).not.toContain("group-new");
+		expect(unavailable).not.toContain("group-fetch");
+		expect(renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, failure: "x" }] })} />)).toContain("group-new");
+		const off = renderToStaticMarkup(<WorkspaceList {...props({ connected: false })} />);
+		expect(off).toContain(`data-new-worktree="${mine}" aria-label="${head.newWorktreeLabel}" title="Not connected to Timber, so no worktree can be made." aria-disabled="true"`);
+		expect(markup).toContain('aria-disabled="false"');
+		// Pressed: it opens that repository's New worktree, and while off it does nothing.
+		const opened: string[] = [];
+		const press = (over: Partial<WorkspaceListProps>) => (findElement(WorkspaceList(props({ onNewWorktree: path => opened.push(path), ...over })), each => each["data-new-worktree"] === mine)!.props.onClick as () => void)();
+		press({});
+		expect(opened).toEqual([mine]);
+		press({ connected: false });
+		expect(opened).toEqual([mine]);
 	});
 
 	test("repositories sit under their groups with the desktop's count", () => {

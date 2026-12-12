@@ -4061,9 +4061,12 @@ at least 44px, except the 36px Disconnect button the design asks for.
   nothing needs you. Repositories sit under their groups, as in the sidebar,
   each with a header: its name, a quiet word for a failed fetch or
   unreadable pull requests (its sentence written in full under the header,
-  for touch has no tooltip), the worktree count, and Fetch, whose arrow is
+  for touch has no tooltip), the worktree count, Fetch, whose arrow is
   in the working color with the word "fetching" while it runs, and still
-  for reduced motion. Then a row per worktree as the desktop draws it
+  for reduced motion, and + for New worktree after it (issue 806): the same
+  36px icon button in `text2` with the desktop's 11px plus, and while the
+  finger is down a `line` fill behind it, over the header's `bgApp`, with
+  the icon in `text`. Then a row per worktree as the desktop draws it
   (`describeWorktreeRow`): a 3px stripe in its tag's color (the tag's name
   and the branch line are gone), its folder name, under it the pull request
   or issue leading it, the progress mark, and the markers (base counts,
