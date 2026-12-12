@@ -31,6 +31,7 @@ describe("what a repository header shows", () => {
 		expect(look.summary).toBe("");
 		expect(look.fetching).toBe(false);
 		expect(look.fetchLabel).not.toBe("");
+		expect(look.newWorktreeLabel).toBe(`New worktree in ${repository.name}`);
 		expect(look.cleanUpCount).toBeGreaterThanOrEqual(0);
 	});
 
@@ -64,7 +65,7 @@ describe("the words both headers share, from the fetch status and the pull reque
 		const pullRequests = { ...state.pullRequests, [listed.path]: { ok: false as const, message: "Timber is not ready." } };
 		const look = describeSectionHead({ state: { ...state, fetches, pullRequests }, repository: listed, open: true, now: 3000, idBase: "g", index: 0, fetchAsked: false });
 		const shared = describeRepositoryHead({ repository: listed, fetch: fetches[listed.path], pullRequests: pullRequests[listed.path], now: 3000, fetchAsked: false });
-		expect(look).toMatchObject({ fetching: shared.fetching, fetchMarker: shared.fetchMarker, pullProblem: shared.pullProblem, nothingToFetch: shared.nothingToFetch, fetchLabel: shared.fetchLabel });
+		expect(look).toMatchObject({ fetching: shared.fetching, fetchMarker: shared.fetchMarker, pullProblem: shared.pullProblem, nothingToFetch: shared.nothingToFetch, fetchLabel: shared.fetchLabel, newWorktreeLabel: shared.newWorktreeLabel });
 		expect(shared.fetchMarker?.text).toBe("offline");
 		expect(shared.pullProblem).not.toBeNull();
 	});
@@ -72,6 +73,8 @@ describe("the words both headers share, from the fetch status and the pull reque
 	test("a fetch that runs or was asked for shows as one, and a repository whose branches track no remote says why there is nothing to fetch", () => {
 		expect(describeRepositoryHead({ repository, fetch: { ...failed, fetching: true }, pullRequests: undefined, now: 3000, fetchAsked: false })).toMatchObject({ fetching: true, fetchMarker: null, nothingToFetch: null });
 		expect(describeRepositoryHead({ repository, fetch: undefined, pullRequests: undefined, now: 3000, fetchAsked: true }).fetching).toBe(true);
+		// The New worktree control says the same whether or not a fetch runs.
+		for (const fetchAsked of [true, false]) expect(describeRepositoryHead({ repository, fetch: undefined, pullRequests: undefined, now: 3000, fetchAsked }).newWorktreeLabel).toBe(`New worktree in ${repository.name}`);
 		const none = describeRepositoryHead({ repository: { ...repository, nothingToFetch: true as const }, fetch: undefined, pullRequests: undefined, now: 3000, fetchAsked: false });
 		expect(none.nothingToFetch).not.toBeNull();
 		expect(none.fetchLabel).toBe(none.nothingToFetch!);

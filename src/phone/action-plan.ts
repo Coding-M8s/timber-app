@@ -214,6 +214,8 @@ export interface NewWorktreeRun {
 	notes: string[];
 	/** An agent that waits for setup: the page keeps the wait on, with `followSetup`. Null otherwise. */
 	waiting: WaitingAgent | null;
+	/** The path of the worktree this run made or opened, for Workspace to show its row. Null when it did not end well. */
+	made: string | null;
 }
 
 /** What Timber said of a failure, as the sheets show it: its diagnostic, then what it printed. */
@@ -250,21 +252,21 @@ export async function runNewWorktree(engine: Engine455, input: NewWorktreeInput,
 	say("creating");
 	try {
 		const result = await engine.newWorktree(phoneWorktreeRequest(input.repository, input.name));
-		if (result.outcome === "cancelled") return { problem: "timber new was cancelled before anything was changed.", changed: false, notes: [], waiting: null };
+		if (result.outcome === "cancelled") return { problem: "timber new was cancelled before anything was changed.", changed: false, notes: [], waiting: null, made: null };
 		if (result.outcome === "failed") return afterFailedNew(engine, input, result, say);
 		return await afterNew(engine, input, result, say);
 	} catch (error) {
 		// A write sent with no answer may still have run, so the lists are read again.
-		return { problem: messageOf(error), changed: true, notes: [NOT_TAGGED], waiting: null };
+		return { problem: messageOf(error), changed: true, notes: [NOT_TAGGED], waiting: null, made: null };
 	}
 }
 
 async function afterFailedNew(engine: Engine455, input: NewWorktreeInput, result: Extract<Awaited<ReturnType<PhoneEngine["newWorktree"]>>, { outcome: "failed" }>, say: (step: NewWorktreeProgress) => void): Promise<NewWorktreeRun> {
 	const problem = failureText(result.failure);
-	if (!result.created || result.worktree === null) return { problem, changed: false, notes: [], waiting: null };
+	if (!result.created || result.worktree === null) return { problem, changed: false, notes: [], waiting: null, made: null };
 	const notes = ["The worktree was created, but Timber stopped before it was done. No setup, agent, or shell was started."];
 	const tagged = await tagWorktree(engine, input, result.worktree, say);
-	return { problem, changed: true, notes: tagged === null ? notes : [tagged, ...notes], waiting: null };
+	return { problem, changed: true, notes: tagged === null ? notes : [tagged, ...notes], waiting: null, made: null };
 }
 
 async function afterNew(engine: Engine455, input: NewWorktreeInput, result: Extract<Awaited<ReturnType<PhoneEngine["newWorktree"]>>, { outcome: "succeeded" }>, say: (step: NewWorktreeProgress) => void): Promise<NewWorktreeRun> {
@@ -276,7 +278,7 @@ async function afterNew(engine: Engine455, input: NewWorktreeInput, result: Extr
 	// An agent or a shell starts only in a worktree this run made, as on the desktop.
 	const started = result.created && input.start.kind !== "none" ? await startAfter(engine, input, made, setup?.session ?? null, say) : { note: null, waiting: null };
 	notes.push(...noteOf(started.note));
-	return { problem: null, changed: true, notes, waiting: started.waiting };
+	return { problem: null, changed: true, notes, waiting: started.waiting, made: made.path };
 }
 
 /** A note as a list of none or one, to add to the notes. */
