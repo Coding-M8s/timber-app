@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone: + on the repository header (mock)</title>
+<meta name="claude:search" content="Design mock of a phone Workspace list with a plus button on each repository header. Four phone artboards side by side: today, proposed, the pressed state with the New worktree screen it opens, and an alternative placement. Light theme, static, nothing to interact with.">
+<style>
+/* Timber Light tokens, from src/shared/builtin-themes.ts (DEFAULT_LIGHT_THEME). --surface is white bgRaised in light (src/phone/appearance.ts). */
+:root {
+	--bg-app: #f4f4f5;
+	--bg-main: #ffffff;
+	--bg-pane: #fafafa;
+	--bg-raised: #ffffff;
+	--surface: #ffffff;
+	--line: #e4e4e7;
+	--text: #18181b;
+	--text-2: #52525b;
+	--text-3: #686872;
+	--behind: #b45309;
+	--ahead: #1d4ed8;
+	--modified: #8a6100;
+	--untracked: #15803d;
+	--error: #c62828;
+	--tag-1: #0050ff;
+	--tag-2: #d4007a;
+	--mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+	--safe-top: 47px;
+	--safe-bottom: 34px;
+}
+* { box-sizing: border-box; }
+body {
+	margin: 0;
+	padding: 32px 40px 60px;
+	background: #d9d9de;
+	font-family: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+	color: var(--text);
+}
+.page-title { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+.page-sub { margin: 0 0 28px; font-size: 14px; color: #3f3f46; max-width: 900px; line-height: 1.5; }
+.boards { display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start; }
+.board { display: flex; flex-direction: column; gap: 12px; }
+.board-label { font-size: 15px; font-weight: 600; }
+.board-label span { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: #3f3f46; max-width: 390px; line-height: 1.45; }
+.pair { display: flex; gap: 28px; align-items: flex-start; }
+.arrow { align-self: center; font-size: 28px; color: #52525b; }
+
+/* Phone frame, 390x844 */
+.phone {
+	position: relative;
+	width: 390px;
+	height: 844px;
+	border-radius: 48px;
+	outline: 10px solid #1c1c1f;
+	overflow: hidden;
+	background: var(--bg-app);
+	font-size: 15px;
+	box-shadow: 0 20px 40px rgba(0,0,0,.25);
+	margin: 10px;
+}
+.statusbar {
+	position: absolute; top: 0; left: 0; right: 0; height: 47px; z-index: 2;
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 6px 32px 0 40px; font-size: 15px; font-weight: 600;
+}
+.island { position: absolute; top: 11px; left: 50%; width: 120px; height: 34px; margin-left: -60px; border-radius: 20px; background: #000; }
+.homebar { position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: #000; z-index: 2; }
+
+/* From src/phone/styles.css */
+.screen { display: flex; flex-direction: column; height: 100%; background: var(--bg-app); }
+button, input { font: inherit; color: inherit; }
+.header {
+	display: flex; align-items: center; gap: 10px;
+	padding: calc(var(--safe-top) + 32px) 20px 16px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+.logo { width: 28px; height: 28px; border-radius: 7px; background: linear-gradient(135deg, #3f6212, #15803d); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 15px; }
+.header h1 { flex-grow: 1; margin: 0; font-size: 18px; font-weight: 600; min-width: 0; }
+.appearance { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: -8px 0; border: none; background: transparent; color: var(--text-2); }
+.status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--text-3); }
+.dot.on { background: var(--untracked); }
+.scroller { flex-grow: 1; overflow: hidden; padding: 8px 0; }
+
+.repository-group { margin-bottom: 4px; }
+.repository-group-header { display: flex; align-items: center; gap: 8px; padding: 18px 20px 4px; font-size: 13px; font-weight: 600; color: var(--text); }
+.repository-group-name { flex: 1 1 auto; }
+.repository-group-count, .group-count { flex: none; font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--text-3); }
+
+.repository-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px 0 0; }
+.repository-name { flex: 1 1 auto; min-width: 0; padding: 16px 20px 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
+.icon-button {
+	flex: none; display: inline-flex; align-items: center; justify-content: center;
+	width: 36px; height: 36px; border: none; border-radius: 8px; background: transparent; color: var(--text-2);
+}
+/* Proposed, new: the pressed look. No :active rule exists on the phone today. */
+.icon-button.pressed { background: var(--line); color: var(--text); }
+.new-badge {
+	position: absolute; pointer-events: none;
+	border: 2px dashed #d4007a; border-radius: 10px;
+}
+.callout { position: absolute; font-size: 11px; font-weight: 600; color: #d4007a; white-space: nowrap; }
+.icon-button.pressed { position: relative; }
+.icon-button.pressed::after { content: ""; position: absolute; left: -4px; top: -4px; width: 44px; height: 44px; border-radius: 22px; background: rgba(29, 78, 216, .14); border: 1px solid rgba(29, 78, 216, .45); }
+.is-new { outline: 2px dashed #d4007a; outline-offset: 1px; }
+.touch { position: absolute; width: 44px; height: 44px; border-radius: 22px; background: rgba(29, 78, 216, .18); border: 1px solid rgba(29, 78, 216, .45); pointer-events: none; }
+
+.worktree-item { position: relative; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); background: var(--surface); }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 0 20px 0 0; text-align: left; }
+.stripe { flex: none; width: 3px; align-self: stretch; }
+.row-text { display: flex; flex-direction: column; gap: 3px; flex-grow: 1; min-width: 0; padding: 10px 0 2px 14px; }
+.row-name { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 20px 10px 17px; font-size: 12px; color: var(--text-2); }
+.row-sub { color: var(--text-2); }
+.row-flags { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.row-flag { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.row-flag::before { content: "\00b7"; margin-right: 6px; color: var(--text-3); }
+.row-flag.failing { color: var(--error); }
+.count { flex: none; font-size: 12px; font-family: var(--mono); }
+.count.modified { color: var(--modified); }
+.count.untracked { color: var(--untracked); }
+.row-sessions { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; color: var(--ahead); }
+.agent-mark { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 5px; background: #d97757; color: #fff; font-size: 10px; font-weight: 700; font-family: inherit; }
+.row-sync { position: absolute; top: 4px; right: 12px; }
+.row-sync-button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 36px; padding: 0 8px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: var(--ahead); font-family: var(--mono); font-size: 12px; }
+
+.footer { display: flex; align-items: center; gap: 12px; padding: 12px 20px calc(var(--safe-bottom) + 16px); border-top: 1px solid var(--line); background: var(--surface); }
+.footer-text { flex-grow: 1; font-size: 12px; color: var(--text-3); }
+.button-small { height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; font-size: 13px; color: var(--text-2); }
+
+/* New worktree screen */
+.diff-header { gap: 8px; padding: calc(var(--safe-top) + 32px) 16px 12px 12px; }
+.back { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border: none; background: transparent; color: var(--text); }
+.worktree-title { display: flex; flex-direction: column; gap: 2px; flex-grow: 1; min-width: 0; }
+.worktree-title h1 { flex-grow: 0; }
+.row-detail { font-size: 12px; color: var(--text-2); }
+/* .diff-header .row-detail sets font-family: inherit after the mono rule, so the repository name here is in Geist. */
+.commit-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 16px 24px; overflow: hidden; }
+.commit-title { margin: 0; font-size: 18px; font-weight: 600; }
+.field { display: flex; flex-direction: column; gap: 8px; }
+.field label, .commit-label { font-size: 13px; color: var(--text-2); }
+.field input { height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-raised); font-family: var(--mono); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-raised); font-size: 14px; color: var(--text); }
+.chip.on { padding: 0 13px; border-width: 2px; }
+.chip-start.on { border-color: var(--text); }
+.chip-dot { flex: none; width: 10px; height: 10px; border-radius: 5px; }
+.switch-row { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; }
+.switch-row input { width: 18px; height: 18px; margin: 0; accent-color: var(--ahead); }
+.commands { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--bg-pane); font-family: var(--mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.button-main, .button-second { display: flex; align-items: center; justify-content: center; height: 48px; border-radius: 12px; font-size: 15px; font-weight: 600; }
+.button-main { border: none; background: var(--text); color: var(--surface); }
+.button-second { font-weight: 400; border: 1px solid var(--line); background: transparent; color: var(--text); }
+
+/* Alternative, small */
+.small { transform: scale(.62); transform-origin: top left; width: 390px; height: 500px; }
+.small-wrap { width: 242px; height: 330px; overflow: hidden; }
+</style>
+</head>
+<body>
+<h1 class="page-title">Phone Workspace: + on the repository header</h1>
+<p class="page-sub">Timber Light, 390 by 844. The colors, sizes and markup come from <code>src/phone/styles.css</code> and <code>src/phone/screens/WorkspaceRows.tsx</code>, with the sample repositories from the demo (timber, api-server). Pink dashed outlines mark what is new. The blue circle in artboard 3 is a fingertip, not the hit area: the + is a 36px button like Fetch.</p>
+
+<svg width="0" height="0" style="position:absolute">
+	<symbol id="fetch" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5"/><path d="M2.5 11v2.5h11V11"/></g></symbol>
+	<symbol id="plus" viewBox="0 0 11 11"><path d="M5.5 1.5v8M1.5 5.5h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+	<symbol id="sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></symbol>
+	<symbol id="back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="boards">
+
+<!-- 1. Today -->
+<div class="board">
+	<div class="board-label">1 · Today<span>The header has the name, the worktree count and Fetch. New worktree opens only from a worktree's Actions tab.</span></div>
+	<div class="phone">
+		<div class="statusbar"><span>9:41</span><span style="font-size:12px">●●● 100%</span></div><div class="island"></div>
+		<main class="screen">
+			<header class="header"><div class="logo">T</div><h1>Workspace</h1><button class="appearance"><svg width="18" height="18"><use href="#sun"/></svg></button><span class="status"><span class="dot on"></span>Live</span></header>
+			<div class="scroller">
+				<section class="repository-group">
+					<div class="repository-group-header"><span class="repository-group-name">Work</span><span class="repository-group-count">2</span></div>
+					<section>
+						<div class="repository-head"><span class="repository-name">timber</span><span class="group-count">4</span><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">timber</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span><span class="row-flags"><span class="row-flag">2 behind origin</span></span></div></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">feat-github-issue-lookup</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">4 ahead, 1 behind base</span></span><span class="row-sessions"><span class="agent-mark">C</span></span><span class="count modified">3M</span><span class="count untracked">1U</span></div><span class="row-sync"><span class="row-sync-button">↑2</span></span></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-2)"></span><span class="row-text"><span class="row-name">fix-macos-portability</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">3 ahead of base</span></span></div><span class="row-sync"><span class="row-sync-button">↑3</span></span></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">spike-new-idea</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">1 ahead of base</span><span class="row-flag">local only</span></span><span class="count untracked">2U</span></div><span class="row-sync"><span class="row-sync-button">Publish</span></span></div>
+					</section>
+					<section>
+						<div class="repository-head"><span class="repository-name">api-server</span><span class="group-count">2</span><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">api-server</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span></div></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">feat-rate-limit-headers</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">upstream gone</span></span></div></div>
+					</section>
+				</section>
+			</div>
+			<footer class="footer"><span class="footer-text">Updates as you work</span><button class="button-small">Disconnect</button></footer>
+		</main>
+		<div class="homebar"></div>
+	</div>
+</div>
+
+<!-- 2. Proposed -->
+<div class="board">
+	<div class="board-label">2 · Proposed<span>A + after Fetch, as on the desktop sidebar (<code>fetchAndNew</code>): name, count, Fetch, +. Same 36px icon button, same <code>text2</code> color. Labelled "New worktree in timber". An unavailable repository (billing) has neither Fetch nor +, as on the desktop.</span></div>
+	<div class="phone">
+		<div class="statusbar"><span>9:41</span><span style="font-size:12px">●●● 100%</span></div><div class="island"></div>
+		<main class="screen">
+			<header class="header"><div class="logo">T</div><h1>Workspace</h1><button class="appearance"><svg width="18" height="18"><use href="#sun"/></svg></button><span class="status"><span class="dot on"></span>Live</span></header>
+			<div class="scroller">
+				<section class="repository-group">
+					<div class="repository-group-header"><span class="repository-group-name">Work</span><span class="repository-group-count">3</span></div>
+					<section>
+						<div class="repository-head"><span class="repository-name">timber</span><span class="group-count">4</span><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button><button class="icon-button is-new" aria-label="New worktree in timber"><svg width="11" height="11"><use href="#plus"/></svg></button></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">timber</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span><span class="row-flags"><span class="row-flag">2 behind origin</span></span></div></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">feat-github-issue-lookup</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">4 ahead, 1 behind base</span></span><span class="row-sessions"><span class="agent-mark">C</span></span><span class="count modified">3M</span><span class="count untracked">1U</span></div><span class="row-sync"><span class="row-sync-button">↑2</span></span></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-2)"></span><span class="row-text"><span class="row-name">fix-macos-portability</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">3 ahead of base</span></span></div><span class="row-sync"><span class="row-sync-button">↑3</span></span></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">spike-new-idea</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">1 ahead of base</span><span class="row-flag">local only</span></span><span class="count untracked">2U</span></div><span class="row-sync"><span class="row-sync-button">Publish</span></span></div>
+					</section>
+					<section>
+						<div class="repository-head"><span class="repository-name">api-server</span><span class="group-count">2</span><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button><button class="icon-button is-new" aria-label="New worktree in api-server"><svg width="11" height="11"><use href="#plus"/></svg></button></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">api-server</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span></div></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">feat-rate-limit-headers</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">upstream gone</span></span></div></div>
+					</section>
+					<section>
+						<div class="repository-head"><span class="repository-name">billing</span><span class="group-flag" style="font-size:11px;color:var(--text-3)">unavailable</span></div>
+					</section>
+				</section>
+			</div>
+			<footer class="footer"><span class="footer-text">Updates as you work</span><button class="button-small">Disconnect</button></footer>
+		</main>
+		<div class="homebar"></div>
+	</div>
+</div>
+
+<!-- 3. Pressed, then New worktree -->
+<div class="board">
+	<div class="board-label">3 · Proposed: + pressed, then the New worktree screen it opens<span>Pressed: a <code>line</code> fill behind the + while the finger is down (new; the phone has no pressed look today). The tap opens the existing New worktree screen for that repository, unchanged. Back and Cancel return to Workspace, since it was opened from the list.</span></div>
+	<div class="pair">
+		<div class="phone">
+			<div class="statusbar"><span>9:41</span><span style="font-size:12px">●●● 100%</span></div><div class="island"></div>
+			<main class="screen">
+				<header class="header"><div class="logo">T</div><h1>Workspace</h1><button class="appearance"><svg width="18" height="18"><use href="#sun"/></svg></button><span class="status"><span class="dot on"></span>Live</span></header>
+				<div class="scroller">
+					<section class="repository-group">
+						<div class="repository-group-header"><span class="repository-group-name">Work</span><span class="repository-group-count">2</span></div>
+						<section>
+							<div class="repository-head"><span class="repository-name">timber</span><span class="group-count">4</span><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button><button class="icon-button pressed"><svg width="11" height="11"><use href="#plus"/></svg></button></div>
+							<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">timber</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span><span class="row-flags"><span class="row-flag">2 behind origin</span></span></div></div>
+							<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">feat-github-issue-lookup</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">4 ahead, 1 behind base</span></span><span class="row-sessions"><span class="agent-mark">C</span></span><span class="count modified">3M</span><span class="count untracked">1U</span></div><span class="row-sync"><span class="row-sync-button">↑2</span></span></div>
+							<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-2)"></span><span class="row-text"><span class="row-name">fix-macos-portability</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">3 ahead of base</span></span></div><span class="row-sync"><span class="row-sync-button">↑3</span></span></div>
+							<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">spike-new-idea</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">1 ahead of base</span><span class="row-flag">local only</span></span><span class="count untracked">2U</span></div><span class="row-sync"><span class="row-sync-button">Publish</span></span></div>
+						</section>
+						<section>
+							<div class="repository-head"><span class="repository-name">api-server</span><span class="group-count">2</span><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button><button class="icon-button"><svg width="11" height="11"><use href="#plus"/></svg></button></div>
+							<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">api-server</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span></div></div>
+							<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">feat-rate-limit-headers</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">upstream gone</span></span></div></div>
+						</section>
+					</section>
+				</div>
+				<footer class="footer"><span class="footer-text">Updates as you work</span><button class="button-small">Disconnect</button></footer>
+			</main>
+			<div class="homebar"></div>
+		</div>
+		<div class="arrow">→</div>
+		<div class="phone">
+			<div class="statusbar"><span>9:41</span><span style="font-size:12px">●●● 100%</span></div><div class="island"></div>
+			<main class="screen">
+				<header class="header diff-header"><button class="back" aria-label="Back"><svg width="20" height="20"><use href="#back"/></svg></button><div class="worktree-title"><h1>New worktree</h1><span class="row-detail">timber</span></div><span class="status"><span class="dot on"></span>Live</span></header>
+				<div class="commit-body">
+					<h2 class="commit-title">New worktree in timber</h2>
+					<div class="field"><label>Name</label><input value="fix-login-redirect"></div>
+					<div class="field"><div class="commit-label">Tag</div><div class="chips"><span class="chip on" style="border-color:var(--tag-1)"><span class="chip-dot" style="background:var(--tag-1)"></span>Work</span><span class="chip"><span class="chip-dot" style="background:var(--tag-2)"></span>Review</span></div></div>
+					<div class="field"><div class="commit-label">Start</div><div class="chips"><span class="chip chip-start on">Claude Code</span><span class="chip chip-start">Codex</span><span class="chip chip-start">Shell</span><span class="chip chip-start">None</span></div></div>
+					<label class="switch-row"><input type="checkbox" checked><span>Run setup scripts</span></label>
+					<div class="commit-label">Runs on the desktop</div>
+					<pre class="commands">timber new --no-setup --result-file &lt;temporary file&gt; --no-editor --no-agent -- fix-login-redirect</pre>
+					<p class="sheet-note">Then, if Timber left setup scripts to run, runs them in a terminal in the worktree:</p>
+					<pre class="commands">timber open --setup --no-editor --no-agent -- &lt;worktree&gt;</pre>
+					<button class="button-main">Create worktree</button>
+					<button class="button-second">Cancel</button>
+				</div>
+			</main>
+			<div class="homebar"></div>
+		</div>
+	</div>
+</div>
+
+<!-- 4. Alternative -->
+<div class="board">
+	<div class="board-label">4 · Alternative (not proposed)<span>+ before Fetch, so Fetch stays at the right edge where it is today. Breaks the desktop's order (Fetch, then +), so the proposal keeps the desktop's.</span></div>
+	<div class="small-wrap" style="border-radius:16px;outline:6px solid #1c1c1f;background:var(--bg-app)">
+		<div class="small">
+			<div class="scroller" style="padding-top:0">
+				<section class="repository-group">
+					<div class="repository-group-header"><span class="repository-group-name">Work</span><span class="repository-group-count">2</span></div>
+					<section>
+						<div class="repository-head"><span class="repository-name">timber</span><span class="group-count">4</span><button class="icon-button"><svg width="11" height="11"><use href="#plus"/></svg></button><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">timber</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span><span class="row-flags"><span class="row-flag">2 behind origin</span></span></div></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">feat-github-issue-lookup</span></span></div><div class="row-meta"><span class="row-sub">Worktree</span><span class="row-flags"><span class="row-flag">4 ahead, 1 behind base</span></span><span class="count modified">3M</span><span class="count untracked">1U</span></div><span class="row-sync"><span class="row-sync-button">↑2</span></span></div>
+					</section>
+					<section>
+						<div class="repository-head"><span class="repository-name">api-server</span><span class="group-count">2</span><button class="icon-button"><svg width="11" height="11"><use href="#plus"/></svg></button><button class="icon-button"><svg width="13" height="13"><use href="#fetch"/></svg></button></div>
+						<div class="worktree-item"><div class="row"><span class="stripe" style="background:var(--tag-1)"></span><span class="row-text"><span class="row-name">api-server</span></span></div><div class="row-meta"><span class="row-sub">Primary checkout</span></div></div>
+					</section>
+				</section>
+			</div>
+		</div>
+	</div>
+</div>
+
+</div>
+</body>
+</html>
