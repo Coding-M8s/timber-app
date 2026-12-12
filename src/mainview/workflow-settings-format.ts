@@ -294,15 +294,11 @@ export function undrawnWorkflowMessages(messages: readonly string[], name: strin
 
 /**
  * The form Settings opens at once a scope is read, when it was opened at a
- * workflow, as from the Workflows view (issue 831): a new workflow's, or
- * the one of a workflow of the scope's own that the form can edit. Null
- * for any other, such as one the scope takes from the machine, and in a
- * scope whose `workflows = false` hides them all.
+ * workflow, as from Edit in the Workflows view (issue 831): the one of a
+ * workflow of the scope's own that the form can edit. Null for any other,
+ * such as one the scope takes from the machine.
  */
-export function askedWorkflowForm(draft: WorkflowsDraft, target: { kind: "new" } | { kind: "edit"; name: string }): { original: string | null; fields: WorkflowFields } | null {
-	// `workflows = false` hides them all, and the group says so: its New workflow is off until they show again.
-	if (draft === false) return null;
-	if (target.kind === "new") return { original: null, fields: newWorkflowFields() };
-	if (!isTable(draft) || !Object.hasOwn(draft, target.name) || !isEditableWorkflow(draft[target.name])) return null;
-	return { original: target.name, fields: workflowFieldsOf(target.name, draft[target.name]) };
+export function askedWorkflowForm(draft: WorkflowsDraft, name: string): { original: string; fields: WorkflowFields } | null {
+	if (!isTable(draft) || !Object.hasOwn(draft, name) || !isEditableWorkflow(draft[name])) return null;
+	return { original: name, fields: workflowFieldsOf(name, draft[name]) };
 }

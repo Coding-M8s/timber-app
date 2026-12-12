@@ -6,7 +6,7 @@ import {
 import type { TimberFailure } from "../../../shared/model";
 import { describeTimberCommand } from "../../../shared/timber-result";
 import { useAppState, useStore } from "../../store/react";
-import type { AppState, SettingsFocusGroup, SettingsWorkflowTarget } from "../../store/state";
+import type { AppState, SettingsFocusGroup } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
@@ -648,8 +648,13 @@ export interface WorkflowsFieldsProps {
 	messages: readonly string[];
 }
 
-/** One workflow's fields: its name, checked as it is typed, a description, setup commands, and its editor and agent. */
-function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages }: Pick<WorkflowsFieldsProps, "scope" | "draft" | "inherited" | "messages"> & { form: WorkflowForm; onForm: (form: WorkflowForm | null) => void }) {
+/**
+ * One workflow's fields: its name, checked as it is typed, a description,
+ * setup commands, and its editor and agent. Settings and the side panel's
+ * Workflows view both draw it. Its name takes the keyboard as it first
+ * shows, unless `takesKeyboard` is false.
+ */
+export function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages, takesKeyboard = true }: Pick<WorkflowsFieldsProps, "scope" | "draft" | "inherited" | "messages"> & { form: WorkflowForm; onForm: (form: WorkflowForm) => void; takesKeyboard?: boolean }) {
 	const { fields, original } = form;
 	const set = (change: Partial<WorkflowFields>) => onForm({ original, fields: { ...fields, ...change } });
 	// Timber names a workflow by the name it was saved under, so messages stay at its fields while it is renamed.
@@ -668,7 +673,7 @@ function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages }:
 				messages={at(prefix).filter(message => invalidFieldPath(message) === prefix)}
 				problem={problem}
 				hint={note ?? "Lowercase letters, digits, - and _, starting with a letter. New worktree offers it by this name."}
-				autoFocus
+				autoFocus={takesKeyboard}
 			/>
 			<TextField label="Description" value={fields.description} onChange={description => set({ description })} messages={at(`${prefix}.description`)} mono={false} placeholder="Not set" />
 			<ListField
@@ -917,6 +922,16 @@ export function TimberGroupForm({ group, title, scope, outcome, canSave, blocked
 	);
 }
 
+/** The exact command a save runs, shown before it runs. */
+export function SaveCommand({ label, scope, editTracked }: { label: string; scope: TimberConfigScope; editTracked: boolean }) {
+	return (
+		<div className="field">
+			<span className="field-label">Save runs</span>
+			<pre className="dialog-command" aria-label={label}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
+		</div>
+	);
+}
+
 /** Under a group's fields: what came of the last save, the exact command, why Save is held back, and Save. */
 function GroupSave({ group, scope, outcome, held, blocked, editTracked, onReadAgain, rest: givenRest, marked }: Pick<TimberGroupFormProps, "group" | "scope" | "outcome" | "blocked" | "editTracked" | "onReadAgain"> & {
 	held: boolean;
@@ -927,10 +942,7 @@ function GroupSave({ group, scope, outcome, held, blocked, editTracked, onReadAg
 	return (
 		<>
 			<SaveOutcomeNotes outcome={outcome} rest={formRest(group, outcome, givenRest)} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />
-			<div className="field">
-				<span className="field-label">Save runs</span>
-				<pre className="dialog-command" aria-label={`${formTitle(group)} save command`}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
-			</div>
+			<SaveCommand label={`${formTitle(group)} save command`} scope={scope} editTracked={editTracked} />
 			{saveFoot(outcome, held, blocked, blockedId)}
 		</>
 	);
@@ -953,7 +965,7 @@ function saveFoot(outcome: GroupOutcome, held: boolean, blocked: string | null, 
 }
 
 /** Where the scope's file is, as Timber said. */
-function FileNote({ settings }: { settings: TimberSettingsSnapshot }) {
+export function FileNote({ settings }: { settings: TimberSettingsSnapshot }) {
 	return settings.exists
 		? <p className="timber-file-path">From <span className="mono">{settings.path}</span></p>
 		: <p className="timber-file-path">No file yet. Saving creates <span className="mono">{settings.path}</span>.</p>;
@@ -1064,23 +1076,28 @@ export function SetUpTimberButton({ scope, wizard, saving, onOpen }: { scope: Ti
 	return <button type="button" className="button quiet" disabled={saving} title={SET_UP_TIMBER_TITLE} onClick={() => onOpen(wizard)}>Set up Timber</button>;
 }
 
+/** The say-so a save needs to change a `.timber.toml` that Git tracks. */
+export function TrackedFileChoice({ id, checked, disabled, onChange }: { id?: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {
+	return (
+		<div className="sidebar-error info" role="status">
+			<p className="sidebar-error-title">Git tracks this {REPOSITORY_CONFIG_FILE}</p>
+			<p className="sidebar-error-text">
+				Saving changes the file in the working tree, so the change shows in Git status for everyone's next commit. The index is left alone.
+			</p>
+			<label className="check">
+				<input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+				<span className="check-text">Change the tracked file with the next save</span>
+			</label>
+		</div>
+	);
+}
+
 /** The File group once read: where the file is, the say-so a file that Git tracks needs, Set up Timber, and Read again. Its line says each group saves on its own. */
 function fileGroup({ store, scope, settings, reading, anySaving, readAgain, trackedId, editTracked, setEditTracked }: ScopeParts, wizard: string | null) {
 	return (
 		<FileGroup description={TIMBER_SCOPE_TEXT.file}>
 			<FileNote settings={settings} />
-			{settings.tracked && (
-				<div className="sidebar-error info" role="status">
-					<p className="sidebar-error-title">Git tracks this {REPOSITORY_CONFIG_FILE}</p>
-					<p className="sidebar-error-text">
-						Saving changes the file in the working tree, so the change shows in Git status for everyone's next commit. The index is left alone.
-					</p>
-					<label className="check">
-						<input id={trackedId} type="checkbox" checked={editTracked} disabled={anySaving} onChange={event => setEditTracked(event.target.checked)} />
-						<span className="check-text">Change the tracked file with the next save</span>
-					</label>
-				</div>
-			)}
+			{settings.tracked && <TrackedFileChoice id={trackedId} checked={editTracked} disabled={anySaving} onChange={setEditTracked} />}
 			<div className="button-row">
 				<SetUpTimberButton scope={scope} wizard={wizard} saving={anySaving} onOpen={repository => store.openDialog({ kind: "set-up-timber", repository, scope })} />
 				<button type="button" className="button quiet" data-reserve="Read again" disabled={reading || anySaving} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button>
@@ -1422,8 +1439,8 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null, work
 	repository: string | null;
 	/** A group to bring into view and focus once the settings are read, such as Issue tracking when opened from the Issues board. */
 	focusGroup?: SettingsGroup | null;
-	/** A workflow form to open once the settings are read, as from the Workflows view. */
-	workflow?: SettingsWorkflowTarget | null;
+	/** The workflow whose form opens once the settings are read, as from the Workflows view. */
+	workflow?: string | null;
 }) {
 	const store = useStore();
 	const state = useAppState();
@@ -1448,7 +1465,7 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null, work
 }
 
 /** Once, when the settings are first read: the workflow form Settings was opened at, if the scope has that form (`askedWorkflowForm`). */
-function useWorkflowFormOnce(target: SettingsWorkflowTarget | null, read: TimberSettingsReadResult | null, setForm: (form: WorkflowForm | null) => void) {
+function useWorkflowFormOnce(target: string | null, read: TimberSettingsReadResult | null, setForm: (form: WorkflowForm | null) => void) {
 	const opened = useRef(false);
 	useEffect(() => {
 		if (target === null || opened.current || read?.outcome !== "read") return;

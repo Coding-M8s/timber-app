@@ -14906,8 +14906,7 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.56.1, over the mock engine:
   New worktree opens the dialog with review picked and `--workflow review`
   in its command; Edit opens Settings, Repository at "Edit review", and on
   a workflow saved only in the machine's settings, Settings, Machine at
-  "Edit ship"; Add a workflow opens "New workflow", and a workflow saved
-  while Settings is open is listed once it closes. 6 passed.
+  "Edit ship". Add a workflow then opened Settings; see the next section.
 - Tests that used Ctrl+Shift+O as a free key now use Ctrl+Shift+Q, as
   Ctrl+Shift+O is the Workflows view's default.
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
@@ -14918,3 +14917,31 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.56.1, over the mock engine:
   `newWorktreeDialog`.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs
   it).
+
+## Add a workflow in the side panel, not in Settings (issue 831)
+
+Run on Linux x64 with Bun 1.4.5 and Git 2.56.1, over the mock engine:
+
+- `bun run test` with tests/workflows-browser.test.ts,
+  workflows-panel-format.test.ts, workflows-panel.test.tsx,
+  workflow-settings-format.test.ts, workflow-settings-browser.test.ts,
+  dialogs-parts.test.tsx, timber-settings.test.tsx,
+  timber-settings-split.test.ts, timber-sections-parts.test.ts,
+  new-worktree-workflow.test.tsx, new-worktree-dialog.test.tsx,
+  settings-layout-browser.test.ts, side-panel-rail-browser.test.ts,
+  chops-panel.test.tsx, and chops-panel-browser.test.ts: 301 passed, 0
+  failed.
+- tests/workflows-browser.test.ts in headless Chrome: Add a workflow opens
+  the form in the view and no dialog, with its name focused; Save is held
+  until the tracked file is agreed to, and its command then has
+  `--edit-tracked`; the saved workflow is listed after the others, which are
+  kept, and its row takes the keyboard. Escape cancels, and a name typed
+  stays while the panel is hidden. A conflict is read again and saved
+  without undoing the outside change. `workflows = false` opens no form.
+  With the panel 240 pixels wide nothing scrolls sideways, and the page
+  stays the window's height.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
+  found". `bunx --no-install fallow audit --base origin/main`: "No
+  introduced issues in 47 changed files".
+- Not run: the desktop app, macOS, Windows, the full suite (CI runs it),
+  and a save from the view through a real Timber.

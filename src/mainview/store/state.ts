@@ -487,10 +487,10 @@ export type DialogRequest =
 	 * the path of its primary checkout, and at one group of its settings, such
 	 * as Issue tracking from the Issues board. The Machine section can be
 	 * opened at its Bitbucket login, from "PRs need Bitbucket sign-in".
-	 * At the Workflows group, `workflow` opens the form for one workflow or
-	 * a new one, as from the Workflows view (issue 831).
+	 * At the Workflows group, `workflow` names the workflow whose form opens,
+	 * as from Edit in the Workflows view (issue 831).
 	 */
-	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: SettingsFocusGroup; workflow?: SettingsWorkflowTarget; back?: RebaseWorktreeRequest }
+	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: SettingsFocusGroup; workflow?: string; back?: RebaseWorktreeRequest }
 	/** The command palette: every worktree and action, searched by typing. */
 	| { kind: "palette" }
 	/**
@@ -641,9 +641,6 @@ export type SettingsSection = typeof SETTINGS_SECTIONS[number];
  * the machine's or the repository's, whichever `[agent]` is in effect.
  */
 export type SettingsFocusGroup = "tracking" | "bitbucket" | "agent" | "workflows" | "rebase-conflicts" | "rebase-conflicts-repository";
-
-/** The workflow form Settings opens at: a new workflow's, or the one of the workflow named. */
-export type SettingsWorkflowTarget = { kind: "new" } | { kind: "edit"; name: string };
 
 /**
  * Every view of a worktree, in the order of their tabs (see `visibleTabs`).
