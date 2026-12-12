@@ -14943,5 +14943,9 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.56.1, over the mock engine:
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
   found". `bunx --no-install fallow audit --base origin/main`: "No
   introduced issues in 47 changed files".
+- CI's Fallow job, which needs the tests' measured coverage, then found
+  three functions of the form too complex for code only a browser test
+  ran. The form's steps moved into src/mainview/new-workflow.ts, tested
+  without a window in tests/new-workflow.test.tsx.
 - Not run: the desktop app, macOS, Windows, the full suite (CI runs it),
   and a save from the view through a real Timber.
