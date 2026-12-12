@@ -15004,10 +15004,12 @@ Run on Linux x64 with Bun 1.4.5, over the mock engine:
 - tests/settings-layout-browser.test.ts: "Side panel order" moves a view at
   once, Chops comes back to its place after being off, and Reset to default
   saves the empty order.
+- tests/side-panel-order-field.test.tsx and the five
+  tests/settings-buttons*-browser.test.ts files with settings-group.test.tsx,
+  run after: 2 and 38 passed, 0 failed.
 - The order after a restart is tested as a settings file written and read
   back, and as a second store on the same mock engine.
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
   found". `bunx --no-install fallow audit --base origin/main`: "No
-  introduced issues in 22 changed files".
-- Not run: the desktop app, macOS, Windows, and the full suite (CI runs
-  it).
+  introduced issues in 24 changed files".
+- Not run: the desktop app, macOS, and Windows. CI runs the full suite.

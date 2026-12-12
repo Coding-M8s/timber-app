@@ -239,6 +239,10 @@ change them here first when they change.
   the panel's edge an arrow key moves the edge the way it points, so the
   arrow away from the panel's side widens it; Shift takes bigger steps,
   and Home and End go to the limits.
+- Under it, "Side panel order" lists the rail's buttons, top to bottom,
+  each with a button to move it up and one to move it down, and "Reset to
+  default" (issue 832). It applies at once too. Chops is not listed while
+  it is off, and the hint says it keeps its place.
 - The workspace keeps at least 360 pixels. The panel is 240 to 560 pixels
   wide and never more than a third of the window. When it cannot fit
   beside the workspace, as in a narrow window or at a large zoom, it opens
@@ -3701,7 +3705,7 @@ logins. The app never reads a tracker login and never signs in.
   agent skill" with the command, and no buttons. The group is read again
   each time the section shows, and when the saved agent rows change.
   Settings, Layout has five groups, in this order: "Window" (Sidebar side,
-  then Side panel side, then Agent status, then Zoom, then Review text size), "Plan limits" ("Where the limits
+  then Side panel side, then Side panel order, then Agent status, then Zoom, then Review text size), "Plan limits" ("Where the limits
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files),
   "Issues board" (Show the new worktree after Start work, issue 701), and
