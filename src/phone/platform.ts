@@ -21,6 +21,8 @@ export interface PhonePlatform {
 	};
 	notify(title: string, body: string): void;
 	vibrate(milliseconds: number): void;
+	/** Scan a pairing QR code with the camera. Only a native shell has it (issue 462); the browser leaves it out. */
+	scan?: () => void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
 	push: BrowserPush;
 }

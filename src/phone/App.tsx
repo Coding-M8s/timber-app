@@ -565,7 +565,7 @@ function newWorktreeScreen({ phone, reload }: ScreenView, screen: Extract<Screen
 	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen({ name: "worktree", id: screen.from })} onChanged={() => void reload(engine, repository.path)} onDone={run => { setScreen({ name: "workspace" }); setupWaits.run(engine, () => engineOf(phone), run); }} />;
 }
 
-function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {
+function welcomeScreen({ phone, platform, openLink, startDemo }: ScreenView, reason: string | null) {
 	return (
 		<WelcomeScreen
 			reason={reason}
@@ -573,6 +573,7 @@ function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: strin
 			startingDemo={phone.startingDemo}
 			onDemo={() => void startDemo()}
 			onConnect={link => openLink(link, false)}
+			onScan={platform.scan}
 		/>
 	);
 }
