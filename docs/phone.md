@@ -415,8 +415,17 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
 What stays at the row's defaults, since the phone has no such input: snooze,
 removals, sleeping agents' chips, port clashes, bots, arena labels, nested
 agents' rows, what a person has seen (so Done and Error show unseen), and
-collapsed groups. The repository header's + (New worktree) is not drawn yet;
-New worktree opens from a worktree's Actions tab (issue 455).
+collapsed groups. The repository header ends with + after Fetch (issue 806),
+the same 36px icon button with the desktop's 11px plus, labelled and titled
+"New worktree in <repository>" from `describeRepositoryHead`. It opens the
+New worktree screen for that repository, with no starting worktree; Back and
+Cancel return to Workspace. After Create worktree the page returns to
+Workspace and scrolls the new row into view once the list has it. While the
+phone is not connected the + is marked off (`aria-disabled`) with the reason
+as its title and does nothing. A repository that is unavailable has neither
+Fetch nor +; one whose worktrees could not be listed keeps its +. New
+worktree also still opens from a worktree's Actions tab (issue 455), where
+Back returns to that worktree.
 
 ## Issue 453: changes and read-only diffs
 
@@ -573,7 +582,8 @@ No command text is written in `src/phone/`. The pure plan is
   terminal whenever Timber left setup scripts to run, as the desktop does,
   even for a worktree that was already there, and starts the agent or shell,
   and sets the tag, only in a worktree this run made. Then the page goes back to Workspace and reads the
-  repository again.
+  repository again. Back and Cancel return to the worktree whose Actions tab
+  opened the screen, or to Workspace when the repository header's + did.
 - **Agents that wait for setup.** When Timber's settings say `wait_for_setup`
   (`readSetupWait` with `waitsForSetup`), Create worktree does not wait: it
   starts setup, goes back to Workspace at once, and hands the wait to the page
@@ -1026,7 +1036,7 @@ Android (Chrome):
 
 ## Not yet
 
-Done and discard (458), and the + on the repository header. Watching and typing in terminals (450),
+Done and discard (458). Watching and typing in terminals (450),
 committing (454), new worktrees and actions (455), Timber Light and agent
 marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in

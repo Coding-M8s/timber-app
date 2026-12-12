@@ -86,7 +86,8 @@ interface Pair {
 /**
  * Every color pair the phone page draws, screen by screen. Not checked: the
  * 1px `line` and `lineRaised` dividers and field edges, which are
- * decoration, and the two agent marks in their makers' own colors (Claude's
+ * decoration (`line` is also the fill behind the pressed + on a repository
+ * header, which is listed), and the two agent marks in their makers' own colors (Claude's
  * orange, Gemini's gradient), which are not theme colors; the agent's name
  * and "Agent" are always beside a mark in words.
  */
@@ -113,6 +114,7 @@ const PAIRS: readonly Pair[] = [
 	{ what: "Not connected dot in a header", color: "text3", on: "surface", kind: "meaning" },
 	{ what: "Demo dot in a header", color: "behind", on: "surface", kind: "meaning" },
 	{ what: "sun button", color: "text2", on: "surface", kind: "meaning" },
+	{ what: "the + on a repository header while pressed", color: "text", on: "line", kind: "meaning" },
 	{ what: "pull to refresh", color: "text3", on: "bgApp", kind: "text" },
 	{ what: "repository label", color: "text3", on: "bgApp", kind: "text" },
 	{ what: "loading, empty, and note", color: "text2", on: "bgApp", kind: "text" },
@@ -199,6 +201,14 @@ describe("every color pair the phone draws", () => {
 		});
 	}
 
+	test("the + on a repository header is filled with the line color and drawn in the text color while pressed", () => {
+		const css = readFileSync(resolve(import.meta.dirname, "../src/phone/styles.css"), "utf8");
+		const rule = css.match(/\.group-new:not\(\[aria-disabled="true"\]\):active \{([^}]*)\}/);
+		expect(rule).not.toBeNull();
+		expect(rule![1]).toContain("background: var(--line);");
+		expect(rule![1]).toContain("color: var(--text);");
+	});
+
 	test("the page draws only theme colors, each of them in the list above", () => {
 		const phone = resolve(import.meta.dirname, "../src/phone");
 		const files = [
@@ -207,7 +217,7 @@ describe("every color pair the phone draws", () => {
 		];
 		const byProperty = new Map<string, UiColor>(Object.entries(UI_COLOR_PROPERTIES).map(([color, property]) => [property, color as UiColor]));
 		const listed = new Set<string>(PAIRS.flatMap(pair => [pair.color, pair.on]));
-		// Not colors, or decoration: the safe-area insets, the mono stack, and the hairline dividers.
+		// Not colors, or decoration: the safe-area insets, the mono stack, and the hairline dividers. `--line` is also the pressed +'s fill, which is listed above and checked by its own test.
 		const exempt = new Set(["--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised"]);
 		const unlisted: string[] = [];
 		for (const file of files) {

@@ -129,7 +129,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("draws a row for every worktree, the repository's header with Fetch, and no sheet until a box is pressed", () => {
 		const markup = renderToStaticMarkup(
-			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onSynced={ignore} onDisconnect={ignore} onChangeAppearance={ignore} push={null} />,
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onNewWorktree={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onDisconnect={ignore} onChangeAppearance={ignore} push={null} />,
 		);
 		expect(markup).toContain('data-screen="workspace"');
 		expect(markup).toContain(`data-fetch="${repository.path}"`);

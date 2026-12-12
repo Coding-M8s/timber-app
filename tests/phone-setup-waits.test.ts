@@ -6,7 +6,7 @@ import { createSetupWaits } from "../src/phone/setup-waits";
 const waitingFor = (worktree: string): WaitingAgent => ({
 	agent: "Codex", repository: "/r", worktree, label: worktree.slice(1), setup: { id: `setup-${worktree}`, state: { kind: "running" } } as unknown as TerminalSession,
 });
-const ran = (notes: string[], waiting: WaitingAgent | null = null): NewWorktreeRun => ({ problem: null, changed: true, notes, waiting });
+const ran = (notes: string[], waiting: WaitingAgent | null = null): NewWorktreeRun => ({ problem: null, changed: true, notes, waiting, made: null });
 
 /** A fake engine that records agents opened and lets a test end a setup session. */
 function fake() {

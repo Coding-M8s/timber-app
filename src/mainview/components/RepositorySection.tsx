@@ -151,7 +151,7 @@ function cleanUpButton({ store, repository }: RepositorySectionProps, cleanUpCou
 }
 
 /** Fetch now and New, for a repository that is there. */
-function fetchAndNew({ state, store, repository }: RepositorySectionProps, { fetching, fetchLabel, nothingToFetch }: SectionHeadLook) {
+function fetchAndNew({ state, store, repository }: RepositorySectionProps, { fetching, fetchLabel, nothingToFetch, newWorktreeLabel }: SectionHeadLook) {
 	if (!repository.available) return false;
 	return (
 		<>
@@ -175,7 +175,7 @@ function fetchAndNew({ state, store, repository }: RepositorySectionProps, { fet
 				type="button"
 				className="icon-button group-new"
 				aria-label={`New in ${repository.name}`}
-				title={newWorktreeTitle(state, repository, isMac())}
+				title={newWorktreeTitle(state, repository, newWorktreeLabel, isMac())}
 				aria-haspopup="dialog"
 				onClick={() => store.openDialog({ kind: "new-worktree", repository: repository.path })}
 			>

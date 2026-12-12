@@ -152,10 +152,10 @@ describe("the tooltips that name the keys", () => {
 		const store = await startedStore();
 		const state = store.getState();
 		const [selected, other] = state.repositories;
-		expect(newWorktreeTitle(state, selected!, false)).toBe(`New worktree in ${selected!.name} (Ctrl+N)`);
-		expect(newWorktreeTitle(state, selected!, true)).toBe(`New worktree in ${selected!.name} (Cmd+N)`);
-		expect(newWorktreeTitle(state, other!, false)).toBe(`New worktree in ${other!.name}`);
+		expect(newWorktreeTitle(state, selected!, `New worktree in ${selected!.name}`, false)).toBe(`New worktree in ${selected!.name} (Ctrl+N)`);
+		expect(newWorktreeTitle(state, selected!, `New worktree in ${selected!.name}`, true)).toBe(`New worktree in ${selected!.name} (Cmd+N)`);
+		expect(newWorktreeTitle(state, other!, `New worktree in ${other!.name}`, false)).toBe(`New worktree in ${other!.name}`);
 		await store.savePreferences({ shortcuts: { "new-worktree": "Ctrl+Shift+Y" } });
-		expect(newWorktreeTitle(store.getState(), selected!, false)).toBe(`New worktree in ${selected!.name} (Ctrl+Shift+Y)`);
+		expect(newWorktreeTitle(store.getState(), selected!, `New worktree in ${selected!.name}`, false)).toBe(`New worktree in ${selected!.name} (Ctrl+Shift+Y)`);
 	});
 });

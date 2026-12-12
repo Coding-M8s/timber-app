@@ -1342,6 +1342,12 @@ button {
 	opacity: 0.4;
 }
 
+/* The + while the finger is down: a line fill behind it, the icon in the text color. Off, it does not answer. */
+.group-new:not([aria-disabled="true"]):active {
+	background: var(--line);
+	color: var(--text);
+}
+
 /* A repository's group: its name and count, its repositories indented under it. */
 .repository-group {
 	margin-bottom: 4px;

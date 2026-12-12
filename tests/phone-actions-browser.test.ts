@@ -44,8 +44,8 @@ afterEach(async () => {
 
 const handlers: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
 
-/** The page, in the demo, on a worktree's Actions tab. */
-async function openActions(branch: string): Promise<PhonePage> {
+/** The page, in the demo, on the Workspace screen. */
+async function openWorkspace(): Promise<PhonePage> {
 	bridge = startPhoneBridge({
 		host: "127.0.0.1", port: 0, pageFolder, handlers, log: () => {},
 		pairing: createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" }),
@@ -56,6 +56,12 @@ async function openActions(branch: string): Promise<PhonePage> {
 	await page.tap(".button-second");
 	await screen("workspace");
 	await page.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+	return page;
+}
+
+/** The page, in the demo, on a worktree's Actions tab. */
+async function openActions(branch: string): Promise<PhonePage> {
+	const page = await openWorkspace();
 	await page.tap(`button[data-path="${worktreeAt(branch).path}"]`);
 	await screen("worktree");
 	await page.tap(".tab:nth-child(3)");
@@ -113,6 +119,50 @@ test.skipIf(browserPath === null)("New worktree shows its command as you type, t
 	await screen("workspace");
 	await page.until(`document.querySelector("[data-tag=review][data-worktree]")`, "the new worktree showed with its tag");
 	expect(await phone!.evaluate(`document.querySelectorAll("[data-tag=review][data-worktree]").length`)).toBe(1);
+});
+
+test.skipIf(browserPath === null)("the + on a repository header opens New worktree, Back and Cancel return to Workspace, and Create shows the new row in view", async () => {
+	const page = await openWorkspace();
+	const plus = `[data-new-worktree="${timber.path}"]`;
+	const inTimber = JSON.stringify(`section[data-repository="${timber.path}"]`).slice(1, -1);
+	// The header ends with Fetch, then the +, each 36px by 36px.
+	expect(await phone!.evaluate(`[...document.querySelector("${inTimber} .repository-head").querySelectorAll("button")].map(button => button.className.split(" ").find(name => name === "group-fetch" || name === "group-new"))`)).toEqual(["group-fetch", "group-new"]);
+	for (const selector of [plus, `[data-fetch="${timber.path}"]`]) {
+		expect(await phone!.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [box.width, box.height]; })()`)).toEqual([36, 36]);
+	}
+	await page.tap(plus);
+	await screen("new-worktree");
+	expect(await text(".commit-title")).toBe("New worktree in timber");
+	// Back, and then Cancel, return to Workspace, not to a worktree.
+	await page.tap("button[aria-label=Back]");
+	await screen("workspace");
+	await page.tap(plus);
+	await screen("new-worktree");
+	await page.tap("[data-action=cancel]");
+	await screen("workspace");
+
+	const before = await phone!.evaluate<number>(`document.querySelectorAll("${inTimber} [data-worktree-path]").length`);
+	await page.tap(plus);
+	await screen("new-worktree");
+	await page.tap("#worktree-name");
+	await page.type("from the plus");
+	await page.tap("[data-start=none]");
+	await page.tap("[data-action=create]");
+	await screen("workspace");
+	await page.until(`document.querySelectorAll("${inTimber} [data-worktree-path]").length === ${before + 1}`, "the new row showed under its repository");
+	expect(await phone!.evaluate(`(() => {
+		const row = document.querySelector("${inTimber} [data-worktree-path*='from-the-plus']").getBoundingClientRect();
+		const scroller = document.querySelector(".scroller").getBoundingClientRect();
+		return row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1 && window.scrollY === 0;
+	})()`)).toBe(true);
+});
+
+test.skipIf(browserPath === null)("Back from New worktree opened on a worktree's Actions tab returns to that worktree", async () => {
+	const page = await openActions("feat/github-issue-lookup");
+	await page.tap("[data-action-row=new-worktree]");
+	await screen("new-worktree");
+	await page.tap("button[aria-label=Back]");
+	await screen("worktree");
 });
 
 test.skipIf(browserPath === null)("Create worktree with a shell opens the setup terminal and the shell in the new worktree", async () => {

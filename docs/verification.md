@@ -14830,3 +14830,49 @@ hello lists have a replay taken for the greeting.
   `bunx --no-install fallow audit --base origin/main`: no issues.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs
   it).
+
+## The phone's + on the repository header (issue 806)
+
+- tests/repository-section-parts.test.ts: `describeRepositoryHead` says
+  `New worktree in <name>` with a fetch running and without, and
+  `describeSectionHead` carries it. tests/workspace-keys.test.ts: the
+  desktop's `newWorktreeTitle` takes those words and adds the key only for
+  the selected worktree's repository, as before.
+- tests/phone-rows.test.tsx: the + comes after Fetch with the label and title
+  of `describeRepositoryHead`; an unavailable repository has neither button;
+  one with a `failure` keeps its +; with no connection the + is
+  `aria-disabled` with the reason as its title; its click calls
+  `onNewWorktree` with the repository's path when connected and not when
+  off. The "no row helper is copied" test still passes.
+- tests/phone-appearance.test.ts: the pressed + (`text` on `line`) passes in
+  Timber Light and Timber Dark, and the stylesheet has the rule that draws it.
+- tests/phone-action-plan.test.ts and tests/phone-setup-waits.test.ts: a run
+  that made or opened a worktree carries its path as `made`, and every other
+  run has `made: null`.
+- tests/phone-actions-browser.test.ts (the demo, headless Chrome): the header
+  has Fetch then +, each 36px by 36px; + opens New worktree for that
+  repository; Back and Cancel return to Workspace; Create shows the new row
+  inside its repository, in view, with the page not scrolled. Back from New
+  worktree opened on a worktree's Actions tab still returns to that worktree.
+- tests/phone-new-worktree-browser.test.ts (the page as it ships, the real
+  bridge, the installed Timber, two real temporary repositories, the first
+  with 12 linked worktrees so the second's + is below the fold): Create from
+  the + makes the worktree in the second repository only, Workspace shows a
+  new row under it, the list scrolled to it, the row inside the list's edges,
+  and the page itself not scrolled.
+- `bun run test tests/phone-rows.test.tsx tests/phone-appearance.test.ts
+  tests/repository-section-parts.test.ts tests/workspace-keys.test.ts
+  tests/phone-action-plan.test.ts tests/phone-setup-waits.test.ts
+  tests/phone-action-screens.test.tsx tests/phone-commit-screens.test.tsx
+  tests/new-worktree-dialog.test.tsx tests/app-shell.test.tsx
+  tests/phone-actions-browser.test.ts
+  tests/phone-new-worktree-browser.test.ts`: 179 pass, 0 fail, on Linux
+  (Fedora 44), with headless Chrome and the installed Timber, so neither
+  browser test was skipped. `bun run typecheck`, `bun run check:fallow:quick`,
+  and `bunx --no-install fallow audit --base origin/main` passed. The other
+  phone browser tests that select the header's controls, `bun run test
+  tests/phone-changes-browser.test.ts tests/phone-screens-browser.test.ts
+  tests/phone-tap-browser.test.ts tests/phone-commit-browser.test.ts`:
+  27 pass, 0 fail. The full
+  suite was not run. The pressed look was not tried on a phone: `:active` on
+  iOS Safari is unverified.
