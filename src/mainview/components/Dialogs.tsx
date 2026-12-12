@@ -50,8 +50,9 @@ export function needsRepository(dialog: DialogRequest): dialog is RepositoryDial
 
 /** New worktree, keyed per mode, filled-in branch, and picked workflow, so another request starts from nothing. */
 function newWorktreeDialog(dialog: Extract<DialogRequest, { kind: "new-worktree" }>, repository: Repository) {
-	const { mode = "new", selector = "", workflow = "" } = dialog;
-	return <NewWorktreeDialog key={[repository.path, mode, selector, workflow].join("\n")} repository={repository} initialMode={mode} selector={selector} workflow={workflow === "" ? null : workflow} />;
+	const { mode = "new", selector, workflow } = dialog;
+	const key = [repository.path, mode, ...(selector === undefined ? [] : [selector]), ...(workflow === undefined ? [] : [`workflow ${workflow}`])].join("\n");
+	return <NewWorktreeDialog key={key} repository={repository} initialMode={mode} {...(selector === undefined ? {} : { selector })} {...(workflow === undefined ? {} : { workflow })} />;
 }
 
 /** A dialog shown only once its repository is listed and there. */
