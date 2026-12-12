@@ -26,7 +26,7 @@ const NEW_PATH = "/work/timber-worktrees/feat-login";
  * with the workflows the controller read, and the one submission. `asked`
  * holds every Timber command the engine got.
  */
-async function openedDialog(path = TIMBER, engine = createMockEngine()) {
+async function openedDialog(path = TIMBER, engine = createMockEngine(), workflow: string | null = null) {
 	const asked: ({ kind: "new" } & NewWorktreeRequest | { kind: "open" } & OpenWorktreeRequest)[] = [];
 	const { newWorktree, openWorktree } = engine;
 	engine.newWorktree = request => (asked.push({ kind: "new", ...request }), newWorktree(request));
@@ -34,14 +34,14 @@ async function openedDialog(path = TIMBER, engine = createMockEngine()) {
 	const store = createAppStore(engine, () => () => {});
 	store.start();
 	await settle();
-	store.openDialog({ kind: "new-worktree", repository: path });
+	store.openDialog({ kind: "new-worktree", repository: path, ...(workflow === null ? {} : { workflow }) });
 	const submission = createSubmission(toast => {
 		store.showToast(toast);
 		store.closeDialog();
 	});
 	const repository = store.getState().repositories.find(candidate => candidate.path === path)!;
-	const model = createNewBranchModel(store, path);
-	const form = createExistingBranchForm(store, path, submission);
+	const model = createNewBranchModel(store, path, workflow);
+	const form = createExistingBranchForm(store, path, submission, "", workflow);
 	const controller = createWorktreeDialogController(store, path, submission);
 	await controller.readWorkflows();
 	const modes = () => {
@@ -170,6 +170,22 @@ describe("the command in the footer", () => {
 		expect(render()).toContain("timber open --setup --workflow triage --no-editor --no-agent -- &lt;worktree&gt;");
 		form.setWorkflow(null);
 		expect(mode().command).toBe("timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/x");
+	});
+
+	test("opened from a row of the Workflows view, both modes start with its workflow picked, and the footer shows it", async () => {
+		const { model, form, mode, controller, render } = await openedDialog(TIMBER, createMockEngine(), "review");
+		model.edit({ name: "feat/login" });
+		expect(mode().command).toBe("timber new --workflow review --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/login");
+		expect(render()).toContain('<option value="review" selected="">');
+		controller.select(1);
+		form.setSelector("feat/x");
+		expect(mode().command).toBe("timber open --workflow review --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/x");
+	});
+
+	test("a workflow asked for that the list does not have is none, so the footer never shows it", async () => {
+		const { model, mode } = await openedDialog(TIMBER, createMockEngine(), "gone");
+		model.edit({ name: "feat/login" });
+		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/login");
 	});
 
 	test("the command shown is the command that runs", async () => {

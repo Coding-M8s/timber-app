@@ -2234,7 +2234,7 @@ scrolls is the positioned box of its own hidden labels (as decided in
 
 - **Title bar.** The logo, a breadcrumb of the selected repository and
   worktree, and the command palette button. The side panel's views open
-  from its rail (see "One side panel, four views").
+  from its rail (see "One side panel, five views").
 - **Sidebar.** The filter, Refresh, and New group, one collapsible section per
   repository with a "+" for a new worktree and a More menu, the repository
   groups, "Add repository" after the list, and the Settings cog fixed at the
@@ -2383,7 +2383,7 @@ scrolls is the positioned box of its own hidden labels (as decided in
   side panel's views; the others are [the file explorer](#the-file-explorer),
   [the Changes view](#the-changes-view), and the Bots view, and what they share (the frame,
   the keyboard as the panel shows, switches, and hides, and its edge) is in
-  `src/mainview/components/SidePanel.tsx`; see "One side panel, four views" below.
+  `src/mainview/components/SidePanel.tsx`; see "One side panel, five views" below.
   Its rail button (`aria-pressed`) calls `toggleSidePanel`, and Ctrl+Shift+K
   (Cmd+Shift+K, or the key set in Settings, Shortcuts) `toggleChopsPanel`, which asks
   the store and moves the keyboard: shown by the key, the panel takes focus
@@ -3538,6 +3538,30 @@ New and Open can offer them, without parsing Timber's TOML for them.
   hold tokens, so neither the record, the list, Timber's diagnostic, nor
   the command of a workflow's agent is ever logged, and the interface must
   not show arguments without cleaning them.
+
+- **The Workflows view** (issue 831). `src/mainview/components/WorkflowsPanel.tsx`
+  draws the side panel's Workflows view from `workflowLists` in the store,
+  by primary checkout, which `readWorkflowList` fills through the same
+  `listWorkflows` as the dialogs; the latest read of a repository wins.
+  The view reads it as it shows a repository and when Settings closes, as
+  it may have saved a workflow, but not on file watching's reloads or as
+  other dialogs close, as each read runs Timber. Its words and requests are pure in
+  `src/mainview/workflows-panel-format.ts`. A row names its agent's program
+  only, never the arguments; one that sets none names the default agent
+  (`defaultAgentWords`, from `defaultAgent` and `whyNoDefaultAgent`). New worktree opens the `new-worktree` request
+  with `workflow`, which seeds the Workflow field of New branch and
+  Existing branch (`createNewBranchModel`, `createExistingBranchForm`);
+  `chosenWorkflow` still drops a name the list does not have. Edit reads
+  the repository scope with `readTimberSettings` and opens the `settings`
+  request at the Repository section when its own `workflows` table names
+  the workflow, else at Machine (`workflowScopeOf`), unless a dialog came
+  up during the read (`opensNow`); Add a workflow opens
+  Repository. Both set `group: "workflows"` and `workflow` (`{ kind: "new" }`
+  or `{ kind: "edit", name }`), and `TimberScopeSettings` opens that form
+  once the scope is read (`askedWorkflowForm` in
+  `src/mainview/workflow-settings-format.ts`), only for a workflow of the
+  scope's own that the form can edit, and never while `workflows = false`
+  hides them all, when the group's New workflow is off too.
 
 In `bun run dev:web` timber has a workflow of each agent kind, api-server
 has none, and billing's fails as its `.timber.toml` is malformed.
@@ -6451,7 +6475,7 @@ Comparing against a backup is a later step.
   (`selectChangedFile`). Its words and Ctrl+Shift+G are in
   `src/mainview/changes-panel-format.ts`, and the rest of the side panel is
   shared with the chops and the files (see
-  [the file explorer](#the-file-explorer), "One side panel, four views").
+  [the file explorer](#the-file-explorer), "One side panel, five views").
 - **Diff tabs.** `diffs` in the store holds the open diff tabs, by tab id:
   the worktree, the file, and whether it is a preview (`DiffTab` in the
   store's state), never saved (see [File and diff tabs](#file-and-diff-tabs)).
@@ -7690,31 +7714,34 @@ wrote and never mentioned can be found.
   `store.listWorktreeFiles`, quick open's list, once per worktree while it
   has text, and `filteredFileRows` turns it into the matching files under
   their folders, at most `MAX_FILTERED_FILES`.
-- **One side panel, four views** (issue 757). `chopsOpen` and `chopsWidth` in the
+- **One side panel, five views** (issue 757). `chopsOpen` and `chopsWidth` in the
   layout are the side panel's, whichever view it shows, and `sidePanel`
-  ("chops", "files", "changes", or "bots", written only when it is not "chops") is
+  ("chops", "files", "changes", "bots", or "workflows", written only when it is not "chops") is
   the view. A layout saved before the Changes view reads as it was.
   `src/mainview/components/SidePanelRail.tsx` draws the rail, a vertical
   toolbar with a roving tab stop at the window's edge on the panel's side,
   one button per view in `offeredSidePanelViews` order (Files, Changes,
-  Chops, Bots; Chops only with "Use chops" on), its counts, tooltips, and
+  Chops, Bots, Workflows; Chops only with "Use chops" on), which takes
+  `SIDE_PANEL_RAIL_ORDER` in `src/shared/layout.ts`, the one list of the
+  views' order, so a saved order can sort it later, its counts, tooltips, and
   its menu (move to the other side, Side panel settings, Hide). Its words,
   counts, ids, and keys are pure in `src/mainview/side-panel-format.ts`.
   The rail buttons call `toggleSidePanel(store, view, "rail")`, which keeps
-  the keyboard on the button; the keys Ctrl+Shift+E, G, K, and B (Cmd on
+  the keyboard on the button; the keys Ctrl+Shift+E, G, K, B, and O (Cmd on
   macOS, or as set), the palette's "Show ..." entries, and the diff's
   Review button call it from the keys, which give the panel the keyboard at
   the element marked `data-side-panel-focus` (`"state"` for Retry or an
   empty view's button, which wins) and remember what had it. Hidden while
   focus is inside, focus goes back there, or to the view's rail button.
   `showSidePanel` in the store shows a view and never hides it. With "Use
-  chops" off, the rail offers Files, Changes, and Bots
+  chops" off, the rail offers Files, Changes, Bots, and Workflows
   (`offeredSidePanelViews`, `sidePanelView`); a panel left on the chops
   stays hidden then rather than showing the files unasked
   (`sidePanelShown`). A drawn terminal keeps each of these keys from its
   program only while it shows or hides a view (`takesFilesPanelKey`,
-  `takesChangesPanelKey`, and `takesSidePanelKey` for the bots), as for
-  the chops key.
+  `takesChangesPanelKey`, and `takesSidePanelKey` for the bots and the
+  workflows), as for the chops key. `SidePanelShortcut` in `SidePanel.tsx`
+  listens for the bots' and the workflows' keys on the window.
   `SidePanelShell` is every view's frame: header with the title, a quiet
   context (the worktree or repository), the view's actions, and Close;
   then a toolbar, the scrolling body (`position: relative`), and a footer.

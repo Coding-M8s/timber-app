@@ -1,0 +1,109 @@
+import { describe, expect, test } from "bun:test";
+import {
+	ADD_WORKFLOW_LABEL, WORKFLOWS_EMPTY, addWorkflowRequest, defaultAgentWords, describeWorkflowAgent, editWorkflowRequest, newWorktreeWithWorkflow, opensNow, workflowSettingsScope, workflowsPanelModel,
+} from "../src/mainview/workflows-panel-format";
+import type { AgentSetting } from "../src/shared/agent";
+import type { AgentLocation } from "../src/shared/agent-lookup";
+import type { Workflow } from "../src/shared/workflows";
+
+/** The Workflows view's words and choices (issue 831), without a window. The view itself is in workflows-panel.test.tsx. */
+
+const REPOSITORY = "/work/timber";
+const review: Workflow = { name: "review", description: "Check out a pull request to review", agent: { kind: "command", command: "claude", args: ["--permission-mode", "plan", "--token", "secret"] } };
+
+describe("the agent a workflow starts", () => {
+	const codex = { name: "codex" } as const;
+
+	test("a command is named by its program only, never its arguments, which can hold tokens", () => {
+		expect(describeWorkflowAgent(review.agent, codex)).toBe("Starts claude");
+		expect(describeWorkflowAgent({ kind: "command", command: "/usr/local/bin/claude", args: [] }, null)).toBe("Starts claude");
+	});
+
+	test("a workflow that turns the agent off says so", () => {
+		expect(describeWorkflowAgent({ kind: "none" }, codex)).toBe("No agent");
+	});
+
+	test("one that sets none falls back to the repository's default agent, by name when it is known, and says why when there is none", () => {
+		expect(describeWorkflowAgent({ kind: "not-set" }, codex)).toBe("Starts codex, the default agent");
+		expect(describeWorkflowAgent({ kind: "not-set" }, null)).toBe("Starts the default agent");
+		expect(describeWorkflowAgent({ kind: "not-set" }, { reason: "No agent is saved in Settings, Agents." })).toBe("Starts no agent. No agent is saved in Settings, Agents.");
+	});
+});
+
+describe("the default agent a workflow that sets none starts", () => {
+	const agents: AgentSetting[] = [{ name: "Codex", command: "codex" }, { name: "Claude", command: "claude" }];
+	const found = (agent: AgentSetting): AgentLocation => ({ name: agent.name, command: agent.command, lookup: { state: "found", path: `/usr/bin/${agent.command}` } });
+	const missing = (agent: AgentSetting): AgentLocation => ({ name: agent.name, command: agent.command, lookup: { state: "not-found" } });
+
+	test("is the repository's pick, else the first agent found", () => {
+		expect(defaultAgentWords(agents, agents.map(found), "Claude")).toEqual({ name: "Claude" });
+		expect(defaultAgentWords(agents, [missing(agents[0]!), found(agents[1]!)], null)).toEqual({ name: "Claude" });
+	});
+
+	test("unnamed until the app has looked for the agents", () => {
+		expect(defaultAgentWords(agents, null, null)).toBeNull();
+	});
+
+	test("none, with the reason, when none is saved, none was found, or the pick was not found", () => {
+		expect(defaultAgentWords([], [], null)).toEqual({ reason: "No agent is saved in Settings, Agents." });
+		expect(defaultAgentWords(agents, agents.map(missing), null)).toEqual({ reason: "None of the agents in Settings, Agents was found." });
+		expect(defaultAgentWords(agents, agents.map(missing), "Claude")).toHaveProperty("reason");
+	});
+});
+
+describe("whether a button may open its dialog after a read", () => {
+	test("only while no dialog or quit question came up meanwhile", () => {
+		expect(opensNow({ dialog: null, quitRequest: null })).toBe(true);
+		expect(opensNow({ dialog: { kind: "palette" }, quitRequest: null })).toBe(false);
+		expect(opensNow({ dialog: null, quitRequest: {} as never })).toBe(false);
+	});
+});
+
+describe("what the view shows", () => {
+	test("grey rows until the list was read", () => {
+		expect(workflowsPanelModel(undefined)).toEqual({ kind: "reading" });
+	});
+
+	test("a failed read gives Timber's reason as it is", () => {
+		expect(workflowsPanelModel({ ok: false, message: "Invalid TOML" })).toEqual({ kind: "failed", message: "Invalid TOML" });
+	});
+
+	test("no workflows is an empty view that says where they come from", () => {
+		expect(workflowsPanelModel({ ok: true, workflows: [] })).toEqual({ kind: "empty", message: WORKFLOWS_EMPTY });
+		expect(WORKFLOWS_EMPTY).toContain(".timber.toml");
+	});
+
+	test("the workflows keep Timber's order", () => {
+		const triage: Workflow = { name: "triage", description: null, agent: { kind: "none" } };
+		expect(workflowsPanelModel({ ok: true, workflows: [triage, review] })).toEqual({ kind: "listed", workflows: [triage, review] });
+	});
+});
+
+describe("where a row's buttons go", () => {
+	test("New worktree opens the dialog with the workflow picked", () => {
+		expect(newWorktreeWithWorkflow(REPOSITORY, "review")).toEqual({ kind: "new-worktree", repository: REPOSITORY, workflow: "review" });
+	});
+
+	test("Add a workflow opens the repository's settings at a new workflow's form", () => {
+		expect(ADD_WORKFLOW_LABEL).toBe("Add a workflow");
+		expect(addWorkflowRequest(REPOSITORY)).toEqual({ kind: "settings", section: "repository", repository: REPOSITORY, group: "workflows", workflow: { kind: "new" } });
+	});
+
+	test("Edit opens the workflow's form where it is set", () => {
+		expect(editWorkflowRequest(REPOSITORY, "review", "repository")).toEqual({ kind: "settings", section: "repository", repository: REPOSITORY, group: "workflows", workflow: { kind: "edit", name: "review" } });
+		expect(editWorkflowRequest(REPOSITORY, "review", "machine")).toEqual({ kind: "settings", section: "machine", group: "workflows", workflow: { kind: "edit", name: "review" } });
+	});
+
+	test("a workflow the repository sets is edited there, and one it takes from the machine on the machine", () => {
+		const read = (workflows: unknown) => ({ outcome: "read" as const, values: { workflows } });
+		expect(workflowSettingsScope(read({ review: { description: "Own" } }), "review")).toBe("repository");
+		expect(workflowSettingsScope(read({ other: {} }), "review")).toBe("machine");
+		expect(workflowSettingsScope(read(undefined), "review")).toBe("machine");
+		// Hidden here with `review = false` it is not listed at all, but should it be, the repository's file is where it is decided.
+		expect(workflowSettingsScope(read({ review: false }), "review")).toBe("repository");
+	});
+
+	test("when the repository's settings cannot be read, its section opens, which says why", () => {
+		expect(workflowSettingsScope({ outcome: "failed" }, "review")).toBe("repository");
+	});
+});

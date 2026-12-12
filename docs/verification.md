@@ -14880,3 +14880,41 @@ hello lists have a replay taken for the greeting.
   tests cover them.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs
   it).
+
+## A Workflows view in the side panel rail (issue 831)
+
+Run on Linux x64 with Bun 1.4.5 and Git 2.56.1, over the mock engine:
+
+- `bun run test` with tests/workflows-panel-format.test.ts,
+  workflows-panel.test.tsx, workflows-browser.test.ts,
+  workflow-settings-format.test.ts, new-worktree-workflow.test.tsx,
+  new-worktree-dialog.test.tsx, new-worktree-agent.test.tsx,
+  new-worktree-tracker.test.tsx, bots-panel.test.tsx, bots-browser.test.ts,
+  changes-panel.test.tsx, files-panel.test.tsx, chops-panel.test.tsx,
+  palette.test.ts, shortcuts.test.ts, shortcuts-section.test.tsx,
+  preferences.test.ts, side-panel-format.test.ts,
+  side-panel-rail-browser.test.ts, search-files.test.ts,
+  search-files-browser.test.ts, quick-open-browser.test.ts,
+  run-chop-browser.test.ts, workflow-settings-browser.test.ts,
+  settings-search-format.test.ts, review-link-store.test.tsx, and
+  settings-layout-browser.test.ts: 597 passed, 0 failed, the browser tests
+  in headless Chrome.
+- tests/workflows-browser.test.ts in headless Chrome: the rail button and
+  Ctrl+Shift+O show and hide the view, and the key gives the keyboard to
+  the first row's New worktree; at 900 by 260 pixels the list scrolls in
+  its body, which is `position: relative`, while the page stays 260 high;
+  New worktree opens the dialog with review picked and `--workflow review`
+  in its command; Edit opens Settings, Repository at "Edit review", and on
+  a workflow saved only in the machine's settings, Settings, Machine at
+  "Edit ship"; Add a workflow opens "New workflow", and a workflow saved
+  while Settings is open is listed once it closes. 6 passed.
+- Tests that used Ctrl+Shift+O as a free key now use Ctrl+Shift+Q, as
+  Ctrl+Shift+O is the Workflows view's default.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
+  found". `bunx --no-install fallow audit --base origin/main`: "No
+  introduced issues in 45 changed files", with 47 inherited findings left
+  out by its gate. A first run flagged `repositoryDialog` in Dialogs.tsx as
+  more complex than on main; the New worktree case moved into
+  `newWorktreeDialog`.
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs
+  it).

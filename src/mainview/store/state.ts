@@ -28,7 +28,7 @@ import type { ListedFile } from "../../shared/worktree-file-list";
 import type { TextMatch } from "../../shared/worktree-text-search";
 import type { JumpPlace } from "../jump-history";
 import type { ReviewNote } from "../../shared/review";
-import { type Layout, type SidePanelView, defaultLayout } from "../../shared/layout";
+import { type Layout, SIDE_PANEL_RAIL_ORDER, type SidePanelView, defaultLayout } from "../../shared/layout";
 import { type FileTreeState, emptyFileTree } from "../file-tree";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { IssueLookup } from "../../shared/issues";
@@ -60,6 +60,7 @@ import { type RepositoryAgents, pickOf } from "../../shared/repository-agents";
 import { confirmsPull } from "../../shared/pull-confirm-setting";
 import type { SyncOptions } from "../sync-action-format";
 import type { SetupWait } from "../../shared/setup-wait";
+import type { WorkflowList } from "../../shared/workflows";
 
 /** Null until the first look for Timber has answered. */
 export type TimberState =
@@ -451,9 +452,10 @@ export type DialogRequest =
 	/**
 	 * `mode` picks what the dialog starts on: a new branch unless it says
 	 * otherwise. `selector` fills in Existing branch's field, as for a review
-	 * link's branch that has no worktree here (issue 676).
+	 * link's branch that has no worktree here (issue 676). `workflow` is picked
+	 * in the Workflow field, as from a row of the Workflows view (issue 831).
 	 */
-	| { kind: "new-worktree"; repository: string; mode?: NewWorktreeMode; selector?: string }
+	| { kind: "new-worktree"; repository: string; mode?: NewWorktreeMode; selector?: string; workflow?: string }
 	/** Remove a worktree. `repository` is the path of the primary checkout, `worktree` is `Worktree.id`. */
 	| { kind: "done-worktree"; repository: string; worktree: string }
 	/** Rebase a worktree with Timber, in a new session. Named as for Done. */
@@ -485,8 +487,10 @@ export type DialogRequest =
 	 * the path of its primary checkout, and at one group of its settings, such
 	 * as Issue tracking from the Issues board. The Machine section can be
 	 * opened at its Bitbucket login, from "PRs need Bitbucket sign-in".
+	 * At the Workflows group, `workflow` opens the form for one workflow or
+	 * a new one, as from the Workflows view (issue 831).
 	 */
-	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: SettingsFocusGroup; back?: RebaseWorktreeRequest }
+	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: SettingsFocusGroup; workflow?: SettingsWorkflowTarget; back?: RebaseWorktreeRequest }
 	/** The command palette: every worktree and action, searched by typing. */
 	| { kind: "palette" }
 	/**
@@ -636,7 +640,10 @@ export type SettingsSection = typeof SETTINGS_SECTIONS[number];
  * assistant, and Agents' Rebase conflicts from the Rebase dialog (issue 779),
  * the machine's or the repository's, whichever `[agent]` is in effect.
  */
-export type SettingsFocusGroup = "tracking" | "bitbucket" | "agent" | "rebase-conflicts" | "rebase-conflicts-repository";
+export type SettingsFocusGroup = "tracking" | "bitbucket" | "agent" | "workflows" | "rebase-conflicts" | "rebase-conflicts-repository";
+
+/** The workflow form Settings opens at: a new workflow's, or the one of the workflow named. */
+export type SettingsWorkflowTarget = { kind: "new" } | { kind: "edit"; name: string };
 
 /**
  * Every view of a worktree, in the order of their tabs (see `visibleTabs`).
@@ -985,6 +992,13 @@ export interface AppState {
 	 * Kept for the run.
 	 */
 	bots: Readonly<Record<string, BotsView>>;
+	/**
+	 * The named workflows of each repository the Workflows view showed, by the
+	 * path of its primary checkout, as last read, or why they could not be.
+	 * Read when the view shows a repository and when a dialog closes over it,
+	 * as Settings may have saved a workflow (issue 831). Kept for the run.
+	 */
+	workflowLists: Readonly<Record<string, WorkflowList>>;
 	/** The file explorer's folders, as last read, and which are open, for each worktree it showed. */
 	fileTree: FileTreeState;
 	/**
@@ -1188,6 +1202,7 @@ export const initialState: AppState = {
 	reviewUnsupported: false,
 	chops: null,
 	bots: {},
+	workflowLists: {},
 	fileTree: emptyFileTree(),
 	ports: {},
 	portClashes: [],
@@ -1233,9 +1248,9 @@ export function shownChopOrder(state: Pick<AppState, "chopOrderAim" | "preferenc
 	return state.chopOrderAim ?? state.preferences.chopOrder;
 }
 
-/** The views the side panel offers, in the order of its rail, most used first: the chops only while they are in use. */
+/** The views the side panel offers, in the order of its rail (`SIDE_PANEL_RAIL_ORDER`): the chops only while they are in use. */
 export function offeredSidePanelViews(state: AppState): readonly SidePanelView[] {
-	return chopsEnabled(state) ? ["files", "changes", "chops", "bots"] : ["files", "changes", "bots"];
+	return chopsEnabled(state) ? SIDE_PANEL_RAIL_ORDER : SIDE_PANEL_RAIL_ORDER.filter(view => view !== "chops");
 }
 
 /**
@@ -1286,6 +1301,11 @@ export function botOfWorktree(state: Pick<AppState, "repositories" | "bots">, re
 
 export function botsPanelShown(state: AppState): boolean {
 	return sidePanelShown(state) && sidePanelView(state) === "bots";
+}
+
+/** Whether the Workflows view is drawn beside the workspace. */
+export function workflowsPanelShown(state: AppState): boolean {
+	return sidePanelShown(state) && sidePanelView(state) === "workflows";
 }
 
 /** A file or diff tab of a worktree's panes (issue 746). */

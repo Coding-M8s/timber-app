@@ -38,7 +38,7 @@
 
 /** The shortcuts, by id, in the order Settings lists them. */
 export const SHORTCUT_IDS = [
-	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "bots-panel", "chops-panel", "run-chop",
+	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "bots-panel", "workflows-panel", "chops-panel", "run-chop",
 	"new-worktree", "new-terminal", "new-agent-session", "settings",
 ] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
@@ -68,6 +68,8 @@ export const DEFAULT_SHORTCUTS = {
 	"changes-panel": "Ctrl+Shift+G",
 	// A placeholder (issue 757): free in the app, and not yet checked against each desktop's own keys.
 	"bots-panel": "Ctrl+Shift+B",
+	// O for workflOws: W is kept for merging a pane's tabs.
+	"workflows-panel": "Ctrl+Shift+O",
 	"chops-panel": "Ctrl+Shift+K",
 	"run-chop": "Ctrl+Shift+T",
 	// Taken from shells and agents on purpose: Ctrl+N recalls the next command, and Ctrl+T swaps two characters.
@@ -96,6 +98,7 @@ export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 	"files-panel": "Show or hide the files",
 	"changes-panel": "Show or hide the changes",
 	"bots-panel": "Show or hide the bots",
+	"workflows-panel": "Show or hide the workflows",
 	"chops-panel": "Show or hide the chops panel",
 	"run-chop": "Search and run a chop",
 	"new-worktree": "New worktree in the selected worktree's repository",
@@ -115,6 +118,7 @@ export const SHORTCUT_WORDS: Readonly<Record<ShortcutId, string>> = {
 	"files-panel": "shows or hides the files",
 	"changes-panel": "shows or hides the changes",
 	"bots-panel": "shows or hides the bots",
+	"workflows-panel": "shows or hides the workflows",
 	"chops-panel": "shows or hides the chops panel",
 	"run-chop": "searches and runs a chop",
 	"new-worktree": "opens New worktree",
@@ -368,7 +372,7 @@ export interface ShortcutGroup {
 
 const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 	{ title: "General", ids: ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"] },
-	{ title: "Panels", ids: ["files-panel", "changes-panel", "bots-panel"] },
+	{ title: "Panels", ids: ["files-panel", "changes-panel", "bots-panel", "workflows-panel"] },
 	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },
 	{ title: "Chops", ids: CHOP_SHORTCUT_IDS },
 ];

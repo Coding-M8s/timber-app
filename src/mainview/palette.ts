@@ -20,7 +20,7 @@ import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcu
 import type { Repository } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
 import { defaultAgent } from "../shared/agent-lookup";
-import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, sessionOnScreen, waitingSessions, workingAgents } from "./store/state";
+import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, workflowsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, sessionOnScreen, waitingSessions, workingAgents } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import type { SidePanelSide } from "../shared/preferences";
 import { moveSidePanelLabel, otherSide } from "./side-panel-format";
@@ -75,7 +75,7 @@ export type PaletteSection = "worktree" | "repository" | "worktrees" | "app";
 /** The picture beside an entry's label. */
 export type PaletteIcon =
 	| "terminal" | "agent" | "rebase" | "done" | "editor" | "new" | "branch" | "arena" | "fetch" | "push" | "clean-up"
-	| "worktree" | "next" | "settings" | "add-repository" | "changes" | "files" | "chops" | "bots" | "search" | "collapse" | "tag";
+	| "worktree" | "next" | "settings" | "add-repository" | "changes" | "files" | "chops" | "bots" | "workflows" | "search" | "collapse" | "tag";
 
 export interface PaletteEntry {
 	/** Unique in the list, so rows have a stable key. */
@@ -533,11 +533,12 @@ function chopsAppEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	];
 }
 
-/** Show or hide the Files, Changes and Bots views of the side panel. */
+/** Show or hide the Files, Changes, Bots and Workflows views of the side panel. */
 function sidePanelEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	const filesShown = filesPanelShown(state);
 	const changesShown = changesPanelShown(state);
 	const botsShown = botsPanelShown(state);
+	const workflowsShown = workflowsPanelShown(state);
 	return [
 		actionEntry(inApp("files"), "files", filesShown ? "Hide files" : "Show files", filesShown ? "Hides the Files view of the side panel." : "Shows the selected worktree's files in the side panel.", null,
 			{ kind: "side-panel", view: "files" }, ["explorer", "tree", "folders", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "files-panel", mac)),
@@ -546,6 +547,9 @@ function sidePanelEntries(state: AppState, mac: boolean): PaletteEntry[] {
 			{ kind: "side-panel", view: "changes" }, ["diff", "review", "git status", "side panel", "files changed"], "", shortcutKeys(state.preferences.shortcuts, "changes-panel", mac)),
 		actionEntry(inApp("bots"), "bots", botsShown ? "Hide bots" : "Show bots", botsShown ? "Hides the Bots view of the side panel." : "Shows the selected worktree's repository's bots in the side panel.", null,
 			{ kind: "side-panel", view: "bots" }, ["bots", "automation", "tracker", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "bots-panel", mac)),
+		actionEntry(inApp("workflows"), "workflows", workflowsShown ? "Hide workflows" : "Show workflows",
+			workflowsShown ? "Hides the Workflows view of the side panel." : "Shows the selected worktree's repository's workflows in the side panel.", null,
+			{ kind: "side-panel", view: "workflows" }, ["workflows", "timber.toml", "setup", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "workflows-panel", mac)),
 		actionEntry(inApp("settings"), "side-panel-side", moveSidePanelLabel(state.preferences.sidePanelSide),
 			"Moves the side panel and its strip of buttons to the other side of the window. The same as Settings, Layout, Side panel side.", null,
 			{ kind: "side-panel-side", side: otherSide(state.preferences.sidePanelSide) }, ["side panel", "rail", "layout", "left", "right"], ""),

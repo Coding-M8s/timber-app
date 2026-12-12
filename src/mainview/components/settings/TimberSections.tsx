@@ -6,7 +6,7 @@ import {
 import type { TimberFailure } from "../../../shared/model";
 import { describeTimberCommand } from "../../../shared/timber-result";
 import { useAppState, useStore } from "../../store/react";
-import type { AppState, SettingsFocusGroup } from "../../store/state";
+import type { AppState, SettingsFocusGroup, SettingsWorkflowTarget } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
@@ -18,7 +18,7 @@ import {
 } from "../../timber-settings-format";
 import {
 	type WorkflowFields, type WorkflowsDraft, newWorkflowFields, settledWorkflows, undrawnWorkflowMessages, valuesWithWorkflows, withHidden,
-	withWorkflow, withoutWorkflow, workflowFieldsOf, workflowMessages, workflowNameNote, workflowNameProblem, workflowPath, workflowRows,
+	askedWorkflowForm, withWorkflow, withoutWorkflow, workflowFieldsOf, workflowMessages, workflowNameNote, workflowNameProblem, workflowPath, workflowRows,
 } from "../../workflow-settings-format";
 import { TimberFailureDetails } from "../TimberFailureDetails";
 import { SettingsSavingContext } from "./settings-saving";
@@ -1417,11 +1417,13 @@ function scopeParts(
  * what was typed in it until it is saved, also across reading again, and
  * saves only its own fields on top of what was last read.
  */
-export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
+export function TimberScopeSettings({ scope, repository, focusGroup = null, workflow = null }: {
 	scope: TimberConfigScope;
 	repository: string | null;
 	/** A group to bring into view and focus once the settings are read, such as Issue tracking when opened from the Issues board. */
 	focusGroup?: SettingsGroup | null;
+	/** A workflow form to open once the settings are read, as from the Workflows view. */
+	workflow?: SettingsWorkflowTarget | null;
 }) {
 	const store = useStore();
 	const state = useAppState();
@@ -1430,6 +1432,7 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	const [read, readAgain] = useTimberRead({ scope, repository }, key);
 	const [machineRead] = useTimberRead(scope === "repository" ? { scope: "machine", repository: null } : null, key);
 	const editing = useScopeEditing(focusGroup, read.result?.outcome === "read");
+	useWorkflowFormOnce(workflow, read.result, editing.setWorkflowForm);
 
 	const result = read.result;
 	if (result === null) return <FileGroup><p className="timber-file-path" role="status">Reading</p></FileGroup>;
@@ -1444,6 +1447,16 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	);
 }
 
+/** Once, when the settings are first read: the workflow form Settings was opened at, if the scope has that form (`askedWorkflowForm`). */
+function useWorkflowFormOnce(target: SettingsWorkflowTarget | null, read: TimberSettingsReadResult | null, setForm: (form: WorkflowForm | null) => void) {
+	const opened = useRef(false);
+	useEffect(() => {
+		if (target === null || opened.current || read?.outcome !== "read") return;
+		opened.current = true;
+		setForm(askedWorkflowForm(read.settings.values.workflows as WorkflowsDraft, target));
+	}, [target, read, setForm]);
+}
+
 /** The group of Timber's settings Settings was opened at, or null for one on another page, such as Agents' Rebase conflicts. */
 function timberFocus(group: SettingsFocusGroup | undefined): SettingsGroup | null {
 	return group === undefined || group === "rebase-conflicts" || group === "rebase-conflicts-repository" ? null : group;
@@ -1453,10 +1466,11 @@ function timberFocus(group: SettingsFocusGroup | undefined): SettingsGroup | nul
 export function MachineSection() {
 	const { dialog } = useAppState();
 	// Opened at a group, such as the Bitbucket login from a worktree's "PRs need Bitbucket sign-in": that group takes the focus once read.
-	const focusGroup = dialog?.kind === "settings" && dialog.section === "machine" ? timberFocus(dialog.group) : null;
+	const asked = dialog?.kind === "settings" && dialog.section === "machine" ? dialog : null;
+	const focusGroup = asked === null ? null : timberFocus(asked.group);
 	return (
 		<SettingsPage title="Machine" description={TIMBER_SCOPE_TEXT.machine}>
-			<TimberScopeSettings scope="machine" repository={null} focusGroup={focusGroup} />
+			<TimberScopeSettings scope="machine" repository={null} focusGroup={focusGroup} workflow={asked?.workflow ?? null} />
 		</SettingsPage>
 	);
 }
@@ -1502,7 +1516,7 @@ export function RepositorySection() {
 				// A new repository starts afresh: nothing typed for another one carries over.
 				: (
 					<>
-						<TimberScopeSettings key={repository} scope="repository" repository={repository} focusGroup={focusGroup} />
+						<TimberScopeSettings key={repository} scope="repository" repository={repository} focusGroup={focusGroup} workflow={focusGroup === null ? null : asked?.workflow ?? null} />
 						<ReviewsGroup key={`reviews:${repository}`} repository={repository} />
 					</>
 				)}

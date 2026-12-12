@@ -1,6 +1,4 @@
 import { useEffect, useId, useState } from "react";
-import { isMac } from "../platform";
-import { takesSidePanelKey } from "../side-panel-format";
 import {
 	BOTS_CLOSE_LABEL, type BotsPanelModel, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_FILTER_FROM, BOTS_NEW_LABEL, NEEDS_YOU_SHOWN, BOTS_SKIP_HEADING, type BotRow,
 	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, botMenuEntries, filterBotRows, newBotBlockedReason, BOTS_NO_WORKTREE,
@@ -11,7 +9,7 @@ import { useAppState, useStore } from "../store/react";
 import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
 import { PanelEmpty, PanelError, PanelFilter, PanelLoading, PanelMenu, type PanelMenuItem } from "./SidePanelStates";
-import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { SidePanelShell, useSidePanelFocus } from "./SidePanel";
 import { estimateTerminalSize } from "../terminal-look";
 
 /*
@@ -312,25 +310,4 @@ export function BotsPanel() {
 				: <BotsBody store={store} repository={repository} view={view} model={model} filter={filter} repositoryName={repositoryName} newBlocked={newBlocked} />}
 		</SidePanelShell>
 	);
-}
-
-/**
- * Shows or hides the Bots view from the keyboard, as its rail button does
- * (issue 757). It draws nothing. It listens on the window in the capture
- * phase, so it hears the keys of a focused terminal too. The key is taken
- * only when it can show or hide the panel.
- */
-export function BotsShortcut() {
-	const store = useStore();
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (!takesSidePanelKey(event, store.getState(), isMac(), "bots")) return;
-			event.preventDefault();
-			// A held chord shows or hides the panel once.
-			if (!event.repeat) toggleSidePanel(store, "bots");
-		};
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, [store]);
-	return null;
 }

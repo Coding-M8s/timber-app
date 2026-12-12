@@ -91,9 +91,9 @@ export function existingBranchMode(
  * Timber without the spaces around it and otherwise as given, and Timber
  * alone decides what it means.
  */
-export function useExistingBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, tag: TagChoice | null = null, selector = ""): WorktreeDialogMode {
+export function useExistingBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, tag: TagChoice | null = null, selector = "", workflow: string | null = null): WorktreeDialogMode {
 	const store = useStore();
-	const [form] = useState(() => createExistingBranchForm(store, repository.path, submission, selector));
+	const [form] = useState(() => createExistingBranchForm(store, repository.path, submission, selector, workflow));
 	const state = useSyncExternalStore(form.subscribe, form.getState, form.getState);
 	// Read when the dialog opens, and again whenever the repository was read again: the other mode may have made a branch.
 	useEffect(() => {

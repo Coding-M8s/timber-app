@@ -1051,6 +1051,11 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * failure with the reason.
 	 */
 	listWorkflows(repository: string): Promise<WorkflowList>;
+	/**
+	 * Read a repository's named workflows into `workflowLists`, for the
+	 * Workflows view. The latest read of each repository wins. Never throws.
+	 */
+	readWorkflowList(repository: string): Promise<void>;
 	/** The issue trackers a repository has set up, for the New worktree dialog, kept once read. Never throws: a failed request is a failure with a message, or the trackers read before. */
 	readIssueTrackers(repository: string): Promise<IssueTrackers>;
 	/** The issue trackers kept for a repository, read ahead while it is selected, or undefined. */
@@ -3399,6 +3404,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (ticket !== chopsTicket || state.chops?.repository !== repositoryPath) return;
 		update({ chops: { repository: repositoryPath, list: answer } });
 	}
+
+	async function listWorkflows(repository: string): Promise<WorkflowList> {
+		try {
+			return await engine.listWorkflows(repository);
+		} catch (error) {
+			return { ok: false, message: unheard("the workflows", error) };
+		}
+	}
+	/** The latest read of each repository's workflows for the Workflows view, so an earlier answer never covers a later one. */
+	const workflowListTickets = new Map<string, number>();
 
 	const botsTickets = new Map<string, number>();
 	/** The latest read of each repository's bots, which an earlier one waits for once it is superseded. */
@@ -7177,12 +7192,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return null;
 			}
 		},
-		async listWorkflows(repository) {
-			try {
-				return await engine.listWorkflows(repository);
-			} catch (error) {
-				return { ok: false, message: unheard("the workflows", error) };
-			}
+		listWorkflows,
+		async readWorkflowList(repository) {
+			const ticket = (workflowListTickets.get(repository) ?? 0) + 1;
+			workflowListTickets.set(repository, ticket);
+			const list = await listWorkflows(repository);
+			if (workflowListTickets.get(repository) === ticket) update({ workflowLists: { ...state.workflowLists, [repository]: list } });
 		},
 		readIssueTrackers: repository => suggestionCache.readTrackers(repository),
 		keptIssueTrackers: repository => suggestionCache.keptTrackers(repository),

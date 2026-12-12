@@ -28,7 +28,7 @@ export const HIDE_SIDE_PANEL_LABEL = "Hide side panel";
 export const SIDE_PANEL_SIDE_LABEL = "Side panel side";
 
 /** The words of each view: its rail button's name and its panel's title. */
-export const SIDE_PANEL_VIEW_LABELS: Readonly<Record<SidePanelView, string>> = { chops: "Chops", files: "Files", changes: "Changes", bots: "Bots" };
+export const SIDE_PANEL_VIEW_LABELS: Readonly<Record<SidePanelView, string>> = { chops: "Chops", files: "Files", changes: "Changes", bots: "Bots", workflows: "Workflows" };
 
 /** The shortcut that shows or hides each view. */
 export const SIDE_PANEL_SHORTCUTS: Readonly<Record<SidePanelView, KeyedShortcutId>> = {
@@ -36,6 +36,7 @@ export const SIDE_PANEL_SHORTCUTS: Readonly<Record<SidePanelView, KeyedShortcutI
 	changes: "changes-panel",
 	chops: "chops-panel",
 	bots: "bots-panel",
+	workflows: "workflows-panel",
 };
 
 /** The `id` of a view's rail button, where the keyboard goes back when nothing else can take it. */

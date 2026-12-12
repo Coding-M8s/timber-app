@@ -347,15 +347,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("search in
 		expect(await page.evaluate<string>(`${FIELD}.textContent`)).toContain("Search the text of every file in the selected worktree");
 		expect(await page.evaluate<string>(`${FIELD}.querySelector("input").value`)).toBe("Ctrl+Shift+F");
 		await page.evaluate(`${FIELD}.querySelector("input").focus()`);
-		await page.press("O", "ctrlShift");
-		await page.until(`${FIELD}.querySelector("input").value === "Ctrl+Shift+O"`, "the new key showed");
+		await page.press("Q", "ctrlShift");
+		await page.until(`${FIELD}.querySelector("input").value === "Ctrl+Shift+Q"`, "the new key showed");
 		await page.evaluate(`${FIELD}.closest("form").querySelector('button[type="submit"]').click()`);
-		await page.until(`${STORE}.getState().preferences.shortcuts["search-files"] === "Ctrl+Shift+O"`, "the key was saved");
+		await page.until(`${STORE}.getState().preferences.shortcuts["search-files"] === "Ctrl+Shift+Q"`, "the key was saved");
 		await page.evaluate(`${STORE}.closeDialog()`);
 		await page.until(`${STORE}.getState().dialog === null`, "Settings closed");
 		await page.press("F", "ctrlShift");
 		expect(await page.evaluate<boolean>(CLOSED)).toBe(true);
-		await page.press("O", "ctrlShift");
+		await page.press("Q", "ctrlShift");
 		await page.until(OPEN, "the new key opened search in files");
 		// Back as it was, for the other tests.
 		await page.evaluate(`${STORE}.savePreferences({ shortcuts: {} })`);

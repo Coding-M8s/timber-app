@@ -2,7 +2,8 @@ import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, createContext
 import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../../shared/layout";
 import type { SidePanelSide } from "../../shared/preferences";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
-import { OVERLAY_NOTE, SIDE_PANEL_VIEW_LABELS, railButtonId } from "../side-panel-format";
+import { isMac } from "../platform";
+import { OVERLAY_NOTE, SIDE_PANEL_VIEW_LABELS, railButtonId, takesSidePanelKey } from "../side-panel-format";
 import { chopsWidthAfterDrag, chopsWidthAfterKey } from "../shell";
 import { useAppState, useStore } from "../store/react";
 import { sidePanelShown, sidePanelView } from "../store/state";
@@ -300,4 +301,26 @@ function useOverlayDismiss(store: AppStore, overlay: boolean): void {
 		document.addEventListener("pointerdown", onPointerDown, true);
 		return () => document.removeEventListener("pointerdown", onPointerDown, true);
 	}, [store, overlay]);
+}
+
+/**
+ * Shows or hides a view from the keyboard, as its rail button does (issue
+ * 757), for a view whose key no other part of the window listens for, such
+ * as Bots and Workflows. It draws nothing. It listens on the window in the
+ * capture phase, so it hears the keys of a focused terminal too. The key is
+ * taken only when it can show or hide the panel.
+ */
+export function SidePanelShortcut({ view }: { view: SidePanelView }) {
+	const store = useStore();
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (!takesSidePanelKey(event, store.getState(), isMac(), view)) return;
+			event.preventDefault();
+			// A held chord shows or hides the panel once.
+			if (!event.repeat) toggleSidePanel(store, view);
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [store, view]);
+	return null;
 }

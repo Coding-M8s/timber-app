@@ -1,7 +1,7 @@
 import { ChopsPanel, ChopsShortcut } from "./components/ChopsPanel";
 import { FilesPanel, FilesShortcut } from "./components/FilesPanel";
 import { ChangesList, ChangesReader, ChangesShortcut } from "./components/ChangesList";
-import { SidePanelPlace, SidePanelResizer } from "./components/SidePanel";
+import { SidePanelPlace, SidePanelResizer, SidePanelShortcut } from "./components/SidePanel";
 import { SidePanelRail } from "./components/SidePanelRail";
 import { type BodyPart, RAIL_WIDTH, bodyArrangement, panelGeometry } from "./side-panel-format";
 import { Dialogs } from "./components/Dialogs";
@@ -23,7 +23,8 @@ import { sameThemeChoice } from "../shared/theme";
 import { TitleBar } from "./components/TitleBar";
 import { TerminalPathDrops, TerminalViewKeeper } from "./components/TerminalPanel";
 import { ChopsKeeper } from "./components/settings/ChopsSection";
-import { BotsPanel, BotsShortcut } from "./components/BotsPanel";
+import { BotsPanel } from "./components/BotsPanel";
+import { WorkflowsPanel } from "./components/WorkflowsPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
@@ -133,6 +134,7 @@ function sidePanel(view: SidePanelView) {
 	return view === "files" ? <FilesPanel key="files" />
 		: view === "changes" ? <ChangesList key="changes" />
 		: view === "bots" ? <BotsPanel key="bots" />
+		: view === "workflows" ? <WorkflowsPanel key="workflows" />
 		: <ChopsPanel key="chops" />;
 }
 
@@ -272,7 +274,8 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<SearchFilesShortcut />
 				<FilesShortcut />
 				<ChangesShortcut />
-				<BotsShortcut />
+				<SidePanelShortcut view="bots" />
+				<SidePanelShortcut view="workflows" />
 				<WorkspaceShortcuts />
 				<ChangesReader />
 				{children}

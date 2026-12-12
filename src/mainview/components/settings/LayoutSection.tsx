@@ -63,7 +63,7 @@ function SidePanelSideField({ sidebarSide }: { sidebarSide: SidebarSide }) {
 			))}
 			<ArrangementDrawing sidebar={sidebarSide} panel={sidePanelSide} />
 			<span id={hintId} className="field-hint">
-				Where Files, Changes, Chops, and Bots open, with their strip of buttons at the window's edge. Applied at once.
+				Where Files, Changes, Chops, Bots, and Workflows open, with their strip of buttons at the window's edge. Applied at once.
 				{sidebarSide === sidePanelSide && " On the sidebar's side, the panel sits between the window's edge and the sidebar."}
 			</span>
 		</fieldset>

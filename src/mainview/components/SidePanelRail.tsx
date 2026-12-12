@@ -16,7 +16,7 @@ import { SidePanelPlace, hideSidePanel, toggleSidePanel } from "./SidePanel";
 
 /*
  * The rail (issue 757): a strip of buttons at the window's edge on the side
- * panel's side, one for each view, Files, Changes, Chops, and Bots. A
+ * panel's side, one for each view, Files, Changes, Chops, Bots, and Workflows. A
  * button shows its view, switches to it, or hides the panel when its view
  * shows already. It never goes away, so it is also what brings a hidden
  * panel back. It is one Tab stop; Up, Down, Home, and End move between its
@@ -49,6 +49,13 @@ export const RAIL_ICONS: Readonly<Record<SidePanelView, ReactNode>> = {
 			<rect x="2.8" y="5" width="10.4" height="8" rx="2.2" />
 			<path d="M8 5V2.8M6 8.6v.8M10 8.6v.8M1.2 8.4v2M14.8 8.4v2" />
 			<circle cx="8" cy="2.4" r=".6" />
+		</svg>
+	),
+	workflows: (
+		<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+			<rect x="1.8" y="2" width="4.4" height="3.6" rx="1" />
+			<rect x="9.8" y="10.4" width="4.4" height="3.6" rx="1" />
+			<path d="M4 5.6v2.6c0 .9.7 1.6 1.6 1.6h4.2M8.6 8.4l1.4 1.4-1.4 1.4" />
 		</svg>
 	),
 };

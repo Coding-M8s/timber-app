@@ -48,13 +48,18 @@ export function needsRepository(dialog: DialogRequest): dialog is RepositoryDial
 	return REPOSITORY_DIALOGS.has(dialog.kind);
 }
 
+/** New worktree, keyed per mode, filled-in branch, and picked workflow, so another request starts from nothing. */
+function newWorktreeDialog(dialog: Extract<DialogRequest, { kind: "new-worktree" }>, repository: Repository) {
+	const { mode = "new", selector = "", workflow = "" } = dialog;
+	return <NewWorktreeDialog key={[repository.path, mode, selector, workflow].join("\n")} repository={repository} initialMode={mode} selector={selector} workflow={workflow === "" ? null : workflow} />;
+}
+
 /** A dialog shown only once its repository is listed and there. */
 export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Repository) {
 	switch (dialog.kind) {
 		case "new-worktree":
 			// Timber runs in the repository's folder, so the repository has to be listed and there.
-			// A key per mode and filled-in branch, so another request starts from nothing.
-			return <NewWorktreeDialog key={[repository.path, dialog.mode ?? "new", ...(dialog.selector === undefined ? [] : [dialog.selector])].join("\n")} repository={repository} initialMode={dialog.mode ?? "new"} {...(dialog.selector === undefined ? {} : { selector: dialog.selector })} />;
+			return newWorktreeDialog(dialog, repository);
 		case "restore-backup":
 		case "delete-backup": {
 			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per backup, so another one starts from nothing.

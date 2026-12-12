@@ -31,11 +31,11 @@ describe("palette shortcuts", () => {
 	test("every command with a key shows it, with Ctrl off macOS and Cmd on macOS", async () => {
 		const { state } = await sampleState();
 		expect(keys(state, false)).toEqual({
-			"action:quick-open": "Ctrl+P", "action:search-files": "Ctrl+Shift+F", "action:next-waiting": "Ctrl+Shift+J", "action:next-working": "Ctrl+Shift+M", "action:chops": "Ctrl+Shift+K", "action:run-chop": "Ctrl+Shift+T", "action:files": "Ctrl+Shift+E", "action:changes": "Ctrl+Shift+G", "action:bots": "Ctrl+Shift+B",
+			"action:quick-open": "Ctrl+P", "action:search-files": "Ctrl+Shift+F", "action:next-waiting": "Ctrl+Shift+J", "action:next-working": "Ctrl+Shift+M", "action:chops": "Ctrl+Shift+K", "action:run-chop": "Ctrl+Shift+T", "action:files": "Ctrl+Shift+E", "action:changes": "Ctrl+Shift+G", "action:bots": "Ctrl+Shift+B", "action:workflows": "Ctrl+Shift+O",
 			"action:new": "Ctrl+N", "action:terminal": "Ctrl+T", "action:settings": "Ctrl+,",
 		});
 		expect(keys(state, true)).toEqual({
-			"action:quick-open": "Cmd+P", "action:search-files": "Cmd+Shift+F", "action:next-waiting": "Cmd+Shift+J", "action:next-working": "Cmd+Shift+M", "action:chops": "Cmd+Shift+K", "action:run-chop": "Cmd+Shift+T", "action:files": "Cmd+Shift+E", "action:changes": "Cmd+Shift+G", "action:bots": "Cmd+Shift+B",
+			"action:quick-open": "Cmd+P", "action:search-files": "Cmd+Shift+F", "action:next-waiting": "Cmd+Shift+J", "action:next-working": "Cmd+Shift+M", "action:chops": "Cmd+Shift+K", "action:run-chop": "Cmd+Shift+T", "action:files": "Cmd+Shift+E", "action:changes": "Cmd+Shift+G", "action:bots": "Cmd+Shift+B", "action:workflows": "Cmd+Shift+O",
 			"action:new": "Cmd+N", "action:terminal": "Cmd+T", "action:settings": "Cmd+,",
 		});
 	});
@@ -154,7 +154,7 @@ describe("palette entries", () => {
 		const labels = entries.filter(entry => entry.kind === "action").map(entry => entry.label);
 		expect(labels).toEqual([
 			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Quick open a file", "Search in files", "Open in editor", "Set tag...", "Done", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now", "Set up Timber",
-			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Move side panel to the left", "Settings", "Add repository", "Open review link…",
+			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Show workflows", "Move side panel to the left", "Settings", "Add repository", "Open review link…",
 		]);
 	});
 

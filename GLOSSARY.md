@@ -64,6 +64,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Workflow.** A named workflow Timber offers for a repository: a name, a
   description, and an agent command, from the machine's defaults and the
   repository's `.timber.toml`. src/shared/workflows.ts, src/bun/workflows.ts.
+  The Workflows view of the side panel lists the selected worktree's
+  repository's workflows, to start a worktree with one or edit it in
+  Settings. src/mainview/components/WorkflowsPanel.tsx.
   Not the Workflow group of Settings, Shortcuts.
 - **Worktree.** A Git worktree as Timber lists it (`timber ls --json`), one
   row in the sidebar; the primary checkout is one too. It is known by its

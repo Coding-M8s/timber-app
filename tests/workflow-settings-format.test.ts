@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	WORKFLOWS_NEED_NEWER_TIMBER, describeWorkflow, rebasedWorkflows, undrawnWorkflowMessages, isEditableWorkflow, machineWorkflows, newWorkflowFields, settledWorkflows, valuesWithWorkflows, withHidden,
+	WORKFLOWS_NEED_NEWER_TIMBER, askedWorkflowForm, describeWorkflow, rebasedWorkflows, undrawnWorkflowMessages, isEditableWorkflow, machineWorkflows, newWorkflowFields, settledWorkflows, valuesWithWorkflows, withHidden,
 	withWorkflow, withoutWorkflow, workflowFieldsOf, workflowMessages, workflowNameNote, workflowNameProblem, workflowRows, workflowTableOf,
 } from "../src/mainview/workflow-settings-format";
 import type { TimberValues } from "../src/shared/timber-config";
@@ -168,5 +168,26 @@ describe("a workflow's messages no field shows", () => {
 	test("are shown at the top of its form, and those at its fields are not", () => {
 		const messages = ["workflows.x.editor is invalid", "workflows.x.agent.command is invalid", "workflows.x.post_create.0 is invalid", "workflows.x is invalid"];
 		expect(undrawnWorkflowMessages(messages, "x")).toEqual(["workflows.x.editor is invalid"]);
+	});
+});
+
+describe("the form Settings opens at, as from the Workflows view (issue 831)", () => {
+	test("a new workflow's form, empty", () => {
+		expect(askedWorkflowForm(OWN, { kind: "new" })).toEqual({ original: null, fields: newWorkflowFields() });
+	});
+
+	test("the form of one of the scope's own workflows, as read", () => {
+		expect(askedWorkflowForm(OWN, { kind: "edit", name: "review" })).toEqual({ original: "review", fields: workflowFieldsOf("review", OWN.review) });
+	});
+
+	test("none for a workflow the scope does not set, or hides, or cannot edit here", () => {
+		expect(askedWorkflowForm(OWN, { kind: "edit", name: "ship" })).toBeNull();
+		expect(askedWorkflowForm(OWN, { kind: "edit", name: "shared" })).toBeNull();
+		expect(askedWorkflowForm(false, { kind: "edit", name: "review" })).toBeNull();
+		expect(askedWorkflowForm(undefined, { kind: "edit", name: "review" })).toBeNull();
+	});
+
+	test("none, not even a new one, while `workflows = false` hides them all, as Settings' New workflow is off then", () => {
+		expect(askedWorkflowForm(false, { kind: "new" })).toBeNull();
 	});
 });
