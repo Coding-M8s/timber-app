@@ -1,9 +1,10 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { SidePanelView } from "../../shared/layout";
 import type { SidePanelSide } from "../../shared/preferences";
 import { shortcutChord } from "../../shared/shortcuts";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { isMac } from "../platform";
+import { describeRailMove, railButtonClass, railMoveItems } from "../rail-order";
 import {
 	HIDE_SIDE_PANEL_LABEL, RAIL_LABEL, SIDE_PANEL_SETTINGS_LABEL, SIDE_PANEL_SHORTCUTS,
 	ariaKeys, describeRailCount, moveSidePanelLabel, otherSide, railBadge, railButtonId, railButtonName, railCount, railKey, railTabStop, sidePanelAction, sidePanelButtonHint, sidePanelShortcut,
@@ -12,6 +13,7 @@ import { useAppState, useStore } from "../store/react";
 import { type AppState, offeredSidePanelViews, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
 import { onMenuKey } from "./menu-keys";
+import { useRailDrag } from "./rail-drag";
 import { SidePanelPlace, hideSidePanel, toggleSidePanel } from "./SidePanel";
 
 /*
@@ -21,6 +23,8 @@ import { SidePanelPlace, hideSidePanel, toggleSidePanel } from "./SidePanel";
  * shows already. It never goes away, so it is also what brings a hidden
  * panel back. It is one Tab stop; Up, Down, Home, and End move between its
  * buttons, and Shift+F10, the menu key, or a right-click opens its menu.
+ * Dragging a button, or Move up and Move down in its menu, puts the buttons
+ * in the person's own order (issue 832).
  */
 
 /** The icon of each view, drawn in the current color. Chops is Lucide's "axe" (ISC, licenses/lucide.txt). */
@@ -78,13 +82,14 @@ function RailTooltip({ state, view, side, top }: { state: AppState; view: SidePa
 	);
 }
 
-/** The rail's menu: move the panel to the other side, open its settings, and hide it while it shows. */
-function RailMenu({ store, state, side, top, onClose }: { store: AppStore; state: AppState; side: SidePanelSide; top: number; onClose: (focusBack: boolean) => void }) {
+/** The rail's menu: move the button it is for up or down (not when opened beside the buttons), move the panel to the other side, open its settings, and hide it while it shows. */
+function RailMenu({ store, state, side, top, view, onButton, onMove, onClose }: { store: AppStore; state: AppState; side: SidePanelSide; top: number; view: SidePanelView; onButton: boolean; onMove: (view: SidePanelView, views: readonly SidePanelView[]) => void; onClose: (focusBack: boolean) => void }) {
 	const list = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		list.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
 	}, []);
 	const items: { label: string; run: () => void }[] = [
+		...(onButton ? railMoveItems(offeredSidePanelViews(state), view).map(({ label, views }) => ({ label, run: () => onMove(view, views) })) : []),
 		{ label: moveSidePanelLabel(side), run: () => void store.savePreferences({ sidePanelSide: otherSide(side) }) },
 		{ label: SIDE_PANEL_SETTINGS_LABEL, run: () => store.openDialog({ kind: "settings", section: "layout" }) },
 		...(sidePanelShown(state) ? [{ label: HIDE_SIDE_PANEL_LABEL, run: () => hideSidePanel(store) }] : []),
@@ -133,10 +138,14 @@ interface RailButtonHandlers {
 	onRest: (view: SidePanelView, button: HTMLElement) => void;
 	onLeave: () => void;
 	onFocusVisible: (view: SidePanelView, button: HTMLElement) => void;
+	onPointerDown: (view: SidePanelView, event: ReactPointerEvent<HTMLElement>) => void;
+	onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
+	onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void;
+	onPointerCancel: () => void;
 }
 
-/** One button of the rail: its view's icon, its count on the corner, pressed while its view shows. */
-function RailButton({ state, view, pressed, tabStop, mac, on }: { state: AppState; view: SidePanelView; pressed: boolean; tabStop: boolean; mac: boolean; on: RailButtonHandlers }) {
+/** One button of the rail: its view's icon, its count on the corner, pressed while its view shows. `className` has the marks of a drag on it or beside it (`railButtonClass`). */
+function RailButton({ state, view, pressed, tabStop, mac, className, on }: { state: AppState; view: SidePanelView; pressed: boolean; tabStop: boolean; mac: boolean; className: string; on: RailButtonHandlers }) {
 	const count = railCount(state, view);
 	const badge = railBadge(count);
 	const chord = shortcutChord(state.preferences.shortcuts, SIDE_PANEL_SHORTCUTS[view]);
@@ -144,7 +153,7 @@ function RailButton({ state, view, pressed, tabStop, mac, on }: { state: AppStat
 		<button
 			id={railButtonId(view)}
 			type="button"
-			className="side-panel-rail-button"
+			className={className}
 			data-rail-view={view}
 			tabIndex={tabStop ? 0 : -1}
 			aria-label={railButtonName(view, count)}
@@ -154,6 +163,10 @@ function RailButton({ state, view, pressed, tabStop, mac, on }: { state: AppStat
 			aria-controls={pressed ? CHOPS_PANEL_ID : undefined}
 			onClick={() => on.onPress(view)}
 			onKeyDown={event => on.onKey(event, view)}
+			onPointerDown={event => on.onPointerDown(view, event)}
+			onPointerMove={on.onPointerMove}
+			onPointerUp={on.onPointerUp}
+			onPointerCancel={on.onPointerCancel}
 			onPointerEnter={event => on.onRest(view, event.currentTarget)}
 			onPointerLeave={on.onLeave}
 			onFocus={event => {
@@ -179,7 +192,8 @@ export function SidePanelRail({ side }: { side: SidePanelSide }) {
 	const rail = useRef<HTMLElement>(null);
 	const [stop, setStop] = useState<SidePanelView | null>(null);
 	const [tooltip, setTooltip] = useState<{ view: SidePanelView; top: number } | null>(null);
-	const [menu, setMenu] = useState<{ top: number; from: SidePanelView } | null>(null);
+	const [menu, setMenu] = useState<{ top: number; from: SidePanelView; onButton: boolean } | null>(null);
+	const [said, setSaid] = useState("");
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const tabStop = railTabStop(views, shown ? current : null, stop);
 
@@ -195,7 +209,7 @@ export function SidePanelRail({ side }: { side: SidePanelSide }) {
 	};
 	const openMenu = (view: SidePanelView, button: HTMLElement | null) => {
 		hideTooltip();
-		setMenu({ top: placeBeside(rail.current, button), from: view });
+		setMenu({ top: placeBeside(rail.current, button), from: view, onButton: button !== null });
 	};
 	const closeMenu = (focusBack: boolean) => {
 		const from = menu?.from;
@@ -212,12 +226,21 @@ export function SidePanelRail({ side }: { side: SidePanelSide }) {
 		hideTooltip();
 		hideSidePanel(store);
 	};
+	const arrange = (view: SidePanelView, moved: readonly SidePanelView[]) => {
+		// The button moves away from under its tooltip.
+		hideTooltip();
+		setStop(view);
+		setSaid(describeRailMove(moved, view));
+		void store.arrangeSidePanel(moved);
+	};
+	const dragging = useRailDrag(rail, views, arrange);
 	const on: RailButtonHandlers = {
-		onPress: view => {
+		...dragging.on,
+		onPress: view => dragging.unlessDragged(() => {
 			hideTooltip();
 			setStop(view);
 			toggleSidePanel(store, view, "rail");
-		},
+		}),
 		onKey: (event, view) => {
 			const action = railKey(event.key, event.shiftKey, views, view, hidesOnEscape);
 			if (action === null) return;
@@ -247,9 +270,10 @@ export function SidePanelRail({ side }: { side: SidePanelSide }) {
 				openMenu((button?.dataset.railView as SidePanelView | undefined) ?? tabStop ?? "files", button ?? null);
 			}}
 		>
-			{views.map(view => <RailButton key={view} state={state} view={view} pressed={shown && current === view} tabStop={view === tabStop} mac={mac} on={on} />)}
-			{tooltip !== null && menu === null && <RailTooltip state={state} view={tooltip.view} side={side} top={tooltip.top} />}
-			{menu !== null && <RailMenu store={store} state={state} side={side} top={menu.top} onClose={closeMenu} />}
+			{views.map(view => <RailButton key={view} state={state} view={view} pressed={shown && current === view} tabStop={view === tabStop} mac={mac} className={railButtonClass(views, view, dragging.drag)} on={on} />)}
+			{tooltip !== null && menu === null && dragging.drag === null && <RailTooltip state={state} view={tooltip.view} side={side} top={tooltip.top} />}
+			{menu !== null && <RailMenu store={store} state={state} side={side} top={menu.top} view={menu.from} onButton={menu.onButton} onMove={arrange} onClose={closeMenu} />}
+			<span className="visually-hidden" role="status" aria-live="polite">{said}</span>
 		</nav>
 	);
 }

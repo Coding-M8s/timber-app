@@ -28,7 +28,8 @@ import type { ListedFile } from "../../shared/worktree-file-list";
 import type { TextMatch } from "../../shared/worktree-text-search";
 import type { JumpPlace } from "../jump-history";
 import type { ReviewNote } from "../../shared/review";
-import { type Layout, SIDE_PANEL_RAIL_ORDER, type SidePanelView, defaultLayout } from "../../shared/layout";
+import { fullSidePanelOrder } from "../../shared/side-panel-order";
+import { type Layout, type SidePanelView, defaultLayout } from "../../shared/layout";
 import { type FileTreeState, emptyFileTree } from "../file-tree";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { IssueLookup } from "../../shared/issues";
@@ -815,6 +816,12 @@ export interface AppState {
 	 */
 	chopOrderAim: ChopArrangements | null;
 	/**
+	 * The order of the side panel's views the latest move asked for, shown
+	 * until its save answers, so quick moves add up. Null when none waits: the
+	 * saved `preferences.sidePanelOrder` shows (`shownSidePanelOrder`).
+	 */
+	sidePanelOrderAim: readonly SidePanelView[] | null;
+	/**
 	 * Chops just saved under new names, and the chop list shown when they
 	 * were saved. While that list still shows, under the old names, the
 	 * panel finds their places by the old names, so a renamed chop does not
@@ -1158,6 +1165,7 @@ export const initialState: AppState = {
 	statusHooks: null,
 	agentSkill: null,
 	chopOrderAim: null,
+	sidePanelOrderAim: null,
 	chopRenaming: null,
 	lastChops: {},
 	preferencesAtStart: null,
@@ -1245,9 +1253,15 @@ export function shownChopOrder(state: Pick<AppState, "chopOrderAim" | "preferenc
 	return state.chopOrderAim ?? state.preferences.chopOrder;
 }
 
-/** The views the side panel offers, in the order of its rail (`SIDE_PANEL_RAIL_ORDER`): the chops only while they are in use. */
+/** Every view of the side panel in the person's order, offered now or not: the one a waiting save asked for, or the saved one. */
+export function shownSidePanelOrder(state: Pick<AppState, "sidePanelOrderAim" | "preferences">): readonly SidePanelView[] {
+	return fullSidePanelOrder(state.sidePanelOrderAim ?? state.preferences.sidePanelOrder);
+}
+
+/** The views the side panel offers, in the order of its rail (`shownSidePanelOrder`): the chops only while they are in use. */
 export function offeredSidePanelViews(state: AppState): readonly SidePanelView[] {
-	return chopsEnabled(state) ? SIDE_PANEL_RAIL_ORDER : SIDE_PANEL_RAIL_ORDER.filter(view => view !== "chops");
+	const order = shownSidePanelOrder(state);
+	return chopsEnabled(state) ? order : order.filter(view => view !== "chops");
 }
 
 /**

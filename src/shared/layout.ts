@@ -121,8 +121,8 @@ export const DIFF_LAYOUTS: readonly DiffLayout[] = ["unified", "split"];
 export type SidePanelView = "chops" | "files" | "changes" | "bots" | "workflows";
 export const SIDE_PANEL_VIEWS: readonly SidePanelView[] = ["chops", "files", "changes", "bots", "workflows"];
 /**
- * The views in the rail's order, top to bottom, most used first. The one
- * place that order is kept, so a saved order of the person's own can sort it.
+ * The views in the rail's default order, top to bottom, most used first. The
+ * person's own order is the `sidePanelOrder` preference (./side-panel-order.ts).
  */
 export const SIDE_PANEL_RAIL_ORDER: readonly SidePanelView[] = ["files", "changes", "chops", "bots", "workflows"];
 

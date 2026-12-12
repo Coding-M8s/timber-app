@@ -190,9 +190,12 @@ change them here first when they change.
   remembers which one showed. There is one way to open each view: a strip
   of buttons, the rail, 44 pixels wide at the window's edge on the panel's
   side, always in sight, with Files, Changes, Chops, Bots, and Workflows
-  from the top (Chops only while "Use chops" is on). The order is one list
-  in the code (`SIDE_PANEL_RAIL_ORDER`), so a saved order of the person's
-  own can sort it later. A rail button shows its view, switches the panel to it,
+  from the top (Chops only while "Use chops" is on), or in the person's own
+  order (issue 832). Drag a button up or down to move it: a press becomes a
+  drag after a few pixels, so a click still shows or hides a view, a line
+  shows where it will land, and Escape puts the drag away. A view the saved
+  order does not name goes at the end, and Chops keeps its place while it
+  is off. A rail button shows its view, switches the panel to it,
   or, pressed while its view shows, hides the panel; the keyboard stays on
   the button. The rail is a vertical toolbar with one tab stop: Up, Down,
   Home, and End move between its buttons. Each button's tooltip, opening
@@ -204,7 +207,9 @@ change them here first when they change.
   button's corner up to 99, then "99+", with the full count in its tooltip
   and its name ("Bots, 2 need you"), and shows while the panel is hidden
   too; at 0 there is none. A right click, Shift+F10, or the menu key on
-  the rail opens a menu: "Move side panel to the left" (or right), "Side
+  the rail opens a menu: "Move up" and "Move down" for the button it is on,
+  each only where there is a place to go, with the keyboard staying on the
+  button that moved; "Move side panel to the left" (or right), "Side
   panel settings…", and "Hide side panel" while it shows. The title bar
   has no panel buttons. Ctrl+Shift+E (Cmd+Shift+E on macOS) shows or hides
   the files from any focus, Ctrl+Shift+G the changes, Ctrl+Shift+K the

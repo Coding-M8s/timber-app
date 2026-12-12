@@ -24,6 +24,10 @@ describe("the Settings search", () => {
 		]);
 	});
 
+	test("finds the order of the side panel's buttons (issue 832)", () => {
+		expect(rows("panel order")).toEqual(["setting: Side panel order (Appearance › Layout › Window)"]);
+	});
+
 	test("ignores case and needs every typed word, in any order", () => {
 		expect(rows("JIRA token")).toEqual([
 			"setting: Jira API token (Timber › Machine › Issue tracking)",

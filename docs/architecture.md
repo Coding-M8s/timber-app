@@ -2681,6 +2681,8 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   `takesSearchFocusKey`, `searchKeyPlace`, `followPick`) are unit tested,
   since the browser test's coverage does not reach Fallow.
 - **Sections today.** Layout: the side of the sidebar, left by default,
+  the side of the side panel and the order of its buttons (`sidePanelOrder`,
+  issue 832), both saved at once,
   where the title bar's agent status shows (`agentChipsPlace`, `"right"`
   by default, issue 783; `TitleBar` draws the waiting button and
   `WorkingAgents` after the logo for `"left"`, after the breadcrumb for
@@ -7727,11 +7729,21 @@ wrote and never mentioned can be found.
   the view. A layout saved before the Changes view reads as it was.
   `src/mainview/components/SidePanelRail.tsx` draws the rail, a vertical
   toolbar with a roving tab stop at the window's edge on the panel's side,
-  one button per view in `offeredSidePanelViews` order (Files, Changes,
-  Chops, Bots, Workflows; Chops only with "Use chops" on), which takes
-  `SIDE_PANEL_RAIL_ORDER` in `src/shared/layout.ts`, the one list of the
-  views' order, so a saved order can sort it later, its counts, tooltips, and
-  its menu (move to the other side, Side panel settings, Hide). Its words,
+  one button per view in `offeredSidePanelViews` order (Chops only with
+  "Use chops" on), its counts, tooltips, and its menu (Move up, Move down,
+  move to the other side, Side panel settings, Hide). The order is the
+  preference `sidePanelOrder` (issue 832), a list of views, empty by default
+  for the app's own order, `SIDE_PANEL_RAIL_ORDER` in `src/shared/layout.ts`
+  (Files, Changes, Chops, Bots, Workflows). Its rules are pure in
+  `src/shared/side-panel-order.ts`: `fullSidePanelOrder` puts a view the
+  saved order does not name at the end, `salvageSidePanelOrder` drops one
+  the app does not know, and `reorderShownViews` keeps the place of a view
+  that is not shown, such as Chops while off. The drag (`useRailDrag` in
+  `components/rail-drag.ts`), the menu, and "Side panel order" in Settings,
+  Layout (`SidePanelOrderField`) all call `store.arrangeSidePanel`, which
+  shows the new order at once as `sidePanelOrderAim`, saves it, and on a
+  failure puts the saved order back with a toast. Where a drag lands and the
+  menu's moves are pure in `src/mainview/rail-order.ts`. Its words,
   counts, ids, and keys are pure in `src/mainview/side-panel-format.ts`.
   The rail buttons call `toggleSidePanel(store, view, "rail")`, which keeps
   the keyboard on the button; the keys Ctrl+Shift+E, G, K, B, and O (Cmd on

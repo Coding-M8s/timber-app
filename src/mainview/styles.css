@@ -592,6 +592,32 @@ pre:focus-visible {
 	outline-offset: -2px;
 }
 
+/* A button being dragged, and the line where it will land (issue 832), in the 6 pixel gap between the buttons. */
+.side-panel-rail-button.dragging {
+	opacity: 0.5;
+	cursor: grabbing;
+}
+
+.side-panel-rail-button.drop-before::after,
+.side-panel-rail-button.drop-after::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--focus);
+	pointer-events: none;
+}
+
+.side-panel-rail-button.drop-before::after {
+	top: -4px;
+}
+
+.side-panel-rail-button.drop-after::after {
+	bottom: -4px;
+}
+
 /* Review notes in blue, bot items that need you in amber, as the rest of the app colors them. */
 .side-panel-rail-badge {
 	position: absolute;
@@ -12946,6 +12972,43 @@ pre:focus-visible {
 .settings-arrangement-rail {
 	width: 5px;
 	background: color-mix(in srgb, var(--behind) 80%, transparent);
+}
+
+/* Settings, Layout: the order of the rail's buttons (issue 832), one row for each view with its icon and its two buttons. */
+.settings-panel-order {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 220px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.settings-panel-order li {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.settings-panel-order li > svg {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	color: var(--text-3);
+}
+
+.settings-panel-order li > span {
+	flex: 1;
+}
+
+.settings-panel-order [aria-disabled="true"] {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.settings-panel-order-reset {
+	width: fit-content;
 }
 
 /* The side panel's body states (issue 757): grey rows while reading, an empty view, a failed read, and the toolbar's filter. */
