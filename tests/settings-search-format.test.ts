@@ -28,6 +28,12 @@ describe("the Settings search", () => {
 		expect(rows("panel order")).toEqual(["setting: Side panel order (Appearance › Layout › Window)"]);
 	});
 
+	test("finds who last changed the cursor's line by its label and by git blame (issue 856)", () => {
+		const found = "setting: Show who last changed the cursor's line (Workflow › Editor › File tabs)";
+		expect(rows("last changed")).toEqual([found]);
+		expect(rows("blame line")).toEqual([found]);
+	});
+
 	test("ignores case and needs every typed word, in any order", () => {
 		expect(rows("JIRA token")).toEqual([
 			"setting: Jira API token (Timber › Machine › Issue tracking)",

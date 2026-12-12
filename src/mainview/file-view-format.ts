@@ -2,7 +2,7 @@ import type { AppState, FileMode, FilePlace, FileView, UnsavedFileStep } from ".
 import type { Worktree } from "../shared/model";
 import { describeKeptRunning, describeQuitRequest } from "../shared/terminal";
 import { type ImageType, MAX_IMAGE_BYTES, imageAddress } from "../shared/image-files";
-import { type FileContent, MAX_FILE_BYTES, MAX_FILE_LINES, type WorktreeFileResult, type WorktreeFileWriteResult, editableText, isCompletePath, isMarkdownPath, lineEndingProblem, worktreeRelativePath } from "../shared/worktree-files";
+import { type FileContent, MAX_FILE_BYTES, MAX_FILE_LINES, type WorktreeFileResult, type WorktreeFileWriteResult, editableText, isCompletePath, isMarkdownPath, lineEndingProblem, textToSave, worktreeRelativePath } from "../shared/worktree-files";
 
 /**
  * A file tab's rules and words. Pure, so they can be tested without a
@@ -169,6 +169,19 @@ export function editableFileText(view: Pick<FileView, "result">): string | null 
 		editTexts.set(result.content, text);
 	}
 	return text;
+}
+
+/**
+ * The text an editor shows as Git should see it, with the file's own line
+ * endings: as it is on disk while nothing changed, so a file that mixes
+ * endings is not taken for changed, else as a save would write it. Null when
+ * the file was not read as text.
+ */
+export function shownTextForGit(view: Pick<FileView, "result">, shown: string): string | null {
+	const { result } = view;
+	if (result?.outcome !== "read" || result.content.kind !== "text") return null;
+	const { text } = result.content;
+	return shown === editableFileText(view) ? text : textToSave(text, shown);
 }
 
 /** Why a file outside the worktree shows read-only. */

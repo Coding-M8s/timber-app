@@ -271,6 +271,8 @@ export function createDesktopEngine(): Engine {
 		listWorktreeFiles: request => rpc.request.listWorktreeFiles(request, { maxRequestTime: 60_000 }),
 		// Past the main process's own time limit for a search (TEXT_SEARCH_MILLISECONDS) and the reading of the list before it.
 		searchWorktreeText: request => rpc.request.searchWorktreeText(request, { maxRequestTime: 60_000 }),
+		// Past the main process's own time limit (LINE_BLAME_MILLISECONDS) and the reading of the list before it.
+		blameLine: request => rpc.request.blameLine(request, { maxRequestTime: 60_000 }),
 		stopWorktreeTextSearch: () => rpc.send.stopWorktreeTextSearch({}),
 		watchWorktreeFolders: folders => rpc.send.watchWorktreeFolders({ folders }),
 		onWorktreeFolderChanged: folderChanges.add,

@@ -26,6 +26,7 @@ import type { WorktreeFileCreateRequest, WorktreeFileCreateResult } from "./new-
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "./worktree-files";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult, WorktreeFolderWatch } from "./worktree-folders";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
+import type { LineBlameRequest, LineBlameResult } from "./line-blame";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { WorktreeHandoff } from "./handoff";
 import type { Layout } from "./layout";
@@ -1409,6 +1410,17 @@ export interface Engine {
 	 * runs only as `git grep`, without optional locks. Safe to call again.
 	 */
 	searchWorktreeText(request: WorktreeTextSearchRequest): Promise<WorktreeTextSearchResult>;
+	/**
+	 * Who last changed one line of a file, and in which commit, for the text
+	 * editor's status line. `text` is what the editor shows now, so unsaved
+	 * edits never move the answer to another line. The same worktree and path
+	 * checks as `readWorktreeFile`. A new request for a file stops the one
+	 * before for it, which answers `stopped`. A file Git does not track, a
+	 * refusal, a failure, and a run past `LINE_BLAME_MILLISECONDS` are all
+	 * `unknown`, and show as nothing. Writes nothing; Git runs only as `git
+	 * blame`, without optional locks. Safe to call again.
+	 */
+	blameLine(request: LineBlameRequest): Promise<LineBlameResult>;
 	/** Stop the search in files still running, if any; it answers `stopped`. Nothing comes back. */
 	stopWorktreeTextSearch(): void;
 	/**

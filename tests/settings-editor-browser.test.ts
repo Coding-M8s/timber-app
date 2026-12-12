@@ -43,13 +43,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${choice("zed")} != null`, "Editor showed");
 		await page.evaluate(`${choice("zed")}.click()`);
 		await page.until(`${COMMAND}?.value === "zed"`, "Zed was chosen");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Command", "Preview"]);
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Command", "Preview", "File tabs"]);
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 
 		await page.evaluate(`${choice("none")}.focus()`);
 		await page.press(" ");
 		await page.until(`${COMMAND} == null`, "Command went away");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor"]);
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "File tabs"]);
 		// The keyboard moves on to Other, which brings Command back, still on the choice.
 		await page.press("ArrowUp");
 		await page.until(`${COMMAND} != null`, "Command came back");
@@ -86,6 +86,23 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${SAVE}.getAttribute("aria-disabled") === "false"`, "Save was offered");
 		await page.evaluate(`${SAVE}.click()`);
 		await page.until(`JSON.stringify(${STORE}.getState().preferences.editor) === ${JSON.stringify(JSON.stringify({ command: "code --wait", terminal: false }))}`, "the command was saved");
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("who last changed the cursor's line is on, and turns off and on at once, even while the command cannot be read", async () => {
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "editor" })`);
+		await page.until(`${choice("other")} != null`, "Editor showed");
+		await page.evaluate(`${choice("other")}.click()`);
+		await page.until(`${COMMAND} != null`, "Command showed");
+		await typeCommand(page, `code "x`);
+		const BLAME = `[...${PANEL}.querySelectorAll("label.check")].find(label => label.textContent.startsWith("Show who last changed the cursor's line")).querySelector("input")`;
+		expect(await page.evaluate<boolean>(`${BLAME}.checked`)).toBe(true);
+		await page.evaluate(`${BLAME}.click()`);
+		await page.until(`${STORE}.getState().preferences.showLineBlame === false`, "the switch was saved off");
+		await page.until(`${BLAME}.checked === false`, "the switch showed off");
+		expect(await page.evaluate<string>(`${COMMAND}.value`)).toBe(`code "x`);
+		await page.evaluate(`${BLAME}.click()`);
+		await page.until(`${STORE}.getState().preferences.showLineBlame === true`, "the switch was saved on");
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 });

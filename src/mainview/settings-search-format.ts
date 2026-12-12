@@ -6,6 +6,7 @@ import { wordsOf } from "../shared/issue-search";
 import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
 import type { SettingsSection } from "./store/state";
+import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-format";
 
 /**
@@ -82,7 +83,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	rendering: inGroup("Renderer", ["DMA-BUF renderer"]),
 	multiplexers: inGroup("Your multiplexers", []),
-	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }],
+	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }, { label: LINE_BLAME_TEXT.group }, { label: LINE_BLAME_TEXT.label, group: LINE_BLAME_TEXT.group, keywords: ["git blame", "author", "commit"] }],
 	agents: [
 		...inGroup("Your agents", ["Show plan limits"]),
 		...inGroup("Sessions", ["Put idle agents to sleep"]),
