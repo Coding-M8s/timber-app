@@ -15013,3 +15013,28 @@ Run on Linux x64 with Bun 1.4.5, over the mock engine:
   found". `bunx --no-install fallow audit --base origin/main`: "No
   introduced issues in 24 changed files".
 - Not run: the desktop app, macOS, and Windows. CI runs the full suite.
+
+## A clearer Rebase dialog
+
+Run on Linux on 2026-12-11, on the branch `clearer-rebase-dialog`.
+
+- `bun run test tests/rebase-dialog.test.tsx tests/rebase-dialog-browser.test.ts
+  tests/rebase-result.test.tsx tests/rebase-dialog-parts.test.ts
+  tests/rebase-send.test.tsx tests/base-format.test.ts tests/open-dialog.test.tsx
+  tests/app-shell.test.tsx tests/dialogs-parts.test.tsx
+  tests/settings-buttons-browser.test.ts
+  tests/rebase-conflicts-settings-browser.test.ts tests/phone-action-plan.test.ts
+  tests/adopt-worktree.test.tsx tests/set-base.test.tsx tests/feedback.test.tsx
+  tests/pull-request-create.test.tsx tests/start-work.test.tsx
+  tests/changes-quiet-browser.test.ts`: 406 pass, 0 fail.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
+  found". `bunx --no-install fallow audit --base origin/main`: "No issues in
+  16 changed files".
+- Looked at in Chromium over the mock engine, at 1280 by 800 in the default
+  dark theme: local changes, clean, refused, stopped on conflicts, no saved
+  base, a commit base, and a base Timber cannot use; in the default light
+  theme, the form and the conflicts with Send to agent; and at 900 by 420,
+  where the dialog opened scrolled to its top and a long branch name was cut
+  short.
+- Not run: the desktop app, a rebase by the real Timber from this dialog,
+  macOS, Windows, and the full suite (CI runs it).

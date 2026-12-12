@@ -117,18 +117,3 @@ export function describeRowTitle(worktree: { path: string; base: SavedBase | nul
 	const base = describeSavedBase(worktree.base);
 	return [worktree.path, ...[base?.text, issue].filter(part => part != null).map(part => `(${part})`)].join(" ");
 }
-
-/** What the Rebase dialog says about the saved base, above its Onto field. Null when Timber did not report one. */
-export function describeRebaseBase(base: SavedBase | null): { text: string; warning: boolean } | null {
-	if (base === null) return null;
-	switch (base.kind) {
-		case "assigned":
-			return { text: `Timber saved ${savedBaseSelector(base.ref)} as the base of this worktree, so Onto starts from it.`, warning: false };
-		case "commit":
-			return { text: `Timber saved commit ${shortCommit(base.commit)} as the base of this worktree, so Onto starts from its full hash.`, warning: false };
-		case "unassigned":
-			return { text: "No saved base: Timber has none for this worktree. With Onto left empty, Timber picks a base from its settings.", warning: false };
-		case "invalid":
-			return { text: `${describeInvalidBase(base.reason)} Onto is left empty. Timber decides whether a base given here can replace it.`, warning: true };
-	}
-}

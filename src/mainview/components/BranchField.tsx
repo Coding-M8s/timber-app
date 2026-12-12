@@ -13,6 +13,17 @@ export function matchBranches(branches: readonly BranchSuggestion[], text: strin
 	return query === "" ? [...branches] : branches.filter(branch => branch.selector.toLowerCase().includes(query));
 }
 
+/**
+ * The branches a field in browse mode lists: every one, with the saved base
+ * first, until the person types (`typed`), then those that match as usual.
+ * A field that starts filled in would otherwise list only its own value.
+ */
+export function browsedBranches(branches: readonly BranchSuggestion[], text: string, typed: boolean, savedBase: string): BranchSuggestion[] {
+	const matches = matchBranches(branches, typed ? text : "");
+	const isSaved = (branch: BranchSuggestion) => branch.selector === savedBase;
+	return [...matches.filter(isSaved), ...matches.filter(branch => !isSaved(branch))];
+}
+
 /** The next option to mark when an arrow key is pressed. `active` is -1 when none is marked. Wraps around. */
 export function stepActive(active: number, step: 1 | -1, count: number): number {
 	if (count === 0) return -1;
@@ -50,6 +61,12 @@ interface BranchFieldProps {
 	 * worktree's modes do, passes false.
 	 */
 	autoFocus?: boolean;
+	/**
+	 * Given, the field lists every branch until the person types, with the one
+	 * in the field checked and `savedBase` (empty for none) first and named as
+	 * such. For a field that starts filled in, as Rebase's Onto.
+	 */
+	browse?: { savedBase: string };
 }
 
 /** What the box under the field says in place of a list: reading, unreadable, or nothing to show. */
@@ -64,28 +81,41 @@ function BranchNote({ branches, shown }: { branches: readonly BranchSuggestion[]
 	);
 }
 
+/** What the field lists: what matches the text, or in browse mode see `browsedBranches`. */
+function listedBranches(branches: BranchFieldProps["branches"], value: string, typed: boolean, browse: BranchFieldProps["browse"]): BranchSuggestion[] {
+	if (!branches) return [];
+	return browse ? browsedBranches(branches, value, typed, browse.savedBase) : matchBranches(branches, value);
+}
+
+const optionClass = (active: boolean, chosen: boolean) => `branch-option${active ? " active" : ""}${chosen ? " chosen" : ""}`;
+
 /**
  * A text field with the repository's branches listed under it for picking.
  * The list is only a help: it narrows as the person types, and whatever is
  * typed is used as it is, whether or not a branch matches. Arrow keys move
  * through the list and Enter takes the marked branch.
  */
-export function BranchField({ label, value, onChange, branches, disabled = false, autoFocus }: BranchFieldProps) {
+export function BranchField({ label, value, onChange, branches, disabled = false, autoFocus, browse }: BranchFieldProps) {
 	const inputId = useId();
 	const listId = useId();
 	const list = useRef<HTMLUListElement>(null);
 	const [marked, setMarked] = useState(-1);
-	const matches = branches ? matchBranches(branches, value) : [];
+	// Whether the text was typed since the last pick, so browse mode knows to narrow the list.
+	const [typed, setTyped] = useState(false);
+	const matches = listedBranches(branches, value, typed, browse);
 	const shown = matches.slice(0, SHOWN_BRANCHES);
 	const active = marked < shown.length ? marked : -1;
+	const chosen = browse ? shown.findIndex(branch => branch.selector === value.trim()) : -1;
+	const inSight = active >= 0 ? active : chosen;
 
 	useEffect(() => {
-		if (active >= 0) list.current?.children[active]?.scrollIntoView({ block: "nearest" });
-	}, [active]);
+		if (inSight >= 0) list.current?.children[inSight]?.scrollIntoView({ block: "nearest" });
+	}, [inSight]);
 
 	const pick = (branch: BranchSuggestion) => {
 		if (disabled) return;
 		onChange(branch.selector);
+		setTyped(false);
 		setMarked(-1);
 	};
 
@@ -98,7 +128,8 @@ export function BranchField({ label, value, onChange, branches, disabled = false
 		if (action.kind === "pick") return pick(shown[active]!);
 		const count = shown.length;
 		// From the latest mark, so two quick presses move two steps.
-		setMarked(current => stepActive(current < count ? current : -1, action.step, count));
+		// With none marked, browse mode starts from the branch in the field.
+		setMarked(current => stepActive(current >= 0 && current < count ? current : chosen, action.step, count));
 	};
 
 	return (
@@ -119,6 +150,7 @@ export function BranchField({ label, value, onChange, branches, disabled = false
 				value={value}
 				onChange={event => {
 					setMarked(-1);
+					setTyped(true);
 					onChange(event.target.value);
 				}}
 				onKeyDown={onKeyDown}
@@ -133,13 +165,13 @@ export function BranchField({ label, value, onChange, branches, disabled = false
 								id={`${listId}-${index}`}
 								role="option"
 								aria-selected={index === active}
-								className={index === active ? "branch-option active" : "branch-option"}
+								className={optionClass(index === active, index === chosen)}
 								// Keeps the focus in the text field, so typing goes on after a pick.
 								onMouseDown={event => event.preventDefault()}
 								onClick={() => pick(branch)}
 							>
 								<span className="branch-name">{branch.selector}</span>
-								<span className="branch-kind">{branch.kind}</span>
+								<span className="branch-kind">{browse && branch.selector === browse.savedBase ? `saved base, ${branch.kind}` : branch.kind}</span>
 							</li>
 						))}
 						{matches.length > shown.length && (

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { BranchField, SHOWN_BRANCHES, matchBranches, stepActive, suggestionKeyAction } from "../src/mainview/components/BranchField";
+import { BranchField, SHOWN_BRANCHES, browsedBranches, matchBranches, stepActive, suggestionKeyAction } from "../src/mainview/components/BranchField";
 import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { existingBranchMode } from "../src/mainview/components/worktree-modes/existing-branch";
@@ -652,5 +652,20 @@ describe("the two modes together", () => {
 		expect(markup).toContain("chore/update-deps has its worktree, and it is selected in the list.");
 		expect(form.getState()).toMatchObject({ selector: SPARE, kept: { created: true } });
 		expect(mode().command).toBe(`timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- ${SPARE}`);
+	});
+});
+
+describe("browsedBranches", () => {
+	const branches = [{ selector: "refs/heads/main", kind: "local" }, { selector: "origin/next", kind: "remote" }, { selector: "origin/main", kind: "remote" }] as const;
+	const names = (text: string, typed: boolean, saved: string) => browsedBranches(branches, text, typed, saved).map(branch => branch.selector);
+
+	test("lists every branch until the person types, the saved base first", () => {
+		expect(names("origin/main", false, "origin/main")).toEqual(["origin/main", "refs/heads/main", "origin/next"]);
+		expect(names("origin/main", false, "")).toEqual(["refs/heads/main", "origin/next", "origin/main"]);
+	});
+
+	test("typing narrows it as usual", () => {
+		expect(names("main", true, "origin/main")).toEqual(["origin/main", "refs/heads/main"]);
+		expect(names("nothing", true, "origin/main")).toEqual([]);
 	});
 });

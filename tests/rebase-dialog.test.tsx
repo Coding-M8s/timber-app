@@ -4,8 +4,8 @@ import { App } from "../src/mainview/App";
 import { RebaseDialogView, type RebaseDialogViewProps, rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import {
-	REBASE_DIRTY_NOTE, RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, SEND_NOTE_HINT, SEND_TO_AGENT, SEND_TO_AGENT_TITLE, SEND_TO_AGENT_WHY,
-	type RebaseConflicts, type SendReason, resolveChoice,
+	RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, SEND_NOTE_HINT, SEND_TO_AGENT, SEND_TO_AGENT_TITLE, SEND_TO_AGENT_WHY,
+	type RebaseConflicts, type SendReason, describeDirty, describeOnto, describeRewrites, ontoBases, rebasePlan, resolveChoice,
 } from "../src/mainview/rebase-format";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
@@ -62,9 +62,13 @@ describe("the Rebase dialog", () => {
 	test("files the list shows get Timber's refusal named beforehand, without blocking", () => {
 		const dirty: Worktree = { ...feature, changes: { kind: "known", modified: ["a.ts"], untracked: [] } };
 		const clean: Worktree = { ...feature, changes: { kind: "known", modified: [], untracked: [] } };
-		expect(render({ worktree: dirty })).toContain(REBASE_DIRTY_NOTE.slice(0, 40));
+		expect(describeDirty(dirty)).toBe("1 modified file here. Timber refuses to rebase until they are committed or moved away.");
+		expect(render({ worktree: dirty })).toContain(describeDirty(dirty)!);
+		// Said first, before the fields.
+		expect(render({ worktree: dirty }).indexOf("rebase-warning")).toBeLessThan(render({ worktree: dirty }).indexOf("Onto"));
 		expect(render({ worktree: dirty })).not.toMatch(/<button type="submit" class="button primary" disabled="">/);
-		expect(render({ worktree: clean })).not.toContain(REBASE_DIRTY_NOTE.slice(0, 40));
+		expect(describeDirty(clean)).toBeNull();
+		expect(render({ worktree: clean })).not.toContain("rebase-warning");
 	});
 
 	test("before it runs, nothing in it says how a rebase went", () => {
@@ -113,7 +117,7 @@ describe("the Rebase dialog", () => {
 	test("Onto starts as the saved base: a remote one by remote and branch, a local one by its full ref", async () => {
 		const remote = await opened(FEATURE);
 		expect(ontoValue(remote.markup)).toBe("origin/main");
-		expect(remote.markup).toContain("Timber saved origin/main as the base of this worktree");
+		expect(remote.markup).toContain("Moves this branch&#x27;s 4 commits on top of origin/main, which has 1 commit this branch does not.");
 
 		const local = await opened("/work/timber-worktrees/spike-new-idea");
 		expect(local.worktree.base).toEqual({ kind: "assigned", ref: "refs/heads/main" });
@@ -125,7 +129,7 @@ describe("the Rebase dialog", () => {
 		const worktree: Worktree = { ...feature, base: { kind: "commit", commit: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432" } };
 		const markup = render({ worktree, onto: initialOnto(worktree.base) });
 		expect(ontoValue(markup)).toBe("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432");
-		expect(markup).toContain("Timber saved commit 9f8e7d6 as the base of this worktree, so Onto starts from its full hash.");
+		expect(markup).toContain("Commit 9f8e7d6, the base saved for this worktree, by its full hash.");
 		expect(markup).toContain(`timber rebase --base 9f8e7d6c5b4a39281706f5e4d3c2b1a098765432 --result-file &lt;temporary file&gt; -- ${FEATURE}`);
 	});
 
@@ -147,8 +151,55 @@ describe("the Rebase dialog", () => {
 		const markup = render({ worktree: { ...feature, base: null } });
 		expect(markup).not.toContain("saved-base-warning");
 		expect(markup).not.toContain("No saved base");
-		expect(markup).not.toContain("as the base of this worktree");
+		expect(markup).not.toContain("saved for this worktree");
 		expect(markup).toContain(`timber rebase --result-file &lt;temporary file&gt; -- ${FEATURE}`);
+	});
+});
+
+describe("what the Rebase dialog says about the base", () => {
+	const saved = (change: Partial<Worktree> = {}): Worktree => ({ ...feature, ...change });
+	const bases = [{ selector: "refs/heads/main", kind: "local" }, { selector: "origin/main", kind: "remote" }, { selector: "origin/next", kind: "remote" }] as const;
+
+	test("counts show only for the saved base, which is all the list counted against", () => {
+		expect(rebasePlan(saved(), "origin/main")).toEqual({
+			base: "origin/main", counts: { ahead: 4, behind: 1 },
+			sentence: "Moves this branch's 4 commits on top of origin/main, which has 1 commit this branch does not. This was counted at the last fetch; Timber fetches it again first.",
+		});
+		expect(rebasePlan(saved(), "origin/next")).toEqual({ base: "origin/next", counts: null, sentence: "Moves this branch's commits on top of origin/next." });
+		expect(rebasePlan(saved(), " ")).toEqual({ base: null, counts: null, sentence: "Moves this branch's commits on top of the base Timber chooses." });
+		expect(rebasePlan(saved({ baseCounts: { kind: "unreadable" } }), "origin/main").counts).toBeNull();
+	});
+
+	test("a local base makes no claim about a fetch, and one with nothing new says so", () => {
+		const local = saved({ base: { kind: "assigned", ref: "refs/heads/main" }, baseCounts: { kind: "counted", ahead: 1, behind: 0 } });
+		expect(rebasePlan(local, "refs/heads/main").sentence).toBe("This branch already has every commit of main.");
+		expect(rebasePlan({ ...local, baseCounts: { kind: "counted", ahead: 0, behind: 2 } }, "refs/heads/main").sentence).toBe("Moves this branch up to main, which has 2 commits this branch does not.");
+	});
+
+	test("the line under Onto follows the field, and is left out when the list names the saved base", () => {
+		const { base } = saved();
+		expect(describeOnto(base, "origin/main", bases)).toBeNull();
+		expect(describeOnto(base, "origin/main", null)).toBe("The base saved for this worktree.");
+		expect(describeOnto(base, "origin/next", bases)).toBe("Timber fetches it first, and saves it as this worktree's base for next time.");
+		expect(describeOnto(base, "refs/heads/main", bases)).toBe("Timber saves it as this worktree's base for next time.");
+		expect(describeOnto(base, "", bases)).toBe("Left empty, Timber chooses, starting with the saved base, origin/main.");
+		expect(describeOnto(null, "", bases)).toBe("Left empty, Timber chooses the base.");
+	});
+
+	test("a force push is named only when commits will move and some are on the upstream", () => {
+		const rewrites = (change: Partial<Worktree> = {}, onto = "origin/main") => describeRewrites(saved(change).sync, rebasePlan(saved(change), onto));
+		expect(rewrites()).toContain("Some are already on origin/feat/github-issue-lookup");
+		const { sync } = saved();
+		if (sync?.kind !== "tracking") throw new Error("unreachable");
+		for (const change of [{ sync: { ...sync, ahead: 4 } }, { sync: { kind: "unpublished" } as const }, { baseCounts: null }, { baseCounts: { kind: "counted", ahead: 4, behind: 0 } as const }]) expect(rewrites(change)).not.toContain("force push");
+		// Another base, or none, was never counted against, so nothing is said about it.
+		for (const onto of ["origin/next", ""]) expect(rewrites({}, onto)).not.toContain("force push");
+	});
+
+	test("the worktree's own branch is not offered, and a list not read stays so", () => {
+		expect(ontoBases({ branch: "main" }, bases)!.map(branch => branch.selector)).toEqual(["origin/main", "origin/next"]);
+		expect(ontoBases({ branch: "main" }, null)).toBeNull();
+		expect(ontoBases({ branch: "main" }, undefined)).toBeUndefined();
 	});
 });
 
@@ -188,21 +239,27 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 		<RebaseDialogView worktree={feature} path={FEATURE} bases={[]} onto="" onOnto={() => {}} submission={{ running: false, failure: null }} onSubmit={() => {}} onClose={() => {}} conflicts={conflicts} {...change} />,
 	);
 
-	test("the conflicts view shows the optional note, the command it runs, and the agent button beside Open a terminal here", () => {
+	test("the conflicts view shows the optional note, the command it runs, and the agent button apart from Open a terminal here", () => {
 		const markup = view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null } });
 		expect(markup).toContain(RESOLVE_NOTE_LABEL);
 		expect(markup).toContain(`<textarea`);
 		expect(markup).toContain(`maxLength="${RESOLVE_NOTE_LIMIT}"`);
 		expect(markup).toContain(`timber rebase --resolve -- ${FEATURE}`);
-		expect(markup).toMatch(/>Resolve with Claude Code<\/button><button type="button" class="button primary">Open a terminal here</);
+		const [yourself, agent] = [markup.indexOf("Resolve it yourself"), markup.indexOf("Let an agent resolve it")];
+		const between = markup.slice(yourself, agent);
+		expect(yourself).toBeGreaterThan(-1);
+		expect(between).toContain('class="button primary">Open a terminal here<');
+		expect(between).not.toContain("Resolve with Claude Code");
+		expect(markup.slice(agent)).toContain(">Resolve with Claude Code</button>");
 		expect(markup).toContain(`aria-disabled="false" title="${RESOLVE_WITH_AGENT_TITLE}"`);
 		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null }, note: "Keep the tests" })).toContain(`timber rebase --resolve &#x27;--resolve-note=Keep the tests&#x27; -- ${FEATURE}`);
 	});
 
-	test("an agent button that is off stays focusable, with its reason as the tooltip, and Open a terminal here still works", () => {
+	test("an agent button that is off stays focusable, with its reason as the tooltip and in the open, and Open a terminal here still works", () => {
 		const markup = view({ resolve: { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.timber, send: null } });
 		expect(markup).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.timber}">Resolve with AI</button>`);
 		expect(markup).toContain('<button type="button" class="button primary">Open a terminal here</button>');
+		expect(markup).toContain(`role="note">${RESOLVE_BLOCKED.timber}</p>`);
 		// Before the dialog has read Timber's settings, it is off too.
 		expect(view({})).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.reading.replaceAll("'", "&#x27;")}">Resolve with AI</button>`);
 		// A note Timber would refuse keeps it off.

@@ -9193,13 +9193,22 @@ notice instead.
   Timber chooses, starting with the base it saved for the worktree.
 - **Starting from the saved base.** The field starts as the worktree's saved
   base in that same form (`initialOnto`), as the list had it when the dialog
-  opened, and a line above the field says so. Only a base Timber reported as
+  opened, and the list names it "saved base" (`BranchField`'s `browse`, which
+  lists every branch until the person types: `browsedBranches`). Only a base Timber reported as
   assigned or as a commit is filled in, a commit by its full hash, since
-  Timber refuses an abbreviated one; the line names it as `a1b2c3d`. A
+  Timber refuses an abbreviated one; the line under the
+  field names it as `a1b2c3d` (`describeOnto`). A
   worktree with no saved base says "No saved base",
   invalid metadata shows Timber's reason as a warning, and both leave the
   field empty, as does a Timber that reports no base, for which the dialog
   says nothing. What the person types after that stays.
+- **The plan.** The picture and sentence above Onto come from `rebasePlan`
+  in `src/mainview/rebase-format.ts`. Its counts are the list's
+  (`Worktree.baseCounts`), so they show only while Onto is the saved base;
+  the app runs no Git command to count against another one.
+  `describeRewrites` names the upstream only when those counts show commits
+  to move onto, and more commits the base lacks than commits to push, so
+  some of them must be there.
 - **One source for the command.** `rebaseResultArguments` in
   `src/shared/timber-rebase.ts` builds
   `rebase [--base <ref>] --result-file <path> -- <registered path>`. The
@@ -9239,9 +9248,10 @@ notice instead.
   anything says so.
   `presentRebase` in `src/mainview/rebase-format.ts` maps each answer to what
   the dialog does, and is tested without a window.
-- **Conflicts.** The dialog switches to a list of every conflicted file,
-  what Timber printed in a details area, and the way out: Git paused the
-  rebase and it was left exactly as Git left it. The app runs no Git command
+- **Conflicts.** The dialog switches to a list of every conflicted file, the
+  two ways on, and what Timber printed in a details area
+  (`src/mainview/components/RebaseConflictsView.tsx`). The rebase was left
+  exactly as Git left it. The app runs no Git command
   on conflicts, so the pause stays until the person runs `git rebase
   --continue` or `git rebase --abort` themselves. "Open a terminal here"
   starts a plain shell session in the worktree (the store's `openTerminalIn`,
