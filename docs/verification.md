@@ -14949,3 +14949,38 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.56.1, over the mock engine:
   without a window in tests/new-workflow.test.tsx.
 - Not run: the desktop app, macOS, Windows, the full suite (CI runs it),
   and a save from the view through a real Timber.
+
+## Claude Code comes back in its newest conversation (issue 761)
+
+Run on Linux x64 with Bun 1.4.5 and Claude Code 2.1.346:
+
+- By hand, with a script over the app's own `createTerminalSessions`,
+  `createSessionLayout`, `readForeground`, and `conversationOfProcess`, not
+  the desktop window: three sessions of one `claude --model haiku` row in
+  one worktree, each in its own pseudo-terminal. The first got a message and
+  `/clear` three times, then one more message. The second got one message.
+  The third got one, then `/resume <the first's first id>`.
+  `sessions/<pid>.json` named the new id after each `/clear` and after the
+  `/resume`. The save at quit wrote the first's fourth id, the second's
+  only id, and the first's first id for the third. A second process read
+  that file and opened the three: each showed the messages of its own
+  conversation and no other.
+- `/clear` with no message after it, then a save: Claude Code 2.1.346 had
+  already written the new conversation's file, so the new id was saved.
+- `claude` on this machine is a script that replaces itself with Claude
+  Code (`exec`), so the session's process was Claude Code itself. The
+  script ran with `CLAUDE_CONFIG_DIR` set, as a row's Config folder sets it.
+- In a temporary repository with two linked worktrees, `/resume` with the id
+  of a conversation from the other worktree answered "was not found" and
+  stayed where it was, while `claude --resume <id>` did open it.
+- `bun run test` with tests/session-layout.test.ts,
+  session-layout-split.test.ts, agent-conversations.test.ts,
+  agent-conversations-split.test.ts, and kept-sessions.test.ts: 200 passed,
+  0 failed. Before the change, the new tests of a session that moved
+  failed. session-sleep.test.ts, terminals-kept.test.ts, and
+  terminals.test.ts: 211 passed, 0 failed.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
+  found". `bunx --no-install fallow audit --base origin/main`: "No
+  introduced issues in 5 changed files".
+- Not run: quitting and reopening the desktop app itself, macOS, Windows,
+  and the full suite (CI runs it).

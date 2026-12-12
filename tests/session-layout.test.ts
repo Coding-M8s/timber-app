@@ -780,12 +780,13 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 		live = [shell("1", 100), claude("2", "w1", { pid: 300 })];
 		typedLayout({}, { byProcess: () => TWO_ID }).save();
 		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "agent", agent: "Claude Code", conversation: CLAUDE }]);
-		expect(seen).toEqual([{ leaders: [100], self: [] }]);
+		// The agent is read by its own process, apart from the typed ones.
+		expect(seen).toEqual([{ leaders: [100], self: [] }, { leaders: [], self: [300] }]);
 	});
 	const TWO_ID = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a99";
 
-	test("nothing is read when no terminal runs", () => {
-		live = [claude("1", "w1")];
+	test("nothing is read when no terminal runs, nor an agent that was given its conversation's id", () => {
+		live = [codex("1", "w1")];
 		typedLayout({}).save();
 		expect(seen).toEqual([]);
 	});
@@ -1093,6 +1094,121 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			typedLayout({ 300: [program(300, ["codex", "/review"])], 301: [program(301, ["vim"])] }, { findTyped: () => FOUND }).save();
 			expect(await saved()).toBeUndefined();
 		});
+	});
+});
+
+// A process is read from /proc on Linux only, and these use POSIX paths.
+describe.skipIf(process.platform === "win32")("a Claude Code the app started that moved to another conversation (issue 761)", () => {
+	const FIRST = CLAUDE;
+	const SECOND = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a12";
+	const THIRD = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a13";
+	/** The process of the session led by `pid`, as /proc would give it. */
+	const own = (pid: number, more: Partial<ForegroundProcess> = {}): ForegroundProcess => ({
+		pid, parent: 0, argv: ["claude", "--session-id", FIRST], realPath: "/usr/bin/claude", cwd: "/r/w1", environment: {}, startedAt: 20_000, startTicks: String(pid * 10), ...more,
+	});
+	/** A layout where each process's own file names the conversation in `now`, by process id. */
+	function moved(now: Record<number, string | null>, more: Partial<SessionLayoutDependencies> = {}) {
+		return layout({
+			foreground: (leaders, self) => new Map([...leaders, ...self].map(pid => [pid, [own(pid)]])),
+			byProcess: (_store, process) => now[process.pid] ?? null,
+			agents: () => [],
+			environment: { HOME: "/home/a" },
+			home: "/home/a",
+			...more,
+		});
+	}
+	const conversations = async () => (await reopened())?.worktrees.w1!.sessions.map(saved => saved.kind === "agent" ? saved.conversation ?? null : saved.typed?.conversation ?? "shell");
+
+	test("after /clear or /resume it is saved as the same agent, in the conversation it is in at quit", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		const asked: unknown[] = [];
+		moved({}, { byProcess: (store, process, folder) => (asked.push([store, process, folder]), SECOND) }).save();
+		expect((await reopened())?.worktrees.w1!.sessions).toEqual([{ kind: "agent", agent: "Claude Code", conversation: SECOND }]);
+		expect(asked).toEqual([["claude-projects", { pid: 100, startTicks: "1000", cwd: "/r/w1" }, "/home/a/.claude"]]);
+	});
+
+	test("one that never changed conversation keeps the one from its start", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		moved({ 100: FIRST }).save();
+		expect(await conversations()).toEqual([FIRST]);
+	});
+
+	test("one that left its first conversation before writing it is saved in the one it went to", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		moved({ 100: SECOND }, { exists: (_store, id) => id !== FIRST }).save();
+		expect(await conversations()).toEqual([SECOND]);
+	});
+
+	test("with no answer from its process file it keeps the id the app gave", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		moved({ 100: null }).save();
+		expect(await conversations()).toEqual([FIRST]);
+	});
+
+	test("a lookup or a process read that throws keeps the id the app gave", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		moved({}, { byProcess: () => { throw new Error("unreadable"); } }).save();
+		expect(await conversations()).toEqual([FIRST]);
+		moved({ 100: SECOND }, { foreground: () => { throw new Error("no proc"); } }).save();
+		expect(await conversations()).toEqual([FIRST]);
+		expect(warnings).toEqual([]);
+	});
+
+	test("a process that is gone, has no start or folder, or runs in another folder is not looked up", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		for (const processes of [[], [own(100, { startTicks: null })], [own(100, { cwd: null })], [own(100, { cwd: "/r/other" })]]) {
+			moved({ 100: SECOND }, { foreground: () => new Map([[100, processes]]) }).save();
+			expect(await conversations()).toEqual([FIRST]);
+		}
+	});
+
+	test("a conversation that is not there is not taken", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		moved({ 100: SECOND }, { exists: (_store, id) => id !== SECOND }).save();
+		expect(await conversations()).toEqual([FIRST]);
+	});
+
+	test("two in one worktree each keep their own, also when one went to the conversation the other left", async () => {
+		live = [claude("1", "w1", { pid: 100 }), claude("2", "w1", { pid: 200, conversation: SECOND })];
+		moved({ 100: FIRST, 200: THIRD }).save();
+		expect(await conversations()).toEqual([FIRST, THIRD]);
+		moved({ 100: SECOND, 200: THIRD }).save();
+		expect(await conversations()).toEqual([SECOND, THIRD]);
+	});
+
+	test("a conversation two sessions are in is never saved twice", async () => {
+		live = [claude("1", "w1", { pid: 100 }), claude("2", "w1", { pid: 200, conversation: SECOND })];
+		// Both went to the same one: each keeps the one from its start.
+		moved({ 100: THIRD, 200: THIRD }).save();
+		expect(await conversations()).toEqual([FIRST, SECOND]);
+		// One went to the other's, which is still in it.
+		moved({ 100: SECOND, 200: SECOND }).save();
+		expect(await conversations()).toEqual([FIRST, SECOND]);
+		// One keeps its first after all, so one that went there goes back to its own too.
+		live.push(claude("3", "w1", { pid: 300, conversation: THIRD }));
+		moved({ 100: SECOND, 200: THIRD, 300: THIRD }).save();
+		expect(await conversations()).toEqual([FIRST, SECOND, THIRD]);
+	});
+
+	test("a Claude Code typed into a Terminal chip can have the conversation it left, not the one it is in", async () => {
+		live = [claude("1", "w1", { pid: 100 }), session("2", "w1", { pid: 200 })];
+		const typed = { foreground: (leaders: readonly number[], self: readonly number[]) => new Map([...leaders, ...self].map(pid => [pid, [own(pid, { argv: ["claude"], environment: { HOME: "/home/a" } })]])) };
+		moved({ 100: SECOND, 200: FIRST }, typed).save();
+		expect(await conversations()).toEqual([SECOND, FIRST]);
+		moved({ 100: SECOND, 200: SECOND }, typed).save();
+		expect(await conversations()).toEqual([SECOND, "shell"]);
+	});
+
+	test("put to sleep, it wakes in the conversation it is in", () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		expect(moved({ 100: SECOND }).sleep(["1"])).toMatchObject([{ id: "1", outcome: "asleep", saved: { kind: "agent", conversation: SECOND } }]);
+	});
+
+	test("once the time at quit is used up, it keeps the id the app gave", async () => {
+		live = [claude("1", "w1", { pid: 100 })];
+		let clock = 0;
+		moved({ 100: SECOND }, { now: () => (clock += 200) }).save();
+		expect(await conversations()).toEqual([FIRST]);
 	});
 });
 

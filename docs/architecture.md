@@ -10315,15 +10315,17 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   `hasConversation`, and `isSubagent`. The chat's title is never kept or logged.
   For an agent typed into a Terminal chip it also reads a Grok Build
   session's `summary.json` (at most 4 MiB), keeping only `info.id`,
-  `info.cwd`, and `created_at`, never the summary or title; and Claude
-  Code's `<config>/sessions/<pid>.json` for the typed process alone (at
+  `info.cwd`, and `created_at`, never the summary or title. For that agent,
+  and for a Claude Code the app started (issue 761), it reads Claude
+  Code's `<config>/sessions/<pid>.json` for that process alone (at
   most 64 KiB, opened by that exact name, the folder never listed, since
   other files beside it hold keys), keeping only `sessionId` once `pid`,
   `kind` (`interactive`), `procStart` (the start in `/proc/<pid>/stat`, so
   a file a crash left for a reused pid does not count), and `cwd` match.
   That file is Claude Code's own and undocumented: verified with Claude
-  Code 2.1.332, and any other shape is no answer, so the chip comes back as
-  a shell. The Grok layout was verified with Grok Build 1.0.92.
+  Code 2.1.332 and 2.1.346, and any other shape is no answer, so a typed
+  agent's chip comes back as a shell and a started one in the conversation
+  from its start. The Grok layout was verified with Grok Build 1.0.92.
 - **The check before going back.** The id comes back from the window only
   as a UUID and only follows a word the main process adds itself. It is
   used only when the conversation's file is found in that agent's own
@@ -10420,9 +10422,25 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
 - **An agent typed into a Terminal chip** comes back only in its own
   conversation, or as a shell (see *An agent typed into a Terminal chip*
   under "After a restart").
-- **Known limits.** After `/clear`, Claude Code comes back in the
-  conversation from before it: following it would need Claude Code hooks
-  in the person's own config. Two Codex sessions in one worktree, running
+- **A new conversation inside a running Claude Code** (issue 761). After
+  `/clear`, or `/resume` into another conversation, a Claude Code the app
+  started comes back in the conversation it was in at quit, or when it was
+  put to sleep, not the one from its start. `movedConversations` in
+  `src/bun/session-layout.ts` asks Claude Code's own file for the process
+  that leads the session (`<config>/sessions/<pid>.json`, see "Where the
+  conversations are" above), in the folder the session started with, and
+  only reads it. The process must run in the chip's worktree, and the
+  conversation must be there. Two sessions are never saved in one
+  conversation: when two are in the same one, the session that was given it
+  at its start keeps it, or neither takes it, and each other one keeps the
+  id from its own start. With no answer, the id from the start is saved.
+- **Known limits.** Following a new conversation needs Claude Code's file
+  for its process and `/proc`, so it works on Linux only. Where the row's
+  command is a script that runs Claude Code as its child, or sets another
+  config folder than the row's, the file is not found and the new
+  conversation is not followed. Grok Build, Qwen Code, and Pi keep no such
+  file, so a new conversation started inside one of them is not followed
+  either: it comes back in the one from its start. Two Codex sessions in one worktree, running
   together or one after the other, are not told apart. A prompt typed in
   Settings after options (`codex -m o3 "fix it"`) is sent again when the
   agent goes back. A subcommand after an option (`claude --model opus mcp
@@ -10433,9 +10451,7 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   Cursor started by hand, in the same folder after the app's Cursor
   session started can be taken for it, and a Cursor session that went
   back to an older chat is saved with a newer chat when one was started
-  there meanwhile. A new conversation started inside Grok Build is not
-  followed, as with Claude Code's `/clear`. A new conversation started inside
-  Qwen Code or Pi is not followed, as with Claude Code's `/clear`. A Pi
+  there meanwhile. A Pi
   session in another folder passes the check, which looks in every folder,
   but Pi looks only in the working folder, so the session starts as new
   there. A Grok session kept only on
