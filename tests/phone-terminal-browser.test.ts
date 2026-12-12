@@ -150,18 +150,59 @@ async function typedUntil(count: number): Promise<string[]> {
 	return [...agent().typed];
 }
 
-/** Pair, open the linked worktree, and tap the agent's session. */
-async function openAgent(link: string): Promise<void> {
-	phone = await openPhonePage(link);
+/** What a test sets up before the page's own script: the saved dictation settings, or none, and the address's flags. */
+interface OpenOptions {
+	settings?: { whenQuiet: "send" | "keep"; quietSeconds: number } | null;
+	flags?: string[];
+}
+
+/**
+ * A stand-in for the browser's speech recognizer, put in before the page's own script in every test of this file, so
+ * the real one never starts. Each one made is kept in window.recognizers, with the calls it was given; window.fire
+ * answers like the browser does: `results` as array-likes of array-likes with `transcript` and `isFinal`.
+ */
+const FAKE_RECOGNIZER = `
+	window.recognizers = [];
+	// Chrome has its own SpeechRecognition too, which the page prefers, so the stand-in takes both names.
+	window.webkitSpeechRecognition = window.SpeechRecognition = class {
+		constructor() { this.calls = []; window.recognizers.push(this); }
+		start() { this.calls.push("start"); }
+		abort() { this.calls.push("abort"); }
+	};
+	window.fire = (kind, detail) => {
+		const recognizer = window.recognizers[window.recognizers.length - 1];
+		if (kind === "result") {
+			const results = detail.map(([transcript, isFinal]) => Object.assign([{ transcript, confidence: 0.9 }], { isFinal }));
+			recognizer.onresult?.({ results, resultIndex: 0 });
+		} else if (kind === "error") recognizer.onerror?.({ error: detail });
+		else recognizer.onend?.();
+	};`;
+
+const settingsScript = (settings: OpenOptions["settings"]) => settings === undefined || settings === null
+	? ""
+	: `localStorage.setItem("timber-phone-dictation", ${JSON.stringify(JSON.stringify(settings))});`;
+
+/** The quiet time the tests use: long enough that words fired one after another never wait it out. */
+const QUIET = { whenQuiet: "send", quietSeconds: 1 } as const;
+
+/** Pair from the link and wait for the Workspace screen, with the stand-in recognizer in. */
+async function pairToWorkspace(link: string, options: OpenOptions = {}): Promise<void> {
+	const { settings = QUIET, flags } = options;
+	phone = await openPhonePage(link, { before: FAKE_RECOGNIZER + settingsScript(settings), ...(flags === undefined ? {} : { flags }) });
 	await onScreen("confirm");
 	await phone.tap(".button-main");
 	await onScreen("workspace");
+}
+
+/** Pair, open the linked worktree, and tap the agent's session. */
+async function openAgent(link: string, options: OpenOptions = {}): Promise<void> {
+	await pairToWorkspace(link, options);
 	const row = `button[data-path="${repository.worktrees[1]!.path}"]`;
-	await phone.until(`document.querySelector(${JSON.stringify(row)})`, "the worktrees showed");
-	await phone.tap(row);
+	await phone!.until(`document.querySelector(${JSON.stringify(row)})`, "the worktrees showed");
+	await phone!.tap(row);
 	await onScreen("worktree");
-	await phone.until(`document.querySelector("[data-session]")`, "the sessions showed");
-	await phone.tap(`[data-session="${agentId}"]`);
+	await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+	await phone!.tap(`[data-session="${agentId}"]`);
 	await onScreen("terminal");
 }
 
@@ -257,11 +298,249 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 
 		standIns.at(-1)!.end(3);
 		await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "The session ended. Exited with code 3."`, "the screen said the session ended");
-		expect(await phone!.evaluate(`[...document.querySelectorAll(".key, .stop, .enter, #terminal-field")].every(control => control.disabled)`)).toBe(true);
+		expect(await phone!.evaluate(`document.querySelectorAll(".mic").length`)).toBe(1);
+		expect(await phone!.evaluate(`[...document.querySelectorAll(".key, .mic, .stop, .enter, #terminal-field")].every(control => control.disabled)`)).toBe(true);
 
 		await terminals.close(shell.session.id);
 		await onScreen("worktree");
 		// The note comes with the effect that sees the session gone, a render after the list shows.
 		await phone!.until(`document.querySelector(".note")?.textContent === ${JSON.stringify(SESSION_CLOSED_NOTE)}`, "the worktree said the session closed");
+	});
+
+	describe("dictation", () => {
+		const field = () => phone!.evaluate<string>(`document.querySelector("#terminal-field").value`);
+		const mic = () => phone!.evaluate<[string | null, string | null, string]>(`(() => { const mic = document.querySelector(".mic"); return [mic.getAttribute("aria-label"), mic.getAttribute("aria-pressed"), mic.className]; })()`);
+		const line = () => phone!.evaluate<string[]>(`[...document.querySelectorAll(".terminal-input [role=status]")].map(each => each.textContent)`);
+		const fire = (kind: "result" | "error" | "end", detail?: unknown) => phone!.evaluate(`window.fire(${JSON.stringify(kind)}, ${JSON.stringify(detail ?? null)})`);
+		const calls = () => phone!.evaluate<string[][]>(`window.recognizers.map(each => each.calls)`);
+		const fieldIs = (text: string) => phone!.until(`document.querySelector("#terminal-field").value === ${JSON.stringify(text)}`, `the field held ${text}`);
+		/** Opens the session, waits for the keys, and taps the microphone. */
+		async function listen(options: OpenOptions = {}): Promise<number> {
+			await openAgent(startBridge().link, options);
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			const before = agent().typed.length;
+			await phone!.tap(".mic");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "the microphone showed listening");
+			return before;
+		}
+
+		test("fills the field as words are heard, and sends them once, with Enter's bytes, after the quiet time", async () => {
+			const before = await listen();
+			expect(await mic()).toEqual(["Stop dictating", "true", "mic"]);
+			expect(await line()).toEqual(["Listening. Sends after 1 second of quiet. Tap the microphone to stop without sending."]);
+			expect(await calls()).toEqual([["start"]]);
+			expect(agent().typed.length).toBe(before);
+
+			await fire("result", [["hello wor", false]]);
+			await fieldIs("hello wor");
+			await fire("result", [["hello world", true]]);
+			await fieldIs("hello world");
+			await fire("result", [["hello world", true], [" again", false]]);
+			await fieldIs("hello world again");
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["hello world again\r"]);
+			await Bun.sleep(1500);
+			expect(agent().typed.length).toBe(before + 1);
+			expect(await field()).toBe("");
+			expect((await mic())[0]).toBe("Dictate");
+			expect((await mic())[1]).toBe("false");
+			expect(await line()).toEqual([]);
+			expect((await calls())[0]).toEqual(["start", "abort"]);
+		});
+
+		test("with the setting on keep, the words stay in the field after the quiet time until Enter sends them", async () => {
+			const before = await listen({ settings: { whenQuiet: "keep", quietSeconds: 1 } });
+			expect(await line()).toEqual(["Listening. Stops after 1 second of quiet, or tap the microphone."]);
+			await fire("result", [["keep these", true]]);
+			await fieldIs("keep these");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "listening stopped after the quiet time");
+			await Bun.sleep(300);
+			expect(agent().typed.length).toBe(before);
+			expect(await field()).toBe("keep these");
+			await phone!.tap(".enter");
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["keep these\r"]);
+		});
+
+		test("tapping the microphone again stops listening and sends nothing, with the words kept", async () => {
+			const before = await listen();
+			await fire("result", [["not yet", false]]);
+			await fieldIs("not yet");
+			await phone!.tap(".mic");
+			expect((await mic())[0]).toBe("Dictate");
+			await Bun.sleep(1500);
+			expect(agent().typed.length).toBe(before);
+			expect(await field()).toBe("not yet");
+			expect((await calls())[0]).toEqual(["start", "abort"]);
+		});
+
+		test("Enter while listening sends once, and a result that arrives after it does not fill the field again", async () => {
+			const before = await listen();
+			await fire("result", [["run it", true]]);
+			await fieldIs("run it");
+			await phone!.tap(".enter");
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["run it\r"]);
+			expect((await mic())[0]).toBe("Dictate");
+			await fire("result", [["run it", true], [" late", true]]);
+			await Bun.sleep(1500);
+			expect(await field()).toBe("");
+			expect(agent().typed.length).toBe(before + 1);
+		});
+
+		test("typing by hand while listening stops it and keeps what was typed", async () => {
+			const before = await listen();
+			await fire("result", [["say", false]]);
+			await fieldIs("say");
+			await phone!.tap("#terminal-field");
+			await phone!.type("!");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "listening stopped");
+			await Bun.sleep(1500);
+			expect(await field()).toBe("say!");
+			expect(agent().typed.length).toBe(before);
+		});
+
+		test("starting to listen lets Ctrl go, and the words are never sent as a control byte", async () => {
+			await openAgent(startBridge().link);
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			const before = agent().typed.length;
+			await phone!.tap(`[data-key="ctrl"]`);
+			expect(await phone!.evaluate(`document.querySelector('[data-key="ctrl"]').getAttribute("aria-pressed")`)).toBe("true");
+			await phone!.tap(".mic");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening");
+			expect(await phone!.evaluate(`document.querySelector('[data-key="ctrl"]').getAttribute("aria-pressed")`)).toBe("false");
+			await fire("result", [["d", false]]);
+			await fieldIs("d");
+			await phone!.tap(".mic");
+			expect(agent().typed.length).toBe(before);
+		});
+
+		test("an error says what to do and goes back to idle, and starting again clears it", async () => {
+			await listen();
+			await fire("error", "not-allowed");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "the microphone went idle");
+			expect(await line()).toEqual(["The microphone is blocked for Timber in this phone's settings."]);
+			expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-input [role=status]")).color`)).not.toBe(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-name")).color`));
+			await phone!.tap(".mic");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening again");
+			expect(await line()).toEqual(["Listening. Sends after 1 second of quiet. Tap the microphone to stop without sending."]);
+			await fire("error", "no-speech");
+			expect((await mic())[1]).toBe("true");
+		});
+
+		test("when the recognizer ends by itself it is started again from the field's text, and the quiet time still runs out", async () => {
+			const before = await listen({ settings: { whenQuiet: "send", quietSeconds: 1 } });
+			await fire("result", [["one", true]]);
+			await fieldIs("one");
+			// Not at once: a recognition that ends as soon as it began is not begun again.
+			await Bun.sleep(350);
+			await fire("end");
+			await phone!.until(`window.recognizers.length === 2`, "a second recognition started");
+			expect(await calls()).toEqual([["start"], ["start"]]);
+			await fire("result", [["two", false]]);
+			await fieldIs("one two");
+			expect((await typedUntil(before + 1)).slice(before)).toEqual(["one two\r"]);
+		});
+
+		test("a recognizer that ends as soon as it began is not started again, and silence with text typed before the tap sends nothing", async () => {
+			await openAgent(startBridge().link);
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			await phone!.tap("#terminal-field");
+			await phone!.type("half");
+			const before = agent().typed.length;
+			await phone!.tap(".mic");
+			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "the microphone showed listening");
+			await fire("end");
+			// Past the quiet time of 1 second, it still waits for a first word.
+			await Bun.sleep(1500);
+			expect((await mic())[1]).toBe("true");
+			// The wait for a first word is 8 seconds: then listening ends, and what was typed by hand stays unsent.
+			await Bun.sleep(7000);
+			expect((await mic())[1]).toBe("false");
+			expect(await calls()).toEqual([["start", "abort"]]);
+			expect(agent().typed.length).toBe(before);
+			expect(await field()).toBe("half");
+		});
+
+		test("a key of the row and Stop end listening, so the words heard are not sent after them", async () => {
+			const before = await listen();
+			await fire("result", [["rm everything", true]]);
+			await fieldIs("rm everything");
+			await phone!.tap(`[data-key="esc"]`);
+			expect((await mic())[1]).toBe("false");
+			await phone!.tap(".mic");
+			await fire("result", [["again", true]]);
+			await fieldIs("rm everything again");
+			await phone!.tap(".stop");
+			expect((await mic())[1]).toBe("false");
+			// Longer than the quiet time: only the two keys were typed.
+			await Bun.sleep(1400);
+			expect((await typedUntil(before + 2)).slice(before)).toEqual(["\x1b", "\x03"]);
+			expect(await field()).toBe("rm everything again");
+		});
+
+		test("over plain http there is no microphone and no dictation settings, though the browser has a recognizer", async () => {
+			const { link, port } = startBridge();
+			// The offer names its own address, and the page reads it against the address bar's: both say timber.test.
+			const payload = JSON.parse(Buffer.from(link.split("#")[1]!, "base64url").toString("utf8"));
+			const named = `timber.test:${port}`;
+			const offer = Buffer.from(JSON.stringify({ ...payload, endpoint: named })).toString("base64url");
+			await pairToWorkspace(`http://${named}/#${offer}`, { flags: ["--host-resolver-rules=MAP timber.test 127.0.0.1"] });
+			expect(await phone!.evaluate(`[isSecureContext, location.protocol, typeof webkitSpeechRecognition]`)).toEqual([false, "http:", "function"]);
+			expect(await phone!.evaluate(`location.port`)).toBe(String(port));
+			expect(await phone!.evaluate(`document.querySelectorAll("[data-dictation]").length`)).toBe(0);
+			const row = `button[data-path="${repository.worktrees[1]!.path}"]`;
+			await phone!.until(`document.querySelector(${JSON.stringify(row)})`, "the worktrees showed");
+			await phone!.tap(row);
+			await onScreen("worktree");
+			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+			await phone!.tap(`[data-session="${agentId}"]`);
+			await onScreen("terminal");
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			expect(await phone!.evaluate(`document.querySelectorAll(".mic").length`)).toBe(0);
+			expect(await phone!.evaluate(`document.querySelectorAll(".input-row button").length`)).toBe(1);
+		});
+
+		test("the Workspace rows save the phone's choices: the switch, the slider, and the box", async () => {
+			await pairToWorkspace(startBridge().link, { settings: null });
+			const saved = () => phone!.evaluate<{ whenQuiet: string; quietSeconds: number }>(`JSON.parse(localStorage.getItem("timber-phone-dictation"))`);
+			const box = () => phone!.evaluate<string>(`document.querySelector("#dictation-seconds").value`);
+			await phone!.until(`document.querySelector("[data-dictation=settings]")`, "the dictation rows showed");
+			expect(await phone!.evaluate(`localStorage.getItem("timber-phone-dictation")`)).toBeNull();
+			expect(await phone!.evaluate(`[document.querySelector("#dictation-send-title").textContent, document.querySelector(".dictation-rows .push-note").textContent, document.querySelector("label[for=dictation-slider]").textContent, document.querySelector(".dictation-unit").textContent, document.querySelector(".dictation-rows .switch").getAttribute("aria-checked")]`))
+				.toEqual(["Send dictated words after a pause", "Off: the words stay in the field until Enter.", "Pause before sending", "seconds", "true"]);
+			expect(await box()).toBe("2");
+
+			await phone!.tap(".dictation-rows .switch");
+			expect(await saved()).toEqual({ whenQuiet: "keep", quietSeconds: 2 });
+			expect(await phone!.evaluate(`document.querySelector("label[for=dictation-slider]").textContent`)).toBe("Pause before listening stops");
+
+			await phone!.evaluate(`(() => {
+				const slider = document.querySelector("#dictation-slider");
+				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(slider, "5");
+				slider.dispatchEvent(new Event("input", { bubbles: true }));
+			})()`);
+			expect(await saved()).toEqual({ whenQuiet: "keep", quietSeconds: 5 });
+			expect(await box()).toBe("5");
+
+			const enterBox = async (text: string) => {
+				await phone!.tap("#dictation-seconds");
+				await phone!.evaluate(`document.querySelector("#dictation-seconds").select()`);
+				await phone!.type(text);
+				await phone!.evaluate(`document.querySelector("#dictation-seconds").blur()`);
+			};
+			await enterBox("3.775");
+			expect((await saved()).quietSeconds).toBe(3.775);
+			expect(await box()).toBe("3.775");
+			await enterBox("abc");
+			expect((await saved()).quietSeconds).toBe(3.775);
+			expect(await box()).toBe("3.775");
+			await enterBox("99");
+			expect((await saved()).quietSeconds).toBe(10);
+			expect(await box()).toBe("10");
+			await phone!.tap("#dictation-seconds");
+			await phone!.evaluate(`document.querySelector("#dictation-seconds").select()`);
+			await phone!.type("1.5");
+			await phone!.evaluate(`document.querySelector("#dictation-seconds").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+			expect((await saved()).quietSeconds).toBe(1.5);
+			expect(await phone!.evaluate(`document.querySelector("#dictation-seconds").value`)).toBe("1.5");
+		});
 	});
 });

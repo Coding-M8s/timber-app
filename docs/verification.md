@@ -15038,3 +15038,40 @@ Run on Linux on 2026-12-11, on the branch `clearer-rebase-dialog`.
   short.
 - Not run: the desktop app, a rebase by the real Timber from this dialog,
   macOS, Windows, and the full suite (CI runs it).
+
+## Phone: talking to agents by voice (issue 461)
+
+Run on 2026-12-11 on Linux, in headless Chrome where a browser is named.
+
+- `bun run test tests/phone-dictation.test.ts
+  tests/phone-terminal-browser.test.ts tests/phone-terminal-keys.test.ts
+  tests/phone-appearance.test.ts tests/phone-action-screens.test.tsx
+  tests/phone-commit-screens.test.tsx`: 110 passed, 0 failed.
+- tests/phone-dictation.test.ts: when the button shows, the field's text
+  from the words heard (joining space, leading spaces dropped, control
+  characters to spaces, the 4,096 limit, a result sent again), each error's
+  words, the saved settings read field by field, the box's number (1, 1.5,
+  3.775, a comma, text, out of range), what the quiet time's end does, and
+  the listening line.
+- tests/phone-terminal-browser.test.ts, with a stand-in recognizer put in
+  the page before its scripts, so the real one never starts: a tap on the
+  microphone types nothing; results fill the field; after the quiet time
+  the words and one carriage return are typed and the field is empty; set
+  to keep, nothing is typed until Enter; a second tap keeps the words and
+  sends nothing; Enter while listening sends once and a later result does
+  not fill the field; Ctrl held is let go and no control byte is sent;
+  `not-allowed` shows its line; typing by hand stops listening; a key of
+  the row and Stop end listening and the words heard are not sent after
+  them; a recognizer that ends is started again, and one that ends at once
+  is not; with text typed before the tap and no word heard, listening
+  waits 8 seconds, then ends with nothing typed and the text still in the
+  field; the settings rows write to localStorage. Over plain
+  http to `timber.test` (mapped to 127.0.0.1) the page is not a secure
+  context and has no microphone button and no settings rows.
+- The microphone button was checked on 127.0.0.1, which Chrome counts as a
+  secure context, not over a real HTTPS address.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick` and
+  `bunx --no-install fallow audit --base origin/main`: no issues.
+- Not run: a real recognizer, a real microphone, an iPhone, an Android
+  phone, the phone keyboard's own dictation, the desktop app, macOS,
+  Windows, and the full suite (CI runs it).

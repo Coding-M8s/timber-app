@@ -601,6 +601,48 @@ button {
 	cursor: default;
 }
 
+/* Dictation settings (issue 461): two rows in the push row's style, the pause with a slider and a box. */
+.dictation-rows {
+	padding-bottom: 12px;
+}
+
+.dictation-pause {
+	margin-top: 8px;
+}
+
+.dictation-control {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.dictation-slider {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 44px;
+	margin: 0;
+	accent-color: var(--text);
+}
+
+.dictation-box {
+	flex: none;
+	width: 64px;
+	height: 44px;
+	padding: 0 8px;
+	border-radius: 10px;
+	border: 1px solid var(--line);
+	background: var(--bg-raised);
+	font-size: 16px;
+	text-align: right;
+	color: var(--text);
+}
+
+.dictation-unit {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
 .footer {
 	display: flex;
 	align-items: center;
@@ -894,6 +936,7 @@ button {
 
 .stop:disabled,
 .key:disabled,
+.mic:disabled,
 .enter:disabled {
 	cursor: default;
 	opacity: 0.6;
@@ -978,6 +1021,40 @@ button {
 
 .input-row input::placeholder {
 	color: var(--text-3);
+}
+
+/* The microphone: a key's look at 44px, and drawn filled like Ctrl held while listening. Its own class, not .key. */
+.mic {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border-radius: 10px;
+	border: 1px solid var(--line);
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.mic[aria-pressed="true"] {
+	border-color: var(--text);
+	background: var(--text);
+	color: var(--surface);
+}
+
+/* What dictation is doing, or what went wrong, over the field. */
+.dictation-line {
+	margin: 0;
+	padding: 0 12px 8px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--text-2);
+}
+
+.dictation-problem {
+	color: var(--error);
 }
 
 .enter {

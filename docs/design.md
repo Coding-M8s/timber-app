@@ -4164,7 +4164,13 @@ at least 44px, except the 36px Disconnect button the design asks for.
   the row says why, under its title: "not a secure context" (the HTTPS
   address is needed), an iPhone not opened from the home screen, a browser
   without push, notifications blocked in the phone's settings, or the
-  desktop's switch off. The demo does not show the row.
+  desktop's switch off. The demo does not show the row. Under it, only where
+  dictation is available (a secure context and a speech recognizer in the
+  browser), the dictation rows (issue 461), in the same style, kept on the
+  phone: a switch, "Send dictated words after a pause", with "Off: the words
+  stay in the field until Enter." under it; and "Pause before sending" ("Pause
+  before listening stops" with the switch off) with a slider from 0.5 to 10
+  seconds and a 16px box with "seconds" beside it, each at least 44px high.
 - **Actions** (issue 455): rows of at least 44px on the surface, each a label
   and a `text3` chevron: "New worktree…", "Open a shell", "Run setup",
   "Rebase onto <base>" (or "Rebase…"), and "Open pull request…". A row whose
@@ -4261,7 +4267,12 @@ at least 44px, except the 36px Disconnect button the design asks for.
   in 12px mono; Ctrl while held is drawn filled in `text` with its label in
   the surface color. Then the field, labelled "Send to terminal" for screen
   readers, with the placeholder "Type, then Enter", 44px high, radius 10, on
-  `bgRaised`, in 16px mono, and the filled Enter button. The screen ends
+  `bgRaised`, in 16px mono, and the filled Enter button. Where dictation is
+  available (issue 461), a microphone button sits between them: 44 by 44,
+  radius 10, on `bgRaised` with a 1px `line` border and a 20px line
+  microphone in `text`; while listening it is drawn filled like Ctrl held. A
+  12px line over the input row says what listening does (`text2`) or what went
+  wrong (`error`). Where it is not available it is not drawn at all. The screen ends
   above the phone's keyboard, so the field stays in sight. While not
   connected, after the session ended, or while it is not followed yet, the
   keys, the field, Enter, and Stop are off and drawn at 60% opacity.
