@@ -20,20 +20,29 @@ export function TimberFailureDetails({ title, failure }: TimberFailureDetailsPro
 			{(command !== null || output !== null) && (
 				<details className="failure-details">
 					<summary>Details</summary>
-					{command !== null && <pre className="failure-command">{command}</pre>}
-					{output !== null && (
-						<>
-							<p className="failure-note">{describeOutput(output)}</p>
-							{output.text.trim() !== "" && (
-								<>
-									<pre className="failure-output" tabIndex={0} aria-label="What the command printed">{output.text}</pre>
-									<p className="failure-note">{OUTPUT_PRIVACY_NOTE}</p>
-								</>
-							)}
-						</>
-					)}
+					<TimberRunOutput command={command} output={output} />
 				</details>
 			)}
 		</div>
+	);
+}
+
+/** The command that ran and what it printed, inside a details area. */
+export function TimberRunOutput({ command, output }: Pick<TimberFailure, "command" | "output">) {
+	return (
+		<>
+			{command !== null && <pre className="failure-command">{command}</pre>}
+			{output !== null && (
+				<>
+					<p className="failure-note">{describeOutput(output)}</p>
+					{output.text.trim() !== "" && (
+						<>
+							<pre className="failure-output" tabIndex={0} aria-label="What the command printed">{output.text}</pre>
+							<p className="failure-note">{OUTPUT_PRIVACY_NOTE}</p>
+						</>
+					)}
+				</>
+			)}
+		</>
 	);
 }

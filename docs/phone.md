@@ -600,7 +600,7 @@ No command text is written in `src/phone/`. The pure plan is
   setup** shows its command and note, as the desktop's dialog does, and Run
   opens the setup terminal.
 - **Rebase** opens a sheet titled "Rebase <worktree> onto <base>" with the
-  desktop's notes (the rewrite warning, and the one for local changes), the
+  general notes (the rewrite warning, and the one for local changes), the
   command, and Run, then how it ended in the desktop's words. A rebase stopped
   on a conflict says so, lists the files, and offers "Open a shell" to finish
   it there.

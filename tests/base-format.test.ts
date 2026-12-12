@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BASE_COUNTS_UNREADABLE, describeBaseCounts, describeInvalidBase, describeRebaseBase, describeRowTitle, describeSavedBase } from "../src/mainview/base-format";
+import { BASE_COUNTS_UNREADABLE, describeBaseCounts, describeInvalidBase, describeRowTitle, describeSavedBase } from "../src/mainview/base-format";
 import { actOutNew } from "../src/mainview/engine/mock-commands";
 import { browserSampleRepositories, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
 import { MOCK_BRANCH_POINT, derivedFileChanges, mockBase } from "../src/mainview/engine/mock-file-changes";
@@ -82,22 +82,12 @@ describe("the Rebase dialog's start", () => {
 
 	test("Onto starts as a commit base's full hash, because Timber refuses an abbreviated one", () => {
 		expect(initialOnto(commit)).toBe("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432");
-		expect(describeRebaseBase(commit)).toEqual({ text: "Timber saved commit 9f8e7d6 as the base of this worktree, so Onto starts from its full hash.", warning: false });
 	});
 
 	test("Onto starts empty without a saved base, with invalid metadata, and on a Timber that reports none", () => {
 		expect(initialOnto(none)).toBe("");
 		expect(initialOnto(stale)).toBe("");
 		expect(initialOnto(null)).toBe("");
-	});
-
-	test("the dialog says which of them it is, and nothing on a Timber that reports none", () => {
-		expect(describeRebaseBase(remote)).toEqual({ text: "Timber saved origin/main as the base of this worktree, so Onto starts from it.", warning: false });
-		expect(describeRebaseBase(none)?.text).toContain("No saved base");
-		expect(describeRebaseBase(none)?.warning).toBe(false);
-		expect(describeRebaseBase(stale)).toMatchObject({ warning: true });
-		expect(describeRebaseBase(stale)?.text).toContain(describeInvalidBase("stale"));
-		expect(describeRebaseBase(null)).toBeNull();
 	});
 });
 

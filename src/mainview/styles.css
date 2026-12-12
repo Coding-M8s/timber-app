@@ -2468,7 +2468,8 @@ pre:focus-visible {
 }
 
 /* Saved base metadata Timber cannot use. The words say so; the color only marks it. */
-.saved-base-warning {
+.saved-base-warning,
+.dialog-note.saved-base-warning {
 	color: var(--error);
 }
 
@@ -7586,11 +7587,127 @@ pre:focus-visible {
 	}
 }
 
+/* The branch in the field, checked in a list that shows the others too. */
+.branch-option.chosen .branch-name::after {
+	content: " \2713";
+	color: var(--ahead);
+}
+
+/* Rebase dialog: what Timber will refuse, said first, with the color of the files it is about. */
+.rebase-warning {
+	padding: 2px 0 2px 10px;
+	border-left: 2px solid var(--modified);
+	color: var(--text);
+}
+
+/* What the rebase would do: the branch, an arrow, and the base, over the same in a sentence. */
+.rebase-plan {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--bg-pane);
+}
+
+.rebase-plan-picture {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+/* Long names are cut short rather than wrapped, each with its tooltip. */
+.rebase-plan-end {
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+/* The base keeps its room: a long branch gives way first. */
+.rebase-plan-end:last-child {
+	flex: none;
+	max-width: 50%;
+}
+
+.rebase-plan-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rebase-plan-arrow {
+	flex: none;
+	color: var(--text-3);
+}
+
+.rebase-plan-ahead {
+	flex: none;
+	color: var(--ahead);
+}
+
+.rebase-plan-behind {
+	flex: none;
+	color: var(--behind);
+}
+
+/* The conflicts view's two ways on, each a box with its own button. */
+.rebase-way {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 12px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+}
+
+.rebase-way > .field,
+.rebase-way-command {
+	width: 100%;
+}
+
+.rebase-way > .button {
+	margin-top: 0;
+}
+
+.rebase-way-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.rebase-way-command .dialog-command {
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.rebase-note {
+	height: auto;
+	padding: 6px 9px;
+	font: inherit;
+	resize: vertical;
+}
+
+.rebase-conflicts-count {
+	margin: 0;
+}
+
+/* It takes the keyboard when the view shows, only so that no button has it. */
+.rebase-conflicts-title:focus {
+	outline: none;
+}
+
 /* Rebase dialog (issue 18): the files a rebase stopped on, as Git names them. */
 .rebase-conflicts {
+	position: relative;
 	margin: 0;
-	padding: 8px 10px 8px 28px;
-	max-height: 180px;
+	padding: 8px 10px;
+	list-style: none;
+	max-height: 140px;
 	border: 1px solid var(--line);
 	border-radius: 7px;
 	background: var(--bg-pane);

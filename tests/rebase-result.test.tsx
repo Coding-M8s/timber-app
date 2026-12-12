@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RebaseDialogView, type RebaseDialogViewProps, rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { MOCK_CONFLICTS, type RebaseEnding } from "../src/mainview/engine/mock-rebase";
-import { REBASE_ONTO_HINT, REBASE_REPORTS_RESULT, describeConflictsAdvice, presentRebase } from "../src/mainview/rebase-format";
+import { REBASE_MORE, describeConflictsAdvice, describeConflictsLead, presentRebase } from "../src/mainview/rebase-format";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { TimberStatus, Worktree } from "../src/shared/model";
@@ -208,12 +208,11 @@ describe("the Rebase dialog's outcomes", () => {
 		expect(rebaseResultCommandFor("/work/my repo", "")).toBe("timber rebase --result-file <temporary file> -- '/work/my repo'");
 	});
 
-	test("it says Timber reports how the rebase ended, and keeps the Onto field and the notes", () => {
+	test("it has the Onto field, and the details are there to open", () => {
 		const markup = render();
 		expect(markup).toContain(">Rebase<");
 		expect(markup).toContain("Rebasing");
-		expect(markup).toContain(REBASE_REPORTS_RESULT.slice(0, 40));
-		expect(markup).toContain(REBASE_ONTO_HINT.slice(0, 40));
+		for (const line of REBASE_MORE) expect(markup).toContain(line.slice(0, 40));
 		expect(markup).toContain("Onto");
 	});
 
@@ -232,13 +231,14 @@ describe("the Rebase dialog's outcomes", () => {
 		expect(markup).not.toContain("Nothing was changed");
 	});
 
-	test("conflicts list every path, say the rebase was left as Git left it, and offer a terminal and Close", () => {
+	test("conflicts list and count every path, say the rebase is paused, and offer a terminal and Close", () => {
 		const conflicts = recorded(recordedRebase.conflicts, 1);
 		if (conflicts.outcome !== "conflicts") throw new Error("unreachable");
 		const markup = render({ conflicts, onto: "refs/heads/main" });
 		expect(markup).toContain("stopped on conflicts");
 		for (const path of ["a.txt", "my file.txt"]) expect(markup).toContain(`<li>${path}</li>`);
-		expect(markup).toContain(describeConflictsAdvice("refs/heads/main").slice(0, 60));
+		expect(markup).toContain("2 conflicted files");
+		expect(markup).toContain(describeConflictsLead("refs/heads/main"));
 		expect(markup).toContain("git rebase --continue");
 		expect(markup).toContain("git rebase --abort");
 		expect(markup).toContain("Open a terminal here");

@@ -3298,20 +3298,38 @@ logins. The app never reads a tracker login and never signs in.
   puts the keyboard back in Name. A run that failed
   puts the keyboard back in Name, or on "Run setup" once the worktree
   exists.
-- **Rebase:** pick the base. The picker starts from the base Timber saved for
-  the worktree. A worktree with uncommitted changes is refused, as Timber
-  does. The dialog says how the rebase ended. One that stops on conflicts
-  lists the files and offers a terminal in the worktree, leaving the rebase
-  paused for the person to finish or abort. Beside it, "Resolve with
+- **Rebase:** the dialog leads with what decides the answer. First, when
+  the list knows of modified or untracked files, a warning with how many:
+  Timber refuses to rebase with them, and the dialog leaves that to Timber.
+  Then a small picture, the branch, an arrow, and the base, over a sentence
+  that says what moves, such as "Moves this branch's 4 commits on top of
+  origin/main, which has 1 commit this branch does not." The numbers show
+  only while Onto is the saved base, the only one they were counted against.
+  Onto starts as the base Timber saved for the worktree. Its list shows every
+  branch but the worktree's own until the person types, the saved base first
+  and named "saved base", the one in the field checked. A line under it says
+  what the field does when that is not plain: Timber chooses (empty), or
+  saves the base given for next time. The warning about rewritten commits
+  names the upstream, and the force push it then takes, when those numbers
+  say commits will move and some of them are there. Everything else is under "More about
+  rebasing", closed. The command stays in full above the buttons.
+- **Rebase, how it ended:** the dialog says how the rebase ended. One that
+  stops on conflicts lists and counts the files, then offers two ways on,
+  each in a box with its own button: "Resolve it yourself", with the two Git
+  commands and a terminal in the worktree, and "Let an agent resolve it".
+  The rebase is left paused for the person to finish or abort. What Timber
+  printed is under "What Timber said", closed. The keyboard starts on the
+  title, so a second Enter starts nothing. In the agent's box, "Resolve with
   <agent>" hands the conflicts to Timber: it opens a terminal in the worktree
   that runs `timber rebase --resolve -- <worktree>`, shown above the button,
   and closes the dialog. Timber makes a recovery backup of the worktree (listed
   in Settings, Backups), starts its configured `[agent]` there with its own
   instructions, and asks before it continues the rebase. An optional "Note
-  for the agent" box above the button adds `--resolve-note=<note>` with the
+  for the agent" field above the button adds `--resolve-note=<note>` with the
   text as typed; left blank, the option is left out. The button names
   Timber's `[agent]` for the repository, and reads "Resolve with AI" and is
-  off, with the reason as its tooltip, while Timber is not ready, while its
+  off, with the reason as its tooltip and under it (but while the settings
+  are only being read), while Timber is not ready, while its
   settings are read or when they cannot be, or when the note is longer than
   Timber takes. While Timber still resolves there, a second click shows
   that session instead of starting another.

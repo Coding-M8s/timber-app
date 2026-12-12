@@ -1,5 +1,6 @@
 import { agentByExecutable, executableName } from "../shared/agent-registry";
-import type { Worktree } from "../shared/model";
+import type { BranchSuggestion, SavedBase, Worktree } from "../shared/model";
+import { initialOnto, ontoFromText } from "../shared/rebase-command";
 import { RESOLVE_HANDOFFS, type TimberSettingsReadResult } from "../shared/timber-config";
 import type { BackupCreateResult } from "../shared/backups";
 import { RESOLVE_NOTE_LIMIT, type RebaseResult, rebaseResolveArguments, resolveNoteOf, shortBase } from "../shared/timber-rebase";
@@ -13,16 +14,103 @@ import type { DialogRequest, RebaseWorktreeRequest } from "./store/state";
  * Timber's record does.
  */
 
-/** Under the Onto field. */
-export const REBASE_ONTO_HINT =
-	"It starts as the base Timber saved for this worktree, when Timber reports one. Leave it empty to pass no base: Timber then chooses, starting with the saved one. A base given here is saved by Timber for next time. A remote branch is fetched first; a local branch, refs/heads/<name>, or a commit, by its full hash, is used as it is.";
+/** The closed "More about rebasing" under the fields. The lines that matter for what is picked show by themselves. */
+export const REBASE_MORE_TITLE = "More about rebasing";
+export const REBASE_MORE = [
+	"Onto takes a listed branch or any typed base. A remote branch is fetched first; a local branch, refs/heads/<name>, or a commit, by its full hash, is used as it is.",
+	"Left empty, no base is passed: Timber then chooses, starting with the saved one. A base given here is saved by Timber for next time.",
+	"A rebase that stops on conflicts stays paused for you to resolve in this worktree, in a terminal or with an agent.",
+] as const;
 
 /** Timber's own warning, before anything runs. */
 export const REBASE_REWRITES = "Rebasing rewrites the branch's commits, including ones already pushed.";
 
-/** Shown when the list knows of files that Timber refuses to rebase with. Timber decides; the dialog does not block. */
+/** The phone's words when the list knows of files that Timber refuses to rebase with; the dialog counts them (`describeDirty`). Neither blocks: Timber decides. */
 export const REBASE_DIRTY_NOTE =
 	"The list shows modified or untracked files here. Timber refuses to rebase a worktree that has any, until they are committed or moved away.";
+
+const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/**
+ * The warning at the top of the dialog when the list knows of files Timber
+ * refuses to rebase with, with how many there are, or null when it knows of
+ * none. Timber decides; the dialog does not block.
+ */
+export function describeDirty(worktree: Worktree): string | null {
+	const { changes } = worktree;
+	if (changes.kind !== "known" || !hasLocalChanges(worktree)) return null;
+	const { modified, untracked } = changes;
+	const files = [modified.length > 0 ? counted(modified.length, "modified file") : null, untracked.length > 0 ? counted(untracked.length, "untracked file") : null];
+	return `${files.filter(part => part !== null).join(" and ")} here. Timber refuses to rebase until they are committed or moved away.`;
+}
+
+/** What a rebase onto the typed base would do, for the picture and the sentence at the top of the dialog. */
+export interface RebasePlan {
+	/** The base as a person says it, or null when Timber chooses it. */
+	base: string | null;
+	/** The branch's commits the base does not have, and the base's the branch does not. Null when the list has no count for this base. */
+	counts: { ahead: number; behind: number } | null;
+	sentence: string;
+}
+
+/**
+ * The plan for what is typed. The list counts only against the base Timber
+ * saved, so any other base, or none, has no counts, and none are guessed. A
+ * saved remote branch was counted at the last fetch, and the sentence says so.
+ */
+export function rebasePlan(worktree: Pick<Worktree, "base" | "baseCounts">, ontoText: string): RebasePlan {
+	const onto = ontoFromText(ontoText);
+	if (onto === null) return { base: null, counts: null, sentence: "Moves this branch's commits on top of the base Timber chooses." };
+	const base = shortBase(onto);
+	const saved = onto === initialOnto(worktree.base);
+	if (!saved || worktree.baseCounts?.kind !== "counted") return { base, counts: null, sentence: `Moves this branch's commits on top of ${base}.` };
+	const { ahead, behind } = worktree.baseCounts;
+	const fetched = worktree.base?.kind === "assigned" && worktree.base.ref.startsWith("refs/remotes/") ? " This was counted at the last fetch; Timber fetches it again first." : "";
+	return { base, counts: { ahead, behind }, sentence: `${planSentence(base, ahead, behind)}${fetched}` };
+}
+
+function planSentence(base: string, ahead: number, behind: number): string {
+	if (behind === 0) return `This branch already has every commit of ${base}.`;
+	const lacks = `${base}, which has ${counted(behind, "commit")} this branch does not`;
+	return ahead === 0 ? `Moves this branch up to ${lacks}.` : `Moves this branch's ${counted(ahead, "commit")} on top of ${lacks}.`;
+}
+
+/** The bases Onto lists: not the worktree's own branch, which is no base for itself. It can still be typed. */
+export function ontoBases(worktree: Pick<Worktree, "branch">, bases: readonly BranchSuggestion[] | null | undefined): readonly BranchSuggestion[] | null | undefined {
+	return bases?.filter(branch => branch.selector !== `refs/heads/${worktree.branch}`) ?? bases;
+}
+
+/**
+ * The line under Onto, about what is in the field now: what Timber does when
+ * it is empty, that Timber saves it, or that it is the saved base. Null when
+ * the list itself names it as the saved base.
+ */
+export function describeOnto(base: SavedBase | null, ontoText: string, bases: readonly BranchSuggestion[] | null | undefined): string | null {
+	const onto = ontoFromText(ontoText);
+	const saved = initialOnto(base);
+	if (onto === null) return describeEmptyOnto(base);
+	if (onto === saved && bases?.some(branch => branch.selector === saved)) return null;
+	if (onto === saved) return base?.kind === "commit" ? `Commit ${shortBase(saved)}, the base saved for this worktree, by its full hash.` : "The base saved for this worktree.";
+	const fetched = bases?.some(branch => branch.kind === "remote" && branch.selector === onto) ? "Timber fetches it first, and saves" : "Timber saves";
+	return `${fetched} it as this worktree's base for next time.`;
+}
+
+function describeEmptyOnto(base: SavedBase | null): string {
+	if (base?.kind === "unassigned") return "No saved base. Left empty, Timber picks one from its settings.";
+	if (base?.kind === "assigned" || base?.kind === "commit") return `Left empty, Timber chooses, starting with the saved base, ${shortBase(initialOnto(base))}.`;
+	return "Left empty, Timber chooses the base.";
+}
+
+/**
+ * The warning that a rebase rewrites commits. It names the upstream when the
+ * plan's counts say commits will move and some of them are there: the branch
+ * then has more commits the base lacks than commits to push. Otherwise, as
+ * for a base the list did not count against, it is Timber's general one.
+ */
+export function describeRewrites(sync: Worktree["sync"], { counts }: Pick<RebasePlan, "counts">): string {
+	if (sync?.kind !== "tracking" || counts === null || counts.behind === 0 || counts.ahead <= sync.ahead) return REBASE_REWRITES;
+	return `Rebasing rewrites this branch's commits. Some are already on ${sync.upstream}, so updating it afterwards takes a force push, which Push here never does.`;
+}
 
 /** The Rebase control's tooltip. */
 export const REBASE_CONTROL_TITLE = "Rebase this worktree with Timber";
@@ -36,10 +124,6 @@ export function hasLocalChanges(worktree: Worktree): boolean {
 	return changes.kind === "known" && (changes.modified.length > 0 || changes.untracked.length > 0);
 }
 
-/** What the dialog does under its title when Timber reports how the rebase ended. */
-export const REBASE_REPORTS_RESULT =
-	"Timber rebases this worktree, and this dialog shows how it ended. A rebase that stops on conflicts stays paused for you to resolve in this worktree, in a terminal or with Timber's configured agent.";
-
 /** The conflicts view's agent button, when there is no agent to name. */
 export const RESOLVE_WITH_AI = "Resolve with AI";
 
@@ -47,11 +131,20 @@ export const RESOLVE_WITH_AI = "Resolve with AI";
 export const RESOLVE_WITH_AGENT_TITLE =
 	"Run the command shown in a new terminal in this worktree. Timber makes a recovery backup of the worktree first, then starts this agent there to resolve the conflicts, and asks you before it continues the rebase.";
 
+/** The conflicts view's two ways on, and what each does. */
+export const RESOLVE_YOURSELF_TITLE = "Resolve it yourself";
+export const RESOLVE_BY_AGENT_TITLE = "Let an agent resolve it";
+export const RESOLVE_BY_AGENT_STEPS = "Timber makes a recovery backup, starts the agent in a new terminal here, and asks you before it continues the rebase.";
+export const SEND_TO_AGENT_STEPS = "Pick an agent to get these files and your note. Timber makes a recovery backup first, and you continue the rebase yourself.";
+
+/** Closed at the end of the conflicts view: Timber's own words and what it printed. */
+export const CONFLICTS_OUTPUT_TITLE = "What Timber said";
+
 /** The label of the conflicts view's optional note. */
 export const RESOLVE_NOTE_LABEL = "Note for the agent";
 
 /** Under the note. */
-export const RESOLVE_NOTE_HINT = "Optional. Timber adds it to what it tells the agent, as typed, with spaces at either end trimmed. Leave it empty to add nothing.";
+export const RESOLVE_NOTE_HINT = "Optional. Timber adds it to what it tells the agent.";
 
 /** The toast when Resolve is asked for again while Timber still resolves the rebase in that worktree. */
 export const RESOLVE_ALREADY_RUNNING = "Timber is already resolving this rebase. Its session is shown.";
@@ -81,7 +174,7 @@ export const SEND_TO_AGENT_WHY = {
 } as const;
 
 /** Under the note when it goes into the prompt the app sends. */
-export const SEND_NOTE_HINT = "Optional. It goes into the prompt as typed. Leave it empty to add nothing.";
+export const SEND_NOTE_HINT = "Optional. It goes into the prompt as typed.";
 
 /** Why Timber's own resolve cannot run, so the app offers to send the conflicts instead. */
 export type SendReason = keyof typeof SEND_TO_AGENT_WHY;
@@ -255,7 +348,17 @@ export function describeConflictsTitle(label: string): string {
 	return `Rebase of ${label} stopped on conflicts`;
 }
 
-/** What the conflicts view says about where things stand. What to do next follows it, with the Git commands set as code. */
+/** Under the conflicts view's title: where things stand, in one line. */
+export function describeConflictsLead(base: string | null): string {
+	return `Git paused the rebase onto ${shortBase(base)} and is waiting for these files to be resolved.`;
+}
+
+/** Over the conflicts view's list. */
+export function describeConflictCount(count: number): string {
+	return counted(count, "conflicted file");
+}
+
+/** What the phone says about where a rebase stopped on conflicts stands. */
 export function describeConflictsAdvice(base: string | null): string {
 	return `Git paused the rebase onto ${shortBase(base)}, and it was left exactly as Git left it: the app ran no Git command.`;
 }
