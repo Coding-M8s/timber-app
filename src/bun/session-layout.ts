@@ -48,6 +48,10 @@ import type { RunningSession } from "./terminals";
  *   message, or never got that far, starts fresh, without a note that it was
  *   not found. Both are looked for in the folder the session's agent kept
  *   its conversations in when it started (`RunningSession.conversationFolder`).
+ *   One that went to another conversation since (Claude Code's `/clear` and
+ *   `/resume`, issue 761) is saved in that one, when its own file for its
+ *   process names it, it is there, and no other session has it. Otherwise it
+ *   keeps the id it was given. The other three keep no such file.
  * - An agent typed into a Terminal chip is read from the terminal's
  *   foreground (see ./foreground.ts and ../shared/typed-agent.ts), and saved
  *   only with its conversation, found exactly where its layout allows (a
@@ -401,10 +405,12 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			// A session that ran a saved typed agent and cannot come back as one is a shell.
 			return session.typed !== null ? { ...session, kind: "terminal" as const, agent: null, typed: null, program: null, resumable: null, conversation: null } : session;
 		});
-		const taken = new Set(live.flatMap(session => session.conversation === null || typed.has(session.id) ? [] : [session.conversation]));
 		const deadline = now() + CONVERSATION_SEARCH_MILLISECONDS;
 		const found = new Map<string, string | null>();
 		checkGiven(live, deadline, found);
+		const launched = live.filter(session => !typed.has(session.id));
+		for (const [id, conversation] of movedConversations(launched, deadline, found)) found.set(id, conversation);
+		const taken = new Set(launched.flatMap(session => heldBy(session, found) ?? []));
 		findAtQuit(live, deadline, taken, found);
 		const typedIds = typedConversations(live, typed, deadline, taken);
 		return live.map(session => {
@@ -477,6 +483,59 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 				// Then it keeps what it has.
 			}
 			if (!written) found.set(session.id, null);
+		}
+	}
+
+	/** The conversation a session is saved with, as far as `found` knows. */
+	function heldBy(session: RunningSession, found: ReadonlyMap<string, string | null>): string | null {
+		return found.has(session.id) ? found.get(session.id)! : session.conversation;
+	}
+
+	/**
+	 * The conversation each agent the app gave an id went to since (Claude
+	 * Code's `/clear` and `/resume`, issue 761), by session id, for those that
+	 * went to one. One that another session is saved with is left out, so that
+	 * session and this one each keep their own; leaving it out can put a
+	 * session back in a conversation a third one went to, so it repeats.
+	 */
+	function movedConversations(launched: RunningSession[], deadline: number, found: ReadonlyMap<string, string | null>): Map<string, string> {
+		const moved = new Map<string, string>();
+		for (const [session, program] of ownProcesses(launched)) {
+			if (deadline - now() <= 0) break;
+			const id = movedTo(session, program);
+			if (id !== null) moved.set(session.id, id);
+		}
+		for (;;) {
+			const held = launched.flatMap(session => moved.get(session.id) ?? heldBy(session, found) ?? []);
+			const clashing = [...moved].filter(([, id]) => held.indexOf(id) !== held.lastIndexOf(id));
+			if (clashing.length === 0) return moved;
+			for (const [session] of clashing) moved.delete(session);
+		}
+	}
+
+	/** Each agent the app gave its conversation's id, with the process that leads its session. None when processes cannot be read: then each keeps its id. */
+	function ownProcesses(launched: RunningSession[]): [RunningSession, ForegroundProcess][] {
+		const given = launched.filter(session => session.resumable !== null && session.conversationFolder !== null && agentById(session.resumable).resume?.fresh != null);
+		if (given.length === 0) return [];
+		try {
+			const programs = foreground([], given.map(session => session.pid), new Set());
+			return given.flatMap(session => (programs.get(session.pid) ?? []).slice(0, 1).map((program): [RunningSession, ForegroundProcess] => [session, program]));
+		} catch {
+			return [];
+		}
+	}
+
+	/** The conversation a session's agent is in now by its own record of its process, when that is another than the one it was given and is there; else null. */
+	function movedTo(session: RunningSession, program: ForegroundProcess): string | null {
+		// It must run in the chip's worktree: started again, it starts there.
+		if (program.startTicks === null || program.cwd === null || realFolder(program.cwd) !== realFolder(session.path)) return null;
+		const store = agentById(session.resumable!).resume!.conversations.store;
+		const folder = session.conversationFolder!;
+		try {
+			const id = byProcess(store, { pid: program.pid, startTicks: program.startTicks, cwd: program.cwd }, folder);
+			return id !== null && id !== session.conversation && exists(store, id, folder) ? id : null;
+		} catch {
+			return null;
 		}
 	}
 

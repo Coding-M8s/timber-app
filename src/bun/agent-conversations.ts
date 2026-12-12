@@ -451,8 +451,8 @@ const PROCESS_FILE_LIMIT = 64 * 1024;
  * that one file is opened, never the folder listed. Taken only when the
  * file names the same pid, kind `interactive`, the same start (`procStart`,
  * so a file left by a crash for a pid used again does not count), the same
- * working folder, and a UUID. Verified with Claude Code 2.1.332; any other
- * shape is no answer.
+ * working folder, and a UUID. Verified with Claude Code 2.1.332 and
+ * 2.1.346; any other shape is no answer.
  */
 export function claudeConversationOfProcess(process: ConversationProcess, configFolder: string): string | null {
 	if (!Number.isInteger(process.pid) || process.pid <= 0) return null;
