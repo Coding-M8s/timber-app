@@ -1218,6 +1218,32 @@ pre:focus-visible {
 	margin-top: 12px;
 }
 
+/* A new workflow's form, in place of Add a workflow. Its fields are Settings' own, so they wrap to fit the panel. */
+.new-workflow {
+	margin: 0;
+}
+
+.new-workflow-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.new-workflow-fields:disabled {
+	opacity: 0.55;
+}
+
+.new-workflow .timber-file-path {
+	margin: 0;
+	color: var(--text-2);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
 /* An on switch: a track with a knob, filled while on. */
 .bots-switch {
 	flex: none;

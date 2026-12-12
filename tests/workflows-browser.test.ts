@@ -5,7 +5,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * The side panel's Workflows view (issue 831) in a real browser, over the
  * mock engine: the rail button and its key, only the list scrolling while
  * the page stays the window's height, and where a row's New worktree and
- * Edit and Add a workflow go. The rest is tested without a window, in
+ * Edit go, and a workflow made with Add a workflow in the view. The rest is tested without a window, in
  * workflows-panel.test.tsx. Skipped where no browser is installed.
  */
 
@@ -68,7 +68,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Workf
 	test("Edit opens the repository's settings at that workflow's form", async () => {
 		await page.click('[aria-label="Edit review"]');
 		await page.until(`${DIALOG}?.kind === "settings"`, "Settings opened");
-		expect(await page.evaluate(`({ section: ${DIALOG}.section, group: ${DIALOG}.group, workflow: ${DIALOG}.workflow })`)).toEqual({ section: "repository", group: "workflows", workflow: { kind: "edit", name: "review" } });
+		expect(await page.evaluate(`({ section: ${DIALOG}.section, group: ${DIALOG}.group, workflow: ${DIALOG}.workflow })`)).toEqual({ section: "repository", group: "workflows", workflow: "review" });
 		await page.until(`${FORM_LEGEND} === "Edit review"`, "the review workflow's form opened");
 	}, 30_000);
 
@@ -87,11 +87,89 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Workf
 		await page.until(`${FORM_LEGEND} === "Edit ship"`, "the ship workflow's form opened");
 	}, 30_000);
 
-	test("Add a workflow opens a new workflow's form, and a workflow saved there is listed once Settings closes", async () => {
-		await page.click(".workflows-add button");
-		await page.until(`${FORM_LEGEND} === "New workflow"`, "a new workflow's form opened");
-		await page.evaluate(`window.timberTestEngine.setWorkflows("/work/timber", { ok: true, workflows: [{ name: "ship", description: "Release", agent: { kind: "none" } }] })`);
-		await page.evaluate(`${STORE}.closeDialog()`);
-		await page.until(`document.querySelector('[data-view="workflows"] [data-workflow="ship"]') !== null`, "the list was read again");
-	}, 30_000);
+	describe("Add a workflow", () => {
+		const FORM = `document.querySelector('[data-view="workflows"] form.new-workflow')`;
+		const ADD = `[data-add-workflow]`;
+		const NO_DIALOG = `${DIALOG} === null`;
+		const NAMES = `[...document.querySelectorAll('[data-view="workflows"] [data-workflow]')].map(row => row.dataset.workflow)`;
+		const SAVED = `window.timberTestEngine.readTimberSettings({ scope: "repository", repository: "/work/timber" }).then(read => read.settings.values.workflows)`;
+		const NAME_VALUE = `${FORM}?.querySelector("input")?.value`;
+
+		async function openForm() {
+			await page.click(ADD);
+			await page.until(`${FORM} !== null && ${FORM}.querySelector("input") === document.activeElement`, "the form opened and its name took the keyboard");
+			expect(await page.evaluate<boolean>(NO_DIALOG)).toBe(true);
+		}
+		const tickTracked = () => page.evaluate(`[...${FORM}.querySelectorAll("label.check")].find(label => label.textContent.includes("Change the tracked file")).click()`);
+		const command = () => page.evaluate<string>(`${FORM}.querySelector(".dialog-command").textContent`);
+
+		test("makes one in the view, without Settings: the command shows, the tracked file needs the say-so, and the new row takes the keyboard", async () => {
+			await openForm();
+			await page.type("ship");
+			expect(await command()).not.toContain("--edit-tracked");
+			// Held until the person agrees to change the tracked file.
+			await page.click('form.new-workflow button[type="submit"]');
+			expect(await page.evaluate<string[]>(`${SAVED}.then(Object.keys)`)).toEqual(["review", "triage", "explore"]);
+			await tickTracked();
+			await page.until(`${FORM}.querySelector(".dialog-command").textContent.includes("--edit-tracked")`, "the command said it changes the tracked file");
+			await page.click('form.new-workflow button[type="submit"]');
+			await page.until(`${FORM} === null && ${NAMES}.includes("ship")`, "the workflow was listed and the form closed");
+			expect(await page.evaluate<string[]>(NAMES)).toEqual(["review", "triage", "explore", "ship"]);
+			await page.until(`document.activeElement?.getAttribute("aria-label") === "New worktree with ship"`, "the new row took the keyboard");
+			expect(await page.evaluate<Record<string, unknown>>(SAVED)).toMatchObject({ review: { agent: { command: "claude" } }, triage: { agent: false }, ship: { post_create: [] } });
+			expect(await page.evaluate<boolean>(NO_DIALOG)).toBe(true);
+		}, 30_000);
+
+		test("Escape cancels it and gives the keyboard back to the button, and what is typed stays while the panel is hidden", async () => {
+			await openForm();
+			await page.type("ship");
+			await page.click(BUTTON);
+			await page.until(PANEL_HIDDEN, "the panel hid");
+			await page.click(BUTTON);
+			await page.until(`${NAME_VALUE} === "ship"`, "the form was still there");
+			expect(await page.evaluate<string>(`document.activeElement?.id`)).toBe("side-panel-rail-workflows");
+			await page.evaluate(`${FORM}.querySelector("input").focus()`);
+			await page.press("Escape");
+			await page.until(`${FORM} === null && document.activeElement?.matches(${JSON.stringify(ADD)})`, "the form closed");
+			expect(await page.evaluate<boolean>(PANEL_HIDDEN)).toBe(false);
+		}, 30_000);
+
+		test("a file changed since is read again, keeping what was typed and what the file has now", async () => {
+			await openForm();
+			await page.type("ship");
+			await tickTracked();
+			await page.evaluate(`window.timberTestEngine.setTimberConfig("/work/timber", { workflows: { other: { post_create: [] } } })`);
+			await page.click('form.new-workflow button[type="submit"]');
+			await page.until(`${FORM}?.textContent.includes("These settings changed outside the app")`, "the conflict was said");
+			await page.evaluate(`[...${FORM}.querySelectorAll("button")].find(button => button.textContent === "Read again").click()`);
+			await page.until(`!${FORM}.textContent.includes("These settings changed outside the app")`, "the settings were read again");
+			expect(await page.evaluate<string>(NAME_VALUE)).toBe("ship");
+			await page.click('form.new-workflow button[type="submit"]');
+			await page.until(`${FORM} === null`, "the form closed");
+			expect(await page.evaluate<string[]>(`${SAVED}.then(Object.keys)`)).toEqual(["other", "ship"]);
+		}, 30_000);
+
+		test("does not open while the repository hides every workflow: says why, and offers Settings", async () => {
+			await page.evaluate(`window.timberTestEngine.setTimberConfig("/work/timber", { workflows: false }); ${STORE}.readWorkflowList("/work/timber")`);
+			await page.until(`${NAMES}.length === 0`, "no workflow was listed");
+			await page.click(ADD);
+			await page.until(`document.querySelector('[data-view="workflows"]').textContent.includes("This repository hides every workflow")`, "the reason showed");
+			expect(await page.evaluate<boolean>(`${FORM} === null`)).toBe(true);
+			expect(await page.evaluate<boolean>(`${SAVED}.then(saved => saved === false)`)).toBe(true);
+		}, 30_000);
+
+		test("the whole form fits the panel at its narrowest, and the page stays the window's height", async () => {
+			await page.evaluate(`${STORE}.resizeChopsPanel(240)`);
+			await openForm();
+			await page.evaluate(`[...${FORM}.querySelectorAll("button")].find(button => button.textContent === "Add setup command").click()`);
+			await page.evaluate(`[...${FORM}.querySelectorAll('input[type="radio"][value="set"]')].forEach(radio => radio.click())`);
+			await page.until(`${FORM}.querySelectorAll(".preset-row").length === 2`, "the editor and the assistant showed their fields");
+			const sizes = await page.evaluate<{ panel: number; sideways: boolean; page: number; window: number }>(`(() => {
+				const body = document.querySelector(".workflows-panel-body");
+				return { panel: document.getElementById("chops-panel").getBoundingClientRect().width, sideways: body.scrollWidth > body.clientWidth, page: document.documentElement.scrollHeight, window: innerHeight };
+			})()`);
+			expect(sizes).toMatchObject({ panel: 240, sideways: false });
+			expect(sizes.page).toBe(sizes.window);
+		}, 30_000);
+	});
 });

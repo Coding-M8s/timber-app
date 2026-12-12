@@ -4,9 +4,10 @@ import { useAppState, useStore } from "../store/react";
 import { type AppState, repositoryPick, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
 import {
-	ADD_WORKFLOW_LABEL, WORKFLOWS_CLOSE_LABEL, WORKFLOWS_NO_WORKTREE, type WorkflowsPanelModel, addWorkflowRequest, defaultAgentWords, describeWorkflowAgent, editWorkflowRequest,
+	WORKFLOWS_CLOSE_LABEL, WORKFLOWS_NO_WORKTREE, type WorkflowsPanelModel, defaultAgentWords, describeWorkflowAgent, editWorkflowRequest,
 	newWorktreeWithWorkflow, opensNow, workflowScopeOf, workflowsPanelModel,
 } from "../workflows-panel-format";
+import { AddWorkflow, useNewWorkflowOpen } from "./NewWorkflowForm";
 import { PanelEmpty, PanelError, PanelLoading } from "./SidePanelStates";
 import { SidePanelShell, useSidePanelFocus } from "./SidePanel";
 
@@ -15,7 +16,8 @@ import { SidePanelShell, useSidePanelFocus } from "./SidePanel";
  * selected worktree's repository, from its `.timber.toml` and the machine's
  * defaults, in Timber's order, each with its description and the agent it
  * starts. A row opens New worktree with the workflow picked, or its form in
- * Settings; Add a workflow, under the list, opens a new one's form.
+ * Settings; Add a workflow, under the list, opens a new one's form in its
+ * place (./NewWorkflowForm.tsx).
  */
 
 /**
@@ -45,14 +47,6 @@ async function editWorkflow(store: AppStore, repository: string, workflow: strin
 	if (opensNow(store.getState())) store.openDialog(editWorkflowRequest(repository, workflow, workflowScopeOf(read, workflow)));
 }
 
-function AddWorkflowButton({ store, repository, focusTarget }: { store: AppStore; repository: string; focusTarget: boolean }) {
-	return (
-		<button type="button" className="button small" data-side-panel-focus={focusTarget ? "state" : undefined} onClick={() => store.openDialog(addWorkflowRequest(repository))}>
-			{ADD_WORKFLOW_LABEL}
-		</button>
-	);
-}
-
 function WorkflowRow({ store, repository, workflow, agent, first }: { store: AppStore; repository: string; workflow: Workflow; agent: string; first: boolean }) {
 	return (
 		<li className="chops-panel-item workflows-item" data-workflow={workflow.name}>
@@ -73,6 +67,7 @@ function WorkflowRow({ store, repository, workflow, agent, first }: { store: App
 
 /** The view's body: grey rows while reading, Timber's reason with Retry, the empty view, or the workflows and Add a workflow under them. */
 function WorkflowsBody({ store, state, repository, model }: { store: AppStore; state: AppState; repository: string; model: WorkflowsPanelModel }) {
+	const adding = useNewWorkflowOpen(repository);
 	switch (model.kind) {
 		case "reading":
 			return <PanelLoading label="Reading the workflows" rows={4} />;
@@ -80,11 +75,13 @@ function WorkflowsBody({ store, state, repository, model }: { store: AppStore; s
 			return (
 				<>
 					<PanelError title="Could not list the workflows" detail={model.message} onRetry={() => void store.readWorkflowList(repository)} />
-					<div className="workflows-add"><AddWorkflowButton store={store} repository={repository} focusTarget={false} /></div>
+					<div className="workflows-add"><AddWorkflow store={store} repository={repository} /></div>
 				</>
 			);
 		case "empty":
-			return <PanelEmpty icon="workflows" title="No workflows in this repository" text={model.message} action={<AddWorkflowButton store={store} repository={repository} focusTarget />} />;
+			// The form needs the view's width, so it shows alone.
+			if (adding) return <AddWorkflow store={store} repository={repository} />;
+			return <PanelEmpty icon="workflows" title="No workflows in this repository" text={model.message} action={<AddWorkflow store={store} repository={repository} focusTarget />} />;
 		case "listed": {
 			const fallback = defaultAgentWords(state.preferences.agents, state.agentLocations, repositoryPick(state, repository));
 			return (
@@ -94,7 +91,7 @@ function WorkflowsBody({ store, state, repository, model }: { store: AppStore; s
 							<WorkflowRow key={workflow.name} store={store} repository={repository} workflow={workflow} agent={describeWorkflowAgent(workflow.agent, fallback)} first={index === 0} />
 						))}
 					</ul>
-					<div className="workflows-add"><AddWorkflowButton store={store} repository={repository} focusTarget={false} /></div>
+					<div className="workflows-add"><AddWorkflow store={store} repository={repository} /></div>
 				</>
 			);
 		}

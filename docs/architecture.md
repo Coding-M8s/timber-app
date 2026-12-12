@@ -3555,13 +3555,19 @@ New and Open can offer them, without parsing Timber's TOML for them.
   the repository scope with `readTimberSettings` and opens the `settings`
   request at the Repository section when its own `workflows` table names
   the workflow, else at Machine (`workflowScopeOf`), unless a dialog came
-  up during the read (`opensNow`); Add a workflow opens
-  Repository. Both set `group: "workflows"` and `workflow` (`{ kind: "new" }`
-  or `{ kind: "edit", name }`), and `TimberScopeSettings` opens that form
+  up during the read (`opensNow`). It sets `group: "workflows"` and
+  `workflow`, the name, and `TimberScopeSettings` opens that form
   once the scope is read (`askedWorkflowForm` in
   `src/mainview/workflow-settings-format.ts`), only for a workflow of the
-  scope's own that the form can edit, and never while `workflows = false`
-  hides them all, when the group's New workflow is off too.
+  scope's own that the form can edit. Add a workflow opens no dialog:
+  `src/mainview/components/NewWorkflowForm.tsx` reads the repository scope,
+  draws Settings' `WorkflowFormFields`, and saves with `saveTimberSettings`.
+  `newWorkflowSave` builds that save on the repository's own `workflows` as
+  read, never the effective ones, as Timber replaces them whole, and builds
+  none while `workflows = false`, which adding one would undo. The form is
+  kept in the module by repository, as the chops panel keeps its own, since
+  the view is not drawn while the panel is hidden; the list is read again
+  after a save.
 
 In `bun run dev:web` timber has a workflow of each agent kind, api-server
 has none, and billing's fails as its `.timber.toml` is malformed.

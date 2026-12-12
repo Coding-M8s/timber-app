@@ -436,7 +436,18 @@ change them here first when they change.
   the repository takes it from there (a read of the repository's own
   settings decides, as Edit is pressed; should another dialog come up
   while that read runs, Edit opens nothing). "Add a workflow" under the list
-  opens Settings, Repository at a new workflow's form. While the list is
+  opens a new workflow's form in its place, as Chops makes a chop in its
+  panel, never Settings: the fields of Settings' own form, the repository's
+  `.timber.toml` it is saved in, the say-so when Git tracks that file, the
+  Timber command Save runs, and Cancel and Save. Its name takes the
+  keyboard, and Escape cancels it. What is typed stays while the panel is
+  hidden or shows another view or repository, until it is saved or
+  canceled. Once saved the workflow is listed and its row takes the
+  keyboard; a refused save says why and keeps what was typed, and after a
+  change outside the app, Read again puts it on the settings as they are
+  now. While `workflows = false` hides every workflow the form does not
+  open: the view says so, with Open Settings. A workflow for every
+  repository is made in Settings, Machine. While the list is
   read, grey rows show after 200 ms; when Timber cannot list it, a red note
   gives its reason, with Retry, and "Add a workflow" under it; with none,
   "No workflows in this repository" says where they come from and offers

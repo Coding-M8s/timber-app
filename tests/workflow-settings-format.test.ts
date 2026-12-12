@@ -172,22 +172,14 @@ describe("a workflow's messages no field shows", () => {
 });
 
 describe("the form Settings opens at, as from the Workflows view (issue 831)", () => {
-	test("a new workflow's form, empty", () => {
-		expect(askedWorkflowForm(OWN, { kind: "new" })).toEqual({ original: null, fields: newWorkflowFields() });
-	});
-
 	test("the form of one of the scope's own workflows, as read", () => {
-		expect(askedWorkflowForm(OWN, { kind: "edit", name: "review" })).toEqual({ original: "review", fields: workflowFieldsOf("review", OWN.review) });
+		expect(askedWorkflowForm(OWN, "review")).toEqual({ original: "review", fields: workflowFieldsOf("review", OWN.review) });
 	});
 
 	test("none for a workflow the scope does not set, or hides, or cannot edit here", () => {
-		expect(askedWorkflowForm(OWN, { kind: "edit", name: "ship" })).toBeNull();
-		expect(askedWorkflowForm(OWN, { kind: "edit", name: "shared" })).toBeNull();
-		expect(askedWorkflowForm(false, { kind: "edit", name: "review" })).toBeNull();
-		expect(askedWorkflowForm(undefined, { kind: "edit", name: "review" })).toBeNull();
-	});
-
-	test("none, not even a new one, while `workflows = false` hides them all, as Settings' New workflow is off then", () => {
-		expect(askedWorkflowForm(false, { kind: "new" })).toBeNull();
+		expect(askedWorkflowForm(OWN, "ship")).toBeNull();
+		expect(askedWorkflowForm(OWN, "shared")).toBeNull();
+		expect(askedWorkflowForm(false, "review")).toBeNull();
+		expect(askedWorkflowForm(undefined, "review")).toBeNull();
 	});
 });

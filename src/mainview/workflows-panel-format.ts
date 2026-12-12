@@ -1,8 +1,9 @@
 import type { AgentSetting } from "../shared/agent";
 import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
-import type { TimberSettingsReadResult } from "../shared/timber-config";
+import type { TimberSettingsReadResult, TimberSettingsSaveRequest, TimberSettingsSnapshot } from "../shared/timber-config";
 import type { Workflow, WorkflowAgent, WorkflowList } from "../shared/workflows";
 import type { AppState, DialogRequest } from "./store/state";
+import { type WorkflowFields, type WorkflowsDraft, undrawnWorkflowMessages, valuesWithWorkflows, withWorkflow, workflowMessages, workflowNameProblem } from "./workflow-settings-format";
 
 /**
  * Words and choices of the side panel's Workflows view (issue 831): the
@@ -66,9 +67,9 @@ export function newWorktreeWithWorkflow(repository: string, workflow: string): D
 	return { kind: "new-worktree", repository, workflow };
 }
 
-/** Add a workflow: the repository's settings, at the form for a new workflow. */
-export function addWorkflowRequest(repository: string): DialogRequest {
-	return { kind: "settings", section: "repository", repository, group: "workflows", workflow: { kind: "new" } };
+/** Open Settings, where Add a workflow cannot: the repository's Workflows group, which can show the hidden workflows again. */
+export function workflowSettingsRequest(repository: string): DialogRequest {
+	return { kind: "settings", section: "repository", repository, group: "workflows" };
 }
 
 /** Where a workflow is set: in the repository's `.timber.toml`, or in the machine's defaults, which the repository takes. */
@@ -76,10 +77,9 @@ export type WorkflowScope = "repository" | "machine";
 
 /** Edit from a row: the workflow's form, in the settings of the scope that sets it. */
 export function editWorkflowRequest(repository: string, workflow: string, scope: WorkflowScope): DialogRequest {
-	const target = { kind: "edit", name: workflow } as const;
 	return scope === "repository"
-		? { kind: "settings", section: "repository", repository, group: "workflows", workflow: target }
-		: { kind: "settings", section: "machine", group: "workflows", workflow: target };
+		? { kind: "settings", section: "repository", repository, group: "workflows", workflow }
+		: { kind: "settings", section: "machine", group: "workflows", workflow };
 }
 
 /**
@@ -96,4 +96,41 @@ export function workflowSettingsScope(read: { outcome: "read"; values: object } 
 /** `workflowSettingsScope` of what `readTimberSettings` answered for the repository scope. */
 export function workflowScopeOf(read: TimberSettingsReadResult, workflow: string): WorkflowScope {
 	return workflowSettingsScope(read.outcome === "read" ? { outcome: "read", values: read.settings.values } : { outcome: "failed" }, workflow);
+}
+
+export const WORKFLOWS_HIDDEN = "This repository hides every workflow (workflows = false in its .timber.toml), so a new one cannot be added here. Show them again in Settings first.";
+
+/** The workflows a repository sets itself, as read: what a new one is added to. Never the effective ones, as a save replaces the repository's own whole. */
+export function ownWorkflows(settings: Pick<TimberSettingsSnapshot, "values">): WorkflowsDraft {
+	return settings.values.workflows as WorkflowsDraft;
+}
+
+/**
+ * Why the new workflow's form cannot be saved, besides its name, or null:
+ * `workflows = false`, which adding one would undo unasked, or a tracked
+ * file without the person's say-so.
+ */
+export function newWorkflowBlocked(settings: Pick<TimberSettingsSnapshot, "values" | "tracked">, editTracked: boolean): string | null {
+	if (ownWorkflows(settings) === false) return WORKFLOWS_HIDDEN;
+	return settings.tracked && !editTracked ? "Tick \"Change the tracked file\" above to save." : null;
+}
+
+/** The save that adds a new workflow to the repository's own, on top of the settings as read, or null while it cannot be saved. */
+export function newWorkflowSave(repository: string, settings: TimberSettingsSnapshot, fields: WorkflowFields, editTracked: boolean): TimberSettingsSaveRequest | null {
+	const own = ownWorkflows(settings);
+	if (newWorkflowBlocked(settings, editTracked) !== null || workflowNameProblem(fields.name, null, own) !== null) return null;
+	return {
+		scope: "repository",
+		repository,
+		revision: settings.revision,
+		values: valuesWithWorkflows(withWorkflow(own, null, fields), settings.values),
+		editTracked: settings.tracked && editTracked,
+		saveWorkflows: true,
+	};
+}
+
+/** Timber's messages after a refused save: those the form's fields show, and the rest in plain words. */
+export function newWorkflowMessages(messages: readonly string[], name: string): { fields: string[]; rest: string[] } {
+	const { of, rest } = workflowMessages(messages, [name]);
+	return { fields: of(name), rest: [...undrawnWorkflowMessages(of(name), name), ...rest] };
 }
