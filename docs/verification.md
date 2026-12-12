@@ -14868,7 +14868,15 @@ hello lists have a replay taken for the greeting.
   screen tests, clean-up-merged-group, and the browser tests for clean up
   merged in a group, sidebar icons, tag colors, focus return, header look,
   worktree tags, and the phone.
-- `bun run typecheck`: no errors. `bun run check:fallow:quick` and
-  `bunx --no-install fallow audit --base origin/main`: no issues.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
+  found". `bunx --no-install fallow audit --base origin/main`: "No
+  introduced issues in 18 changed files", with 41 inherited findings left
+  out by its gate. A first run of the audit flagged `dropPlace` for
+  cognitive complexity; the step at each slot moved into `landingAt`.
+- No change was needed in src/mainview/sidebar-focus.ts, which finds
+  headers by their data attributes, or in `stepAmongSiblings`, which
+  steps among a repository's own siblings whatever block shows first; the
+  Tab and Alt+Up/Alt+Down browser tests and the `stepAmongSiblings` unit
+  tests cover them.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs
   it).
