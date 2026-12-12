@@ -107,8 +107,10 @@ export function createExistingBranchForm(
 	repository: string,
 	submission: Pick<Submission, "clearFailure">,
 	selector = "",
+	/** The Workflow field's first pick, as from a row of the Workflows view (issue 831). */
+	workflow: string | null = null,
 ): ExistingBranchForm {
-	let state: ExistingBranchFormState = { selector, base: "", workflow: null, branches: undefined, kept: null };
+	let state: ExistingBranchFormState = { selector, base: "", workflow, branches: undefined, kept: null };
 	const listeners = new Set<() => void>();
 	let latestRead = 0;
 	/** Counts edits, so a run can tell whether the fields changed while it ran. */

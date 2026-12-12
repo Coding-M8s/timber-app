@@ -47,19 +47,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 	const box = (selector: string) => page.evaluate<Box>(BOX(selector));
 	const sides = (sidebarSide: string, sidePanelSide: string) => page.evaluate(`${STORE}.savePreferences({ sidebarSide: ${JSON.stringify(sidebarSide)}, sidePanelSide: ${JSON.stringify(sidePanelSide)} })`);
 
-	test("the rail lists Files, Changes, Chops, and Bots, as a vertical toolbar of one tab stop", async () => {
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.id)`)).toEqual(["files", "changes", "chops", "bots"].map(view => `side-panel-rail-${view}`));
+	test("the rail lists Files, Changes, Chops, Bots, and Workflows, as a vertical toolbar of one tab stop", async () => {
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.id)`)).toEqual(["files", "changes", "chops", "bots", "workflows"].map(view => `side-panel-rail-${view}`));
 		expect(await page.evaluate<string | null>(`document.querySelector(".side-panel-rail").getAttribute("aria-orientation")`)).toBe("vertical");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("tabindex"))`)).toEqual(["0", "-1", "-1", "-1"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("tabindex"))`)).toEqual(["0", "-1", "-1", "-1", "-1"]);
 		await page.evaluate(`document.querySelector(${JSON.stringify(RAIL("files"))}).focus()`);
 		await page.press("ArrowDown");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-changes");
 		await page.press("End");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-bots");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-workflows");
 		await page.press("ArrowDown");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
 		await page.press("ArrowUp");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-bots");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-workflows");
 		await page.press("Home");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
 		// Turning chops off takes their button away.
@@ -74,7 +74,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		await page.click(RAIL("bots"));
 		await page.until(SHOWN("bots"), "the bots showed");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-bots");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("aria-pressed"))`)).toEqual(["false", "false", "false", "true"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("aria-pressed"))`)).toEqual(["false", "false", "false", "true", "false"]);
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(RAIL("bots"))}).getAttribute("aria-controls")`)).toBe("chops-panel");
 		await page.press("Enter");
 		await page.until(PANEL_HIDDEN, "the panel hid");
@@ -160,7 +160,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		test(`at a ${MIN_CHOPS_WIDTH} pixel panel on the ${sidePanelSide}, nothing in the header, the toolbar, or the rail overlaps`, async () => {
 			await sides("left", sidePanelSide);
 			await page.evaluate(`${STORE}.resizeChopsPanel(${MIN_CHOPS_WIDTH})`);
-			for (const view of ["files", "changes", "chops", "bots"]) {
+			for (const view of ["files", "changes", "chops", "bots", "workflows"]) {
 				await page.click(RAIL(view));
 				await page.until(SHOWN(view), `the ${view} showed`);
 				expect((await box("#chops-panel")).right - (await box("#chops-panel")).left).toBe(MIN_CHOPS_WIDTH);

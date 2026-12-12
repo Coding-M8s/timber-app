@@ -85,7 +85,7 @@ describe("Settings, Shortcuts", () => {
 	test("sets the keys in groups, General, Panels, New, Chops, and Fixed keys, each shortcut in exactly one", () => {
 		expect(shortcutGroups(true).map(group => [group.title, [...group.ids]])).toEqual([
 			["General", ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"]],
-			["Panels", ["files-panel", "changes-panel", "bots-panel"]],
+			["Panels", ["files-panel", "changes-panel", "bots-panel", "workflows-panel"]],
 			["New", ["new-worktree", "new-terminal", "new-agent-session"]],
 			["Chops", ["chops-panel", "run-chop"]],
 		]);
@@ -185,11 +185,11 @@ describe("Settings, Shortcuts", () => {
 describe("the shortcuts as set, over the mock engine", () => {
 	test("are saved through the engine, read back on the next start, and a clash is refused", async () => {
 		const { engine, store } = await startedStore();
-		const moved = { palette: "Ctrl+Shift+O", "files-panel": "Ctrl+Shift+P" };
+		const moved = { palette: "Ctrl+Shift+Q", "files-panel": "Ctrl+Shift+P" };
 		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
 		expect((await engine.loadPreferences()).shortcuts).toEqual(moved);
 		// A key another has, or a terminal's copy, is refused and nothing changes.
-		expect(await store.savePreferences({ shortcuts: { ...moved, "changes-panel": "Ctrl+Shift+O" } })).toMatchObject({ outcome: "failed" });
+		expect(await store.savePreferences({ shortcuts: { ...moved, "changes-panel": "Ctrl+Shift+Q" } })).toMatchObject({ outcome: "failed" });
 		expect(await store.savePreferences({ shortcuts: { "session-chips": "Ctrl+Shift+C" } })).toMatchObject({ outcome: "failed" });
 		expect(await store.savePreferences({ shortcuts: { "session-chips": "Ctrl+C" } })).toMatchObject({ outcome: "failed" });
 		expect(await store.savePreferences({ shortcuts: { "session-chips": "Ctrl+0" } })).toMatchObject({ outcome: "failed" });
@@ -221,18 +221,18 @@ describe("the shortcuts as set, over the mock engine", () => {
 
 	test("every tooltip names the key as set, and the window takes it and leaves the default it set aside", async () => {
 		const { store } = await startedStore();
-		const moved = { palette: "Ctrl+Shift+O", "next-waiting": "Ctrl+Shift+N", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+P", "chops-panel": "Ctrl+Shift+L" };
+		const moved = { palette: "Ctrl+Shift+Q", "next-waiting": "Ctrl+Shift+N", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+P", "chops-panel": "Ctrl+Shift+L" };
 		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
 		const state = store.getState();
 		const markup = renderToStaticMarkup(<App store={store} />);
-		for (const hint of [paletteHint(false, "Ctrl+Shift+O"), sidePanelButtonHint("files", false, false, "Ctrl+Shift+X"), sidePanelButtonHint("changes", false, false, "Ctrl+Shift+P"), sidePanelButtonHint("chops", false, false, "Ctrl+Shift+L")]) {
+		for (const hint of [paletteHint(false, "Ctrl+Shift+Q"), sidePanelButtonHint("files", false, false, "Ctrl+Shift+X"), sidePanelButtonHint("changes", false, false, "Ctrl+Shift+P"), sidePanelButtonHint("chops", false, false, "Ctrl+Shift+L")]) {
 			expect(markup).toContain(hint);
 		}
 		expect(markup).not.toContain("(Ctrl+Shift+E)");
 		expect(markup).not.toContain("(Ctrl+Shift+G)");
 		// The next session's item shows only with a session to visit; its tooltip is drawn from the same key.
 		expect(waitingHint(false, "Ctrl+Shift+N")).toBe("Show next session that needs you or is done (Ctrl+Shift+N)");
-		expect(takesPaletteKey(chord("O"), state, false)).toBe(true);
+		expect(takesPaletteKey(chord("Q"), state, false)).toBe(true);
 		expect(takesPaletteKey(chord("P"), state, false)).toBe(false);
 		expect(takesChangesPanelKey(chord("P"), state, false)).toBe(true);
 		expect(takesChangesPanelKey(chord("G"), state, false)).toBe(false);
@@ -259,7 +259,7 @@ describe("a focused terminal and the shortcuts as set", () => {
 	test("leaves each key as set to the app, and sends each default set aside to the program", async () => {
 		const { store } = await startedStore();
 		// Each moved to a key no default has, so every default is set aside at once.
-		const moved: ShortcutSettings = { palette: "Ctrl+Shift+O", "quick-open": "Ctrl+Shift+Q", "search-files": "Ctrl+Shift+8", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+9", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "bots-panel": "Ctrl+Shift+1", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
+		const moved: ShortcutSettings = { palette: "Ctrl+E", "quick-open": "Ctrl+Shift+Q", "search-files": "Ctrl+Shift+8", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+9", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "bots-panel": "Ctrl+Shift+1", "workflows-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
 			"new-worktree": "Ctrl+Shift+7", "new-terminal": "Ctrl+Shift+6", "new-agent-session": "Ctrl+Shift+I", settings: "Ctrl+Shift+H",
 		};
 		expect(Object.keys(moved).sort()).toEqual([...SHORTCUT_IDS].sort());
@@ -279,7 +279,7 @@ describe("a focused terminal and the shortcuts as set", () => {
 	test("leaves Ctrl and a letter or digit, without Shift, to the app once it is a shortcut, and sends it to the program otherwise", async () => {
 		const { store } = await startedStore();
 		const moved: ShortcutSettings = {
-			palette: "Ctrl+O", "quick-open": "Ctrl+4", "search-files": "Ctrl+6", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "bots-panel": "Ctrl+7", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R",
+			palette: "Ctrl+O", "quick-open": "Ctrl+4", "search-files": "Ctrl+6", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "bots-panel": "Ctrl+7", "workflows-panel": "Ctrl+8", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R",
 			"new-worktree": "Ctrl+J", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+I", settings: "Ctrl+U",
 		};
 		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(press(moved[id]!), store.getState(), false)).toBe(false);

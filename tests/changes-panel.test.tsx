@@ -60,19 +60,19 @@ describe("the side panel's Changes view", () => {
 		expect(changesPanelShown(store.getState())).toBe(true);
 	});
 
-	test("the rail offers Files, Changes, Chops, and Bots, or Files, Changes, and Bots with chops off, which keeps Changes", async () => {
+	test("the rail offers Files, Changes, Chops, Bots, and Workflows, or the same without Chops with chops off, which keeps Changes", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("changes");
 		await settle();
 		const views = (markup: string) => [...markup.matchAll(/data-rail-view="([a-z]+)"[^>]* aria-pressed="(true|false)"/g)].map(match => `${match[1]}${match[2] === "true" ? "*" : ""}`);
-		expect(views(render(store))).toEqual(["files", "changes*", "chops", "bots"]);
-		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "chops", "bots"]);
+		expect(views(render(store))).toEqual(["files", "changes*", "chops", "bots", "workflows"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "chops", "bots", "workflows"]);
 		await store.savePreferences({ useChops: false });
-		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "bots"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "bots", "workflows"]);
 		expect(changesPanelShown(store.getState())).toBe(true);
 		expect(canToggleSidePanel(store.getState(), "changes")).toBe(true);
 		expect(canToggleSidePanel(store.getState(), "chops")).toBe(false);
-		expect(views(render(store))).toEqual(["files", "changes*", "bots"]);
+		expect(views(render(store))).toEqual(["files", "changes*", "bots", "workflows"]);
 	});
 
 	test("drawn, it holds Refresh and ⋯ in its header, Compare with in its toolbar, the base, the counts, the files, and Review and the commit box at its foot", async () => {

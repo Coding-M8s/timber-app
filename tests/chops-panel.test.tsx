@@ -159,12 +159,12 @@ describe("the chops panel as drawn", () => {
 		const { store } = await startedStore();
 		const railButtons = (markup: string) => [...markup.matchAll(/<button id="side-panel-rail-([a-z]+)"[^>]* aria-pressed="(true|false)"/g)].map(match => `${match[1]}${match[2] === "true" ? "*" : ""}`);
 		store.toggleChopsPanel();
-		expect(railButtons(render(store))).toEqual(["files", "changes", "chops*", "bots"]);
+		expect(railButtons(render(store))).toEqual(["files", "changes", "chops*", "bots", "workflows"]);
 		expect(render(store)).toMatch(/<h2 id="[^"]+" class="chops-panel-title">Chops<\/h2>/);
 		store.toggleSidePanel("files");
-		expect(railButtons(render(store))).toEqual(["files*", "changes", "chops", "bots"]);
+		expect(railButtons(render(store))).toEqual(["files*", "changes", "chops", "bots", "workflows"]);
 		store.toggleSidePanel("bots");
-		expect(railButtons(render(store))).toEqual(["files", "changes", "chops", "bots*"]);
+		expect(railButtons(render(store))).toEqual(["files", "changes", "chops", "bots*", "workflows"]);
 	});
 
 	test("with the sidebar on the right too, the panel sits between the sidebar and the rail at the window's edge", async () => {

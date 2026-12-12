@@ -114,9 +114,9 @@ export function suggestingTracker(active: boolean, state: Pick<NewBranchState, "
 }
 
 /** The mode for creating a worktree on a new branch with `timber new`, in `repository`. `active` is whether it is the mode shown. */
-export function useNewBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, active: boolean, tag: TagChoice | null = null): WorktreeDialogMode {
+export function useNewBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, active: boolean, tag: TagChoice | null = null, workflow: string | null = null): WorktreeDialogMode {
 	const store = useStore();
-	const [model] = useState(() => createNewBranchModel(store, repository.path));
+	const [model] = useState(() => createNewBranchModel(store, repository.path, workflow));
 	const state = useSyncExternalStore(model.subscribe, model.getState, model.getState);
 	// Read once when the dialog opens: each read runs Timber and Git, and file watching reads the repository again often.
 	useEffect(() => {

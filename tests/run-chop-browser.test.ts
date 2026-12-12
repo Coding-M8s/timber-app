@@ -122,20 +122,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chop 
 		const FIELD = `document.querySelector('.shortcut-field[data-shortcut="palette"]')`;
 		await page.until(`${FIELD} !== null`, "the palette's field showed");
 		await page.evaluate(`${FIELD}.querySelector("input").focus()`);
-		await page.press("O", "ctrlShift");
-		await page.until(`${FIELD}.querySelector("input").value === "Ctrl+Shift+O"`, "the new key showed");
+		await page.press("Q", "ctrlShift");
+		await page.until(`${FIELD}.querySelector("input").value === "Ctrl+Shift+Q"`, "the new key showed");
 		await page.evaluate(`${FIELD}.closest("form").querySelector('button[type="submit"]').click()`);
-		await page.until(`${STORE}.getState().preferences.shortcuts.palette === "Ctrl+Shift+O"`, "the key was saved");
+		await page.until(`${STORE}.getState().preferences.shortcuts.palette === "Ctrl+Shift+Q"`, "the key was saved");
 		await page.evaluate(`${STORE}.closeDialog()`);
 		await page.until(`${STORE}.getState().dialog === null`, "Settings closed");
 		// The title bar's button names the key as set.
-		expect(await page.evaluate<string>(`document.querySelector(".titlebar-palette").title`)).toContain("(Ctrl+Shift+O)");
+		expect(await page.evaluate<string>(`document.querySelector(".titlebar-palette").title`)).toContain("(Ctrl+Shift+Q)");
 		await page.press("P", "ctrlShift");
 		await Bun.sleep(200);
 		expect(await page.evaluate<boolean>(`${STORE}.getState().dialog === null`)).toBe(true);
-		await page.press("O", "ctrlShift");
+		await page.press("Q", "ctrlShift");
 		await page.until(`${STORE}.getState().dialog?.kind === "palette"`, "the new key opened the palette");
-		await page.press("O", "ctrlShift");
+		await page.press("Q", "ctrlShift");
 		await page.until(`${STORE}.getState().dialog === null`, "the new key closed it again");
 		await page.evaluate(`${STORE}.savePreferences({ shortcuts: {} })`);
 	}, 30_000);

@@ -240,14 +240,14 @@ describe("the saved preferences in the main process", () => {
 	});
 
 	test("keep every shortcut as set across a restart, and refuse one that clashes without saving any of it", async () => {
-		const moved = { palette: "Ctrl+Shift+O", "next-waiting": "Ctrl+Shift+P", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X" };
+		const moved = { palette: "Ctrl+Shift+Q", "next-waiting": "Ctrl+Shift+P", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X" };
 		expect(await appOn().preferences.save({ shortcuts: moved })).toMatchObject({ outcome: "saved", preferences: { shortcuts: moved } });
 		expect(onDisk().preferences.shortcuts).toEqual(moved);
 		// A new holder on the same file is what a restarted app has.
 		expect((await appOn().preferences.load()).shortcuts).toEqual(moved);
 		const before = readFileSync(settingsFile, "utf8");
 		// The changes' key on the palette's as set, then on the terminal's copy: both refused, the file untouched.
-		expect(await appOn().preferences.save({ shortcuts: { ...moved, "changes-panel": "Ctrl+Shift+O" } })).toEqual({ outcome: "failed", message: "Nothing was saved, because these settings could not be read: shortcuts." });
+		expect(await appOn().preferences.save({ shortcuts: { ...moved, "changes-panel": "Ctrl+Shift+Q" } })).toEqual({ outcome: "failed", message: "Nothing was saved, because these settings could not be read: shortcuts." });
 		expect(await appOn().preferences.save({ shortcuts: { "changes-panel": "Ctrl+Shift+C" } })).toMatchObject({ outcome: "failed" });
 		expect(readFileSync(settingsFile, "utf8")).toBe(before);
 		// Reset to the defaults, a default saved as nothing.
@@ -266,7 +266,7 @@ describe("the saved preferences in the main process", () => {
 		}
 		expect(readFileSync(settingsFile, "utf8")).toBe(before);
 		// A file written before chords without Shift, with Ctrl+Shift and a letter, reads the same.
-		const old = { palette: "Ctrl+Shift+O", "chops-panel": "Ctrl+Shift+L" };
+		const old = { palette: "Ctrl+Shift+Q", "chops-panel": "Ctrl+Shift+L" };
 		writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), preferences: { ...JSON.parse(before).preferences, shortcuts: old } }));
 		expect((await appOn().preferences.load()).shortcuts).toEqual(old);
 	});

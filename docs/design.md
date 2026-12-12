@@ -186,11 +186,13 @@ change them here first when they change.
   nothing scrolls. A plain click on a row does not scroll, since that row
   is in sight already.
 - The side panel shows the selected worktree's files, its changes, the
-  chops, or its repository's bots, one at a time, and remembers which one
-  showed. There is one way to open each view: a strip of buttons, the rail,
-  44 pixels wide at the window's edge on the panel's side, always in sight,
-  with Files, Changes, Chops, and Bots from the top (Chops only while "Use
-  chops" is on). A rail button shows its view, switches the panel to it,
+  chops, or its repository's bots or workflows, one at a time, and
+  remembers which one showed. There is one way to open each view: a strip
+  of buttons, the rail, 44 pixels wide at the window's edge on the panel's
+  side, always in sight, with Files, Changes, Chops, Bots, and Workflows
+  from the top (Chops only while "Use chops" is on). The order is one list
+  in the code (`SIDE_PANEL_RAIL_ORDER`), so a saved order of the person's
+  own can sort it later. A rail button shows its view, switches the panel to it,
   or, pressed while its view shows, hides the panel; the keyboard stays on
   the button. The rail is a vertical toolbar with one tab stop: Up, Down,
   Home, and End move between its buttons. Each button's tooltip, opening
@@ -206,13 +208,16 @@ change them here first when they change.
   panel settings…", and "Hide side panel" while it shows. The title bar
   has no panel buttons. Ctrl+Shift+E (Cmd+Shift+E on macOS) shows or hides
   the files from any focus, Ctrl+Shift+G the changes, Ctrl+Shift+K the
-  chops, and Ctrl+Shift+B the bots, each pressed while another view shows
-  switching to its own. The bots' key is a first choice, checked against
-  the app's own keys and the editor's, but not yet on each desktop, whose
-  own keys may take it; it can be set in Settings, Shortcuts. Shown by a
+  chops, Ctrl+Shift+B the bots, and Ctrl+Shift+O the workflows, each
+  pressed while another view shows switching to its own. The bots' and
+  the workflows' keys are first choices, checked against the app's own keys
+  and the editor's, but not yet on each desktop, whose own keys may take
+  them; they can be set in Settings, Shortcuts. Ctrl+Shift+W, the natural
+  key for workflows, merges a pane's tabs. Shown by a
   key or the palette, a view takes the keyboard: Files its selected row,
-  Changes its selected file, Chops its filter, Bots its first item, or
-  Retry or the empty view's button. Hidden by its key, the keyboard goes
+  Changes its selected file, Chops its filter, Bots its first item,
+  Workflows its first row's New worktree, or Retry or the empty view's
+  button. Hidden by its key, the keyboard goes
   back where it was, or to the view's rail button when that is gone; Close
   does the same. Hidden while the keyboard is elsewhere, the keyboard
   stays where it is. The command palette has "Show chops", "Show files",
@@ -415,6 +420,31 @@ change them here first when they change.
   `slack` blocks there are no Slack controls, and a bot whose file has one
   (which that Timber refuses) says "Slack needs a Timber built from its main
   branch".
+- **Workflows view.** The side panel's Workflows view (issue 831) lists the
+  named workflows of the selected worktree's repository, from its
+  `.timber.toml` and the machine's defaults, in Timber's order, one card
+  each: the name, the description when it has one, and the agent it
+  starts: "Starts claude" (the program only, never its arguments, which
+  can hold tokens), "No agent" for a workflow that turns it off, or
+  "Starts codex, the default agent" for one that sets none, as it then
+  starts the repository's default agent, or "Starts no agent." and why,
+  in the words of `describeNoDefaultAgent`, when there is no default agent. Each card has New worktree, which
+  opens the New worktree dialog with the workflow picked in both New branch
+  and Existing branch, so the Timber command with `--workflow` shows before
+  it runs, and Edit, which opens Settings at the workflow's form: in
+  Repository when the repository's `.timber.toml` sets it, in Machine when
+  the repository takes it from there (a read of the repository's own
+  settings decides, as Edit is pressed; should another dialog come up
+  while that read runs, Edit opens nothing). "Add a workflow" under the list
+  opens Settings, Repository at a new workflow's form. While the list is
+  read, grey rows show after 200 ms; when Timber cannot list it, a red note
+  gives its reason, with Retry, and "Add a workflow" under it; with none,
+  "No workflows in this repository" says where they come from and offers
+  "Add a workflow". The list is read as the view shows a repository and
+  again when Settings closes, as it may have saved one, not on every
+  reload or as other dialogs close. Shown by Ctrl+Shift+O or the palette ("Show
+  workflows"), the view gives the keyboard to the first card's New
+  worktree, or to "Add a workflow" or Retry.
 - **Running bots.** While the app is open, also with its window hidden,
   each bot that is on and approved on this machine checks its tracker at
   once and then every `every`, never twice at once, and takes the issues
@@ -664,8 +694,8 @@ change them here first when they change.
   worktree (Ctrl+Shift+F), Settings (Ctrl+,), the next session that needs you
   (Ctrl+Shift+J), the next working agent (Ctrl+Shift+M), and the session
   chips from a terminal (Ctrl+Shift+S)), Panels (show or hide the files
-  (Ctrl+Shift+E), the changes (Ctrl+Shift+G), and the bots
-  (Ctrl+Shift+B)), New (New worktree for
+  (Ctrl+Shift+E), the changes (Ctrl+Shift+G), the bots (Ctrl+Shift+B),
+  and the workflows (Ctrl+Shift+O)), New (New worktree for
   the selected worktree's repository (Ctrl+N), a new terminal session in
   the selected worktree (Ctrl+T), and a new agent session there with the
   default agent (no key until one is set)), and Chops (the chops panel

@@ -107,7 +107,7 @@ describe("a changeable shortcut's chord", () => {
 
 	test("each defaults to the key it always had, and the new ones to theirs or none", () => {
 		expect(DEFAULT_SHORTCUTS).toEqual({
-			palette: "Ctrl+Shift+P", "quick-open": "Ctrl+P", "search-files": "Ctrl+Shift+F", "next-waiting": "Ctrl+Shift+J", "next-working": "Ctrl+Shift+M", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "bots-panel": "Ctrl+Shift+B", "chops-panel": "Ctrl+Shift+K",
+			palette: "Ctrl+Shift+P", "quick-open": "Ctrl+P", "search-files": "Ctrl+Shift+F", "next-waiting": "Ctrl+Shift+J", "next-working": "Ctrl+Shift+M", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "bots-panel": "Ctrl+Shift+B", "workflows-panel": "Ctrl+Shift+O", "chops-panel": "Ctrl+Shift+K",
 			"run-chop": "Ctrl+Shift+T", "new-worktree": "Ctrl+N", "new-terminal": "Ctrl+T", "new-agent-session": null, settings: "Ctrl+,",
 		});
 		// Settings lists the new ones last.
@@ -329,11 +329,14 @@ describe("the shortcuts as a preference", () => {
 		expect(readPreferences({ shortcuts: { "new-terminal": "Ctrl+P", "files-panel": "Ctrl+5" } }).shortcuts).toEqual({ "files-panel": "Ctrl+5" });
 		expect(shortcutChord(readPreferences({ shortcuts: { "new-terminal": "Ctrl+P" } }).shortcuts, "quick-open")).toBe("Ctrl+P");
 		// Quick open set aside leaves Ctrl+P free for another.
-		expect(readShortcuts({ "quick-open": "Ctrl+Shift+O", palette: "Ctrl+P" })).toEqual({ "quick-open": "Ctrl+Shift+O", palette: "Ctrl+P" });
+		expect(readShortcuts({ "quick-open": "Ctrl+Shift+Q", palette: "Ctrl+P" })).toEqual({ "quick-open": "Ctrl+Shift+Q", palette: "Ctrl+P" });
 		// Saved before issue 734, when Ctrl+Shift+F was free: the shortcut goes back to its default, and search in files has Ctrl+Shift+F.
 		expect(readPreferences({ shortcuts: { "next-working": "Ctrl+Shift+F", "files-panel": "Ctrl+5" } }).shortcuts).toEqual({ "files-panel": "Ctrl+5" });
 		expect(shortcutChord(readPreferences({ shortcuts: { "next-working": "Ctrl+Shift+F" } }).shortcuts, "search-files")).toBe("Ctrl+Shift+F");
-		expect(readShortcuts({ "search-files": "Ctrl+Shift+O", palette: "Ctrl+Shift+F" })).toEqual({ "search-files": "Ctrl+Shift+O", palette: "Ctrl+Shift+F" });
+		expect(readShortcuts({ "search-files": "Ctrl+Shift+Q", palette: "Ctrl+Shift+F" })).toEqual({ "search-files": "Ctrl+Shift+Q", palette: "Ctrl+Shift+F" });
+		// Saved before issue 831, when Ctrl+Shift+O was free: the shortcut goes back to its default, and the workflows have Ctrl+Shift+O.
+		expect(readPreferences({ shortcuts: { palette: "Ctrl+Shift+O", "files-panel": "Ctrl+5" } }).shortcuts).toEqual({ "files-panel": "Ctrl+5" });
+		expect(shortcutChord(readPreferences({ shortcuts: { palette: "Ctrl+Shift+O" } }).shortcuts, "workflows-panel")).toBe("Ctrl+Shift+O");
 	});
 
 	test("are read when each is a chord, none takes a kept key, and no two share one", () => {

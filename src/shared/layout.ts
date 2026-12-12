@@ -118,8 +118,13 @@ export const ISSUE_VIEWS: readonly IssueView[] = ["board", "list"];
 export type DiffLayout = "unified" | "split";
 export const DIFF_LAYOUTS: readonly DiffLayout[] = ["unified", "split"];
 
-export type SidePanelView = "chops" | "files" | "changes" | "bots";
-export const SIDE_PANEL_VIEWS: readonly SidePanelView[] = ["chops", "files", "changes", "bots"];
+export type SidePanelView = "chops" | "files" | "changes" | "bots" | "workflows";
+export const SIDE_PANEL_VIEWS: readonly SidePanelView[] = ["chops", "files", "changes", "bots", "workflows"];
+/**
+ * The views in the rail's order, top to bottom, most used first. The one
+ * place that order is kept, so a saved order of the person's own can sort it.
+ */
+export const SIDE_PANEL_RAIL_ORDER: readonly SidePanelView[] = ["files", "changes", "chops", "bots", "workflows"];
 
 export const DEFAULT_SIDEBAR_WIDTH = 272;
 export const MIN_SIDEBAR_WIDTH = 200;

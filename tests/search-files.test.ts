@@ -175,9 +175,9 @@ describe("the search in files shortcut and the store", () => {
 	test("a key set in Settings takes its place", async () => {
 		const { store } = await startedStore();
 		store.select(FEATURE.id);
-		expect(await store.savePreferences({ shortcuts: { "search-files": "Ctrl+Shift+O" } })).toMatchObject({ outcome: "saved" });
+		expect(await store.savePreferences({ shortcuts: { "search-files": "Ctrl+Shift+Q" } })).toMatchObject({ outcome: "saved" });
 		expect(takesSearchFilesKey(CTRL_SHIFT_F, store.getState(), false)).toBe(false);
-		expect(takesSearchFilesKey(key("O", { ctrlKey: true, shiftKey: true }), store.getState(), false)).toBe(true);
+		expect(takesSearchFilesKey(key("Q", { ctrlKey: true, shiftKey: true }), store.getState(), false)).toBe(true);
 	});
 
 	test("toggleSearchFiles opens it over the selected worktree and closes it again; nothing opens with another dialog open", async () => {
