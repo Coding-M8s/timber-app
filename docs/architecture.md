@@ -3564,8 +3564,9 @@ New and Open can offer them, without parsing Timber's TOML for them.
   draws Settings' `WorkflowFormFields`, and saves with `saveTimberSettings`.
   `newWorkflowSave` builds that save on the repository's own `workflows` as
   read, never the effective ones, as Timber replaces them whole, and builds
-  none while `workflows = false`, which adding one would undo. The form is
-  kept in the module by repository, as the chops panel keeps its own, since
+  none while `workflows = false`, which adding one would undo. What is open,
+  and its save, are in `src/mainview/new-workflow.ts`, which knows nothing of
+  the page. The form is kept there by repository, as the chops panel keeps its own, since
   the view is not drawn while the panel is hidden; the list is read again
   after a save.
 
