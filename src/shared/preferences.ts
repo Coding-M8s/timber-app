@@ -10,6 +10,8 @@ import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentList, wr
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
 import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersonalChops, writePersonalChops } from "./chops";
+import type { SidePanelView } from "./layout";
+import { readSidePanelOrder, salvageSidePanelOrder, sameSidePanelOrder } from "./side-panel-order";
 import { type EditorSetting, readEditorSetting, sameEditorSetting, writeEditorSetting } from "./editor";
 import { readCustomThemes, salvageCustomThemes, sameCustomThemes, writeCustomThemes } from "./custom-themes";
 import { type Theme, type ThemeChoice, defaultThemeChoice, readThemeChoice, sameThemeChoice, writeThemeChoice } from "./theme";
@@ -56,6 +58,13 @@ export interface Preferences {
 	 * window's edge and the sidebar.
 	 */
 	sidePanelSide: SidePanelSide;
+	/**
+	 * The order of the views on the side panel's rail, top to bottom (issue
+	 * 832, ./side-panel-order.ts), set by dragging a button, from the rail's
+	 * menu, or in Settings, Layout. A view it does not name goes at the end.
+	 * Empty, the default, is the app's own order.
+	 */
+	sidePanelOrder: readonly SidePanelView[];
 	/** Where the plan limits readout shows (issue 555). The title bar by default. */
 	planLimitsPlace: PlanLimitsPlace;
 	/**
@@ -310,6 +319,13 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: value => SIDE_PANEL_SIDES.includes(value as SidePanelSide) ? value as SidePanelSide : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
+	},
+	sidePanelOrder: {
+		fallback: () => [],
+		read: readSidePanelOrder,
+		same: sameSidePanelOrder,
+		write: value => [...value],
+		salvage: salvageSidePanelOrder,
 	},
 	planLimitsPlace: {
 		fallback: () => "title-bar",

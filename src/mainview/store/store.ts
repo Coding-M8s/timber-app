@@ -60,6 +60,7 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
+import { reorderShownViews } from "../../shared/side-panel-order";
 import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
@@ -154,7 +155,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, boardShown, keptMain, mainShown, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, boardShown, keptMain, mainShown, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -614,6 +615,16 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * again, and the result gives the reason.
 	 */
 	saveChopOrder(chopOrder: ChopArrangements, also?: Omit<Partial<Preferences>, "chopOrder">): Promise<SavePreferencesResult>;
+	/**
+	 * Save the rail's order once the views it offers are in this order, as the
+	 * `sidePanelOrder` preference. A view it does not offer, such as Chops
+	 * while chops are off, keeps its place. Shown at once
+	 * (`sidePanelOrderAim`); when the latest save fails, the saved order
+	 * shows again and a toast says why.
+	 */
+	arrangeSidePanel(views: readonly SidePanelView[]): Promise<void>;
+	/** Put the rail's buttons back in the app's own order, saved and shown as `arrangeSidePanel` does. */
+	resetSidePanelOrder(): Promise<void>;
 	/** Say that a save about to start renames these chops, so the chops panel keeps their places until the list is read again (`chopRenaming`). */
 	noteChopRenames(renames: readonly ChopRename[]): void;
 	/**
@@ -2871,6 +2882,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (ticket === chopOrderTicket) update({ chopOrderAim: null });
 		return result;
 	}
+
+	let sidePanelOrderTicket = 0;
+
+	async function saveSidePanelOrder(sidePanelOrder: readonly SidePanelView[]): Promise<void> {
+		const ticket = ++sidePanelOrderTicket;
+		update({ sidePanelOrderAim: sidePanelOrder });
+		const result = await savePreferences({ sidePanelOrder });
+		if (ticket !== sidePanelOrderTicket) return;
+		update({ sidePanelOrderAim: null });
+		if (result.outcome === "failed") showToast(`Could not save the order of the side panel's buttons. ${result.message}`, true);
+	}
+
+	const arrangeSidePanel = (views: readonly SidePanelView[]) => saveSidePanelOrder(reorderShownViews(shownSidePanelOrder(state), views));
+	const resetSidePanelOrder = () => saveSidePanelOrder([]);
 
 	/** The zoom the latest key asked for, until its save answers. */
 	let zoomAim: number | null = null;
@@ -7278,6 +7303,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		installStatusHook: request => changeStatusHook(request, "install"),
 		removeStatusHook: request => changeStatusHook(request, "remove"),
 		saveChopOrder,
+		arrangeSidePanel,
+		resetSidePanelOrder,
 		noteChopRenames(renames) {
 			update({ chopRenaming: renames.length === 0 ? null : { renames, list: state.chops?.list ?? null } });
 		},

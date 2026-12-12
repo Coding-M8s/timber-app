@@ -19,7 +19,7 @@ const FOCUSED = `(() => {
 	if (element instanceof HTMLInputElement && element.type === "radio") return element.name + ":" + element.value;
 	if (element instanceof HTMLInputElement && element.type === "checkbox") return element.closest("label").querySelector(".check-text").firstChild.textContent;
 	if (element instanceof HTMLSelectElement || element instanceof HTMLInputElement && element.type === "color") return element.labels[0].textContent.trim();
-	return element.textContent;
+	return element.getAttribute("aria-label") ?? element.textContent;
 })()`;
 
 /** Choose `value` in Layout's Zoom list, or its Review text size list, as a person picking it does. */
@@ -50,11 +50,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 13; step += 1) {
+		for (let step = 0; step < 24; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", "agent-chips-place:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", ...["Files", "Changes", "Chops", "Bots", "Workflows"].flatMap(view => [`Move ${view} up`, `Move ${view} down`]), "Reset to default", "agent-chips-place:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
@@ -70,6 +70,34 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<string[]>(drawing)).toEqual(["rail", "panel", "sidebar", "workspace"]);
 		await page.evaluate(`${PANEL}.querySelector('input[name="side-panel-side"][value="right"]').click()`);
 		await page.until(`${STORE}.getState().preferences.sidePanelSide === "right"`, "the side was saved back");
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("Side panel order lists the rail's buttons, moves one at once, and Reset to default puts them back (issue 832)", async () => {
+		const RAIL = `[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.dataset.railView).join()`;
+		const LIST = `[...${PANEL}.querySelectorAll("[data-order-view]")].map(row => row.dataset.orderView).join()`;
+		const button = (label: string) => `[...${PANEL}.querySelectorAll("button")].find(button => (button.getAttribute("aria-label") ?? button.textContent) === "${label}")`;
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector("[data-order-view]") != null`, "Layout showed Side panel order");
+		expect(await page.evaluate<string>(LIST)).toBe("files,changes,chops,bots,workflows");
+		expect(await page.evaluate<string>(`${button("Reset to default")}.getAttribute("aria-disabled")`)).toBe("true");
+		expect(await page.evaluate<string>(`${button("Move Files up")}.getAttribute("aria-disabled")`)).toBe("true");
+		await page.evaluate(`${button("Move Changes up")}.focus()`);
+		await page.press("Enter");
+		await page.until(`${RAIL} === "changes,files,chops,bots,workflows"`, "the rail followed without Save");
+		expect(await page.evaluate<string>(LIST)).toBe("changes,files,chops,bots,workflows");
+		// At the top now, the button stays and keeps the keyboard.
+		expect(await page.evaluate<string | null>(`document.activeElement.getAttribute("aria-label")`)).toBe("Move Changes up");
+		// Chops off is not listed and keeps its place.
+		await page.evaluate(`${STORE}.savePreferences({ useChops: false })`);
+		await page.until(`${LIST} === "changes,files,bots,workflows"`, "Chops left the list");
+		await page.evaluate(`${button("Move Workflows up")}.click()`);
+		await page.until(`${RAIL} === "changes,files,workflows,bots"`, "Workflows went up");
+		await page.evaluate(`${STORE}.savePreferences({ useChops: true })`);
+		await page.until(`${RAIL} === "changes,files,chops,workflows,bots"`, "Chops came back to its place");
+		await page.evaluate(`${button("Reset to default")}.click()`);
+		await page.until(`${RAIL} === "files,changes,chops,bots,workflows"`, "the default order came back");
+		await page.until(`${STORE}.getState().preferences.sidePanelOrder.length === 0`, "the default was saved");
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 

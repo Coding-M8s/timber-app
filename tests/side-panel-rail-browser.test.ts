@@ -24,6 +24,9 @@ const ACTIVE = `(() => {
 })()`;
 type Box = { left: number; right: number; top: number; bottom: number };
 const BOX = (selector: string) => `(() => { const { left, right, top, bottom } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left, right, top, bottom }; })()`;
+/** The rail's buttons by view, top to bottom, and its menu's entries. */
+const ORDER = `[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.dataset.railView)`;
+const MENU = `[...document.querySelectorAll('.side-panel-rail [role="menuitem"]')].map(item => item.textContent)`;
 const WINDOW_STILL = `document.scrollingElement.scrollHeight <= window.innerHeight && document.body.scrollHeight <= window.innerHeight`;
 
 // Not tried on Windows yet, so it does not run there.
@@ -122,10 +125,88 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		await page.evaluate(`document.querySelector(${JSON.stringify(RAIL("files"))}).focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector('.side-panel-rail [role="menu"]') !== null`, "the menu opened");
-		expect(await page.evaluate<string>(`document.activeElement.textContent`)).toBe("Move side panel to the left");
+		// The button's own entry comes first; Files is at the top, so it only goes down.
+		expect(await page.evaluate<string[]>(MENU)).toEqual(["Move down", "Move side panel to the left", "Side panel settings…"]);
+		expect(await page.evaluate<string>(`document.activeElement.textContent`)).toBe("Move down");
+		await page.press("ArrowDown");
 		await page.press("Enter");
 		await page.until(`${STORE}.getState().preferences.sidePanelSide === "left"`, "the panel moved left");
 		await page.until(`document.querySelector(".side-panel-rail").getBoundingClientRect().left === 0`, "the rail went to the left edge");
+	}, 30_000);
+
+	/** The middle of a view's button. */
+	const middle = async (view: string) => {
+		const drawn = await box(RAIL(view));
+		return { x: (drawn.left + drawn.right) / 2, y: (drawn.top + drawn.bottom) / 2 };
+	};
+	const orderIs = (views: string[], what: string) => page.until(`${ORDER}.join() === "${views.join()}"`, what);
+
+	test("dragging a button moves it, with a line where it lands, and never shows its view; the keys and the shortcut follow (issue 832)", async () => {
+		const bots = await middle("bots");
+		await page.dragTo(bots, { x: bots.x, y: (await box(RAIL("files"))).top + 2 });
+		await page.until(`document.querySelector("${RAIL("files")}").classList.contains("drop-before")`, "the line showed over Files");
+		expect(await page.evaluate<boolean>(`document.querySelector("${RAIL("bots")}").classList.contains("dragging")`)).toBe(true);
+		expect(await page.evaluate<string[]>(ORDER)).toEqual(["files", "changes", "chops", "bots", "workflows"]);
+		await page.release();
+		await orderIs(["bots", "files", "changes", "chops", "workflows"], "Bots went to the top");
+		expect(await page.evaluate<boolean>(PANEL_HIDDEN)).toBe(true);
+		expect(await page.evaluate<boolean>(`document.querySelector(".side-panel-rail .dragging, .side-panel-rail .drop-before, .side-panel-rail .drop-after") === null`)).toBe(true);
+		await page.until(`${STORE}.getState().preferences.sidePanelOrder.join() === "bots,files,changes,chops,workflows"`, "the order was saved");
+		// Below every button it goes to the end.
+		const files = await middle("files");
+		await page.dragTo(files, { x: files.x, y: 600 });
+		await page.until(`document.querySelector("${RAIL("workflows")}").classList.contains("drop-after")`, "the line showed under Workflows");
+		await page.release();
+		await orderIs(["bots", "changes", "chops", "workflows", "files"], "Files went to the end");
+		// Up, Down, Home, and End go by the new order, and a shortcut shows its own view.
+		await page.evaluate(`document.querySelector("${RAIL("bots")}").focus()`);
+		for (const [key, view] of [["ArrowDown", "changes"], ["End", "files"], ["ArrowDown", "bots"], ["ArrowUp", "files"], ["Home", "bots"]] as const) {
+			await page.press(key);
+			expect(await page.evaluate<string>(ACTIVE)).toBe(`side-panel-rail-${view}`);
+		}
+		await page.press("B", "ctrlShift");
+		await page.until(SHOWN("bots"), "the shortcut showed the bots");
+		// The next click is an ordinary one.
+		await page.click(RAIL("files"));
+		await page.until(SHOWN("files"), "a click showed the files");
+		expect(await page.evaluate<boolean>(WINDOW_STILL)).toBe(true);
+	}, 30_000);
+
+	test("Escape puts a drag away: the order stays, and letting go shows nothing", async () => {
+		const files = await middle("files");
+		await page.dragTo(files, { x: files.x, y: 600 });
+		await page.until(`document.querySelector(".side-panel-rail .drop-after") !== null`, "the line showed");
+		await page.press("Escape");
+		await page.until(`document.querySelector(".side-panel-rail .drop-after") === null`, "the line went");
+		await page.moveTo({ x: files.x, y: files.y });
+		await page.release();
+		expect(await page.evaluate<string[]>(ORDER)).toEqual(["files", "changes", "chops", "bots", "workflows"]);
+		expect(await page.evaluate<boolean>(PANEL_HIDDEN)).toBe(true);
+		await page.click(RAIL("files"));
+		await page.until(SHOWN("files"), "the next click showed the files");
+	}, 30_000);
+
+	test("Move down and Move up in the menu reorder from the keyboard, and the button that moved keeps it (issue 832)", async () => {
+		await page.evaluate(`document.querySelector("${RAIL("files")}").focus()`);
+		const choose = async (label: string) => {
+			await page.press("F10", "shift");
+			await page.until(`document.activeElement.getAttribute("role") === "menuitem"`, "the menu opened");
+			while (await page.evaluate<string>(`document.activeElement.textContent`) !== label) await page.press("ArrowDown");
+			await page.press("Enter");
+		};
+		await choose("Move down");
+		await orderIs(["changes", "files", "chops", "bots", "workflows"], "Files went down");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
+		expect(await page.evaluate<string>(`document.querySelector('.side-panel-rail [role="status"]').textContent`)).toBe("Files moved, 2 of 5");
+		await choose("Move down");
+		await orderIs(["changes", "chops", "files", "bots", "workflows"], "Files went down again");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
+		await choose("Move up");
+		await orderIs(["changes", "files", "chops", "bots", "workflows"], "Files went up");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
+		expect(await page.evaluate<string | null>(`document.querySelector("${RAIL("files")}").getAttribute("tabindex")`)).toBe("0");
+		await page.press("ArrowDown");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-chops");
 	}, 30_000);
 
 	for (const [sidebarSide, sidePanelSide, order] of [

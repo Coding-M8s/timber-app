@@ -14984,3 +14984,30 @@ Run on Linux x64 with Bun 1.4.5 and Claude Code 2.1.346:
   introduced issues in 5 changed files".
 - Not run: quitting and reopening the desktop app itself, macOS, Windows,
   and the full suite (CI runs it).
+
+## The side panel rail's buttons in the person's own order (issue 832)
+
+Run on Linux x64 with Bun 1.4.5, over the mock engine:
+
+- `bun run test` with tests/side-panel-order.test.ts,
+  side-panel-rail-browser.test.ts, settings-layout-browser.test.ts,
+  settings-search-format.test.ts, preferences.test.ts, shell.test.ts,
+  editor.test.ts, open-in-editor.test.tsx, and the 20 other files that
+  draw the rail or read the Settings search: 510 passed, 0 failed, in 28
+  files.
+- tests/side-panel-rail-browser.test.ts in headless Chrome: a dragged
+  button shows a line where it lands, moves there when let go, and shows no
+  view; below every button it goes to the end; Escape puts the drag away;
+  Up, Down, Home, and End follow the new order, and Ctrl+Shift+B still
+  shows the bots; Move up and Move down in the menu move the button, which
+  keeps the keyboard.
+- tests/settings-layout-browser.test.ts: "Side panel order" moves a view at
+  once, Chops comes back to its place after being off, and Reset to default
+  saves the empty order.
+- The order after a restart is tested as a settings file written and read
+  back, and as a second store on the same mock engine.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
+  found". `bunx --no-install fallow audit --base origin/main`: "No
+  introduced issues in 22 changed files".
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs
+  it).

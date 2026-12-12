@@ -5,6 +5,7 @@ import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState, useStore } from "../../store/react";
+import { SidePanelOrderField } from "./SidePanelOrderField";
 import { SIDE_PANEL_SIDE_LABEL } from "../../side-panel-format";
 import { SIDE_PANEL_SIDES, type SidePanelSide, type SidebarSide } from "../../../shared/preferences";
 import { PlanLimitsColorFields } from "./PlanLimitsColorFields";
@@ -73,7 +74,8 @@ function SidePanelSideField({ sidebarSide }: { sidebarSide: SidebarSide }) {
 /**
  * Where the window's parts go, how large they are drawn, what the Files view
  * lists, what Start work shows, and whether selecting copies, in five groups:
- * Window (the side of the sidebar and of the side panel, where the title
+ * Window (the side of the sidebar and of the side panel, the order of the
+ * side panel's buttons, where the title
  * bar's agent status shows, the zoom, and the Review tab's text size), Plan limits
  * (where they show), Files (ignored files), Issues board (whether Start
  * work shows the new worktree), and Workspace (copy on select, issue 415).
@@ -118,6 +120,7 @@ export function LayoutSection() {
 						))}
 					</fieldset>
 					<SidePanelSideField sidebarSide={side} />
+					<SidePanelOrderField />
 					<fieldset className="settings-choice" aria-describedby={chipsHintId}>
 						<legend className="field-label">{AGENT_STATUS_LABEL}</legend>
 						{AGENT_CHIPS_PLACES.map(option => (

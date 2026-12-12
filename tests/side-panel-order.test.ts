@@ -1,0 +1,207 @@
+import { describe, expect, test } from "bun:test";
+import { putRailDragAway, railDragSteps } from "../src/mainview/components/rail-drag";
+import { createMockEngine } from "../src/mainview/engine/mock";
+import { type RailDrag, describeRailMove, railButtonClass, railDropPlace, railMoveItems } from "../src/mainview/rail-order";
+import { railKey, railTabStop } from "../src/mainview/side-panel-format";
+import { offeredSidePanelViews } from "../src/mainview/store/state";
+import { createAppStore } from "../src/mainview/store/store";
+import { SIDE_PANEL_RAIL_ORDER, type SidePanelView } from "../src/shared/layout";
+import { applyPreferenceChange, defaultPreferences, readPreferences, writePreferences } from "../src/shared/preferences";
+import { fullSidePanelOrder, placeSidePanelView, readSidePanelOrder, reorderShownViews, salvageSidePanelOrder, stepSidePanelView } from "../src/shared/side-panel-order";
+
+/** The order of the rail's buttons (issue 832): reading it, filling it in, moving a view, and saving it. */
+
+const settle = () => Bun.sleep(5);
+
+describe("the saved order of the side panel's views", () => {
+	test("none saved is the app's own order, and a view it does not name goes at the end", () => {
+		expect(fullSidePanelOrder([])).toEqual([...SIDE_PANEL_RAIL_ORDER]);
+		expect(fullSidePanelOrder(["bots", "chops"])).toEqual(["bots", "chops", "files", "changes", "workflows"]);
+		expect(fullSidePanelOrder(["workflows", "bots", "chops", "changes", "files"])).toEqual(["workflows", "bots", "chops", "changes", "files"]);
+	});
+
+	test("a change must be views the app knows, each once", () => {
+		expect(readSidePanelOrder([])).toEqual([]);
+		expect(readSidePanelOrder(["bots", "files"])).toEqual(["bots", "files"]);
+		for (const value of [null, "files", {}, ["files", "files"], ["files", "later"], [1]]) expect(readSidePanelOrder(value)).toBeUndefined();
+	});
+
+	test("from the settings file, views it does not know and repeats are left out, and the rest keep their order", () => {
+		expect(salvageSidePanelOrder(["later", "bots", 3, "files", "bots", null])).toEqual(["bots", "files"]);
+		expect(salvageSidePanelOrder("bots")).toBeUndefined();
+		expect(readPreferences({ sidePanelOrder: ["later", "bots", "files"] }).sidePanelOrder).toEqual(["bots", "files"]);
+		expect(readPreferences({ sidePanelOrder: 7 }).sidePanelOrder).toEqual([]);
+		expect(readPreferences({ sidebarSide: "left" }).sidePanelOrder).toEqual([]);
+	});
+
+	test("is written and read back, and a change it cannot read is refused", () => {
+		const { preferences, unreadable } = applyPreferenceChange(defaultPreferences(), { sidePanelOrder: ["bots", "files"] });
+		expect(unreadable).toEqual([]);
+		expect(readPreferences(JSON.parse(JSON.stringify(writePreferences(preferences)))).sidePanelOrder).toEqual(["bots", "files"]);
+		expect(applyPreferenceChange(preferences, { sidePanelOrder: ["later"] })).toEqual({ preferences, unreadable: ["sidePanelOrder"] });
+	});
+});
+
+describe("moving a view", () => {
+	const views: SidePanelView[] = ["files", "changes", "bots"];
+
+	test("goes before another or to the end, and null when it stays where it is", () => {
+		expect(placeSidePanelView(views, "bots", "files")).toEqual(["bots", "files", "changes"]);
+		expect(placeSidePanelView(views, "files", null)).toEqual(["changes", "bots", "files"]);
+		expect(placeSidePanelView(views, "files", "bots")).toEqual(["changes", "files", "bots"]);
+		expect(placeSidePanelView(views, "files", "files")).toBeNull();
+		expect(placeSidePanelView(views, "files", "changes")).toBeNull();
+		expect(placeSidePanelView(views, "bots", null)).toBeNull();
+		expect(placeSidePanelView(views, "chops", "files")).toBeNull();
+	});
+
+	test("steps up or down, and null past an end", () => {
+		expect(stepSidePanelView(views, "changes", -1)).toEqual(["changes", "files", "bots"]);
+		expect(stepSidePanelView(views, "changes", 1)).toEqual(["files", "bots", "changes"]);
+		expect(stepSidePanelView(views, "files", -1)).toBeNull();
+		expect(stepSidePanelView(views, "bots", 1)).toBeNull();
+		expect(stepSidePanelView(views, "chops", 1)).toBeNull();
+	});
+
+	test("a view that is not shown keeps its place while the others move", () => {
+		expect(reorderShownViews(["files", "changes", "chops", "bots", "workflows"], ["workflows", "files", "changes", "bots"])).toEqual(["workflows", "files", "chops", "changes", "bots"]);
+		expect(reorderShownViews(["chops", "files", "changes"], ["changes", "files"])).toEqual(["chops", "changes", "files"]);
+	});
+});
+
+describe("the rail while a button moves", () => {
+	const slots = [{ view: "files", middle: 20 }, { view: "bots", middle: 60 }] as const;
+
+	test("a dragged button lands before the first button whose middle is below the pointer, else at the end", () => {
+		expect(railDropPlace(slots, -50)).toBe("files");
+		expect(railDropPlace(slots, 40)).toBe("bots");
+		expect(railDropPlace(slots, 400)).toBeNull();
+	});
+
+	test("the line shows where it lands, and none where it would stay", () => {
+		const views: SidePanelView[] = ["files", "changes", "bots"];
+		const marks = (drag: RailDrag | null) => views.map(view => railButtonClass(views, view, drag).replace("side-panel-rail-button", "").trim());
+		expect(marks(null)).toEqual(["", "", ""]);
+		expect(marks({ view: "bots", before: "files" })).toEqual(["drop-before", "", "dragging"]);
+		expect(marks({ view: "files", before: null })).toEqual(["dragging", "", "drop-after"]);
+		expect(marks({ view: "files", before: "changes" })).toEqual(["dragging", "", ""]);
+	});
+
+	/** The steps of a drag over a rail with one drop place, and what they asked for. */
+	const dragged = () => {
+		const memory: Parameters<typeof railDragSteps>[0] = { press: null, ended: false };
+		const shown: (RailDrag | null)[] = [];
+		const dropped: RailDrag[] = [];
+		const steps = railDragSteps(memory, { dropAt: (_view, y) => y > 100 ? null : "files", show: drag => shown.push(drag), drop: drag => dropped.push(drag) });
+		const move = (clientY: number, buttons = 1) => steps.onPointerMove({ pointerId: 1, clientY, buttons, currentTarget: { setPointerCapture: () => {} } });
+		const down = (button = 0) => steps.onPointerDown("bots", { button, pointerId: 1, clientY: 50 });
+		return { memory, shown, dropped, steps, move, down };
+	};
+
+	test("a press that hardly moves stays a click, and one that moves drops the button and swallows its click only", async () => {
+		const { memory, shown, dropped, steps, move, down } = dragged();
+		down();
+		move(52);
+		steps.onPointerUp({ pointerId: 1, clientY: 52 });
+		expect([dropped, memory.ended]).toEqual([[], false]);
+		down();
+		move(20);
+		expect(shown.at(-1)).toEqual({ view: "bots", before: "files" });
+		// Another pointer's release is not this press's.
+		steps.onPointerUp({ pointerId: 2, clientY: 20 });
+		expect(dropped).toEqual([]);
+		steps.onPointerUp({ pointerId: 1, clientY: 200 });
+		expect(shown.at(-1)).toBeNull();
+		expect(dropped).toEqual([{ view: "bots", before: null }]);
+		expect(memory.ended).toBe(true);
+		await settle();
+		expect(memory.ended).toBe(false);
+	});
+
+	test("Escape puts a drag away until the button is let go, and drops nothing", () => {
+		const { memory, shown, dropped, steps, move, down } = dragged();
+		expect(putRailDragAway(memory)).toBe(false);
+		down();
+		expect(putRailDragAway(memory)).toBe(false);
+		move(20);
+		const before = shown.length;
+		expect(putRailDragAway(memory)).toBe(true);
+		move(10);
+		expect(shown.length).toBe(before);
+		steps.onPointerUp({ pointerId: 1, clientY: 10 });
+		expect(dropped).toEqual([]);
+		// Its click is still the drag's, so it shows no view.
+		expect(memory.ended).toBe(true);
+	});
+
+	test("the right button starts no drag, and a release the button did not hear ends the press", () => {
+		const { memory, dropped, move, down } = dragged();
+		down(2);
+		expect(memory.press).toBeNull();
+		down();
+		move(20, 0);
+		expect(memory.press).toBeNull();
+		move(10);
+		expect(dropped).toEqual([]);
+	});
+
+	test("the menu offers Move up and Move down only where there is a place to go", () => {
+		const labels = (view: SidePanelView) => railMoveItems(["files", "changes", "bots"], view).map(item => item.label);
+		expect(labels("files")).toEqual(["Move down"]);
+		expect(labels("changes")).toEqual(["Move up", "Move down"]);
+		expect(labels("bots")).toEqual(["Move up"]);
+		expect(railMoveItems(["files", "changes"], "files")[0]!.views).toEqual(["changes", "files"]);
+	});
+
+	test("says the new place in words", () => {
+		expect(describeRailMove(["changes", "files", "bots"], "files")).toBe("Files moved, 2 of 3");
+	});
+
+	test("the keys and the tab stop follow the order given", () => {
+		const views: SidePanelView[] = ["bots", "files", "changes"];
+		expect(railKey("ArrowDown", false, views, "bots", false)).toEqual({ kind: "move", to: "files" });
+		expect(railKey("ArrowUp", false, views, "bots", false)).toEqual({ kind: "move", to: "changes" });
+		expect(railKey("Home", false, views, "changes", false)).toEqual({ kind: "move", to: "bots" });
+		expect(railKey("End", false, views, "bots", false)).toEqual({ kind: "move", to: "changes" });
+		expect(railTabStop(views, null, null)).toBe("bots");
+	});
+});
+
+describe("the order in the store", () => {
+	const started = async (engine = createMockEngine()) => {
+		const store = createAppStore(engine);
+		store.start();
+		await settle();
+		return store;
+	};
+
+	test("shows at once, is saved, and a restarted store has it", async () => {
+		const engine = createMockEngine();
+		const store = await started(engine);
+		const saving = store.arrangeSidePanel(["bots", "files", "changes", "chops", "workflows"]);
+		expect(offeredSidePanelViews(store.getState())[0]).toBe("bots");
+		await saving;
+		expect(store.getState().sidePanelOrderAim).toBeNull();
+		expect(offeredSidePanelViews((await started(engine)).getState())).toEqual(["bots", "files", "changes", "chops", "workflows"]);
+		await store.resetSidePanelOrder();
+		expect(store.getState().preferences.sidePanelOrder).toEqual([]);
+		expect(offeredSidePanelViews(store.getState())).toEqual([...SIDE_PANEL_RAIL_ORDER]);
+	});
+
+	test("Chops keeps its place while it is off, also when the others move", async () => {
+		const store = await started();
+		await store.savePreferences({ useChops: false });
+		await store.arrangeSidePanel(["workflows", "files", "changes", "bots"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["workflows", "files", "changes", "bots"]);
+		await store.savePreferences({ useChops: true });
+		expect(offeredSidePanelViews(store.getState())).toEqual(["workflows", "files", "chops", "changes", "bots"]);
+	});
+
+	test("a save that fails puts the saved order back and says why", async () => {
+		const engine = createMockEngine();
+		const store = await started({ ...engine, savePreferences: async () => ({ outcome: "failed", message: "The disk is full." }) });
+		await store.arrangeSidePanel(["bots", "files", "changes", "chops", "workflows"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual([...SIDE_PANEL_RAIL_ORDER]);
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual(["Could not save the order of the side panel's buttons. The disk is full."]);
+	});
+});

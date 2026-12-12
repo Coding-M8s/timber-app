@@ -1,5 +1,6 @@
 import { AGENT_REVIEWS_TEXT } from "./components/settings/agent-reviews-text";
 import { SIDE_PANEL_SIDE_LABEL } from "./side-panel-format";
+import { SIDE_PANEL_ORDER_LABEL } from "./rail-order";
 import { PLAN_LIMITS_COLOR_LABELS } from "./plan-limits-colors";
 import { wordsOf } from "../shared/issue-search";
 import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
@@ -59,7 +60,7 @@ function timberItems(scope: "machine" | "repository"): SearchItem[] {
  */
 export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly SearchItem[]>> = {
 	layout: [
-		...inGroup("Window", ["Sidebar side", SIDE_PANEL_SIDE_LABEL]),
+		...inGroup("Window", ["Sidebar side", SIDE_PANEL_SIDE_LABEL, SIDE_PANEL_ORDER_LABEL]),
 		// Found by the words the title bar's agent status shows too (issue 783).
 		{ label: AGENT_STATUS_LABEL, group: "Window", keywords: ["needs you", "working"] },
 		{ label: "Zoom", group: "Window" },
