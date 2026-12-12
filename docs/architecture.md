@@ -2060,7 +2060,7 @@ engine call, one dialog, and one kind of row control.
   Pull that takes Rebase's place on a primary checkout whose base is its
   upstream (`pullInsteadOfRebase` in `src/mainview/sync-action-format.ts`,
   see "Fallback base" under [the worktree list](#the-worktree-list)): the
-  More menu and the palette offer it whenever the branch tracks a remote
+  More menu, the row's menu, and the palette offer it whenever the branch tracks a remote
   branch, since the runner checks only the branch and the target and Git
   refuses what cannot fast-forward.
 - **The interface.** `src/mainview/sync-action-format.ts` has each
@@ -9127,9 +9127,13 @@ notice instead.
 
 - **Entry.** The Rebase control in the workspace header opens the dialog
   for the selected worktree (`src/mainview/components/RebaseDialog.tsx`).
-  It is disabled when the worktree's folder is missing. A primary checkout
-  whose base is its own upstream has Pull in its place, in the More menu
-  and the palette (see "Fallback base" under
+  "Rebase…" in a sidebar row's menu (issue 758) opens it for that row's
+  worktree, without selecting it (`worktreeMenuChoice` in
+  `src/mainview/worktree-menu-format.ts`). Both are disabled, with the same
+  note, while Timber removes the worktree or its folder is missing
+  (`rebaseReason` in `src/mainview/workspace-actions-format.ts`). A primary
+  checkout whose base is its own upstream has Pull in its place, in the
+  More menu, the row's menu, and the palette (see "Fallback base" under
   [the worktree list](#the-worktree-list)).
 - **Onto.** A `BranchField` over the `listBranches` capability, which takes
   any typed ref. Timber reads a plain name as a branch on a remote, so a
@@ -11853,8 +11857,8 @@ checkout both list as unassigned and a `timber new` one as assigned
   `src/mainview/folder-actions-format.ts` gives `copy-path`,
   `show-in-file-manager`, and `open-terminal`, each off with a note while
   the folder is missing, and the last two while Timber removes the
-  worktree. `worktreeMenuItems` puts them after the sync entries and before
-  Tag; `workspaceMenuItems` after Rebase or Pull and before Done, so Done
+  worktree. `worktreeMenuItems` puts them after Rebase and the sync
+  entries and before Tag; `workspaceMenuItems` after Rebase or Pull and before Done, so Done
   stays last. Neither `worktreeMenuChoice` nor `workspaceMenuChoice` opens a
   dialog for them. The file manager's name in the label (Files, Finder,
   Explorer) comes from `navigator.platform` (`windowFileManager` in

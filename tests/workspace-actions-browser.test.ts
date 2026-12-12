@@ -115,6 +115,39 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the works
 		await page.until(ON_MORE, "the keyboard went back to More");
 	}, 30_000);
 
+	test("Rebase from a linked worktree's row menu, by Shift+F10, opens the Rebase dialog for that row's worktree with the Timber command, without selecting it (issue 758)", async () => {
+		const row = `.sidebar [data-worktree-path="${LOOKUP}"] .row`;
+		const selected = `window.timberTestStore.getState().selection?.worktree ?? null`;
+		const before = await page.evaluate<string | null>(selected);
+		await page.until(`document.querySelector(${JSON.stringify(row)}) !== null`, "the row showed");
+		await page.evaluate(`document.querySelector(${JSON.stringify(row)}).focus()`);
+		await page.press("F10", "shift");
+		await page.until(MENU_OPEN, "the row's menu opened");
+		await page.until(`${FOCUSED_TEXT} === "Rebase…"`, "Rebase was the first entry");
+		await page.press("Enter");
+		await page.until(DIALOG_OPEN, "the Rebase dialog opened");
+		await page.until(MENU_CLOSED, "the menu went");
+		await page.until(`document.querySelector("dialog[open] .dialog-title")?.textContent === "Rebase feat/github-issue-lookup"`, "the dialog was for the row's worktree");
+		await page.until(`[...document.querySelectorAll("dialog[open] .dialog-command")].some(command => command.textContent.startsWith("timber rebase"))`, "the dialog showed the Timber command");
+		expect(await page.evaluate<string | null>(selected)).toBe(before);
+		await page.press("Escape");
+		await page.until(DIALOG_CLOSED, "the dialog closed");
+	}, 30_000);
+
+	test("the primary checkout's row menu, whose base is its upstream, has Pull once and no Rebase, as More does (issue 758)", async () => {
+		// The page starts on the primary checkout, as the first test shows.
+		const primaryRow = `document.querySelector(\`.sidebar [data-worktree-path="\${document.querySelector(".workspace .path").textContent}"] .row\`)`;
+		await page.evaluate(`${primaryRow}.focus()`);
+		await page.press("F10", "shift");
+		await page.until(MENU_OPEN, "the row's menu opened");
+		const labels = await page.evaluate<string[]>(`[...document.querySelectorAll(".worktree-menu [role=menuitem]")].map(item => item.querySelector(".session-menu-label").textContent)`);
+		expect(labels).not.toContain("Rebase…");
+		expect(labels.filter(label => label === "Pull")).toHaveLength(1);
+		expect(labels[0]).toBe("Pull");
+		await page.press("Escape");
+		await page.until(MENU_CLOSED, "the menu closed");
+	}, 30_000);
+
 	test("the pull request in the details is a link that opens it, and there is no separate Open pull request button", async () => {
 		await selectWorktree(LOOKUP);
 		await page.evaluate(`(() => {

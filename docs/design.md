@@ -1980,9 +1980,17 @@ logins. The app never reads a tracker login and never signs in.
   entries (below), and "Done…", last. Rebase and Done open their dialog,
   which shows the Timber command before anything runs. A disabled entry
   says why under it, such as "The primary checkout is never removed."
+- The row's menu (a right-click, Shift+F10, or the context menu key) also
+  has "Rebase…" (issue 758), first among its actions: after Set up with
+  Timber, when the row has it, and before Pull or Push and the folder's
+  entries. It opens the same Rebase dialog as More, for the row's own
+  worktree without selecting it, and the dialog shows the Timber command
+  before it runs. It is off, saying why under it, when More's is: while
+  Timber removes the worktree, and while its folder is missing.
 - Both of a worktree's menus, the row's and More, have three entries for
-  its folder (issue 336), after the row's Pull or Push and before Tag, Run
-  setup, Snooze, and Done; in More after Rebase or Pull and before Done.
+  its folder (issue 336), after the row's Rebase and its Pull or Push and
+  before Tag, Run setup, Snooze, and Done; in More after Rebase or Pull
+  and before Done.
   None opens a dialog, since none runs Git or Timber:
   - "Copy path" puts the worktree's path on the clipboard and says so in a
     toast. It stays on while Timber removes the worktree.
@@ -1999,7 +2007,8 @@ logins. The app never reads a tracker login and never signs in.
   Each is off while the folder is missing, saying why under it. Show and
   Open terminal here are off while Timber removes the worktree.
 - On a primary checkout whose base is its own branch's upstream, the More
-  menu and the command palette offer Pull in place of Rebase, since a
+  menu, the row's menu, and the command palette offer Pull in place of
+  Rebase, since a
   rebase there would be a `git pull --rebase` under another name that
   rewrites local commits. That is so when its saved base is its upstream,
   or when it has no saved base, its branch tracks the remote branch of the
@@ -2014,7 +2023,10 @@ logins. The app never reads a tracker login and never signs in.
   what is not a fast-forward and nothing is rewritten. Its refusal for a
   diverged branch says to decide in a terminal, not to rebase. The menu
   reads "Pull…" when Pull asks first and "Pull" when it runs at once;
-  typing "rebase" in the palette finds it. A row's own menu is unchanged. Enter, Space, or Down on More opens the menu
+  typing "rebase" in the palette finds it. The row's menu has no Rebase
+  there and lists Pull first, once, even when the row offers Pull of its
+  own; it reads "Pull" as the row's Pull and Push do. Any other primary
+  checkout's row menu offers Rebase. Enter, Space, or Down on More opens the menu
   on its first entry, Up on its last; the menu moves and closes as a row's
   menu does, and gives the keyboard back to More, as does a dialog opened
   from it when it closes. When Open in editor cannot open anything, why

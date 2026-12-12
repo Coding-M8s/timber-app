@@ -20,6 +20,7 @@ import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
 import { WORKTREE_MENU_SHORTCUTS, worktreeMenuChoice } from "../worktree-menu-format";
+import { pullInsteadOfRebase } from "../sync-action-format";
 import { tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import type { Theme } from "../../shared/theme";
 import { tagStyle } from "../tag-style";
@@ -275,6 +276,9 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 	const { state, store, repository, clashMarks, selectedId } = props;
 	const pullRequests = state.pullRequests[repository.path];
 	const removal = removalAt(state, repository.path, worktree.path);
+	const syncOptions = syncOptionsOf(state, repository.path, worktree.path);
+	// The Pull that takes Rebase's place in the row's menu, as in More's (issue 758). Drawing and choosing use this one.
+	const pullInstead = pullInsteadOfRebase(repository, worktree, syncOptions);
 	return (
 		<WorktreeRow
 			worktree={worktree}
@@ -311,13 +315,14 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 			bot={botOfWorktree(state, repository.path, worktree.path)}
 			actions={rowActions(props, worktree, removal)}
 			onSyncAction={action => store.openDialog({ kind: "sync-action", action, repository: repository.path, worktree: worktree.id })}
-			syncOptions={syncOptionsOf(state, repository.path, worktree.path)}
+			syncOptions={syncOptions}
+			pullInstead={pullInstead}
 			snooze={snoozeEntry(isSnoozed(state, worktree.id), chipsOf(state, worktree.id).length, sessionsOf(state, worktree.id), state.sleepRefusals)}
 			onMenuOpen={() => void store.checkSleepable(sessionsOf(state, worktree.id).filter(session => session.state.kind === "running").map(session => session.id))}
 			onMenuChoice={id => {
 				if (rowChoiceDoneAtOnce(store, repository.path, worktree, id)) return;
 				// For this row's worktree, not the selected one, and without selecting it.
-				const request = worktreeMenuChoice(repository.path, worktree, id, isBeingRemoved(state, repository.path, worktree.path), syncOptionsOf(state, repository.path, worktree.path));
+				const request = worktreeMenuChoice(repository.path, worktree, id, isBeingRemoved(state, repository.path, worktree.path), syncOptions, pullInstead);
 				if (request) store.openDialog(request);
 			}}
 		/>
