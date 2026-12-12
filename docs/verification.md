@@ -15106,5 +15106,12 @@ Run on Linux x64 on 2026-12-12, with Bun 1.4.5 and Git 2.56.1.
   --base origin/main`: verdict "pass", no dead code, complexity, or
   duplication introduced; it lists one styling warning as new, the font
   size at src/mainview/styles.css:4563, which this change does not touch.
-- Not run: the desktop app itself, macOS, Windows, and the full suite (CI
-  runs it).
+- tests/line-blame-view.test.tsx, added after CI's Fallow job: what the
+  status line draws, and which answers it drops, without a window.
+- `bun run coverage`: 10,186 passed, 19 skipped, 1 failed. The failure, "with
+  two panes, revealing the other pane's session" in
+  tests/workspace-tab-keyboard-browser.test.ts, fails the same way on this
+  machine on origin/main (caf0f49a), 3 of 3 runs, and passes in CI. With that
+  coverage, `fallow audit --base origin/main` and `bun run check:fallow`
+  both exit 0.
+- Not run: the desktop app itself, macOS, and Windows.
