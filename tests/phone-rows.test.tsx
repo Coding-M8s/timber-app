@@ -225,6 +225,14 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(markup.indexOf('data-group="g2"')).toBeGreaterThan(markup.indexOf(`data-repository="${mine}"`));
 	});
 
+	test("repositories in no group come after the groups, as in the sidebar (issue 759)", () => {
+		const loose = { ...repository, path: `${mine}-loose`, name: "loose" };
+		const groups = { groups: [{ id: "g1", name: "Work" }], membership: { [mine]: "g1" } };
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [loose, repository], groups })} />);
+		expect(attributes(markup, "data-repository")).toEqual([mine, loose.path]);
+		expect(markup.indexOf('data-group="g1"')).toBeLessThan(markup.indexOf(`data-repository="${loose.path}"`));
+	});
+
 	test("the primary checkout's pull request is a button that opens it, and an address that is not a web link opens nothing", () => {
 		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
 		const primary = rowMarkup(markup, worktreeOf("main"));

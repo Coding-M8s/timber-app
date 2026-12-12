@@ -84,14 +84,21 @@ describe("emptyGroups", () => {
 });
 
 describe("arrange and shownOrder", () => {
-	test("put loose items first, then each group with its members, in order", () => {
+	test("put each group with its members first, in order, then the loose items", () => {
 		const arranged = arrange(items, groups);
 		expect(arranged.loose.map(item => item.path)).toEqual(["/p2", "/p4"]);
 		expect(arranged.grouped.map(({ group, items }) => ({ group, items: items.map(item => item.path) }))).toEqual([
 			{ group: personal, items: ["/p1"] },
 			{ group: work, items: ["/p3"] },
 		]);
-		expect(shownOrder(paths, groups)).toEqual(["/p2", "/p4", "/p1", "/p3"]);
+		expect(shownOrder(paths, groups)).toEqual(["/p1", "/p3", "/p2", "/p4"]);
+	});
+
+	test("a repository added at the end of the list shows last, after every group and loose item (issue 759)", () => {
+		expect(shownOrder([...paths, "/new"], groups)).toEqual(["/p1", "/p3", "/p2", "/p4", "/new"]);
+		const allGrouped: RepositoryGroups = { groups: [personal, work], membership: { "/p1": "g1", "/p2": "g1", "/p3": "g2", "/p4": "g2" } };
+		expect(shownOrder([...paths, "/new"], allGrouped)).toEqual([...paths, "/new"]);
+		expect(shownOrder([...paths, "/new"], emptyGroups())).toEqual([...paths, "/new"]);
 	});
 
 	test("show an empty group with no items", () => {
@@ -108,27 +115,33 @@ describe("arrange and shownOrder", () => {
 
 describe("placeInOrder", () => {
 	test("puts a loose path at the end of a group", () => {
-		expect(placeInOrder(paths, groups, "/p2", "g1", null)).toEqual(["/p4", "/p1", "/p2", "/p3"]);
+		expect(placeInOrder(paths, groups, "/p2", "g1", null)).toEqual(["/p1", "/p2", "/p3", "/p4"]);
 	});
 
-	test("takes a path out of a group, before a named loose path", () => {
-		expect(placeInOrder(paths, groups, "/p3", null, "/p4")).toEqual(["/p2", "/p3", "/p4", "/p1"]);
+	test("takes a path out of a group, before a named loose path or at the end of the loose ones", () => {
+		expect(placeInOrder(paths, groups, "/p1", null, "/p4")).toEqual(["/p3", "/p2", "/p1", "/p4"]);
+		expect(placeInOrder(paths, groups, "/p1", null, null)).toEqual(["/p3", "/p2", "/p4", "/p1"]);
+	});
+
+	test("takes a path out of a group to the end of the shown order while no other is loose", () => {
+		const allGrouped: RepositoryGroups = { groups: [personal, work], membership: { "/p1": "g1", "/p2": "g1", "/p3": "g2", "/p4": "g2" } };
+		expect(placeInOrder(paths, allGrouped, "/p1", null, null)).toEqual(["/p2", "/p3", "/p4", "/p1"]);
 	});
 
 	test("moves within a group before a sibling", () => {
 		const two = { ...groups, membership: { ...groups.membership, "/p2": "g1" } };
-		// Shown: loose /p4, Personal /p1 /p2, Work /p3.
-		expect(placeInOrder(paths, two, "/p2", "g1", "/p1")).toEqual(["/p4", "/p2", "/p1", "/p3"]);
+		// Shown: Personal /p1 /p2, Work /p3, loose /p4.
+		expect(placeInOrder(paths, two, "/p2", "g1", "/p1")).toEqual(["/p2", "/p1", "/p3", "/p4"]);
 	});
 
-	test("puts a path in an empty group", () => {
+	test("puts a path in an empty group, after the groups before it and before the loose ones", () => {
 		const three = { groups: [personal, work, { id: "g3", name: "Empty" }], membership: groups.membership };
-		expect(placeInOrder(paths, three, "/p2", "g3", null)).toEqual(["/p4", "/p1", "/p3", "/p2"]);
+		expect(placeInOrder(paths, three, "/p2", "g3", null)).toEqual(["/p1", "/p3", "/p2", "/p4"]);
 	});
 
 	test("a `before` that is not in the destination means the end of it", () => {
-		expect(placeInOrder(paths, groups, "/p2", "g1", "/p3")).toEqual(["/p4", "/p1", "/p2", "/p3"]);
-		expect(placeInOrder(paths, groups, "/p2", "g1", "/p2")).toEqual(["/p4", "/p1", "/p2", "/p3"]);
+		expect(placeInOrder(paths, groups, "/p2", "g1", "/p3")).toEqual(["/p1", "/p2", "/p3", "/p4"]);
+		expect(placeInOrder(paths, groups, "/p2", "g1", "/p2")).toEqual(["/p1", "/p2", "/p3", "/p4"]);
 	});
 
 	test("answers null for a path that is not listed", () => {
@@ -138,19 +151,19 @@ describe("placeInOrder", () => {
 
 describe("stepAmongSiblings", () => {
 	const grouped = { groups: [personal], membership: { "/p2": "g1", "/p3": "g1" } };
-	// Shown: loose /p1 /p4, Personal /p2 /p3.
+	// Shown: Personal /p2 /p3, loose /p1 /p4.
 
 	test("moves within the loose ones only", () => {
-		expect(stepAmongSiblings(paths, grouped, "/p1", 1)).toEqual(["/p4", "/p1", "/p2", "/p3"]);
+		expect(stepAmongSiblings(paths, grouped, "/p1", 1)).toEqual(["/p2", "/p3", "/p4", "/p1"]);
 		expect(stepAmongSiblings(paths, grouped, "/p4", 1)).toBeNull();
 	});
 
 	test("moves within a group only", () => {
-		expect(stepAmongSiblings(paths, grouped, "/p3", -1)).toEqual(["/p1", "/p4", "/p3", "/p2"]);
+		expect(stepAmongSiblings(paths, grouped, "/p3", -1)).toEqual(["/p3", "/p2", "/p1", "/p4"]);
 		expect(stepAmongSiblings(paths, grouped, "/p2", -1)).toBeNull();
 	});
 
-	test("answers null at the first and the last sibling, and for a path not listed", () => {
+	test("answers null at the first and the last sibling, even beside the other block, and for a path not listed", () => {
 		expect(stepAmongSiblings(paths, grouped, "/p1", -1)).toBeNull();
 		expect(stepAmongSiblings(paths, grouped, "/p3", 1)).toBeNull();
 		expect(stepAmongSiblings(paths, grouped, "/other", 1)).toBeNull();
@@ -234,8 +247,8 @@ describe("arrange and shownOrder with nested groups", () => {
 	test("an empty subgroup is placed into after the members of the groups shown before it", () => {
 		expect(placeInOrder(paths, nested, "/p4", "spare", null)).toEqual(["/p2", "/p3", "/p1", "/p4"]);
 		const empty: RepositoryGroups = { groups: tree, membership: { "/p1": "work", "/p2": "home" } };
-		// Shown: loose /p3 /p4, Work /p1, Home /p2. Deep shows after Work's own members.
-		expect(placeInOrder(paths, empty, "/p3", "deep", null)).toEqual(["/p4", "/p1", "/p3", "/p2"]);
+		// Shown: Work /p1, Home /p2, loose /p3 /p4. Deep shows after Work's own members.
+		expect(placeInOrder(paths, empty, "/p3", "deep", null)).toEqual(["/p1", "/p3", "/p2", "/p4"]);
 	});
 });
 

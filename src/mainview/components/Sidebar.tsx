@@ -701,9 +701,10 @@ export function Sidebar() {
 			{failureNote(view)}
 
 			<div className="groups">
-				{arranged.loose.map(row => section(view, row))}
 				{arranged.grouped.map(shown => groupSection(view, shown))}
 				{naming?.kind === "new" && naming.parent === undefined && pendingGroup(view, "Name of the new group")}
+				{/* Below the groups, so a repository just added shows last (issue 759). */}
+				{arranged.loose.map(row => section(view, row))}
 			</div>
 
 			{view.nothingMatches && <p className="sidebar-note">No worktree matches that filter.</p>}

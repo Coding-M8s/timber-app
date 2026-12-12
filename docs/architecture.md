@@ -1392,7 +1392,11 @@ The app keeps its own list of repositories, so it is the same after a restart.
   groups with the same parent is their order in `groups`; where groups with
   different parents sit in it means nothing. Inside a group its own
   repositories show first, then its subgroups, so the shown order is a walk
-  of the tree, each group before its subgroups.
+  of the tree, each group before its subgroups. The repositories in no group
+  show after every group (`arrange` and `shownOrder` in
+  src/shared/repository-groups.ts, issue 759), so one just added, which is
+  saved last and in no group, shows last. Dragging a repository below the
+  bottom of the last group drawn takes it out of its group.
   Group data is a convenience, like the layout: a `groups` part that cannot be
   read, an entry with a repeated id or a name that is empty or not text, and a
   `group` that names no group are dropped, and the repositories always load.

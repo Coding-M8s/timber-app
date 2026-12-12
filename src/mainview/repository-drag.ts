@@ -92,29 +92,42 @@ export type DropSlot =
 	/** A repository's section, with its vertical middle. */
 	| { kind: "repository"; path: string; group: string | null; middle: number }
 	/** A group's header row, from its top to its bottom. */
-	| { kind: "group"; id: string; top: number; bottom: number; open: boolean };
+	| { kind: "group"; id: string; top: number; bottom: number; open: boolean }
+	/** Where the loose repositories start, below every group: the bottom of everything drawn in them. */
+	| { kind: "loose"; top: number };
 
 /**
  * Where a dragged repository would land for a pointer at `y`: its destination
  * and the sibling it goes before (null for the end). `slots` never include
  * the dragged repository. Above the middle of a repository lands before it;
- * over a group's header lands at the end of that group, as does anywhere
- * below it until the next slot; above the first group and below the loose
- * repositories lands at the end of the loose ones.
+ * over a group's header, or above the first one, lands at the end of that
+ * group, as does anywhere below it until the next slot; below the bottom of
+ * the groups lands among the loose repositories, which come after them
+ * (issue 759), at their end below the last one.
  */
 export function dropPlace(slots: readonly DropSlot[], y: number): { group: string | null; before: string | null } {
-	// The destination the pointer is in while it is between slots: loose until the first group header.
+	// The destination the pointer is in while it is between slots: the group whose header it passed, or loose.
 	let group: string | null = null;
 	for (const slot of slots) {
-		if (slot.kind === "repository") {
-			if (y < slot.middle) return { group: slot.group, before: slot.path };
-			continue;
-		}
-		if (y < slot.top) return { group, before: null };
-		if (y <= slot.bottom) return { group: slot.id, before: null };
-		group = slot.id;
+		const landed = landingAt(slot, y, group);
+		if (landed) return landed;
+		group = slot.kind === "repository" ? group : slot.kind === "loose" ? null : slot.id;
 	}
 	return { group, before: null };
+}
+
+/** Where a pointer at `y` lands at one slot, with `group` the destination it is in so far; null when it is past it. */
+function landingAt(slot: DropSlot, y: number, group: string | null): { group: string | null; before: string | null } | null {
+	switch (slot.kind) {
+		case "repository":
+			return y < slot.middle ? { group: slot.group, before: slot.path } : null;
+		case "loose":
+			return y < slot.top ? { group, before: null } : null;
+		case "group":
+			// Above the first header is still that group's: nothing is drawn above the groups.
+			if (y < slot.top && group !== null) return { group, before: null };
+			return y <= slot.bottom ? { group: slot.id, before: null } : null;
+	}
 }
 
 /** The keys that move a focused worktree row one place, as `aria-keyshortcuts` names them. */

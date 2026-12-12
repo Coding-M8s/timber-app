@@ -1452,13 +1452,13 @@ describe("repository groups", () => {
 		}));
 		await store.createGroup("Work");
 		const placing = store.placeRepository(TIMBER, "group-1");
-		// Loose first, then the group: the repository moved to the group shows after the loose one.
-		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		// The group first, then the loose ones: the repository moved to the group shows before the loose one (issue 759).
+		expect(paths(store)).toEqual([TIMBER, API_SERVER]);
 		expect(store.getState().repositoryGroups.membership).toEqual({ [TIMBER]: "group-1" });
 		await settle();
 		answer({ outcome: "saved", groups: await mock.listRepositoryGroups() });
 		await placing;
-		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		expect(paths(store)).toEqual([TIMBER, API_SERVER]);
 	});
 
 	test("with no groups, a step is the same as moving the repository one place", async () => {

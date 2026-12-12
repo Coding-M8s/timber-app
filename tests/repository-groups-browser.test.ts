@@ -7,7 +7,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * groups is tested without a window. Skipped where no browser is installed.
  */
 
-/** The sidebar as drawn: loose repositories as `R name`, groups as `G name:members`. */
+/** The sidebar as drawn: groups as `G name:members`, then loose repositories as `R name`. */
 const TREE = `[...document.querySelectorAll(".groups > *")].map(element => element.classList.contains("repository-group")
 	? "G " + (element.querySelector(".repository-group-name")?.textContent ?? "(field)") + ":" + [...element.querySelectorAll(".group-name")].map(name => name.textContent).join(",")
 	: "R " + element.querySelector(".group-name")?.textContent).join(" | ")`;
@@ -89,7 +89,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		expect(await page.evaluate<string | null>(PROBLEM)).toBeNull();
 		await page.press("Enter");
 		await page.until(`document.querySelector(${JSON.stringify(groupHeader("Work"))}) === document.activeElement`, "the new group's header took the keyboard");
-		expect(await tree()).toEndWith("G Work:");
+		expect(await tree()).toStartWith("G Work:");
 
 		// A name that is taken, whatever its case, is refused. Escape puts the field away and gives the keyboard back.
 		await page.click('[aria-label="New group"]');
@@ -153,7 +153,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		await page.press("ArrowDown");
 		await page.until(`${ACTIVE} === "Add to Work"`, "the entry below took the keyboard");
 		await page.press("Enter");
-		await page.until(`${TREE}.endsWith("G Work:timber")`, "timber went into Work");
+		await page.until(`${TREE} === "G Work:timber | R api-server"`, "timber went into Work");
 		await page.until(`${ACTIVE} === "repository header timber"`, "its header kept the keyboard");
 
 		await page.press("F10", "shift");
@@ -178,7 +178,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		await page.type("Job");
 		await page.press("Enter");
 		await page.until(`document.querySelector(${JSON.stringify(groupHeader("Job"))}) === document.activeElement`, "the renamed header took the keyboard");
-		expect(await tree()).toEndWith("G Job:");
+		expect(await tree()).toStartWith("G Job:");
 	}, 30_000);
 
 	test("a group header folds with a click, Enter, and Space", async () => {
@@ -202,7 +202,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		expect(await page.evaluate<boolean>(`document.querySelector('section[aria-label="Group Work"]').classList.contains("drop-into")`)).toBe(true);
 		expect(await page.evaluate<boolean>(`document.querySelector('section.group[aria-label="timber"]').classList.contains("dragging")`)).toBe(true);
 		await page.release();
-		await page.until(`${TREE}.endsWith("G Work:timber")`, "timber went into Work");
+		// The group shows above the loose repositories (issue 759).
+		await page.until(`${TREE} === "G Work:timber | R api-server"`, "timber went into Work");
 		expect(await page.evaluate<string>(expanded(repositoryHeader("timber")))).toBe("false");
 
 		// The header was drawn anew in the group, so its own click never came: the next click must still count.
@@ -214,14 +215,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		await page.dragTo(api, await page.middle(groupHeader("Work")));
 		await page.release();
 		await page.click(groupHeader("Work"));
-		await page.until(`${TREE}.endsWith("G Work:timber,api-server")`, "api-server went to the end of the folded group");
+		await page.until(`${TREE} === "G Work:timber,api-server"`, "api-server went to the end of the folded group");
 
-		// Out again: above the first group, with no loose repository left, is the end of the loose list.
-		const group = await page.middle(groupHeader("Work"));
+		// Out again: below the last group, with no loose repository left, is the end of the loose list, marked under the group.
+		const group = await page.middle(`section[aria-label="Group Work"]`);
 		const dragged = await page.middle(repositoryHeader("timber"));
-		await page.dragTo(dragged, { x: group.x, y: group.top - 3 });
+		await page.dragTo(dragged, { x: group.x, y: group.bottom + 3 });
+		expect(await page.evaluate<boolean>(`document.querySelector('section[aria-label="Group Work"]').classList.contains("drop-after")`)).toBe(true);
 		await page.release();
-		await page.until(`${TREE} === "R timber | G Work:api-server"`, "timber is loose again, and api-server stays");
+		await page.until(`${TREE} === "G Work:api-server | R timber"`, "timber is loose again, below the group, and api-server stays");
+
+		// Back in with a short move: just above the group's bottom is still the end of the group.
+		const kept = await page.middle(`section[aria-label="Group Work"]`);
+		await page.dragTo(await page.middle(repositoryHeader("timber")), { x: kept.x, y: kept.bottom - 3 });
+		await page.release();
+		await page.until(`${TREE} === "G Work:api-server,timber"`, "timber went to the end of Work");
 	}, 30_000);
 
 	test("a drag within the loose list reorders without folding or unfolding what was dragged", async () => {
@@ -255,6 +263,24 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		expect(await page.evaluate<boolean>(`document.querySelector('section[aria-label="Group Work"]').classList.contains("dragging")`)).toBe(true);
 		await page.release();
 		await page.until(`${order} === "Work,Personal"`, "the drag moved Work back up");
+	}, 30_000);
+
+	test("Tab goes through the groups first, then the loose repositories (issue 759)", async () => {
+		await makeGroup("Work");
+		await page.click(more("api-server"));
+		await page.until(`${ACTIVE} === "Clean up merged"`, "the first entry took the keyboard");
+		await page.press("ArrowDown");
+		await page.until(`${ACTIVE} === "Add to Work"`, "the entry below took the keyboard");
+		await page.press("Enter");
+		await page.until(`${TREE} === "G Work:api-server | R timber"`, "api-server is in Work, above the loose timber");
+		await page.evaluate(`document.querySelector(${JSON.stringify(groupHeader("Work"))}).focus()`);
+		const headers: string[] = [await active()];
+		for (let step = 0; step < 12 && headers.at(-1) !== "repository header timber"; step++) {
+			await page.press("Tab");
+			const now = await active();
+			if (now.includes("header") && now !== headers.at(-1)) headers.push(now);
+		}
+		expect(headers).toEqual(["group header Work", "repository header api-server", "repository header timber"]);
 	}, 30_000);
 
 	test("Alt+Down moves a repository among its siblings only, and it keeps the keyboard", async () => {
