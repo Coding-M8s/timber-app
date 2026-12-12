@@ -93,8 +93,8 @@ type Screen =
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
 	| { name: "worktree"; id: string; session?: string | undefined }
-	/** New worktree in a repository, by path, opened from the worktree `from`. */
-	| { name: "new-worktree"; repository: string; from: string };
+	/** New worktree in a repository, by path, opened from the worktree `from`, or from Workspace's header when there is none. */
+	| { name: "new-worktree"; repository: string; from?: string | undefined };
 
 export interface AppProps {
 	platform: PhonePlatform;
@@ -157,7 +157,7 @@ function usePhoneState() {
 	const [busy, setBusy] = useState(false);
 	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
 	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
-	const { notice, setupWaits } = useSetupWaits();
+	const { notice, setupWaits, reveal, setReveal } = useSetupWaits();
 	const [startingDemo, setStartingDemo] = useState(false);
 	const [demoActive, setDemoActive] = useState(false);
 	const engine = useRef<SocketEngine | null>(null);
@@ -169,14 +169,15 @@ function usePhoneState() {
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, engine, demo, generation, disconnecting, screenName };
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, engine, demo, generation, disconnecting, screenName };
 }
 
-/** What did not start after the last New worktree, shown on Workspace until the person acts, and the agents still waiting for setup (src/phone/setup-waits.ts). */
+/** What did not start after the last New worktree, shown on Workspace until the person acts, and the agents still waiting for setup (src/phone/setup-waits.ts). Also the path of the worktree just made, for Workspace to scroll its row into view. */
 function useSetupWaits() {
 	const [notice, setNotice] = useState<string[]>([]);
 	const [setupWaits] = useState(() => createSetupWaits(setNotice));
-	return { notice, setupWaits };
+	const [reveal, setReveal] = useState<string | null>(null);
+	return { notice, setupWaits, reveal, setReveal };
 }
 
 /** Goes up each time the workspace's repositories are read again, by a pull or live, so an open worktree reads its changes again. */
@@ -561,8 +562,9 @@ function newWorktreeScreen({ phone, reload }: ScreenView, screen: Extract<Screen
 	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository);
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
-	const { setScreen, setupWaits, workspace } = phone;
-	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen({ name: "worktree", id: screen.from })} onChanged={() => void reload(engine, repository.path)} onDone={run => { setScreen({ name: "workspace" }); setupWaits.run(engine, () => engineOf(phone), run); }} />;
+	const { setScreen, setReveal, setupWaits, workspace } = phone;
+	const { from } = screen;
+	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen(from === undefined ? { name: "workspace" } : { name: "worktree", id: from })} onChanged={() => void reload(engine, repository.path)} onDone={run => { setReveal(run.made); setScreen({ name: "workspace" }); setupWaits.run(engine, () => engineOf(phone), run); }} />;
 }
 
 function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {
@@ -635,7 +637,7 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 }
 
 function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance, push }: ScreenView) {
-	const { workspace, connection, setScreen } = phone;
+	const { workspace, connection, setScreen, reveal, setReveal } = phone;
 	const status = statusOf(phone);
 	const engine = engineOf(phone);
 	return (
@@ -653,6 +655,8 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			status={status}
 			refreshing={workspace.refreshing}
 			onRefresh={() => {
+				// A list read again by hand is not scrolled under the finger to a row that had not come.
+				setReveal(null);
 				if (status !== "not-connected") void load();
 				else {
 					const keep = savedDesktop(platform);
@@ -662,8 +666,16 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			notice={phone.notice}
 			onOpen={(id, session) => {
 				phone.setupWaits.seen();
+				setReveal(null);
 				setScreen(session === undefined ? { name: "worktree", id } : { name: "worktree", id, session });
 			}}
+			onNewWorktree={path => {
+				phone.setupWaits.seen();
+				setReveal(null);
+				setScreen({ name: "new-worktree", repository: path });
+			}}
+			reveal={reveal}
+			onRevealed={() => setReveal(null)}
 			onFetch={path => engine === null ? Promise.resolve(null) : fetchNow(engine, path)}
 			// A Push moved the branch and its remote-tracking ref: the repository and its pull requests are read again, as the window does after a sync action.
 			onSynced={path => {
@@ -671,7 +683,10 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				void reload(engine, path);
 				void readPulls(engine, path);
 			}}
-			onDisconnect={() => disconnect(phone, platform)}
+			onDisconnect={() => {
+				setReveal(null);
+				disconnect(phone, platform);
+			}}
 			appearance={appearance.appearance}
 			onChangeAppearance={appearance.change}
 			push={push}

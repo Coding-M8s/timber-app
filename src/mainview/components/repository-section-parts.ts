@@ -39,6 +39,8 @@ export interface SectionHeadLook {
 	/** Why there is nothing to fetch, or null. */
 	nothingToFetch: string | null;
 	fetchLabel: string;
+	/** What the New worktree control says it does. */
+	newWorktreeLabel: string;
 	color: TagColor | null;
 }
 
@@ -82,7 +84,7 @@ function describedByOf(ids: SectionIds, shown: { fetch: unknown; pulls: unknown;
 export function describeSectionHead(input: SectionHeadInput): SectionHeadLook {
 	const { state, repository, idBase, index, fetchAsked, now } = input;
 	const ids = sectionIds(idBase, index);
-	const { fetching, fetchMarker, pullProblem, nothingToFetch, fetchLabel } = describeRepositoryHead({ repository, fetch: state.fetches[repository.path], pullRequests: state.pullRequests[repository.path], now, fetchAsked });
+	const { fetching, fetchMarker, pullProblem, nothingToFetch, fetchLabel, newWorktreeLabel } = describeRepositoryHead({ repository, fetch: state.fetches[repository.path], pullRequests: state.pullRequests[repository.path], now, fetchAsked });
 	const backupProblem = backupProblemOf(input);
 	const statuses = collapsedStatuses(input);
 	const summary = summarizeStatuses(statuses);
@@ -98,6 +100,7 @@ export function describeSectionHead(input: SectionHeadInput): SectionHeadLook {
 		describedBy: describedByOf(ids, { fetch: fetchMarker, pulls: pullProblem, backups: backupProblem, summary }),
 		nothingToFetch,
 		fetchLabel,
+		newWorktreeLabel,
 		color: headerColor(state.sidebarTags, { kind: "repository", path: repository.path }),
 	};
 }

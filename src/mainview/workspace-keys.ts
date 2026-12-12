@@ -61,9 +61,8 @@ export function withKeys(text: string, keys: string | undefined): string {
 	return keys === undefined ? text : `${text} (${keys})`;
 }
 
-/** The tooltip of a repository's New worktree button. Its key opens New worktree for the selected worktree's repository, so only that one's button names it. */
-export function newWorktreeTitle(state: AppState, repository: { name: string; path: string }, mac: boolean): string {
-	const text = `New worktree in ${repository.name}`;
+/** The tooltip of a repository's New worktree button, from its words. Its key opens New worktree for the selected worktree's repository, so only that one's button names it. */
+export function newWorktreeTitle(state: AppState, repository: { path: string }, text: string, mac: boolean): string {
 	return selectedWorktree(state)?.repository.path === repository.path ? withKeys(text, shortcutKeys(state.preferences.shortcuts, "new-worktree", mac)) : text;
 }
 

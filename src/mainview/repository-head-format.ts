@@ -20,6 +20,8 @@ export interface RepositoryHeadWords {
 	nothingToFetch: string | null;
 	/** What the Fetch control says it does. */
 	fetchLabel: string;
+	/** What the New worktree control says it does. */
+	newWorktreeLabel: string;
 }
 
 export interface RepositoryHeadInput {
@@ -37,9 +39,10 @@ export function describeRepositoryHead({ repository, fetch, pullRequests, now, f
 		? { fetchMarker: describeFetchMarker(fetch, now), pullProblem: describeRepositoryPullRequestProblem(pullRequests) }
 		: { fetchMarker: null, pullProblem: null };
 	// A fetch that runs still shows as one; otherwise a repository whose branches track no remote says why there is nothing to fetch.
+	const newWorktreeLabel = `New worktree in ${repository.name}`;
 	if (fetching) {
-		return { fetching, ...problems, nothingToFetch: null, fetchLabel: describeFetchAction(repository.name, { repository: repository.path, fetching: true, lastFetched: null, failure: null }, now) };
+		return { fetching, ...problems, nothingToFetch: null, newWorktreeLabel, fetchLabel: describeFetchAction(repository.name, { repository: repository.path, fetching: true, lastFetched: null, failure: null }, now) };
 	}
 	const nothingToFetch = fetchUnavailable(repository);
-	return { fetching, ...problems, nothingToFetch, fetchLabel: nothingToFetch ?? describeFetchAction(repository.name, fetch, now) };
+	return { fetching, ...problems, nothingToFetch, newWorktreeLabel, fetchLabel: nothingToFetch ?? describeFetchAction(repository.name, fetch, now) };
 }

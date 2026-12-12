@@ -94,7 +94,7 @@ describe("the New worktree screen", () => {
 describe("Workspace after a new worktree", () => {
 	test("says what did not start, one line each", () => {
 		const markup = renderToStaticMarkup(
-			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={null} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onSynced={ignore} onDisconnect={ignore} appearance="light" onChangeAppearance={ignore} push={null} />,
+			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={null} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onNewWorktree={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onDisconnect={ignore} appearance="light" onChangeAppearance={ignore} push={null} />,
 		);
 		expect(markup).toContain('data-note="new-worktree"');
 		expect(markup).toContain("Codex did not start.");
