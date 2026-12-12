@@ -71,7 +71,7 @@ describe("the phone's theme choice", () => {
 
 /**
  * Where a color is drawn: a theme color, or `surface`, what the header,
- * tabs, rows, and footer are on (bgApp in dark, bgRaised in light).
+ * tabs, and rows are on (bgApp in dark, bgRaised in light).
  */
 type Ground = UiColor | "surface";
 
@@ -107,13 +107,14 @@ const PAIRS: readonly Pair[] = [
 	{ what: "Confirm title, and Cancel", color: "text", on: "bgApp", kind: "text" },
 	{ what: "the note about the key", color: "text2", on: "bgApp", kind: "text" },
 	{ what: "the lock beside the note", color: "untracked", on: "bgApp", kind: "meaning" },
-	// Workspace: header, rows, and footer on the surface, labels and messages on bgApp.
+	// Workspace: header and rows on the surface, labels and messages on bgApp.
 	{ what: "header title", color: "text", on: "surface", kind: "text" },
 	{ what: "connection words in a header", color: "text2", on: "surface", kind: "text" },
 	{ what: "Connected dot", color: "untracked", on: "surface", kind: "meaning" },
 	{ what: "Not connected dot in a header", color: "text3", on: "surface", kind: "meaning" },
 	{ what: "Demo dot in a header", color: "behind", on: "surface", kind: "meaning" },
 	{ what: "sun button", color: "text2", on: "surface", kind: "meaning" },
+	{ what: "gear button, and Back, in the Workspace and Settings headers", color: "text2", on: "surface", kind: "meaning" },
 	{ what: "the + on a repository header while pressed", color: "text", on: "line", kind: "meaning" },
 	{ what: "pull to refresh", color: "text3", on: "bgApp", kind: "text" },
 	{ what: "repository label", color: "text3", on: "bgApp", kind: "text" },
@@ -124,12 +125,14 @@ const PAIRS: readonly Pair[] = [
 	{ what: "ahead", color: "ahead", on: "surface", kind: "text" },
 	{ what: "behind", color: "behind", on: "surface", kind: "text" },
 	{ what: "row chevron", color: "text3", on: "surface", kind: "meaning" },
-	{ what: "footer text", color: "text3", on: "surface", kind: "text" },
-	{ what: "Disconnect", color: "text2", on: "surface", kind: "text" },
+	// The Settings screen (issue 808): rows on the surface in the Notify this phone row's style, Disconnect with its own title.
+	{ what: "Disconnect button in Settings", color: "text2", on: "surface", kind: "text" },
+	{ what: "Settings header title, and the Disconnect row's title", color: "text", on: "surface", kind: "text" },
 	// Notify this phone (issue 460): a row on the surface, its switch drawn in theme colors.
 	{ what: "Notify this phone", color: "text", on: "surface", kind: "text" },
 	{ what: "why it cannot be on", color: "text2", on: "surface", kind: "text" },
 	{ what: "why turning it on or off failed", color: "error", on: "surface", kind: "text" },
+	{ what: "the steps that make notifications work", color: "text2", on: "surface", kind: "text" },
 	{ what: "the switch's knob when on, on its filled track", color: "surface", on: "text", kind: "meaning" },
 	{ what: "the switch's knob when off", color: "text3", on: "surface", kind: "meaning" },
 	// Dictation (issue 461): the microphone on a key's fill, drawn filled while listening; its settings are rows on the surface.

@@ -1,7 +1,7 @@
 import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { dictationAvailable, transcriptsOf } from "./dictation";
-import type { PushAvailability } from "./push-state";
+import { PUSH_BLOCKED, type PushAvailability, pushAvailabilityOf } from "./push-state";
 
 /**
  * What the phone page needs of the phone itself: keep the saved desktop (its keys and token, as JSON)
@@ -223,19 +223,10 @@ function isStandalone(): boolean {
 	return (navigator as { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone)").matches;
 }
 
-export const NEEDS_HTTPS = "Notifications need the HTTPS address. Open Timber from the https link in Settings, Phone on the desktop, add it to the home screen, and pair there.";
-export const NEEDS_HOME_SCREEN = "On iPhone, add Timber to the Home Screen from the HTTPS address and open it from there to get notifications.";
-export const NO_PUSH = "This browser cannot show notifications from Timber.";
-export const PUSH_BLOCKED = "Notifications are blocked for Timber in this phone's settings.";
-
-/** Whether notifications can work here, in the order a person fixes them. */
-export function pushAvailability(): PushAvailability {
-	if (inDemo()) return { ok: false, reason: NO_PUSH };
-	if (!window.isSecureContext) return { ok: false, reason: NEEDS_HTTPS };
+/** Whether notifications can work here: the phone's facts, decided in push-state.ts. */
+function pushAvailability(): PushAvailability {
 	const supported = "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined";
-	if (!supported) return { ok: false, reason: isApple() && !isStandalone() ? NEEDS_HOME_SCREEN : NO_PUSH };
-	if (Notification.permission === "denied") return { ok: false, reason: PUSH_BLOCKED };
-	return { ok: true };
+	return pushAvailabilityOf({ demo: inDemo(), secure: window.isSecureContext, supported, apple: isApple(), standalone: isStandalone(), permission: supported ? Notification.permission : "unsupported" });
 }
 
 /** The key as bytes, for the push manager. */

@@ -1,0 +1,42 @@
+import type { BrowserDictation } from "../platform";
+import type { PushView } from "../push-state";
+import { Chevron, ConnectionStatus, type Status } from "./parts";
+import { DictationRows } from "./DictationRows";
+import { PushRow } from "./PushRow";
+
+export interface SettingsScreenProps {
+	status: Status;
+	/** The "Notify this phone" row, or null where it does not apply (the demo). */
+	push: PushView | null;
+	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
+	dictation?: BrowserDictation | undefined;
+	onBack: () => void;
+	onDisconnect: () => void;
+}
+
+/**
+ * The phone's Settings screen (issue 808): Notify this phone, the only place notifications are turned on, the dictation settings, and Disconnect.
+ */
+export function SettingsScreen({ status, push, dictation, onBack, onDisconnect }: SettingsScreenProps) {
+	return (
+		<main className="screen" data-screen="settings">
+			<header className="header diff-header">
+				<button type="button" className="back" aria-label="Back" onClick={onBack}>
+					<Chevron back size={20} />
+				</button>
+				<h1>Settings</h1>
+				<ConnectionStatus status={status} />
+			</header>
+			<div className="scroller settings-rows">
+				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
+				<DictationRows dictation={dictation} />
+				<section className="push-row">
+					<div className="push-line">
+						<span className="push-title">{status === "demo" ? "Leave the demo" : "Disconnect this phone from the desktop"}</span>
+						<button type="button" className="button-small" data-action="disconnect" onClick={onDisconnect}>Disconnect</button>
+					</div>
+				</section>
+			</div>
+		</main>
+	);
+}

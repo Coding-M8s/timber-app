@@ -630,7 +630,7 @@ Issue 457 gave the page Timber Light and each agent's mark.
   Timber Light and Timber Dark, from `src/shared/builtin-themes.ts`, through
   the desktop's own stylesheet (`themeStyleSheet`). Custom themes made on
   the desktop are not used on the phone. `src/phone/appearance.ts` adds one
-  phone-only variable, `--surface`, what the header, tabs, rows, and footer
+  phone-only variable, `--surface`, what the header, tabs, and rows
   are drawn on: `bgApp` in dark, and white `bgRaised` over `bgApp` in light,
   as in the mock.
 - **System, Light, and Dark.** A sun button in the Workspace header steps
@@ -689,9 +689,8 @@ Commits, new worktrees, and typing, when those screens exist, change only
 what the page holds.
 
 - **On a phone.** Open the page from a desktop with Let phones connect on and
-  tap Try the demo. The Workspace badge is an amber dot with "Demo", and the
-  footer says "Sample data · nothing leaves the phone". Disconnect leaves the
-  demo and goes back to Welcome; it never touches a saved desktop. A reload
+  tap Try the demo. The Workspace badge is an amber dot with "Demo". Disconnect, in the
+  Settings screen, leaves the demo and goes back to Welcome; it never touches a saved desktop. A reload
   shows Welcome again (or connects, when a desktop is saved), and a scanned
   or pasted link wins over the demo: it goes to Confirm as usual.
 - **On the desktop, for working on the screens.** `bun run dev:phone` serves
@@ -871,13 +870,13 @@ Settings. They are JSON in localStorage under `timber-phone-dictation`, through
 the platform (`platform.dictation.settings`).
 
 - `whenQuiet`: "send" (the default) or "keep".
-- `quietSeconds`: 2 by default, from 0.5 to 10, kept to thousandths (1, 1.5 and
-  3.775 are all valid).
+- `quietSeconds`: 2 by default, from 0.5 to 10, kept to five decimal places (1,
+  1.5, 3.775 and 2.12345 are all valid).
 
 A value that cannot be read or is out of range is the default, field by field.
-They show on the Workspace screen right under "Notify this phone", and only
-where the button would show. The switch "Send dictated words after a pause"
-says under it "Off: the words stay in the field until Enter." Under it, "Pause
+They show in the phone's Settings screen, under "Notify this phone", and only
+where the button would show. The switch "Send
+dictated words after a pause" says under it "Off: the words stay in the field until Enter." Under it, "Pause
 before sending" (it reads "Pause before listening stops" with the switch off)
 has a slider from 0.5 to 10 in steps of a quarter second, which saves at once,
 and a box with "seconds" next to it. The box saves when it loses focus or on
@@ -1036,6 +1035,26 @@ tailnet.
   public certificate logs, as for every Let's Encrypt certificate.
 - The messages inside are the same encrypted session as on the Wi-Fi.
 
+## The phone's Settings screen (issue 808)
+
+The phone's own settings, which the Workspace screen no longer holds: the
+notification row, the dictation rows, and Disconnect took half of Workspace.
+Notifications are turned on only here.
+A gear button in Workspace's header, beside the sun button, opens it (in the
+demo too); Back returns to Workspace. It holds, in order:
+
+- "Notify this phone", always except in the demo: the switch where notifications
+  can work, else the reason and the steps. While the desktop
+  has not answered, the switch cannot be tapped and says "Waiting for the
+  desktop to say whether it is on."
+- The dictation settings (issue 461), only where dictation is available.
+- "Disconnect this phone from the desktop" ("Leave the demo" in the demo),
+  with Disconnect, which forgets the desktop and goes to Welcome, or leaves
+  the demo.
+
+Workspace has no notification row and no footer: its list runs to the bottom
+of the screen and ends clear of the home indicator (`--safe-bottom`).
+
 ## Notifications (issue 460)
 
 A paired phone can be told when an agent needs you, with the phone's page
@@ -1052,13 +1071,28 @@ ours.
   "Notifications on" and a "Send test" button, which sends one test
   notification. Send test needs "Let phones connect" on, not the Notify
   switch.
-- **On the phone.** The Workspace screen's "Notify this phone" switch. The
+- **On the phone.** The "Notify this phone" row in the phone's Settings
+  screen, always shown there (see "The phone's Settings screen" above). The
   page asks for notification permission only when the person turns the switch
-  on, never on its own, since iOS allows the request only from a tap. When
-  the switch cannot work, its row says why: not a secure context (it needs the
-  HTTPS address), an iPhone not opened from the home screen, a browser without
-  push, or notifications blocked in the phone's settings. It also says so when
-  the desktop's switch is off. The demo does not show the row.
+  on, never on its own, since iOS allows the request only from a tap. The demo
+  does not show the row.
+- **Where it cannot work (issue 808).** The row has no switch. It says why and
+  lists the steps that make notifications work when there are any.
+  `pushAvailabilityOf` in `src/phone/push-state.ts` decides, in the order a
+  person fixes things:
+  - Not a secure context: "Notifications need the HTTPS address." The first
+    step is to open the https link from Settings, Phone on the desktop. On an
+    iPhone the three home-screen steps follow, also in a home-screen app made
+    from the Wi-Fi address, since that icon stays on it. Elsewhere the second
+    step is to pair there.
+  - An iPhone in Safari on the HTTPS address: "On iPhone, notifications work
+    in the Home Screen app.", then Share, Add to Home Screen, and open Timber
+    from the icon and pair with a new code. The home-screen app has its own
+    storage, and the code the page paired with is spent. These steps do not
+    name the HTTPS address, since the page is on it.
+  - A browser without push, or notifications blocked in the phone's settings:
+    the reason only.
+  - The desktop's switch off: where to turn it on, on the desktop.
 
 ### What is pushed
 
@@ -1137,8 +1171,8 @@ iPhone (iOS 16.4 or later):
    phones when an agent needs you.
 2. On the phone, open the HTTPS address with Tailscale on, then Share, Add to
    Home Screen. Open Timber from the icon and pair there, as above.
-3. In Workspace, turn on "Notify this phone" and allow notifications when iOS
-   asks.
+3. In Settings (the gear in Workspace's header),
+   turn on "Notify this phone" and allow notifications when iOS asks.
 4. Press Send test.
 
 Android (Chrome):
@@ -1146,7 +1180,8 @@ Android (Chrome):
 1. On the desktop, as in step 1 above.
 2. In Chrome over the HTTPS address, Install app, open it, and pair there, as
    above.
-3. In Workspace, turn on "Notify this phone" and allow notifications.
+3. In Settings, turn on "Notify this phone" and
+   allow notifications.
 4. Press Send test.
 
 ### Known gaps

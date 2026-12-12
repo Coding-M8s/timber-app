@@ -195,9 +195,8 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		// Hidden, the fetcher waited; the phone pairing lets it fetch in the background again.
 		expect(fetcherVisible).toEqual([false, true]);
 
-		// The Live badge, the footer, and the tags: feat-x on Review in its color, the others on Work.
+		// The Live badge and the tags: feat-x on Review in its color, the others on Work.
 		expect(await phone.evaluate(`document.querySelector("[data-connection]").textContent`)).toBe("Live");
-		expect(await phone.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Updates as you work");
 		expect(await phone.evaluate(`document.querySelector(${JSON.stringify(row(linked))}).dataset.tag`)).toBe("review");
 		expect(await rowText(linked, ".row-name")).toBe("feat/x");
 		expect(await phone.evaluate(`document.querySelector(${JSON.stringify(row(primary))}).dataset.tag`)).toBe("work");

@@ -4101,7 +4101,7 @@ logins. The app never reads a tracker login and never signs in.
 The phone page (issues 449, 450, 451, 453, 454, 456, and 457, see
 [docs/phone.md](phone.md)) has seven screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
-screens, the header, tabs, rows, and footer on `--surface` (`bgApp` in dark,
+screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
 `line` dividers. The page follows the phone's light or dark setting unless
 the sun button fixes one.
@@ -4109,7 +4109,8 @@ Geist
 for text and Geist Mono for branches, paths, and commands, and the Timber
 logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
 the status bar and home indicator with the safe-area insets. Tap targets are
-at least 44px, except the 36px Disconnect button the design asks for.
+at least 44px, except the 36px Disconnect button in Settings the design asks
+for (issue 808).
 
 - **Welcome**, while no desktop is saved on this page (as the "8 · Demo
   mode" mock): 24px side padding, 44px below the safe area at the top, 20px
@@ -4150,7 +4151,10 @@ at least 44px, except the 36px Disconnect button the design asks for.
   first two.
 - **Workspace**: the 28px logo, "Workspace", the sun button (an 18px sun in
   a 44px button, in `text2`, that steps through System, Light, and Dark and
-  is labelled with the current choice, such as "Theme: System"), and the
+  is labelled with the current choice, such as "Theme: System"), the gear
+  button beside it (issue 808: an 18px gear in a 44px button, in `text2`,
+  labelled "Settings", which opens the Settings screen; like the sun it does
+  not grow the 28px header), and the
   connection on the right, "Live" with a green dot while connected, since changes come in as
   they happen (issue 452; it read "Encrypted" after secure pairing, #451,
   and Confirm still says the connection is encrypted). While a session needs you, a banner sits above
@@ -4178,23 +4182,34 @@ at least 44px, except the 36px Disconnect button the design asks for.
   pushed or published. The Push box opens the Push sheet over the list; a
   failed or finished Push leaves a line with Dismiss. "Loading your
   workspace…", "No repositories", and a repository's failure in its place.
-  Pull down to read the list again. The footer is one row: "Updates as you
-  work" and Disconnect. In the demo the connection is an amber `behind` dot
-  with "Demo" (here, on Worktree, and on the diff), and the footer says
-  "Sample data · nothing leaves the phone".
-  Between the repositories and the footer, a "Notify this phone" row
-  (issue 460) has a switch on the right. It is off until the person turns it
-  on, and asks for notification permission only then. When it cannot work,
-  the row says why, under its title: "not a secure context" (the HTTPS
-  address is needed), an iPhone not opened from the home screen, a browser
-  without push, notifications blocked in the phone's settings, or the
-  desktop's switch off. The demo does not show the row. Under it, only where
-  dictation is available (a secure context and a speech recognizer in the
-  browser), the dictation rows (issue 461), in the same style, kept on the
-  phone: a switch, "Send dictated words after a pause", with "Off: the words
-  stay in the field until Enter." under it; and "Pause before sending" ("Pause
-  before listening stops" with the switch off) with a slider from 0.5 to 10
-  seconds and a 16px box with "seconds" beside it, each at least 44px high.
+  Pull down to read the list again. There is no footer and no notification
+  row (issue 808): the list scrolls to the bottom of the screen and ends
+  8px plus `--safe-bottom` clear of the home indicator, so the last row is not under
+  it. In the demo the connection is an amber `behind` dot with "Demo" (here,
+  on Worktree, and on the diff); the page says nothing else about samples.
+- **Settings** (issue 808), from the gear in Workspace's header, in the demo
+  too: a header like New worktree's with Back, "Settings", and the
+  connection, then a scrolling list of rows on the surface, in this order.
+  "Notify this phone", always shown except in the demo: a switch right of the title, off until the person
+  turns it on, which asks for notification permission only then; or, where
+  notifications cannot work, no switch, but under the title the reason in
+  12px `text2` (the HTTPS address is needed, an iPhone not opened from the
+  home screen, a browser without push, notifications blocked in the phone's
+  settings, or the desktop's switch off) and the steps that make it work as a
+  numbered list in the same type (on an iPhone: Share, Add to Home Screen,
+  open Timber from the icon and pair with a new code; the https link comes
+  first only when the page is not on it). Notifications are turned on only
+  here.
+  Only where dictation is available (a secure context and a speech
+  recognizer in the browser), the dictation rows (issue 461), in the same
+  style, kept on the phone: a switch, "Send dictated words after a pause",
+  with "Off: the words stay in the field until Enter." under it; and "Pause
+  before sending" ("Pause before listening stops" with the switch off) with a
+  slider from 0.5 to 10 seconds and an 88px box in 16px type with "seconds" beside it, each
+  at least 44px high. Last, a row "Disconnect this phone from the desktop" ("Leave
+  the demo" in the demo) with a 36px "Disconnect" button in `text2`, which
+  forgets the desktop and goes to Welcome, or leaves the demo. In the
+  Workspace header the gear sits against the sun with no gap.
 - **Actions** (issue 455): rows of at least 44px on the surface, each a label
   and a `text3` chevron: "New worktree…", "Open a shell", "Run setup",
   "Rebase onto <base>" (or "Rebase…"), and "Open pull request…". A row whose

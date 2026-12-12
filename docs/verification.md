@@ -15161,3 +15161,62 @@ Run on Linux x64 on 2026-12-12, with Bun 1.4.5 and Git 2.56.1.
   27 pass, 0 fail. The full
   suite was not run. The pressed look was not tried on a phone: `:active` on
   iOS Safari is unverified.
+
+## Phone: no dead notification switch, notifications only in Settings, and no Workspace footer (issue 808)
+
+Run on 2026-12-12, Linux x64 (Fedora 44), with headless Chrome:
+
+- `bun run test tests/phone-push-state.test.ts
+  tests/phone-commit-screens.test.tsx tests/phone-action-screens.test.tsx
+  tests/phone-appearance.test.ts tests/phone-screens-browser.test.ts
+  tests/phone-terminal-browser.test.ts tests/phone-page-browser.test.ts
+  tests/phone-live-browser.test.ts tests/phone-dictation.test.ts`: 151 pass,
+  0 fail across 9 files.
+  `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` passed. The full suite was not run.
+- tests/phone-push-state.test.ts: every answer of `pushAvailabilityOf` and
+  every row of `pushRow` (three arguments, never hidden).
+- tests/phone-commit-screens.test.tsx (static markup): Workspace has the gear
+  button, no notification row, no footer, no "Not now", no Disconnect, and no
+  dictation rows. The Settings screen draws the row for each kind: a switch
+  that is off, waiting for the desktop, busy, or failed, and a reason with
+  steps and no switch. It has Disconnect and no "Not now", and the demo has no
+  row.
+- tests/phone-appearance.test.ts: the color pairs of the gear and of the
+  Settings screen are listed, the footer text and "Not now" pairs are gone,
+  and the page still draws only listed theme colors.
+- tests/phone-screens-browser.test.ts (the page as it ships, the real bridge,
+  whose Notify phones is off): after the desktop has answered, Workspace has
+  no `[data-push]` and no `.footer`, the page does not scroll (the document's
+  height equals the window's), and the Workspace scroller ends at the bottom
+  of the screen. Settings has the row with the reason and no switch. The demo
+  shows the "Demo" badge in the header and no footer. The gear is a 44px
+  button with an 18px icon beside the sun and does not change the header's
+  height; Settings has Back and a 36px Disconnect.
+- Disconnect is pressed from Settings in tests/phone-page-browser.test.ts and
+  tests/phone-screens-browser.test.ts (a saved desktop, the demo, and the
+  demo keeping a saved desktop), and the dictation rows are changed from
+  Settings in tests/phone-terminal-browser.test.ts.
+- The pause box keeps five decimal places, not three, and is 88px wide to
+  show them. It still asks for the decimal keypad (`inputMode="decimal"`).
+  In tests/phone-dictation.test.ts (no browser), 2.12345
+  and 2,12345 keep 2.12345, and 1.2345678 keeps 1.23457.
+- tests/phone-screens-browser.test.ts also checks that "Workspace" is whole
+  in the header on a 375px-wide screen that says "Not connected" (the screen
+  is narrowed and the words set in the test, since the test page cannot
+  change its window), and that Settings keeps the page at the window's
+  height with its rows reaching the bottom. A 320px-wide phone was not
+  measured.
+- CI's fallow job, which has measured coverage, then failed on `App` in
+  src/phone/App.tsx (CRAP 30: cyclomatic 5 with no coverage) after
+  "settings" joined its list of screens with a header. The list is now
+  `hasHeader` in src/phone/app-parts.ts, tested in
+  tests/phone-app-parts.test.ts. `bun run test tests/phone-app-parts.test.ts
+  tests/phone-screens-browser.test.ts`: 43 pass, 0 fail; typecheck,
+  `check:fallow:quick`, and the audit passed again. `check:fallow` with
+  coverage was not run here.
+
+Not tried on a real phone: the iPhone rows are decided from what Safari
+reports (no push manager outside the home-screen app), which no test here
+can reach in headless Chrome, and the steps' wording was not followed on an
+iPhone.

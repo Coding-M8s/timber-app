@@ -11,7 +11,7 @@ import type { PushView } from "./push-state";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
-import { TAKEN_OVER_REASON, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
+import { TAKEN_OVER_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { usePush } from "./use-push";
 import { stopPush } from "./push-sync";
@@ -20,6 +20,7 @@ import { createDemoEngine } from "./demo-engine";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import type { Status } from "./screens/parts";
 import { WelcomeScreen } from "./screens/WelcomeScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
 import { WorkspaceScreen } from "./screens/WorkspaceScreen";
 import { createSetupWaits } from "./setup-waits";
 import { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
@@ -94,7 +95,9 @@ type Screen =
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
 	| { name: "worktree"; id: string; session?: string | undefined }
 	/** New worktree in a repository, by path, opened from the worktree `from`, or from Workspace's header when there is none. */
-	| { name: "new-worktree"; repository: string; from?: string | undefined };
+	| { name: "new-worktree"; repository: string; from?: string | undefined }
+	/** The phone's own settings (issue 808), opened from Workspace's header. */
+	| { name: "settings" };
 
 export interface AppProps {
 	platform: PhonePlatform;
@@ -112,8 +115,7 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	useComeBack(phone, platform, connect, load);
 	useOpenedSession(phone, platform, load);
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
-	// Welcome and Confirm have no header.
-	const appearance = useAppearance(platform, phone.screen.name === "workspace" || phone.screen.name === "worktree" || phone.screen.name === "new-worktree");
+	const appearance = useAppearance(platform, hasHeader(phone.screen.name));
 	return screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, push });
 }
 
@@ -540,7 +542,24 @@ function screenOf(view: ScreenView) {
 /** A screen below Workspace: New worktree or a worktree, or null when its repository or worktree is not in the list. */
 function deeperScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "new-worktree") return newWorktreeScreen(view, screen);
+	if (screen.name === "settings") return settingsScreen(view);
 	return worktreeScreen(view, screen);
+}
+
+/** The phone's Settings screen. Disconnect forgets the desktop, or leaves the demo. */
+function settingsScreen({ phone, platform, push }: ScreenView) {
+	return (
+		<SettingsScreen
+			status={statusOf(phone)}
+			push={push}
+			dictation={platform.dictation}
+			onBack={() => phone.setScreen({ name: "workspace" })}
+			onDisconnect={() => {
+				phone.setReveal(null);
+				disconnect(phone, platform);
+			}}
+		/>
+	);
 }
 
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
@@ -636,7 +655,7 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 	phone.setScreen({ name: "welcome", reason: null });
 }
 
-function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance, push }: ScreenView) {
+function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance }: ScreenView) {
 	const { workspace, connection, setScreen, reveal, setReveal } = phone;
 	const status = statusOf(phone);
 	const engine = engineOf(phone);
@@ -683,14 +702,12 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				void reload(engine, path);
 				void readPulls(engine, path);
 			}}
-			onDisconnect={() => {
+			onSettings={() => {
 				setReveal(null);
-				disconnect(phone, platform);
+				setScreen({ name: "settings" });
 			}}
 			appearance={appearance.appearance}
 			onChangeAppearance={appearance.change}
-			push={push}
-			dictation={platform.dictation}
 		/>
 	);
 }

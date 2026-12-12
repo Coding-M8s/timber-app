@@ -1,6 +1,6 @@
 /**
  * Talking to an agent by voice on the phone (issue 461, see docs/phone.md): what the Terminal screen's microphone
- * button and the Workspace screen's dictation rows decide. The phone browser's own speech recognition hears the
+ * button and the Settings screen's dictation rows decide. The phone browser's own speech recognition hears the
  * audio; nothing here touches the page, so every rule is tested without one. The settings are the phone's own,
  * kept on the phone like the sun button's theme, and are not desktop preferences.
  */
@@ -63,13 +63,14 @@ export type WhenQuiet = "send" | "keep";
 
 export interface DictationSettings {
 	whenQuiet: WhenQuiet;
-	/** From 0.5 to 10, in thousandths. */
+	/** From 0.5 to 10, to five decimal places. */
 	quietSeconds: number;
 }
 
 export const DEFAULT_DICTATION: DictationSettings = { whenQuiet: "send", quietSeconds: 2 };
 
-const thousandths = (seconds: number): number => Math.round(seconds * 1000) / 1000;
+/** Five decimal places: more than anyone times a pause to, and short enough to read back in the box. */
+const fiveDecimals = (seconds: number): number => Math.round(seconds * 100000) / 100000;
 
 /** The saved settings, field by field: a value that cannot be read, or is out of range, is the default. */
 export function readDictationSettings(raw: string | null): DictationSettings {
@@ -83,21 +84,21 @@ export function readDictationSettings(raw: string | null): DictationSettings {
 	const inRange = typeof quietSeconds === "number" && quietSeconds >= QUIET_MIN && quietSeconds <= QUIET_MAX;
 	return {
 		whenQuiet: whenQuiet === "send" || whenQuiet === "keep" ? whenQuiet : DEFAULT_DICTATION.whenQuiet,
-		quietSeconds: inRange ? thousandths(quietSeconds) : DEFAULT_DICTATION.quietSeconds,
+		quietSeconds: inRange ? fiveDecimals(quietSeconds) : DEFAULT_DICTATION.quietSeconds,
 	};
 }
 
 export const serializeDictationSettings = (settings: DictationSettings): string => JSON.stringify(settings);
 
 /**
- * The quiet time a person typed in the box: a number is kept to thousandths and, out of range, set to 0.5 or 10; text
+ * The quiet time a person typed in the box: a number is kept to five decimal places and, out of range, set to 0.5 or 10; text
  * that is not a number leaves the saved value as it was. A comma works as a decimal point.
  */
 export function quietSecondsFrom(text: string, saved: number): number {
 	const typed = text.trim().replace(",", ".");
 	const number = typed === "" ? Number.NaN : Number(typed);
 	if (!Number.isFinite(number)) return saved;
-	return thousandths(Math.min(QUIET_MAX, Math.max(QUIET_MIN, number)));
+	return fiveDecimals(Math.min(QUIET_MAX, Math.max(QUIET_MIN, number)));
 }
 
 /** What the quiet time's end does: send only when the setting says so and the field holds more than spaces. */

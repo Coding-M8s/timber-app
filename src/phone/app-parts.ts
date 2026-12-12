@@ -215,3 +215,8 @@ export function shownWorktree(repositories: readonly Repository[] | null, screen
 	if (found === null) return null;
 	return { ...found, session: screen.session, key: `${found.worktree.id}\0${screen.session ?? ""}` };
 }
+
+/** Whether the screen of this name has a header, whose surface the status bar's color follows. Welcome and Confirm have none. */
+export function hasHeader(screen: string): boolean {
+	return screen !== "welcome" && screen !== "confirm";
+}
