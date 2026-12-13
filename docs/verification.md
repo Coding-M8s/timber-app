@@ -15817,3 +15817,48 @@ with "Notify this phone" on and Timber closed on the phone:
 - Not run: a real iPhone, in Safari and in the home-screen app. Headless
   Chrome does not reproduce the zoom, so the test checks the font size that
   causes it, not the zoom itself.
+
+## Folding a repository in the phone's Workspace list (issue 861)
+
+- tests/phone-folded.test.ts: a saved value that is missing, broken, or of the
+  wrong shape reads as none folded; a tap folds and opens one repository and
+  leaves the others; opening an open one answers the same list; a change in
+  the demo touches only the demo's list and saves nothing.
+- tests/phone-rows.test.tsx and tests/phone-format.test.ts: the arrow and name
+  are one button with `aria-expanded`, named after the repository; folded, no
+  worktree rows, the desktop's agent summary in the most urgent state's color
+  and in the button's description, a task that needs you counted; a listing
+  failure stays and the missing-folder text goes; the + still only opens New
+  worktree.
+- tests/phone-appearance.test.ts: the summary's colors on `bgApp` and the
+  pressed look pass 4.5:1 in Timber Light and Timber Dark.
+- tests/phone-screens-browser.test.ts (a paired page, headless Chrome): fold
+  by the name, open by the arrow, the saved value, still folded after a
+  reload and a reconnect, forgotten on Disconnect while the theme stays. The
+  header is 44px tall at 320, 360, and 390px. With a failed fetch and unread
+  pull requests, the name api-server is whole folded at 320, 360, and 480px
+  and open at 320 and 390px. A phone removed while
+  Create worktree still runs does not save its folds again; that test failed
+  before the fold state was read at the moment of the change.
+- tests/phone-new-worktree-browser.test.ts (the installed Timber, real
+  temporary repositories): the + on a folded repository makes the worktree,
+  opens the repository, saves that, and scrolls the new row into view.
+  tests/phone-actions-browser.test.ts: the same in the demo, which saves
+  nothing.
+- `bun run test tests/phone-folded.test.ts tests/phone-rows.test.tsx
+  tests/phone-appearance.test.ts tests/phone-format.test.ts
+  tests/phone-action-screens.test.tsx tests/phone-commit-screens.test.tsx
+  tests/phone-actions-browser.test.ts tests/phone-screens-browser.test.ts
+  tests/phone-page-browser.test.ts tests/phone-commit-browser.test.ts
+  tests/phone-new-worktree-browser.test.ts tests/phone-tap-browser.test.ts
+  tests/phone-changes-browser.test.ts tests/phone-connection-browser.test.ts
+  tests/phone-live-browser.test.ts tests/phone-app-parts.test.ts`: 176 pass,
+  0 fail, on Linux (Fedora 44).
+  `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` passed. The full suite was not run, and
+  nothing was tried on a real phone or with a screen reader.
+- After the rebase onto main at 6268a942, tests/phone-sideways-browser.test.ts
+  found the arrow and name under the notch at 844 by 390; the button now takes
+  the left safe area sideways. The ten test files that cover the change (127
+  tests) pass, the failures of the first run fixed and their files rerun, on
+  Linux (Fedora 44) with headless Chrome. The full suite was not run.

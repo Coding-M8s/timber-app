@@ -40,6 +40,12 @@ describe("a repository", () => {
 		expect(repositoryProblem(repository({ failure: "timber ls failed: boom" }))).toBe("timber ls failed: boom");
 		expect(repositoryProblem(repository({ available: false }))).toBe("The folder is missing, or Git no longer reads it as a repository.");
 	});
+
+	test("folded, keeps a failure to list and drops the missing folder, which shows no worktrees anyway", () => {
+		expect(repositoryProblem(repository({ failure: "timber ls failed: boom" }), true)).toBe("timber ls failed: boom");
+		expect(repositoryProblem(repository({ available: false }), true)).toBeNull();
+		expect(repositoryProblem(repository({}), true)).toBeNull();
+	});
 });
 
 describe("a session row", () => {

@@ -2044,9 +2044,83 @@ select.field-input {
 	padding: 4px 12px 0 0;
 }
 
-.repository-head .repository-name {
+/*
+ * The arrow and the name, one button that folds or opens the repository (issue 861). The top margin takes in the
+ * header's own 4px, so it is 44px tall in the same 44px header. Nothing here moves, so it has no transition.
+ */
+.repository-fold {
+	display: flex;
 	flex: 1 1 auto;
+	align-items: center;
+	gap: 7px;
 	min-width: 0;
+	min-height: 44px;
+	margin-top: -4px;
+	padding: 20px 8px 8px 20px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-3);
+	text-align: left;
+}
+
+/* The name gives its padding and color to the button, and stays on one line. */
+.repository-fold .repository-name {
+	flex: 0 1 auto;
+	padding: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: inherit;
+}
+
+.repository-fold .chevron {
+	color: inherit;
+}
+
+.repository-fold .chevron.open {
+	transform: rotate(90deg);
+}
+
+/* The summary shrinks before the name does, down to the room "1 needs you" takes. Then the name is cut. */
+.repository-fold .group-status {
+	flex: 0 1000 auto;
+	min-width: 6.6em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11px;
+	font-weight: 400;
+}
+
+/* The look of .group-new while the finger is down. The summary takes the text color too, over the status color. */
+.repository-fold:active {
+	background: var(--line);
+	color: var(--text);
+}
+
+.repository-fold:active .group-status {
+	color: inherit;
+}
+
+/*
+ * On a phone narrower than 441px, a folded header that shows a summary has no room for the quiet words too, and
+ * their full sentences are written below the header anyway. "fetching" stays. 441px is where a name like api-server
+ * still fits whole beside "fetch failed", "PRs unknown", and a summary.
+ */
+@media (max-width: 440px) {
+	.repository-head.summarized .fetch-failed,
+	.repository-head.summarized .pulls-failed {
+		display: none;
+	}
+}
+
+/* Narrower still, a header with no summary has no room for both words beside the name either. */
+@media (max-width: 389px) {
+	.repository-head .fetch-failed,
+	.repository-head .pulls-failed {
+		display: none;
+	}
 }
 
 .group-flag {
@@ -2714,6 +2788,11 @@ select.field-input {
 
 	.repository-name {
 		padding-right: 20px;
+	}
+
+	/* The button that folds a repository starts beside the notch, like the rows under it. */
+	.repository-fold {
+		padding-left: calc(var(--safe-left) + 20px);
 	}
 
 	.repository-head {

@@ -2,12 +2,14 @@ import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { RepositoryGroups } from "../../shared/repository-groups";
+import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
 import { webLink } from "../../shared/terminal";
 import type { TerminalSession } from "../../shared/terminal";
 import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
 import { pullRequestLabel } from "../../mainview/pull-request-format";
+import { unseenStatuses } from "../../mainview/seen-status";
 import { describeRepositoryHead } from "../../mainview/repository-head-format";
 import { type ShownGroup, arrangeSidebar } from "../../mainview/sidebar-groups";
 import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
@@ -46,6 +48,10 @@ export interface WorkspaceListProps {
 	onFetch: (path: string) => void;
 	/** Open New worktree for the repository at this path. */
 	onNewWorktree: (path: string) => void;
+	/** The paths of the repositories folded: their worktrees are not drawn (issue 861). */
+	folded: readonly string[];
+	/** Fold or open the repository at this path. */
+	onToggleFold: (path: string) => void;
 }
 
 /** Every repository: each group with its repositories and subgroups, then the loose ones, as the sidebar shows them. */
@@ -107,41 +113,73 @@ function NewWorktreeButton({ path, label, connected, onNewWorktree }: { path: st
 	);
 }
 
-/** A repository's header: its name, the quiet words for a failed fetch and unreadable pull requests, its worktree count, Fetch, and the + for New worktree. */
-function RepositoryHead({ repository, ...props }: WorkspaceListProps & { repository: Repository }) {
-	const { fetches, pullRequests, fetchAsked, fetchNotes, connected, now, onFetch, onNewWorktree } = props;
-	const head = describeRepositoryHead({ repository, fetch: fetches[repository.path], pullRequests: pullRequests[repository.path], now, fetchAsked: fetchAsked.has(repository.path) });
-	const { fetching, fetchMarker, pullProblem, nothingToFetch, fetchLabel, newWorktreeLabel } = head;
-	const notes = [fetchMarker?.tooltip, pullProblem?.tooltip, fetchNotes[repository.path]].filter((note): note is string => note !== undefined);
+/** The arrow and the name, one button that folds or opens the repository. Folded, it sums up the agents inside, so one that needs you shows. */
+function FoldButton({ repository, folded, summary, urgent, onToggle }: { repository: Repository; folded: boolean; summary: string; urgent: string | null; onToggle: (path: string) => void }) {
+	// Encoded, since an id that describes the button cannot have a space and a path can.
+	const summaryId = `agents-${encodeURIComponent(repository.path)}`;
 	return (
 		<>
-		<div className="repository-head">
-			<span className="repository-name">{repository.name}</span>
+			<button type="button" className="repository-fold" data-fold={repository.path} aria-expanded={!folded} aria-describedby={summary === "" ? undefined : summaryId} onClick={() => onToggle(repository.path)}>
+				<svg className={folded ? "chevron" : "chevron open"} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+					<path d="M3.5 2 6.5 5 3.5 8" />
+				</svg>
+				<span className="repository-name">{repository.name}</span>
+				{summary !== "" && <span className={`group-status status-${urgent}`} aria-hidden="true">{summary}</span>}
+			</button>
+			{summary !== "" && <span id={summaryId} hidden>{`Agents: ${summary}.`}</span>}
+		</>
+	);
+}
+
+/** The folded repository's agents, summed up as the desktop's folded header does. The phone does not track what was seen, so Done and Error stay counted. */
+function foldedSummary(repository: Repository, sessions: readonly TerminalSession[], folded: boolean): { words: string; urgent: string | null } {
+	if (!folded) return { words: "", urgent: null };
+	const statuses = unseenStatuses(sessions.filter(session => session.repository === repository.path), {});
+	return { words: summarizeStatuses(statuses), urgent: mostUrgent(statuses) };
+}
+
+/** Fetch, then the + for New worktree, for a repository that is there. */
+function HeadButtons({ repository, head, connected, onFetch, onNewWorktree }: { repository: Repository; head: ReturnType<typeof describeRepositoryHead>; connected: boolean; onFetch: (path: string) => void; onNewWorktree: (path: string) => void }) {
+	const { fetching, nothingToFetch, fetchLabel, newWorktreeLabel } = head;
+	return (
+		<>
+			<button
+				type="button"
+				className={fetching ? "icon-button group-fetch fetching" : "icon-button group-fetch"}
+				data-fetch={repository.path}
+				aria-label={fetchLabel}
+				title={fetchLabel}
+				aria-busy={fetching}
+				aria-disabled={fetching || nothingToFetch !== null || !connected}
+				onClick={() => {
+					if (!fetching && nothingToFetch === null && connected) onFetch(repository.path);
+				}}
+			>
+				<FetchIcon />
+			</button>
+			<NewWorktreeButton path={repository.path} label={newWorktreeLabel} connected={connected} onNewWorktree={onNewWorktree} />
+		</>
+	);
+}
+
+/** A repository's header: the arrow and name, the quiet words for a failed fetch and unreadable pull requests, its worktree count, Fetch, and the + for New worktree. */
+function RepositoryHead({ repository, isFolded, ...props }: WorkspaceListProps & { repository: Repository; isFolded: boolean }) {
+	const { fetches, pullRequests, fetchAsked, fetchNotes, connected, now, onFetch, onNewWorktree } = props;
+	const head = describeRepositoryHead({ repository, fetch: fetches[repository.path], pullRequests: pullRequests[repository.path], now, fetchAsked: fetchAsked.has(repository.path) });
+	const { fetching, fetchMarker, pullProblem } = head;
+	const notes = [fetchMarker?.tooltip, pullProblem?.tooltip, fetchNotes[repository.path]].filter((note): note is string => note !== undefined);
+	const { words, urgent } = foldedSummary(repository, props.sessions, isFolded);
+	return (
+		<>
+		<div className={words === "" ? "repository-head" : "repository-head summarized"}>
+			<FoldButton repository={repository} folded={isFolded} summary={words} urgent={urgent} onToggle={props.onToggleFold} />
 			{fetching && <span className="group-flag fetching-word" role="status">fetching</span>}
 			{fetchMarker !== null && <span className="group-flag fetch-failed" title={fetchMarker.tooltip}>{fetchMarker.text}</span>}
 			{pullProblem !== null && <span className="group-flag pulls-failed" title={pullProblem.tooltip}>{pullProblem.text}</span>}
 			{repository.available
 				? <span className="group-count">{repository.worktrees.length}</span>
 				: <span className="group-flag">unavailable</span>}
-			{repository.available && (
-				<>
-					<button
-						type="button"
-						className={fetching ? "icon-button group-fetch fetching" : "icon-button group-fetch"}
-						data-fetch={repository.path}
-						aria-label={fetchLabel}
-						title={fetchLabel}
-						aria-busy={fetching}
-						aria-disabled={fetching || nothingToFetch !== null || !connected}
-						onClick={() => {
-							if (!fetching && nothingToFetch === null && connected) onFetch(repository.path);
-						}}
-					>
-						<FetchIcon />
-					</button>
-					<NewWorktreeButton path={repository.path} label={newWorktreeLabel} connected={connected} onNewWorktree={onNewWorktree} />
-				</>
-			)}
+			{repository.available && <HeadButtons repository={repository} head={head} connected={connected} onFetch={onFetch} onNewWorktree={onNewWorktree} />}
 		</div>
 		{notes.map(note => <p key={note} className="repository-note" data-note="repository">{note}</p>)}
 		</>
@@ -149,13 +187,14 @@ function RepositoryHead({ repository, ...props }: WorkspaceListProps & { reposit
 }
 
 function RepositorySection({ repository, ...props }: WorkspaceListProps & { repository: Repository }) {
-	const failed = repositoryProblem(repository);
+	const folded = props.folded.includes(repository.path);
+	const failed = repositoryProblem(repository, folded);
 	return (
 		<section data-repository={repository.path}>
-			<RepositoryHead repository={repository} {...props} />
+			<RepositoryHead repository={repository} isFolded={folded} {...props} />
 			{failed !== null
 				? <p className="repository-problem">{failed}</p>
-				: repository.worktrees.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}
+				: folded ? null : repository.worktrees.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}
 		</section>
 	);
 }

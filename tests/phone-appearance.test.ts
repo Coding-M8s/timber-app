@@ -226,6 +226,13 @@ const PAIRS: readonly Pair[] = [
 	{ what: "line numbers", color: "text3", on: "bgPane", kind: "text" },
 	{ what: "why a file is not shown", color: "text2", on: "bgPane", kind: "text" },
 	{ what: "why a file could not be read", color: "error", on: "bgPane", kind: "text" },
+	// Folding a repository (issue 861): its name and chevron are text3 on the header; the summary of its agents takes a status color; pressed, the name is drawn in the text color on the line fill.
+	{ what: "a folded repository's summary while its agents work", color: "ahead", on: "bgApp", kind: "text" },
+	{ what: "a folded repository's summary when an agent needs you", color: "behind", on: "bgApp", kind: "text" },
+	{ what: "a folded repository's summary when an agent is done", color: "untracked", on: "bgApp", kind: "text" },
+	{ what: "a folded repository's summary when an agent failed", color: "error", on: "bgApp", kind: "text" },
+	{ what: "a folded repository's summary when its agents are idle, and its name", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "the pressed repository name, chevron, and summary", color: "text", on: "line", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];
@@ -247,6 +254,18 @@ describe("every color pair the phone draws", () => {
 		expect(rule).not.toBeNull();
 		expect(rule![1]).toContain("background: var(--line);");
 		expect(rule![1]).toContain("color: var(--text);");
+	});
+
+	test("the repository's fold button is filled with the line color and drawn in the text color while pressed, the summary too, over its status color", () => {
+		const css = readFileSync(resolve(import.meta.dirname, "../src/phone/styles.css"), "utf8");
+		const pressed = css.match(/\.repository-fold:active \{([^}]*)\}/);
+		expect(pressed).not.toBeNull();
+		expect(pressed![1]).toContain("background: var(--line);");
+		expect(pressed![1]).toContain("color: var(--text);");
+		// Three classes beat the status color's one, whichever file loads later.
+		const summary = css.match(/\.repository-fold:active \.group-status \{([^}]*)\}/);
+		expect(summary).not.toBeNull();
+		expect(summary![1]).toContain("color: inherit;");
 	});
 
 	test("the page draws only theme colors, each of them in the list above", () => {

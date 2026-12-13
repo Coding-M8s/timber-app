@@ -29,6 +29,12 @@ export interface PhonePlatform {
 	};
 	/** The Terminal screen's text size, as `src/phone/text-size.ts` writes it, or null when none is kept (issue 811). */
 	textSize: TextSizeStore;
+	/** The repositories folded in the Workspace list, as `src/phone/folded.ts` writes them, or null when none is kept. */
+	folded: {
+		get(): string | null;
+		set(value: string): void;
+		clear(): void;
+	};
 	notify(title: string, body: string): void;
 	vibrate(milliseconds: number): void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
@@ -109,6 +115,7 @@ const SECRET_KEY = "timber-phone-desktop";
 /** Before secure pairing the page kept the pairing token here. It is removed on load. */
 const OLD_SECRET_KEY = "timber-phone-token";
 const APPEARANCE_KEY = "timber-phone-appearance";
+const FOLDED_KEY = "timber-phone-folded";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
@@ -155,6 +162,16 @@ export function browserPlatform(): PhonePlatform {
 		},
 		appearance: kept(storage, APPEARANCE_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
+		folded: {
+			...kept(storage, FOLDED_KEY),
+			clear() {
+				try {
+					storage()?.removeItem(FOLDED_KEY);
+				} catch {
+					// Nothing was kept.
+				}
+			},
+		},
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),
 		notify(title, body) {

@@ -110,6 +110,11 @@ describe.skipIf(browserPath === null || realTimber === null)("the + on a reposit
 		// The list is longer than the screen: the + of the second repository is below the fold until it is scrolled to.
 		const plus = `[data-new-worktree=${JSON.stringify(second)}]`;
 		await phone.evaluate(`document.querySelector(${JSON.stringify(plus)}).scrollIntoView({ block: "center" })`);
+		// Folded first (issue 861): the new worktree opens its repository, and the phone saves that.
+		await phone.tap(`${inSecond()} .repository-fold`);
+		await phone.until(`localStorage.getItem("timber-phone-folded") === ${JSON.stringify(JSON.stringify([second]))}`, "the folded repository was saved");
+		expect(await rowsOfSecond()).toBe(0);
+		await phone.evaluate(`document.querySelector(${JSON.stringify(plus)}).scrollIntoView({ block: "center" })`);
 		await phone.tap(plus);
 		await phone.until(`document.querySelector("[data-screen=new-worktree]")`, "the New worktree screen showed");
 		await phone.tap("[data-field=name] input");
@@ -119,6 +124,8 @@ describe.skipIf(browserPath === null || realTimber === null)("the + on a reposit
 		await phone.tap("[data-action=create]");
 		await phone.until(`document.querySelector("[data-screen=workspace]")`, "Workspace showed again");
 		await phone.until(`document.querySelectorAll(${JSON.stringify(`${inSecond()} [data-worktree-path]`)}).length === ${before + 1}`, "the new row showed under its repository");
+
+		expect(await phone.evaluate(`localStorage.getItem("timber-phone-folded")`)).toBe("[]");
 
 		const added = listedWorktrees(second).filter(path => path !== second);
 		expect(added).toHaveLength(1);

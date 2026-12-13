@@ -153,8 +153,8 @@ test.skipIf(browserPath === null)("the + on a repository header opens New worktr
 	const page = await openWorkspace();
 	const plus = `[data-new-worktree="${timber.path}"]`;
 	const inTimber = JSON.stringify(`section[data-repository="${timber.path}"]`).slice(1, -1);
-	// The header ends with Fetch, then the +, each 36px by 36px.
-	expect(await phone!.evaluate(`[...document.querySelector("${inTimber} .repository-head").querySelectorAll("button")].map(button => button.className.split(" ").find(name => name === "group-fetch" || name === "group-new"))`)).toEqual(["group-fetch", "group-new"]);
+	// The header is the fold button (the arrow and the name), then Fetch, then the +, the last two each 36px by 36px.
+	expect(await phone!.evaluate(`[...document.querySelector("${inTimber} .repository-head").querySelectorAll("button")].map(button => button.className.split(" ").find(name => name === "repository-fold" || name === "group-fetch" || name === "group-new"))`)).toEqual(["repository-fold", "group-fetch", "group-new"]);
 	for (const selector of [plus, `[data-fetch="${timber.path}"]`]) {
 		expect(await phone!.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [box.width, box.height]; })()`)).toEqual([36, 36]);
 	}
@@ -182,6 +182,50 @@ test.skipIf(browserPath === null)("the + on a repository header opens New worktr
 		const scroller = document.querySelector(".scroller").getBoundingClientRect();
 		return row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1 && window.scrollY === 0;
 	})()`)).toBe(true);
+});
+
+test.skipIf(browserPath === null)("in the demo a repository folds by tapping its name, the + on a folded one opens it for the new row, and nothing is saved", async () => {
+	const page = await openWorkspace();
+	const section = `section[data-repository="${timber.path}"]`;
+	const inTimber = JSON.stringify(section).slice(1, -1);
+	const rows = () => page.evaluate<number>(`document.querySelectorAll("${inTimber} [data-worktree-path]").length`);
+	const total = await rows();
+	expect(total).toBeGreaterThan(0);
+	await page.tap(`${section} .repository-fold`);
+	await page.until(`document.querySelector("${inTimber} .repository-fold").getAttribute("aria-expanded") === "false"`, "the repository folded");
+	expect(await rows()).toBe(0);
+	// The other repositories stay open, and the demo keeps its folds in memory only.
+	expect(await page.evaluate<number>(`document.querySelectorAll("[data-repository]:not(${inTimber}) [data-worktree-path]").length`)).toBeGreaterThan(0);
+	expect(await page.evaluate(`localStorage.getItem("timber-phone-folded")`)).toBeNull();
+
+	await page.tap(`[data-new-worktree="${timber.path}"]`);
+	await screen("new-worktree");
+	await page.tap("[data-field=name] input");
+	await page.type("opens the fold");
+	await page.tap("[data-start=none]");
+	await page.tap("[data-action=create]");
+	await screen("workspace");
+	await page.until(`document.querySelector("${inTimber} [data-worktree-path*='opens-the-fold']")`, "the new row showed under its opened repository");
+	expect(await page.evaluate(`document.querySelector("${inTimber} .repository-fold").getAttribute("aria-expanded")`)).toBe("true");
+	expect(await page.evaluate(`(() => {
+		const row = document.querySelector("${inTimber} [data-worktree-path*='opens-the-fold']").getBoundingClientRect();
+		const scroller = document.querySelector(".scroller").getBoundingClientRect();
+		return row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1;
+	})()`)).toBe(true);
+	expect(await rows()).toBe(total + 1);
+	expect(await page.evaluate(`localStorage.getItem("timber-phone-folded")`)).toBeNull();
+
+	// Leaving the demo forgets its folds: a new demo starts open.
+	await page.tap(`${section} .repository-fold`);
+	await page.until(`document.querySelector("${inTimber} .repository-fold").getAttribute("aria-expanded") === "false"`, "the repository folded again");
+	await page.tap("button.settings-open");
+	await page.until(`document.querySelector("[data-action=disconnect]")`, "Settings opened");
+	await page.tap("[data-action=disconnect]");
+	await screen("welcome");
+	await page.tap(".button-second");
+	await screen("workspace");
+	await page.until(`document.querySelector("${inTimber} [data-worktree-path]")`, "the new demo started open");
+	expect(await page.evaluate(`localStorage.getItem("timber-phone-folded")`)).toBeNull();
 });
 
 test.skipIf(browserPath === null)("Back from New worktree opened on a worktree's Actions tab returns to that worktree", async () => {
