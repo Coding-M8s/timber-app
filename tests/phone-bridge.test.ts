@@ -1,15 +1,17 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import type { NetworkInterfaceInfo } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
+import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { spawnSync } from "node:child_process";
 import { createECDH } from "node:crypto";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
+import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
 import { until } from "./support/runtime";
 import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
@@ -249,7 +251,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runSyncAction", "seeTerminal", "setPush", "setWorktreeTag", "stageFiles", "unstageFiles", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "dropUpload", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -1667,5 +1669,173 @@ describe("the https listener", () => {
 		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
 		started.bridge.stop();
 		expect(fetch(`https://127.0.0.1:${securePort}/`, insecure)).rejects.toBeDefined();
+	});
+});
+
+describe("files attached on a phone (issue 866)", () => {
+	const sent: { session: string; paths: string[]; text: string }[] = [];
+	let uploads: PhoneUploadStore;
+	const folder = () => join(storeFolder, "phone-uploads");
+	const waiting = () => (existsSync(join(folder(), "pending")) ? readdirSync(join(folder(), "pending")) : []);
+
+	beforeEach(() => {
+		sent.length = 0;
+		uploads = createPhoneUploads({ folder: folder(), deliver: (session, paths, text) => (sent.push({ session, paths, text }), { outcome: "pasted" }) });
+	});
+
+	const part = (id: string, offset: number, content: Uint8Array) => ({ id, offset, data: b64(content) });
+	const content = (length: number) => Uint8Array.from({ length }, (_, index) => (index * 13 + 5) % 256);
+
+	async function begin(client: Awaited<ReturnType<typeof connect>>, name: string, size: number): Promise<string> {
+		const answer = await client.ask("startUpload", { name, size }) as { result?: { id: string } };
+		return answer.result!.id;
+	}
+
+	/** Waits for something the bridge does after a socket closes, which no answer tells. */
+	async function until(done: () => boolean): Promise<boolean> {
+		for (let round = 0; round < 200 && !done(); round += 1) await Bun.sleep(5);
+		return done();
+	}
+
+	test("a file in parts, a full one among them, reaches the session as a path of a file that is byte for byte the same", async () => {
+		const started = start({ uploads });
+		const client = await connect(started.socketUrl, scan(started));
+		const whole = content(UPLOAD_PART_BYTES * 2 + 100);
+		const id = await begin(client, "photo.jpg", whole.length);
+		for (let offset = 0; offset < whole.length; offset += UPLOAD_PART_BYTES) {
+			expect(await client.ask("uploadPart", part(id, offset, whole.slice(offset, offset + UPLOAD_PART_BYTES)))).toMatchObject({ result: null });
+		}
+		expect(client.closed()).toBeNull();
+		expect(await client.ask("sendUploads", { session: "s1", text: "what is this", ids: [id] })).toMatchObject({ result: { outcome: "pasted" } });
+		expect(sent.length).toBe(1);
+		expect(sent[0]).toMatchObject({ session: "s1", text: "what is this" });
+		expect(Buffer.from(readFileSync(sent[0]!.paths[0]!)).equals(Buffer.from(whole))).toBe(true);
+		// A repeat is refused, and the phone is never told a path.
+		expect(await client.ask("sendUploads", { session: "s1", text: "", ids: [id] })).toMatchObject({ result: { outcome: "refused" } });
+		expect(JSON.stringify(client.frames)).not.toContain(folder());
+	});
+
+	test("typing is answered between the parts of a running upload", async () => {
+		const typed: unknown[] = [];
+		const started = start({ uploads, handlers: { ...handlers, writeTerminal: async params => void typed.push(params) } });
+		const client = await connect(started.socketUrl, scan(started));
+		const whole = content(300);
+		const id = await begin(client, "a.bin", 300);
+		await client.ask("uploadPart", part(id, 0, whole.slice(0, 100)));
+		expect(await client.ask("writeTerminal", { id: "s1", data: "x" })).toMatchObject({ result: null });
+		await client.ask("uploadPart", part(id, 100, whole.slice(100, 200)));
+		expect(await client.ask("writeTerminal", { id: "s1", data: "y" })).toMatchObject({ result: null });
+		expect(await client.ask("uploadPart", part(id, 200, whole.slice(200)))).toMatchObject({ result: null });
+		expect(typed).toEqual([{ id: "s1", data: "x" }, { id: "s1", data: "y" }]);
+	});
+
+	test("a wrong offset, too much, unsafe names, and empty or oversize files are answered with errors, and the phone stays", async () => {
+		const started = start({ uploads });
+		const client = await connect(started.socketUrl, scan(started));
+		const id = await begin(client, "a.bin", 10);
+		expect(await client.ask("uploadPart", part(id, 5, content(1)))).toMatchObject({ error: expect.stringContaining("starts at 5") });
+		expect(await client.ask("uploadPart", part(id, 0, content(11)))).toMatchObject({ error: expect.stringContaining("past the end") });
+		expect(await client.ask("uploadPart", part(id, 0, content(UPLOAD_PART_BYTES + 1)))).toMatchObject({ error: expect.any(String) });
+		for (const name of ["../x", "a/b", "a\\b", "a\u0000b", ".", "..", ""]) expect(await client.ask("startUpload", { name, size: 1 })).toMatchObject({ error: expect.any(String) });
+		expect(await client.ask("startUpload", { name: "a.jpg", size: 0 })).toMatchObject({ error: "This file is empty." });
+		expect(await client.ask("startUpload", { name: "a.jpg", size: 25 * 1024 * 1024 + 1 })).toMatchObject({ error: "This file is larger than 25 MB." });
+		expect(await client.ask("sendUploads", { session: "s1", text: "", ids: [id] })).toMatchObject({ result: { outcome: "refused" } });
+		expect(sent).toEqual([]);
+		expect(client.closed()).toBeNull();
+	});
+
+	test("another phone's id is refused for a part, a drop, and a send", async () => {
+		const started = start({ uploads });
+		const one = await connect(started.socketUrl, scan(started));
+		const two = await connect(started.socketUrl, scan(started));
+		const whole = content(10);
+		const id = await begin(one, "a.bin", 10);
+		await one.ask("uploadPart", part(id, 0, whole));
+		expect(await two.ask("uploadPart", part(id, 0, whole))).toMatchObject({ error: expect.any(String) });
+		expect(await two.ask("dropUpload", id)).toMatchObject({ result: null });
+		expect(await two.ask("sendUploads", { session: "s1", text: "", ids: [id] })).toMatchObject({ result: { outcome: "refused" } });
+		expect(waiting().length).toBe(1);
+		expect(await one.ask("sendUploads", { session: "s1", text: "", ids: [id] })).toMatchObject({ result: { outcome: "pasted" } });
+	});
+
+	test("dropping cancels a running upload", async () => {
+		const started = start({ uploads });
+		const client = await connect(started.socketUrl, scan(started));
+		const id = await begin(client, "a.bin", 10);
+		await client.ask("uploadPart", part(id, 0, content(4)));
+		expect(await client.ask("dropUpload", id)).toMatchObject({ result: null });
+		expect(waiting()).toEqual([]);
+		expect(await client.ask("uploadPart", part(id, 4, content(4)))).toMatchObject({ error: expect.any(String) });
+	});
+
+	test("closing a socket drops its incomplete files; finished ones wait for the phone to connect again", async () => {
+		const started = start({ uploads });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const finished = await begin(client, "done.jpg", 4);
+		await client.ask("uploadPart", part(finished, 0, content(4)));
+		await begin(client, "half.jpg", 10);
+		expect(waiting().length).toBe(2);
+		client.socket.close();
+		await client.ended;
+		expect(await until(() => waiting().length === 1)).toBe(true);
+		const again = await connect(started.socketUrl, held);
+		expect(await again.ask("sendUploads", { session: "s1", text: "", ids: [finished] })).toMatchObject({ result: { outcome: "pasted" } });
+	});
+
+	test("a socket that replaces another leaves its own incomplete files alone when the old one closes", async () => {
+		const started = start({ uploads });
+		const held = scan(started);
+		const old = await connect(started.socketUrl, held);
+		const oldHalf = await begin(old, "old.bin", 10);
+		const fresh = await connect(started.socketUrl, held);
+		expect((await old.ended).code).toBe(PHONE_CLOSE.replaced);
+		const freshHalf = await begin(fresh, "fresh.bin", 10);
+		expect(await until(() => waiting().length === 1)).toBe(true);
+		expect(await fresh.ask("uploadPart", part(oldHalf, 0, content(10)))).toMatchObject({ error: expect.any(String) });
+		expect(await fresh.ask("uploadPart", part(freshHalf, 0, content(10)))).toMatchObject({ result: null });
+		expect(await fresh.ask("sendUploads", { session: "s1", text: "", ids: [freshHalf] })).toMatchObject({ result: { outcome: "pasted" } });
+	});
+
+	test("removing a phone drops everything of it not sent, and stopping the bridge drops what is incomplete", async () => {
+		const started = start({ uploads });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const finished = await begin(client, "done.jpg", 4);
+		await client.ask("uploadPart", part(finished, 0, content(4)));
+		await begin(client, "half.jpg", 10);
+		started.bridge.revoke(held.deviceId);
+		expect(waiting()).toEqual([]);
+		expect(uploads.send(held.deviceId, { session: "s1", text: "", ids: [finished] }).outcome).toBe("refused");
+
+		const second = start({ uploads });
+		const other = await connect(second.socketUrl, scan(second));
+		const done = await begin(other, "done.jpg", 4);
+		await other.ask("uploadPart", part(done, 0, content(4)));
+		await begin(other, "half.jpg", 10);
+		second.bridge.stop();
+		expect(waiting().length).toBe(1);
+	});
+
+	test("a message from a phone that was removed is refused, and nothing is saved", async () => {
+		const started = start({ uploads });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const id = await begin(client, "a.bin", 10);
+		// Removed behind the bridge's back, as a request queued behind a removal is.
+		started.pairing.revoke(held.deviceId);
+		expect(await client.ask("startUpload", { name: "b.bin", size: 10 })).toMatchObject({ error: expect.stringContaining("not connected") });
+		expect(await client.ask("uploadPart", part(id, 0, content(10)))).toMatchObject({ error: expect.stringContaining("not connected") });
+		expect(await client.ask("sendUploads", { session: "s1", text: "", ids: [id] })).toMatchObject({ error: expect.stringContaining("not connected") });
+		expect(sent).toEqual([]);
+	});
+
+	test("without a store, every upload call answers a plain error", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		for (const [method, params] of [["startUpload", { name: "a", size: 1 }], ["uploadPart", part("x", 0, content(1))], ["dropUpload", "x"], ["sendUploads", { session: "s", text: "", ids: ["x"] }]] as const) {
+			expect(await client.ask(method, params)).toMatchObject({ error: "Attaching files is not available on this desktop." });
+		}
+		expect(client.closed()).toBeNull();
 	});
 });

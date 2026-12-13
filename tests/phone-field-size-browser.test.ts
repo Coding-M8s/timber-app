@@ -97,9 +97,9 @@ const screen = (name: string) => phone!.until(`document.querySelector("[data-scr
 
 interface Field { names: string[]; size: number }
 
-/** Every field in the document that can take the keyboard, with its computed font size. Checkboxes, radios and ranges take none. */
+/** Every field in the document that can take the keyboard, with its computed font size. Checkboxes, radios, ranges and file pickers take none. */
 const fields = () => phone!.evaluate<Field[]>(`[...document.querySelectorAll("input, textarea, select, [contenteditable]")]
-	.filter(element => !(element instanceof HTMLInputElement && ["checkbox", "radio", "range"].includes(element.type)))
+	.filter(element => !(element instanceof HTMLInputElement && ["checkbox", "radio", "range", "file"].includes(element.type)))
 	.map(element => ({ names: [element.id, element.getAttribute("name"), element.getAttribute("aria-label"), element.className, element.tagName.toLowerCase()].filter(Boolean), size: parseFloat(getComputedStyle(element).fontSize) }))`);
 
 /** The fields on the screen are all at least 16px, and these are among them. */
@@ -116,7 +116,7 @@ test("every text field in the phone's source is one a test here opens", () => {
 		const source = readFileSync(join(projectRoot, "src/phone", file), "utf8");
 		expect(source, `${file} has a contentEditable element: open its screen here`).not.toMatch(/contentEditable/i);
 		for (const [tag] of source.matchAll(/<(?:input|textarea|select)\b[\s\S]*?(?:\/>|<\/)/g)) {
-			if (/\btype="(?:checkbox|radio|range)"/.test(tag)) continue;
+			if (/\btype="(?:checkbox|radio|range|file)"/.test(tag)) continue;
 			ids.push(/\bid="([^"]+)"/.exec(tag)?.[1] ?? /\baria-label="([^"]+)"/.exec(tag)?.[1] ?? `a field with no id and no aria-label in ${file}`);
 		}
 	}

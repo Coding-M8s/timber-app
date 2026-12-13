@@ -68,6 +68,7 @@ const answers: Record<string, unknown> = {
 	listBranches: [{ selector: "origin/foo", kind: "remote" }],
 	openWorktree: { outcome: "cancelled" },
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
+	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -647,6 +648,44 @@ describe("terminals (issue 450)", () => {
 		engine.close();
 		expect(() => engine.seeTerminal("s1")).not.toThrow();
 		await Bun.sleep(20);
+	});
+
+	test("a file's calls go over the socket with what they carry, and the answers come back as the contract says", async () => {
+		const { engine } = await connected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		expect(await engine.startUpload({ name: "a.png", size: 5 })).toEqual({ id: "u1" });
+		expect(await engine.uploadPart({ id: "u1", offset: 0, data: "AAAAAAA=" })).toBeUndefined();
+		expect(await engine.dropUpload("u1")).toBeUndefined();
+		expect(await engine.sendUploads({ session: "s1", text: "look", ids: ["u1"] })).toEqual({ outcome: "pasted" });
+		expect(methodsAsked).toEqual(["startUpload", "uploadPart", "dropUpload", "sendUploads"]);
+		expect(asked).toEqual([{ name: "a.png", size: 5 }, { id: "u1", offset: 0, data: "AAAAAAA=" }, "u1", { session: "s1", text: "look", ids: ["u1"] }]);
+		engine.close();
+	});
+
+	test("a part is a plain call: not connected says so at once, and a lost one says it was never answered, not that it may have run", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
+		await expect(engine.uploadPart({ id: "u1", offset: 0, data: "AA==" })).rejects.toThrow(new Error(NOT_CONNECTED));
+		await engine.connect();
+		await expect(engine.uploadPart({ id: "u1", offset: 0, data: "AA==" })).rejects.toThrow("Timber did not answer in time.");
+		const lost = engine.startUpload({ name: "a", size: 1 });
+		engine.close();
+		await expect(lost).rejects.toThrow(new Error(NOT_CONNECTED));
+	});
+
+	test("sending files is a write with a short wait: with no answer it says it may have gone, and it is never sent again by itself", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, writeTimeoutMs: 5000 });
+		await engine.connect();
+		methodsAsked.length = 0;
+		await expect(engine.sendUploads({ session: "s1", text: "", ids: ["u1"] })).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		await Bun.sleep(400);
+		expect(methodsAsked).toEqual(["sendUploads"]);
+		const lost = engine.sendUploads({ session: "s1", text: "", ids: ["u1"] });
+		engine.close();
+		await expect(lost).rejects.toThrow(writeUnknown(NOT_CONNECTED));
+		await expect(engine.sendUploads({ session: "s1", text: "", ids: ["u1"] })).rejects.toThrow(new Error(NOT_CONNECTED));
 	});
 
 	test("typing while not connected goes nowhere and is never sent later", async () => {

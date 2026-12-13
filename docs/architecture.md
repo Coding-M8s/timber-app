@@ -11601,7 +11601,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   "engine" methods, or with one of them that has no handler, and answers any
   other method with an error, leaving the socket open. A writing method
   (`writeTerminal`, issue 450; `stageFiles`, `unstageFiles`, `commitStaged`,
-  and `runSyncAction`, issue 454) needs no check of its own: a request is read
+  and `runSyncAction`, issue 454; `startUpload`, `uploadPart`, `dropUpload`,
+  and `sendUploads`, issue 866) needs no check of its own: a request is read
   only from a frame the paired socket's channel opened, so one in clear
   closes the socket first (4426 before pairing, 4400 after). A write is
   never shared with another call in flight, and never counted as a read. Reads asked again while the same read runs share
@@ -11776,13 +11777,41 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   current: exit 0 opens the agent, any other end says why, and closing or
   replacing the engine, or leaving the demo, drops it with a notice. tests/phone-action-screens.test.tsx draws the screens with
   `renderToStaticMarkup` so Fallow measures them.
+- **Attachments (issue 866).** The files on the Terminal screen.
+  `src/shared/phone/uploads.ts` holds the limits, the readers of the four
+  upload calls, and `uploadProblem`, the one name and size check both ends
+  use: the bridge refuses with its words, and the page marks a file refused
+  before it is sent. `src/bun/phone-uploads.ts` (`createPhoneUploads`) owns
+  `phone-uploads/` beside the settings file, each file as its own folder
+  under `pending/` or `sent/`, and `sendAttachments` in `src/bun/terminals.ts`
+  types the paths and the text. The bridge's `uploadsFor` and `answerUpload`
+  in `src/bun/phone-bridge.ts` answer the calls only while the socket is the
+  phone's live one and the phone is still paired. Each upload belongs to the
+  socket that began it: that socket's close drops the files not yet whole
+  (`closed`), and a revoke drops the phone's unsent files (`forget`). The
+  store is synchronous, so each part is written before its call is answered
+  and parts keep their order without a queue. A file that was sent is
+  removed from the store's list, so a repeat send with its ids is refused.
+  `sendAttachments` checks the session and the text before it writes
+  anything. The desktop moves the files to `sent/` before it types, and back
+  to `pending/` when nothing was typed. `src/bun/index.ts` makes the store
+  once, sweeps it at start and daily, and passes it to the bridge and to
+  `revokePhone`; the uninstaller's forget settings deletes the folder. On the
+  page, `src/phone/attachments.ts` holds the rules as pure functions,
+  `src/phone/attachment-store.ts` holds the state (one file at a time, one
+  automatic restart after a cut), `src/phone/use-attachments.ts` puts the
+  store in React, `src/phone/photo.ts` draws a HEIC again as a JPEG, and
+  `src/phone/screens/Attachments.tsx` draws the button, the sheet, and the
+  tray. The store takes its browser (the photo and the thumbnail addresses)
+  as an argument, so its tests run without a page and without React.
 - **Messages.** `src/shared/phone/protocol.ts`: a request is
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.
   They carry the close codes (`PHONE_CLOSE`) and the port and socket path.
-  Each method of the table has a `params` reader: `loadRepository` takes a
-  path, the others nothing, and a request with anything else gets an error
-  without its handler being called.
+  Each method of the table has a `params` reader. `loadRepository` takes a
+  path, `dropUpload` an id, and `startUpload`, `uploadPart`, and `sendUploads`
+  the shapes in `src/shared/phone/uploads.ts`. A request whose params a reader
+  refuses gets an error without its handler being called.
 - **Live events (issue 452).** `bridge.send(event, data)` passes an event on,
   sealed, to every paired phone, never to a socket still pairing. The
   events are the window's own, `terminalChanged` and `repositoryChanged`,

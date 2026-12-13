@@ -1192,6 +1192,7 @@ button {
 .keyboard-toggle:disabled,
 .clear:disabled,
 .mic:disabled,
+.attach:disabled,
 .enter:disabled {
 	cursor: default;
 	opacity: 0.6;
@@ -1419,8 +1420,9 @@ button {
 	color: var(--text-2);
 }
 
-/* The microphone: a key's look at 44px, and red while recording. Its own class, not .key. */
-.mic {
+/* The microphone and the attach button: a key's look at 44px, the microphone red while recording. Their own classes, not .key. */
+.mic,
+.attach {
 	flex: none;
 	display: flex;
 	align-items: center;
@@ -1452,6 +1454,110 @@ button {
 
 .dictation-problem {
 	color: var(--error);
+}
+
+/* Files attached to the message (issue 866): over the input row, scrolling inside itself so the page never does. */
+.attach-area {
+	padding: 0 12px 8px;
+}
+
+.attach-tray {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 28dvh;
+	margin: 0;
+	padding: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	list-style: none;
+}
+
+.attach-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+	min-height: 52px;
+	padding: 4px 4px 4px 8px;
+	border-radius: 10px;
+	border: 1px solid var(--line);
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.attach-thumb {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	overflow: hidden;
+	border-radius: 6px;
+}
+
+.attach-thumb img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.attach-text {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.attach-name {
+	overflow: hidden;
+	font-size: 14px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.attach-state {
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.attach-problem {
+	color: var(--error);
+}
+
+.attach-retry,
+.attach-remove {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	min-width: 44px;
+	height: 44px;
+	padding: 0 8px;
+	border: none;
+	background: transparent;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.attach-retry:disabled,
+.attach-remove:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.attach-note {
+	margin: 6px 0 0;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+	max-height: 20dvh;
+	overflow-y: auto;
 }
 
 .enter {
@@ -3012,7 +3118,7 @@ select.field-input {
 		padding: 6px calc(var(--safe-right) + 8px) max(var(--safe-bottom), 6px) calc(var(--safe-left) + 8px);
 	}
 
-	/* The keys and the field on one line, what dictation says on a line above it. The keys give way, the field keeps 180px. */
+	/* The keys and the field on one line, what dictation says and the attached files on lines above it. The keys give way, the field keeps 180px. */
 	.terminal-input {
 		display: grid;
 		grid-template-columns: minmax(0, auto) minmax(max-content, 1fr);
@@ -3027,8 +3133,24 @@ select.field-input {
 		padding: 0 4px 6px;
 	}
 
+	/* Attached files on a line of their own (issue 866): one file and one line of note in sight, the rest by scrolling, so the terminal keeps room with the keyboard up. */
+	.attach-area {
+		grid-area: 2 / 1 / 3 / -1;
+		width: 0;
+		min-width: 100%;
+		padding: 0 0 6px;
+	}
+
+	.attach-tray {
+		max-height: 58px;
+	}
+
+	.attach-note {
+		max-height: 17px;
+	}
+
 	.key-bar {
-		grid-area: 2 / 1;
+		grid-area: 3 / 1;
 		min-width: 0;
 		gap: 6px;
 	}
@@ -3043,7 +3165,7 @@ select.field-input {
 	}
 
 	.input-row {
-		grid-area: 2 / 2;
+		grid-area: 3 / 2;
 		gap: 6px;
 		padding: 0;
 	}

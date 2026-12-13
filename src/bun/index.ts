@@ -124,6 +124,7 @@ import { createIssueTrackerReader } from "./issue-trackers";
 import { createSidebarIcons } from "./sidebar-icons";
 import { createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
+import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath, setNotifyFor } from "./phone-pairing";
 import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMessage } from "./phone-push";
@@ -200,6 +201,13 @@ console.log(`Settings at ${settingsFile}`);
 const settings = createSettingsHolder(settingsFile);
 // The phone bridge's keys, devices, and offer (see ./phone-pairing.ts).
 const phonePairing = createPhonePairing({ file: phoneFilePath(settingsFile) });
+// The files phones attach (issue 866, see ./phone-uploads.ts). Made once: the start wipes what an earlier run left unsent and sweeps old sent files, and a daily timer sweeps again.
+const phoneUploads = createPhoneUploads({
+	folder: phoneUploadsFolder(settingsFile),
+	deliver: (session, paths, text) => terminals.sendAttachments(session, paths, text),
+	warn: text => console.warn(text),
+});
+setInterval(() => phoneUploads.sweep(), 24 * 60 * 60 * 1000).unref();
 /*
  * Every read of a repository's worktrees is paced (see ./listing-pace.ts), and the read-only views reuse the one the
  * sidebar just read (see ./recent-listings.ts), so a background change costs one `timber ls`, not one per view.
@@ -909,6 +917,7 @@ const uninstaller = createUninstaller({
 		stopPhoneBridgeNow();
 		rmSync(phoneFilePath(settingsFile), { force: true });
 		rmSync(phoneTlsFolder(settingsFile), { recursive: true, force: true });
+		rmSync(phoneUploadsFolder(settingsFile), { recursive: true, force: true });
 		await settings.discard();
 	},
 	// The person agreed to quit when they agreed to uninstall, so the terminals end without another question.
@@ -1287,6 +1296,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			listPhones: async () => phonesNow(),
 			revokePhone: async ({ id }) => {
+				// Its files not sent go in both cases: the bridge, when it runs, does it too.
+				phoneUploads.forget(id);
 				if (phoneBridge) phoneBridge.revoke(id);
 				else if (phonePairing.revoke(id)) tellPhones();
 				return phonesNow();
@@ -1459,6 +1470,7 @@ function startPhoneBridgeNow(): void {
 		pairing: phonePairing,
 		onSeen: session => seeSession(session),
 		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
+		uploads: phoneUploads,
 		onChange: () => {
 			tellPhones();
 			watchPhones();

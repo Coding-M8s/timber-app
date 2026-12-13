@@ -15893,3 +15893,87 @@ On Linux (Fedora 44).
   (the gap, the keyboard button, one Enter, the microphone's second tap, the
   ↑ ↓ Done bar); an Android phone. The fixed page was not tried against the
   real Claude Code and Codex; its bytes are the ones tried above.
+
+## Phone: photos and files on the Terminal screen (issue 866)
+
+Run on Linux x64 (Fedora 44) on 2026-12-13, with Bun 1.4.5 and headless
+Chrome.
+
+- `bun run test tests/phone-upload-params.test.ts tests/phone-uploads.test.ts
+  tests/phone-attachments.test.ts tests/phone-attachment-store.test.ts
+  tests/phone-attachment-screens.test.tsx
+  tests/phone-attachments-browser.test.ts tests/phone-photo.test.ts
+  tests/phone-bridge.test.ts tests/phone-protocol.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-demo-engine.test.ts
+  tests/phone-appearance.test.ts tests/phone-handlers.test.ts
+  tests/phone-writes.test.ts tests/phone-terminal-browser.test.ts
+  tests/phone-live-browser.test.ts tests/phone-screens-browser.test.ts
+  tests/phone-sideways-browser.test.ts tests/phone-sideways.test.ts
+  tests/terminals-kept.test.ts
+  tests/phone-dictation.test.ts
+  tests/phone-terminal-keys.test.ts tests/terminals.test.ts
+  tests/terminal-drop.test.ts tests/uninstall.test.ts`: 642 passed, 0
+  failed, in 25 files, on top of issue 862.
+- CI's first run then failed 7 tests: the Terminal screen could not be drawn
+  without a browser (tests/phone-commit-screens.test.tsx, fixed in
+  src/phone/use-attachments.ts), and tests that assumed this machine's shell
+  or POSIX modes and paths (fixed in tests/terminals.test.ts and
+  tests/phone-uploads.test.ts). `bun run test` on those three and
+  tests/agent-icon.test.tsx tests/phone-action-screens.test.tsx
+  tests/phone-attachment-screens.test.tsx
+  tests/phone-attachments-browser.test.ts tests/phone-changes-browser.test.ts
+  tests/phone-connection-browser.test.ts tests/phone-page-browser.test.ts
+  tests/phone-rows.test.tsx tests/phone-screens-browser.test.ts: 284
+  passed, 0 failed, in 12 files.
+- CI's second run passed on Windows and failed one test of
+  tests/phone-attachments-browser.test.ts, which waited for the keys between
+  two losses of the connection that can come closer together than it looks.
+  Without that wait the file passed 4 runs in a row, and once more held to
+  one and a half processors.
+- CI's third run passed every test job and failed its Fallow job, which has
+  measured coverage, on the opening of a photo in src/phone/photo.ts: only
+  headless Chrome ran it, and that is not counted. It is now two functions
+  with tests of their own. `bun run test tests/phone-photo.test.ts
+  tests/phone-attachments-browser.test.ts`: 18 passed, 0 failed.
+- tests/phone-uploads.test.ts, on a real temporary folder: a file in parts is
+  the same bytes on disk, 0600 in a 0700 folder; wrong offsets, too many
+  bytes, and another phone's id are refused; a repeat send is refused; a
+  message that was not typed leaves the files for another Enter; the start
+  wipes `pending/`, and the sweep removes only sent folders past 7 days
+  and whole files not sent for a day, and follows no link, `sent/` itself
+  included.
+- tests/phone-bridge.test.ts, on a real socket: typing is answered between the
+  parts of an upload, a closed or replaced socket loses only its own
+  unfinished files, and a removed phone's call is refused.
+- tests/phone-attachments-browser.test.ts, the page as it ships over the real
+  bridge, store, and terminal sessions with a stand-in pseudo terminal: one
+  Enter types the files and the text and nothing is typed before it; a key
+  goes during an 8 MiB upload, Enter then sends nothing and says why, and
+  Remove cancels it; a lost connection starts the file over once, then offers
+  Retry; a HEIC the browser opens arrives as a JPEG 4096 pixels wide
+  (Chrome has no HEIC decoder, so a stand-in gives the picture), and one it
+  cannot open says what to do; leaving the screen drops the files; ten files
+  scroll inside the tray and the row fits 390 and 320 pixels. The files are
+  put in the page's inputs, since headless Chrome has no file picker. Turned
+  sideways at 844 by 390 and 568 by 320, with and without the stand-in
+  keyboard, the files stay over the keys and the field, clear of the notch,
+  one at a time, and the sheet's four buttons are whole.
+- By hand, with the same writes `sendAttachments` makes (tmux: each path as a
+  bracketed paste of its own, the text as one, and Enter 100 ms later), in
+  the real Claude Code 2.1.346 and Codex 0.174.0: two photos, one in a folder
+  with a space in its name, and then ten 12 megapixel JPEGs of 1.8 MB were
+  all attached and read from one Enter. Claude Code numbered a few of the ten
+  out of order. With the path and the text in one paste, Claude Code
+  read the photo and Codex did not.
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors. `bun run
+  check:fallow:quick`: "No issues found". `bunx --no-install fallow audit
+  --base origin/main`: verdict "pass".
+- Not run: an iPhone, an Android phone, a real camera, photo library, or file
+  picker, a real HEIC, the desktop app itself, macOS, Windows, and the full
+  suite (CI runs it).
+- After the rebase onto issues 865 and 809: the field is now positioned for its
+  Clear button and was drawn over the Attach sheet, so the sheet comes after the
+  field. A late Enter still waiting goes out before the files are sent. `bun run
+  test` on the 21 files that cover this passed, and so did `bun run typecheck`,
+  `bun run check:fallow:quick`, and `bunx --no-install fallow audit --base
+  origin/main`.

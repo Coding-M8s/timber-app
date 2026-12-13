@@ -13,11 +13,13 @@ import { createTerminalFeed } from "../terminal-feed";
 import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
 import { type Held, INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, agentRuns, enterWrites, fieldChange, pressKey } from "../terminal-keys";
 import { type TypedOutput, createTerminalOutput } from "../terminal-output";
+import { useAttachments, type Attachments } from "../use-attachments";
 import { useDictation } from "../use-dictation";
 import { useTerminalSelection } from "../use-terminal-selection";
 import { useKeyboardInset } from "../use-keyboard-inset";
 import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
+import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
 import { Chevron, ClearIcon, KeyboardIcon, MicrophoneIcon, type Status } from "./parts";
 import { LinkSheet, useTerminalLinks } from "./LinkSheet";
 import { SelectionFoot } from "./SelectionBar";
@@ -59,12 +61,11 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const takes = terminalTakesInput(session, follow, live);
 	const notice = terminalNotice(session, follow);
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
-	// Turned sideways, the session gets the columns that fit (issue 862); a new answer to the subscribe is a new follow object.
-	const sideways = useMedia(SIDEWAYS_QUERY);
-	useLendColumns(engine, session.id, drawing, wantsToLend(sideways, takes), follow);
+	useSidewaysColumns(engine, session.id, drawing, takes, follow);
 	// Everything typed goes through one output, which holds a late carriage return (issue 865) until it is due, or drops it.
 	const out = useTypedOutput(engine, session.id, takes);
 	const keyboard = useKeyboardInset();
+	const files = useAttachments({ engine, live });
 	const stop = () => {
 		stopListening.current();
 		out.send(INTERRUPT);
@@ -75,7 +76,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} />
 			<TerminalView theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
-				<KeyRow disabled={!takes} out={out} agent={agentRuns(session)} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} />
+				<KeyRow disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} />
 			</SelectionFoot>
 			<LinkSheet links={links} />
 		</main>
@@ -98,10 +99,15 @@ function TerminalTop({ worktree, session, live, notice, takes, size, onBack, sto
 				<button type="button" className="stop" disabled={!takes} onClick={stop}>Stop</button>
 			</header>
 			<TextSizeRow size={size} />
-			{!live && <p className="terminal-notice" role="status">Not connected</p>}
-			{notice !== null && <p className="terminal-notice" role="status">{notice}</p>}
+			<TerminalNotices live={live} notice={notice} />
 		</>
 	);
+}
+
+/** Turned sideways, the session gets the columns that fit (issue 862); a new answer to the subscribe is a new follow object. */
+function useSidewaysColumns(engine: PhoneEngine, id: string, drawing: TerminalDrawing | null, takes: boolean, follow: Parameters<typeof useLendColumns>[4]): void {
+	const sideways = useMedia(SIDEWAYS_QUERY);
+	useLendColumns(engine, id, drawing, wantsToLend(sideways, takes), follow);
 }
 
 /** The screen's one output (see `createTerminalOutput`): a late carriage return is dropped when the screen goes, the session changes, or the keys turn off. */
@@ -112,6 +118,15 @@ function useTypedOutput(engine: PhoneEngine, id: string, takes: boolean): TypedO
 		if (!takes) out.cancel();
 	}, [takes, out]);
 	return out;
+}
+
+function TerminalNotices({ live, notice }: { live: boolean; notice: string | null }) {
+	return (
+		<>
+			{!live && <p className="terminal-notice" role="status">Not connected</p>}
+			{notice !== null && <p className="terminal-notice" role="status">{notice}</p>}
+		</>
+	);
 }
 
 /**
@@ -234,14 +249,19 @@ interface KeyRowProps {
 	out: TypedOutput;
 	/** Whether an agent runs in the session, which decides how Enter sends text (see `enterWrites`). */
 	agent: boolean;
+	session: string;
+	files: Attachments;
 	drawing: TerminalDrawing | null;
 	dictation: BrowserDictation | undefined;
 	stopListening: RefObject<() => void>;
 	keyboardOpen: boolean;
 }
 
+/** The field's words once `sent` went: what was typed after them, or all of them when they were changed since. */
+const withoutSent = (words: string, sent: string) => words.startsWith(sent) ? words.slice(sent.length) : words;
+
 /** The key bar, and under it the field, the microphone where there is one, and Enter. */
-function KeyRow({ disabled, out, agent, drawing, dictation, stopListening, keyboardOpen }: KeyRowProps) {
+function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stopListening, keyboardOpen }: KeyRowProps) {
 	const [held, setHeld] = useState<Held>(null);
 	const [text, setText] = useState("");
 	const field = useRef<HTMLInputElement>(null);
@@ -252,9 +272,23 @@ function KeyRow({ disabled, out, agent, drawing, dictation, stopListening, keybo
 		setText(next);
 	};
 	const submit = () => {
+		if (files.items.length > 0) return void submitWithFiles();
 		// An agent reads text and a carriage return in one write as a paste, so Enter is sent as its writes say (issue 865).
 		out.submit(enterWrites(current.current, agent && drawing?.bracketedPaste() === true));
 		put("");
+		setHeld(null);
+	};
+	/**
+	 * Enter with files: the desktop types the files and the text. Only a sent message clears the tray and the words
+	 * it carried; words typed while it went stay. Anything else leaves both, with the reason in the tray.
+	 */
+	const submitWithFiles = async () => {
+		// The desktop types these, not `out`, so a late carriage return still waiting goes first.
+		out.submit([]);
+		const sent = current.current;
+		const outcome = await files.send(session, sent);
+		if (!outcome.sent) return;
+		put(withoutSent(current.current, sent));
 		setHeld(null);
 	};
 	const voice = useDictation({ dictation, disabled, text: () => current.current, put, submit, started: () => setHeld(null) });
@@ -297,14 +331,15 @@ function KeyRow({ disabled, out, agent, drawing, dictation, stopListening, keybo
 		if (document.activeElement === input) input.blur();
 		input.focus({ preventScroll: true });
 	};
-	const line = voice.listening === null ? voice.problem : listeningLine(voice.listening);
 	const microphone = dictation?.available() === true;
 
 	return (
 		<div className="terminal-input">
 			<KeyBar held={held} disabled={disabled} keyboardOpen={keyboardOpen} press={press} toggleKeyboard={toggleKeyboard} />
-			{line !== null && <p className={voice.listening === null ? "dictation-line dictation-problem" : "dictation-line"} role="status">{line}</p>}
+			<DictationLine voice={voice} />
+			<AttachmentTray files={files} />
 			<form className="input-row" onSubmit={enter}>
+				<AttachButton files={files} disabled={disabled} />
 				<label className="visually-hidden" htmlFor="terminal-field">Send to terminal</label>
 				<FieldBox field={field} text={text} disabled={disabled} typed={typed} clear={clear} />
 				{microphone && (
@@ -322,8 +357,17 @@ function KeyRow({ disabled, out, agent, drawing, dictation, stopListening, keybo
 				)}
 				<button type="submit" className="enter" disabled={disabled} onPointerDown={keepFocus}>Enter</button>
 			</form>
+			{/* After the field, which is positioned for its Clear button and would be drawn over the sheet. */}
+			<AttachmentPicker files={files} />
 		</div>
 	);
+}
+
+/** What dictation is doing, or what went wrong, over the field. */
+function DictationLine({ voice }: { voice: ReturnType<typeof useDictation> }) {
+	const line = voice.listening === null ? voice.problem : listeningLine(voice.listening);
+	if (line === null) return null;
+	return <p className={voice.listening === null ? "dictation-line dictation-problem" : "dictation-line"} role="status">{line}</p>;
 }
 
 /** The keys, which scroll sideways, and pinned at the bar's right end, outside the scroller, the button for the phone's keyboard. */

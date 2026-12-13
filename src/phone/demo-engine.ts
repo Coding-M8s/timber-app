@@ -1,5 +1,7 @@
 import type { Engine } from "../shared/engine";
 import type { PhoneEngine, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
+import { fromB64 } from "../shared/phone/secure-channel";
+import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
 
 /**
  * The phone page's demo: the mock engine of `bun run dev:web`, on its sample
@@ -28,7 +30,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	await engine.renameTerminal(shell.session.id, "zsh");
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal } = engine;
-	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal }), demoPush());
+	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal }), demoPush(), demoUploads());
 }
 
 /**
@@ -74,5 +76,43 @@ export function demoPush(): PhonePush {
 		readPush: async () => ({ key: "", enabled: false, subscribed: false, held: null }),
 		setPush: () => Promise.reject(new Error("The demo sends no notifications.")),
 		onNoticeCleared: () => () => undefined,
+	};
+}
+
+/**
+ * Files in the demo (issue 866): held in memory only, as the desktop holds them in a folder. A file is whole once
+ * its size has come; sending needs every id to be a whole file, and uses them up. Nothing is typed anywhere.
+ */
+export function demoUploads(): PhoneUploads {
+	const files = new Map<string, { size: number; received: number }>();
+	let last = 0;
+	return {
+		async startUpload({ name, size }) {
+			const problem = uploadProblem({ name, size });
+			if (problem !== null) throw new Error(problem);
+			last += 1;
+			const id = `demo-upload-${last}`;
+			files.set(id, { size, received: 0 });
+			return { id };
+		},
+		async uploadPart({ id, offset, data }) {
+			const file = files.get(id);
+			if (file === undefined) throw new Error("This file is not being sent.");
+			const bytes = fromB64(data);
+			if (bytes === null || offset !== file.received || file.received + bytes.length > file.size) throw new Error("This part does not follow the last one.");
+			file.received += bytes.length;
+		},
+		async dropUpload(id) {
+			files.delete(id);
+		},
+		async sendUploads({ ids }) {
+			const unusable = ids.some(id => {
+				const file = files.get(id);
+				return file === undefined || file.received !== file.size;
+			});
+			if (unusable) return { outcome: "refused", message: "A file is not whole or was already sent. Remove it and attach it again." };
+			for (const id of ids) files.delete(id);
+			return { outcome: "pasted" };
+		},
 	};
 }

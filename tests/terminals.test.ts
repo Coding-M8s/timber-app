@@ -29,6 +29,10 @@ import type { WorkflowList } from "../src/shared/workflows";
 const PASTED = "Review notes\n\nsrc/a.ts:2\n> +x\nFix this.";
 /** A prompt chop's text, with a line break that must not submit it early. */
 const PROMPT = "Write tests for what changed.\nRun them before you stop.";
+/** A phone's files (issue 866): one path plain, one that needs quotes. */
+const ATTACHED_PATHS = ["/photos/a.jpg", "/photos/b c.jpg"];
+const ATTACHED_BARE = `${bracketedPaste("/photos/a.jpg ")}${bracketedPaste("'/photos/b c.jpg' ")}\r`;
+const ATTACHED_WITH_TEXT = `${bracketedPaste("/photos/a.jpg ")}${bracketedPaste("'/photos/b c.jpg' ")}${bracketedPaste("What is in these?")}\r`;
 import { until } from "./support/runtime";
 import { git } from "./support/timber";
 
@@ -1003,6 +1007,9 @@ sleep 5
 			{ name: "Paster", command: `fake-paster ${bracketedPaste(PASTED).length}` },
 			// The paste and the Enter after it.
 			{ name: "Prompted", command: `fake-paster ${bracketedPaste(PROMPT).length + 1}` },
+			// A phone's files: each path as a paste of its own, then the text as one, then Enter; and the same with no text.
+			{ name: "Attached", command: `fake-paster ${ATTACHED_WITH_TEXT.length}` },
+			{ name: "Attached bare", command: `fake-paster ${ATTACHED_BARE.length}` },
 			{ name: "Reporter", command: `fake-reporter ${bracketedPaste(PROMPT).length + 1}` },
 			{ name: "Amp", command: `amp ${bracketedPaste(PROMPT).length + 1}` },
 			{ name: "Silent", command: `fake-silent ${bracketedPaste(PROMPT).length + 1}` },
@@ -1425,6 +1432,66 @@ sleep 5
 				const claude = await openedAgent("Claude Code");
 				await seen(claude.id, "fake-claude in");
 				expect(sessions.sendPrompt(claude.id, repository, worktree, PROMPT)).toEqual({ outcome: "not-ready", message: PASTE_NOT_READY });
+			});
+
+			describe("a phone's files (issue 866)", () => {
+				const hexOf = (text: string) => `${Buffer.from(text).toString("hex")} done`;
+
+				test("an agent gets each path as a paste of its own, then the text as one, then Enter later", async () => {
+					startWithAgents({ promptEnterMilliseconds: 20 });
+					const agent = await openedAgent("Attached");
+					await seen(agent.id, "paster ready");
+					expect(sessions.sendAttachments(agent.id, ATTACHED_PATHS, "What is in these?")).toEqual({ outcome: "pasted" });
+					await seen(agent.id, " done");
+					expect(printed(agent.id)).toContain(hexOf(ATTACHED_WITH_TEXT));
+				});
+
+				test("with no text, the text paste is skipped and Enter follows the paths", async () => {
+					startWithAgents({ promptEnterMilliseconds: 20 });
+					const agent = await openedAgent("Attached bare");
+					await seen(agent.id, "paster ready");
+					expect(sessions.sendAttachments(agent.id, ATTACHED_PATHS, "  \n ")).toEqual({ outcome: "pasted" });
+					await seen(agent.id, " done");
+					expect(printed(agent.id)).toContain(hexOf(ATTACHED_BARE));
+				});
+
+				test("text a paste must not hold writes nothing: the first bytes the agent gets are the next, good, send", async () => {
+					startWithAgents({ promptEnterMilliseconds: 20 });
+					const agent = await openedAgent("Attached bare");
+					await seen(agent.id, "paster ready");
+					expect(sessions.sendAttachments(agent.id, ATTACHED_PATHS, "a\x1b[201~b").outcome).toBe("refused");
+					expect(sessions.sendAttachments(agent.id, ["/photos/a\x07b.jpg"], "").outcome).toBe("refused");
+					expect(sessions.sendAttachments(agent.id, ATTACHED_PATHS, "")).toEqual({ outcome: "pasted" });
+					await seen(agent.id, " done");
+					expect(printed(agent.id)).toContain(hexOf(ATTACHED_BARE));
+				});
+
+				test("an agent still starting gets nothing, and a session that is gone is said to be", async () => {
+					startWithAgents();
+					const session = await openedWithPrompt("Claude Code");
+					expect(sessions.sendAttachments(session.id, ATTACHED_PATHS, "hi")).toEqual({ outcome: "not-ready", message: PROMPT_STILL_STARTING });
+					expect(sessions.sendAttachments("no-such-session", ATTACHED_PATHS, "hi").outcome).toBe("gone");
+				});
+
+				test("an agent that has not asked for bracketed paste gets nothing, not even a path", async () => {
+					startWithAgents({ promptEnterMilliseconds: 20 });
+					const claude = await openedAgent("Claude Code");
+					await seen(claude.id, "fake-claude in");
+					expect(sessions.sendAttachments(claude.id, ATTACHED_PATHS, "hi")).toEqual({ outcome: "not-ready", message: PASTE_NOT_READY });
+					sessions.write(claude.id, "after\n");
+					await seen(claude.id, "fake-claude got after");
+					expect(printed(claude.id)).not.toContain("/photos");
+				});
+
+				test("a shell gets one line, the text then the paths with a space quoted, and Enter", async () => {
+					startWithAgents({ promptEnterMilliseconds: 20 });
+					const shell = await opened();
+					expect(sessions.sendAttachments(shell.session.id, ["/tmp/phone files/a b.jpg", "/tmp/plain.jpg"], "echo")).toEqual({ outcome: "pasted" });
+					const found = await until(() => /[\r\n]\/tmp\/phone files\/a b\.jpg \/tmp\/plain\.jpg\r\n/.test(printed(shell.session.id)));
+					expect(found).toBe(true);
+					// What the shell was typed: the quoted path, on the one line with the text.
+					expect(printed(shell.session.id)).toContain("echo '/tmp/phone files/a b.jpg' /tmp/plain.jpg");
+				});
 			});
 
 			test("an agent still waiting for its own prompt takes no other, since it may be on a first-run screen", async () => {

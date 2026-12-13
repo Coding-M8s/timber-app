@@ -144,6 +144,13 @@ const PAIRS: readonly Pair[] = [
 	{ what: "the dictation rows' titles", color: "text", on: "surface", kind: "text" },
 	{ what: "the dictation rows' note and the seconds unit", color: "text2", on: "surface", kind: "text" },
 	{ what: "the seconds typed in the box", color: "text", on: "bgRaised", kind: "text" },
+	// Attachments (issue 866): the button on a key's fill, the tray's rows on bgRaised over the surface, and the lines under them.
+	{ what: "the attach button", color: "text", on: "bgRaised", kind: "meaning" },
+	{ what: "an attached file's name, its icon, Retry, and Remove", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "what an attached file is doing", color: "text2", on: "bgRaised", kind: "text" },
+	{ what: "why an attached file did not go", color: "error", on: "bgRaised", kind: "text" },
+	{ what: "what the last pick or send said, under the tray", color: "text2", on: "surface", kind: "text" },
+	{ what: "the attach sheet's Take photo, Photo library, and Files labels on their fill", color: "surface", on: "text", kind: "text" },
 	// Worktree: header and tabs on the surface, sessions in rows.
 	{ what: "back chevron", color: "text", on: "surface", kind: "meaning" },
 	{ what: "repository and sync in the header", color: "text2", on: "surface", kind: "text" },
