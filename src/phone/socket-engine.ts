@@ -304,6 +304,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		writeTerminal: (id, data) => void call("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),
 		subscribeTerminal: id => call("subscribeTerminal", id) as ReturnType<PhoneEngine["subscribeTerminal"]>,
 		unsubscribeTerminal: id => void call("unsubscribeTerminal", id).catch(() => undefined),
+		widenTerminal: (id, cols) => void call("widenTerminal", { id, cols }).catch(() => undefined),
 		onTerminalOutput: listener => listen("terminalOutput", listener),
 		onTerminalSize: listener => listen("terminalSize", listener),
 		readPullSetting: () => call("readPullSetting") as ReturnType<PhoneEngine["readPullSetting"]>,

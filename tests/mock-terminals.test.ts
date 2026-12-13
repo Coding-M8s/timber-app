@@ -66,6 +66,69 @@ describe("the mock's open decides as the main process", () => {
 	});
 });
 
+describe("columns a phone lends (issue 862)", () => {
+	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+	async function opened() {
+		const mock = terminals();
+		const told: Array<number | undefined> = [];
+		mock.onTerminalChanged(change => void told.push(change.session?.phoneColumns));
+		const result = await mock.openTerminal(asked({ cols: 100, rows: 30 }));
+		if (result.outcome !== "opened") throw new Error("not opened");
+		await Bun.sleep(20);
+		told.length = 0;
+		return { mock, id: result.session.id, told };
+	}
+	const lentOf = async (mock: Awaited<ReturnType<typeof opened>>["mock"], id: string) => (await mock.listTerminals()).find(session => session.id === id)?.phoneColumns;
+
+	test("the pretend pseudo terminal is the window's size or the lent columns, whichever is wider, with the window's rows", async () => {
+		const { mock, id, told } = await opened();
+		mock.widenTerminal(id, 140);
+		expect(mock.terminalSize(id)).toEqual({ cols: 140, rows: 30 });
+		expect(mock.windowSize(id)).toEqual({ cols: 100, rows: 30 });
+		expect(await mock.readTerminal(id)).toMatchObject({ cols: 140, rows: 30 });
+		expect(await lentOf(mock, id)).toBe(140);
+		mock.widenTerminal(id, 140);
+		await Bun.sleep(20);
+		expect(told).toEqual([140]);
+		mock.widenTerminal(id, 60);
+		expect(mock.terminalSize(id)).toEqual({ cols: 100, rows: 30 });
+		expect(await lentOf(mock, id)).toBeUndefined();
+	});
+
+	test("the window resizing keeps its own size apart, and a wider pane takes the lent columns over", async () => {
+		const { mock, id } = await opened();
+		mock.widenTerminal(id, 140);
+		mock.resizeTerminal(id, 120, 40);
+		expect(mock.terminalSize(id)).toEqual({ cols: 140, rows: 40 });
+		expect(mock.windowSize(id)).toEqual({ cols: 120, rows: 40 });
+		expect(await lentOf(mock, id)).toBe(140);
+		mock.resizeTerminal(id, 160, 40);
+		expect(mock.terminalSize(id)).toEqual({ cols: 160, rows: 40 });
+		expect(await lentOf(mock, id)).toBeUndefined();
+		mock.resizeTerminal(id, 100, 40);
+		expect(await lentOf(mock, id)).toBe(140);
+	});
+
+	test("giving them back, and a session that ended or is gone", async () => {
+		const { mock, id } = await opened();
+		mock.widenTerminal(id, 140);
+		mock.widenTerminal(id, null);
+		expect(mock.terminalSize(id)).toEqual({ cols: 100, rows: 30 });
+		expect(await lentOf(mock, id)).toBeUndefined();
+		mock.widenTerminal(id, 140);
+		mock.endTerminal(id, 0);
+		mock.widenTerminal("gone", 140);
+		expect(mock.terminalSize("gone")).toBeNull();
+		// A plain terminal's shell ends for good; nothing is lent to what ended.
+		const ended = (await mock.listTerminals()).find(session => session.id === id)!;
+		if (ended.state.kind === "exited") {
+			expect(ended.phoneColumns).toBeUndefined();
+			mock.widenTerminal(id, 150);
+			expect(await lentOf(mock, id)).toBeUndefined();
+		}
+	});
+});
+
 describe("notStartedOf", () => {
 	const none = { chop: undefined, editor: undefined, attempt: null, agent: null, setup: null };
 

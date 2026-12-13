@@ -43,7 +43,7 @@ const diffed: FileDiffResult = { outcome: "read", file: null, diff: { kind: "bin
 const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed,
-	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, writeTerminal: null,
+	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null,
 	readPullSetting: { ask: true, skip: [] },
 	stageFiles: { outcome: "written", command: "git add -- a.txt" },
 	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
@@ -505,6 +505,18 @@ describe("terminals (issue 450)", () => {
 		await until(() => methodsAsked.length === 4);
 		expect(methodsAsked).toEqual(["readTerminal", "subscribeTerminal", "writeTerminal", "unsubscribeTerminal"]);
 		expect(asked).toEqual(["s1", "s1", { id: "s1", data: "ls\r" }, "s1"]);
+		engine.close();
+	});
+
+	test("lending columns goes over the socket with the id and the width, null gives them back, and a refusal is not an error here", async () => {
+		const { engine } = await connected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		engine.widenTerminal("s1", 140);
+		engine.widenTerminal("s1", null);
+		await until(() => methodsAsked.length === 2);
+		expect(methodsAsked).toEqual(["widenTerminal", "widenTerminal"]);
+		expect(asked).toEqual([{ id: "s1", cols: 140 }, { id: "s1", cols: null }]);
 		engine.close();
 	});
 

@@ -1,6 +1,7 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode, useRef } from "react";
 import logo from "../../mainview/assets/logo.png";
 import { type Mark, pullHeight, pullLabel } from "../phone-format";
+import { useKeepPlace } from "../use-keep-place";
 import { PULL_TO_REFRESH } from "../use-pull";
 import { AgentIcon } from "../../mainview/components/AgentIcon";
 import { agentBrand } from "../../shared/session-status";
@@ -107,4 +108,11 @@ export function PullStrip({ refreshing, pull }: { refreshing: boolean; pull: num
 export function Marks({ marks }: { marks: Mark[] }) {
 	if (marks.length === 0) return null;
 	return <>{marks.map((mark, index) => <Fragment key={mark.className}>{index === 0 ? " · " : " "}<span className={mark.className}>{mark.text}</span></Fragment>)}</>;
+}
+
+/** The scrolling column of Commit and New worktree, which keeps its place when the phone is turned (issue 862). */
+export function FormScroller({ children }: { children: ReactNode }) {
+	const body = useRef<HTMLDivElement>(null);
+	useKeepPlace(body);
+	return <div ref={body} className="scroller commit-body">{children}</div>;
 }

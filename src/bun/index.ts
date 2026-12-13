@@ -1263,7 +1263,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			writeTerminal: ({ id, data }) => terminals.write(id, data),
 			resizeTerminal: ({ id, cols, rows }) => {
 				terminals.resize(id, cols, rows);
-				// Only the window sizes a terminal; the phones following it draw at the size it has.
+				// The window sizes a terminal's rows and its own columns; the phones following it draw at the size it has, lent columns included.
 				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
 			},
 			terminalDrawn: ({ id, seq }) => terminals.drawn(id, seq),
@@ -1398,7 +1398,14 @@ function startPhoneBridgeNow(): void {
 			fetchNow: repository => fetcher.fetchNow(repository),
 		}),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
-		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported() },
+		terminals: {
+			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
+			// A phone turned sideways lends columns: the window hears it through the session's record, every following phone through its size.
+			lend: (id, cols) => {
+				terminals.lend(id, cols);
+				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
+			},
+		},
 		log: text => console.log(text),
 		pairing: phonePairing,
 		onChange: () => {

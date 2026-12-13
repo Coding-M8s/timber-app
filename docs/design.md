@@ -4112,6 +4112,25 @@ the status bar and home indicator with the safe-area insets. Tap targets are
 at least 44px, except the 36px Disconnect button in Settings the design asks
 for (issue 808).
 
+Turned sideways (issue 862; at most 500px high), every screen keeps its parts
+and its order, laid out for little height:
+
+- Headers are 52 to 53px, with 4px above and below 44px controls. Their
+  surfaces, and those of the tabs, rows, diff lines, and panes, run to both
+  edges of the screen; only what they hold keeps clear of the notch and the
+  home bar.
+- Welcome and Confirm have two columns: the logo, title, and words (on
+  Confirm the card) on the left, what to fill in and press on the right, so
+  every button shows without scrolling.
+- Settings keeps its rows one under another, as upright, and scrolls.
+- The Terminal's keys (44px high), field (at least 180px), microphone, and
+  Enter share one line, with the dictation line above it. While the keyboard
+  is open the header hides.
+- Sheets are centered, with at most 560px of content, clear of the notch, and
+  up to 12px from the top of the screen.
+- Commit and New worktree stay one scrolling column, and the message box
+  keeps its 88px.
+
 - **Welcome**, while no desktop is saved on this page (as the "8 · Demo
   mode" mock): 24px side padding, 44px below the safe area at the top, 20px
   between items. The 64px logo with radius 16; "Your worktrees and agents,

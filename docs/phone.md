@@ -301,6 +301,9 @@ whether it notifies, and whether it holds this phone's subscription, and
 `setPush`, which stores this phone's subscription or removes it (null). Both
 answer for the asking phone only. `setPush` is a write, marked `writes:
 true`.
+Issue 862 adds the write `widenTerminal`, which lends a followed terminal
+columns while the phone is sideways (see
+[Turned sideways](#turned-sideways-issue-862)).
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -740,9 +743,11 @@ key row and a field for typing.
   and draws it. The limit is 4 MiB, not 1 MiB, because one scrollback of
   512 Ki characters seals to about 1 MiB once JSON escapes and base64 are
   added, so a 1 MiB limit would make a phone fall behind on every snapshot.
-- **The size is the desktop's.** The phone draws xterm at the pseudo
-  terminal's own size and scrolls sideways. `resizeTerminal` is not on the
-  allowlist, so the pseudo terminal's size never changes because of a phone.
+- **The size is the desktop's, plus lent columns.** The phone draws xterm at
+  the pseudo terminal's own size and scrolls sideways when that is wider than
+  the phone. `resizeTerminal` is not on the allowlist. Held upright, a phone
+  never changes the size. Turned sideways, it may lend columns, never rows
+  (see [Turned sideways](#turned-sideways-issue-862)).
 - **Typing.** xterm on the phone only shows output; its `onData` is never
   wired, so drawing a snapshot again never answers a program's queries a
   second time. Every byte goes through the field and the key row
@@ -773,6 +778,56 @@ key row and a field for typing.
   check, and is 16px so a phone does not zoom into it. Setting the field's
   value back while Ctrl is held may misbehave with some Android keyboards'
   composition; that is not checked on a real phone yet.
+
+## Turned sideways (issue 862)
+
+The page works upright and sideways. Every screen keeps its one set of
+elements and only the stylesheet lays it out anew, so turning the phone keeps
+the screen and what was typed. The looks are in [design](design.md#phone).
+
+- **One query.** `SIDEWAYS_QUERY` in `src/phone/sideways.ts` and the last
+  block of `src/phone/styles.css` hold the same media query, and a test keeps
+  them equal: wider than tall, at most 500px high, at least 560px wide. The
+  last part keeps an upright phone out of it when its keyboard is up.
+- **Lent columns.** While a running session shows sideways, the page asks for
+  the columns that fit with `widenTerminal` (about 101 on an iPhone 844px
+  wide), and the pseudo terminal becomes as wide as the window's pane or the
+  widest phone asks, whichever is more. So it only ever gets wider: where the
+  desktop's pane already has more columns, nothing is lent, and the phone
+  shows more of them and still scrolls sideways. Rows stay the window's. The
+  request takes 1 to 300 columns (`MAX_LENT_COLUMNS`), and only for a
+  terminal that phone follows.
+- **Giving them back.** The columns go back when the phone is turned upright,
+  leaves the screen, goes to the background, or disconnects, when the session
+  ends, and when the phone is removed. A phone that vanishes without a word is
+  let go after about a minute (`PHONE_IDLE_SECONDS`). A reconnect asks again.
+- **On the desktop.** While columns are lent, the window draws the terminal
+  that wide and its pane scrolls sideways within itself. Typing there does not
+  take them back.
+- **The last lines.** The Terminal screen keeps the last lines in view
+  through a turn, the keyboard, and new output, unless the person scrolled up
+  to read. The last lines end at the cursor's row or the last row with text,
+  whichever is lower.
+- **The keyboard.** With it open sideways, the Terminal's header hides, so
+  the last lines and the field stay in sight. Back and Stop are back when the
+  keyboard closes; ^C in the key row sends what Stop does.
+- **The place in a list.** Workspace, Settings, a worktree's three tabs,
+  Diff, Commit, and New worktree put the row that was at the top back there
+  after a turn
+  (`src/phone/use-keep-place.ts`).
+
+### Not checked on a real phone
+
+Checked in headless Chrome only, with stand-in safe areas and a stand-in
+keyboard. A person with an iPhone still has to check:
+
+- That nothing is under the notch or the home bar, in Safari and in the
+  home-screen app.
+- That the home-screen app turns at all with the rotation lock off. It has
+  been seen not to. The manifest sets no `orientation`, so the cause is not
+  known.
+- The keyboard open sideways, with Safari's own bars on the screen.
+- That turning keeps a pinch zoom.
 
 ## Issue 461: talking to agents by voice
 

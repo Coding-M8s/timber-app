@@ -553,6 +553,18 @@ export interface PhonePage {
 	screenshot(): Promise<Uint8Array>;
 	/** The phone's light or dark setting, as `prefers-color-scheme` reads it, changed while the page is open. */
 	colorScheme(scheme: "light" | "dark"): Promise<void>;
+	/**
+	 * Turn the phone (issue 862): 844 by 390 or 390 by 844, with the screen's orientation, and a notch's and a home
+	 * bar's safe area (sideways 47 left and right and 21 below, upright 47 above and 34 below). Waits until the page
+	 * has the new size. Until it is called, the page has no safe area at all. `small` is the smallest iPhone, 568 by
+	 * 320, with no notch and no home bar.
+	 */
+	turn(way: "sideways" | "upright", small?: boolean): Promise<void>;
+	/**
+	 * A stand-in for the phone's keyboard: `window.visualViewport` reports `pixels` less height, and says so with
+	 * its resize event. 0 closes it.
+	 */
+	keyboard(pixels: number): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -667,6 +679,30 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 		evaluate,
 		until,
 		open,
+		async turn(way, small = false) {
+			const sideways = way === "sideways";
+			const [long, short] = small ? [568, 320] : [844, 390];
+			const [width, height] = sideways ? [long, short] : [short, long];
+			const notched = sideways ? { top: 0, left: 47, right: 47, bottom: 21 } : { top: 47, left: 0, right: 0, bottom: 34 };
+			await send("Emulation.setDeviceMetricsOverride", {
+				width, height, deviceScaleFactor: 3, mobile: true,
+				screenOrientation: sideways ? { type: "landscapePrimary", angle: 90 } : { type: "portraitPrimary", angle: 0 },
+			});
+			await send("Emulation.setSafeAreaInsetsOverride", { insets: small ? { top: 0, left: 0, right: 0, bottom: 0 } : notched });
+			await until(`innerWidth === ${width} && innerHeight === ${height}`, `the page was ${width} by ${height}`);
+		},
+		async keyboard(pixels) {
+			await evaluate(`(() => {
+				const viewport = window.visualViewport;
+				if (!window.timberTestKeyboard) {
+					window.timberTestKeyboard = 0;
+					const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, "height").get;
+					Object.defineProperty(VisualViewport.prototype, "height", { configurable: true, get() { return real.call(this) - window.timberTestKeyboard; } });
+				}
+				window.timberTestKeyboard = ${pixels};
+				viewport.dispatchEvent(new Event("resize"));
+			})()`);
+		},
 		async tap(selector) {
 			for (let attempt = 1; attempt <= TAP_ATTEMPTS; attempt += 1) {
 				await evaluate(`window.timberTestTap = { selector: ${JSON.stringify(selector)}, verdict: null }, true`);

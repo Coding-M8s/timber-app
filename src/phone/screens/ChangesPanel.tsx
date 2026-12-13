@@ -4,6 +4,7 @@ import { AREA_TITLES, KIND_LETTERS, fileKey, groupFileChanges, kindTone } from "
 import { commitRows } from "../commit-plan";
 import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, areaLabel } from "../phone-format";
 import type { Read } from "../use-read";
+import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
 import { PullStrip } from "./parts";
 
@@ -30,6 +31,7 @@ export interface ChangesPanelProps {
 export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTop }: ChangesPanelProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(scroller, onRefresh);
+	useKeepPlace(scroller);
 	const view = changesView(read);
 	// The list is on screen again, as after a diff: back to where it was.
 	useLayoutEffect(() => {

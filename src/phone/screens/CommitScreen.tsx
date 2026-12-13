@@ -7,7 +7,7 @@ import {
 } from "../commit-plan";
 import { useSyncActions } from "../use-sync-actions";
 import { worktreeName } from "../phone-format";
-import { Chevron, ConnectionStatus, type Status } from "./parts";
+import { Chevron, ConnectionStatus, FormScroller, type Status } from "./parts";
 import { SyncSheet } from "./SyncSheet";
 
 export interface CommitScreenProps {
@@ -44,7 +44,7 @@ export function CommitScreen({ engine, repository, worktree, read, status, onBac
 				</div>
 				<ConnectionStatus status={status} />
 			</header>
-			<div className="scroller commit-body">
+			<FormScroller>
 				<h2 className="commit-title">Commit to {worktreeName(worktree)}</h2>
 				<CommitFiles rows={commitRows(read.files)} toggled={toggled} running={running} onToggle={key => setToggled(toggle(toggled, key))} />
 				<label className="commit-label" htmlFor="commit-message">Message</label>
@@ -52,7 +52,7 @@ export function CommitScreen({ engine, repository, worktree, read, status, onBac
 				<div className="commit-label">Runs on the desktop</div>
 				<pre className="commands" data-commands="commit">{plan.commands.join("\n")}</pre>
 				<CommitFooter plan={plan} problem={actions.problem} outcome={sheet === null ? outcome : null} running={running} buttons={syncButtons(worktree)} onCommit={actions.commit} onSync={actions.sync} />
-			</div>
+			</FormScroller>
 			{sheet !== null && <SyncSheet sheet={sheet} outcome={outcome} running={running} onRun={() => void actions.run(sheet)} onCancel={actions.closeSheet} />}
 		</main>
 	);

@@ -132,7 +132,14 @@ function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
 			terminals,
 			...noSyncSources,
 		}),
-		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported() },
+		terminals: {
+			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
+			// As the main process wires it: the session's record carries the lent columns, and the phones hear the size.
+			lend: (id, cols) => {
+				terminals.lend(id, cols);
+				bridge?.resized(id);
+			},
+		},
 		log: () => {},
 		pairing,
 	});
@@ -201,14 +208,14 @@ async function openSettings(): Promise<void> {
 }
 
 /** Pair, open the linked worktree, and tap the agent's session. */
-async function openAgent(link: string, options: OpenOptions = {}): Promise<void> {
+async function openAgent(link: string, options: OpenOptions = {}, session: string = agentId): Promise<void> {
 	await pairToWorkspace(link, options);
 	const row = `button[data-path="${repository.worktrees[1]!.path}"]`;
 	await phone!.until(`document.querySelector(${JSON.stringify(row)})`, "the worktrees showed");
 	await phone!.tap(row);
 	await onScreen("worktree");
 	await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
-	await phone!.tap(`[data-session="${agentId}"]`);
+	await phone!.tap(`[data-session="${session}"]`);
 	await onScreen("terminal");
 }
 
@@ -311,6 +318,85 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		await onScreen("worktree");
 		// The note comes with the effect that sees the session gone, a render after the list shows.
 		await phone!.until(`document.querySelector(".note")?.textContent === ${JSON.stringify(SESSION_CLOSED_NOTE)}`, "the worktree said the session closed");
+	});
+
+	describe("turned sideways (issue 862)", () => {
+		/** A session of its own, 60 columns wide in the window, with a line of 90 characters in its scrollback. */
+		const LONG_LINE = `long-${"0123456789".repeat(8)}-end`;
+		async function openNarrow(): Promise<{ id: string; standIn: StandIn }> {
+			const opened = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 60, rows: 30, agent: "Prober" });
+			if (opened.outcome !== "opened") throw new Error(`The agent did not open: ${opened.outcome}`);
+			const standIn = standIns.at(-1)!;
+			standIn.print(`${LONG_LINE}\r\nsecond-line\r\n`);
+			return { id: opened.session.id, standIn };
+		}
+		const windowColumns = (id: string) => terminals.size(id)!.cols;
+		const columnsBecome = async (id: string, wide: boolean, what: string) => {
+			for (let round = 0; round < 300 && (windowColumns(id) > 60) !== wide; round += 1) await Bun.sleep(20);
+			expect([what, windowColumns(id) > 60]).toEqual([what, wide]);
+		};
+		/** The pane shows its columns whole: nothing to scroll sideways once the phone's xterm has the answer. */
+		const paneFits = () => phone!.until(`(() => { const pane = document.querySelector(".terminal-pane"); return pane.scrollWidth <= pane.clientWidth; })()`, "the pane did not scroll sideways");
+		/** xterm's row that holds the long line, whole, on one row. */
+		const wholeRow = () => phone!.until(`[...document.querySelectorAll(".xterm-rows > div")].some(row => row.textContent.includes(${JSON.stringify(LONG_LINE)}))`, "the long line showed whole on one row");
+
+		test("asks for the columns that fit, and the pseudo terminal gets them; upright and Back give them back", async () => {
+			const { id, standIn } = await openNarrow();
+			const { link } = startBridge();
+			await openAgent(link, {}, id);
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			// Upright from the start: nothing is asked, and the pane scrolls sideways as before.
+			await showing("second-line");
+			expect(standIn.sizes).toEqual([]);
+			expect(windowColumns(id)).toBe(60);
+			expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollWidth > document.querySelector(".terminal-pane").clientWidth`)).toBe(true);
+
+			await phone!.turn("sideways");
+			await columnsBecome(id, true, "sideways lent columns");
+			await paneFits();
+			await wholeRow();
+			// Wide enough for the pane, not wider: what fits.
+			expect(windowColumns(id)).toBeGreaterThan(90);
+			expect(windowColumns(id)).toBeLessThan(140);
+
+			await phone!.turn("upright");
+			await columnsBecome(id, false, "upright gave them back");
+			await phone!.until(`(() => { const pane = document.querySelector(".terminal-pane"); return pane.scrollWidth > pane.clientWidth; })()`, "the pane scrolled sideways again");
+			await showing("second-line");
+
+			await phone!.turn("sideways");
+			await columnsBecome(id, true, "sideways again");
+			await paneFits();
+			await phone!.tap(`button[aria-label^="Back to"]`);
+			await onScreen("worktree");
+			await columnsBecome(id, false, "Back gave them back");
+			// What the stand-in was sized to never passed the window's rows.
+			expect(standIn.sizes.every(size => size.rows === 30)).toBe(true);
+		});
+
+		test("the page going to the background and coming back, and a reconnect, give the columns back and ask again", async () => {
+			const { id } = await openNarrow();
+			const first = startBridge();
+			await openAgent(first.link, {}, id);
+			await phone!.turn("sideways");
+			await columnsBecome(id, true, "sideways lent columns");
+
+			await phone!.evaluate(`window.dispatchEvent(new Event("pagehide"))`);
+			await columnsBecome(id, false, "pagehide gave them back");
+			await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+			await columnsBecome(id, true, "coming back asked again");
+
+			// The socket closes and a new one follows: the new subscribe asks again, and the scrollback shows whole.
+			bridge!.stop();
+			bridge = null;
+			await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "Not connected"`, "the screen said it lost the desktop");
+			await columnsBecome(id, false, "the closed socket's lend ended");
+			startBridge({ port: first.port, pairing: first.pairing });
+			await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+			await columnsBecome(id, true, "the reconnect asked again");
+			await paneFits();
+			await wholeRow();
+		});
 	});
 
 	describe("dictation", () => {

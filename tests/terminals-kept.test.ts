@@ -27,6 +27,9 @@ function fakeHost() {
 	const terminals = new Map<string, ReturnType<typeof fakeTerminal>>();
 	/** Each carry sent with a session's record, in order. */
 	const carries: KeptCarry[] = [];
+	/** Each record sent with them, and each size the host was given, with the session it was for. */
+	const records: Array<{ id: string; session: Record<string, unknown> }> = [];
+	const resizes: Array<[string, number, number]> = [];
 	function fakeTerminal(id: string) {
 		let exit: { exitCode: number | null; signal: string | null } | null = null;
 		let finish: () => void = () => {};
@@ -40,12 +43,13 @@ function fakeHost() {
 			exited,
 			drained: exited,
 			write: text => void written.push(text),
-			resize: () => {},
+			resize: (cols, rows) => void resizes.push([id, cols, rows]),
 			close: () => void calls.push(`close ${id}`),
 			kill: () => {},
 			leftovers: () => exit === null ? null : [],
-			meta: (_session, carry) => {
+			meta: (session, carry) => {
 				calls.push(`meta ${id}`);
+				records.push({ id, session: { ...session } });
 				carries.push(carry);
 			},
 			closeAndWait: async () => {
@@ -107,7 +111,7 @@ function fakeHost() {
 		onHook: () => void calls.push("onHook"),
 		onHandoff: () => void calls.push("onHandoff"),
 	};
-	return { port, calls, datas, lost, terminals, foreign, carries };
+	return { port, calls, datas, lost, terminals, foreign, carries, records, resizes };
 }
 
 describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
@@ -365,6 +369,56 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		run.adopt([older], () => null);
 		expect(run.running().find(session => session.id === older.id)).toMatchObject({ attempt: false, workflow: null });
 		expect(carries.at(-1)).toMatchObject({ attempt: false, workflow: null, terminalBase: "Terminal" });
+	});
+
+	test("columns a phone lends reach the host as a width, never in the record it keeps (issue 862)", async () => {
+		const { port, records, resizes } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const { id } = opened.session;
+		run.lend(id, 120);
+		expect(resizes.at(-1)).toEqual([id, 120, 24]);
+		expect(run.list()[0]!.phoneColumns).toBe(120);
+		expect(records.length).toBeGreaterThan(0);
+		expect(records.every(record => !("phoneColumns" in record.session))).toBe(true);
+		// The window's own size comes back as the pane's, and the host is told the width the pseudo terminal has.
+		run.resize(id, 100, 30);
+		expect(resizes.at(-1)).toEqual([id, 120, 30]);
+		run.lend(id, null);
+		expect(resizes.at(-1)).toEqual([id, 100, 30]);
+		expect(run.list()[0]!.phoneColumns).toBeUndefined();
+	});
+
+	test.each(["killAll", "closeAll"] as const)("%s at quit gives a kept session back the window's own width, since it runs on", async quit => {
+		const { port, resizes } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const { id } = opened.session;
+		run.resize(id, 90, 30);
+		run.lend(id, 120);
+		await run[quit]();
+		expect(resizes.at(-1)).toEqual([id, 90, 30]);
+	});
+
+	test("a session taken over after a crash drops lent columns its record carried, and the window's first fit repairs the width", async () => {
+		const { port, records, resizes } = fakeHost();
+		const run = start({ host: port });
+		const id = "11111111-2222-4333-8444-888888888888";
+		const held: KeptSession = {
+			id, pid: 7, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: { id, kind: "terminal", name: "Terminal", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status: null, children: [], kept: true, phoneColumns: 140 },
+			cols: 140, rows: 24,
+			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string };
+		const [taken] = run.adopt([held], () => null);
+		expect(taken!.phoneColumns).toBeUndefined();
+		expect(run.list()[0]!.phoneColumns).toBeUndefined();
+		expect(records.every(record => !("phoneColumns" in record.session))).toBe(true);
+		run.resize(id, 90, 24);
+		expect(resizes.at(-1)).toEqual([id, 90, 24]);
+		expect(run.size(id)).toEqual({ cols: 90, rows: 24 });
 	});
 
 	test("closing a kept session asks the host and waits for it", async () => {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sessionMenuItemLook } from "../src/mainview/components/TerminalPanel";
-import { bufferRow, releasedSelection } from "../src/mainview/terminal-view";
+import { bufferRow, drawnSize, releasedSelection, showTerminalSize, wholeSize } from "../src/mainview/terminal-view";
 
 const line = (text: string, isWrapped = false) => ({
 	length: text.length,
@@ -28,4 +28,54 @@ test("a + menu entry's mark and detail look follow its kind", () => {
 	expect(sessionMenuItemLook({ agent: null }).detailClass).toBe("session-menu-detail");
 	expect(sessionMenuItemLook({ agent: "Claude Code" }).detailClass).toBe("session-menu-detail mono");
 	expect(sessionMenuItemLook({ agent: "Zellij", multiplexer: true }).mark).not.toBe(sessionMenuItemLook({ agent: "Claude Code" }).mark);
+});
+
+test("wholeSize takes only a size xterm's fit could measure", () => {
+	expect(wholeSize({ cols: 80, rows: 24 })).toEqual({ cols: 80, rows: 24 });
+	expect(wholeSize(undefined)).toBeNull();
+	expect(wholeSize({ cols: Number.NaN, rows: 24 })).toBeNull();
+	expect(wholeSize({ cols: 80, rows: Number.POSITIVE_INFINITY })).toBeNull();
+});
+
+test("drawnSize measures only a pane that is drawn", () => {
+	const drawn = { isConnected: true, clientWidth: 800, clientHeight: 400 };
+	let asked = 0;
+	const propose = () => {
+		asked += 1;
+		return { cols: 80, rows: 24 };
+	};
+	for (const hidden of [{ isConnected: false }, { clientWidth: 0 }, { clientHeight: 0 }]) expect(drawnSize({ ...drawn, ...hidden }, propose)).toBeNull();
+	expect(asked).toBe(0);
+	expect(drawnSize(drawn, propose)).toEqual({ cols: 80, rows: 24 });
+	expect(drawnSize(drawn, () => undefined)).toBeNull();
+});
+
+test("showTerminalSize draws the lent columns when they are more than the pane's, and goes back to the pane's own (issue 862)", () => {
+	const resizes: [number, number][] = [];
+	const terminal = {
+		cols: 80,
+		rows: 24,
+		resize(cols: number, rows: number) {
+			resizes.push([cols, rows]);
+			this.cols = cols;
+			this.rows = rows;
+		},
+	};
+	const classes = new Map<string, boolean>();
+	const classList = { toggle: (name: string, on?: boolean) => (classes.set(name, on === true), on === true) };
+	const pane = { scrollLeft: 30 };
+	const host = { classList, parentElement: pane };
+	const own = { cols: 80, rows: 24 };
+
+	showTerminalSize(terminal, host, own, 100);
+	expect([resizes, classes.get("lent"), pane.scrollLeft]).toEqual([[[100, 24]], true, 30]);
+	// The same again resizes nothing.
+	showTerminalSize(terminal, host, own, 100);
+	expect(resizes).toHaveLength(1);
+	// Fewer than the pane has never make it narrower.
+	showTerminalSize(terminal, host, own, 60);
+	expect([resizes.at(-1), classes.get("lent"), pane.scrollLeft]).toEqual([[80, 24], false, 0]);
+	// Off screen there is no pane to scroll, and the rows are the pane's own.
+	showTerminalSize(terminal, { classList, parentElement: null }, { cols: 80, rows: 30 }, 0);
+	expect(resizes.at(-1)).toEqual([80, 30]);
 });

@@ -1,5 +1,5 @@
 import type { Engine } from "../shared/engine";
-import type { PhoneEngine, PhonePush, PhoneTerminals } from "../shared/phone/methods";
+import type { PhoneEngine, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 
 /**
  * The phone page's demo: the mock engine of `bun run dev:web`, on its sample
@@ -26,14 +26,23 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const shell = await engine.openTerminal(where(worktree.path));
 	if (agent.outcome !== "opened" || shell.outcome !== "opened") throw new Error("The demo could not open its sample sessions.");
 	await engine.renameTerminal(shell.session.id, "zsh");
-	return Object.assign(engine, demoTerminals(engine), demoPush());
+	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
+	const { readTerminal, terminalSize, widenTerminal } = engine;
+	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal }), demoPush());
 }
 
 /**
  * Following a terminal in the demo, as the bridge answers it: the snapshot from `readTerminal` with the size the
- * session was given, then every part the mock engine prints. Nothing in the demo changes a size.
+ * session has, then every part the mock engine prints. A phone turned sideways lends columns with `widenTerminal`,
+ * and the listeners of `onTerminalSize` hear the size that gives.
  */
-export function demoTerminals(engine: Pick<Engine, "readTerminal"> & { terminalSize(id: string): { cols: number; rows: number } | null }): PhoneTerminals {
+export function demoTerminals(
+	engine: Pick<Engine, "readTerminal"> & {
+		terminalSize(id: string): { cols: number; rows: number } | null;
+		widenTerminal(id: string, cols: number | null): void;
+	},
+): PhoneTerminals {
+	const listeners = new Set<(size: PhoneTerminalSize) => void>();
 	return {
 		async subscribeTerminal(id) {
 			const snapshot = await engine.readTerminal(id);
@@ -42,7 +51,17 @@ export function demoTerminals(engine: Pick<Engine, "readTerminal"> & { terminalS
 			return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 		},
 		unsubscribeTerminal: () => undefined,
-		onTerminalSize: () => () => undefined,
+		widenTerminal(id, cols) {
+			const before = engine.terminalSize(id);
+			engine.widenTerminal(id, cols);
+			const after = engine.terminalSize(id);
+			if (after === null || (before !== null && before.cols === after.cols && before.rows === after.rows)) return;
+			for (const listener of [...listeners]) listener({ id, ...after });
+		},
+		onTerminalSize(listener) {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
+		},
 	};
 }
 

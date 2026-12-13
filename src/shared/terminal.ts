@@ -104,6 +104,12 @@ export interface TerminalSession {
 	 */
 	typed?: TypedMark;
 	/**
+	 * How many columns a phone turned sideways lends the session (issue 862),
+	 * while that is more than the window's own pane has. The window then draws
+	 * it this wide and scrolls sideways. Left out otherwise.
+	 */
+	phoneColumns?: number;
+	/**
 	 * When the session's status last became Working (`alertStatus`), in
 	 * milliseconds since the epoch, by the main process's clock, so the window
 	 * can order working agents and say how long each has worked, even after it

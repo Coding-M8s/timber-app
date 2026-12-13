@@ -3,7 +3,7 @@ import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { type Tag, WORK_TAG_ID, tagColorVariable } from "../../shared/worktree-tags";
 import { type NewWorktreeInput, type NewWorktreeProgress, type NewWorktreeRun, type StartChoice, SETUP_NOTE, hasName, defaultStart, newWorktreeCommand, runNewWorktree, setupCommandFor, startChoices, startKey, startLabel, startNote } from "../action-plan";
-import { ConnectionStatus, Chevron, type Status } from "./parts";
+import { ConnectionStatus, Chevron, FormScroller, type Status } from "./parts";
 
 export interface NewWorktreeScreenProps {
 	engine: PhoneEngine;
@@ -76,7 +76,7 @@ export function NewWorktreeScreen({ engine, repository, tags, status, onBack, on
 				</div>
 				<ConnectionStatus status={status} />
 			</header>
-			<div className="scroller commit-body">
+			<FormScroller>
 				<h2 className="commit-title">New worktree in {repository.name}</h2>
 				<div className="field">
 					<label htmlFor="worktree-name">Name</label>
@@ -93,7 +93,7 @@ export function NewWorktreeScreen({ engine, repository, tags, status, onBack, on
 				{ended !== null && ended.notes.map((note, index) => <p key={index} className="commit-blocker" data-note="new-worktree">{note}</p>)}
 				<button type="button" className="button-main" data-action="create" disabled={running || !hasName(name)} onClick={() => void create()}>{running ? PROGRESS[step] : "Create worktree"}</button>
 				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onBack}>Cancel</button>
-			</div>
+			</FormScroller>
 		</main>
 	);
 }
