@@ -168,9 +168,10 @@ async function readStart(handle: FileHandle, limit = MAX_FILE_BYTES): Promise<Ui
  * was looked at, and at most `MAX_FILE_BYTES` and one more byte are read;
  * as an `image`, at most `MAX_IMAGE_BYTES` and one more.
  */
-async function readPlainFile(real: string, path: string, gone: string, image = false): Promise<WorktreeFileResult> {
+export async function readPlainFile(real: string, path: string, gone: string, image = false): Promise<WorktreeFileResult> {
 	try {
-		const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+		// Never through a link: `real` has none left, so one that appeared since is refused.
+		const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
 		try {
 			const opened = await handle.stat();
 			if (!opened.isFile()) return { outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not read.` };

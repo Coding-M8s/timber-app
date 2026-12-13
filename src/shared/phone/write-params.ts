@@ -31,7 +31,7 @@ export function readIndexWriteParams(params: unknown): IndexWriteRequest {
 	const { record, repository, worktree } = place(params);
 	const files = record.files;
 	if (!Array.isArray(files) || files.length === 0) throw new Error("The request needs files, at least one.");
-	return { repository, worktree, files: files.map(readFileTarget), shown: shown(record) };
+	return { repository, worktree, files: files.map(file => readFileTarget(file)), shown: shown(record) };
 }
 
 /** A commit of what is staged. Throws when it is not exactly that. */

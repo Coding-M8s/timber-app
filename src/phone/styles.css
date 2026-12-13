@@ -846,8 +846,14 @@ button {
 	overflow: auto;
 	background: var(--bg-pane);
 	font-family: var(--mono);
-	font-size: 11.5px;
-	line-height: 1.7;
+	/* One row's height, from the font and the leading, which a block's height is counted in. */
+	--diff-font: 11.5px;
+	--diff-leading: 1.7;
+	--diff-row: calc(var(--diff-font) * var(--diff-leading));
+	/* The sides of a line's padding, which the widest line's spacer adds. */
+	--diff-pad: 24px;
+	font-size: var(--diff-font);
+	line-height: var(--diff-leading);
 }
 
 /* Notice lines take the page's own font, not the pane's mono. */
@@ -865,6 +871,21 @@ button {
 
 .diff-inner {
 	min-width: max-content;
+}
+
+/*
+ * A block of up to 200 lines the browser need not draw while it is off screen, with the height its lines make so the
+ * scroll bar and the place do not jump. Its width is the pane's, so tints still run edge to edge; the pane's scroll
+ * width comes from `.diff-width`, since a block that is skipped adds none.
+ */
+.diff-block {
+	content-visibility: auto;
+	contain-intrinsic-block-size: calc(var(--lines) * var(--diff-row));
+}
+
+.diff-width {
+	width: calc((var(--columns) * 1ch) + var(--diff-pad));
+	height: 0;
 }
 
 .diff-hunk {
@@ -894,18 +915,154 @@ button {
 	color: var(--text-3);
 }
 
-/* The changed words, a stronger tint over the line's own, as on the desktop. */
-.diff-word {
+/*
+ * The changed words, a stronger tint over the line's own, in the text color, as on the desktop (issue 816). The
+ * plain text and the colored text draw a changed word the same way, as `.diff-word` with no added or removed
+ * class of its own, so one form tints both.
+ */
+.diff-line .diff-word {
 	border-radius: 2px;
 	color: var(--text);
 }
 
-.diff-word.added {
+.diff-line.added .diff-word {
 	background: var(--diff-added-word);
 }
 
-.diff-word.removed {
+.diff-line.removed .diff-word {
 	background: var(--diff-removed-word);
+}
+
+/* A row for unchanged lines the diff leaves out: the whole row is the button, its label stays in view as the pane scrolls sideways. */
+.diff-gap {
+	display: block;
+	width: 100%;
+	min-height: 44px;
+	padding: 0;
+	border: none;
+	border-top: 1px solid var(--line);
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-main);
+	color: var(--text-2);
+	font: inherit;
+	text-align: left;
+}
+
+.diff-gap:disabled {
+	color: var(--text-3);
+}
+
+.diff-gap-label {
+	position: sticky;
+	left: 0;
+	display: inline-block;
+	padding: 10px 12px;
+	font-family: "Geist", system-ui, sans-serif;
+	font-size: 13px;
+	line-height: 24px;
+}
+
+/* Opening lines adds them below the row's top; the browser must not move the view to keep another row in place. */
+.diff-pane {
+	overflow-anchor: none;
+}
+
+.diff-header {
+	flex-wrap: wrap;
+}
+
+/* Previous file and Next file with where the file is in the list, on a line of the header's own upright. */
+.diff-nav {
+	display: flex;
+	flex-basis: 100%;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 4px;
+}
+
+.diff-step {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 44px;
+	height: 44px;
+	border: none;
+	background: transparent;
+	color: var(--text);
+}
+
+/* Both arrows in the button's color: a row's chevron is fainter, which here would read as off. */
+.diff-step .chevron {
+	color: inherit;
+}
+
+.diff-step:disabled {
+	color: var(--text-3);
+	opacity: 0.5;
+}
+
+.diff-position {
+	min-width: 56px;
+	text-align: center;
+	font-size: 13px;
+	color: var(--text-2);
+}
+
+/* Compare with: Base or Uncommitted above the list. */
+.compare {
+	padding: 12px 20px 4px;
+}
+
+.compare-title {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-3);
+}
+
+.compare-choices {
+	display: flex;
+	gap: 4px;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+}
+
+.compare-choice {
+	flex: 1;
+	min-height: 44px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	font-size: 14px;
+	color: var(--text-2);
+}
+
+.compare-choice[aria-pressed="true"] {
+	background: var(--surface);
+	font-weight: 500;
+	color: var(--text);
+	box-shadow: 0 0 0 1px var(--line);
+}
+
+.compare-note,
+.compare-what {
+	margin: 8px 0 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.compare-what {
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-3);
 }
 
 /* The one-color marks are drawn in the text color, as on the desktop; Claude's and Gemini's keep their own colors. */
@@ -1981,6 +2138,7 @@ button {
 	.repository-name,
 	.repository-group-header,
 	.group-name,
+	.compare,
 	.repository-problem,
 	.note,
 	.empty,
@@ -2060,6 +2218,29 @@ button {
 	.diff-line {
 		padding-left: calc(var(--safe-left) + 12px);
 		padding-right: calc(var(--safe-right) + 12px);
+	}
+
+	.diff-pane {
+		--diff-pad: calc(var(--safe-left) + var(--safe-right) + 24px);
+	}
+
+	/* A gap row's label starts clear of the notch, whatever the pane is scrolled to; its tint runs edge to edge. */
+	.diff-gap-label {
+		padding-left: calc(var(--safe-left) + 12px);
+	}
+
+	/* The diff's header keeps its one line, 53px: Previous file, the position, and Next file sit between the file name and the connection. */
+	.diff-header {
+		flex-wrap: nowrap;
+	}
+
+	.diff-nav {
+		order: 1;
+		flex-basis: auto;
+	}
+
+	.diff-header .status {
+		order: 2;
 	}
 
 	.diff-notice {

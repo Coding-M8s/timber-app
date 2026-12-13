@@ -28,9 +28,12 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * undefined for a call that takes none. A request whose params it does not
  * take is answered with an error, and its handler is never called.
  *
- * readFileChanges and readFileDiff are the window's own Changes reads, for
- * the uncommitted comparison only (see ./changes-params.ts). Their params
- * say why a request was refused.
+ * readFileChanges, readFileDiff, and readChangedFile are the window's own
+ * Changes reads, for the base or the uncommitted comparison and the areas
+ * each lists (see ./changes-params.ts); the base is the one Timber saved for
+ * the worktree, never one the phone names. readChangedFile answers the text
+ * of a file of that list, never any other file. Their params say why a
+ * request was refused.
  *
  * stageFiles, unstageFiles, commitStaged, and runSyncAction are the window's
  * own writes, with the same request: `shown` or `target` as the phone showed
@@ -103,6 +106,7 @@ export const PHONE_METHODS = {
 	loadRepository: { kind: "engine", writes: false, params: path },
 	readFileChanges: { kind: "engine", writes: false, params: (params: unknown) => checked(readChangesParams, params) },
 	readFileDiff: { kind: "engine", writes: false, params: (params: unknown) => checked(readDiffParams, params) },
+	readChangedFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readDiffParams, params) },
 	// Issue 450: a session's scrollback, typing into it, and following its output.
 	readTerminal: { kind: "engine", writes: false, params: sessionId },
 	writeTerminal: { kind: "engine", writes: true, params: typed },

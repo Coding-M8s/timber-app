@@ -17,7 +17,7 @@ import type { BackupCreateRequest, BackupCreateResult, BackupDeleteRequest, Back
 import type { Attention } from "./attention";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
-import type { FileChangesRequest, FileChangesResult, FileDiffRequest, FileDiffResult } from "./file-changes";
+import type { ChangedFileTextResult, FileChangesRequest, FileChangesResult, FileDiffRequest, FileDiffResult } from "./file-changes";
 import type { IndexWriteRequest, IndexWriteResult } from "./index-writes";
 import type { CommitRequest, CommitResult } from "./commit-staged";
 import type { GenerateTextRequest, GenerateTextResult } from "./generate-text";
@@ -1250,6 +1250,15 @@ export interface Engine {
 	 * diff comes without its text. Read-only and safe to call again.
 	 */
 	readFileDiff(request: FileDiffRequest): Promise<FileDiffResult>;
+	/**
+	 * The text on disk of one file from `readFileChanges`, for the unchanged
+	 * lines its diff leaves out. Only a file Git lists as changed now, in the
+	 * area asked, whose diff's new side is the file on disk: never an
+	 * unchanged, untracked, deleted, or conflicted file, and never a link.
+	 * The phone asks this and not `readWorktreeFile`, so a paired phone
+	 * cannot read the rest of the worktree. Read-only and safe to call again.
+	 */
+	readChangedFile(request: FileDiffRequest): Promise<ChangedFileTextResult>;
 	/**
 	 * Stage files of the Uncommitted list: `git add -- <paths>`, which for a
 	 * conflicted file marks it resolved. Only files listed now as unstaged,

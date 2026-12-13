@@ -10,12 +10,13 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "fetchStatuses" | "fetchNow"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "fetchStatuses" | "fetchNow"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
 	readFileChanges: async () => ({ outcome: "failed", message: "not used" }),
 	readFileDiff: async () => ({ outcome: "failed", message: "not used" }),
+	readChangedFile: async () => ({ outcome: "failed", message: "not used" }),
 	readTerminal: async () => null,
 	writeTerminal: async () => undefined,
 	readPullSetting: async () => defaultPullConfirmSetting(),
@@ -38,9 +39,10 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 };
 
 /** A stand-in for the window's Changes reads, for a test that never opens the Changes tab. */
-export const noFileChanges: Pick<FileChanges, "read" | "diff" | "stage" | "unstage" | "commit"> = {
+export const noFileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit"> = {
 	read: async () => ({ outcome: "failed", message: "not used" }),
 	diff: async () => ({ outcome: "failed", message: "not used" }),
+	readChangedFile: async () => ({ outcome: "failed", message: "not used" }),
 	stage: async () => ({ outcome: "refused", message: "not used" }),
 	unstage: async () => ({ outcome: "refused", message: "not used" }),
 	commit: async () => ({ outcome: "refused", message: "not used" }),

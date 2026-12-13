@@ -166,6 +166,13 @@ const PAIRS: readonly Pair[] = [
 	{ what: "removed line", color: "text", on: "diffRemoved", kind: "text" },
 	{ what: "added words", color: "text", on: "diffAddedWord", kind: "text" },
 	{ what: "removed words", color: "text", on: "diffRemovedWord", kind: "text" },
+	{ what: "a row of unchanged lines (issue 816)", color: "text2", on: "bgMain", kind: "text" },
+	{ what: "where the file is in the list (issue 816)", color: "text2", on: "surface", kind: "text" },
+	// Compare with (issue 816): its title and notes on bgApp, the choices on bgRaised, the chosen one on the surface.
+	{ what: "Compare with, and what is compared", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "why Base is not available", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "the other choice", color: "text2", on: "bgRaised", kind: "text" },
+	{ what: "the chosen one", color: "text", on: "surface", kind: "text" },
 	// Terminal (issue 450): the header and the input rows on the surface, the pane on bgPane, keys and the field on bgRaised.
 	{ what: "session name", color: "text", on: "surface", kind: "text" },
 	{ what: "worktree and kind under the name, and the notice over the pane", color: "text2", on: "surface", kind: "text" },
@@ -229,8 +236,8 @@ describe("every color pair the phone draws", () => {
 		];
 		const byProperty = new Map<string, UiColor>(Object.entries(UI_COLOR_PROPERTIES).map(([color, property]) => [property, color as UiColor]));
 		const listed = new Set<string>(PAIRS.flatMap(pair => [pair.color, pair.on]));
-		// Not colors, or decoration: the safe-area insets, the mono stack, and the hairline dividers. `--line` is also the pressed +'s fill, which is listed above and checked by its own test.
-		const exempt = new Set(["--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised"]);
+		// Not colors, or decoration: the safe-area insets, the mono stack, the diff's sizes and counts, and the hairline dividers. `--line` is also the pressed +'s fill, which is listed above and checked by its own test.
+		const exempt = new Set(["--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised", "--diff-font", "--diff-leading", "--diff-row", "--diff-pad", "--lines", "--columns"]);
 		const unlisted: string[] = [];
 		for (const file of files) {
 			const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");

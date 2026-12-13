@@ -6,13 +6,13 @@ import {
 } from "../src/mainview/changes-format";
 import { fileStepOf, takesFileStepKey } from "../src/mainview/changes-panel-format";
 import {
-	describeUnchangedLines, fileLines, fillUnchanged, linesMatchDiff, shownSections, trailingGap, unchangedGaps, unchangedReadable,
+	describeUnchangedLines, fileLines, fillUnchanged, linesMatchDiff, shownSections, trailingGap, unchangedGaps,
 } from "../src/mainview/diff-unchanged";
 import { browserSampleRepositories, createMockEngine } from "../src/mainview/engine/mock";
 import { GALLERY_WORKTREE, type MockFileChange, listMockFileChanges, mockLineCounts, sampleSpreadEdit, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { fileViewed, initialState } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
-import { type DiffSection, type FileChange, type FileDiff, parseDiff } from "../src/shared/file-changes";
+import { type DiffSection, type FileChange, type FileDiff, parseDiff, unchangedReadable } from "../src/shared/file-changes";
 import { OUTDATED_MARK } from "../src/shared/review";
 import type { Repository } from "../src/shared/model";
 import { diffTabOf } from "./support/doc-tabs";

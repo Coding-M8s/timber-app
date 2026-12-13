@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
 import { type Connection, NOT_CONNECTED, createSocketEngine, writeUnknown } from "../src/phone/socket-engine";
-import type { FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
+import type { ChangedFileTextResult, FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
 import { PHONE_CLOSE, parseRequest } from "../src/shared/phone/protocol";
 import {
 	type Channel, type HelloInner, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
@@ -39,10 +39,11 @@ const repositories = [{ path: "/work/sample", name: "sample", worktrees: [] }];
 const sessions = [{ id: "s1", name: "Terminal 1" }];
 const listed: FileChangesResult = { outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "none" }, hasCommit: true, operation: null, detached: false };
 const diffed: FileDiffResult = { outcome: "read", file: null, diff: { kind: "binary" } };
+const texted: ChangedFileTextResult = { outcome: "read", text: "one\ntwo\n" };
 /** What the fake desktop answers each method with. */
 const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
 const answers: Record<string, unknown> = {
-	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed,
+	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed, readChangedFile: texted,
 	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null,
 	readPullSetting: { ask: true, skip: [] },
 	stageFiles: { outcome: "written", command: "git add -- a.txt" },
@@ -176,7 +177,8 @@ describe("the page's Engine over the secure socket", () => {
 		const file = { area: "unstaged", path: "a.txt", previousPath: null } as const;
 		expect(await engine.readFileChanges(list)).toEqual(listed);
 		expect(await engine.readFileDiff({ ...list, file })).toEqual(diffed);
-		expect(asked).toEqual([list, { ...list, file }]);
+		expect(await engine.readChangedFile({ ...list, file })).toEqual(texted);
+		expect(asked).toEqual([list, { ...list, file }, { ...list, file }]);
 		engine.close();
 	});
 
@@ -269,6 +271,7 @@ describe("the page's Engine over the secure socket", () => {
 		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" } as const;
 		expect(await engine.readFileChanges(list)).toEqual(listed);
 		expect(await engine.readFileDiff({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } })).toEqual(diffed);
+		expect(await engine.readChangedFile({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } })).toEqual(texted);
 		await expect(engine.listTerminals()).rejects.toThrow("Timber did not answer in time.");
 		engine.close();
 	});

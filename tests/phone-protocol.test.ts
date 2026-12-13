@@ -43,6 +43,7 @@ describe("the allowlist", () => {
 			"loadRepository",
 			"newWorktree",
 			"openTerminal",
+			"readChangedFile",
 			"readFileChanges",
 			"readFileDiff",
 			"readHeadSubject",

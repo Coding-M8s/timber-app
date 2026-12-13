@@ -19,8 +19,8 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	includes(path: string): Promise<boolean>;
 	/** The window's own `loadRepository`. */
 	loadRepository(path: string): Promise<Repository | null>;
-	/** The window's own Changes reads and index writes, and its commit. */
-	fileChanges: Pick<FileChanges, "read" | "diff" | "stage" | "unstage" | "commit">;
+	/** The window's own Changes reads, including the text of a changed file, and index writes, and its commit. */
+	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit">;
 	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
 	terminals: Pick<TerminalSessions, "read" | "write" | "open">;
 	/** The window's own Pull and Push. */
@@ -47,9 +47,11 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		fetchNow: async path => await sources.includes(path) ? sources.fetchNow(path) : { outcome: "not-listed", message: `${path} is not a repository in this app's list. Nothing was fetched.` },
 		// Only a repository in the app's list, so a phone never makes Timber or Git read any other folder.
 		loadRepository: async path => await sources.includes(path) ? sources.loadRepository(path) : null,
-		// The bridge checked the request already (readChangesParams, readDiffParams): uncommitted only.
+		// The bridge checked the request already (readChangesParams, readDiffParams): the base or the uncommitted comparison, in that comparison's areas.
+		// The base is the one Timber saved for the worktree; a phone never names a ref.
 		readFileChanges: request => sources.fileChanges.read(request),
 		readFileDiff: request => sources.fileChanges.diff(request),
+		readChangedFile: request => sources.fileChanges.readChangedFile(request),
 		readTerminal: async id => sources.terminals.read(id),
 		// Written before anything is awaited, so two writes in one tick reach the session in order. A session that is
 		// not running takes nothing, as from the window (see ./terminals.ts).

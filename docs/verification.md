@@ -15419,3 +15419,37 @@ terminal sessions with a stand-in pseudo terminal.
   place kept for the end of a selection is scaled with the text size too; no
   test covers a size change while text is selected. The fit test now waits for
   the size the row says, which React draws just after xterm changes the font.
+
+## Phone: better diffs (issue 816)
+
+Headless Chrome on Linux (Fedora 44), the page as it ships, the real bridge,
+the real Timber, and real temporary repositories.
+
+- tests/phone-diff-browser.test.ts: code has the theme's colors in Timber Light
+  and Timber Dark, and the colors' chunk is not loaded with the page; a row of
+  unchanged lines opens with a tap, shows the file's real lines in color, and
+  nothing of the file was read before the tap; a large gap opens 500 lines at a
+  time and stops at 5,000 in all; Previous file and Next file go through the
+  list without it; Base lists and diffs against the saved base, asks once for
+  the first tap, says why when none is saved, and finds one saved since. Files, index,
+  and refs are the same before and after.
+- A diff of 4,980 lines in one hunk: the plain draw was one task of 214 ms, the
+  longest coloring task 198 ms, all colored 2.1 s after the tap, and a tap on
+  Back while it colored was answered in 210 ms. A fold of a 985 KiB file, near
+  the largest one read, opened in 387 ms, its longest task 131 ms. On a desktop
+  computer, not a phone.
+- A change of the repository reads an open diff again once.
+- tests/changed-file.test.ts (real Git): text only for a file listed as changed
+  now in the comparison and area asked. Refused: an unchanged, untracked,
+  ignored, deleted, binary, or too large file, a staged one with unstaged
+  edits, a path out of the worktree, a changed link to a file outside the
+  worktree or inside it, a worktree Timber does not list, and a base file with
+  no usable base.
+- With the other test files this covers: `bun run test` on 11 page files, 125
+  passed, and on 13 desktop files, 328 passed. `bun run typecheck`,
+  `bun run typecheck:desktop`, and `bun run check:fallow:quick` passed. The full
+  suite was not run; CI runs it.
+- `bunx --no-install fallow audit --base origin/main`: no errors; warnings for
+  two functions whose test coverage it estimates.
+- Not run, for a person: a real iPhone or Android phone, above all a diff near
+  5,000 lines; the desktop app itself with a paired phone; macOS; Windows.

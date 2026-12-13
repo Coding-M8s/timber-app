@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { DiffHunk, DiffSection, FileChangeTarget, FileChangesRequest } from "../../shared/file-changes";
+import { type FileChange, type FileChangeTarget, type FileChangesRequest, type FileDiff, type FileDiffResult, unchangedReadable } from "../../shared/file-changes";
 import type { PhoneEngine } from "../../shared/phone/methods";
-import { changedWords } from "../../mainview/diff-words";
+import { fileNeighbors } from "../diff-neighbors";
+import { steadyResult } from "../diff-same";
 import { type DiffView, diffView } from "../phone-format";
-import { useKeepPlace } from "../use-keep-place";
 import { useRead } from "../use-read";
+import { useUnchangedLines } from "../use-unchanged-lines";
+import { DiffNav } from "./DiffNav";
+import { DiffPane } from "./DiffPane";
 import { Chevron, ConnectionStatus, Marks, type Status } from "./parts";
 
 /** How long "No longer changed" shows before the screen goes back to the list. */
@@ -12,9 +15,14 @@ export const NO_LONGER_CHANGED_MS = 1500;
 
 export interface DiffScreenProps {
 	engine: PhoneEngine;
+	/** The list's request: its `compare` is the comparison the list answered, so the diff is that comparison's. */
 	request: FileChangesRequest;
 	target: FileChangeTarget;
+	/** The files on the list now, for Previous file and Next file and for telling whether the file's unchanged lines can be read. Null before the list is read. */
+	listed: readonly FileChange[] | null;
 	onBack: () => void;
+	/** Open another file of the list in place of this one. */
+	onStep: (file: FileChangeTarget) => void;
 	/** The file is no longer changed: the list is read again. */
 	onGone: () => void;
 	status: Status;
@@ -22,19 +30,33 @@ export interface DiffScreenProps {
 	reloadTick: number;
 }
 
+/** The diff that was read, if any, and whether its unchanged lines can be read: the file on disk is its new side. */
+function foldingOf(result: FileDiffResult | null, listed: readonly FileChange[] | null): { diff: FileDiff | null; foldable: boolean } {
+	if (result === null || result.outcome !== "read") return { diff: null, foldable: false };
+	return { diff: result.diff, foldable: result.file !== null && listed !== null && unchangedReadable(result.file, listed) };
+}
+
 /** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, onBack, onGone, status, reloadTick }: DiffScreenProps) {
+export function DiffScreen({ engine, request, target, listed, onBack, onStep, onGone, status, reloadTick }: DiffScreenProps) {
 	const run = useCallback(() => engine.readFileDiff({ ...request, file: target }), [engine, request, target]);
 	const [read, load] = useRead(run);
 	useEffect(load, [load, reloadTick]);
+	// A diff read again with nothing changed stays the same object, so what is kept on it, and its colors, stay.
+	const steady = useRef(read.result);
+	steady.current = steadyResult(steady.current, read.result);
+	const result = steady.current;
 
-	const view = diffView(read.result, read.problem, target);
+	const view = diffView(result, read.problem, target);
 	const { gone } = view;
 	useEffect(() => {
 		if (!gone) return;
 		const timer = setTimeout(onGone, NO_LONGER_CHANGED_MS);
 		return () => clearTimeout(timer);
 	}, [gone, onGone]);
+
+	const { diff, foldable } = foldingOf(result, listed);
+	const unchanged = useUnchangedLines({ engine, request, target, result, diff, reread: load });
+	const neighbors = fileNeighbors(listed, target);
 
 	return (
 		<main className="screen" data-screen="diff">
@@ -47,9 +69,11 @@ export function DiffScreen({ engine, request, target, onBack, onGone, status, re
 					<span className="row-detail">Read-only<Marks marks={view.counts} /></span>
 				</div>
 				<ConnectionStatus status={status} />
+				{neighbors !== null && <DiffNav neighbors={neighbors} onStep={onStep} />}
 			</header>
 			{view.kept !== null && <p className="repository-problem" role="alert">{view.kept}</p>}
-			{view.showing ? <DiffPane sections={view.sections} /> : <DiffNotice view={view} />}
+			{unchanged.problem !== null && <p className="repository-problem diff-fold-problem" role="alert" data-problem="unchanged">{unchanged.problem}</p>}
+			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} /> : <DiffNotice view={view} />}
 		</main>
 	);
 }
@@ -62,47 +86,5 @@ function DiffNotice({ view }: { view: DiffView }) {
 				? <p className="empty">Reading diff…</p>
 				: <p className={view.failed ? "repository-problem" : "empty"} role={view.role}>{view.notice}</p>}
 		</div>
-	);
-}
-
-/** The diff as plain text lines in the pane. No syntax colors, which keeps the editor's packages out of this page. */
-function DiffPane({ sections }: { sections: DiffSection[] }) {
-	const pane = useRef<HTMLDivElement>(null);
-	useKeepPlace(pane);
-	return (
-		<div ref={pane} className="diff-pane" data-diff="text">
-			<div className="diff-inner">
-				{sections.map((section, index) => (
-					<div key={index} className="diff-section">
-						{section.header.map((line, each) => <div key={each} className="diff-hunk">{line}</div>)}
-						{section.hunks.map((hunk, each) => <Hunk key={each} hunk={hunk} />)}
-					</div>
-				))}
-			</div>
-		</div>
-	);
-}
-
-const MARKERS = { added: "+ ", removed: "− ", context: "  ", note: "  " } as const;
-
-function Hunk({ hunk }: { hunk: DiffHunk }) {
-	const words = changedWords(hunk.lines);
-	return (
-		<>
-			<div className="diff-hunk" data-line="hunk">{hunk.header}</div>
-			{hunk.lines.map((line, index) => {
-				const range = words[index] ?? null;
-				return (
-					<div key={index} className={`diff-line ${line.kind}`} data-line={line.kind}>
-						<span className="diff-marker" aria-hidden="true">{MARKERS[line.kind]}</span>
-						<span className="diff-text">
-							{range === null
-								? line.text
-								: <>{line.text.slice(0, range.from)}<span className={`diff-word ${line.kind}`}>{line.text.slice(range.from, range.to)}</span>{line.text.slice(range.to)}</>}
-						</span>
-					</div>
-				);
-			})}
-		</>
 	);
 }

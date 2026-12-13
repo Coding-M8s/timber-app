@@ -299,6 +299,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
 		readFileChanges: request => call("readFileChanges", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileChanges"]>,
 		readFileDiff: request => call("readFileDiff", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileDiff"]>,
+		readChangedFile: request => call("readChangedFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readChangedFile"]>,
 		readTerminal: id => call("readTerminal", id) as ReturnType<PhoneEngine["readTerminal"]>,
 		// Typing is never queued: while not connected it goes nowhere, and the Terminal screen turns its keys off.
 		writeTerminal: (id, data) => void call("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),

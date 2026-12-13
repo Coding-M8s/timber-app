@@ -1,6 +1,6 @@
-import { type FileChange, type FileChangeTarget, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
+import { type FileChange, type FileChangeTarget, type FileDiff, type FileDiffResult, sameFileChange, unchangedReadable } from "../../shared/file-changes";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
-import { fileLines, fillUnchanged, linesMatchDiff, unchangedReadable } from "../diff-unchanged";
+import { fileLines, fillUnchanged, linesMatchDiff } from "../diff-unchanged";
 
 /** A file's diff, the unchanged lines of its new side, and the diff its notes are judged against (see `readJudgedDiff` in ./store.ts). */
 export interface JudgedDiff {

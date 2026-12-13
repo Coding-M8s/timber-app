@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FileChangeTarget, FileChangesRequest, FileChangesResult } from "../../shared/file-changes";
+import type { Comparison, FileChangeTarget, FileChangesRequest, FileChangesResult } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
@@ -7,6 +7,7 @@ import { describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
 import type { ReadChanges } from "../commit-plan";
 import type { TerminalDevice } from "../platform";
+import { baseFellBack, compareView } from "../changes-compare";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { useKeepPlace } from "../use-keep-place";
 import { useRead } from "../use-read";
@@ -54,7 +55,7 @@ export function WorktreeScreen({ engine, openSession, repository, worktree, sess
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
 	const { setOpened } = changes;
-	const commit = useCommit(changes.read.result);
+	const commit = useCommit(changes.uncommitted.result);
 	const started = startedBy(onSession, open);
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, commit: onChanges ? commit : null });
@@ -63,7 +64,7 @@ export function WorktreeScreen({ engine, openSession, repository, worktree, sess
 	// Only the chosen tab's panel is drawn.
 	const panels: Record<Tab, ReactNode> = {
 		sessions: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />,
-		changes: <ChangesPanel read={changes.read} onRefresh={changes.load} onOpen={setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} />,
+		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
 		actions: <ActionsPanel engine={engine} repository={repository} worktree={worktree} onSession={started} onNewWorktree={onNewWorktree} onReload={onReload} />,
 	};
 	return (
@@ -110,31 +111,50 @@ function screenOver(view: {
 	}
 	const { request, opened, setOpened } = changes;
 	if (opened === null) return null;
-	return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
+	const listed = changes.read.result?.outcome === "read" ? changes.read.result.files : null;
+	return <DiffScreen key={`${opened.area}\0${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={request} target={opened} listed={listed} onBack={() => setOpened(null)} onStep={setOpened} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
 }
 
 /**
  * The worktree's Changes: the list, read when the tab opens and again with every reload of the workspace while it is
- * open, and the file whose diff is open, if any.
+ * open, and the file whose diff is open, if any. Base and Uncommitted are two reads, each keeping its own answer and
+ * problem, and only the one that is shown is read (issue 816); the Commit screen always uses the Uncommitted one.
  */
 function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, onChanges: boolean, reloadTick: number) {
 	const listTop = useRef(0);
 	const [opened, setOpened] = useState<FileChangeTarget | null>(null);
-	const request = useMemo<FileChangesRequest>(
-		() => ({ repository: repository.path, worktree: worktree.path, compare: "uncommitted" }),
+	const [chosen, setChosen] = useState<Comparison>("uncommitted");
+	const requestOf = useCallback(
+		(compare: Comparison): FileChangesRequest => ({ repository: repository.path, worktree: worktree.path, compare }),
 		[repository.path, worktree.path],
 	);
-	const run = useCallback(() => engine.readFileChanges(request), [engine, request]);
-	const [read, load] = useRead(run);
+	const [uncommitted, loadUncommitted] = useRead(useCallback(() => engine.readFileChanges(requestOf("uncommitted")), [engine, requestOf]));
+	const [base, loadBase] = useRead(useCallback(() => engine.readFileChanges(requestOf("base")), [engine, requestOf]));
+	const view = compareView(chosen, base, uncommitted);
+	const { shown } = view;
+	const load = shown === "base" ? loadBase : loadUncommitted;
 	useEffect(() => {
 		if (onChanges) load();
 	}, [onChanges, reloadTick, load]);
+	const choose = useCallback((comparison: Comparison) => {
+		if (comparison === shown && comparison === chosen) return;
+		// The list starts at its top, and a diff of the other list is not this one's.
+		listTop.current = 0;
+		setOpened(null);
+		// Only a Base answer that fell back is read again here, so it is never taken for the new one; otherwise the effect reads it.
+		if (comparison === "base" && baseFellBack(base.result)) loadBase();
+		setChosen(comparison);
+	}, [shown, chosen, base.result, loadBase]);
 	const goneFromDiff = useCallback(() => {
 		setOpened(null);
 		load();
 	}, [load]);
+	const answer = view.read.result;
+	const compared = answer?.outcome === "read" ? answer.compared : shown;
+	// The same request while the comparison is: an open diff is not read again because the list was.
+	const request = useMemo(() => requestOf(compared), [requestOf, compared]);
 	// A diff shows only on the Changes tab.
-	return { request, read, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff };
+	return { request, read: view.read, uncommitted, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
 }
 
 /**

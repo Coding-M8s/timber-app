@@ -240,6 +240,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// The Changes tab has its own tests in file-changes-store.test.ts.
 		readFileChanges: async () => ({ outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "No base." }, hasCommit: true, operation: null, detached: false }),
 		readFileDiff: async () => ({ outcome: "read", file: null, diff: { kind: "unchanged" } }),
+		readChangedFile: async () => ({ outcome: "unavailable", message: "Nothing was read." }),
 		stageFiles: async () => ({ outcome: "refused", message: "Nothing was staged." }),
 		unstageFiles: async () => ({ outcome: "refused", message: "Nothing was unstaged." }),
 		discardFiles: async () => ({ outcome: "refused", message: "Nothing was discarded." }),

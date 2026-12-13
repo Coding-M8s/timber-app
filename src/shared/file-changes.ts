@@ -159,6 +159,18 @@ export type FileDiffResult =
 	| { outcome: "failed"; message: string };
 
 /**
+ * The whole text of one changed file, the new side of its diff, to fill in
+ * the unchanged lines between its hunks (see src/mainview/diff-unchanged.ts).
+ */
+export type ChangedFileTextResult =
+	| { outcome: "read"; text: string }
+	/** The file is not changed now in that area, its diff's new side is not the file on disk, or it is a link, binary, or too large. */
+	| { outcome: "unavailable"; message: string }
+	/** The repository is not in the app's list, Timber does not list the worktree, or its folder is gone. */
+	| { outcome: "not-listed"; message: string }
+	| { outcome: "failed"; message: string };
+
+/**
  * Global options for every query: paths are taken as they are, never as
  * patterns, so a file named `*` means that one file.
  */
@@ -689,4 +701,18 @@ export function filePathIn(worktree: string, relative: string): string {
 	const separator = backslashes ? "\\" : "/";
 	const base = worktree.endsWith(separator) ? worktree.slice(0, -1) : worktree;
 	return `${base}${separator}${backslashes ? relative.split("/").join("\\") : relative}`;
+}
+
+/**
+ * Whether the file on disk is the new side of this change's diff, so its
+ * unchanged lines can be read from it: everything compared with the files
+ * on disk, and a staged change while the same file has no unstaged edits.
+ * A deleted file has nothing to expand, and a conflict's combined diff
+ * numbers no lines.
+ */
+export function unchangedReadable(file: FileChange, listed: readonly FileChange[]): boolean {
+	if (file.kind === "deleted" || file.kind === "conflicted" || file.kind === "untracked" || file.kind === "type-changed") return false;
+	if (file.area === "unstaged" || file.area === "base") return true;
+	if (file.area !== "staged") return false;
+	return !listed.some(other => other.area === "unstaged" && other.path === file.path);
 }
