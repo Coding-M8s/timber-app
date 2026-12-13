@@ -56,6 +56,17 @@ export function sameAttention(left: Attention, right: Attention): boolean {
 		&& sameWorktrees(left.busy ?? [], right.busy ?? []);
 }
 
+/**
+ * The session the window just put in front of the person, or null: the one it
+ * shows now when the window shows with the focus, and it did not show that
+ * same session so before (issue 827). A change of busy worktrees alone, or of
+ * the selected worktree under the same chip, is not a session coming forward.
+ */
+export function openedSession(before: Attention, next: Attention): string | null {
+	if (!next.visible || !next.focused || next.session === null) return null;
+	return before.visible && before.focused && before.session === next.session ? null : next.session;
+}
+
 function sameWorktrees(left: readonly AttendedWorktree[], right: readonly AttendedWorktree[]): boolean {
 	return left.length === right.length && left.every((worktree, index) => worktree.repository === right[index]!.repository && worktree.worktree === right[index]!.worktree && worktree.id === right[index]!.id);
 }

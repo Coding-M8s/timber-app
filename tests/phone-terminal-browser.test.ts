@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -112,6 +112,10 @@ afterEach(async () => {
 	bridge = null;
 });
 
+/** The sessions the phone said it showed (issue 827), in order. */
+const seen: string[] = [];
+beforeEach(() => void (seen.length = 0));
+
 let stores = 0;
 /** The bridge as the main process starts it, over the terminal sessions, on a port and pairing it may reuse. */
 function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
@@ -142,6 +146,7 @@ function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
 		},
 		log: () => {},
 		pairing,
+		onSeen: session => void seen.push(session),
 	});
 	return { port: bridge.port, pairing, link: bridge.newOffer().link };
 }
@@ -278,6 +283,32 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		// Nothing the phone did changed the pseudo terminal's size.
 		expect(agent().sizes).toEqual([]);
 		expect(terminals.size(agentId)).toEqual({ cols: 100, rows: 30 });
+	});
+
+	test("tells the desktop the session is shown on open, after a reconnect, and when the page comes back, never while it is hidden (issue 827)", async () => {
+		const first = startBridge();
+		await openAgent(first.link);
+		await phone!.until(`document.querySelector(".stop") && !document.querySelector(".stop").disabled`, "the session was followed");
+		expect(seen).toEqual([agentId]);
+
+		// Hidden: coming back is told, hiding is not, and a reconnect while hidden says nothing.
+		const visibility = (state: string) => phone!.evaluate(`Object.defineProperty(document, "visibilityState", { value: ${JSON.stringify(state)}, configurable: true }), document.dispatchEvent(new Event("visibilitychange"))`);
+		await visibility("hidden");
+		await Bun.sleep(100);
+		expect(seen).toEqual([agentId]);
+		await visibility("visible");
+		for (let round = 0; round < 100 && seen.length < 2; round += 1) await Bun.sleep(20);
+		expect(seen).toEqual([agentId, agentId]);
+
+		// After a reconnect the screen follows again, and says so again.
+		bridge!.stop();
+		bridge = null;
+		await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "Not connected"`, "the screen said it lost the desktop");
+		startBridge({ port: first.port, pairing: first.pairing });
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		for (let round = 0; round < 200 && seen.length < 3; round += 1) await Bun.sleep(20);
+		expect(seen.length).toBeGreaterThanOrEqual(3);
+		expect(new Set(seen)).toEqual(new Set([agentId]));
 	});
 
 	test("after a reconnect the terminal shows one clean snapshot, with nothing repeated", async () => {

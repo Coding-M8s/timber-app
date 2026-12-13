@@ -11545,6 +11545,14 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   session)` whether that phone shows the session, and skips the phones that
   say yes; `answerShown`, which the bridge answers itself, carries the
   phone's answer back to a `shownAsked` event.
+  A session seen on the desktop (`openedSession` in `attend`) or on a phone
+  (the socket-kind `seeTerminal`) goes to `seen` on both runners, which
+  withdraws its notification and keeps it quiet until the session moves. The
+  phones' runner's withdrawal sends the `noticeCleared` event and, to phones
+  that declared `clears`, a clear push (`PhonePusher.clear`). At quit
+  `phonePush.stop()` runs first, so quitting clears nothing. `held()` of the
+  runner is what `readPush` answers. See
+  [Taking a notification back](phone.md#taking-a-notification-back-issue-827).
 - **`src/bun/phone-pairing.ts`.** The phone store. `phone.json` sits beside
   the settings file and holds the desktop's secret key, whether phones may
   connect, the paired devices (a SHA-256 hash of each token, never the
@@ -11777,7 +11785,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   without its handler being called.
 - **Live events (issue 452).** `bridge.send(event, data)` passes an event on,
   sealed, to every paired phone, never to a socket still pairing. The
-  events are the window's own, `terminalChanged` and `repositoryChanged`
+  events are the window's own, `terminalChanged` and `repositoryChanged`,
+  and `noticeCleared` (issue 827), which the window has no listener for, so
+  `onNoticeCleared` is part of `PhonePush` and not of the Engine
   (`PhoneEvents` in `src/shared/phone/methods.ts`), sent beside the window's
   `tell`, each in its own `try`, so a failure on one side never keeps the
   other from it. The page hears them through the Engine's own

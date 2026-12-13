@@ -8,6 +8,7 @@ import { pushTopic } from "../src/bun/web-push";
 import { createPhonePairing, phoneFilePath } from "../src/bun/phone-pairing";
 import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMessage } from "../src/bun/phone-push";
 import { b64url, fromB64url } from "../src/shared/phone/secure-channel";
+import { readPushSubscription } from "../src/shared/phone/push";
 import { createAlertRunner } from "../src/shared/status-notices";
 import type { TerminalSession } from "../src/shared/terminal";
 import type { PhonePushPayload } from "../src/shared/phone/push";
@@ -48,9 +49,10 @@ function makePhone() {
 	return { subscription: { endpoint: ENDPOINT, p256dh: b64url(uaPublic), auth: b64url(auth) }, open };
 }
 
-function setup(status = 201, { enabled = true, notify = true, notifyDone = false, notifyBell = false, withPhone = true, shows }: { enabled?: boolean; notify?: boolean; notifyDone?: boolean; notifyBell?: boolean; withPhone?: boolean; shows?: (id: string, session: string) => Promise<boolean> } = {}) {
+function setup(status = 201, { enabled = true, notify = true, notifyDone = false, notifyBell = false, withPhone = true, clears = false, gate = null, shows }: { enabled?: boolean; notify?: boolean; notifyDone?: boolean; notifyBell?: boolean; withPhone?: boolean; clears?: boolean; gate?: Promise<void> | null; shows?: (id: string, session: string) => Promise<boolean> } = {}) {
 	const own = mkdtempSync(join(folder, "case-"));
-	const pairing = createPhonePairing({ file: phoneFilePath(join(own, "settings.json")), desktopName: "desk" });
+	const file = phoneFilePath(join(own, "settings.json"));
+	const pairing = createPhonePairing({ file, desktopName: "desk" });
 	pairing.setEnabled(enabled);
 	pairing.setNotify(notify);
 	pairing.setNotifyDone(notifyDone);
@@ -58,7 +60,7 @@ function setup(status = 201, { enabled = true, notify = true, notifyDone = false
 	const offer = pairing.newOffer();
 	const device = pairing.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "iPhone", offer.token)!;
 	const phone = makePhone();
-	if (withPhone) pairing.setPush(device.id, phone.subscription);
+	if (withPhone) pairing.setPush(device.id, clears ? { ...phone.subscription, clears: true } : phone.subscription);
 	const calls: { url: string; init: RequestInit }[] = [];
 	const warned: string[] = [];
 	let changed = 0;
@@ -67,6 +69,7 @@ function setup(status = 201, { enabled = true, notify = true, notifyDone = false
 		pairing,
 		fetch: (async (url: string, init: RequestInit) => {
 			calls.push({ url, init });
+			if (gate !== null) await gate;
 			return new Response(null, { status: status_.value });
 		}) as unknown as typeof fetch,
 		now: () => 1_700_000_000_000,
@@ -75,7 +78,7 @@ function setup(status = 201, { enabled = true, notify = true, notifyDone = false
 		desktopName: "desk",
 		...(shows ? { shows } : {}),
 	});
-	return { pairing, device, phone, push, calls, warned, changed: () => changed, answer: (next: number) => void (status_.value = next) };
+	return { file, pairing, device, phone, push, calls, warned, changed: () => changed, answer: (next: number) => void (status_.value = next) };
 }
 
 describe("phoneAlertSettings", () => {
@@ -245,6 +248,17 @@ describe("a phone that shows the session", () => {
 	});
 });
 
+test("a phone that turned notifications on after the alert went out gets no clear for it (issue 827)", async () => {
+	const { push, calls, phone, pairing, device } = setup(201, { withPhone: false });
+	await push.notify(NOTICE);
+	pairing.setPush(device.id, { ...phone.subscription, clears: true });
+	await push.clear("s1");
+	expect(calls).toEqual([]);
+	await push.notify(NOTICE);
+	await push.clear("s1");
+	expect(calls).toHaveLength(2);
+});
+
 describe("the alert runner wired to the push, as the main process does", () => {
 	const FEATURE = "/work/timber-worktrees/feat-login";
 	const session = (status: NonNullable<TerminalSession["status"]> | null): TerminalSession => ({
@@ -254,7 +268,7 @@ describe("the alert runner wired to the push, as the main process does", () => {
 	const marked = (state: "working" | "blocked") => ({ state, kind: state === "blocked" ? "permission" : null, progress: null, app: null, title: null, message: state === "blocked" ? "approve Write: src/a.ts" : null }) as const;
 
 	/** One runner as index.ts makes it: the window's attention does not matter, only the phones' two switches. */
-	function wired(options: { notify: boolean }) {
+	function wired(options: { notify: boolean; clears?: boolean }) {
 		const made = setup(201, options);
 		const pushes: Promise<void>[] = [];
 		const runner = createAlertRunner({
@@ -262,6 +276,7 @@ describe("the alert runner wired to the push, as the main process does", () => {
 			settings: () => phoneAlertSettings(made.pairing),
 			act: action => {
 				if (action.kind === "show") pushes.push(made.push.notify(action.notice));
+				if (action.kind === "withdraw") pushes.push(made.push.clear(action.session));
 			},
 		});
 		return { ...made, runner, settled: () => Promise.all(pushes) };
@@ -276,6 +291,31 @@ describe("the alert runner wired to the push, as the main process does", () => {
 		await settled();
 		expect(calls).toHaveLength(1);
 		expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: "Codex needs you", body: "In feat-login: approve Write: src/a.ts", session: "s1" });
+		runner.stop();
+	});
+
+	test("seen, or no longer needing the person, takes the push back once, and a session left alone is not touched (issue 827)", async () => {
+		const { runner, calls, phone, settled } = wired({ notify: true, clears: true });
+		runner.changed({ id: "s1", session: session(marked("working")) });
+		runner.changed({ id: "s1", session: session(marked("blocked")) });
+		runner.changed({ id: "s2", session: { ...session(marked("working")), id: "s2" } });
+		runner.changed({ id: "s2", session: { ...session(marked("blocked")), id: "s2" } });
+		await settled();
+		expect(calls).toHaveLength(2);
+		runner.seen("s1");
+		runner.seen("s1");
+		await settled();
+		expect(calls).toHaveLength(3);
+		expect(phone.open(calls[2]!.init.body as Uint8Array)).toMatchObject({ clear: true, session: "s1" });
+		// Its status holds, so seen stays quiet: no new push and no second clear.
+		runner.changed({ id: "s1", session: session(marked("blocked")) });
+		await settled();
+		expect(calls).toHaveLength(3);
+		// The other leaves Needs you: its push is taken back.
+		runner.changed({ id: "s2", session: { ...session(marked("working")), id: "s2" } });
+		await settled();
+		expect(calls).toHaveLength(4);
+		expect(phone.open(calls[3]!.init.body as Uint8Array)).toMatchObject({ clear: true, session: "s2" });
 		runner.stop();
 	});
 
@@ -468,6 +508,153 @@ describe("the bell limiter (issue 825)", () => {
 		expect(limiter.rang(shell, true, 1)).not.toBeNull();
 		limiter.changed({ id: "t1", session: { ...({} as TerminalSession) } });
 		expect(limiter.rang(shell, true, 2)).toBeNull();
+	});
+});
+
+describe("taking a notification back (issue 827)", () => {
+	const OTHER = { session: "s2", title: "Codex needs you", body: "In other: approve" };
+
+	test("a clear goes only to a phone that was sent that alert and declared it takes clears, to the alert's topic, and once", async () => {
+		const { push, calls, phone } = setup(201, { clears: true });
+		await push.notify(NOTICE);
+		await push.clear("s1");
+		expect(calls).toHaveLength(2);
+		expect(calls[1]!.url).toBe(ENDPOINT);
+		expect(calls[1]!.init.headers).toMatchObject({ Topic: (calls[0]!.init.headers as Record<string, string>).Topic });
+		const clear = phone.open(calls[1]!.init.body as Uint8Array);
+		expect(clear).toMatchObject({ v: 1, clear: true, session: "s1" });
+		expect(typeof clear.title).toBe("string");
+		expect(typeof clear.body).toBe("string");
+		await push.clear("s1");
+		expect(calls).toHaveLength(2);
+	});
+
+	test("a phone that did not declare it, such as an iPhone, is never sent a clear", async () => {
+		const { push, calls } = setup(201);
+		await push.notify(NOTICE);
+		await push.clear("s1");
+		expect(calls).toHaveLength(1);
+	});
+
+	test("another session's alert is left alone, and a session never alerted sends nothing", async () => {
+		const { push, calls, phone } = setup(201, { clears: true });
+		await push.notify(NOTICE);
+		await push.notify(OTHER);
+		await push.clear("s3");
+		expect(calls).toHaveLength(2);
+		await push.clear("s2");
+		expect(calls).toHaveLength(3);
+		expect(phone.open(calls[2]!.init.body as Uint8Array)).toMatchObject({ clear: true, session: "s2" });
+		await push.clear("s1");
+		expect(calls).toHaveLength(4);
+		expect(phone.open(calls[3]!.init.body as Uint8Array)).toMatchObject({ clear: true, session: "s1" });
+	});
+
+	test("a phone whose alert failed, and one whose subscription was dropped or made again without clears, gets none", async () => {
+		const failing = setup(500, { clears: true });
+		await failing.push.notify(NOTICE);
+		await failing.push.clear("s1");
+		expect(failing.calls).toHaveLength(1);
+		const changed = setup(201, { clears: true });
+		await changed.push.notify(NOTICE);
+		changed.pairing.setPush(changed.device.id, changed.phone.subscription);
+		await changed.push.clear("s1");
+		expect(changed.calls).toHaveLength(1);
+		const dropped = setup(201, { clears: true });
+		await dropped.push.notify(NOTICE);
+		dropped.pairing.setPush(dropped.device.id, null);
+		await dropped.push.clear("s1");
+		expect(dropped.calls).toHaveLength(1);
+	});
+
+	test("nothing is sent with either switch off, to a revoked phone, or after stop", async () => {
+		for (const turnOff of [(made: ReturnType<typeof setup>) => made.pairing.setNotify(false), (made: ReturnType<typeof setup>) => made.pairing.setEnabled(false), (made: ReturnType<typeof setup>) => made.pairing.revoke(made.device.id), (made: ReturnType<typeof setup>) => made.push.stop()]) {
+			const made = setup(201, { clears: true });
+			await made.push.notify(NOTICE);
+			turnOff(made);
+			await made.push.clear("s1");
+			expect(made.calls).toHaveLength(1);
+		}
+	});
+
+	test("a clear never overtakes the alert still being sent", async () => {
+		let release = () => {};
+		const gate = new Promise<void>(resolve => void (release = resolve));
+		const { push, calls, phone } = setup(201, { clears: true, gate });
+		const alert = push.notify(NOTICE);
+		const clear = push.clear("s1");
+		await new Promise(resolve => setTimeout(resolve, 20));
+		expect(calls).toHaveLength(1);
+		release();
+		await Promise.all([alert, clear]);
+		expect(calls).toHaveLength(2);
+		expect(phone.open(calls[0]!.init.body as Uint8Array)).toMatchObject({ title: NOTICE.title });
+		expect(phone.open(calls[1]!.init.body as Uint8Array)).toMatchObject({ clear: true });
+	});
+
+	test("a failed clear warns without the endpoint and never throws, and a 410 drops the phone", async () => {
+		const made = setup(201, { clears: true });
+		await made.push.notify(NOTICE);
+		made.answer(500);
+		await made.push.clear("s1");
+		expect(made.warned).toHaveLength(1);
+		expect(made.warned[0]).not.toContain("push.example");
+		const gone = setup(201, { clears: true });
+		await gone.push.notify(NOTICE);
+		gone.answer(410);
+		await gone.push.clear("s1");
+		expect(gone.pairing.pushTargets()).toEqual([]);
+		expect(gone.changed()).toBe(1);
+	});
+
+	test("one clear takes back a session's alert and its bell, and a bell alone goes to the bell's own topic (issue 825)", async () => {
+		const topic = (call: { init: RequestInit }) => (call.init.headers as Record<string, string>).Topic;
+		const both = setup(201, { clears: true, notifyBell: true });
+		await both.push.notify(NOTICE, "bell");
+		await both.push.notify(NOTICE);
+		await both.push.notify(NOTICE, "bell");
+		await both.push.clear("s1");
+		expect(both.calls).toHaveLength(4);
+		expect(topic(both.calls[3]!)).toBe(pushTopic("s1"));
+		const alone = setup(201, { clears: true, notify: false, notifyBell: true });
+		await alone.push.notify(NOTICE, "bell");
+		await alone.push.clear("s1");
+		expect(alone.calls).toHaveLength(2);
+		expect(topic(alone.calls[1]!)).toBe(pushTopic("s1:bell"));
+	});
+
+	test("a phone that showed the session was not alerted, so it gets no clear (issue 826)", async () => {
+		const { push, calls } = setup(201, { clears: true, shows: async () => true });
+		await push.notify(NOTICE);
+		await push.clear("s1");
+		expect(calls).toEqual([]);
+	});
+
+	test("a bell is held until its session is seen or gone", () => {
+		const limiter = createBellLimiter();
+		const shell = { id: "t1", name: "Terminal", path: "/work/a" };
+		limiter.rang(shell, false, 0);
+		expect(limiter.held()).toEqual([]);
+		limiter.rang(shell, true, 0);
+		limiter.rang({ ...shell, id: "t2" }, true, 0);
+		expect(limiter.held()).toEqual(["t1", "t2"]);
+		expect(limiter.seen("t1")).toBe(true);
+		expect(limiter.seen("t1")).toBe(false);
+		limiter.changed({ id: "t2", session: null });
+		expect(limiter.held()).toEqual([]);
+	});
+
+	test("the declaration is kept only when exactly true, stored, and compared", () => {
+		const { subscription } = makePhone();
+		expect(readPushSubscription({ ...subscription, clears: true }).clears).toBe(true);
+		for (const value of [false, "true", 1, null]) expect("clears" in readPushSubscription({ ...subscription, clears: value })).toBe(false);
+		expect("clears" in readPushSubscription(subscription)).toBe(false);
+		const made = setup(201, { clears: true });
+		expect(made.pairing.pushTargets()[0]!.subscription.clears).toBe(true);
+		const again = createPhonePairing({ file: made.file, desktopName: "desk" });
+		expect(again.pushTargets()[0]!.subscription.clears).toBe(true);
+		const plain = setup(201);
+		expect("clears" in createPhonePairing({ file: plain.file, desktopName: "desk" }).pushTargets()[0]!.subscription).toBe(false);
 	});
 });
 

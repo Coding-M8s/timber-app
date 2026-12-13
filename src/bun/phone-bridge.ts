@@ -101,6 +101,10 @@ export interface PhoneBridgeOptions {
 	pairing: PhonePairing;
 	/** A phone connected, disconnected, paired, or was removed. */
 	onChange?: () => void;
+	/** A phone shows this session (issue 827), so its notification is taken back. */
+	onSeen?: (session: string) => void;
+	/** The sessions that need the person now and were not seen, for `readPush` (issue 827), or null while that is not known yet. Null when left out. */
+	held?: () => string[] | null;
 	/** The terminal sessions, for following them. Without it, every subscribe answers that the session is gone. */
 	terminals?: PhoneTerminalSource;
 	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
@@ -348,7 +352,7 @@ type Socket = ServerWebSocket<SocketState>;
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
 
 export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
-	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT, shownTimeoutMs = SHOWN_TIMEOUT_MS } = options;
+	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT, shownTimeoutMs = SHOWN_TIMEOUT_MS, onSeen, held } = options;
 	checkHandlers(handlers);
 	const files = pageFiles(pageFolder);
 	const build = options.build ?? pageBuild(pageFolder);
@@ -513,7 +517,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** What a phone needs to turn notifications on: the desktop's key, whether it notifies, and this phone's own subscription. */
 	function readPush(socket: Socket): PushState {
 		const subscribed = pairing.pushTargets().some(target => target.id === socket.data.deviceId);
-		return { key: pairing.vapidKeys().publicKey, enabled: phonesNotified(pairing), subscribed };
+		return { key: pairing.vapidKeys().publicKey, enabled: phonesNotified(pairing), subscribed, held: held?.() ?? null };
 	}
 
 	/** Keep this phone's subscription, or drop it with null. The one already kept saves nothing and tells nobody. Answers whether the window should be told. */
@@ -533,6 +537,10 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		}
 		if (method === "answerShown") return reply({ id: request, result: answerShown(socket, params as { ask: number; shown: boolean }) });
 		try {
+			if (method === "seeTerminal") {
+				onSeen?.(params as string);
+				return reply({ id: request, result: null });
+			}
 			if (method === "readPush") return reply({ id: request, result: readPush(socket) });
 			if (method === "setPush") {
 				const changed = setPush(socket, params as PushSubscriptionData | null);

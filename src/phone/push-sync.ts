@@ -11,6 +11,34 @@ import { resubscribeStep } from "./push-state";
 
 type PushEngine = Pick<PhoneEngine, "readPush" | "setPush">;
 
+/** Close this session's notifications on this phone (issue 827). Never throws. */
+export async function closeNotice(push: BrowserPush, session: string): Promise<void> {
+	await push.clearNotices(each => each === session).catch(() => undefined);
+}
+
+/** Close the notifications the desktop no longer holds, from what it says it holds. Nothing while it does not know yet. Never throws. */
+async function closeUnheldBy(push: BrowserPush, state: PushState): Promise<void> {
+	const { held } = state;
+	if (held === null) return;
+	await push.clearNotices(session => !held.includes(session)).catch(() => undefined);
+}
+
+/**
+ * Read what the desktop still holds and close every other session's notification here, for a notification a push or an
+ * event missed (the phone was off, or the clear was not sent). Done whether or not the desktop notifies. When the desktop
+ * does not answer, nothing is closed.
+ */
+export async function closeUnheld(engine: Pick<PhoneEngine, "readPush">, push: BrowserPush): Promise<void> {
+	if (!push.availability().ok) return;
+	let state: PushState;
+	try {
+		state = await engine.readPush();
+	} catch {
+		return;
+	}
+	await closeUnheldBy(push, state);
+}
+
 /** What the page knows after a connect: the desktop's answer (null when it gave none), and whether this phone holds a subscription. */
 export interface PushSync {
 	state: PushState | null;
@@ -40,6 +68,7 @@ export async function syncPush(engine: PushEngine, push: BrowserPush): Promise<P
 	} catch {
 		return { state: null, held: (await push.subscription().catch(() => null)) !== null };
 	}
+	await closeUnheldBy(push, state);
 	const held = await push.subscription().catch(() => null);
 	const step = resubscribeStep(state, held, push.permission());
 	try {

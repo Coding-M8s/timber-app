@@ -308,7 +308,11 @@ whether it notifies (Let phones connect is on with any of the three Notify
 phones settings, issue 825), and whether it holds this phone's subscription, and
 `setPush`, which stores this phone's subscription or removes it (null). Both
 answer for the asking phone only. `setPush` is a write, marked `writes:
-true`.
+true`. `readPush` also lists `held`, the sessions with an alert that was not
+seen (see [Taking a notification back](#taking-a-notification-back-issue-827)).
+Issue 827 adds `seeTerminal`, which says this phone shows a session and answers
+null. The bridge answers it, and it is a write, since it takes the session's
+notification back.
 Issue 822 adds five reads for the file browser: `listWorktreeFolder`,
 `listWorktreeFiles`, `readWorktreeFile`, `readImageFile`, and
 `readShowIgnoredFiles`. They are the window's own calls, taken only in the
@@ -1826,7 +1830,9 @@ app has to be running: nothing is pushed while it is closed.
 - Headers: `TTL` 3600 seconds, `Urgency` high, and a `Topic` made from a hash
   of the session id, so an undelivered push for the same session is replaced.
   A bell's topic is `<session>:bell`, so it never replaces a Needs you push for
-  the same session, which agents often follow with a bell as they block.
+  the same session, which agents often follow with a bell as they block. A
+  clear (see "Taking a notification back") uses the topic of the alert it takes
+  back.
 - The payload is JSON `{ v: 1, title, body, session }`, kept under 3900 bytes.
   The title and body are the desktop notification's: the agent, its status,
   the worktree folder, and the agent's short message (not for Done). A bell's
@@ -1834,7 +1840,7 @@ app has to be running: nothing is pushed while it is closed.
   you payload is unchanged. The service worker shows a bell with the tag
   `<session>:bell`, so it does not replace a Needs you notification either,
   while `data.session` stays the plain session id and a tap opens it. An
-  unknown or malformed `kind` reads as absent.
+  unknown or malformed `kind` reads as absent. A clear adds `clear: true`.
 - A 404 or 410 from the service drops that phone's subscription. A 403 does
   not: Apple and Google answer it for a bad or expired token too, as with a
   wrong clock on the desktop, so Timber warns and keeps the subscription. A
@@ -1842,7 +1848,8 @@ app has to be running: nothing is pushed while it is closed.
   every connect and subscribes again. Failures are warned about without the endpoint, which is a
   capability URL and is never logged. Requests follow no redirects and time
   out after 15 seconds.
-- Each paired device may carry `push` (endpoint, `p256dh`, `auth`). Setting
+- Each paired device may carry `push` (endpoint, `p256dh`, `auth`, and, from
+  issue 827, `clears: true` when the phone's worker takes a clear). Setting
   one removes the same endpoint from any other device. Revoke removes the
   device and so its subscription, and a revoked phone is never pushed.
   Disconnect on the phone tells the desktop to drop the subscription (best
@@ -1862,7 +1869,13 @@ app has to be running: nothing is pushed while it is closed.
 scope `./` and served with `Cache-Control: no-store`.
 
 - It shows a notification for every push, even one it cannot read: "Timber",
-  "An agent needs you." Safari revokes a subscription after silent pushes.
+  "An agent needs you." Safari revokes a subscription after pushes that show
+  nothing. The one exception is a readable push with `clear: true` and a
+  session, which closes that session's notifications and shows none. It reads
+  the shown notifications without a tag, since tags are not reliable on iOS,
+  and closes those whose data names that session. `pushStep` in
+  `src/phone/push-notice.ts` decides; a clear with no session shows the
+  generic notification.
 - It has no fetch handler and caches no page.
 - On a tap it saves the session id in the Cache API (cache `timber-push`),
   then focuses an open window and posts it a message, or opens the page.
@@ -1871,6 +1884,45 @@ scope `./` and served with `Cache-Control: no-store`.
   session's worktree with that session's terminal. A session no longer there
   opens Workspace.
 - A test notification opens the page only.
+
+### Taking a notification back (issue 827)
+
+A notification goes from every phone when its session is seen anywhere, or
+stops needing you.
+
+- **Seen.** A session opened on the desktop (a session coming forward in a
+  window that shows with focus, by `openedSession` in
+  `src/shared/attention.ts`; a change of busy worktrees alone does not count)
+  or shown on any phone (the Terminal screen calls `seeTerminal` on open,
+  after each reconnect, and each time the page comes back, never while it is
+  hidden) clears its notification on the desktop and on every phone. A seen
+  session is not told about again while its status holds; it is when it moves
+  away and back.
+- **A bell (issue 825)** is no status, so `createBellLimiter` keeps which
+  sessions' bells were not seen. Seeing the session takes its bell back.
+- **Stops needing you.** When the phones' alert runner withdraws a
+  notification, because the session left Needs you or Done, the desktop clears it too, and
+  the session's bell with it.
+- **How a phone hears it.** A connected page gets the `noticeCleared` event
+  (`{ session }`) and closes that session's notifications, using the worker's
+  registration (it never registers one). The page also closes every
+  notification whose session is not in `held` from `readPush` (the sessions
+  that need you, were pushed as Done, or rang their bell, and were not seen),
+  on every connect
+  and when it comes back to the front, whether or not the desktop notifies.
+  When `readPush` fails, or `held` is null because the desktop is starting and
+  has not taken over its kept sessions yet, it closes nothing.
+- **A clear push.** `PhonePusher.clear` sends a payload with `clear: true`,
+  once for all of a session's alerts, only to a phone that was sent that session's alert and whose
+  subscription says `clears`. The page says so only for the push service of
+  Chromium browsers on Android (host `fcm.googleapis.com`, `takesClears` in
+  `src/phone/push-state.ts`). Apple, Mozilla, and anything else are never sent
+  one, and neither is a phone with the old worker, which would show it as "An
+  agent needs you." Nothing is sent with Let phones connect or all the
+  Notify phones settings off, to a revoked phone, or after quit. The pushes of one session go out in order, so a clear
+  never overtakes an alert still being sent. The record of who was alerted is
+  in memory only.
+- **Quitting clears nothing.** The sessions may live on in the session host.
 
 ### Setting up
 
@@ -1901,8 +1953,20 @@ Android (Chrome):
 
 ### Known gaps
 
-- A notification that was delivered is not taken back when its session stops
-  needing you.
+- An iPhone, or any browser not on Google's push service, with Timber closed
+  keeps the notification until Timber is next opened there. Safari revokes a
+  subscription whose pushes show nothing, so no clear push is sent (see
+  [Meet Web Push](https://webkit.org/blog/12945/meet-web-push/) and
+  [WebKit bug 248309](https://bugs.webkit.org/show_bug.cgi?id=248309)).
+- Chrome may show its own generic notification once its allowance for pushes
+  that show nothing is spent.
+- A desktop restart forgets which Done and bell notifications were not seen, so
+  a phone closes them when Timber is next opened on it.
+- A desktop restart forgets which phones were alerted, so the clear push is not
+  sent then. The phone clears when Timber is next opened on it.
+- Whether an iPhone closes a shown notification from the page is reported by
+  users to work from about iOS 18. That is unverified.
+- No real phone was tested for any of this.
 - When Disconnect cannot reach the desktop in time, the phone still
   unsubscribes, but the desktop keeps the dead subscription and shows
   "Notifications on" until its next push is answered 404 or 410. Nothing

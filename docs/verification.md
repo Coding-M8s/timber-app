@@ -15726,3 +15726,48 @@ Run on 2026-12-14, Linux x64. The full suite was not run.
   mark, "Crashed. Exited with code 1", and one "Setup crashed" alert, while
   a successful one shows none.
 - Not tried in the desktop window or `bun run dev:web` by hand.
+
+## Phone: a seen notification clears on every device (issue 827)
+
+Run on 2026-12-13, Linux x64 (Fedora 44):
+
+- `bun run test` of 17 files (status-alerts, status-hooks, watched-attention,
+  phone-push, phone-pairing, phone-bridge, phone-protocol,
+  phone-socket-engine, phone-demo-engine, phone-push-state,
+  phone-push-notice, phone-sw-build, phone-handlers, phone-mock,
+  alert-actions, desktop-notices, and phone-terminal-browser, which runs in
+  headless Chrome): 351 pass, 0 fail. `bun run typecheck`, `bun run
+  typecheck:desktop` (which covers `src/bun/index.ts`), `bun run
+  check:fallow:quick`, and `bunx --no-install fallow audit --base
+  origin/main` passed. The full suite was not run.
+- The tests fail when the code is broken on purpose: clears sent to phones
+  that did not declare them or were not sent the alert, a clear that does not
+  wait for its alert, a seen session that is not kept as seen, any window
+  report counted as opening a session, the worker or the page closing every
+  session's notification, and the bridge dropping `seeTerminal`.
+- The built `sw.js` in headless Chrome 157, by a script that is not in the
+  repository: push events fired inside the worker showed five sessions'
+  notifications, and each clear closed only its own session's. A clear for an
+  unknown session closed none. DevTools' own push delivery dropped every push
+  after the third, plain alerts included, so the events were fired directly.
+- After the rebase onto issues 825 and 826, on 2026-12-14: a Done
+  notification and a bell not seen yet stay on a phone that opens Timber, and
+  seeing the session takes back its bell too. `bun run test` of 15 files:
+  372 pass, 0 fail. Both typechecks and `bun run check:fallow:quick` passed.
+  The wiring of the bell in `src/bun/index.ts` was typechecked only.
+
+Not tried on a real phone, so which phones can take back a shown notification
+is not confirmed. No push went through Google's or Apple's service. To try,
+with "Notify this phone" on and Timber closed on the phone:
+
+1. Let a session need you, so the phone shows its notification, and a second
+   session too.
+2. Open the first on the desktop. An Android phone in Chrome should drop that
+   notification only. An iPhone should keep it.
+3. Open Timber on the iPhone. The first session's notification should go, and
+   the second's should stay.
+4. On Android, repeat steps 1 and 2 about ten times with one session only.
+   Each clear then leaves no Timber notification, which Chrome counts as a push
+   that showed nothing. Note whether Chrome shows a notification of its own.
+5. Answer the second session on the desktop. Its notification should go the
+   same way.

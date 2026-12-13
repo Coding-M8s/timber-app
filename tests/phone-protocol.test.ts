@@ -27,7 +27,7 @@ describe("the messages between the phone and the desktop", () => {
 });
 
 describe("the allowlist", () => {
-	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, a sideways phone's lent columns (issue 862), the issue and branch reads and open of issue 821, the reads and Fetch now of issue 464, the pull request comments of issue 819, the file browser's reads (issue 822), and this phone's push (issue 460), saying whether it shows a session (issue 826), and only typing, those writes, Fetch now, and setPush write", () => {
+	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, a sideways phone's lent columns (issue 862), the issue and branch reads and open of issue 821, the reads and Fetch now of issue 464, the pull request comments of issue 819, the file browser's reads (issue 822), and this phone's push (issue 460), saying whether it shows a session (issue 826), seeing a session (issue 827), and only typing, those writes, Fetch now, seeing a session, and setPush write", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
 			"answerShown",
 			"commitStaged",
@@ -68,6 +68,7 @@ describe("the allowlist", () => {
 			"rebaseWorktree",
 			"runSyncAction",
 			"searchIssues",
+			"seeTerminal",
 			"setPush",
 			"setWorktreeTag",
 			"stageFiles",
@@ -87,6 +88,7 @@ describe("the allowlist", () => {
 			"openWorktree",
 			"rebaseWorktree",
 			"runSyncAction",
+			"seeTerminal",
 			"setPush",
 			"setWorktreeTag",
 			"stageFiles",

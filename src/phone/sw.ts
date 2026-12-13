@@ -1,9 +1,11 @@
 /// <reference lib="webworker" />
-import { OPEN_CACHE, OPEN_REQUEST, noticeFor, sessionOf, tapStep } from "./push-notice";
+import { OPEN_CACHE, OPEN_REQUEST, pushStep, sessionOf, tapStep, withSession } from "./push-notice";
 
 /**
  * The phone page's service worker (issue 460, see docs/phone.md): it shows a
- * notification for every push and, on a tap, brings the page to the session.
+ * notification for every push, except a clear (issue 827) from a desktop that
+ * takes a session's notification back, and, on a tap, brings the page to the
+ * session.
  * It has no fetch handler and caches no page. Its decisions are in
  * push-notice.ts, which only this file imports.
  */
@@ -13,10 +15,13 @@ declare const self: ServiceWorkerGlobalScope;
 self.addEventListener("install", () => void self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
-// Always a notification, even for data it cannot read: Safari revokes a subscription after a silent push.
+// A notification, even for data it cannot read: Safari revokes a subscription after a silent push. Only a clear shows
+// none, and the desktop sends one only to a phone that said it takes it (Google's push service, which allows a few).
 self.addEventListener("push", event => {
-	const { title, options } = noticeFor(event.data === null ? null : event.data.text());
-	event.waitUntil(self.registration.showNotification(title, options));
+	const step = pushStep(event.data === null ? null : event.data.text());
+	if (step.kind === "show") return event.waitUntil(self.registration.showNotification(step.notice.title, step.notice.options));
+	// No tag: the tag of a notification is not reliable on every phone, so the session in its data decides.
+	event.waitUntil(self.registration.getNotifications().then(shown => withSession(shown, step.session).forEach(each => each.close())));
 });
 
 self.addEventListener("notificationclick", event => {

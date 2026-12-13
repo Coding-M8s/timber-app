@@ -30,6 +30,7 @@ interface ReadPayload {
 	body: string;
 	session: string | null;
 	kind: "bell" | null;
+	clear: boolean;
 }
 
 /** The desktop's payload (src/shared/phone/push.ts) from the bytes' text, or null when it is not one. */
@@ -40,10 +41,10 @@ function readPayload(text: string): ReadPayload | null {
 	} catch {
 		return null;
 	}
-	const { v, title, body, session, kind } = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+	const { v, title, body, session, kind, clear } = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
 	if (v !== 1 || typeof title !== "string" || typeof body !== "string") return null;
 	if (session !== null && typeof session !== "string") return null;
-	return { title, body, session, kind: kind === "bell" ? "bell" : null };
+	return { title, body, session, kind: kind === "bell" ? "bell" : null, clear: clear === true };
 }
 
 /** The notification for a push whose data reads as `text` (null when it had none). Always one, readable or not. */
@@ -57,6 +58,25 @@ export function noticeFor(text: string | null): Notice {
 		// A bell has its own tag, so it never replaces a Needs you notification for the same session (issue 825).
 		options: { body: shown.body, tag: session === null ? TEST_TAG : shown.kind === "bell" ? `${session}:bell` : session, renotify: true, data: { session }, icon: ICON },
 	};
+}
+
+/** What a push does (issue 827): take a session's notifications back, or show one. */
+export type PushStep = { kind: "clear"; session: string } | { kind: "show"; notice: Notice };
+
+/**
+ * What a push does. A readable one that says `clear` for a session takes that session's notifications back and shows
+ * nothing; anything else, even a clear with no session to name, shows a notification, since Safari revokes a
+ * subscription whose pushes show nothing.
+ */
+export function pushStep(text: string | null): PushStep {
+	const read = text === null ? null : readPayload(text);
+	if (read !== null && read.clear && read.session !== null && read.session !== "") return { kind: "clear", session: read.session };
+	return { kind: "show", notice: noticeFor(text) };
+}
+
+/** The notifications among `shown` that carry this session, and no others. */
+export function withSession<Shown extends { data: unknown }>(shown: readonly Shown[], session: string): Shown[] {
+	return shown.filter(each => sessionOf(each.data) === session);
 }
 
 /** The session a notification carries in its data, or null. */

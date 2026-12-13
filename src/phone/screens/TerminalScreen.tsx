@@ -105,9 +105,11 @@ function Notices({ live, notice }: { live: boolean; notice: string | null }) {
 /**
  * Follows the session while the page can, and again whenever the engine or the connection changes (each reconnect
  * makes a new engine): every part goes through one feed, so the screen shows one clean copy, never a part twice.
+ * A session on screen is also a seen one (`useSeen`).
  */
 function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number): FollowState {
 	const [follow, setFollow] = useState<FollowState>({ kind: "waiting" });
+	useSeen(engine, id, live);
 	const feed = useMemo(() => drawing === null ? null : createTerminalFeed(drawing), [drawing]);
 	useEffect(() => {
 		if (!live || feed === null || drawing === null) return;
@@ -144,6 +146,22 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 		};
 	}, [engine, id, live, feed, drawing, refresh]);
 	return follow;
+}
+
+/**
+ * Tells the desktop this phone shows the session (issue 827), so its notification goes from every phone: on open, after
+ * each reconnect (a new engine), and each time the page comes back to the front, never while the page is hidden.
+ */
+function useSeen(engine: PhoneEngine, id: string, live: boolean): void {
+	useEffect(() => {
+		if (!live) return;
+		const see = () => {
+			if (document.visibilityState === "visible") engine.seeTerminal(id);
+		};
+		see();
+		document.addEventListener("visibilitychange", see);
+		return () => document.removeEventListener("visibilitychange", see);
+	}, [engine, id, live]);
 }
 
 /** Keeps a tap on a key from taking focus off the field, so the phone's keyboard stays up. */

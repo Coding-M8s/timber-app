@@ -249,7 +249,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runSyncAction", "setPush", "setWorktreeTag", "stageFiles", "unstageFiles", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runSyncAction", "seeTerminal", "setPush", "setWorktreeTag", "stageFiles", "unstageFiles", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -944,11 +944,60 @@ describe("terminals on a phone (issue 450)", () => {
 		started.pairing.setEnabled(true);
 		const client = await connect(started.socketUrl, scan(started));
 		const key = started.pairing.vapidKeys().publicKey;
-		expect(await client.ask("readPush")).toEqual({ id: 1, result: { key, enabled: false, subscribed: false } });
+		expect(await client.ask("readPush")).toEqual({ id: 1, result: { key, enabled: false, subscribed: false, held: null } });
 		started.pairing.setNotify(true);
-		expect(await client.ask("readPush")).toEqual({ id: 2, result: { key, enabled: true, subscribed: false } });
+		expect(await client.ask("readPush")).toEqual({ id: 2, result: { key, enabled: true, subscribed: false, held: null } });
 		started.pairing.setEnabled(false);
-		expect(await client.ask("readPush")).toEqual({ id: 3, result: { key, enabled: false, subscribed: false } });
+		expect(await client.ask("readPush")).toEqual({ id: 3, result: { key, enabled: false, subscribed: false, held: null } });
+	});
+
+	test("readPush says which sessions still need the person, from the desktop's own view (issue 827)", async () => {
+		let held = ["s1", "s2"];
+		const started = start({ held: () => held });
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("readPush")).toMatchObject({ result: { held: ["s1", "s2"] } });
+		held = [];
+		expect(await client.ask("readPush")).toMatchObject({ result: { held: [] } });
+	});
+
+	test("seeTerminal tells the desktop this phone shows the session, answers null, and takes only a session id (issue 827)", async () => {
+		const seen: string[] = [];
+		const started = start({ onSeen: session => seen.push(session) });
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("seeTerminal", "s1")).toEqual({ id: 1, result: null });
+		expect(seen).toEqual(["s1"]);
+		expect(await client.ask("seeTerminal", "")).toMatchObject({ error: "seeTerminal was asked with what it does not take." });
+		expect(await client.ask("seeTerminal", 7)).toMatchObject({ error: "seeTerminal was asked with what it does not take." });
+		expect(seen).toEqual(["s1"]);
+		// With no listener, it still answers.
+		const quiet = start();
+		const other = await connect(quiet.socketUrl, scan(quiet));
+		expect(await other.ask("seeTerminal", "s1")).toEqual({ id: 1, result: null });
+	});
+
+	test("noticeCleared goes to every paired phone, and carries only the session (issue 827)", async () => {
+		const started = start();
+		const first = await connect(started.socketUrl, scan(started));
+		const second = await connect(started.socketUrl, scan(started));
+		started.bridge.send("noticeCleared", { session: "s1" });
+		expect(await first.read()).toEqual({ event: "noticeCleared", data: { session: "s1" } });
+		expect(await second.read()).toEqual({ event: "noticeCleared", data: { session: "s1" } });
+	});
+
+	test("a subscription that says its worker takes clears keeps it, and sending it again without is a change", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		const pair = createECDH("prime256v1");
+		pair.generateKeys();
+		const subscription = { endpoint: "https://fcm.googleapis.com/abc", p256dh: b64url(new Uint8Array(pair.getPublicKey())), auth: b64url(new Uint8Array(16).fill(3)) };
+		await client.ask("setPush", { ...subscription, clears: true });
+		expect(started.pairing.pushTargets()[0]!.subscription.clears).toBe(true);
+		const told = started.changes.length;
+		await client.ask("setPush", { ...subscription, clears: true });
+		expect(started.changes.length).toBe(told);
+		await client.ask("setPush", subscription);
+		expect(started.changes.length).toBeGreaterThan(told);
+		expect("clears" in started.pairing.pushTargets()[0]!.subscription).toBe(false);
 	});
 
 	test("readPush says enabled for any one trigger alone, so a phone can subscribe, and never without Let phones connect (issue 825)", async () => {

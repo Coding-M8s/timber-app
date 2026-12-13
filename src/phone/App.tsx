@@ -14,7 +14,7 @@ import { type Connection, type SocketEngine, createSocketEngine } from "./socket
 import { TAKEN_OVER_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { usePush } from "./use-push";
-import { stopPush } from "./push-sync";
+import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
@@ -234,6 +234,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 			token: saved.deviceToken,
 			name: phoneName(navigator.userAgent),
 			build,
+			onSeen: session => void closeNotice(platform.push, session),
 		});
 		engine.current = next;
 		watchConnection(phone, platform, next);
