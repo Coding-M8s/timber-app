@@ -568,7 +568,7 @@ function worktreeScreen({ phone, platform, appearance, reload }: ScreenView, scr
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} dictation={platform.dictation} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */

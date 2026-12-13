@@ -1,5 +1,6 @@
 import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
+import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import { dictationAvailable, transcriptsOf } from "./dictation";
 import { PUSH_BLOCKED, type PushAvailability, pushAvailabilityOf } from "./push-state";
 
@@ -26,6 +27,8 @@ export interface PhonePlatform {
 	push: BrowserPush;
 	/** Dictation (issue 461): the browser's own speech recognition, and the phone's settings for it. */
 	dictation: BrowserDictation;
+	/** Copying text (issue 810): the browser's clipboard, or the copy command over plain http. */
+	clipboard: BrowserClipboard;
 }
 
 /** What a listening recognizer tells the page. After `abort` it tells nothing more. */
@@ -36,6 +39,12 @@ export interface DictationListener {
 	ended(): void;
 	/** The recognizer's error code, as the browser says it ("not-allowed", "network", and the rest). */
 	failed(code: string): void;
+}
+
+/** What the Terminal screen takes of the phone: the microphone and the clipboard. Either may be absent. */
+export interface TerminalDevice {
+	dictation?: BrowserDictation | undefined;
+	clipboard?: BrowserClipboard | undefined;
 }
 
 export interface BrowserDictation {
@@ -146,6 +155,7 @@ export function browserPlatform(): PhonePlatform {
 			},
 		},
 		dictation: browserDictation(storage),
+		clipboard: browserClipboard(),
 		notify(title, body) {
 			if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
 			new Notification(title, { body });

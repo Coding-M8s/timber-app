@@ -4131,6 +4131,25 @@ and its order, laid out for little height:
 - Commit and New worktree stay one scrolling column, and the message box
   keeps its 88px.
 
+Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
+
+- The selection is xterm's own, in the theme's selection color. Its two
+  handles are a 14px knob (the text color, ringed in the pane's color) under
+  each end of the text, each in a 44px square hit area; the first is under
+  the left edge of the first cell and the second under the right edge of the
+  last cell. A handle whose row is out of view is hidden. While text is
+  selected the terminal keeps 52px under its last row, so the handle under
+  the last row can be reached.
+- A bar lies over the key row and field, opaque on `--surface` with a 1px
+  `line` above, the same height as what it covers, so the terminal above never
+  changes size: "Output waits while you select" in 13px `text2`, then Cancel
+  (the outlined button) and Copy (the filled one), both 44px high and at
+  least 80px wide. It keeps clear of the home bar and, sideways, of the notch.
+  After a copy it says "Copied" alone, for a second.
+- When the browser does not let the page copy, a bottom sheet, "Copy by
+  hand", the same markup as the other sheets: one sentence, a read-only box
+  of the text (16px mono, six rows), and Close.
+
 - **Welcome**, while no desktop is saved on this page (as the "8 · Demo
   mode" mock): 24px side padding, 44px below the safe area at the top, 20px
   between items. The 64px logo with radius 16; "Your worktrees and agents,

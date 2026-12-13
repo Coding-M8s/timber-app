@@ -11626,7 +11626,14 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   follows the session again for every new engine (each reconnect makes one)
   through `createTerminalFeed` (`src/phone/terminal-feed.ts`), which clears
   the screen for a snapshot or a reset and drops repeated parts, and
-  `src/phone/terminal-keys.ts` holds the bytes of each key. xterm is
+  `src/phone/terminal-keys.ts` holds the bytes of each key. Selecting text
+  (issue 810) is `watchSelecting` in `src/phone/terminal-selecting.ts`
+  (the long press, the drag, the two handles of `selection-handles.ts`, and
+  `edge-scroll.ts` at the pane's edges) over the pure maths of
+  `terminal-select.ts`; `terminal-hold.ts` keeps output waiting while it
+  lasts, `use-terminal-selection.ts` and `SelectionBar.tsx` are the bar,
+  Copy, and the "Copy by hand" box, and `clipboard.ts` is
+  `PhonePlatform.clipboard`. xterm is
   imported when the screen opens (`TerminalView`), never wires `onData`,
   and takes its colors from `phoneTerminalColors` in
   `src/phone/appearance.ts`. The demo answers the bridge's own calls with

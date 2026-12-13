@@ -547,6 +547,8 @@ export interface PhonePage {
 	tap(selector: string): Promise<void>;
 	/** A finger put down on the first element that matches and drawn down by `distance` pixels, then lifted. */
 	pullDown(selector: string, distance: number): Promise<void>;
+	/** One finger, left where each call puts it, so a test can hold it still: down on a point of the page, moved to another, and lifted. */
+	finger: { down(at: { x: number; y: number }): Promise<void>; move(to: { x: number; y: number }): Promise<void>; up(): Promise<void> };
 	/** Type text into whatever has the keyboard. */
 	type(text: string): Promise<void>;
 	/** What the page looks like now, as PNG bytes. */
@@ -719,6 +721,17 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 			await touch("touchStart", [from]);
 			for (let step = 1; step <= 8; step += 1) await touch("touchMove", [{ x: from.x, y: from.y + distance * step / 8 }]);
 			await touch("touchEnd", []);
+		},
+		finger: {
+			async down(at) {
+				await touch("touchStart", [at]);
+			},
+			async move(to) {
+				await touch("touchMove", [to]);
+			},
+			async up() {
+				await touch("touchEnd", []);
+			},
 		},
 		async type(text) {
 			await send("Input.insertText", { text });

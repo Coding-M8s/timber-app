@@ -53,3 +53,9 @@ export const afterScroll = (pane: PaneSize, bottom: number, below: number): Plac
 
 /** Where the pane belongs after its size or its content changed: at the last lines when followed, else where the person left it. */
 export const settledTop = (place: Place, bottom: number, clientHeight: number, below: number): number => place.following ? endTop(bottom, clientHeight, below) : place.top;
+
+/**
+ * Whether the pane may be moved now (issue 810): never while text is selected, nor while a finger is down (unless
+ * the move is asked for outright), nor before xterm has rows.
+ */
+export const mayMovePane = (state: { selecting: boolean; now: boolean; fingerDown: boolean; rows: number }): boolean => !state.selecting && (state.now || !state.fingerDown) && state.rows > 0;

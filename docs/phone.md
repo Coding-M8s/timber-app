@@ -779,6 +779,81 @@ key row and a field for typing.
   value back while Ctrl is held may misbehave with some Android keyboards'
   composition; that is not checked on a real phone yet.
 
+## Issue 810: selecting and copying text
+
+A long press on the Terminal screen selects the word under the finger, and
+Copy puts the selected text on the phone's clipboard. The looks are in
+[design](design.md#phone).
+
+- **Starting.** One finger resting about 450 ms (`LONG_PRESS_MS` in
+  `src/phone/terminal-select.ts`) within 10px of where it went down. Moving
+  further, a second finger, or lifting first is not a long press, so an
+  ordinary swipe or tap starts nothing. The word is xterm's: it ends at a
+  space or one of `()[]{}',"` and a backtick, runs on across rows that
+  wrapped, holds a wide character whole, and on a blank cell is the nearest
+  word on that row. A row with no word starts no selection. The phone buzzes
+  lightly where the browser can. The handles follow the selection when the
+  pane changes size, as when the phone turns. Copy of a selection of only
+  blanks ends it and leaves the clipboard alone.
+- **Extending.** Dragging on without lifting moves the far end. Two handles
+  (a 44px hit area, a small knob) then move either end, and the ends may
+  cross. A finger within 32px of the pane's edge scrolls it, but only once it
+  has moved more than the 10px slop toward that edge since the drag began (each
+  side on its own), so a press on the first row and a drag along it scroll
+  nothing. Up, the pane scrolls first and then xterm's scrollback; down, the
+  scrollback first and then the pane; sideways, the pane. So a selection can reach the scrollback
+  above the screen, which a swipe cannot (xterm 6 has no touch handling, and
+  scrolling the history by swipe is not part of this issue). A tap on the
+  terminal away from the handles ends the selection; a new long press starts
+  a new one.
+- **xterm's own selection.** The text is selected with xterm's `select`,
+  `getSelection`, and `clearSelection`, never the browser's, so what Copy
+  takes is what xterm shows selected, rows joined as it joins them. A
+  recognized press swallows its `touchend`: Chrome would otherwise make mouse
+  events of the lift, and xterm's mousedown clears the selection and focuses
+  its hidden text field. The browser's context menu, which Android shows on a
+  long press, is stopped too, and the pane has `user-select: none` and
+  `-webkit-touch-callout: none`.
+- **Why output waits.** Agents redraw rows in place, so output drawn during a
+  selection would change the text under the finger, or what Copy takes. From
+  the long press until the selection ends the screen draws nothing: output,
+  sizes, and clears wait in order (`src/phone/terminal-hold.ts`), and the bar
+  says "Output waits while you select". A clear while waiting drops what
+  waited before it and keeps the last size. When the selection ends, what
+  waited is drawn. If more than 4 Mi characters wait, they are dropped
+  instead and the screen follows the session again for one fresh snapshot.
+  The pane does not move meanwhile; at the end it goes back to where the
+  person had it and, when they were at the last lines, to the last lines.
+- **Nothing is typed.** While text is selected the key row is `inert`, the
+  field loses focus, and dictation stops, so nothing is typed or sent by
+  words heard late. xterm's own text field gets no focus.
+- **Copy.** Copy takes the selection and, on success, ends it and says
+  "Copied" in the bar for a second. On a secure page the phone calls
+  `navigator.clipboard.writeText` in the tap itself, with nothing awaited
+  first. If the browser has none or refuses, it falls back to the older copy
+  command over a hidden, read-only 16px field (`src/phone/clipboard.ts`),
+  and gives focus back.
+- **Over plain http.** The address Tailscale or the local network gives is
+  usually not a secure page: `isSecureContext` is false and
+  `navigator.clipboard` does not exist. The copy command still works inside a
+  tap in Chrome, which headless Chrome showed. When it fails too, a sheet,
+  "Copy by hand", shows the text in a read-only box, selected, in 16px, and
+  says to press and hold it. Close ends the selection.
+
+### Not checked on a real phone
+
+Checked with real touches in headless Chrome only. Not tried on an iPhone or
+an Android phone:
+
+- Whether the long press, the handles, and their dragging feel right, and
+  whether Safari's own text selection or magnifier appears under them.
+- Whether the copy command works inside the tap in Safari over plain http,
+  and whether `writeText` works in the home-screen app.
+- Whether Android's context menu and long-press vibration behave as stopped
+  and used here, and whether a handle is easy to take hold of at the edge of
+  the screen.
+- A very large amount of output while text is selected.
+
 ## Turned sideways (issue 862)
 
 The page works upright and sideways. Every screen keeps its one set of
@@ -806,7 +881,7 @@ the screen and what was typed. The looks are in [design](design.md#phone).
   take them back.
 - **The last lines.** The Terminal screen keeps the last lines in view
   through a turn, the keyboard, and new output, unless the person scrolled up
-  to read. The last lines end at the cursor's row or the last row with text,
+  to read. While text is selected (issue 810) the pane stays still. The last lines end at the cursor's row or the last row with text,
   whichever is lower.
 - **The keyboard.** With it open sideways, the Terminal's header hides, so
   the last lines and the field stay in sight. Back and Stop are back when the
