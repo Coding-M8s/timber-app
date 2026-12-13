@@ -420,6 +420,144 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await onScreen("workspace");
 	});
 
+	test("a repository folds by its name or its arrow, stays folded across a reload and a reconnect, and Disconnect forgets it while the theme stays", async () => {
+		const repositoryNamed = (name: string): Repository => ({ path: `/work/${name}`, name, available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [{ ...sampleWorktree, id: name, path: `/work/${name}`, canonicalPath: `/work/${name}` }] });
+		const repositories = [repositoryNamed("api-server"), repositoryNamed("timber")];
+		const waiting = { id: "s1", kind: "agent", name: "Claude Code", repository: "/work/api-server", worktree: "api-server", path: "/work/api-server", command: "", shell: "/usr/bin/claude", state: { kind: "running" }, status: { state: "needs-you", kind: null, progress: null, app: null, title: null, message: null }, children: [] } as unknown as TerminalSession;
+		const handlers = { listRepositories: async () => repositories, listTerminals: async () => [waiting], ...otherReads, fetchStatuses: async () => [{ repository: "/work/api-server", fetching: false, lastFetched: null, failure: { kind: "offline" as const, message: "no network", at: Date.now() } }] };
+		const first = startBridge({ handlers });
+		await pairWith(first.link());
+		await onScreen("workspace");
+		const section = (name: string) => `section[data-repository='/work/${name}']`;
+		const rows = (name: string) => phone!.evaluate<number>(`document.querySelectorAll(${JSON.stringify(`${section(name)} [data-worktree-path]`)}).length`);
+		const expanded = (name: string) => phone!.evaluate<string | null>(`document.querySelector(${JSON.stringify(`${section(name)} .repository-fold`)}).getAttribute("aria-expanded")`);
+		const saved = () => phone!.evaluate<string | null>(`localStorage.getItem("timber-phone-folded")`);
+		await phone!.until(`document.querySelector("${section("timber")} [data-worktree-path]")`, "both repositories listed");
+		// A repository new to the phone starts open, and nothing is saved.
+		expect([await rows("api-server"), await rows("timber"), await expanded("api-server")]).toEqual([1, 1, "true"]);
+		expect(await saved()).toBeNull();
+
+		// The header is 44px tall, open or folded, and the fold button 44px.
+		const heights = () => phone!.evaluate<number[]>(`[...document.querySelectorAll(".repository-head")].map(head => head.getBoundingClientRect().height)`);
+		expect(await heights()).toEqual([44, 44]);
+
+		// A tap on the name folds it; the other repository stays open; what is saved is that path alone.
+		await phone!.tap(`${section("api-server")} .repository-name`);
+		await phone!.until(`document.querySelector("${section("api-server")} .repository-fold").getAttribute("aria-expanded") === "false"`, "the repository folded");
+		expect([await rows("api-server"), await rows("timber")]).toEqual([0, 1]);
+		expect(await saved()).toBe(JSON.stringify(["/work/api-server"]));
+		expect(await heights()).toEqual([44, 44]);
+		// An agent that needs you is still said by the folded header, in the status color.
+		expect(await phone!.evaluate(`document.querySelector("${section("api-server")} .group-status").textContent`)).toBe("1 needs you");
+		// (Straight after the tap the finger may still count as down, which draws it in the text color.)
+		await phone!.until(`getComputedStyle(document.querySelector("${section("api-server")} .group-status")).color === getComputedStyle(document.querySelector(".needs-you-dot")).backgroundColor`, "the summary took the needs-you color");
+		// Fold and + are separate buttons: the + still opens New worktree, and Back returns with the fold kept.
+		await phone!.tap(`[data-new-worktree='/work/api-server']`);
+		await onScreen("new-worktree");
+		await phone!.tap("button[aria-label=Back]");
+		await onScreen("workspace");
+		expect(await expanded("api-server")).toBe("false");
+
+		// Folded stays folded after a reload, and after a reconnect.
+		await phone!.open(`${first.origin}/`);
+		await phone!.until(`document.querySelector("${section("timber")} [data-worktree-path]")`, "the workspace showed again");
+		expect([await expanded("api-server"), await rows("api-server"), await rows("timber")]).toEqual(["false", 0, 1]);
+		first.bridge.stop();
+		await phone!.until(`document.querySelector("[data-connection]").textContent !== "Live"`, "the page lost the desktop");
+		startBridge({ handlers, port: first.port, pairing: first.pairing });
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Live"`, "the page reconnected");
+		expect([await expanded("api-server"), await rows("api-server"), await rows("timber")]).toEqual(["false", 0, 1]);
+
+		// The arrow opens it again, and the saved value follows.
+		await phone!.tap(`${section("api-server")} .repository-fold .chevron`);
+		await phone!.until(`document.querySelector("${section("api-server")} .repository-fold").getAttribute("aria-expanded") === "true"`, "the repository opened");
+		expect(await rows("api-server")).toBe(1);
+		expect(await saved()).toBe("[]");
+		expect(await phone!.evaluate(`document.querySelector("${section("api-server")} .group-status")`)).toBeNull();
+
+		// A narrow phone: a folded header with a summary drops "fetch failed" and the pull request words so a short name stays whole.
+		await phone!.tap(`${section("api-server")} .repository-fold`);
+		await phone!.until(`document.querySelector("${section("api-server")} .group-status")`, "folded again");
+		const name = () => phone!.evaluate<{ shown: number; whole: boolean }>(`(() => { const name = document.querySelector("${section("api-server")} .repository-name"); return { shown: name.clientWidth, whole: name.scrollWidth <= name.clientWidth }; })()`);
+		const failedWord = () => phone!.evaluate<string>(`getComputedStyle(document.querySelector("${section("api-server")} .fetch-failed")).display`);
+		for (const width of [320, 360]) {
+			await phone!.resize(width);
+			await phone!.until(`window.innerWidth === ${width}`, `the page was ${width}px wide`);
+			expect(await name()).toMatchObject({ whole: true });
+			expect(await failedWord()).toBe("none");
+			expect(await heights()).toEqual([44, 44]);
+		}
+		// The word stays on a roomy phone, where the name still fits whole beside it, and in an open header, which has no summary.
+		await phone!.resize(480);
+		await phone!.until(`window.innerWidth === 480`, "the page was 480px wide");
+		expect(await failedWord()).toBe("block");
+		expect(await name()).toMatchObject({ whole: true });
+		await phone!.resize(390);
+		await phone!.until(`window.innerWidth === 390`, "the page was 390px wide");
+		await phone!.tap(`${section("api-server")} .repository-fold`);
+		await phone!.until(`!document.querySelector("${section("api-server")} .group-status")`, "opened");
+		expect(await failedWord()).toBe("block");
+		expect(await phone!.evaluate(`getComputedStyle(document.querySelector("${section("api-server")} .pulls-failed")).display`)).toBe("block");
+		expect(await name()).toMatchObject({ whole: true });
+		// Narrower than 390px an open header hides them too, so the name stays whole.
+		await phone!.resize(320);
+		await phone!.until(`window.innerWidth === 320`, "the page was 320px wide");
+		expect(await failedWord()).toBe("none");
+		expect(await name()).toMatchObject({ whole: true });
+		await phone!.tap(`${section("api-server")} .repository-fold`);
+		await phone!.until(`document.querySelector("${section("api-server")} .group-status")`, "folded again");
+		await phone!.resize(390);
+
+		// Disconnect forgets the folds with the desktop; the theme stays.
+		await phone!.tap("button.appearance");
+		await phone!.until(`localStorage.getItem("timber-phone-appearance") === "light"`, "Light was chosen");
+		expect(await saved()).toBe(JSON.stringify(["/work/api-server"]));
+		await disconnectFromSettings();
+		await onScreen("welcome");
+		expect(await saved()).toBeNull();
+		expect(await savedDesktop()).toBeNull();
+		expect(await phone!.evaluate(`localStorage.getItem("timber-phone-appearance")`)).toBe("light");
+	});
+
+	test("a phone removed while Create worktree still runs keeps no folds: what ends after it does not save them again", async () => {
+		const repositories = ["api-server", "timber"].map((name): Repository => ({ path: `/work/${name}`, name, available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [{ ...sampleWorktree, id: name, path: `/work/${name}`, canonicalPath: `/work/${name}` }] }));
+		const tagging = Promise.withResolvers<void>();
+		const desktop = startBridge({
+			handlers: {
+				...EMPTY,
+				listRepositories: async () => repositories,
+				newWorktree: async () => ({ outcome: "succeeded", created: true, setupSkipped: false, worktree: { id: "new", path: "/work/new", branch: "new" } }) as never,
+				// The tag is never answered: the phone is removed while it waits.
+				setWorktreeTag: () => {
+					tagging.resolve();
+					return new Promise<never>(() => undefined);
+				},
+			},
+		});
+		await pairWith(desktop.link());
+		await onScreen("workspace");
+		const saved = () => phone!.evaluate<string | null>(`localStorage.getItem("timber-phone-folded")`);
+		for (const name of ["api-server", "timber"]) {
+			await phone!.until(`document.querySelector("section[data-repository='/work/${name}'] .repository-fold")`, "the repository listed");
+			await phone!.tap(`section[data-repository='/work/${name}'] .repository-fold`);
+		}
+		await phone!.until(`localStorage.getItem("timber-phone-folded") === ${JSON.stringify(JSON.stringify(["/work/api-server", "/work/timber"]))}`, "both folds were saved");
+		await phone!.tap(`[data-new-worktree='/work/api-server']`);
+		await onScreen("new-worktree");
+		await phone!.tap("[data-field=name] input");
+		await phone!.type("new");
+		await phone!.tap("[data-field=tag] [data-tag=review]");
+		await phone!.tap("[data-start=none]");
+		await phone!.tap("[data-action=create]");
+		await tagging.promise;
+		expect(desktop.bridge.revoke(desktop.pairing.list()[0]!.id)).toBe(true);
+		await phone!.until(`localStorage.getItem("timber-phone-desktop") === null`, "the phone forgot the desktop");
+		// The run ends once its call fails with the socket; give it that moment.
+		await Bun.sleep(500);
+		expect(await saved()).toBeNull();
+	});
+
 	test("each agent session shows its agent's mark as the desktop draws it, and shells and unknown agents keep their icons", async () => {
 		const worktree = sampleWorktree;
 		const sample: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [worktree] };

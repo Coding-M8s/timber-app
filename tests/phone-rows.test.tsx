@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRepositoryReader } from "../src/bun/repository-reader";
+import { unseenStatuses } from "../src/mainview/seen-status";
+import { summarizeStatuses } from "../src/shared/session-status";
 import { describeRepositoryHead } from "../src/mainview/repository-head-format";
 import { type RowLook, describeWorktreeRow, markersAt, withRowDefaults } from "../src/mainview/components/WorktreeRow";
 import { describeRepositoryPullRequestProblem, describeWorktreePullRequestProblem } from "../src/mainview/pull-request-format";
@@ -124,7 +126,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, groups: emptyGroups(),
-		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, ...over,
+		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, folded: [], onToggleFold: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
 	const rowMarkup = (markup: string, worktree: Worktree) => {
@@ -245,6 +247,120 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(opened).toEqual([mine]);
 		press({ connected: false });
 		expect(opened).toEqual([mine]);
+	});
+
+	describe("folding a repository (issue 861)", () => {
+		/** An agent of the repository, in its worktree, with this status. */
+		const inRepository = (id: string, state: string, children: unknown[] = []) => {
+			const base = agent(worktreeOf("feature"), id, "Claude Code");
+			return { ...base, repository: mine, status: { ...base.status!, state }, children } as unknown as TerminalSession;
+		};
+		const button = (markup: string) => markup.match(/<button[^>]*repository-fold[^>]*>/)![0];
+		const foldButton = (markup: string) => markup.slice(markup.indexOf("<button type=\"button\" class=\"repository-fold\""), markup.indexOf("</button>") + "</button>".length);
+		const blocked = { id: "sub/1", state: "blocked", kind: null, progress: null, app: null, title: null, message: null };
+
+		test("the header's arrow and name are one button that says whether it is open, with the desktop's chevron turned down when open", () => {
+			const open = renderToStaticMarkup(<WorkspaceList {...props()} />);
+			expect(button(open)).toContain('aria-expanded="true"');
+			expect(foldButton(open)).toContain('class="chevron open"');
+			expect(foldButton(open)).toContain('<path d="M3.5 2 6.5 5 3.5 8"></path>');
+			const folded = renderToStaticMarkup(<WorkspaceList {...props({ folded: [mine] })} />);
+			expect(button(folded)).toContain('aria-expanded="false"');
+			expect(foldButton(folded)).toContain('class="chevron"');
+			expect(foldButton(folded)).not.toContain("chevron open");
+			// Its name is the repository's: the text of the button is the name, and the arrow is hidden from a screen reader.
+			expect(textOf(foldButton(open))).toBe(repository.name);
+			expect(foldButton(open)).toContain('<svg class="chevron open" aria-hidden="true"');
+			// The worktree count, Fetch, and + stay outside it.
+			for (const outside of ["group-count", "group-fetch", "group-new"]) expect(foldButton(open)).not.toContain(outside);
+		});
+
+		test("an open repository shows no summary, and a folded one shows no worktree rows", () => {
+			const sessions = [inRepository("s1", "needs-you")];
+			const open = renderToStaticMarkup(<WorkspaceList {...props({ sessions })} />);
+			expect(open).not.toContain("group-status");
+			expect(open).not.toContain("Agents:");
+			expect(button(open)).not.toContain("aria-describedby");
+			expect(open).toContain("data-worktree-path=");
+			const folded = renderToStaticMarkup(<WorkspaceList {...props({ sessions, folded: [mine] })} />);
+			expect(folded).not.toContain("data-worktree-path=");
+			expect(folded).not.toContain("worktree-row");
+			// The header's count, Fetch and + remain.
+			expect(folded).toContain(`<span class="group-count">${repository.worktrees.length}</span>`);
+			expect(folded).toContain("group-fetch");
+			expect(folded).toContain("group-new");
+		});
+
+		test("folded, it sums up the agents inside as the desktop does, in the color of the most urgent, and says so to a screen reader without it being the name", () => {
+			const sessions = [inRepository("s1", "needs-you"), inRepository("s2", "working"), { ...inRepository("s3", "working"), repository: "/elsewhere" } as TerminalSession];
+			const markup = renderToStaticMarkup(<WorkspaceList {...props({ sessions, folded: [mine] })} />);
+			const words = summarizeStatuses(unseenStatuses(sessions.slice(0, 2), {}));
+			expect(words).toBe("1 needs you, 1 working");
+			expect(markup).toContain(`<span class="group-status status-needs-you" aria-hidden="true">${words}</span>`);
+			// The name stays the repository's; the words are its description, in a hidden span tied to the button by id.
+			expect(textOf(markup.slice(markup.indexOf("<button"), markup.indexOf("</button>"))).replace(words, "").trim()).toBe(repository.name);
+			const id = button(markup).match(/aria-describedby="([^"]+)"/)![1]!;
+			expect(markup).toContain(`<span id="${id}" hidden="">Agents: ${words}.</span>`);
+			// A space would end the id, so a path with one is encoded.
+			const spaced = { ...repository, path: "/work/my repo" };
+			const spacedMarkup = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [spaced], sessions: [{ ...sessions[0]!, repository: spaced.path }], folded: [spaced.path] })} />);
+			expect(button(spacedMarkup).match(/aria-describedby="([^"]+)"/)![1]).not.toContain(" ");
+			// The summary is outside the name.
+			expect(markup).toContain(`<span class="repository-name">${repository.name}</span><span class="group-status`);
+		});
+
+		test("a child task that needs you counts as the agent needing you, and Done and Error stay counted because the phone tracks nothing seen", () => {
+			const withTask = renderToStaticMarkup(<WorkspaceList {...props({ sessions: [inRepository("s1", "working", [blocked])], folded: [mine] })} />);
+			expect(withTask).toContain("1 needs you");
+			expect(withTask).toContain("status-needs-you");
+			const done = renderToStaticMarkup(<WorkspaceList {...props({ sessions: [inRepository("s1", "done"), inRepository("s2", "error")], folded: [mine] })} />);
+			expect(done).toContain("1 error, 1 done");
+			expect(done).toContain("status-error");
+		});
+
+		test("a folded repository whose agents have nothing to sum up shows no summary", () => {
+			const markup = renderToStaticMarkup(<WorkspaceList {...props({ folded: [mine] })} />);
+			expect(markup).not.toContain("group-status");
+			expect(markup).not.toContain("Agents:");
+			expect(markup).not.toContain("summarized");
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ sessions: [inRepository("s1", "needs-you")], folded: [mine] })} />)).toContain('class="repository-head summarized"');
+		});
+
+		test("folded, a failure to list the worktrees is still said, and the missing-folder words are not; unavailable still has the button", () => {
+			const failed = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, failure: "timber ls failed: boom" }], folded: [mine] })} />);
+			expect(failed).toContain('<p class="repository-problem">timber ls failed: boom</p>');
+			const missing = { ...repository, available: false, worktrees: [] };
+			const gone = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [missing], folded: [mine] })} />);
+			expect(gone).not.toContain("repository-problem");
+			expect(gone).toContain("unavailable");
+			expect(button(gone)).toContain('aria-expanded="false"');
+			// Open, it says why the folder shows nothing, and has the button too.
+			const goneOpen = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [missing] })} />);
+			expect(goneOpen).toContain("The folder is missing");
+			expect(button(goneOpen)).toContain('aria-expanded="true"');
+			// A failed one that is open lists nothing but the failure, as before.
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, failure: "x" }] })} />)).toContain('<p class="repository-problem">x</p>');
+		});
+
+		test("a tap on the button calls onToggleFold with the repository's path and does nothing else, and the + still only opens New worktree", () => {
+			const toggled: string[] = [];
+			const opened: string[] = [];
+			const handlers = { onToggleFold: (path: string) => toggled.push(path), onNewWorktree: (path: string) => opened.push(path) };
+			(findElement(WorkspaceList(props(handlers)), each => each["data-fold"] === mine)!.props.onClick as () => void)();
+			expect(toggled).toEqual([mine]);
+			expect(opened).toEqual([]);
+			(findElement(WorkspaceList(props(handlers)), each => each["data-new-worktree"] === mine)!.props.onClick as () => void)();
+			expect(toggled).toEqual([mine]);
+			expect(opened).toEqual([mine]);
+		});
+
+		test("groups do not fold: a folded path that is a group's id changes nothing", () => {
+			const groups = { groups: [{ id: "g1", name: "Work", parent: null }], membership: { [mine]: "g1" } } as unknown as ReturnType<typeof emptyGroups>;
+			const markup = renderToStaticMarkup(<WorkspaceList {...props({ groups, folded: ["g1"] })} />);
+			expect(markup).toContain("data-worktree-path=");
+			// The group's header is a plain row, not a button.
+			expect(markup).toContain('<div class="repository-group-header"><span class="repository-group-name">Work</span>');
+		});
 	});
 
 	test("repositories sit under their groups with the desktop's count", () => {

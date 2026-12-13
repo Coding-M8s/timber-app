@@ -17,10 +17,13 @@ export function syncMarks(worktree: Worktree): { ahead: string | null; behind: s
 	return { ahead: sync.ahead > 0 ? `↑${sync.ahead}` : null, behind: sync.behind > 0 ? `↓${sync.behind}` : null };
 }
 
-/** Why a repository shows no worktrees, or null when it listed. */
-export function repositoryProblem(repository: Repository): string | null {
+/**
+ * Why a repository shows no worktrees, or null when it listed. Folded, it shows no worktrees anyway, so only a
+ * failure to list them is still said: a missing folder is not worth the room.
+ */
+export function repositoryProblem(repository: Repository, folded = false): string | null {
 	if (repository.failure !== null) return repository.failure;
-	if (!repository.available) return "The folder is missing, or Git no longer reads it as a repository.";
+	if (!repository.available && !folded) return "The folder is missing, or Git no longer reads it as a repository.";
 	return null;
 }
 

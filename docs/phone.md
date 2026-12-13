@@ -457,7 +457,7 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
 What stays at the row's defaults, since the phone has no such input: snooze,
 removals, sleeping agents' chips, port clashes, bots, arena labels, nested
 agents' rows, what a person has seen (so Done and Error show unseen), and
-collapsed groups. The repository header ends with + after Fetch (issue 806),
+collapsed groups (groups do not fold on the phone). The repository header ends with + after Fetch (issue 806),
 the same 36px icon button with the desktop's 11px plus, labelled and titled
 "New worktree in <repository>" from `describeRepositoryHead`. It opens the
 New worktree screen for that repository, with no starting worktree; Back and
@@ -468,6 +468,55 @@ as its title and does nothing. A repository that is unavailable has neither
 Fetch nor +; one whose worktrees could not be listed keeps its +. New
 worktree also still opens from a worktree's Actions tab (issue 455), where
 Back returns to that worktree.
+
+### Folding a repository (issue 861)
+
+Each repository header starts with the desktop's 10px chevron, pointing right
+when the repository is folded and down when it is open. The chevron and the
+name are one button (`.repository-fold`, 44px tall) with `aria-expanded`;
+tapping either folds or opens the repository's worktrees. Fetch and + stay
+outside it, so the + still only opens New worktree. Groups do not fold.
+
+- **What a folded repository shows.** The header and no worktree rows. The
+  header sums up the agents inside as the desktop's folded header does
+  (`unseenStatuses`, `summarizeStatuses`, `mostUrgent`, imported, nothing
+  copied): "1 needs you, 1 working" in the color of the most urgent state, so
+  an agent that needs you shows without opening it. A task that needs you
+  counts as its agent needing you. The phone does not track what was seen
+  (`unseenStatuses` gets no seen statuses), so Done and Error stay counted
+  each time the repository is folded, also after it was opened. The summary is `aria-hidden`; the same words
+  ("Agents: ...") are in a hidden span that the button names with
+  `aria-describedby`, as the desktop does, so the button's name is the
+  repository's name. A listing failure (`repository.failure`) is still
+  written under a folded header; the missing-folder text is not. A repository
+  that is unavailable has the button too.
+- **On a phone narrower than 441px**, a folded header that shows a summary
+  hides the words "fetch failed" and "PRs unknown" (`.fetch-failed`,
+  `.pulls-failed`), since their sentences are written below the header.
+  "fetching" stays. 441px is where a short name such as api-server fits whole
+  beside both words and the summary; below it they are hidden.
+  Narrower than 390px every header hides them, open or folded, for the same
+  reason.
+- **Remembered per repository, on this phone only.** The folded paths are a
+  JSON array in localStorage under `timber-phone-folded`
+  (`src/phone/folded.ts`, through `PhonePlatform.folded`); a value that cannot
+  be read is none folded. Only folded repositories are stored, so a repository
+  new to the phone starts open. The key is never pruned from a list read,
+  since the list is empty while the phone reconnects. It survives closes,
+  reloads, and reconnects. The phone has no call that changes the desktop's
+  layout, so folding on the phone does not fold the desktop's sidebar, and the
+  other way round; folding makes no engine call at all.
+- **Disconnect forgets it**, with the saved desktop (also when the phone is
+  removed or the link is refused), since the paths are that desktop's. The
+  theme and the dictation settings stay. Cancelling a pairing and pairing again
+  do not touch it.
+- **The demo** keeps its folds in memory only: `timber-phone-folded` is never
+  written, and leaving the demo drops them.
+- **Opening on create.** When New worktree makes a worktree (from the header's
+  + or the Actions tab) in a folded repository, Workspace opens that
+  repository and saves that like a tap, so the new row is there to scroll into
+  view. A tap that folds or opens also stops any row still waiting to be
+  scrolled to.
 
 ## Issue 453: changes and read-only diffs
 

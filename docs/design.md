@@ -4225,7 +4225,14 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   taken in the order they started, as on the desktop after a reload),
   tapping it opens that session's worktree, and it goes away once
   nothing needs you. Repositories sit under their groups, as in the sidebar,
-  each with a header: its name, a quiet word for a failed fetch or
+  each with a header (issue 861): the desktop's 10px chevron, pointing right
+  when folded and down when open, and its name, one 44px button in `text3`
+  that folds or opens the repository's worktrees (nothing animates; while the
+  finger is down it has a `line` fill and the name, chevron, and summary are in
+  `text`); folded, the header has no rows under it and sums up its agents after
+  the name in 11px, such as "1 needs you, 1 working", in the color of the most
+  urgent state, shrinking before the name does down to the room "1 needs you"
+  takes; then a quiet word for a failed fetch or
   unreadable pull requests (its sentence written in full under the header,
   for touch has no tooltip), the worktree count, Fetch, whose arrow is
   in the working color with the word "fetching" while it runs, and still
@@ -4247,6 +4254,11 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   8px plus `--safe-bottom` clear of the home indicator, so the last row is not under
   it. In the demo the connection is an amber `behind` dot with "Demo" (here,
   on Worktree, and on the diff); the page says nothing else about samples.
+  Which repositories are folded is kept on the phone only (never on the
+  desktop), and Disconnect forgets it. On a phone narrower than 441px a
+  folded header with a summary hides the words "fetch failed" and "PRs
+  unknown", whose sentences stay under the header; narrower than 390px every
+  header does.
 - **Settings** (issue 808), from the gear in Workspace's header, in the demo
   too: a header like New worktree's with Back, "Settings", and the
   connection, then a scrolling list of rows on the surface, in this order.

@@ -8,6 +8,7 @@ import { THEME_STYLE_ID } from "../shared/theme";
 import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
+import { type Folds, changedFolds, openFolded, readFolded, toggleFolded } from "./folded";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
@@ -107,7 +108,7 @@ export interface AppProps {
 }
 
 export function App({ platform, build, startInDemo = false }: AppProps) {
-	const phone = usePhoneState();
+	const phone = usePhoneState(platform);
 	const { load, reload, connect, readPulls, fetchNow } = useConnection(phone, platform, build);
 	const openLink = useLink(phone);
 	const startDemo = useDemo(phone, load);
@@ -152,7 +153,7 @@ function useAppearance(platform: PhonePlatform, header: boolean) {
  * the demo. The demo's engine is a ref, so effects never read a stale mode; `generation` is bumped by every start of
  * the demo and every change of connection, so a demo that finishes loading after one knows to give up.
  */
-function usePhoneState() {
+function usePhoneState(platform: PhonePlatform) {
 	const [screen, setScreen] = useState<Screen>({ name: "welcome", reason: null });
 	const [connection, setConnection] = useState<Connection>({ state: "lost", replaced: false });
 	const [workspace, setWorkspace] = useState<Workspace>(EMPTY);
@@ -160,8 +161,7 @@ function usePhoneState() {
 	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
 	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
 	const { notice, setupWaits, reveal, setReveal } = useSetupWaits();
-	const [startingDemo, setStartingDemo] = useState(false);
-	const [demoActive, setDemoActive] = useState(false);
+	const { startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds } = useDemoAndFolds(platform);
 	const engine = useRef<SocketEngine | null>(null);
 	const demo = useRef<PhoneEngine | null>(null);
 	const generation = useRef(0);
@@ -171,7 +171,24 @@ function usePhoneState() {
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, engine, demo, generation, disconnecting, screenName };
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, engine, demo, generation, disconnecting, screenName };
+}
+
+/**
+ * Whether the demo is starting or active, and the repositories folded in the Workspace list: the saved ones, and the
+ * demo's own, which are never saved (issue 861). They go together since the demo shows its own folds.
+ */
+function useDemoAndFolds(platform: PhonePlatform) {
+	const [startingDemo, setStartingDemo] = useState(false);
+	const [demoActive, setDemoActive] = useState(false);
+	const [folds, setFolds] = useState<Folds>(() => ({ saved: readFolded(platform.folded.get()), demo: [] }));
+	/** The folds at this moment, not as last drawn: Create worktree can end after the desktop was forgotten and before the page draws again. */
+	const foldsNow = useRef(folds);
+	const keepFolds = (change: Partial<Folds>) => {
+		foldsNow.current = { ...foldsNow.current, ...change };
+		setFolds(foldsNow.current);
+	};
+	return { startingDemo, setStartingDemo, demoActive, setDemoActive, folded: demoActive ? folds.demo : folds.saved, foldsNow, keepFolds };
 }
 
 /** What did not start after the last New worktree, shown on Workspace until the person acts, and the agents still waiting for setup (src/phone/setup-waits.ts). Also the path of the worktree just made, for Workspace to scroll its row into view. */
@@ -283,8 +300,19 @@ function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: strin
 	// A removed phone's subscription is the desktop's to forget already; this phone drops its own too.
 	if (reason === REMOVED_REASON) void platform.push.disable().catch(() => undefined);
 	platform.secret.clear();
+	// The folded paths are this desktop's repositories', so they go with it.
+	platform.folded.clear();
+	phone.keepFolds({ saved: [] });
 	dropEngine(phone);
 	phone.setScreen({ name: "welcome", reason });
+}
+
+/** Fold or open repositories: the demo's folds stay in memory, the others are saved on this phone (and nowhere else). */
+function changeFolds(phone: PhoneState, platform: PhonePlatform, change: (paths: readonly string[]) => readonly string[]) {
+	const changed = changedFolds(phone.foldsNow.current, phone.demo.current !== null, change);
+	if (changed === null) return;
+	phone.keepFolds(changed.folds);
+	if (changed.save !== null) platform.folded.set(changed.save);
 }
 
 /**
@@ -292,13 +320,14 @@ function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: strin
  * outlive it. Nothing saved is touched.
  */
 function leaveDemo(phone: PhoneState) {
-	const { demo, generation, setStartingDemo, setDemoActive, setWorkspace, setWaitingOrder } = phone;
+	const { demo, generation, setStartingDemo, setDemoActive, keepFolds, setWorkspace, setWaitingOrder } = phone;
 	generation.current += 1;
 	setStartingDemo(false);
 	if (demo.current === null) return;
 	phone.setupWaits.dropAll();
 	demo.current = null;
 	setDemoActive(false);
+	keepFolds({ demo: [] });
 	setWorkspace(EMPTY);
 	setWaitingOrder([]);
 }
@@ -578,13 +607,19 @@ function applySession({ setWorkspace }: PhoneState, session: TerminalSession) {
 }
 
 /** New worktree for the repository the screen names, or null when the list no longer has it. Done goes to Workspace, with a note for what did not start. */
-function newWorktreeScreen({ phone, reload }: ScreenView, screen: Extract<Screen, { name: "new-worktree" }>) {
+function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extract<Screen, { name: "new-worktree" }>) {
 	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository);
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
 	const { setScreen, setReveal, setupWaits, workspace } = phone;
 	const { from } = screen;
-	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen(from === undefined ? { name: "workspace" } : { name: "worktree", id: from })} onChanged={() => void reload(engine, repository.path)} onDone={run => { setReveal(run.made); setScreen({ name: "workspace" }); setupWaits.run(engine, () => engineOf(phone), run); }} />;
+	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen(from === undefined ? { name: "workspace" } : { name: "worktree", id: from })} onChanged={() => void reload(engine, repository.path)} onDone={run => {
+		// A folded repository opens for the new row, which is saved like a tap.
+		if (run.made !== null) changeFolds(phone, platform, paths => openFolded(paths, repository.path));
+		setReveal(run.made);
+		setScreen({ name: "workspace" });
+		setupWaits.run(engine, () => engineOf(phone), run);
+	}} />;
 }
 
 function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {
@@ -698,6 +733,11 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				phone.setupWaits.seen();
 				setReveal(null);
 				setScreen({ name: "new-worktree", repository: path });
+			}}
+			folded={phone.folded}
+			onToggleFold={path => {
+				setReveal(null);
+				changeFolds(phone, platform, paths => toggleFolded(paths, path));
 			}}
 			reveal={reveal}
 			onRevealed={() => setReveal(null)}
