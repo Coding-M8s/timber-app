@@ -14,7 +14,7 @@ import { TAB_LABELS } from "../../mainview/shell";
 import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
-import { useRead } from "../use-read";
+import { useRead, useReadAgain } from "../use-read";
 import { ActionsPanel } from "./ActionsPanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommitScreen } from "./CommitScreen";
@@ -66,7 +66,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const [tab, setTab] = useState<Tab>(initialTab ?? "sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
 	const onChanges = tab === "changes";
-	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
+	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick);
 	const { commit } = changes;
 	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick);
 	const started = startedBy(onSession, open);
@@ -161,12 +161,17 @@ function screenOver(view: {
 /** What a list was compared with: what its answer says, since Base can fall back, or what was asked for while there is none. */
 const comparedIn = (answer: FileChangesResult | null, asked: Comparison): Comparison => answer?.outcome === "read" ? answer.compared : asked;
 
+const NOTHING = () => undefined;
+
 /**
- * The worktree's Changes: the list, read when the tab opens and again with every reload of the workspace while it is
- * open, and the file whose diff is open, if any. Base and Uncommitted are two reads, each keeping its own answer and
- * problem, and only the one that is shown is read (issue 816); the Commit screen, whose state is here too, always uses the Uncommitted one.
+ * The worktree's Changes: the list, read when the tab opens, and again, quietly, when the desktop says a file of the
+ * worktree was edited and with every reload of the workspace while it is open, and the file whose diff is open, if
+ * any. Base and Uncommitted are two reads, each keeping its own answer and problem, and only the one that is shown is
+ * read (issue 816); the Commit screen, whose state is here too, always uses the Uncommitted one. While the tab is open
+ * and the phone is connected the desktop is asked to watch the worktree (issue 867); that is asked again on a new
+ * connection, since the desktop forgets with the socket, and a watch that could not start still reads.
  */
-function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, onChanges: boolean, reloadTick: number) {
+function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, status: Status, onChanges: boolean, reloadTick: number) {
 	const listTop = useRef(0);
 	const [opened, setOpened] = useState<FileChangeTarget | null>(null);
 	const [chosen, setChosen] = useState<Comparison>("uncommitted");
@@ -174,14 +179,9 @@ function useChanges(engine: PhoneEngine, repository: Repository, worktree: Workt
 		(compare: Comparison): FileChangesRequest => ({ repository: repository.path, worktree: worktree.path, compare }),
 		[repository.path, worktree.path],
 	);
-	const [uncommitted, loadUncommitted] = useRead(useCallback(() => engine.readFileChanges(requestOf("uncommitted")), [engine, requestOf]));
-	const [base, loadBase] = useRead(useCallback(() => engine.readFileChanges(requestOf("base")), [engine, requestOf]));
-	const view = compareView(chosen, base, uncommitted);
+	const { uncommitted, base, loadBase, view, load, loadQuiet } = useComparedReads(engine, requestOf, chosen);
 	const { shown } = view;
-	const load = shown === "base" ? loadBase : loadUncommitted;
-	useEffect(() => {
-		if (onChanges) load();
-	}, [onChanges, reloadTick, load]);
+	useLiveReads({ engine, repository: repository.path, worktree: worktree.path, status, onChanges, reloadTick, load, loadQuiet });
 	const choose = useCallback((comparison: Comparison) => {
 		if (comparison === shown && comparison === chosen) return;
 		// The list starts at its top, and a diff of the other list is not this one's.
@@ -201,6 +201,48 @@ function useChanges(engine: PhoneEngine, repository: Repository, worktree: Workt
 	const commit = useCommit(uncommitted.result);
 	// A diff shows only on the Changes tab.
 	return { request, read: view.read, uncommitted, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff, commit, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
+}
+
+/** The two lists, Base and Uncommitted, which of them is shown, and its own reads: with the strip, and quiet. */
+function useComparedReads(engine: PhoneEngine, requestOf: (compare: Comparison) => FileChangesRequest, chosen: Comparison) {
+	const [uncommitted, loadUncommitted, uncommittedQuiet] = useRead(useCallback(() => engine.readFileChanges(requestOf("uncommitted")), [engine, requestOf]));
+	const [base, loadBase, baseQuiet] = useRead(useCallback(() => engine.readFileChanges(requestOf("base")), [engine, requestOf]));
+	const view = compareView(chosen, base, uncommitted);
+	const load = view.shown === "base" ? loadBase : loadUncommitted;
+	const loadQuiet = view.shown === "base" ? baseQuiet : uncommittedQuiet;
+	return { uncommitted, base, loadBase, view, load, loadQuiet };
+}
+
+/** When the list that is shown is read: as the tab opens, with the workspace, and at each edit while the desktop watches the worktree. */
+function useLiveReads(live: { engine: PhoneEngine; repository: string; worktree: string; status: Status; onChanges: boolean; reloadTick: number; load: () => void; loadQuiet: () => void }) {
+	const { engine, repository, worktree, status, onChanges, reloadTick, load, loadQuiet } = live;
+	// The first read: the tab opens, or the other comparison is chosen, which shows its strip. Every later one is quiet.
+	useEffect(() => {
+		if (onChanges) load();
+	}, [onChanges, load]);
+	useReadAgain(reloadTick, onChanges ? loadQuiet : NOTHING);
+	useWatchedWorktree(engine, repository, worktree, onChanges && status === "connected", loadQuiet);
+}
+
+/** Asks the desktop to watch a worktree while `active`, reads once it does, and reads again at each edit it tells of. Stops when not active or gone. */
+function useWatchedWorktree(engine: PhoneEngine, repository: string, worktree: string, active: boolean, readAgain: () => void) {
+	// Kept apart from the watch, so choosing the other comparison does not end the watch and start it again.
+	const latest = useRef(readAgain);
+	latest.current = readAgain;
+	useEffect(() => {
+		if (!active) return;
+		let live = true;
+		const stop = engine.onWorktreeEdited(edited => {
+			if (edited.repository === repository && edited.worktree === worktree) latest.current();
+		});
+		// Read once the watch runs, so an edit before it is not missed; one that could not start still reads.
+		engine.watchWorktree({ repository, worktree }).catch(() => undefined).then(() => live && latest.current());
+		return () => {
+			live = false;
+			stop();
+			engine.watchWorktree(null).catch(() => undefined);
+		};
+	}, [engine, repository, worktree, active]);
 }
 
 /**

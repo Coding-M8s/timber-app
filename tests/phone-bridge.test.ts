@@ -1839,3 +1839,281 @@ describe("files attached on a phone (issue 866)", () => {
 		expect(client.closed()).toBeNull();
 	});
 });
+
+describe("what changes on the desktop reaches the phone (issue 867)", () => {
+	const place = { repository: "/work/sample", worktree: "/work/sample-worktrees/a" };
+
+	/** A stand-in for the desktop's file watches that keeps what each owner asked for, and answers when the test says. */
+	function edits() {
+		const calls: { owner: string; place: typeof place | null }[] = [];
+		const gates: (() => void)[] = [];
+		let hold = false;
+		return {
+			calls, gates,
+			holdAnswers: () => void (hold = true),
+			want: async (owner: string, wanted: typeof place | null) => {
+				calls.push({ owner, place: wanted });
+				if (hold) await new Promise<void>(resolve => gates.push(resolve));
+			},
+		};
+	}
+
+	async function pairedWith(options: Parameters<typeof start>[0] = {}) {
+		const started = start(options);
+		const client = await connect(started.socketUrl, scan(started));
+		return { started, client };
+	}
+
+	async function heard(client: Awaited<ReturnType<typeof connect>>, count: number) {
+		for (let round = 0; round < 100 && client.frames.length < count; round += 1) await Bun.sleep(5);
+		const got: unknown[] = [];
+		while (client.frames.length > 0) got.push(await client.read());
+		return got;
+	}
+
+	test("a sidebar change, pull requests, agents, and push go sealed to every paired phone", async () => {
+		const started = start();
+		const one = await connect(started.socketUrl, scan(started));
+		const two = await connect(started.socketUrl, scan(started));
+		const state = { repositories: ["/work/sample"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {} }, tags: [] };
+		started.bridge.send("sidebarChanged", state);
+		started.bridge.send("pullRequestsChanged", { repository: "/work/sample" });
+		started.bridge.send("agentsChanged", {});
+		started.bridge.send("pushChanged", { enabled: false });
+		const events = [
+			{ event: "sidebarChanged", data: state }, { event: "pullRequestsChanged", data: { repository: "/work/sample" } },
+			{ event: "agentsChanged", data: {} }, { event: "pushChanged", data: { enabled: false } },
+		];
+		expect(await heard(one, 4)).toEqual(events);
+		expect(await heard(two, 4)).toEqual(events);
+	});
+
+	test("watchWorktree gives each socket its own owner, answers once the watch runs, and keeps only the place", async () => {
+		const stand = edits();
+		const started = start({ edits: stand });
+		const one = await connect(started.socketUrl, scan(started));
+		const two = await connect(started.socketUrl, scan(started));
+		stand.holdAnswers();
+		const pending = one.ask("watchWorktree", { ...place, extra: 1 });
+		await Bun.sleep(40);
+		expect(stand.calls).toHaveLength(1);
+		stand.gates.shift()!();
+		expect(await pending).toEqual({ id: 1, result: null });
+		const second = two.ask("watchWorktree", place);
+		await Bun.sleep(20);
+		stand.gates.shift()!();
+		await second;
+		expect(stand.calls.map(call => call.place)).toEqual([place, place]);
+		expect(new Set(stand.calls.map(call => call.owner)).size).toBe(2);
+	});
+
+	test("a request that is not a place or null is refused, and no watch is asked for", async () => {
+		const stand = edits();
+		const started = start({ edits: stand });
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("watchWorktree", { repository: "/r" })).toMatchObject({ error: expect.any(String) });
+		expect(await client.ask("watchWorktree", "x")).toMatchObject({ error: expect.any(String) });
+		expect(stand.calls).toEqual([]);
+	});
+
+	test("worktreeEdited goes only to the phones that watch that worktree", async () => {
+		const stand = edits();
+		const started = start({ edits: stand });
+		const watching = await connect(started.socketUrl, scan(started));
+		const other = await connect(started.socketUrl, scan(started));
+		const idle = await connect(started.socketUrl, scan(started));
+		await watching.ask("watchWorktree", place);
+		await other.ask("watchWorktree", { repository: place.repository, worktree: "/work/sample-worktrees/b" });
+		started.bridge.edited(place);
+		expect(await heard(watching, 1)).toEqual([{ event: "worktreeEdited", data: place }]);
+		await Bun.sleep(30);
+		expect(other.frames).toEqual([]);
+		expect(idle.frames).toEqual([]);
+	});
+
+	test("watching null stops hearing, and the desktop is asked to stop", async () => {
+		const stand = edits();
+		const started = start({ edits: stand });
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("watchWorktree", place);
+		await client.ask("watchWorktree", null);
+		expect(stand.calls.map(call => call.place)).toEqual([place, null]);
+		started.bridge.edited(place);
+		await Bun.sleep(30);
+		expect(client.frames).toEqual([]);
+	});
+
+	test("a socket that closes is unwatched, whether it left, was replaced, or was removed", async () => {
+		const stand = edits();
+		const started = start({ edits: stand });
+		const held = scan(started);
+		const first = await connect(started.socketUrl, held);
+		await first.ask("watchWorktree", place);
+		const owner = stand.calls[0]!.owner;
+		// The same phone again, as from another tab: the first socket is let go.
+		const second = await connect(started.socketUrl, held);
+		await first.ended;
+		await Bun.sleep(30);
+		expect(stand.calls.at(-1)).toEqual({ owner, place: null });
+		await second.ask("watchWorktree", place);
+		const secondOwner = stand.calls.at(-1)!.owner;
+		expect(secondOwner).not.toBe(owner);
+		started.bridge.revoke(started.pairing.list()[0]!.id);
+		await second.ended;
+		await Bun.sleep(30);
+		expect(stand.calls.at(-1)).toEqual({ owner: secondOwner, place: null });
+	});
+
+	test("stopping the bridge unwatches every phone", async () => {
+		const stand = edits();
+		const started = start({ edits: stand });
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("watchWorktree", place);
+		started.bridge.stop();
+		await Bun.sleep(30);
+		expect(stand.calls.at(-1)).toMatchObject({ place: null });
+	});
+
+	test("without a way to watch, watchWorktree still answers", async () => {
+		const client = (await pairedWith()).client;
+		expect(await client.ask("watchWorktree", place)).toEqual({ id: 1, result: null });
+	});
+
+	test("a read asked after an event never shares one that began before it, and an older read finishing leaves a newer one in place", async () => {
+		let calls = 0;
+		const gates: (() => void)[] = [];
+		const { client, started } = await (async () => {
+			const started = start({
+				handlers: {
+					...handlers,
+					listRepositories: async () => {
+						calls += 1;
+						await new Promise<void>(resolve => gates.push(resolve));
+						return [];
+					},
+				},
+			});
+			return { started, client: await connect(started.socketUrl, scan(started)) };
+		})();
+		const older = client.ask("listRepositories");
+		await Bun.sleep(30);
+		started.bridge.send("repositoryChanged", { path: "/work/sample" });
+		const newer = client.ask("listRepositories");
+		await Bun.sleep(30);
+		expect(calls).toBe(2);
+		// The older finishes first. A read asked now shares the newer one, which is still running.
+		gates[0]!();
+		await older;
+		const third = client.ask("listRepositories");
+		await Bun.sleep(30);
+		expect(calls).toBe(2);
+		gates[1]!();
+		await Promise.all([newer, third]);
+	});
+
+	test("an edit report also forgets the reads in flight", async () => {
+		let calls = 0;
+		const gates: (() => void)[] = [];
+		const started = start({
+			handlers: { ...handlers, readPullSetting: async () => {
+				calls += 1;
+				await new Promise<void>(resolve => gates.push(resolve));
+				return { ask: true, skip: [] };
+			} },
+		});
+		const client = await connect(started.socketUrl, scan(started));
+		const one = client.ask("readPullSetting");
+		await Bun.sleep(30);
+		started.bridge.edited(place);
+		const two = client.ask("readPullSetting");
+		await Bun.sleep(30);
+		expect(calls).toBe(2);
+		for (const gate of gates) gate();
+		await Promise.all([one, two]);
+	});
+
+	test("every paired socket gets a beat on the interval, and one still pairing gets none", async () => {
+		const started = start({ beatMs: 30 });
+		const one = await connect(started.socketUrl, scan(started));
+		const pairing = await connect(started.socketUrl, scan(started), { ready: false });
+		const got = await heard(one, 2);
+		expect(got.length).toBeGreaterThanOrEqual(2);
+		for (const message of got) expect(message).toEqual({ t: "beat" });
+		expect(pairing.frames).toEqual([]);
+		started.bridge.stop();
+		await Bun.sleep(80);
+		one.frames.length = 0;
+		await Bun.sleep(80);
+		expect(one.frames).toEqual([]);
+	});
+
+	/** Waits up to three seconds for `check`. */
+	async function eventually(check: () => boolean): Promise<void> {
+		for (let waited = 0; waited < 3000 && !check(); waited += 5) await Bun.sleep(5);
+	}
+
+	/** A phone that never answers a ping: a raw TCP socket that does the hello and ready by hand, and then says nothing. */
+	async function connectDead(port: number, held: Pairing) {
+		const net = await import("node:net");
+		const { randomBytes } = await import("node:crypto");
+		const tcp = net.connect(port, "127.0.0.1");
+		let received = Buffer.alloc(0);
+		let ended = false;
+		tcp.on("data", chunk => (received = Buffer.concat([received, Buffer.from(chunk)])));
+		tcp.on("close", () => (ended = true));
+		await new Promise<void>(resolve => tcp.once("connect", () => resolve()));
+		tcp.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+		const until = async (check: () => boolean) => {
+			for (let round = 0; round < 400 && !check() && !ended; round += 1) await Bun.sleep(5);
+		};
+		await until(() => received.includes("\r\n\r\n"));
+		received = received.subarray(received.indexOf("\r\n\r\n") + 4);
+		const sendText = (text: string) => {
+			const body = Buffer.from(text);
+			const mask = randomBytes(4);
+			const head = body.length < 126 ? Buffer.from([0x81, 0x80 | body.length]) : Buffer.from([0x81, 0x80 | 126, body.length >> 8, body.length & 255]);
+			tcp.write(Buffer.concat([head, mask, Buffer.from(body.map((byte, index) => byte ^ mask[index % 4]!))]));
+		};
+		/** The next whole server frame's text (a ping or close frame gives ""), or null. */
+		const nextText = async (): Promise<string | null> => {
+			await until(() => received.length >= 2 && received.length >= 2 + (received[1]! < 126 ? received[1]! : 2 + (received.length >= 4 ? received.readUInt16BE(2) : 1e9)));
+			if (received.length < 2) return null;
+			const length = received[1]! < 126 ? received[1]! : received.readUInt16BE(2);
+			const start = received[1]! < 126 ? 2 : 4;
+			const text = received.subarray(start, start + length).toString();
+			received = received.subarray(start + length);
+			return text;
+		};
+		const made = makeHello({ ...held, name: "Dead phone", build: "page-1" });
+		sendText(made.frame);
+		const welcome = openWelcome((await nextText())!, held.desktopKey, held.phoneKeys.secretKey, made.session);
+		if (welcome?.t !== "welcome") throw new Error("no welcome");
+		const channel = createChannel(made.session, welcome.session, "phone");
+		sendText(channel.seal({ t: "ready" }));
+		return { channel, sendText, ended: () => ended, destroy: () => tcp.destroy() };
+	}
+
+	test("a phone not heard for deadMs is dropped, its watch ends, and the phone count drops", async () => {
+		const stand = edits();
+		const started = start({ edits: stand, beatMs: 30, deadMs: 200 });
+		const dead = await connectDead(started.bridge.port, scan(started));
+		await eventually(() => started.bridge.connectedIds().size === 1);
+		expect(started.bridge.connectedIds().size).toBe(1);
+		dead.sendText(dead.channel.seal({ id: 1, method: "watchWorktree", params: place }));
+		await eventually(() => stand.calls.length === 1);
+		expect(stand.calls.map(call => call.place)).toEqual([place]);
+		await eventually(() => started.bridge.connectedIds().size === 0);
+		expect(started.bridge.connectedIds().size).toBe(0);
+		await eventually(() => stand.calls.length === 2);
+		expect(stand.calls.at(-1)?.place).toBeNull();
+		dead.destroy();
+	});
+
+	test("a live phone that is only quiet answers the ping by itself and stays connected", async () => {
+		const started = start({ beatMs: 30, deadMs: 200 });
+		const quiet = await connect(started.socketUrl, scan(started));
+		await Bun.sleep(700);
+		expect(quiet.closed()).toBeNull();
+		expect(started.bridge.connectedIds().size).toBe(1);
+	});
+});

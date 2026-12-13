@@ -5,7 +5,7 @@ import { type Tag, WORK_TAG_ID, tagColorVariable } from "../../shared/worktree-t
 import { ModeSwitch } from "../../mainview/components/worktree-modes/ModeSwitch";
 import { NameField } from "../../mainview/components/worktree-modes/name-field";
 import { TrackerField } from "../../mainview/components/worktree-modes/tracker-choice";
-import { type NewWorktreeInput, type NewWorktreeProgress, type NewWorktreeRun, type StartChoice, SETUP_NOTE, defaultStart, runNewWorktree, setupCommandFor, startChoices, startKey, startLabel, startNote } from "../action-plan";
+import { type NewWorktreeInput, type NewWorktreeProgress, type NewWorktreeRun, type StartChoice, SETUP_NOTE, defaultStart, keptStart, runNewWorktree, setupCommandFor, startChoices, startKey, startLabel, startNote } from "../action-plan";
 import { START_MODES, type StartFrom } from "../start-from";
 import { createLabel, newWorktreeInput, targetCommand, targetOf } from "../start-target";
 import { type StartFromSources, useStartFrom } from "../use-start-from";
@@ -31,17 +31,35 @@ const PROGRESS: Record<NewWorktreeProgress, string> = {
 	starting: "Starting…",
 };
 
-/** The agents saved in Settings, Agents and found on the desktop, by name. Empty while they are read, and when they cannot be. */
+/**
+ * The agents saved in Settings, Agents and found on the desktop, by name. Empty while they are read, and when they
+ * cannot be. Read again when the desktop says the saved agents changed (issue 867), and the newest read wins.
+ */
 function useAgents(engine: PhoneEngine): string[] | null {
 	const [agents, setAgents] = useState<string[] | null>(null);
 	useEffect(() => {
 		let alive = true;
-		engine.listStartableAgents().then(found => alive && setAgents(found), () => alive && setAgents([]));
+		let latest = 0;
+		const read = () => {
+			latest += 1;
+			const mine = latest;
+			engine.listStartableAgents().then(found => alive && latest === mine && setAgents(found), () => alive && latest === mine && setAgents([]));
+		};
+		read();
+		const stop = engine.onAgentsChanged(read);
 		return () => {
 			alive = false;
+			stop();
 		};
 	}, [engine]);
 	return agents;
+}
+
+/** The start the person chose, kept while the agents allow it, and otherwise the default; with every choice to show. */
+function useStartChoice(agents: string[] | null) {
+	const [chosen, choose] = useState<StartChoice | null>(null);
+	const found = agents ?? [];
+	return { start: keptStart(chosen, found) ?? defaultStart(found), choices: startChoices(found), choose };
 }
 
 /** Create worktree: the step it is on while it runs, and how it ended when it stopped. Done goes on, with the notes. */
@@ -117,10 +135,8 @@ function FormFoot({ label, running, ready, onCancel, onCreate }: { label: string
 export function NewWorktreeScreen({ engine, repository, tags, status, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
 	const agents = useAgents(engine);
 	const [tag, setTag] = useState(WORK_TAG_ID);
-	const [chosen, setChosen] = useState<StartChoice | null>(null);
+	const { start, choices, choose } = useStartChoice(agents);
 	const [setup, setSetup] = useState(true);
-	const found = agents ?? [];
-	const start = chosen ?? defaultStart(found);
 	const sources = useStartFrom(engine, repository.path);
 	const { picks } = sources;
 	const target = targetOf(picks);
@@ -144,17 +160,28 @@ export function NewWorktreeScreen({ engine, repository, tags, status, onBack, on
 				<SourceField sources={sources} disabled={running} problem={ended?.problem ?? null} />
 				<TagChips tags={tags} chosen={tag} disabled={running} onChoose={setTag} />
 				{picks.from === "name" && <TrackerField options={sources.trackers} chosen={picks.tracker} disabled={running} onPick={sources.setTracker} />}
-				<StartChips choices={startChoices(found)} chosen={start} disabled={running} onChoose={setChosen} />
-				<label className="switch-row" data-switch="setup">
-					<input type="checkbox" checked={setup} disabled={running} onChange={event => setSetup(event.target.checked)} />
-					<span>Run setup scripts</span>
-				</label>
+				<StartChips choices={choices} chosen={start} disabled={running} onChoose={choose} />
+				<SetupSwitch checked={setup} disabled={running} onChange={setSetup} />
 				<Commands command={targetCommand(repository.path, picks)} from={picks.from} start={start} setup={setup} />
-				{ended?.notes.map((note, index) => <p key={index} className="commit-blocker" data-note="new-worktree">{note}</p>)}
+				<Notes ended={ended} />
 			</FormScroller>
 			<FormFoot label={step === null ? createLabel(picks.from) : PROGRESS[step]} running={running} ready={target !== null} onCancel={onBack} onCreate={() => void create()} />
 		</main>
 	);
+}
+
+function SetupSwitch({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {
+	return (
+		<label className="switch-row" data-switch="setup">
+			<input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+			<span>Run setup scripts</span>
+		</label>
+	);
+}
+
+/** What did not go as hoped when the worktree was made, one line each. */
+function Notes({ ended }: { ended: NewWorktreeRun | null }) {
+	return <>{(ended?.notes ?? []).map((note, index) => <p key={index} className="commit-blocker" data-note="new-worktree">{note}</p>)}</>;
 }
 
 function TagChips({ tags, chosen, disabled, onChoose }: { tags: readonly Tag[]; chosen: string; disabled: boolean; onChoose: (id: string) => void }) {

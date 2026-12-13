@@ -79,6 +79,7 @@ describe("the allowlist", () => {
 			"unstageFiles",
 			"unsubscribeTerminal",
 			"uploadPart",
+			"watchWorktree",
 			"widenTerminal",
 			"writeTerminal",
 		]);

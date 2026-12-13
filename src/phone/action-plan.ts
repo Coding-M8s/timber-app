@@ -36,6 +36,10 @@ export function startChoices(agents: readonly string[]): StartChoice[] {
 /** The first startable agent, else a shell. */
 export const defaultStart = (agents: readonly string[]): StartChoice => agents[0] === undefined ? { kind: "shell" } : { kind: "agent", name: agents[0] };
 
+/** The chosen start while the agents are as `agents` say now: one that is still there stays, and one that is gone falls back to the default (null). */
+export const keptStart = (chosen: StartChoice | null, agents: readonly string[]): StartChoice | null =>
+	chosen !== null && startChoices(agents).some(choice => startKey(choice) === startKey(chosen)) ? chosen : null;
+
 /** A chip's key, for choosing and for the page's own markers. */
 export const startKey = (choice: StartChoice): string => choice.kind === "agent" ? `agent:${choice.name}` : choice.kind;
 

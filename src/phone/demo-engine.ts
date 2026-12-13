@@ -1,5 +1,5 @@
 import type { Engine } from "../shared/engine";
-import type { PhoneEngine, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
+import type { PhoneEngine, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 import { fromB64 } from "../shared/phone/secure-channel";
 import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
 
@@ -30,7 +30,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	await engine.renameTerminal(shell.session.id, "zsh");
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal } = engine;
-	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal }), demoPush(), demoUploads());
+	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal }), demoPush(), demoUploads(), demoLive());
 }
 
 /**
@@ -114,5 +114,19 @@ export function demoUploads(): PhoneUploads {
 			for (const id of ids) files.delete(id);
 			return { outcome: "pasted" };
 		},
+	};
+}
+
+/**
+ * The demo has no files to watch: watching a worktree resolves, and what the desktop would tell about its agents, its
+ * notifications, and edits never happens. The mock engine's own `onSidebarChanged` and `onPullRequestsChanged` fire
+ * when the demo changes the sidebar.
+ */
+export function demoLive(): PhoneLive {
+	return {
+		onAgentsChanged: () => () => undefined,
+		onPushChanged: () => () => undefined,
+		watchWorktree: async () => undefined,
+		onWorktreeEdited: () => () => undefined,
 	};
 }

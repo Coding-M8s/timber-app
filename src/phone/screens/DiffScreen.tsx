@@ -4,7 +4,7 @@ import type { PhoneEngine } from "../../shared/phone/methods";
 import { fileNeighbors } from "../diff-neighbors";
 import { steadyResult } from "../diff-same";
 import { type DiffView, diffView } from "../phone-format";
-import { useRead } from "../use-read";
+import { useRead, useReadAgain } from "../use-read";
 import { useUnchangedLines } from "../use-unchanged-lines";
 import { DiffNav } from "./DiffNav";
 import { DiffPane } from "./DiffPane";
@@ -36,15 +36,25 @@ function foldingOf(result: FileDiffResult | null, listed: readonly FileChange[] 
 	return { diff: result.diff, foldable: result.file !== null && listed !== null && unchangedReadable(result.file, listed) };
 }
 
-/** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, listed, onBack, onStep, onGone, status, reloadTick }: DiffScreenProps) {
+/** The diff, read when the screen opens and again, quietly, with the workspace and at each edit the desktop tells of, and its answer kept steady. */
+function useDiffRead(engine: PhoneEngine, request: FileChangesRequest, target: FileChangeTarget, reloadTick: number) {
 	const run = useCallback(() => engine.readFileDiff({ ...request, file: target }), [engine, request, target]);
-	const [read, load] = useRead(run);
-	useEffect(load, [load, reloadTick]);
+	const [read, load, loadQuiet] = useRead(run);
+	useEffect(load, [load]);
+	// The workspace was read again, as after a reconnect, or the desktop says this worktree's files were edited: no strip, no jump.
+	useReadAgain(reloadTick, loadQuiet);
+	useEffect(() => engine.onWorktreeEdited(edited => {
+		if (edited.repository === request.repository && edited.worktree === request.worktree) loadQuiet();
+	}), [engine, request.repository, request.worktree, loadQuiet]);
 	// A diff read again with nothing changed stays the same object, so what is kept on it, and its colors, stay.
 	const steady = useRef(read.result);
 	steady.current = steadyResult(steady.current, read.result);
-	const result = steady.current;
+	return { read, load, result: steady.current };
+}
+
+/** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
+export function DiffScreen({ engine, request, target, listed, onBack, onStep, onGone, status, reloadTick }: DiffScreenProps) {
+	const { read, load, result } = useDiffRead(engine, request, target, reloadTick);
 
 	const view = diffView(result, read.problem, target);
 	const { gone } = view;

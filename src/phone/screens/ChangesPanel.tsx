@@ -4,6 +4,7 @@ import { AREA_TITLES, KIND_LETTERS, fileKey, groupFileChanges, kindTone } from "
 import { commitRows } from "../commit-plan";
 import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, areaLabel } from "../phone-format";
 import type { Read } from "../use-read";
+import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
 import { emptyChangesText } from "../changes-compare";
@@ -41,6 +42,8 @@ export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTo
 	useLayoutEffect(() => {
 		if (scroller.current) scroller.current.scrollTop = scrollTop.current;
 	}, [scrollTop]);
+	// An edit that adds a row above the view leaves the row at the top where it was.
+	useHoldPlace(scroller);
 	return (
 		<div ref={scroller} className="scroller" role="tabpanel" data-panel="changes" onScroll={event => { scrollTop.current = event.currentTarget.scrollTop; }} {...touch}>
 			<PullStrip refreshing={view.refreshing} pull={pull} />

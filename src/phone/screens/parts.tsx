@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useRef } from "react";
 import logo from "../../mainview/assets/logo.png";
 import { type Mark, pullHeight, pullLabel } from "../phone-format";
+import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { PULL_TO_REFRESH } from "../use-pull";
 import { AgentIcon } from "../../mainview/components/AgentIcon";
@@ -130,9 +131,10 @@ export function Marks({ marks }: { marks: Mark[] }) {
 	return <>{marks.map((mark, index) => <Fragment key={mark.className}>{index === 0 ? " · " : " "}<span className={mark.className}>{mark.text}</span></Fragment>)}</>;
 }
 
-/** The scrolling column of Commit and New worktree, which keeps its place when the phone is turned (issue 862). */
+/** The scrolling column of Commit and New worktree, which keeps its place when the phone is turned (issue 862) and when its content is updated (issue 867). */
 export function FormScroller({ children }: { children: ReactNode }) {
 	const body = useRef<HTMLDivElement>(null);
+	useHoldPlace(body);
 	useKeepPlace(body);
 	return <div ref={body} className="scroller commit-body">{children}</div>;
 }

@@ -20,6 +20,7 @@ import {
 import type { PhoneBridgeStatus, PhoneOffer } from "../shared/phone/settings";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
 import type { PhoneUploads } from "../shared/phone/uploads";
+import type { WatchedWorktree } from "../shared/phone/watch-params";
 import { type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
 import type { PhoneUploadStore } from "./phone-uploads";
 
@@ -92,6 +93,27 @@ export const SHOWN_TIMEOUT_MS = 2_000;
 /** How often a phone that fell behind is looked at again for an empty socket, beside Bun's drain. */
 const CATCH_UP_MS = 250;
 
+/**
+ * How often every paired socket is sent the control frame `{ t: "beat" }` (issue 867). A dropped Wi-Fi sends no close,
+ * so the page counts a silence of `SILENCE_MS` (src/phone/socket-engine.ts, two beats and a half) as a lost connection.
+ */
+export const BEAT_MS = 20_000;
+
+/**
+ * A paired socket not heard from for this long is closed. The beat is sent into every socket, which resets Bun's own
+ * idle timer, so a dead phone would never be dropped without it. Anything the phone sends, a message or the answer to
+ * the ping that goes with each beat, counts as hearing it: a quiet phone that is alive answers the ping by itself.
+ */
+export const DEAD_MS = 120_000;
+
+/**
+ * The desktop's watches on the worktrees phones show (src/bun/worktree-edits.ts). Each socket is an owner of its own;
+ * `want` answers once the watch runs or could not start, and a null place stops what that owner watched.
+ */
+export interface PhoneEdits {
+	want(owner: string, place: WatchedWorktree | null): Promise<void>;
+}
+
 export interface PhoneBridgeOptions {
 	/** The one address to bind. Never every address. Null when this computer has no Wi-Fi address: only `secure` then listens. */
 	host: string | null;
@@ -122,6 +144,12 @@ export interface PhoneBridgeOptions {
 	bufferedAmount?: (deviceId: string) => number;
 	/** Tests shorten how long a phone has to say whether it shows a session. */
 	shownTimeoutMs?: number;
+	/** The watches of edits, for `watchWorktree`. Without it, watching a worktree answers and does nothing. */
+	edits?: PhoneEdits;
+	/** Tests change how often a beat is sent. BEAT_MS by default. */
+	beatMs?: number;
+	/** Tests change how long a silent phone is kept. DEAD_MS by default. */
+	deadMs?: number;
 }
 
 /** What `secure` needs to listen over https: the address of the private network, the name its certificate is for, and PEM text. */
@@ -154,6 +182,8 @@ export interface PhoneBridge {
 	connectedIds(): Set<string>;
 	/** Pass an event on to every paired phone. A socket still pairing never gets one. A session that is gone is no longer followed. */
 	send<Name extends PhoneBroadcast>(event: Name, data: PhoneEvents[Name]): void;
+	/** Files of a worktree were edited: told to every paired phone that watches it (`watchWorktree`), and no other. */
+	edited(place: WatchedWorktree): void;
 	/** A part appended to a session's scrollback: to every phone that follows the session, as its back-pressure allows. */
 	output(part: TerminalOutput): void;
 	/** A session's pseudo terminal may have a new size: told to every phone that follows it, when it changed. */
@@ -354,6 +384,12 @@ interface SocketState {
 	token: string;
 	frame: HelloFrame | null;
 	channel: Channel | null;
+	/** Names this socket to the desktop's watches of edits. */
+	owner: string;
+	/** The worktree this socket asked to hear edits of, or null. */
+	watching: WatchedWorktree | null;
+	/** When anything (a message or a pong) last came from this socket, in milliseconds. */
+	lastHeard: number;
 }
 
 type Socket = ServerWebSocket<SocketState>;
@@ -362,7 +398,7 @@ type Socket = ServerWebSocket<SocketState>;
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
 
 export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
-	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT, shownTimeoutMs = SHOWN_TIMEOUT_MS, onSeen, held } = options;
+	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT, shownTimeoutMs = SHOWN_TIMEOUT_MS, onSeen, held, edits, beatMs = BEAT_MS, deadMs = DEAD_MS } = options;
 	checkHandlers(handlers);
 	const files = pageFiles(pageFolder);
 	const build = options.build ?? pageBuild(pageFolder);
@@ -382,6 +418,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** Questions whether a phone shows a session, by their counter, until answered, timed out, or their socket is gone. */
 	const asks = new Map<number, ShownAsk>();
 	let lastAsk = 0;
+	let socketCount = 0;
 
 	const changed = () => {
 		if (!stopped) onChange?.();
@@ -574,7 +611,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	}
 
 	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
-	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
+	function answerSocket(socket: Socket, method: Exclude<PhoneSocketMethod, "watchWorktree">, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
 		try {
 			switch (method) {
 				case "unsubscribeTerminal":
@@ -612,9 +649,33 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const key = `${method}\0${JSON.stringify(params) ?? ""}`;
 		const running = inFlight.get(key);
 		if (running) return running;
-		const started = handler(params).finally(() => inFlight.delete(key));
+		// An older read finishing never takes out a newer one: events forget the entries, and the same call can be asked again.
+		const started: Promise<unknown> = handler(params).finally(() => {
+			if (inFlight.get(key) === started) inFlight.delete(key);
+		});
 		inFlight.set(key, started);
 		return started;
+	}
+
+	/** The reads running now are not shared from here on: anything asked after an event must read what the event is about. */
+	const forgetReads = () => inFlight.clear();
+
+	/** Ask the desktop to stop watching what this socket watched. */
+	function unwatch(socket: Socket): void {
+		if (socket.data.watching === null) return;
+		socket.data.watching = null;
+		edits?.want(socket.data.owner, null).catch(error => console.warn(`Timber could not stop watching a worktree for a phone: ${messageOf(error)}`));
+	}
+
+	/** The socket's own watch of one worktree: answered once the desktop's watch runs, or could not start. */
+	async function watch(socket: Socket, place: WatchedWorktree | null, reply: (message: PhoneAnswer) => void, request: number): Promise<void> {
+		socket.data.watching = place;
+		try {
+			await edits?.want(socket.data.owner, place);
+			reply({ id: request, result: null });
+		} catch (error) {
+			reply({ id: request, error: messageOf(error) });
+		}
 	}
 
 	/** Records when a phone was last seen. A failed save is told and does not stop the connection. */
@@ -732,7 +793,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const { method, params } = taken;
 		const entry = PHONE_METHODS[method];
 		// The bridge's own calls are answered at once, so a subscribe's answer goes out before any later part.
-		if (entry.kind === "socket") return answerSocket(socket, method as PhoneSocketMethod, params, reply, request.id);
+		if (method === "watchWorktree") return watch(socket, params as WatchedWorktree | null, reply, request.id);
+		if (entry.kind === "socket") return answerSocket(socket, method as Exclude<PhoneSocketMethod, "watchWorktree">, params, reply, request.id);
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });
@@ -744,7 +806,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const handleFetch = (request: Request, server: Bun.Server<SocketState>): Response | undefined => {
 		const url = new URL(request.url);
 		if (url.pathname === PHONE_SOCKET_PATH) {
-			const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null };
+			const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null, owner: `phone-socket-${++socketCount}`, watching: null, lastHeard: Date.now() };
 			if (server.upgrade(request, { data })) return undefined;
 			return new Response("Expected a WebSocket.", { status: 400 });
 		}
@@ -774,7 +836,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			waiting.add(socket);
 			socket.data.timer = setTimeout(() => socket.close(PHONE_CLOSE.lateHello, "No hello in time."), helloTimeoutMs);
 		},
+		pong(socket) {
+			socket.data.lastHeard = Date.now();
+		},
 		message(socket, message) {
+			socket.data.lastHeard = Date.now();
 			if (typeof message !== "string") return void socket.close(PHONE_CLOSE.badMessage, "That is not a message.");
 			const { stage } = socket.data;
 			if (stage === "waiting") return hello(socket, message);
@@ -789,6 +855,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			if (socket.data.stage === "paired") catchUp(socket);
 		},
 		close(socket) {
+			unwatch(socket);
 			endSubscriptions(socket);
 			stopCatching(socket);
 			settleAsks(socket);
@@ -807,6 +874,19 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** The listener on the Wi-Fi address and the one on the private network share these pages, sockets, and state. */
 	const listen = (hostname: string, listenPort: number, tls?: { cert: string; key: string }) =>
 		Bun.serve<SocketState>({ hostname, port: listenPort, ...(tls ? { tls } : {}), fetch: handleFetch, websocket: sockets });
+
+	// A dropped Wi-Fi sends no close: the phone tells a silent desktop from a quiet one by these (see `BEAT_MS`).
+	const beat = setInterval(() => {
+		const now = Date.now();
+		for (const socket of [...connected.values()]) {
+			if (now - socket.data.lastHeard >= deadMs) {
+				socket.close(1001, "This phone was not heard.");
+				continue;
+			}
+			sendSealed(socket, { t: "beat" });
+			socket.ping();
+		}
+	}, beatMs);
 
 	let server: ReturnType<typeof listen> | null = null;
 	if (host !== null) {
@@ -858,11 +938,19 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		},
 		connectedIds: () => new Set(connected.keys()),
 		send(event, data) {
+			forgetReads();
 			if (event === "terminalChanged" && (data as PhoneEvents["terminalChanged"]).session === null) {
 				const { id } = data as PhoneEvents["terminalChanged"];
 				for (const socket of connected.values()) endSubscriptions(socket, [id]);
 			}
 			for (const socket of connected.values()) sendSealed(socket, { event, data });
+		},
+		edited(place) {
+			forgetReads();
+			for (const socket of connected.values()) {
+				const wanted = socket.data.watching;
+				if (wanted?.repository === place.repository && wanted.worktree === place.worktree) sendSealed(socket, { event: "worktreeEdited", data: { repository: place.repository, worktree: place.worktree } });
+			}
 		},
 		output(part) {
 			for (const socket of connected.values()) outputTo(socket, part);
@@ -895,6 +983,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		stop() {
 			stopped = true;
 			options.uploads?.stopped();
+			clearInterval(beat);
+			for (const socket of connected.values()) unwatch(socket);
 			for (const socket of waiting) if (socket.data.timer) clearTimeout(socket.data.timer);
 			waiting.clear();
 			for (const [id, socket] of connected) {

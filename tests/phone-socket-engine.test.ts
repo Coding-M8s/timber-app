@@ -69,6 +69,7 @@ const answers: Record<string, unknown> = {
 	openWorktree: { outcome: "cancelled" },
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
 	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
+	watchWorktree: null,
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -483,7 +484,13 @@ describe("the page's Engine over the secure socket", () => {
 	test("a desktop that is not there is unreachable", async () => {
 		const fake = fakeDesktop("pair");
 		fake.stop();
-		expect(await engineFor(fake.origin).connect()).toEqual({ state: "unreachable" });
+		const engine = engineFor(fake.origin);
+		const heard: Connection["state"][] = [];
+		engine.onChange(change => void heard.push(change.state));
+		expect(await engine.connect()).toEqual({ state: "unreachable" });
+		// The engine itself says so, which the page's own tries again read (issue 867): it never stays "connecting".
+		expect(engine.connection()).toEqual({ state: "unreachable" });
+		expect(heard).toEqual(["connecting", "unreachable"]);
 	});
 
 	test("a desktop that never answers hello is unreachable and the socket is closed", async () => {
@@ -739,5 +746,115 @@ describe("terminals (issue 450)", () => {
 		engine.close();
 		expect(() => engine.answerShown(4, false)).not.toThrow();
 		await Bun.sleep(10);
+	});
+});
+
+describe("the events of issue 867 and the watchdog", () => {
+	async function liveConnected(extra: Partial<Parameters<typeof createSocketEngine>[0]> = {}) {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin, extra);
+		await engine.connect();
+		const socket = fake.sockets[0]!;
+		const tell = (payload: unknown) => socket.send(socket.data.channel!.seal(payload));
+		return { engine, tell, fake };
+	}
+	const state = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {} }, tags: [{ id: "work", name: "Work", color: 1 }] };
+
+	test("sidebarChanged is heard with its state, and a state that is malformed is dropped", async () => {
+		const { engine, tell } = await liveConnected();
+		const heard: unknown[] = [];
+		const stop = engine.onSidebarChanged(each => heard.push(each));
+		tell({ event: "sidebarChanged", data: state });
+		tell({ event: "sidebarChanged", data: { ...state, repositories: [1] } });
+		tell({ event: "sidebarChanged", data: null });
+		await engine.listTerminals();
+		expect(heard).toEqual([state]);
+		stop();
+		tell({ event: "sidebarChanged", data: state });
+		await engine.listTerminals();
+		expect(heard).toHaveLength(1);
+		engine.close();
+	});
+
+	test("pullRequestsChanged, agentsChanged, and pushChanged are heard, and a malformed one is dropped", async () => {
+		const { engine, tell } = await liveConnected();
+		const pulls: string[] = [];
+		const agents: number[] = [];
+		const pushes: boolean[] = [];
+		engine.onPullRequestsChanged(repository => pulls.push(repository));
+		engine.onAgentsChanged(() => agents.push(1));
+		engine.onPushChanged(enabled => pushes.push(enabled));
+		tell({ event: "pullRequestsChanged", data: { repository: "/r" } });
+		tell({ event: "pullRequestsChanged", data: { repository: "" } });
+		tell({ event: "pullRequestsChanged", data: { repository: 3 } });
+		tell({ event: "agentsChanged", data: {} });
+		tell({ event: "agentsChanged", data: "x" });
+		tell({ event: "pushChanged", data: { enabled: false } });
+		tell({ event: "pushChanged", data: { enabled: "yes" } });
+		tell({ event: "pushChanged", data: null });
+		await engine.listTerminals();
+		expect(pulls).toEqual(["/r"]);
+		expect(agents).toEqual([1]);
+		expect(pushes).toEqual([false]);
+		engine.close();
+	});
+
+	test("worktreeEdited is heard with its place, and a malformed one is dropped", async () => {
+		const { engine, tell } = await liveConnected();
+		const heard: unknown[] = [];
+		const stop = engine.onWorktreeEdited(place => heard.push(place));
+		tell({ event: "worktreeEdited", data: { repository: "/r", worktree: "/w", extra: 1 } });
+		tell({ event: "worktreeEdited", data: { repository: "/r" } });
+		tell({ event: "worktreeEdited", data: { repository: "", worktree: "/w" } });
+		await engine.listTerminals();
+		expect(heard).toEqual([{ repository: "/r", worktree: "/w" }]);
+		stop();
+		engine.close();
+	});
+
+	test("watchWorktree sends the place, or null, and answers when the desktop did", async () => {
+		const { engine } = await liveConnected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		await engine.watchWorktree({ repository: "/r", worktree: "/w" });
+		await engine.watchWorktree(null);
+		expect(methodsAsked).toEqual(["watchWorktree", "watchWorktree"]);
+		expect(asked).toEqual([{ repository: "/r", worktree: "/w" }, null]);
+		engine.close();
+		await expect(engine.watchWorktree(null)).rejects.toThrow(NOT_CONNECTED);
+	});
+
+	test("after a beat, a silence longer than the limit makes the connection lost, not replaced, and closes the socket", async () => {
+		const { engine, tell, fake } = await liveConnected({ silenceMs: 150, watchdogCheckMs: 20 });
+		const seen: Connection[] = [];
+		engine.onChange(connection => seen.push(connection));
+		tell({ t: "beat" });
+		await Bun.sleep(60);
+		expect(engine.connection()).toEqual({ state: "connected" });
+		await until(() => engine.connection().state !== "connected");
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		expect(seen).toEqual([{ state: "lost", replaced: false }]);
+		await until(() => fake.sockets[0]!.readyState !== 1);
+		expect(fake.sockets[0]!.readyState).not.toBe(1);
+		engine.close();
+	});
+
+	test("every frame counts as life, and beats keep the connection", async () => {
+		const { engine, tell } = await liveConnected({ silenceMs: 150, watchdogCheckMs: 20 });
+		for (let round = 0; round < 12; round++) {
+			tell({ t: "beat" });
+			await Bun.sleep(30);
+		}
+		expect(engine.connection()).toEqual({ state: "connected" });
+		engine.close();
+	});
+
+	test("with no beat ever heard, the watchdog starts once the silence limit passed since connecting", async () => {
+		const { engine } = await liveConnected({ silenceMs: 120, watchdogCheckMs: 20 });
+		await Bun.sleep(60);
+		expect(engine.connection()).toEqual({ state: "connected" });
+		await until(() => engine.connection().state !== "connected");
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		engine.close();
 	});
 });

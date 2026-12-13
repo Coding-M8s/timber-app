@@ -16,9 +16,9 @@ const MARKERS = { added: "+ ", removed: "− ", context: "  ", note: "  " } as c
 const NO_SPANS: readonly Span[] = [];
 
 /** One line: its marker and its text, plain or colored. */
-function Line({ line, word, spans, Text }: { line: DiffLine; word: WordRange | null; spans: readonly Span[] | undefined; Text: ColorText | null }) {
+function Line({ section, line, word, spans, Text }: { section: number; line: DiffLine; word: WordRange | null; spans: readonly Span[] | undefined; Text: ColorText | null }) {
 	return (
-		<div className={`diff-line ${line.kind}`} data-line={line.kind}>
+		<div className={`diff-line ${line.kind}`} data-line={line.kind} data-section={section} data-old-line={line.oldLine ?? undefined}>
 			<span className="diff-marker" aria-hidden="true">{MARKERS[line.kind]}</span>
 			{Text === null ? <PlainText line={line} word={word} /> : <Text text={line.text} kind={line.kind} spans={spans ?? NO_SPANS} word={word} />}
 		</div>
@@ -31,13 +31,13 @@ function PlainText({ line, word }: { line: DiffLine; word: WordRange | null }) {
 }
 
 /** Up to a block of lines. It is drawn again only when its lines, words, or colors are other ones. */
-const Block = memo(function Block({ lines, words, spans, Text }: { lines: readonly DiffLine[]; words: readonly (WordRange | null)[]; spans: readonly (readonly Span[])[] | undefined; Text: ColorText | null }) {
+const Block = memo(function Block({ section, lines, words, spans, Text }: { section: number; lines: readonly DiffLine[]; words: readonly (WordRange | null)[]; spans: readonly (readonly Span[])[] | undefined; Text: ColorText | null }) {
 	// The browser skips drawing a block that is off screen (`.diff-block` in styles.css), and keeps its height from its line count.
-	return <div className="diff-block" style={{ "--lines": lines.length } as CSSProperties}>{lines.map((line, index) => <Line key={index} line={line} word={words[index] ?? null} spans={spans?.[index]} Text={Text} />)}</div>;
+	return <div className="diff-block" style={{ "--lines": lines.length } as CSSProperties}>{lines.map((line, index) => <Line key={index} section={section} line={line} word={words[index] ?? null} spans={spans?.[index]} Text={Text} />)}</div>;
 });
 
 /** A hunk's header and its lines in blocks, or the lines of an opened piece, which has no header. Drawn again only when its own colors change. */
-export const Hunk = memo(function Hunk({ hunk, colors, Text }: { hunk: DiffHunk; colors: HunkColors | undefined; Text: DiffColoring["Text"] }) {
+export const Hunk = memo(function Hunk({ section, hunk, colors, Text }: { section: number; hunk: DiffHunk; colors: HunkColors | undefined; Text: DiffColoring["Text"] }) {
 	const words = useMemo(() => changedWords(hunk.lines), [hunk]);
 	const blocks = useMemo(() => Array.from({ length: blockCount(hunk.lines.length) }, (_, block) => ({ lines: blockOf(hunk.lines, block), words: blockOf(words, block) })), [hunk, words]);
 	return (
@@ -45,7 +45,7 @@ export const Hunk = memo(function Hunk({ hunk, colors, Text }: { hunk: DiffHunk;
 			{hunk.header !== "" && <div className="diff-hunk" data-line="hunk">{hunk.header}</div>}
 			{blocks.map((block, index) => {
 				const spans = colors?.blocks[index];
-				return <Block key={index} lines={block.lines} words={block.words} spans={spans} Text={spans === undefined ? null : Text} />;
+				return <Block key={index} section={section} lines={block.lines} words={block.words} spans={spans} Text={spans === undefined ? null : Text} />;
 			})}
 		</>
 	);

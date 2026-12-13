@@ -56,6 +56,11 @@ export function toggled(before: PushSync, turningOn: boolean): PushSync {
 	return { held: turningOn, state: before.state === null ? null : { ...before.state, subscribed: turningOn } };
 }
 
+/** What the page knows once the desktop said its switch for notifying phones changed (issue 867): only `enabled`. Nothing is known to change before the desktop has answered. */
+export function desktopSwitched(before: PushSync, enabled: boolean): PushSync {
+	return before.state === null ? before : { ...before, state: { ...before.state, enabled } };
+}
+
 /**
  * On every connect: read the desktop's push state and mend the subscription this phone holds, never asking for
  * permission. Best effort: what fails is left as it is, and the next connect tries again.

@@ -26,6 +26,8 @@ export interface MockSidebarTagOptions {
 }
 
 export interface MockSidebarTags extends Pick<Engine, "listSidebarTags" | "setWorktreeTag" | "setHeaderColor"> {
+	/** The tags as `listSidebarTags` answers them now, without waiting. */
+	snapshot(): SidebarTags;
 	/** A worktree was removed: its tag goes, so a worktree made later at its path is Work. */
 	forgetWorktree(repository: string, worktree: string): void;
 	/** A repository or group left the list: its tags and color go with it. */
@@ -47,6 +49,7 @@ export function createMockSidebarTags(options: MockSidebarTagOptions): MockSideb
 		return structuredClone({ ...tags, worktrees });
 	};
 	return {
+		snapshot: list,
 		listSidebarTags: async () => list(),
 		async setWorktreeTag(request) {
 			if (typeof request?.repository !== "string" || !isTaggablePath(request.worktree) || typeof request.tag !== "string") return { outcome: "failed", message: "The request for a tag is not complete." };

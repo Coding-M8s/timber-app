@@ -37,6 +37,7 @@ import type { RepositoryGroups } from "./repository-groups";
 import type { PortAddressResult, PortAddresses } from "./port-addresses";
 import type { IconChoice, IconTarget, RemoteIconSource, SidebarIconResult, SidebarIcons } from "./sidebar-icons";
 import type { SetupWait } from "./setup-wait";
+import type { SidebarState } from "./sidebar-state";
 import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResult, Tag, TagColor } from "./worktree-tags";
 import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
@@ -443,6 +444,24 @@ export interface Engine {
 	fetchNow(repository: string): Promise<FetchResult>;
 	/** Hear where fetching stands for a repository whenever it changes. Returns a function that stops listening. */
 	onFetchChanged(listener: (status: RepositoryFetch) => void): () => void;
+	/**
+	 * Hear that what the sidebar draws from the settings file changed: the
+	 * list, the order of each repository's worktrees, the groups, the tags
+	 * and header colors, and the tags that can be set (issue 867). It carries
+	 * the whole new state, sent after the settings were saved, and only when
+	 * it differs from the one before, so a tag set from a phone shows in the
+	 * window at once. Nothing is sent while TIMBER_APP_REPOS names the list.
+	 * The window's own changes are told too, with what they saved. Returns a
+	 * function that stops listening.
+	 */
+	onSidebarChanged(listener: (state: SidebarState) => void): () => void;
+	/**
+	 * Hear that a repository's pull requests changed because a pull request
+	 * was created or a Push worked, named by its primary checkout (issue 867).
+	 * Told only for what a phone did: the window reads them again itself after
+	 * its own. Returns a function that stops listening.
+	 */
+	onPullRequestsChanged(listener: (repository: string) => void): () => void;
 	/**
 	 * Say that the person saw a branch marked force-pushed (`SyncState`'s
 	 * `forcePushed`), so the mark goes. Only the mark with that `at` goes, so

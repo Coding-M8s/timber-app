@@ -13,7 +13,7 @@ import { pullRequestCommandFor } from "../src/mainview/pull-request-create-forma
 import { REBASE_DIRTY_NOTE, REBASE_FOLDER_MISSING, REBASE_REWRITES } from "../src/mainview/rebase-format";
 import { describeAgentHeldBack } from "../src/mainview/setup-format";
 import {
-	PULL_REQUEST_TOO_LARGE, actionRows, hasName, defaultStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
+	PULL_REQUEST_TOO_LARGE, actionRows, hasName, defaultStart, keptStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
 	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
 } from "../src/phone/action-plan";
 
@@ -50,6 +50,12 @@ describe("the Start chips and the Name field", () => {
 		expect(startChoices(["Claude Code", "Codex"]).map(startLabel)).toEqual(["Claude Code", "Codex", "Shell", "None"]);
 		expect(startKey(defaultStart(["Claude Code"]))).toBe("agent:Claude Code");
 		expect(defaultStart([])).toEqual({ kind: "shell" });
+		// The agents changed (issue 867): a chosen agent still there stays chosen, one gone falls back to the default, Shell and None always stay.
+		expect(keptStart({ kind: "agent", name: "Codex" }, ["Claude Code", "Codex"])).toEqual({ kind: "agent", name: "Codex" });
+		expect(keptStart({ kind: "agent", name: "Codex" }, ["Claude Code"])).toBeNull();
+		expect(keptStart({ kind: "shell" }, [])).toEqual({ kind: "shell" });
+		expect(keptStart({ kind: "none" }, [])).toEqual({ kind: "none" });
+		expect(keptStart(null, ["Claude Code"])).toBeNull();
 		expect(startChoices([]).map(startKey)).toEqual(["shell", "none"]);
 	});
 

@@ -1,11 +1,13 @@
 import type { Engine } from "../engine";
 import type { RepositoryFetch } from "../git-fetch";
+import type { SidebarState } from "../sidebar-state";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readFileListParams, readFileParams, readFolderParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
+import { type WatchedWorktree, readWatchWorktreeParams } from "./watch-params";
 import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
 
 /**
@@ -197,6 +199,8 @@ export const PHONE_METHODS = {
 	uploadPart: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadPartParams, params) },
 	dropUpload: { kind: "socket", writes: true, params: path },
 	sendUploads: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadSendParams, params) },
+	// Issue 867: the worktree this phone shows, so the desktop tells it of edits there. Null stops. The bridge answers it itself, per connection.
+	watchWorktree: { kind: "socket", writes: false, params: (params: unknown) => checked(readWatchWorktreeParams, params) },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
@@ -234,7 +238,7 @@ export const MAX_SUBSCRIPTIONS = 4;
 /**
  * The events the bridge passes on to a paired phone, by name, with what each
  * carries: the window's own `terminalChanged` and `repositoryChanged`, to
- * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; and, only to a phone that follows that terminal, each
+ * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; so are `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged` (issue 867); `worktreeEdited` goes only to a phone that watches that worktree; and, only to a phone that follows that terminal, each
  * `terminalOutput` part (with `reset` when the phone fell too far behind and
  * gets a fresh snapshot), each `terminalSize` change, and (issue 826) each
  * `shownAsked`: the desktop asking, before it pushes, whether the phone shows that
@@ -249,6 +253,16 @@ export interface PhoneEvents {
 	terminalOutput: TerminalOutput;
 	terminalSize: PhoneTerminalSize;
 	shownAsked: PhoneShownAsked;
+	/** What the sidebar draws from the settings file changed (issue 867), as `Engine.onSidebarChanged`. To every paired phone. */
+	sidebarChanged: SidebarState;
+	/** A pull request was created or a Push worked in a repository, by its primary checkout. To every paired phone. */
+	pullRequestsChanged: { repository: string };
+	/** The saved agents changed in Settings. To every paired phone. */
+	agentsChanged: Record<string, never>;
+	/** The desktop's switch for notifying phones changed: what `readPush` answers as `enabled`. To every paired phone. */
+	pushChanged: { enabled: boolean };
+	/** Files of the worktree this phone watches changed (see `watchWorktree`). Only to a phone that watches that worktree. */
+	worktreeEdited: WatchedWorktree;
 }
 
 /** The desktop asking whether a phone shows a session: `ask` is the counter the answer carries back. */
@@ -260,10 +274,10 @@ export interface PhoneShownAsked {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "noticeCleared";
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "pushChanged" | "noticeCleared";
 
 /** The Engine's listeners for those events, which the phone page answers too. */
-export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged";
+export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged";
 
 /**
  * The calls the bridge answers itself, as the page sees them: following a
@@ -301,8 +315,27 @@ export interface PhonePush {
 	onNoticeCleared(listener: (session: string) => void): () => void;
 }
 
+/**
+ * What changes on the desktop, heard by the phone as events (issue 867), and the one worktree it asks to hear edits of.
+ * Reads remain for the first load and after a reconnect.
+ */
+export interface PhoneLive {
+	/** The saved agents changed in Settings: read `listStartableAgents` again where a screen shows them. */
+	onAgentsChanged(listener: () => void): () => void;
+	/** The desktop's switch for notifying phones changed. `enabled` is what `readPush` answers as `enabled`. */
+	onPushChanged(listener: (enabled: boolean) => void): () => void;
+	/**
+	 * Say which worktree this phone shows, or null for none. The desktop then watches its files and tells this phone
+	 * through `onWorktreeEdited`. One worktree at a time: asking again replaces the one before. Answers once the watch
+	 * runs, or could not start. After a reconnect the phone asks again, since the desktop forgets with the socket.
+	 */
+	watchWorktree(place: WatchedWorktree | null): Promise<void>;
+	/** The watched worktree's files changed. Read its changes again. */
+	onWorktreeEdited(listener: (place: WatchedWorktree) => void): () => void;
+}
+
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneLive;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

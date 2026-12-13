@@ -6,6 +6,7 @@ import type { AppUpdateState } from "../../shared/app-update";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
 import type { AppRPC } from "../../shared/rpc";
+import type { SidebarState } from "../../shared/sidebar-state";
 import type { SlackActivity } from "../../shared/slack";
 import type { SlackCall } from "../../shared/slack-events";
 import type { QuitRequest, TerminalChange, TerminalOutput } from "../../shared/terminal";
@@ -34,6 +35,8 @@ export function createDesktopEngine(): Engine {
 	const quitRequests = listeners<QuitRequest>();
 	const sleeps = listeners<SessionsSlept>();
 	const fetches = listeners<RepositoryFetch>();
+	const sidebarChanges = listeners<SidebarState>();
+	const pullRequestChanges = listeners<string>();
 	const timberChanges = listeners<void>();
 	const appUpdates = listeners<AppUpdateState>();
 	const phoneChanges = listeners<PairedPhone[]>();
@@ -66,6 +69,8 @@ export function createDesktopEngine(): Engine {
 				showSession: ({ id }) => shownSessions.call(id),
 				worktreeHandedOff: handoff => handoffs.call(handoff),
 				fetchChanged: status => fetches.call(status),
+				sidebarChanged: state => sidebarChanges.call(state),
+				pullRequestsChanged: ({ repository }) => pullRequestChanges.call(repository),
 				timberChanged: () => timberChanges.call(),
 				reviewLinkArrived: () => reviewLinks.call(),
 				appUpdateChanged: state => appUpdates.call(state),
@@ -135,6 +140,8 @@ export function createDesktopEngine(): Engine {
 		// A large fetch takes as long as it takes; the main process stops one after ten minutes.
 		fetchNow: repository => rpc.request.fetchNow({ repository }, { maxRequestTime: Infinity }),
 		onFetchChanged: fetches.add,
+		onSidebarChanged: sidebarChanges.add,
+		onPullRequestsChanged: pullRequestChanges.add,
 		forcePushSeen: seen => rpc.send.forcePushSeen(seen),
 		reviewSeen: seen => rpc.send.reviewSeen(seen),
 		loadLayout: () => rpc.request.loadLayout({}),
