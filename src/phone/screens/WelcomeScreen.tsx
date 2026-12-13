@@ -5,6 +5,8 @@ import { logo } from "./parts";
 export interface WelcomeScreenProps {
 	/** Why the last try did not pair, shown under the field. */
 	reason: string | null;
+	/** That no pairing is saved here, and why that can be, or null. */
+	note?: string | null;
 	/** A connection is being tried. */
 	busy: boolean;
 	/** The demo is loading. */
@@ -20,13 +22,14 @@ export interface WelcomeScreenProps {
  * which pairs at once; the field takes the short code under the QR code, or the link, when
  * the camera is not at hand; the demo needs neither.
  */
-export function WelcomeScreen({ reason, busy, startingDemo, onConnect, onDemo }: WelcomeScreenProps) {
+export function WelcomeScreen({ reason, note = null, busy, startingDemo, onConnect, onDemo }: WelcomeScreenProps) {
 	const held = busy || startingDemo;
 	return (
 		<main className="screen welcome" data-screen="welcome">
 			<img className="welcome-logo" src={logo} alt="Timber" />
 			<h1 className="welcome-title">Your worktrees and agents, on your phone</h1>
 			<p className="welcome-lead">Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere.</p>
+			{note !== null && <p className="welcome-pair welcome-why" data-note="no-pairing">{note}</p>}
 			<div className="welcome-actions">
 				<p className="welcome-pair">To pair, open Settings, Phone on the desktop and scan its code with your phone's camera, or type the short code under it.</p>
 				<PairingField reason={reason} busy={busy} held={held} onConnect={onConnect} />

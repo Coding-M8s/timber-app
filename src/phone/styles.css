@@ -723,6 +723,25 @@ button.status {
 	color: var(--text-3);
 }
 
+/* The hint to add Timber to the home screen (issue 860): an outlined card above the repositories. */
+.home-hint {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 20px 16px;
+	padding: 12px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+
+.home-hint p {
+	flex: 1;
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
 /* Notify this phone (issue 460), the dictation rows, and Disconnect: a row on the surface, a switch or button at its end. */
 .push-row {
 	padding: 12px 20px;
@@ -4291,7 +4310,7 @@ select.sheet-input {
 	}
 
 	.welcome {
-		grid-template-rows: 1fr auto auto auto 1fr;
+		grid-template-rows: 1fr auto auto auto auto 1fr;
 	}
 
 	.welcome-logo {
@@ -4305,6 +4324,11 @@ select.sheet-input {
 
 	.welcome-lead {
 		grid-area: 4 / 1;
+	}
+
+	.welcome-why {
+		grid-area: 5 / 1;
+		margin-top: 12px;
 	}
 
 	.welcome-actions {
@@ -4495,5 +4519,12 @@ select.sheet-input {
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
 	.sessions-head {
 		padding-right: calc(var(--safe-right) + 8px);
+	}
+}
+
+/* The smallest phones turned sideways have no room for both: why the phone is not paired (issue 860) stands in for the lead. */
+@media (orientation: landscape) and (max-height: 350px) and (min-width: 560px) {
+	.welcome:has(.welcome-why) .welcome-lead {
+		display: none;
 	}
 }

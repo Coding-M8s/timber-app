@@ -6,6 +6,7 @@ import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktree
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
+import type { AppCode } from "./offer";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
@@ -275,6 +276,8 @@ export const PHONE_METHODS = {
 	listChops: { kind: "engine", writes: false, params: (params: unknown) => checked(readChopsParams, params) },
 	readChopOptions: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
 	runChop: { kind: "engine", writes: true, params: (params: unknown) => checked(readRunChopParams, params) },
+	// Issue 860: a one-time code for this phone's home-screen app. The bridge makes it for the phone that asks.
+	newAppCode: { kind: "socket", writes: true, params: none },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; permission?: PhonePermission; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
@@ -419,8 +422,14 @@ export interface PhoneLive {
 	onWorktreeEdited(listener: (place: WatchedWorktree) => void): () => void;
 }
 
+/** The home-screen app of this phone (issue 860), answered by the bridge for the phone that asks. */
+export interface PhoneHandover {
+	/** A one-time code the app made from this page pairs with. It works for 10 minutes, and not once this phone is revoked. */
+	newAppCode(): Promise<AppCode>;
+}
+
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneLive;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneLive & PhoneHandover;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

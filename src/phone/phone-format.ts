@@ -33,12 +33,13 @@ export const sessionKindLabel = (session: TerminalSession): "Agent" | "Shell" =>
 export const sessionsIn = (sessions: readonly TerminalSession[], worktree: Worktree): TerminalSession[] =>
 	sessions.filter(session => session.worktree === worktree.id);
 
-/** What this phone calls itself when it pairs, from its user agent. */
-export function phoneName(userAgent: string): string {
-	if (/iPhone/i.test(userAgent)) return "iPhone";
-	if (/iPad/i.test(userAgent)) return "iPad";
-	if (/Android/i.test(userAgent)) return "Android phone";
-	return "Phone";
+/**
+ * What this phone calls itself when it pairs, from its user agent. `apple` is whether it is an iPhone or iPad, since an
+ * iPad's browser calls itself a Mac; `ownApp` is whether the page is its home-screen app, which pairs on its own.
+ */
+export function phoneName(userAgent: string, { apple, ownApp }: { apple: boolean; ownApp: boolean }): string {
+	if (apple) return `${/iPhone/i.test(userAgent) ? "iPhone" : "iPad"}${ownApp ? " app" : ""}`;
+	return /Android/i.test(userAgent) ? "Android phone" : "Phone";
 }
 
 /**

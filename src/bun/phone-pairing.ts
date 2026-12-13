@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import nacl from "tweetnacl";
 import { fingerprint } from "../shared/phone/fingerprint";
-import { type OfferData, codeOfToken, makeCode } from "../shared/phone/offer";
+import { type AppCode, type OfferData, codeOfToken, makeCode } from "../shared/phone/offer";
 import { readJson } from "../shared/phone/protocol";
 import { type PushSubscriptionData, readPushSubscription } from "../shared/phone/push";
 import { b64, b64url, fromB64, fromB64url } from "../shared/phone/secure-channel";
@@ -17,8 +17,8 @@ import { type VapidKeys, makeVapidKeys, scalar32, validVapidKeys } from "./web-p
  * beside the settings file, with this desktop's long-term key pair, whether
  * phones may connect, the paired phones, and the removed ones. It imports
  * nothing of Electrobun. The file is made for this user only. A device token
- * is kept as its SHA-256 hash, never as is. The one pairing offer lives in
- * memory only, so a restart voids it.
+ * is kept as its SHA-256 hash, never as is. The one pairing offer and the
+ * handover codes (issue 860) live in memory only, so a restart voids them.
  */
 
 export const PHONE_FILE = "phone.json";
@@ -78,6 +78,19 @@ export interface PhoneDevice {
 /** Wrong tries that void the short code of one offer. The QR token still works until the offer ends. */
 export const MAX_CODE_TRIES = 10;
 
+/** Handover codes one phone may have unused at once. One more drops its oldest. */
+export const MAX_HANDOVERS = 4;
+
+/**
+ * A handover code in memory (issue 860): what a paired phone's browser gives the home-screen app it makes, so the app
+ * pairs as a phone of its own. Apart from the offer: it has no short code, and using it leaves the QR code as it is.
+ */
+interface Handover extends Pick<AppCode, "deviceId" | "token"> {
+	expiresAt: number;
+	/** The paired phone that asked for it. Revoking that phone voids it. */
+	from: string;
+}
+
 /** The pairing offer in memory. */
 export interface PendingOffer extends OfferData {
 	/** The short code, 8 Crockford base32 characters. A token made from it (`codeToken`) pairs like the offer's own. */
@@ -101,14 +114,16 @@ export interface PhonePairing {
 	offerMiss(offer: PendingOffer): void;
 	/** The offer for this device id when it is not used, not voided, and not expired. */
 	offerFor(deviceId: string): PendingOffer | null;
+	/** A handover code for the home-screen app of this paired phone, or null when it is not paired. */
+	newHandover(from: string): AppCode | null;
+	/** Whether a token could pair this device id now: a handover code's own, the offer's own, or one made from the offer's short code while tries are left. */
+	canPair(deviceId: string, token: string): boolean;
 	device(id: string): PhoneDevice | null;
 	/** A removed phone: its id and key. */
 	revokedDevice(id: string): { id: string; phoneKey: Uint8Array } | null;
 	/** Whether the token is the one this device paired with. */
 	tokenMatches(id: string, token: string): boolean;
-	/** Whether the token is the offer's own, or one made from its short code while tries are left. */
-	offerTokenMatches(offer: PendingOffer, token: string): boolean;
-	/** Use the offer: the phone becomes a device, and the offer is gone. Null when it is used, voided, or expired. */
+	/** Use the offer or a handover code: the phone becomes a device, and that code alone is gone. Null when it is used, voided, or expired. */
 	acceptOffer(deviceId: string, phoneKey: Uint8Array, name: string, token: string): PhoneDevice | null;
 	touch(id: string): void;
 	/** Remove a device and remember its key, so its next hello is told it was removed. False when there is no such device. */
@@ -286,6 +301,8 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	let problem: string | null = null;
 	let offer: PendingOffer | null = null;
 	let misses = 0;
+	/** The unused handover codes, oldest first. */
+	let handovers: Handover[] = [];
 
 	function save(): void {
 		if (problem !== null) return;
@@ -341,6 +358,22 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		return code !== null && misses < MAX_CODE_TRIES && same(sha256(pending.code), sha256(code));
 	}
 
+	/** The handover code for this device id while it is unused, in time, and its phone is still paired. */
+	function usableHandover(deviceId: string): Handover | null {
+		handovers = handovers.filter(each => now() < each.expiresAt);
+		return handovers.find(each => each.deviceId === deviceId) ?? null;
+	}
+
+	/** What spends the code this token is for, or null when it is for none. */
+	function spender(deviceId: string, token: string): (() => void) | null {
+		const handover = usableHandover(deviceId);
+		if (handover !== null) {
+			return same(sha256(handover.token), sha256(token)) ? () => void (handovers = handovers.filter(each => each !== handover)) : null;
+		}
+		const pending = usableOffer(deviceId);
+		return pending !== null && offerAccepts(pending, token) ? () => void (offer = null) : null;
+	}
+
 	return {
 		problem: () => problem,
 		enabled: () => data.enabled,
@@ -372,6 +405,15 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			if (pending === offer) misses += 1;
 		},
 		offerFor: usableOffer,
+		newHandover(from) {
+			if (!data.devices.some(each => each.id === from)) return null;
+			const made: Handover = { from, deviceId: b64url(nacl.randomBytes(12)), token: b64url(nacl.randomBytes(32)), expiresAt: now() + OFFER_LIFE_MS };
+			const own = handovers.filter(each => each.from === from && now() < each.expiresAt);
+			const dropped = own.slice(0, Math.max(0, own.length - MAX_HANDOVERS + 1));
+			handovers = [...handovers.filter(each => now() < each.expiresAt && !dropped.includes(each)), made];
+			return { deviceId: made.deviceId, token: made.token, expiresIn: OFFER_LIFE_MS };
+		},
+		canPair: (deviceId, token) => spender(deviceId, token) !== null,
 		device(id) {
 			const stored = data.devices.find(each => each.id === id);
 			return stored ? toDevice(stored) : null;
@@ -384,15 +426,14 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			const stored = data.devices.find(each => each.id === id);
 			return stored !== undefined && same(Buffer.from(stored.tokenHash, "hex"), sha256(token));
 		},
-		offerTokenMatches: offerAccepts,
 		acceptOffer(deviceId, phoneKey, name, token) {
-			const pending = usableOffer(deviceId);
-			if (pending === null || !offerAccepts(pending, token)) return null;
+			const spend = spender(deviceId, token);
+			if (spend === null) return null;
 			const stored: StoredDevice = { id: deviceId, name, phoneKey: b64(phoneKey), tokenHash: sha256(token).toString("hex"), pairedAt: now(), lastSeen: now() };
 			const { devices, revoked } = data;
 			data.devices = [...devices.filter(each => each.id !== deviceId), stored];
 			data.revoked = revoked.filter(each => each.id !== deviceId);
-			// The offer is spent only once the device is saved, so a failed write leaves the code to try again.
+			// The code is spent only once the device is saved, so a failed write leaves the code to try again.
 			try {
 				save();
 			} catch (error) {
@@ -400,7 +441,7 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 				data.revoked = revoked;
 				throw error;
 			}
-			offer = null;
+			spend();
 			return toDevice(stored);
 		},
 		touch(id) {
@@ -414,6 +455,7 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			if (!stored) return false;
 			data.devices = data.devices.filter(each => each !== stored);
 			data.revoked = [...data.revoked, { id: stored.id, phoneKey: stored.phoneKey }];
+			handovers = handovers.filter(each => each.from !== id);
 			save();
 			return true;
 		},

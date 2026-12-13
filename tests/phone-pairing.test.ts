@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
-import { MAX_CODE_TRIES, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "../src/bun/phone-pairing";
+import { MAX_CODE_TRIES, MAX_HANDOVERS, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "../src/bun/phone-pairing";
 import { codeToken } from "../src/shared/phone/offer";
 import type { PushSubscriptionData } from "../src/shared/phone/push";
 import { b64url } from "../src/shared/phone/secure-channel";
@@ -178,8 +178,8 @@ describe("pairing with the short code", () => {
 		const store = open();
 		const offer = store.newOffer();
 		const token = codeToken(offer.code);
-		expect(store.offerTokenMatches(offer, token)).toBe(true);
-		expect(store.offerTokenMatches(offer, offer.token)).toBe(true);
+		expect(store.canPair(offer.deviceId, token)).toBe(true);
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(true);
 		const device = store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "iPhone", token);
 		expect(device).not.toBeNull();
 		const text = readFileSync(file, "utf8");
@@ -194,20 +194,20 @@ describe("pairing with the short code", () => {
 		const store = open();
 		const offer = store.newOffer();
 		const wrong = offer.code === "00000000" ? "11111111" : "00000000";
-		expect(store.offerTokenMatches(offer, codeToken(wrong))).toBe(false);
+		expect(store.canPair(offer.deviceId, codeToken(wrong))).toBe(false);
 		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", codeToken(wrong))).toBeNull();
-		expect(store.offerTokenMatches(offer, "garbage")).toBe(false);
+		expect(store.canPair(offer.deviceId, "garbage")).toBe(false);
 	});
 
 	test("after ten wrong tries the code is void for that offer, and the QR token still works", () => {
 		const store = open();
 		const offer = store.newOffer();
 		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) {
-			expect(store.offerTokenMatches(offer, codeToken(offer.code))).toBe(true);
+			expect(store.canPair(offer.deviceId, codeToken(offer.code))).toBe(true);
 			store.offerMiss(offer);
 		}
-		expect(store.offerTokenMatches(offer, codeToken(offer.code))).toBe(false);
-		expect(store.offerTokenMatches(offer, offer.token)).toBe(true);
+		expect(store.canPair(offer.deviceId, codeToken(offer.code))).toBe(false);
+		expect(store.canPair(offer.deviceId, offer.token)).toBe(true);
 		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", codeToken(offer.code))).toBeNull();
 	});
 
@@ -216,11 +216,11 @@ describe("pairing with the short code", () => {
 		const old = store.newOffer();
 		const fresh = store.newOffer();
 		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) store.offerMiss(old);
-		expect(store.offerTokenMatches(fresh, codeToken(fresh.code))).toBe(true);
+		expect(store.canPair(fresh.deviceId, codeToken(fresh.code))).toBe(true);
 		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) store.offerMiss(fresh);
-		expect(store.offerTokenMatches(fresh, codeToken(fresh.code))).toBe(false);
+		expect(store.canPair(fresh.deviceId, codeToken(fresh.code))).toBe(false);
 		const next = store.newOffer();
-		expect(store.offerTokenMatches(next, codeToken(next.code))).toBe(true);
+		expect(store.canPair(next.deviceId, codeToken(next.code))).toBe(true);
 	});
 
 	test("the current offer is gone once expired or used", () => {
@@ -448,5 +448,60 @@ describe("notifications in the phone file (issue 460)", () => {
 		store.revoke(device!.id);
 		expect(store.pushTargets()).toEqual([]);
 		expect(open().pushTargets()).toEqual([]);
+	});
+});
+
+describe("a handover code (issue 860)", () => {
+	const key = () => nacl.box.keyPair().publicKey;
+
+	test("pairs the app once as a phone of its own, and the phone it came from, and the QR code on offer, stay as they are", () => {
+		const store = open();
+		const { device } = pair(store);
+		const offer = store.newOffer();
+		const code = store.newHandover(device!.id)!;
+		expect(code.expiresIn).toBe(OFFER_LIFE_MS);
+		const app = store.acceptOffer(code.deviceId, key(), "iPhone app", code.token);
+		expect(app?.name).toBe("iPhone app");
+		expect(store.acceptOffer(code.deviceId, key(), "iPhone app", code.token)).toBeNull();
+		expect(store.list().map(phone => phone.name)).toEqual(["iPhone", "iPhone app"]);
+		expect(store.currentOffer()).toBe(offer);
+		store.revoke(device!.id);
+		expect(store.device(app!.id)).not.toBeNull();
+	});
+
+	test("is refused when old, with a wrong token, with the QR code's short code, and after a restart", () => {
+		const store = open();
+		const { device } = pair(store);
+		const offer = store.newOffer();
+		const code = store.newHandover(device!.id)!;
+		expect(store.canPair(code.deviceId, b64url(nacl.randomBytes(32)))).toBe(false);
+		expect(store.canPair(code.deviceId, codeToken(offer.code))).toBe(false);
+		expect(open().canPair(code.deviceId, code.token)).toBe(false);
+		clock += OFFER_LIFE_MS - 1;
+		expect(store.canPair(code.deviceId, code.token)).toBe(true);
+		clock += 1;
+		expect(store.acceptOffer(code.deviceId, key(), "iPhone app", code.token)).toBeNull();
+	});
+
+	test("is made only for a paired phone, and is void once that phone is revoked", () => {
+		const store = open();
+		expect(store.newHandover("nobody")).toBeNull();
+		const one = pair(store).device!;
+		const two = pair(store).device!;
+		const code = store.newHandover(one.id)!;
+		const other = store.newHandover(two.id)!;
+		store.revoke(one.id);
+		expect(store.newHandover(one.id)).toBeNull();
+		expect(store.acceptOffer(code.deviceId, key(), "iPhone app", code.token)).toBeNull();
+		expect(store.canPair(other.deviceId, other.token)).toBe(true);
+	});
+
+	test("only the newest few of one phone work, and none is ever on disk", () => {
+		const store = open();
+		const { device } = pair(store);
+		const codes = Array.from({ length: MAX_HANDOVERS + 1 }, () => store.newHandover(device!.id)!);
+		expect(codes.map(code => store.canPair(code.deviceId, code.token))).toEqual([false, ...Array.from({ length: MAX_HANDOVERS }, () => true)]);
+		const text = readFileSync(file, "utf8");
+		for (const code of codes) expect(text).not.toContain(code.token);
 	});
 });

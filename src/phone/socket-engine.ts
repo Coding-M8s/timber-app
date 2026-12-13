@@ -446,6 +446,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		dropUpload: id => call("dropUpload", id).then(() => undefined),
 		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
 		sendUploads: request => write("sendUploads", request, Math.min(timeoutMs * 2, writeTimeoutMs)) as ReturnType<PhoneEngine["sendUploads"]>,
+		newAppCode: () => call("newAppCode") as ReturnType<PhoneEngine["newAppCode"]>,
 	};
 }
 

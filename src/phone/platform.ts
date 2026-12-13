@@ -5,6 +5,7 @@ import type { DraftStorage } from "./file-drafts";
 import { dictationAvailable, transcriptsOf } from "./dictation";
 import { type BrowserBadge, browserBadge } from "./badge";
 import { PUSH_BLOCKED, type PushAvailability, closeNotices, pushAvailabilityOf, takesClears } from "./push-state";
+import { type SecretSlot, secretSlot } from "./secret-slot";
 
 /** A value the phone keeps for itself, as text. */
 export interface TextSizeStore {
@@ -19,11 +20,13 @@ export interface TextSizeStore {
  * touching the screens (see docs/phone.md).
  */
 export interface PhonePlatform {
-	secret: {
-		get(): string | null;
-		set(value: string): void;
-		clear(): void;
-	};
+	secret: SecretSlot;
+	/** The desktop being paired, kept apart until it connects, so a pairing that fails never costs the one in `secret`. */
+	pending: SecretSlot;
+	/** Why this phone last gave up its desktop (removed, or disconnected here), for Welcome on a later opening. */
+	left: SecretSlot;
+	/** Adding Timber to the home screen of an iPhone or iPad (issue 860). */
+	homeScreen: BrowserHomeScreen;
 	/** The sun button's choice, as `src/phone/appearance.ts` writes it, or null when none is kept. */
 	appearance: {
 		get(): string | null;
@@ -60,6 +63,24 @@ export interface PhonePlatform {
 	clipboard: BrowserClipboard;
 	/** The number on the home-screen app's icon (issue 828). */
 	badge: BrowserBadge;
+}
+
+export interface BrowserHomeScreen {
+	/** This is an iPhone or iPad, also one whose browser calls itself a Mac. */
+	apple(): boolean;
+	/** This page is an iPhone's or iPad's home-screen app, whose storage is its own. */
+	ownApp(): boolean;
+	/** This is a tab on an iPhone or iPad, where an app added to the home screen starts with storage of its own. */
+	separateApp(): boolean;
+	/** Whether this page has a manifest already. Safari reads a page's manifest once, so a later one counts for nothing. */
+	linked(): boolean;
+	/** Give this page its plain manifest. */
+	linkPlain(): void;
+	/** Give this page a manifest made from its plain one by `make`. */
+	linkMade(make: (plain: Record<string, unknown>, base: string) => string): Promise<void>;
+	/** Whether the person closed the hint about adding the app. */
+	hintClosed(): boolean;
+	closeHint(): void;
 }
 
 /** What a listening recognizer tells the page. After `abort` it tells nothing more. */
@@ -128,6 +149,10 @@ export interface BrowserPush {
 	onOpenSession(listener: (session: string) => void): () => void;
 }
 
+const PENDING_KEY = "timber-phone-pairing";
+const LEFT_KEY = "timber-phone-left";
+const HINT_KEY = "timber-phone-home-hint";
+const PLAIN_MANIFEST = "./manifest.webmanifest";
 const SECRET_KEY = "timber-phone-desktop";
 /** Before secure pairing the page kept the pairing token here. It is removed on load. */
 const OLD_SECRET_KEY = "timber-phone-token";
@@ -158,29 +183,10 @@ export function browserPlatform(): PhonePlatform {
 		// Nothing was kept.
 	}
 	return {
-		secret: {
-			get() {
-				try {
-					return storage()?.getItem(SECRET_KEY) ?? null;
-				} catch {
-					return null;
-				}
-			},
-			set(value) {
-				try {
-					storage()?.setItem(SECRET_KEY, value);
-				} catch {
-					// Kept for this visit only.
-				}
-			},
-			clear() {
-				try {
-					storage()?.removeItem(SECRET_KEY);
-				} catch {
-					// Nothing was kept.
-				}
-			},
-		},
+		secret: secretSlot(storage, SECRET_KEY),
+		pending: secretSlot(storage, PENDING_KEY),
+		left: secretSlot(storage, LEFT_KEY),
+		homeScreen: browserHomeScreen(storage),
 		appearance: kept(storage, APPEARANCE_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
@@ -254,6 +260,42 @@ function keptAndCleared(storage: () => Storage | null, key: string): { get(): st
 				storage()?.removeItem(key);
 			} catch {
 				// Nothing was kept.
+			}
+		},
+	};
+}
+
+function browserHomeScreen(storage: () => Storage | null): BrowserHomeScreen {
+	const linked = () => document.querySelector('link[rel="manifest"]') !== null;
+	const link = (href: string) => {
+		if (linked()) return;
+		const element = document.createElement("link");
+		element.rel = "manifest";
+		element.href = href;
+		document.head.append(element);
+	};
+	return {
+		apple: isApple,
+		ownApp: () => isApple() && isStandalone(),
+		separateApp: () => !inDemo() && isApple() && !isStandalone(),
+		linked,
+		linkPlain: () => link(PLAIN_MANIFEST),
+		async linkMade(make) {
+			const plain = await (await fetch(PLAIN_MANIFEST)).json() as Record<string, unknown>;
+			link(make(plain, new URL("./", document.baseURI).href));
+		},
+		hintClosed() {
+			try {
+				return storage()?.getItem(HINT_KEY) === "closed";
+			} catch {
+				return false;
+			}
+		},
+		closeHint() {
+			try {
+				storage()?.setItem(HINT_KEY, "closed");
+			} catch {
+				// Closed for this visit only.
 			}
 		},
 	};

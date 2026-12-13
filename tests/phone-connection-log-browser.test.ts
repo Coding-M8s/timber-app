@@ -86,6 +86,8 @@ describe.skipIf(browserPath === null)("the phone's connection log", () => {
 		const { bridge, link } = startBridge({ handlers: EMPTY });
 		await pairWith(link());
 		await onScreen("workspace");
+		// A tab on an iPhone loads once more after pairing (issue 860), so Workspace can show before it is connected again.
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Live"`, "the phone connected");
 		expect(await connectionShown()).toBe("Live");
 		bridge.revoke(JSON.parse((await savedDesktop())!).deviceId as string);
 		await onScreen("welcome");

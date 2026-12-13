@@ -12728,8 +12728,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `Cache-Control: no-store`. The WebSocket is at `/ws` beside it. It takes
   its handlers, and the pairing store, as options, and imports nothing of
   Electrobun, so the tests run it on a real socket on their own. It logs
-  only `Phone bridge on at host:port.` and, for the https listener, `Phone
-  bridge on over https at host:port.`: never a link, token, or key. `GET
+  `Phone bridge on at host:port.`, for the https listener `Phone bridge on
+  over https at host:port.`, and each refusal of a phone it knows, at most
+  once in five minutes: never a link, token, or key. `GET
   /offer` answers the public part of the offer on offer (key, device id,
   name) for a typed short code, and `.webmanifest` is served as
   `application/manifest+json`.
@@ -12817,7 +12818,16 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   public key). It is written through a temporary file and renamed, with mode
   0600, and a wider mode is tightened on load. A file that cannot be read
   turns the bridge off with the reason, and is never overwritten. Uninstall's
-  forget settings deletes it. The one pairing offer is in memory only.
+  forget settings deletes it. The one pairing offer and the handover codes
+  are in memory only.
+- **The home-screen app (issue 860).** The bridge answers the socket-kind
+  call `newAppCode` with a handover code (`newHandover`), kept apart from the
+  offer, and the hello accepts either (`canPair`, `acceptOffer`). On the
+  page, `src/phone/use-home-screen.ts` asks for it once and links the
+  manifest that carries it, and `src/phone/home-screen.ts` holds the
+  decisions: the app's address, its manifest, what opening at that address
+  does, and what Welcome says when nothing is saved. The rules are in
+  [docs/phone.md](phone.md#an-app-added-from-a-paired-page-issue-860).
 - **Pairing (`src/shared/phone/offer.ts`).** `newPhoneOffer` makes one offer:
   a 32-byte token, a 12-byte device id, the desktop's public key, and the
   computer's name, valid for 10 minutes. A new offer or a restart voids the

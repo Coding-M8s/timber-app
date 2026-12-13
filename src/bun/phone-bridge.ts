@@ -10,7 +10,7 @@ import {
 	type TerminalSubscription, isPhoneMethod,
 } from "../shared/phone/methods";
 import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
-import { OFFER_PATH, offerLink, publicOffer, formatCode } from "../shared/phone/offer";
+import { type AppCode, OFFER_PATH, offerLink, publicOffer, formatCode } from "../shared/phone/offer";
 import {
 	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, READS_BUSY, type PhoneAnswer, type PhoneRequest, parseRequest,
 } from "../shared/phone/protocol";
@@ -24,7 +24,7 @@ import type { PhoneSaveResult } from "../shared/phone/file-saves";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
 import type { PhoneUploads } from "../shared/phone/uploads";
 import type { WatchedWorktree } from "../shared/phone/watch-params";
-import { type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
+import { type PhoneDevice, type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
 import type { PhoneFileSaves } from "./phone-file-saves";
 import type { PhoneUploadStore } from "./phone-uploads";
 
@@ -126,7 +126,7 @@ export interface PhoneBridgeOptions {
 	/** The built phone page: index.html, its assets, and phone-build.json. */
 	pageFolder: string;
 	handlers: PhoneHandlers;
-	/** Where the one line "Phone bridge on at host:port." goes. No link, token, or key is ever written. */
+	/** Where "Phone bridge on at host:port." and each refusal of a known phone go. No link, token, or key is ever written. */
 	log: (text: string) => void;
 	/** The build the page must be of. By default, what the page folder's phone-build.json says. */
 	build?: string;
@@ -207,6 +207,9 @@ export interface PhoneBridge {
 	/** Stop listening and let every phone go. */
 	stop(): void;
 }
+
+/** How long the same refusal of the same phone is not logged again: its id crosses in clear, so anyone near could repeat it. */
+const REFUSAL_QUIET_MS = 5 * 60_000;
 
 /** Sockets that may wait for ready at once. */
 const MAX_WAITING = 4;
@@ -352,6 +355,9 @@ function pageBuild(folder: string): string {
 }
 
 
+/** Why a phone with a known id was refused when its keys are others: it lost what it had saved, or a second phone opened its link. */
+const OTHER_KEY = "its key is not the one it paired with, as after the phone lost what it had saved";
+
 const MAX_NAME = 40;
 
 /** A phone's own name for itself: no control characters, at most 40 characters, "Phone" when nothing is left. */
@@ -444,6 +450,17 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const asks = new Map<number, ShownAsk>();
 	let lastAsk = 0;
 	let socketCount = 0;
+
+	/** When each refusal was last logged, by device id and reason. Only known phones are in it, so it stays small. */
+	const refusals = new Map<string, number>();
+	/** Says in the log that a phone this desktop knows was refused, by the name it paired with and the start of its id. */
+	function logRefusal(id: string, name: string | null, reason: string): void {
+		const key = `${id}\0${reason}`;
+		const last = refusals.get(key);
+		if (last !== undefined && clock.now() - last < REFUSAL_QUIET_MS) return;
+		refusals.set(key, clock.now());
+		log(`Refused ${name === null ? "a removed phone" : `the paired phone "${name}"`} (id ${id.slice(0, 6)}): ${reason}.`);
+	}
 
 	const changed = () => {
 		if (!stopped) onChange?.();
@@ -647,6 +664,14 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** Write a save whose text came whole. Asked again just before the write, so a phone removed meanwhile writes nothing. */
 	const finishSave = (socket: Socket, id: string): Promise<PhoneSaveResult> => savesFor(socket).finish(socket, id, () => !stopped && stillConnected(socket));
 
+	/** The one-time code for the app made from this phone's page, for its live socket only. Throws the plain reason when the phone was removed. */
+	function newAppCode(socket: Socket): AppCode {
+		if (!stillConnected(socket)) throw new Error(NOT_CONNECTED_AGAIN);
+		const code = pairing.newHandover(socket.data.deviceId);
+		if (code === null) throw new Error("This phone is no longer paired.");
+		return code;
+	}
+
 	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
 	function answerSocket(socket: Socket, method: AtOnce, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
 		try {
@@ -672,6 +697,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				case "widenTerminal":
 					widen(socket, params as PhoneParams<"widenTerminal">);
 					return reply({ id: request, result: null });
+				case "newAppCode":
+					return reply({ id: request, result: newAppCode(socket) });
 				case "subscribeTerminal":
 					return reply({ id: request, result: subscribe(socket, params as string) });
 				case "startFileSave":
@@ -731,17 +758,36 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		}
 	}
 
-	/** The first frame: who it says it is, looked up before any box is opened. */
+	/** A hello from a phone this desktop knows: null when it is that phone, else why not, which is logged. */
+	function knownRefusal(known: PhoneDevice, phoneKey: Uint8Array, token: string): { revoked: false } | null {
+		// Another key under a known id, as a second phone on a used code has, is a stranger and is told like one.
+		const reason = !nacl.verify(known.phoneKey, phoneKey) ? OTHER_KEY : pairing.tokenMatches(known.id, token) ? null : "its token is not the one it paired with";
+		if (reason === null) return null;
+		logRefusal(known.id, known.name, reason);
+		return { revoked: false };
+	}
+
+	/** Why a hello whose box opened is refused, or null when it is a paired phone's, or could pair with a code. */
+	function whyRefused({ deviceId, phoneKey }: HelloFrame, token: string): { revoked: boolean } | null {
+		const known = pairing.device(deviceId);
+		if (known !== null) return knownRefusal(known, phoneKey, token);
+		const removed = pairing.revokedDevice(deviceId);
+		if (removed !== null && nacl.verify(removed.phoneKey, phoneKey)) {
+			logRefusal(removed.id, null, "it was removed in Settings, Phone");
+			return { revoked: true };
+		}
+		if (removed === null && pairing.canPair(deviceId, token)) return null;
+		// A wrong try at the offer counts toward voiding its short code.
+		const pending = pairing.offerFor(deviceId);
+		if (removed === null && pending !== null) pairing.offerMiss(pending);
+		return { revoked: false };
+	}
+
+	/** The first frame: who it says it is. */
 	function hello(socket: Socket, text: string): void {
 		const frame = readHelloFrame(text);
 		// A page of an older build says hello another way. It reloads on this code.
 		if (frame === null) return socket.close(PHONE_CLOSE.stale, "This page is of another build.");
-		const known = pairing.device(frame.deviceId);
-		const removed = pairing.revokedDevice(frame.deviceId);
-		const pending = pairing.offerFor(frame.deviceId);
-		const phoneKey = known?.phoneKey ?? removed?.phoneKey;
-		// Another key under a known id, as a second phone on a used code has, is a stranger and is told like one.
-		const stranger = phoneKey === undefined ? pending === null : !nacl.verify(phoneKey, frame.phoneKey);
 		const secret = pairing.secretKey();
 		const inner = openHello(frame, secret);
 		if (inner === null) return socket.close(PHONE_CLOSE.refused, "Timber could not read this hello.");
@@ -749,15 +795,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			socket.send(makeRefusal({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, revoked }));
 			socket.close(PHONE_CLOSE.refused, "Timber refused this phone.");
 		};
-		// The box opened, so the sender holds the desktop's key. That key is public (OFFER_PATH serves it); the secret is the token or the code. It is told this is of no use. Never a removal.
-		if (stranger) return refuse(false);
-		if (known === null && removed !== undefined && removed !== null) return refuse(true);
-		const tokenGood = known !== null ? pairing.tokenMatches(known.id, inner.token) : pending !== null && pairing.offerTokenMatches(pending, inner.token);
-		if (!tokenGood) {
-			// A wrong try at the offer counts toward voiding its short code.
-			if (known === null && pending !== null) pairing.offerMiss(pending);
-			return refuse(false);
-		}
+		// The box opened, so the sender holds the desktop's key. That key is public (OFFER_PATH serves it); the secret is the token or the code. It is told this is of no use. Never a removal, unless it is the removed phone itself.
+		const refused = whyRefused(frame, inner.token);
+		if (refused !== null) return refuse(refused.revoked);
 		const stale = inner.build !== build;
 		const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, build, stale });
 		socket.send(welcome.frame);
@@ -789,7 +829,10 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			}
 		}
 		// The offer may have been spent by another phone while this one waited.
-		else if (!nacl.verify(device.phoneKey, frame.phoneKey)) device = null;
+		else if (!nacl.verify(device.phoneKey, frame.phoneKey)) {
+			logRefusal(device.id, device.name, OTHER_KEY);
+			device = null;
+		}
 		if (device === null) {
 			sendSealed(socket, { t: "refused" });
 			return socket.close(PHONE_CLOSE.refused, "This code was used or is too old.");

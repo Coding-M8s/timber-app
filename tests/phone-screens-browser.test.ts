@@ -8,8 +8,9 @@ import { AGENTS } from "../src/shared/agent-registry";
 import type { TerminalSession } from "../src/shared/terminal";
 import { NO_OFFER_REASON } from "../src/phone/app-parts";
 import { USED_REASON } from "../src/phone/App";
+import { BROWSER_EMPTY_NOTE } from "../src/phone/home-screen";
 import { browserPath, openPhonePage } from "./support/browser";
-import { EMPTY, confirmField, connectionShown, disconnectFromSettings, onScreen, openSettings, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, shownRows, startBridge, usePhone } from "./support/phone-page";
+import { EMPTY, confirmField, disconnectFromSettings, onScreen, openSettings, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, shownRows, startBridge, usePhone } from "./support/phone-page";
 
 /*
  * The phone page as it ships, served by the real bridge and opened in headless Chrome at a phone's size: its
@@ -30,7 +31,8 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 	test("the built page links its manifest and icons, which are served with the right types and parse", async () => {
 		const { origin } = startBridge({ handlers: EMPTY });
 		const html = await (await fetch(`${origin}/`)).text();
-		expect(html).toContain('<link rel="manifest" href="./manifest.webmanifest">');
+		// The page links its manifest itself, since Safari reads it once and a paired iPhone's has the app's code in it (issue 860).
+		expect(html).not.toContain('rel="manifest"');
 		expect(html).toContain('<link rel="apple-touch-icon" href="./apple-touch-icon.png">');
 		expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes">');
 		const manifestAnswer = await fetch(`${origin}/manifest.webmanifest`);
@@ -68,7 +70,8 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.tap(".button-main");
 		await onScreen("workspace");
 		expect(pairing.list()).toHaveLength(1);
-		expect(await connectionShown()).toBe("Live");
+		// A tab on an iPhone loads once more after pairing, so it connects twice (issue 860).
+		await phone!.until(`document.querySelector("[data-connection]")?.textContent === "Live"`, "the page connected");
 		await phone!.evaluate(`localStorage.clear()`);
 
 		// A wrong code reaches Confirm too, and only the desktop's refusal after Pair says it was wrong. The first offer was used, so this is a new one.
@@ -114,7 +117,8 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await confirmField("key")).toBe(pairing.fingerprint());
 		await phone!.tap(".button-main");
 		await onScreen("workspace");
-		expect(await connectionShown()).toBe("Live");
+		// A tab on an iPhone loads once more after pairing, so it connects twice (issue 860).
+		await phone!.until(`document.querySelector("[data-connection]")?.textContent === "Live"`, "the page connected");
 		expect(pairing.list()).toHaveLength(1);
 		expect(JSON.parse((await savedDesktop())!).origin).toBe(`https://${secureAddress}`);
 
@@ -134,6 +138,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-screen=welcome] h1, [data-screen=welcome] p, [data-screen=welcome] label, [data-screen=welcome] button")].map(element => element.textContent)`)).toEqual([
 			"Your worktrees and agents, on your phone",
 			"Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere.",
+			BROWSER_EMPTY_NOTE,
 			"To pair, open Settings, Phone on the desktop and scan its code with your phone's camera, or type the short code under it.",
 			"Or type the code, or paste the link",
 			"Connect",
@@ -479,6 +484,8 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		const { link } = startBridge({ handlers: EMPTY });
 		await pairWith(link());
 		await onScreen("workspace");
+		// A tab on an iPhone loads once more after pairing, so it connects twice (issue 860).
+		await phone!.until(`document.querySelector("[data-connection]")?.textContent === "Live"`, "the page connected");
 		expect(await phone!.evaluate(`(() => {
 			const button = document.querySelector(".header button.settings-open");
 			const box = button.getBoundingClientRect();

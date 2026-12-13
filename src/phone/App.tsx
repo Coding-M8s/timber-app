@@ -1,7 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { fingerprint } from "../shared/phone/fingerprint";
 import type { PhoneEngine } from "../shared/phone/methods";
-import { OFFER_PATH, type OfferData } from "../shared/phone/offer";
+import { OFFER_PATH } from "../shared/phone/offer";
 import { messageOf } from "../shared/error-message";
 import { withWaitingOrder } from "../mainview/waiting";
 import { THEME_STYLE_ID } from "../shared/theme";
@@ -30,7 +30,9 @@ import type { Status } from "./screens/parts";
 import type { OpeningTab } from "./worktree-views";
 import { WelcomeScreen } from "./screens/WelcomeScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
-import { WorkspaceScreen } from "./screens/WorkspaceScreen";
+import { type HomeView, WorkspaceScreen } from "./screens/WorkspaceScreen";
+import { LEFT_NOTE, NOT_KEPT_NOTE, type Offered, appOpening, emptyWhy, refusedWhy } from "./home-screen";
+import { useHomeScreen } from "./use-home-screen";
 import { createSetupWaits } from "./setup-waits";
 import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
 import { IssuesScreen } from "./screens/IssuesScreen";
@@ -94,13 +96,9 @@ export function showAppearance(appearance: PhoneAppearance, header: boolean): vo
 	document.getElementById("timber-theme-color")?.setAttribute("content", themeColor(appearance, matchMedia(DARK_QUERY).matches, header));
 }
 
-interface Offered {
-	origin: string;
-	offer: OfferData & { endpoint: string };
-}
-
 type Screen =
-	| { name: "welcome"; reason: string | null }
+	/** `note` says that nothing is saved here, when that is all that is known. */
+	| { name: "welcome"; reason: string | null; note?: string | null }
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
@@ -134,11 +132,12 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	useOpenedSession(phone, platform, load);
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
 	useBadge(platform, push, phone.workspace.sessions, phone.connection.state === "connected", phone.demoActive);
+	const home = useHomeScreen(platform, () => engineOf(phone), desktopConnected(phone));
 	const appearance = useAppearance(platform, hasHeader(phone.screen.name));
 	const log = useConnectionLog(phone.log, phone.screen);
 	return (
 		<ConnectionLogContext value={log}>
-			{screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, push })}
+			{screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, push, home })}
 			{log.shown && <ConnectionLogScreen lines={log.lines} build={build} protocol={location.protocol} clipboard={platform.clipboard} onClose={log.close} />}
 		</ConnectionLogContext>
 	);
@@ -184,7 +183,7 @@ function usePhoneState(platform: PhonePlatform) {
 	const [busy, setBusy] = useState(false);
 	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
 	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
-	const { notice, setupWaits, reveal, setReveal } = useSetupWaits();
+	const { notice, setNotKept, setupWaits, reveal, setReveal } = useSetupWaits();
 	const { startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, fileDrafts } = useDemoAndFolds(platform);
 	const recentFiles = useRecentFiles(platform, demoActive);
 	const { engine, demo, issueBoards } = useEngines();
@@ -195,7 +194,7 @@ function usePhoneState(platform: PhonePlatform) {
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, fileDrafts, engine, demo, issueBoards, generation, disconnecting, screenName };
+	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, setNotKept, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, fileDrafts, engine, demo, issueBoards, generation, disconnecting, screenName };
 }
 
 /** The engine of the desktop, the demo's, and the issues boards opened over them (issue 919), by repository path: those go with the desktop, or the demo. */
@@ -230,7 +229,9 @@ function useSetupWaits() {
 	const [notice, setNotice] = useState<string[]>([]);
 	const [setupWaits] = useState(() => createSetupWaits(setNotice));
 	const [reveal, setReveal] = useState<string | null>(null);
-	return { notice, setupWaits, reveal, setReveal };
+	/** The browser did not keep the pairing this page made, which Workspace says first. */
+	const [notKept, setNotKept] = useState(false);
+	return { notice: notKept ? [NOT_KEPT_NOTE, ...notice] : notice, setNotKept, setupWaits, reveal, setReveal };
 }
 
 /** Goes up each time the workspace's repositories are read again, by a pull or live, so an open worktree reads its changes again. */
@@ -246,6 +247,15 @@ type Connect = (saved: SavedDesktop, pairing: Offered | null) => Promise<void>;
 
 /** The saved desktop, or null. */
 const savedDesktop = (platform: PhonePlatform): SavedDesktop | null => parseSavedDesktop(platform.secret.get());
+
+/** The desktop being paired and not connected yet, or null. */
+const pendingDesktop = (platform: PhonePlatform): SavedDesktop | null => parseSavedDesktop(platform.pending.get());
+
+/** The desktop to connect to: the saved one, else the one a pairing was cut off with, which may have taken the code. */
+const heldDesktop = (platform: PhonePlatform): SavedDesktop | null => savedDesktop(platform) ?? pendingDesktop(platform);
+
+/** Connected to a desktop, not running the demo. */
+const desktopConnected = ({ connection, demoActive }: PhoneState): boolean => connection.state === "connected" && !demoActive;
 
 /** The engine the page reads now: the demo's while it runs, else the desktop's. */
 const engineOf = ({ demo, engine }: PhoneState): PhoneEngine | null => demo.current ?? engine.current;
@@ -270,7 +280,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		const step = settleStep(result, pairing !== null);
 		if (result.state === "stale") reloadOrSayStale(phone, result.build);
 		else if (step === "failed") sayFailure(phone, pairing, failureReason(result, saved.origin));
-		else if (step !== "connected") forgetDesktop(phone, platform, FORGET_REASONS[step]);
+		else if (step !== "connected") refused(phone, platform, saved, pairing, FORGET_REASONS[step]);
 		return step === "connected";
 	}, [platform]);
 
@@ -286,12 +296,13 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 			...engineKeys(saved),
 			deviceId: saved.deviceId,
 			token: saved.deviceToken,
-			name: phoneName(navigator.userAgent),
+			name: phoneName(navigator.userAgent, { apple: platform.homeScreen.apple(), ownApp: platform.homeScreen.ownApp() }),
 			build,
 			onSeen: session => void closeNotice(platform.push, session),
 		});
 		engine.current = next;
-		watchConnection(phone, platform, next, pairing !== null);
+		// A home-screen app pairs by its own code with no Confirm screen, so what is pending counts as a pairing too.
+		watchConnection(phone, platform, next, pairing !== null || isPending(platform, saved));
 		next.onTerminalChanged(change => {
 			if (engine.current === next) phone.setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, change) }));
 		});
@@ -307,6 +318,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		setBusy(false);
 		if (engine.current !== next || !settle(result, saved, pairing)) return;
 		forgetReload(() => sessionStorage);
+		if (pairedLoadsAgain(phone, platform, saved)) return location.reload();
 		setScreen(before => connectedScreen(before, pairing !== null));
 		await load();
 	}, [build, load, platform, settle]);
@@ -327,6 +339,35 @@ function useConnectionState(platform: PhonePlatform) {
 		return () => document.removeEventListener("visibilitychange", changed);
 	}, []);
 	return { connection, setConnection, log, cameBack };
+}
+
+/** Keeps what just paired. Safari has read this page's manifest by then, so a tab loads once more for the one that pairs the app. */
+const pairedLoadsAgain = (phone: PhoneState, platform: PhonePlatform, saved: SavedDesktop): boolean =>
+	keepPaired(phone, platform, saved) && platform.homeScreen.separateApp() && platform.homeScreen.linked();
+
+/** Whether this desktop is the one being paired. */
+const isPending = (platform: PhonePlatform, desktop: SavedDesktop): boolean => pendingDesktop(platform)?.deviceId === desktop.deviceId;
+
+/** A desktop that connected while it was being paired is saved from now on. Answers whether it was, and the phone kept it. */
+function keepPaired(phone: PhoneState, platform: PhonePlatform, connected: SavedDesktop): boolean {
+	if (!isPending(platform, connected)) return false;
+	const kept = platform.secret.set(serializeSavedDesktop(connected));
+	platform.pending.clear();
+	platform.left.clear();
+	phone.setNotKept(!kept);
+	return kept;
+}
+
+/**
+ * The desktop refused this phone. A refused pairing forgets only itself: a desktop saved before it stays, and Confirm
+ * says why. A refusal of the saved desktop forgets that.
+ */
+function refused(phone: PhoneState, platform: PhonePlatform, saved: SavedDesktop, pairing: Offered | null, reason: string) {
+	if (!isPending(platform, saved)) return forgetDesktop(phone, platform, reason);
+	platform.pending.clear();
+	if (pairing !== null && savedDesktop(platform) !== null) return sayFailure(phone, pairing, reason);
+	dropEngine(phone);
+	phone.setScreen({ name: "welcome", reason: refusedWhy({ asked: pairing !== null, reason, left: platform.left.get(), ownApp: platform.homeScreen.ownApp(), used: USED_REASON }) });
 }
 
 /**
@@ -377,6 +418,9 @@ function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: strin
 	// So are the files opened lately in its worktrees (issue 915), and the edits of its files not saved yet (issue 823).
 	phone.recentFiles.forget();
 	phone.fileDrafts.forget();
+	platform.pending.clear();
+	platform.left.set(reason ?? LEFT_NOTE);
+	phone.setNotKept(false);
 	dropEngine(phone);
 	phone.setScreen({ name: "welcome", reason });
 }
@@ -520,28 +564,46 @@ async function offerStep(phone: PhoneState, code: string): Promise<ReturnType<ty
  * On open: a link goes to Confirm; else a saved desktop connects; else Welcome, or the demo when `startDemo` is given
  * (`bun run dev:phone`). A link opened while the page is open too.
  */
-function useOpening({ setScreen }: PhoneState, platform: PhonePlatform, connect: Connect, openLink: OpenLink, startDemo: (() => Promise<void>) | null) {
-	/** A link in the address bar goes to Confirm. Answers whether there was one. */
+function useOpening(phone: PhoneState, platform: PhonePlatform, connect: Connect, openLink: OpenLink, startDemo: (() => Promise<void>) | null) {
+	/** A link in the address bar goes to Confirm, and a home-screen app's own address pairs it. Answers whether there was one to act on. */
 	const pairFromAddress = useCallback((): boolean => {
 		if (location.hash.length <= 1) return false;
-		openLink(location.href, true);
+		const step = appOpening(location.href, location.origin, savedDesktop(platform) !== null, platform.homeScreen.ownApp());
+		if (step === null) {
+			openLink(location.href, true);
+			return true;
+		}
+		history.replaceState(null, "", `${location.pathname}${location.search}`);
+		if (step === "saved") return false;
+		openApp(phone, platform, connect, step);
 		return true;
-	}, [openLink]);
+	}, [connect, openLink, platform]);
 
 	useEffect(() => {
 		if (!pairFromAddress()) {
-			const keep = savedDesktop(platform);
+			const keep = heldDesktop(platform);
 			if (keep !== null) {
-				setScreen({ name: "workspace" });
+				phone.setScreen({ name: "workspace" });
 				void connect(keep, null);
 			} else if (startDemo !== null) {
 				void startDemo();
+			} else {
+				phone.setScreen({ name: "welcome", ...emptyWhy({ readable: platform.secret.readable(), text: platform.secret.get(), ownApp: platform.homeScreen.ownApp(), left: platform.left.get() }) });
 			}
 		}
 		const opened = () => void pairFromAddress();
 		window.addEventListener("hashchange", opened);
 		return () => window.removeEventListener("hashchange", opened);
 	}, [connect, pairFromAddress, platform, startDemo]);
+}
+
+/** An unpaired page opened at a home-screen app's address: the app pairs at once, a tab asks first, and a bad code says why. */
+function openApp(phone: PhoneState, platform: PhonePlatform, connect: Connect, step: Exclude<ReturnType<typeof appOpening>, "saved" | null>) {
+	leaveDemo(phone);
+	if ("reason" in step) return phone.setScreen({ name: "welcome", reason: step.reason });
+	if ("confirm" in step) return phone.setScreen({ name: "confirm", reason: null, ...step.confirm });
+	phone.setScreen({ name: "workspace" });
+	void connect(startPairing(platform, step.pair), null);
 }
 
 type OpenLink = (text: string, fromAddress: boolean) => void;
@@ -564,7 +626,7 @@ function useComeBack({ log, engine, demo, screenName }: PhoneState, platform: Ph
 		const visible = async () => {
 			if (document.visibilityState !== "visible") return;
 			const current = engine.current;
-			const saved = savedDesktop(platform);
+			const saved = heldDesktop(platform);
 			const step = comeBackStep(saved, current?.connection().state, screenName.current === "confirm");
 			if (step === "probe") return reread(current!, saved!);
 			if (step === "connect") void connect(saved!, null);
@@ -587,14 +649,14 @@ function useReconnect({ engine, demo, screenName, connection, screen, demoActive
 	latest.current = connect;
 	const [reconnector] = useState(() => createReconnector({
 		wish: () => reconnectWish({
-			hasSaved: savedDesktop(platform) !== null,
+			hasSaved: heldDesktop(platform) !== null,
 			connection: engine.current?.connection() ?? { state: "lost", replaced: false },
 			visible: document.visibilityState === "visible",
 			screenName: screenName.current,
 			demo: demo.current !== null,
 		}),
 		connect: () => {
-			const saved = savedDesktop(platform);
+			const saved = heldDesktop(platform);
 			return saved === null ? Promise.resolve() : latest.current(saved, null);
 		},
 	}));
@@ -685,6 +747,7 @@ interface ScreenView {
 	startDemo: () => Promise<void>;
 	appearance: { appearance: PhoneAppearance; change: () => void };
 	push: PushView | null;
+	home: HomeView | null;
 }
 
 /** What the screens show for the connection. */
@@ -694,7 +757,7 @@ const statusOf = ({ demoActive, connection }: PhoneState): Status =>
 /** The screen the page shows. */
 function screenOf(view: ScreenView) {
 	const { screen } = view.phone;
-	if (screen.name === "welcome") return welcomeScreen(view, screen.reason);
+	if (screen.name === "welcome") return welcomeScreen(view, screen);
 	if (screen.name === "confirm") return confirmScreen(view, screen);
 	return deeperScreen(view, screen) ?? workspaceScreen(view);
 }
@@ -791,10 +854,11 @@ function issueBoardOf(phone: PhoneState, repository: string): PhoneIssueBoard {
 	return made;
 }
 
-function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {
+function welcomeScreen({ phone, openLink, startDemo }: ScreenView, { reason, note = null }: Extract<Screen, { name: "welcome" }>) {
 	return (
 		<WelcomeScreen
 			reason={reason}
+			note={note}
 			busy={phone.busy}
 			startingDemo={phone.startingDemo}
 			onDemo={() => void startDemo()}
@@ -812,33 +876,36 @@ function confirmScreen({ phone, platform, connect }: ScreenView, screen: Offered
 			fingerprint={fingerprint(offer.publicKey)}
 			busy={phone.busy}
 			reason={screen.reason}
-			onPair={() => pairWith(platform, connect, { origin, offer })}
-			onCancel={() => cancelPairing(phone, platform, offer)}
+			onPair={() => void connect(startPairing(platform, { origin, offer }), { origin, offer })}
+			onCancel={() => cancelPairing(phone, platform, connect)}
 		/>
 	);
 }
 
 /**
- * Saved before the network, so a reload in the middle of pairing still has its keys. Pair again after a failed
- * try keeps the same keys, which the desktop may have taken with the code.
+ * The desktop an offer pairs, kept as pending before the network, so a reload in the middle of pairing still has its
+ * keys. Pair again after a failed try keeps the same keys, which the desktop may have taken with the code.
  */
-function pairWith(platform: PhonePlatform, connect: Connect, offered: Offered) {
-	const kept = savedDesktop(platform);
-	const same = kept !== null && kept.deviceId === offered.offer.deviceId && kept.origin === offered.origin;
-	const record = same ? kept : newSavedDesktop(offered.origin, offered.offer);
-	platform.secret.set(serializeSavedDesktop(record));
-	void connect(record, offered);
+function startPairing(platform: PhonePlatform, { origin, offer }: Offered): SavedDesktop {
+	const kept = pendingDesktop(platform);
+	if (kept !== null && kept.deviceId === offer.deviceId && kept.origin === origin) return kept;
+	const record = newSavedDesktop(origin, offer);
+	platform.pending.set(serializeSavedDesktop(record));
+	return record;
 }
 
-/** Only a record this offer made goes. A paired phone that cancels another link keeps its desktop. */
-function cancelPairing(phone: PhoneState, platform: PhonePlatform, offer: OfferData) {
+/** Only the pairing under way goes. A paired phone that cancels another link goes back to its desktop. */
+function cancelPairing(phone: PhoneState, platform: PhonePlatform, connect: Connect) {
 	const { engine, setBusy, setScreen } = phone;
 	phone.setupWaits.dropAll();
 	engine.current?.close();
 	engine.current = null;
-	if (savedDesktop(platform)?.deviceId === offer.deviceId) platform.secret.clear();
+	platform.pending.clear();
 	setBusy(false);
-	setScreen({ name: "welcome", reason: null });
+	const saved = savedDesktop(platform);
+	if (saved === null) return setScreen({ name: "welcome", reason: null });
+	setScreen({ name: "workspace" });
+	void connect(saved, null);
 }
 
 /** Disconnect: the demo has nothing saved to forget, so it leaves the demo and keeps any saved desktop as it is. */
@@ -853,6 +920,8 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 		void stopPush(connected, platform.push, STOP_PUSH_MS).then(() => {
 			phone.disconnecting.current = false;
 			forgetDesktop(phone, platform, null);
+			// This page's manifest may still hold a code that pairs an app, and Safari reads it once: load the page without it.
+			if (platform.homeScreen.separateApp()) location.reload();
 		});
 		return;
 	}
@@ -860,7 +929,7 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 	phone.setScreen({ name: "welcome", reason: null });
 }
 
-function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance }: ScreenView) {
+function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance, home }: ScreenView) {
 	const { workspace, connection, setScreen, reveal, setReveal } = phone;
 	const status = statusOf(phone);
 	const engine = engineOf(phone);
@@ -883,7 +952,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				setReveal(null);
 				if (status !== "not-connected") void load();
 				else {
-					const keep = savedDesktop(platform);
+					const keep = heldDesktop(platform);
 					if (keep !== null) void connect(keep, null);
 				}
 			}}
@@ -930,6 +999,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			}}
 			appearance={appearance.appearance}
 			onChangeAppearance={appearance.change}
+			home={home}
 		/>
 	);
 }

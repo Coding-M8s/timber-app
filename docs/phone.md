@@ -69,9 +69,10 @@ off by default, takes effect at once, and is saved in `phone.json` (see
 `TIMBER_PHONE_BRIDGE` no longer does anything. `TIMBER_PHONE_HOST` still
 picks the address the bridge binds, such as `TIMBER_PHONE_HOST=192.168.1.20`.
 Nothing about the link or the token is printed or logged. The bridge logs
-only `Phone bridge on at <host>:<port>.`, and `Phone bridge on over https at
+`Phone bridge on at <host>:<port>.`, `Phone bridge on over https at
 <host>:<port>.` when it listens through Tailscale (see
-[the HTTPS address](#the-https-address-through-tailscale)).
+[the HTTPS address](#the-https-address-through-tailscale)), and one line
+when it refuses a phone it knows (see [Revoke](#revoke)).
 
 The bridge binds one address on port 7420, never every address. It takes the
 first IPv4 address of a network interface that is not internal and not
@@ -232,22 +233,46 @@ refusal that says `revoked`, so the phone shows that it was removed and
 forgets the saved desktop. A removed phone can pair again, but only with a
 new code, and it gets a new device id.
 
+The log says when the desktop refuses a phone it knows, with the name it
+paired with, the first 6 characters of its id, and why, never a token or a
+key: its key is not the one it paired with, its token is not, or it was
+removed (a removed phone has no name left). The same refusal is logged at
+most once in five minutes, since an id crosses the network in clear and
+anyone on the Wi-Fi could repeat it. A phone the desktop never knew is not
+logged.
+
 Phone-side Disconnect forgets the saved desktop on the phone only. The
 desktop's row stays in Paired phones until someone presses Revoke.
 
 ## Re-pairing
 
-A phone forgets its saved desktop only when the desktop sends an encrypted
-revoked frame or an authenticated refusal that says it was removed, or when
-someone presses Disconnect on the phone. Pairing again then needs a
-new code and one scan. It also happens without anyone choosing it:
+A phone paired once stays paired, across closes and restarts of the phone and
+of Timber. It forgets its saved desktop only when the desktop sends an
+encrypted revoked frame or an authenticated refusal, or when someone presses
+Disconnect on the phone. A desktop being paired is kept apart
+(`timber-phone-pairing`) until it connects, so a code that is refused, or
+Cancel, never costs the pairing the phone already had (issue 860). Pairing
+again needs a new code and one scan. It can also be needed without anyone
+choosing it:
 
 - The phone's browser can clear its storage, and Safari can delete a site's
   storage after seven days without a visit.
-- A home-screen app has its own storage, separate from the browser's.
+- A home-screen app on an iPhone has its own storage, separate from the
+  browser's, and each icon added has its own again. An app added from a
+  paired page pairs by itself (see
+  [the home-screen app](#the-home-screen-app-issue-459)).
 - A desktop address that changes is a new origin to the phone, so the phone
   is paired again from the start. The Wi-Fi address and the HTTPS address
   are two origins too: a phone paired on one is not paired on the other.
+
+Welcome says why it shows, also on a later opening: the desktop removed the
+phone or no longer knows it; the phone was disconnected with Disconnect; the
+home-screen app's code was used or is too old, which is also what an app whose
+storage was cleared says, since its icon keeps its first address;
+what was saved cannot be read; or the browser refuses storage. When nothing
+is saved and nothing else is known, a quiet line says so and what can clear
+it, since a page cannot tell a first visit from cleared storage. A browser
+that does not keep a new pairing is told of on Workspace.
 
 The desktop's keys and paired devices survive a restart, so a phone that
 still has its saved desktop reconnects after Timber starts again.
@@ -273,6 +298,11 @@ which is encrypted to the phone's keys.
 A paired phone chooses the push endpoint, so it can make the desktop send an
 opaque, encrypted POST to any https host (no redirects are followed). A paired
 phone is already trusted with terminals.
+
+A paired phone can pair one more: the code for its home-screen app (issue
+860) makes a new row in Paired phones. Revoking the first phone voids its
+unused codes and leaves an app already paired, so a lost phone with both is
+two rows to revoke.
 
 ## What issue 449 did
 
@@ -383,6 +413,8 @@ session, as `writeTerminal` does.
 Issue 916 adds the reads `listChops` and `readChopOptions` and the write
 `runChop`, each in one exact shape (see "Issue 916" below). A phone never sends
 the text to run as its own: it says which chop, and what it showed of it.
+Issue 860 adds `newAppCode`, a write that makes the asking phone's
+handover code for its home-screen app, on its own live, paired socket only.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -1997,12 +2029,41 @@ handler and caches no page. The page still needs the desktop anyway.
   page. Over the HTTPS address, Add to Home Screen (or Install app) gives a
   full-screen Timber icon. Over plain http on the Wi-Fi it makes a shortcut
   that opens a Chrome tab with the address bar.
-- **Its own storage.** A home-screen app keeps its own storage, apart from
-  the browser's, so a pairing made in the browser is not in the app.
+- **Its own storage.** On an iPhone a home-screen app keeps its own storage,
+  apart from the browser's, so a pairing made in Safari is not in the app.
+  The paired page gives it one (below). On Android the installed app shares
+  Chrome's storage, and so its pairing.
+
+### An app added from a paired page (issue 860)
+
+On an iPhone or iPad, a paired tab asks the desktop for a handover code
+(`newAppCode`, over the encrypted session): a device id and a 32-byte token
+for the app. The page puts them in its manifest's `start_url`, as
+`<origin>/#app=<payload>` with the fields of a pairing link, and the manifest
+is a `data:` address, so the code is in no request. Workspace then says "To
+open Timber like an app, tap Share, then Add to Home Screen. It opens already
+paired." until Close is pressed.
+
+- **The app pairs by itself.** On an iPhone, with nothing saved, it takes the
+  code from its address, makes keys of its own, and pairs with no Confirm: the
+  desktop's key came from the paired page, not from the network. In a tab the same
+  address shows Confirm first. The icon keeps this address for good, so a
+  paired app finds the spent code there each time, drops it, and connects.
+- **Its own row.** It shows as "iPhone app" or "iPad app" in Paired phones,
+  beside "iPhone" or "iPad" for the browser. Revoking one leaves the other.
+- **The code** works once and for 10 minutes, lives in memory only, and is
+  void once the phone that asked for it is revoked or Timber restarts. A phone
+  has at most four unused ones. It does not touch the QR code on offer.
+- **One load more after pairing.** WebKit reads a page's manifest as soon as
+  it is linked, and once per page (`DocumentLoader::loadApplicationManifest`).
+  So the page links its manifest from a script: an unpaired page the plain
+  one, a paired tab only the one with the code, and a tab that just paired
+  loads again for it. After 10 minutes the hint asks to load the page again.
 
 ### Pairing inside the app
 
-When the app opens with no saved desktop it shows Welcome, whose field
+An app added from a page that is not paired, or too late for its code, pairs
+by typed code. When the app opens with no saved desktop it shows Welcome, whose field
 takes the short code under the QR code in Settings, Phone (`XXXX-XXXX`), or
 a pasted link. Case, spaces and dashes do not matter, and O is read as 0,
 I and L as 1.
@@ -2029,11 +2090,14 @@ the certificate rules that out.
 Setting up an iPhone on the Wi-Fi:
 
 1. On the desktop, turn on Settings, Phone, Let phones connect.
-2. Scan the QR code with the camera. Safari opens Confirm. Do not press
-   Pair: pairing in Safari spends the code, and then New code is needed.
-3. Share, Add to Home Screen, Add.
-4. Open Timber from the home screen, type the code under the QR code, check
-   the key matches, and press Pair.
+2. Scan the QR code with the camera. Safari opens Confirm. Check the key
+   matches and press Pair.
+3. Share, Add to Home Screen, Add, and open Timber from the home screen,
+   within 10 minutes. It should open paired. This was not yet checked on a
+   real iPhone.
+4. If it opens on Welcome instead, press New code on the desktop, type the
+   code under the QR code into the app, check the key matches, and press
+   Pair.
 
 ## The HTTPS address through Tailscale
 
@@ -2097,8 +2161,7 @@ on macOS or Windows.
 1. Install Tailscale from the App Store or Google Play, sign in to the same
    tailnet, and leave it on.
 2. Scan the QR code in Settings, Phone. It opens the HTTPS address.
-3. iPhone: as in the steps above, Add to Home Screen before Pair, then type
-   the code in the app. Android: in Chrome, Install app (or Add to Home
+3. iPhone: as in the steps above, Pair, then Add to Home Screen. Android: in Chrome, Install app (or Add to Home
    Screen), open it, and type the code; or press Pair in Chrome and install
    after, since Chrome's installed app shares Chrome's storage.
 
