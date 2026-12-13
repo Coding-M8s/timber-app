@@ -200,7 +200,7 @@ describe.skipIf(browserPath === null || realTimber === null)("New worktree from 
 		await openWorkspace();
 		await phone!.tap(`button[data-path=${JSON.stringify(repository)}]`);
 		await screen("worktree");
-		await phone!.tap(".tab:nth-child(3)");
+		await phone!.tap(".tab:nth-child(4)");
 		await phone!.until(`document.querySelector("[data-panel=actions]")`, "the Actions tab showed");
 		const gate = Promise.withResolvers<void>();
 		listGate = gate.promise;

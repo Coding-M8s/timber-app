@@ -1407,6 +1407,174 @@ button {
 	white-space: nowrap;
 }
 
+/* Files (issue 822): a search over a read-only tree, and the File screen's preview. */
+
+.files-panel {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex-grow: 1;
+	min-height: 0;
+}
+
+.file-search {
+	position: relative;
+	flex: none;
+	padding: 8px 16px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+/* 16px, so the phone does not zoom in on the field when it is tapped. */
+.file-search input {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 44px;
+	padding: 0 44px 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: var(--text);
+	font-family: inherit;
+	font-size: 16px;
+}
+
+.file-search-clear {
+	position: absolute;
+	top: 8px;
+	right: 16px;
+	width: 44px;
+	height: 44px;
+	border: none;
+	background: transparent;
+	color: var(--text-3);
+	font-size: 22px;
+}
+
+.tree-row {
+	position: relative;
+	min-height: 44px;
+	gap: 6px;
+	padding-top: 4px;
+	padding-bottom: 4px;
+	padding-left: var(--tree-indent);
+	padding-right: 20px;
+}
+
+.tree-chevron {
+	display: inline-flex;
+	flex: none;
+	width: 16px;
+}
+
+.tree-row[aria-expanded="true"] .chevron {
+	transform: rotate(90deg);
+}
+
+.tree-name {
+	min-width: 0;
+	flex-grow: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--mono);
+	font-size: 13px;
+}
+
+.tree-row.ignored,
+.match-row.ignored {
+	color: var(--text-3);
+}
+
+.ignored-mark {
+	flex: none;
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.tree-note {
+	padding-top: 6px;
+	padding-bottom: 6px;
+	padding-left: var(--tree-indent);
+}
+
+.match-row {
+	min-height: 52px;
+}
+
+/*
+ * The preview pane scrolls both ways, and the page never does. Its lines are
+ * fixed in height, never wrap, and are drawn in blocks near the screen, so
+ * 20,000 lines stay light; the line numbers stay at the left edge.
+ */
+.file-pane {
+	position: relative;
+	flex-grow: 1;
+	min-height: 0;
+	overflow: auto;
+	background: var(--bg-pane);
+	font-family: var(--mono);
+	font-size: 12px;
+	overscroll-behavior: contain;
+}
+
+.file-lines {
+	min-width: max-content;
+}
+
+.file-line {
+	display: flex;
+	height: var(--file-line);
+	line-height: var(--file-line);
+	white-space: pre;
+	tab-size: 4;
+	color: var(--text);
+}
+
+.file-no {
+	position: sticky;
+	left: 0;
+	flex: none;
+	box-sizing: content-box;
+	width: var(--file-gutter);
+	padding: 0 10px 0 12px;
+	background: var(--bg-pane);
+	color: var(--text-3);
+	text-align: right;
+	user-select: none;
+}
+
+.file-code {
+	display: block;
+	padding-right: 16px;
+}
+
+/* A notice takes the page's own font, as the diff's does. */
+.file-notice {
+	padding: 8px 0 16px;
+	font-family: "Geist", system-ui, sans-serif;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.file-picture {
+	padding: 16px 20px;
+	font-family: "Geist", system-ui, sans-serif;
+}
+
+.file-picture img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin: 0 auto;
+	background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+
+.file-picture .note {
+	padding: 8px 0 0;
+	text-align: center;
+}
+
 /* Commit */
 
 .commit-open {
@@ -2656,6 +2824,37 @@ select.field-input {
 	.diff-notice {
 		padding-left: calc(var(--safe-left) + 20px);
 		padding-right: calc(var(--safe-right) + 20px);
+	}
+
+	/* Files: the tree's indent and the search field start beside the notch, and so do a file's line numbers. */
+	.file-search {
+		padding: 4px calc(var(--safe-right) + 16px) 4px calc(var(--safe-left) + 16px);
+	}
+
+	.file-search-clear {
+		top: 4px;
+		right: calc(var(--safe-right) + 16px);
+	}
+
+	.tree-row,
+	.tree-note {
+		padding-left: calc(var(--safe-left) + var(--tree-indent));
+	}
+
+	.file-pane {
+		padding-bottom: var(--safe-bottom);
+	}
+
+	.file-no {
+		padding-left: calc(var(--safe-left) + 12px);
+	}
+
+	.file-code {
+		padding-right: calc(var(--safe-right) + 16px);
+	}
+
+	.file-picture {
+		padding: 16px calc(var(--safe-right) + 20px) calc(var(--safe-bottom) + 16px) calc(var(--safe-left) + 20px);
 	}
 
 	/* Terminal: the pane to the edges, its columns between the insets. */

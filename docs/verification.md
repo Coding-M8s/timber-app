@@ -15548,3 +15548,25 @@ Not tried: a real phone (the keyboard, and a tap on plain space closing the
 list on iOS), a real tracker from the phone, Jira or Linear, a phone turned
 sideways with this screen's new bar by eye (only the sideways tests ran), and
 the Commit screen by eye after the `.commit-body` change.
+
+## The phone's file browser (issue 822)
+
+Run on 2026-12-13, Linux x64 (Fedora 44), with headless Chrome and the
+installed Timber. The full suite was not run.
+
+- `bun run test` on the 17 test files that cover the change passed, and so
+  did `bun run typecheck`, `bun run check:fallow:quick`, and `bunx
+  --no-install fallow audit --base origin/main`.
+- tests/phone-files-handlers.test.ts (a real temporary repository): a link
+  to a file or a folder outside the worktree, a path that steps out, and a
+  worktree Timber does not list are refused, and nothing they lead to is in
+  the answer. Reading changes no file or ref.
+- tests/phone-files-params.test.ts: a request for a picture with no worktree
+  is refused before any handler runs.
+- tests/phone-files-browser.test.ts (the built page over the real bridge):
+  the tree, the search, a colored file by its computed color, a file of
+  20,000 lines drawn in part, a binary file and one too large saying why, and
+  a picture just under 5 MB drawn while the phone stays connected.
+- tests/phone-sideways-browser.test.ts: Files and File stay clear of the notch
+  and the home bar, and keep their place through turns.
+- Not tried on a real iPhone or Android phone.

@@ -11,6 +11,9 @@ import { phoneHandlers } from "../../src/bun/phone-handlers";
 import type { PseudoTerminal, StartPseudoTerminal } from "../../src/bun/pseudo-terminal";
 import { createRecentListings } from "../../src/bun/recent-listings";
 import { type RepositoryList, createRepositoryList } from "../../src/bun/repository-list";
+import { createWorktreeFileList } from "../../src/bun/worktree-file-list";
+import { createWorktreeFiles } from "../../src/bun/worktree-files";
+import { createWorktreeFolders } from "../../src/bun/worktree-folders";
 import { createRepositoryReader } from "../../src/bun/repository-reader";
 import { type TerminalSessions, createTerminalSessions } from "../../src/bun/terminals";
 import { serializeSettings } from "../../src/shared/settings";
@@ -34,6 +37,11 @@ export let detached: string;
 export let repositories: RepositoryList;
 export let terminals: TerminalSessions;
 export let fileChanges: FileChanges;
+let worktreeFiles: ReturnType<typeof createWorktreeFiles>;
+let worktreeFolders: ReturnType<typeof createWorktreeFolders>;
+let worktreeFileList: ReturnType<typeof createWorktreeFileList>;
+/** What the desktop's Show ignored files setting is for the phone's file browser; a test sets it. */
+export const showIgnoredFiles = { value: false };
 
 /** A pseudo terminal that runs nothing and ends when it is closed or killed. */
 const standInTerminal: StartPseudoTerminal = () => {
@@ -95,6 +103,9 @@ export function setUpPhonePage(): void {
 		writeFileSync(settingsFile, serializeSettings({ repositories: [{ path: primary, commonDir: join(primary, ".git") }] }));
 		repositories = createRepositoryList({ settingsFile, pickFolder: async () => null, reader: createRecentListings(reader), environment, warn: () => {} });
 		fileChanges = createFileChanges({ findRepository: path => repositories.findRecent(path) });
+		worktreeFiles = createWorktreeFiles({ findRepository: path => repositories.findRecent(path) });
+		worktreeFolders = createWorktreeFolders({ findRepository: path => repositories.findRecent(path) });
+		worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
 		terminals = createTerminalSessions({
 			findRepository: path => repositories.find(path),
 			findKnownRepository: path => repositories.findKnown(path),
@@ -144,6 +155,11 @@ export const realHandlers = () => phoneHandlers({
 	fileChanges,
 	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: noTerminals.open },
 	...noSyncSources,
+	// The main process's own file readers, over the same repository list (issue 822).
+	readShowIgnoredFiles: async () => showIgnoredFiles.value,
+	files: worktreeFiles,
+	folders: worktreeFolders,
+	fileList: worktreeFileList,
 });
 
 export const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };

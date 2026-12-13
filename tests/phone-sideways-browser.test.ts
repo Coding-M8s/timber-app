@@ -158,7 +158,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		}
 	});
 
-	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Workspace, Settings, the three tabs of a worktree, an action sheet, Terminal, Diff, Commit and New worktree stay clear of the notch and the home bar", async (_size, small) => {
+	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Workspace, Settings, the four tabs of a worktree, a file, an action sheet, Terminal, Diff, Commit and New worktree stay clear of the notch and the home bar", async (_size, small) => {
 		await openDemo(small);
 		await fits("workspace");
 		await tap("[data-open=settings]");
@@ -173,6 +173,22 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
 		await fits("changes");
 		await tap(".tab:nth-child(3)");
+		await phone!.until(`document.querySelector("[data-tree-path=src]")`, "the files showed");
+		await tap("[data-tree-path=src]");
+		await phone!.until(`document.querySelector("[data-tree-path='src/long.ts']")`, "the folder was read");
+		await fits("files");
+		await tap("[data-tree-path='src/long.ts']");
+		await screen("file");
+		await phone!.until(`document.querySelector("[data-file=text] .file-line")`, "the file drew");
+		await fits("file");
+		await tap("button[aria-label='Back to Files']");
+		await screen("worktree");
+		await tap("[data-tree-path='logo.png']");
+		await phone!.until(`document.querySelector("[data-file=image] img")?.complete`, "the picture drew");
+		await fits("picture");
+		await tap("button[aria-label='Back to Files']");
+		await screen("worktree");
+		await tap(".tab:nth-child(4)");
 		await phone!.until(`document.querySelector("[data-action-row]")`, "the actions showed");
 		await fits("actions");
 
@@ -257,7 +273,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await tap("button[aria-label^=Back]");
 		await screen("worktree");
 
-		await tap(".tab:nth-child(3)");
+		await tap(".tab:nth-child(4)");
 		await tap("[data-action-row=new-worktree]");
 		await screen("new-worktree");
 		await tap("[data-field=name] input");
@@ -345,7 +361,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			return true;
 		}
 
-		test("Workspace, Settings, the Worktree tabs, Diff, Commit and New worktree keep their first row in view through turns", async () => {
+		test("Workspace, Settings, the Worktree tabs, File, Diff, Commit and New worktree keep their first row in view through turns", async () => {
 			// On the small phone, where every one of these lists is long enough to scroll sideways.
 			await openDemo(true);
 			const kept: Record<string, boolean> = {};
@@ -366,6 +382,18 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
 			kept.changes = await keepsPlace("changes", "[data-panel=changes]", "[data-file-path]");
 			await tap(".tab:nth-child(3)");
+			await phone!.until(`document.querySelector("[data-tree-path=src]")`, "the files showed");
+			await tap("[data-tree-path=src]");
+			await phone!.until(`document.querySelector("[data-tree-path='src/long.ts']")`, "the folder was read");
+			kept.files = await keepsPlace("files", "[data-panel=files] .scroller", "[data-tree-path]");
+			await phone!.evaluate(`document.querySelector("[data-tree-path='src/long.ts']").scrollIntoView({ block: "center" })`);
+			await tap("[data-tree-path='src/long.ts']");
+			await screen("file");
+			await phone!.until(`document.querySelector("[data-file=text] .file-line")`, "the file drew");
+			kept.file = await keepsPlace("file", ".file-pane", ".file-line");
+			await tap("button[aria-label='Back to Files']");
+			await screen("worktree");
+			await tap(".tab:nth-child(4)");
 			await phone!.until(`document.querySelector("[data-action-row]")`, "the actions showed");
 			kept.actions = await keepsPlace("actions", "[data-panel=actions]", "[data-action-row]");
 
@@ -389,7 +417,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			// The sample diffs are short: lines are copied in, so there is something to scroll.
 			await phone!.evaluate(`(() => { const pane = document.querySelector(".diff-inner"); const line = pane.querySelector(".diff-line"); for (let each = 0; each < 80; each += 1) pane.append(line.cloneNode(true)); })()`);
 			kept.diff = await keepsPlace("diff", ".diff-pane", ".diff-line");
-			expect(kept).toEqual({ workspace: true, settings: true, sessions: true, changes: true, actions: true, newWorktree: true, commit: true, diff: true });
+			expect(kept).toEqual({ workspace: true, settings: true, sessions: true, changes: true, files: true, file: true, actions: true, newWorktree: true, commit: true, diff: true });
 			expect(lost).toEqual([]);
 		});
 	});

@@ -1717,6 +1717,7 @@ export function createMockEngine(
 		listStartableAgents: async () => foundNames(await terminals.locateAgents()),
 		readSetupWait: repository => readSetupWaitWith(request => timberConfig.readTimberSettings(request), repository),
 		readPullSetting: async () => structuredClone(preferences.pull),
+		readShowIgnoredFiles: async () => preferences.showIgnoredFiles,
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,

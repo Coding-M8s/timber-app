@@ -304,6 +304,12 @@ whether it notifies, and whether it holds this phone's subscription, and
 `setPush`, which stores this phone's subscription or removes it (null). Both
 answer for the asking phone only. `setPush` is a write, marked `writes:
 true`.
+Issue 822 adds five reads for the file browser: `listWorktreeFolder`,
+`listWorktreeFiles`, `readWorktreeFile`, `readImageFile`, and
+`readShowIgnoredFiles`. They are the window's own calls, taken only in the
+shapes of `src/shared/phone/files-params.ts`. The window's other file calls
+are not on the list: `readFileOutside`, `readFileStamp`, `writeWorktreeFile`,
+`createWorktreeFile`, and `searchWorktreeText`.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -961,14 +967,14 @@ A worktree's pull request, and its linked issue, can be read on the phone, and
 only read: nothing on the tab replies, resolves, approves, merges, or comments.
 
 - **How to open it.** Tap "PR #42" (or "#42" on the primary checkout) on a
-  Workspace row: the Worktree screen opens with its fourth tab, "Pull request",
+  Workspace row: the Worktree screen opens with its fifth tab, "Pull request",
   chosen, and Back goes to Workspace. Or, on any tab of the Worktree screen, tap
   the line under the header: the pull request's number with its markers and a
   chevron, or the quiet word ("PRs offline") when it could not be read. It
   stays on every tab, so the tabs do not move, and chooses the Pull request
   tab. A worktree with no pull request has no line, and its tab says "No pull
   request yet", in the desktop's words, as do the waiting and unreadable
-  states (`describePullRequestTab`). The four tabs scroll sideways on a phone
+  states (`describePullRequestTab`). The five tabs scroll sideways on a phone
   too narrow for them.
 - **What it shows.** The title, state, number, and base, and Open in browser;
   then Checks (the failing first, then pending, passing, and skipped, each
@@ -1236,8 +1242,8 @@ the screen and what was typed. The looks are in [design](design.md#phone).
 - **The keyboard.** With it open sideways, the Terminal's header hides, so
   the last lines and the field stay in sight. Back and Stop are back when the
   keyboard closes; ^C in the key row sends what Stop does.
-- **The place in a list.** Workspace, Settings, a worktree's three tabs,
-  Diff, Commit, and New worktree put the row that was at the top back there
+- **The place in a list.** Workspace, Settings, a worktree's five tabs,
+  File, Diff, Commit, and New worktree put the row that was at the top back there
   after a turn
   (`src/phone/use-keep-place.ts`).
 
@@ -1583,6 +1589,115 @@ demo too); Back returns to Workspace. It holds, in order:
 
 Workspace has no notification row and no footer: its list runs to the bottom
 of the screen and ends clear of the home indicator (`--safe-bottom`).
+
+## Issue 822: the file browser
+
+The Worktree screen has a Files tab, between Changes and Actions. It
+shows a read-only tree of the worktree's folder, a search by file name, and a
+preview of each file. It writes nothing. The preview is a separate component,
+`FilePreview` in `src/phone/screens/FilePreview.tsx`, that takes the answer of
+a read and never the engine, so the editor of issue 823 can use it as its read
+view.
+
+- **Calls.** All five are reads on the engine.
+  - `listWorktreeFolder` lists one folder, read when it is opened.
+  - `listWorktreeFiles` lists every file, for the search.
+  - `readWorktreeFile` reads a file as text.
+  - `readImageFile` reads a file that is a picture.
+  - `readShowIgnoredFiles` answers the Show ignored files setting, the way
+    `readPullSetting` answers the Pull setting, so the phone never reads the
+    whole preferences.
+  Each runs the window's own function (`createWorktreeFolders`,
+  `createWorktreeFileList`, `createWorktreeFiles`), which checks that the
+  repository is in the app's list, that Timber lists the worktree, that its
+  folder is there, and that the path and every link on the way stay inside it.
+  The page asks for the four file reads with the 60 second read timeout.
+- **A phone cannot read outside the worktree.** The reader of each call
+  (`src/shared/phone/files-params.ts`) answers a fresh object with exactly
+  the keys it knows, so an extra key never reaches the main process. It
+  requires repository, worktree, and path (or folder) as text of at most 4,096
+  characters, and refuses a path that is empty, absolute, has a drive letter or
+  a backslash, a NUL, or a `.`, `..`, or empty part. `readImageFile` is the
+  window's call that reads any complete path on the disk when it is asked
+  without a worktree (its picture of a screenshot outside the worktree), so its
+  reader refuses a request without one. A link inside the worktree that leads
+  out, to a file or a folder, is refused by the main process, and what it leads
+  to is never in the answer. Tests: `tests/phone-files-params.test.ts` for the
+  shapes, and `tests/phone-files-handlers.test.ts` for links, an unlisted
+  worktree, and untouched files and refs, on a real temporary repository.
+- **A paired phone can now read any file in a listed worktree, ignored ones
+  included.** That means a `.env` or another secret an agent or a person keeps
+  in a worktree, as well as a build folder. The Files tab lists ignored entries
+  only when the desktop's Show ignored files setting is on, but the setting is
+  not a lock: a phone that can ask `readWorktreeFile` can ask for an ignored
+  file by its path whatever the setting says, as the window can. Keep the list
+  of paired phones short, and revoke a phone that is lost.
+- **Ignored files are handled as on the desktop.** The phone cannot read
+  preferences, so each time the tab shows and each refresh reads
+  `readShowIgnoredFiles` first and passes the answer as `ignored` to both
+  listings. There is no switch on the phone. An ignored entry is dimmed, and
+  has the word "ignored" for a screen reader (the search says it as a mark). A
+  setting that cannot be read leaves the last one in place.
+- **Caps, and why.** The bridge closes a phone's socket when Bun drops a frame
+  (the backpressure limit is 16 MB), so a phone gets its own caps, constants in
+  `src/shared/phone/files-params.ts` applied in `src/bun/phone-handlers.ts`:
+  a picture over 5 MB (`MAX_PHONE_IMAGE_BYTES`) is answered without its bytes,
+  and the page says how big it is; a list over 20,000 files
+  (`MAX_PHONE_LISTED_FILES`) is cut, the ones Git ignores first since the list
+  is ordered with them last, and says it is not complete, and the search says
+  "Some files are not listed, so a file may be missing from these matches."
+  Text keeps the window's 1 MB and 20,000 lines. A folder keeps the window's
+  1,000 entries and says "n more not shown".
+- **The tree** is the window's own model (`src/mainview/file-tree.ts`): a
+  chevron for a folder that turns when it is open, a row at least 44px tall
+  indented by level, and the notes "Reading", the reason a read failed,
+  "Empty", and "n more not shown". Folders are read when opened, one at a
+  time. The search matches names as quick open does (`findFiles`, moved to
+  `src/mainview/find-files.ts` so both use one copy, without the window's
+  store): at most 50 rows with the name, the folder, and an "ignored" mark. The
+  list of every file is read when the search is first used, not when the tab
+  opens, and again with each refresh after that.
+- **State is kept.** Open folders, the search text, and the scroll position
+  live in `useFiles` (`src/phone/use-files.ts`), held by the Worktree screen,
+  so they survive opening a file and coming back and switching tabs; leaving
+  the worktree forgets them. A pull down, a reconnect, and showing the tab read
+  the open folders again, one at a time since the bridge answers 8 reads at
+  once. A failed read keeps the entries on screen and says why. An answer to a
+  read that a newer one replaced, or to a folder closed meanwhile, is dropped.
+- **The File screen** has a header with "Back to Files", the path, "Read-only",
+  and the connection. A file that is a picture is read again with
+  `readImageFile` and drawn as an `<img>` from its bytes with its kind and
+  size. Text shows with line numbers. A file that is not shown says why in the
+  phone's own sentences (`src/phone/files-format.ts`): binary, too large with
+  the real limits, a picture over 5 MB, missing, not a plain file, leads
+  outside the worktree, not listed, or failed. The desktop's sentences tell a
+  person to open the file in their editor or by its complete path, which a
+  phone cannot do. A failed re-read keeps what is shown and says why above it.
+- **Highlighting is loaded when a file is opened.** The page shows the text
+  plain at once, then colored. The colors come from `src/phone/file-colors.ts`,
+  which holds CodeMirror's packages and is reached only through `import()`, so
+  the page's first load does not carry them; a test checks that no request for
+  it is made before a file opens. It reuses the editor's `pickLanguage` and the
+  Changes tab's `colorHunk`, treating the file's lines as one hunk of context
+  lines, and mounts `codeHighlightStyle`, whose colors are the theme's
+  `--terminal-*` variables, so Light and Dark both follow. A file over the
+  editor's 15,000 lines or 768 KB, a kind of file with no coloring, a file with
+  a line over 5,000 characters, and a parser that fails to load all stay plain.
+  The diff itself still has no syntax colors.
+- **Twenty thousand lines do not freeze the page.** The lines are drawn in
+  blocks of 200, each line 20px tall with no wrapping, and only the blocks near
+  the screen hold lines; the others are placeholders of the same height
+  (`src/phone/file-blocks.ts`). The pane scrolls both ways with the line
+  numbers kept at its left edge, and the page never scrolls: a browser test
+  checks the document is the window's height.
+- **Live behavior and its limits.** The Files tab does not follow changes on
+  disk as they happen: the desktop's folder watcher is not on the list. The
+  tree, the list, and an open file are read again when the tab shows, on a pull
+  down, and when the workspace is read again (a reconnect, or a change the
+  desktop reports for the repository).
+- **The demo** answers the five calls from the mock engine's sample worktree:
+  folders with an ignored `node_modules`, a long TypeScript file to color,
+  Markdown, and pictures (a PNG and an SVG). A binary file is not in the sample.
 
 ## Notifications (issue 460)
 

@@ -309,6 +309,12 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onTerminalOutput: listener => listen("terminalOutput", listener),
 		onTerminalSize: listener => listen("terminalSize", listener),
 		readPullSetting: () => call("readPullSetting") as ReturnType<PhoneEngine["readPullSetting"]>,
+		readShowIgnoredFiles: () => call("readShowIgnoredFiles") as ReturnType<PhoneEngine["readShowIgnoredFiles"]>,
+		// The file browser's reads (issue 822) may wait on Git or a large folder, as a Changes read does.
+		listWorktreeFolder: request => call("listWorktreeFolder", request, readTimeoutMs) as ReturnType<PhoneEngine["listWorktreeFolder"]>,
+		listWorktreeFiles: request => call("listWorktreeFiles", request, readTimeoutMs) as ReturnType<PhoneEngine["listWorktreeFiles"]>,
+		readWorktreeFile: request => call("readWorktreeFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readWorktreeFile"]>,
+		readImageFile: request => call("readImageFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readImageFile"]>,
 		stageFiles: request => write("stageFiles", request) as ReturnType<PhoneEngine["stageFiles"]>,
 		unstageFiles: request => write("unstageFiles", request) as ReturnType<PhoneEngine["unstageFiles"]>,
 		commitStaged: request => write("commitStaged", request) as ReturnType<PhoneEngine["commitStaged"]>,

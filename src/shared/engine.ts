@@ -254,6 +254,13 @@ export interface Engine {
 	 */
 	readPullSetting(): Promise<PullConfirmSetting>;
 	/**
+	 * The Show ignored files setting (`Preferences.showIgnoredFiles`), which the
+	 * window's file tree and quick open follow. Read from the app's settings
+	 * only. The phone reads this instead of the whole preferences, so its Files
+	 * tab lists what the window's does.
+	 */
+	readShowIgnoredFiles(): Promise<boolean>;
+	/**
 	 * Give a worktree of a repository in the list one of the saved tags, or
 	 * with Work take its tag away. Only the app's settings change. A tag that
 	 * is not saved, or a repository not in the list, is `unknown` and saves

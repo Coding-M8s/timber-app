@@ -11,6 +11,7 @@ import type { TerminalDevice } from "../platform";
 import { baseFellBack, compareView } from "../changes-compare";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { TAB_LABELS } from "../../mainview/shell";
+import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead } from "../use-read";
@@ -18,6 +19,8 @@ import { ActionsPanel } from "./ActionsPanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommitScreen } from "./CommitScreen";
 import { DiffScreen } from "./DiffScreen";
+import { FileScreen } from "./FileScreen";
+import { FilesPanel } from "./FilesPanel";
 import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
 import { Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
@@ -49,11 +52,12 @@ export interface WorktreeScreenProps {
 	initialTab?: "pull-request" | undefined;
 }
 
-type Tab = "sessions" | "changes" | "actions" | "pull-request";
+type Tab = "sessions" | "changes" | "files" | "actions" | "pull-request";
 
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
- * read-only diff of each file, and Commit with Pull and Push (issue 454), and Actions: New worktree, a shell, Run setup,
+ * read-only diff of each file, and Commit with Pull and Push (issue 454), and Files, a read-only tree with a search by
+ * name and a preview of each file (issue 822), and Actions: New worktree, a shell, Run setup,
  * Rebase, and Open pull request (issue 455). A session
  * closed on the desktop while open here goes back to the list with a note.
  */
@@ -64,13 +68,14 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
 	const { commit } = changes;
+	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick);
 	const started = startedBy(onSession, open);
 	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, commit: onChanges ? commit : null });
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges });
 	if (over !== null) return over;
 
-	const panels = tabPanels({ engine, repository, worktree, sessions, closedNote, open, changes, commit, started, onNewWorktree, onReload, pullRequests, pull });
+	const panels = tabPanels({ engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onNewWorktree, onReload, pullRequests, pull });
 	return (
 		<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
 			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
@@ -90,6 +95,7 @@ function tabPanels(view: {
 	closedNote: boolean;
 	open: (id: string) => void;
 	changes: ReturnType<typeof useChanges>;
+	files: ReturnType<typeof useFiles>;
 	commit: ReturnType<typeof useCommit>;
 	started: (session: TerminalSession) => void;
 	onNewWorktree: () => void;
@@ -97,10 +103,11 @@ function tabPanels(view: {
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
 }): Record<Tab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, open, changes, commit, started, onNewWorktree, onReload, pullRequests, pull } = view;
+	const { engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onNewWorktree, onReload, pullRequests, pull } = view;
 	return {
 		sessions: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />,
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
+		files: <FilesPanel files={files} />,
 		actions: <ActionsPanel engine={engine} repository={repository} worktree={worktree} onSession={started} onNewWorktree={onNewWorktree} onReload={onReload} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 	};
@@ -125,19 +132,25 @@ function screenOver(view: {
 	shownSession: TerminalSession | null;
 	close: () => void;
 	changes: ReturnType<typeof useChanges>;
-	/** The commit, only while the Changes tab is open. */
-	commit: ReturnType<typeof useCommit> | null;
+	/** The Files tab's state, which holds a file open only while that tab is shown. */
+	files: ReturnType<typeof useFiles>;
+	commit: ReturnType<typeof useCommit>;
+	/** Whether the Changes tab is open, the only one the Commit screen shows over. */
+	onChanges: boolean;
 }): ReactNode {
-	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, commit } = view;
+	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges } = view;
 	if (shownSession !== null) {
 		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={device} onBack={close} />;
 	}
-	if (commit !== null && commit.shown !== null) {
+	if (onChanges && commit.shown !== null) {
 		const changed = () => {
 			changes.load();
 			onReload();
 		};
 		return <CommitScreen engine={engine} repository={repository} worktree={worktree} read={commit.shown} status={status} onBack={commit.cancel} onCommitted={commit.committed} onChanged={changed} />;
+	}
+	if (files.opened !== null) {
+		return <FileScreen key={files.opened} engine={engine} repository={repository.path} worktree={worktree.path} path={files.opened} onBack={() => files.setOpened(null)} status={status} reloadTick={reloadTick} />;
 	}
 	const { request, opened, setOpened } = changes;
 	if (opened === null) return null;
@@ -227,6 +240,7 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
 		<div ref={row} className="tabs" role="tablist">
 			<button type="button" role="tab" className="tab" aria-selected={tab === "sessions"} onClick={() => onTab("sessions")}>Sessions</button>
 			<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
+			<button type="button" role="tab" className="tab" aria-selected={tab === "files"} onClick={() => onTab("files")}>Files</button>
 			<button type="button" role="tab" className="tab" aria-selected={tab === "actions"} onClick={() => onTab("actions")}>Actions</button>
 			<button type="button" role="tab" className="tab" data-tab="pull-request" aria-selected={tab === "pull-request"} onClick={() => onTab("pull-request")}>{TAB_LABELS["pull-request"]}</button>
 		</div>

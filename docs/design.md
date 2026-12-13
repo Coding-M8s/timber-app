@@ -4098,8 +4098,8 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 450, 451, 453, 454, 456, 457, and 816, see
-[docs/phone.md](phone.md)) has seven screens, in Timber Light or Timber Dark
+The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, and 822, see
+[docs/phone.md](phone.md)) has ten screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -4282,8 +4282,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   with a 1px `line` above it: the progress mark, "PR #42" in 13px weight 500
   `text`, its markers in 12px `text2`, and a `text3` chevron, or the quiet word
   in `error` in place of the number and markers; it is on every tab and
-  chooses the Pull request tab; the Sessions, Changes, Actions, and Pull
-  request tabs (the row scrolls sideways when four do not fit); the selected tab has a 2px `text` underline. Sessions has a 60px
+  chooses the Pull request tab; the Sessions, Changes, Files, Actions, and
+  Pull request tabs (the row scrolls sideways when five do not fit); the selected tab has a 2px `text` underline. Sessions has a 60px
   row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
@@ -4294,7 +4294,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the
   text color); an agent the registry does not know has a generic agent icon
   in the outgoing color, and a shell the shell icon in `text2`.
-- **Pull request** (issue 819), the Worktree screen's fourth tab, read-only,
+- **Pull request** (issue 819), the Worktree screen's fifth tab, read-only,
   on a scrolling panel with 8px plus `--safe-bottom` below it: a block on the
   surface with the title in 18px weight 600, the state (weight 500, `text`),
   number, and base in 13px `text2`, and a "Open in browser" second button; then
@@ -4372,6 +4372,38 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   changes", "No longer changed" (then back to Changes after 1.5 seconds), or
   the error text.
 
+- **Files** (issue 822): the tab between Changes and Actions. A search field
+  at the top, 44px tall at least, in 16px type so a phone does not zoom in,
+  with autocapitalize, autocorrect, and spellcheck off and a 44px "×" to
+  clear it, on `bgRaised` with a 1px `line` border and 10px radius. Under it,
+  the worktree's folder as a tree: a row per entry, 44px at least, in mono at
+  13px, indented 16px a level, with a `text3` chevron before a folder that
+  turns a quarter turn when it is open. A folder is read when it opens; a
+  line under it says "Reading", why a read failed (in `error`), "Empty", or
+  "n more not shown". An entry Git ignores is in `text3` and
+  said as "ignored" to a screen reader, and a link has the word "link" at the
+  right, when Settings, Layout, Show ignored files is on. With text in the
+  field, the matches take the tree's place: at most 50 rows of the file's name
+  in mono at 13px and its folder at 11px in `text3`, with "ignored" at the right
+  for an ignored file; "No files match "<text>"." for none, "Listing the
+  files…" while the list is read, and under the rows "Some files are not
+  listed, so a file may be missing from these matches." when the list was cut.
+  Pull down to read it again. The open folders, the text, and the scroll stay
+  through a file and another tab.
+- **File** (issue 822): a header like the diff's with a 44px back chevron ("Back
+  to Files"), the file's path in mono at 14px, weight 500, "Read-only" under it
+  at 12px in `text2`, and the connection on the right. The pane is `bgPane`,
+  Geist Mono 12px with 20px lines that never wrap, and scrolls both ways; each
+  line has its number in `text3` in a gutter that stays at the left edge. The
+  text shows plain at once and is colored by language as the editor's is, from
+  the theme's terminal colors, as soon as the colors have loaded. A picture
+  shows centered, at most the pane's width, on a checkered ground, with
+  "PNG · 2 KB" under it in `text2`. One line in the page's own font says why
+  there is no text: "Binary file, not shown", "Empty file", "Too large to
+  show: this file is 21,000 lines. The phone shows files up to 1 MB and 20,000
+  lines.", "This picture is 6 MB. The phone shows pictures up to 5 MB.", and
+  the reasons a file is gone, not a file, outside the worktree, or not read.
+  Why a re-read failed shows in `error` above what stays. The page never scrolls.
 - **Terminal** (issue 450): a header like the worktree's with a 44px back
   chevron ("Back to <worktree>"), the session's name in 16px semibold, and
   under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later

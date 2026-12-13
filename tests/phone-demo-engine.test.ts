@@ -83,3 +83,22 @@ test("the demo's phone lends columns: the size listeners hear each change once, 
 	engine.widenTerminal(agent!.id, 120);
 	expect(heard).toHaveLength(2);
 });
+
+test("the demo answers the file browser's calls with a tree, an ignored entry, a text file to color, and a picture (issue 822)", async () => {
+	const engine = await createDemoEngine();
+	const repository = (await engine.listRepositories()).find(each => each.name === "timber")!;
+	const worktree = repository.worktrees.find(each => !each.primary)!;
+	const place = { repository: repository.path, worktree: worktree.path };
+	expect(await engine.readShowIgnoredFiles()).toBe(true);
+	const root = await engine.listWorktreeFolder({ ...place, folder: "", ignored: true });
+	if (root.outcome !== "listed") throw new Error("the demo did not list the worktree");
+	expect(root.entries.find(entry => entry.name === "src")).toMatchObject({ kind: "folder", ignored: false });
+	expect(root.entries.find(entry => entry.name === "node_modules")).toMatchObject({ kind: "folder", ignored: true });
+	const hidden = await engine.listWorktreeFolder({ ...place, folder: "", ignored: false });
+	expect(hidden.outcome === "listed" && hidden.entries.some(entry => entry.ignored)).toBe(false);
+	const files = await engine.listWorktreeFiles({ ...place, ignored: true });
+	expect(files.outcome === "listed" && files.files.some(file => file.path === "src/long.ts" && !file.ignored) && files.files.some(file => file.ignored)).toBe(true);
+	expect(await engine.readWorktreeFile({ ...place, path: "src/long.ts" })).toMatchObject({ outcome: "read", content: { kind: "text" } });
+	expect(await engine.readImageFile({ ...place, path: "logo.png" })).toMatchObject({ outcome: "read", content: { kind: "image", type: "png" } });
+	expect(await engine.readWorktreeFile({ ...place, path: "../x" })).toMatchObject({ outcome: "outside" });
+});
