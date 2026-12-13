@@ -1,0 +1,447 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { build } from "vite";
+import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
+import { createPhonePairing } from "../src/bun/phone-pairing";
+import { sampleRepositories } from "../src/mainview/engine/mock";
+import { otherReads } from "./support/phone";
+import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+
+/*
+ * Issue 862: every screen of the phone page turned sideways (844 by 390, a notch's 47 pixels on each side and a home
+ * bar's 21 below), in the demo on sample data and in headless Chrome. Nothing may sit under the notch or the home
+ * bar, the page itself never scrolls, and turning keeps the screen, what was typed, and the place in a list. The
+ * lent columns of a Terminal over the real bridge are in ./phone-terminal-browser.test.ts.
+ */
+
+setDefaultTimeout(90_000);
+
+const projectRoot = resolve(import.meta.dirname, "..");
+const timber = sampleRepositories[0]!;
+const worktreeAt = (branch: string) => timber.worktrees.find(worktree => worktree.branch === branch)!;
+const BRANCH = "feat/github-issue-lookup";
+let root: string;
+let pageFolder: string;
+let bridge: PhoneBridge | null = null;
+let phone: PhonePage | null = null;
+
+beforeAll(async () => {
+	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-sideways-")));
+	pageFolder = join(root, "page");
+	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	mkdirSync(join(root, "store"));
+});
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+afterEach(async () => {
+	await phone?.close();
+	phone = null;
+	bridge?.stop();
+	bridge = null;
+});
+
+const handlers: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
+
+function startBridge(): PhoneBridge {
+	bridge = startPhoneBridge({
+		host: "127.0.0.1", port: 0, pageFolder, handlers, log: () => {},
+		pairing: createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" }),
+	});
+	return bridge;
+}
+
+const screen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
+const tap = (selector: string) => phone!.tap(selector);
+
+/** The page opened sideways, from `link` or on Welcome. */
+async function open(link?: string, small = false): Promise<void> {
+	const started = startBridge();
+	phone = await openPhonePage(link === "offer" ? started.newOffer().link : `http://127.0.0.1:${started.port}/`);
+	await phone.turn("sideways", small);
+}
+
+/** The demo, sideways, on Workspace. */
+async function openDemo(small = false): Promise<void> {
+	await open(undefined, small);
+	await screen("welcome");
+	await tap(".button-second");
+	await screen("workspace");
+	await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+}
+
+async function openWorktree(tab: 1 | 2 | 3): Promise<void> {
+	await tap(`button[data-path="${worktreeAt(BRANCH).path}"]`);
+	await screen("worktree");
+	await tap(`.tab:nth-child(${tab})`);
+}
+
+/**
+ * What crosses the notch (x under 47 or over 797) or the home bar (y over 369), or on the small phone the screen's edges, as lines of text:
+ * every piece of text and every control, clipped by what scrolls them out of sight. What sits inside a column that
+ * scrolls up and down may start low, since it scrolls clear; what sits inside a row that scrolls sideways may run
+ * past the right edge, but never starts under the notch.
+ */
+const PROBLEMS = `(() => {
+	const problems = [];
+	const notched = innerWidth === 844;
+	const left = notched ? 47 : 0, right = innerWidth - left, bottom = innerHeight - (notched ? 21 : 0);
+	const scrolls = (element, axis) => {
+		for (let parent = element; parent; parent = parent.parentElement) {
+			const style = getComputedStyle(parent);
+			const value = axis === "y" ? style.overflowY : style.overflowX;
+			const room = axis === "y" ? parent.scrollHeight > parent.clientHeight : parent.scrollWidth > parent.clientWidth;
+			if ((value === "auto" || value === "scroll") && room) return parent;
+		}
+		return null;
+	};
+	const clipped = (element, box) => {
+		for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+			const style = getComputedStyle(parent);
+			if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+			const clip = parent.getBoundingClientRect();
+			if (box.right <= clip.left || box.left >= clip.right || box.bottom <= clip.top || box.top >= clip.bottom) return true;
+		}
+		return false;
+	};
+	const check = (element, box, label) => {
+		if (box.width === 0 || box.height === 0 || !element.checkVisibility() || clipped(element, box)) return;
+		const sideScroller = scrolls(element, "x");
+		const tall = scrolls(element, "y");
+		const name = label + " in " + (element.closest("[data-screen],[data-sheet]")?.getAttribute("data-screen") ?? "?");
+		if (box.left < left - 0.5) problems.push(name + " starts at x " + Math.round(box.left));
+		if (!sideScroller && box.right > right + 0.5) problems.push(name + " ends at x " + Math.round(box.right));
+		if (!tall && box.bottom > bottom + 0.5) problems.push(name + " ends at y " + Math.round(box.bottom));
+	};
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		if (!node.textContent.trim() || !node.parentElement || ["SCRIPT", "STYLE"].includes(node.parentElement.tagName)) continue;
+		const range = document.createRange();
+		range.selectNodeContents(node);
+		for (const box of range.getClientRects()) check(node.parentElement, box, JSON.stringify(node.textContent.trim().slice(0, 24)));
+	}
+	// A row's button, as wide as the screen, is a surface that runs to the edges: its words are checked above.
+	for (const control of document.querySelectorAll("button, input, textarea, select, a[href]")) {
+		const box = control.getBoundingClientRect();
+		if (box.width < 400) check(control, box, control.tagName.toLowerCase() + (control.className ? "." + String(control.className).split(" ")[0] : ""));
+	}
+	const page = document.scrollingElement;
+	if (page.scrollTop !== 0 || page.scrollLeft !== 0 || page.scrollHeight > innerHeight || page.scrollWidth > innerWidth) problems.push("the page scrolls: " + page.scrollWidth + " by " + page.scrollHeight);
+	return problems;
+})()`;
+
+const fits = async (what: string) => expect([what, await phone!.evaluate<string[]>(PROBLEMS)]).toEqual([what, []]);
+
+describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
+	test("the manifest sets no orientation, so it does not hold the home-screen app upright", () => {
+		const manifest = JSON.parse(readFileSync(join(projectRoot, "src/phone/public/manifest.webmanifest"), "utf8")) as Record<string, unknown>;
+		expect("orientation" in manifest).toBe(false);
+	});
+
+	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Welcome and Confirm show every button without scrolling, clear of the notch", async (_size, small) => {
+		await open(undefined, small);
+		await screen("welcome");
+		await fits("welcome");
+		for (const name of ["welcome", "confirm"]) {
+			if (name === "confirm") {
+				await phone!.open(startBridgeLink());
+				await screen("confirm");
+				await fits("confirm");
+			}
+			expect(await phone!.evaluate(`(() => {
+				const screen = document.querySelector("[data-screen=${name}]");
+				const buttons = [...screen.querySelectorAll("button")];
+				return screen.scrollHeight <= screen.clientHeight && buttons.length > 0 && buttons.every(button => { const box = button.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; });
+			})()`)).toBe(true);
+		}
+	});
+
+	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Workspace, Settings, the three tabs of a worktree, an action sheet, Terminal, Diff, Commit and New worktree stay clear of the notch and the home bar", async (_size, small) => {
+		await openDemo(small);
+		await fits("workspace");
+		await tap("[data-open=settings]");
+		await screen("settings");
+		await fits("settings");
+		await tap("button[aria-label=Back]");
+		await screen("workspace");
+		await openWorktree(1);
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await fits("sessions");
+		await tap(".tab:nth-child(2)");
+		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+		await fits("changes");
+		await tap(".tab:nth-child(3)");
+		await phone!.until(`document.querySelector("[data-action-row]")`, "the actions showed");
+		await fits("actions");
+
+		await tap("[data-action-row=rebase]");
+		await phone!.until(`document.querySelector("[data-sheet=rebase]")`, "the sheet opened");
+		await fits("the rebase sheet");
+		await tap("[data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet=rebase]")`, "the sheet closed");
+
+		await tap("[data-action-row=new-worktree]");
+		await screen("new-worktree");
+		await fits("new worktree");
+		await tap("button[aria-label=Back]");
+		await screen("worktree");
+
+		await tap(".tab:nth-child(2)");
+		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+		await tap("[data-action=open-commit]");
+		await screen("commit");
+		await fits("commit");
+		await tap("button[aria-label^=Back]");
+		await screen("worktree");
+
+		await tap("[data-file-path]");
+		await screen("diff");
+		await phone!.until(`document.querySelector("[data-screen=diff] .diff-line")`, "the diff showed");
+		await fits("diff");
+		await tap("button[aria-label=\"Back to Changes\"]");
+		await screen("worktree");
+
+		await tap(".tab:nth-child(1)");
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await tap("[data-session]");
+		await screen("terminal");
+		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
+		await fits("terminal");
+	});
+
+	test("the check itself sees text under the notch and the home bar", async () => {
+		await openDemo();
+		await phone!.evaluate(`(() => {
+			for (const [x, y] of [[10, 100], [820, 100], [100, 380]]) {
+				const mark = document.createElement("span");
+				mark.textContent = "probe";
+				mark.style.cssText = "position:fixed;left:" + x + "px;top:" + y + "px;z-index:99";
+				document.body.append(mark);
+			}
+		})()`);
+		expect((await phone!.evaluate<string[]>(PROBLEMS)).length).toBe(3);
+	});
+
+	test("what was typed in the terminal's field, the commit message and the new worktree's name, and the screen itself, survive a turn and back", async () => {
+		await openDemo();
+		await openWorktree(1);
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await tap("[data-session]");
+		await screen("terminal");
+		await phone!.until(`!document.querySelector(".enter").disabled`, "the keys turned on");
+		await tap("#terminal-field");
+		await phone!.type("git status");
+		for (const way of ["upright", "sideways"] as const) {
+			await phone!.turn(way);
+			expect(await phone!.evaluate(`[document.querySelector("[data-screen]").dataset.screen, document.querySelector("#terminal-field").value]`)).toEqual(["terminal", "git status"]);
+		}
+		await tap("button[aria-label^=Back]");
+		await screen("worktree");
+
+		await tap(".tab:nth-child(2)");
+		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+		await tap("[data-action=open-commit]");
+		await screen("commit");
+		await tap(".commit-message");
+		await phone!.type("Keep what was typed");
+		for (const way of ["upright", "sideways"] as const) {
+			await phone!.turn(way);
+			expect(await phone!.evaluate(`[document.querySelector("[data-screen]").dataset.screen, document.querySelector(".commit-message").value]`)).toEqual(["commit", "Keep what was typed"]);
+		}
+		await tap("button[aria-label^=Back]");
+		await screen("worktree");
+
+		await tap(".tab:nth-child(3)");
+		await tap("[data-action-row=new-worktree]");
+		await screen("new-worktree");
+		await tap("#worktree-name");
+		await phone!.type("kept-name");
+		for (const way of ["upright", "sideways"] as const) {
+			await phone!.turn(way);
+			expect(await phone!.evaluate(`[document.querySelector("[data-screen]").dataset.screen, document.querySelector("#worktree-name").value]`)).toEqual(["new-worktree", "kept-name"]);
+		}
+	});
+
+	test("the diff shows more of a long line sideways, since its pane is wider", async () => {
+		await openDemo();
+		await phone!.turn("upright");
+		await openWorktree(2);
+		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+		await tap("[data-file-path]");
+		await phone!.until(`document.querySelector("[data-screen=diff] .diff-line")`, "the diff showed");
+		// The sample diffs hold no long line, so one is written into the first: what is measured is the pane's width.
+		await phone!.evaluate(`(() => { const line = document.querySelector(".diff-text"); line.textContent = "x".repeat(300); })()`);
+		const visible = () => phone!.evaluate<number>(`(() => {
+			const pane = document.querySelector(".diff-pane");
+			const edge = pane.getBoundingClientRect().right;
+			let best = 0;
+			for (const line of document.querySelectorAll(".diff-text")) {
+				const node = line.firstChild;
+				if (!node || node.nodeType !== Node.TEXT_NODE) continue;
+				const range = document.createRange();
+				let shown = 0;
+				for (let end = 1; end <= node.length; end += 1) {
+					range.setStart(node, 0);
+					range.setEnd(node, end);
+					if (range.getBoundingClientRect().right > edge) break;
+					shown = end;
+				}
+				best = Math.max(best, shown);
+			}
+			return best;
+		})()`);
+		const upright = await visible();
+		await phone!.turn("sideways");
+		expect(await visible()).toBeGreaterThan(upright);
+	});
+
+	describe("the place in a list", () => {
+		/** The offset of item `index` from the top of its scroller, and how far the scroller can scroll. */
+		const where = (scroller: string, items: string, index: number) => phone!.evaluate<{ offset: number; top: number; max: number }>(`(() => {
+			const list = document.querySelector(${JSON.stringify(scroller)});
+			const item = list.querySelectorAll(${JSON.stringify(items)})[${index}];
+			return { offset: Math.round(item.getBoundingClientRect().top - list.getBoundingClientRect().top), top: list.scrollTop, max: list.scrollHeight - list.clientHeight };
+		})()`);
+
+		/** Scrolls so the last item that still can be the first in view is, and answers its index, or null for a list too short to scroll. */
+		const scrollToAnItem = (scroller: string, items: string) => phone!.evaluate<number | null>(`(() => {
+			const list = document.querySelector(${JSON.stringify(scroller)});
+			const all = [...list.querySelectorAll(${JSON.stringify(items)})];
+			const max = list.scrollHeight - list.clientHeight;
+			if (max < 40) return null;
+			const base = list.getBoundingClientRect().top - list.scrollTop;
+			let chosen = -1;
+			all.forEach((item, index) => { if (item.getBoundingClientRect().top - base <= max && item.getBoundingClientRect().top - base > 4) chosen = index; });
+			if (chosen < 0) return null;
+			list.scrollTop = all[chosen].getBoundingClientRect().top - base;
+			return chosen;
+		})()`);
+
+		/** Turns sideways, upright, and sideways again: the item stays at the top of the view each time, unless the list was too short to allow that. */
+		const lost: string[] = [];
+		async function keepsPlace(what: string, scroller: string, items: string): Promise<boolean> {
+			await phone!.turn("sideways", true);
+			await phone!.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+			const index = await scrollToAnItem(scroller, items);
+			if (index === null) return false;
+			await Bun.sleep(100);
+			for (const way of ["upright", "sideways", "upright", "sideways"] as const) {
+				await phone!.turn(way, true);
+				await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
+				const found = await where(scroller, items, index);
+				// Too short to scroll that far: it then rests at the end.
+				const allowed = found.offset <= 2 && found.offset >= -2 || found.top >= found.max - 1;
+				if (!allowed) {
+					lost.push(`${what} turned ${way}: ${JSON.stringify(found)} for item ${index}`);
+					break;
+				}
+			}
+			return true;
+		}
+
+		test("Workspace, Settings, the Worktree tabs, Diff, Commit and New worktree keep their first row in view through turns", async () => {
+			// On the small phone, where every one of these lists is long enough to scroll sideways.
+			await openDemo(true);
+			const kept: Record<string, boolean> = {};
+			kept.workspace = await keepsPlace("workspace", "[data-screen=workspace] .scroller", ".worktree-item");
+			await tap("[data-open=settings]");
+			await screen("settings");
+			// The demo has one to three rows, by what the browser can do: rows are copied in, so there is something to scroll.
+			await phone!.evaluate(`(() => { const row = document.querySelector(".settings-rows > :last-child"); for (let each = 0; each < 8; each += 1) row.parentElement.append(row.cloneNode(true)); })()`);
+			kept.settings = await keepsPlace("settings", ".settings-rows", ".settings-rows > *");
+			await tap("button[aria-label=Back]");
+			await screen("workspace");
+			await openWorktree(1);
+			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+			// The demo has two sessions: rows are copied in, so there is something to scroll.
+			await phone!.evaluate(`(() => { const row = document.querySelector("[data-screen=worktree] [data-session]"); for (let each = 0; each < 8; each += 1) row.parentElement.append(row.cloneNode(true)); })()`);
+			kept.sessions = await keepsPlace("sessions", "[data-screen=worktree] .scroller", "[data-session]");
+			await tap(".tab:nth-child(2)");
+			await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+			kept.changes = await keepsPlace("changes", "[data-panel=changes]", "[data-file-path]");
+			await tap(".tab:nth-child(3)");
+			await phone!.until(`document.querySelector("[data-action-row]")`, "the actions showed");
+			kept.actions = await keepsPlace("actions", "[data-panel=actions]", "[data-action-row]");
+
+			await tap("[data-action-row=new-worktree]");
+			await screen("new-worktree");
+			kept.newWorktree = await keepsPlace("new worktree", "[data-screen=new-worktree] .scroller", ".commit-body > *");
+			await tap("button[aria-label=Back]");
+			await screen("worktree");
+
+			await tap(".tab:nth-child(2)");
+			await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+			await tap("[data-action=open-commit]");
+			await screen("commit");
+			kept.commit = await keepsPlace("commit", "[data-screen=commit] .scroller", ".commit-body > *");
+			await tap("button[aria-label^=Back]");
+			await screen("worktree");
+
+			await tap("[data-file-path]");
+			await screen("diff");
+			await phone!.until(`document.querySelector("[data-screen=diff] .diff-line")`, "the diff showed");
+			// The sample diffs are short: lines are copied in, so there is something to scroll.
+			await phone!.evaluate(`(() => { const pane = document.querySelector(".diff-inner"); const line = pane.querySelector(".diff-line"); for (let each = 0; each < 80; each += 1) pane.append(line.cloneNode(true)); })()`);
+			kept.diff = await keepsPlace("diff", ".diff-pane", ".diff-line");
+			expect(kept).toEqual({ workspace: true, settings: true, sessions: true, changes: true, actions: true, newWorktree: true, commit: true, diff: true });
+			expect(lost).toEqual([]);
+		});
+	});
+
+	test("turning keeps the last lines of the terminal in view, and a place scrolled up to is left alone", async () => {
+		await openDemo();
+		await openWorktree(1);
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await tap("[data-session]");
+		await screen("terminal");
+		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
+		const lastLinesInView = `(() => {
+			const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
+			const rows = [...document.querySelectorAll(".xterm-rows > div")].filter(row => row.textContent.trim() !== "");
+			const last = rows.at(-1).getBoundingClientRect();
+			return last.top >= pane.top - 1 && last.bottom <= pane.bottom + 1;
+		})()`;
+		for (const way of ["sideways", "upright", "sideways"] as const) {
+			await phone!.turn(way);
+			await phone!.until(lastLinesInView, `the last lines were in view ${way}`);
+		}
+		expect(await phone!.evaluate(lastLinesInView)).toBe(true);
+
+		// Scrolled up to read: a turn leaves the place alone (the browser clamps it to what the pane can scroll).
+		await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop = 0`);
+		await Bun.sleep(100);
+		await phone!.turn("upright");
+		await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
+		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop`)).toBe(0);
+		await phone!.turn("sideways");
+		await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
+		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop`)).toBe(0);
+	});
+
+	test("with the keyboard up sideways the header is hidden, and the field and the last lines are in the visible part", async () => {
+		await openDemo();
+		await openWorktree(1);
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await tap("[data-session]");
+		await screen("terminal");
+		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
+		await phone!.keyboard(200);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard was open");
+		expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-header")).display`)).toBe("none");
+		await phone!.until(`document.querySelector("#terminal-field").getBoundingClientRect().bottom <= visualViewport.height`, "the field was in the visible part");
+		await phone!.until(`(() => {
+			const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
+			const rows = [...document.querySelectorAll(".xterm-rows > div")].filter(row => row.textContent.trim() !== "");
+			const last = rows.at(-1).getBoundingClientRect();
+			return last.top >= pane.top - 1 && last.bottom <= pane.bottom + 1 && pane.bottom <= visualViewport.height;
+		})()`, "the last lines were in the visible part");
+		await phone!.keyboard(0);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === undefined`, "the keyboard closed");
+	});
+});
+
+function startBridgeLink(): string {
+	return bridge!.newOffer().link;
+}

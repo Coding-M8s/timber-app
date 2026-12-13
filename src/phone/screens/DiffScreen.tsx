@@ -1,8 +1,9 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { DiffHunk, DiffSection, FileChangeTarget, FileChangesRequest } from "../../shared/file-changes";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { changedWords } from "../../mainview/diff-words";
 import { type DiffView, diffView } from "../phone-format";
+import { useKeepPlace } from "../use-keep-place";
 import { useRead } from "../use-read";
 import { Chevron, ConnectionStatus, Marks, type Status } from "./parts";
 
@@ -66,8 +67,10 @@ function DiffNotice({ view }: { view: DiffView }) {
 
 /** The diff as plain text lines in the pane. No syntax colors, which keeps the editor's packages out of this page. */
 function DiffPane({ sections }: { sections: DiffSection[] }) {
+	const pane = useRef<HTMLDivElement>(null);
+	useKeepPlace(pane);
 	return (
-		<div className="diff-pane" data-diff="text">
+		<div ref={pane} className="diff-pane" data-diff="text">
 			<div className="diff-inner">
 				{sections.map((section, index) => (
 					<div key={index} className="diff-section">

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { type ActionRow, actionRows, openShell } from "../action-plan";
 import { Chevron } from "./parts";
+import { useKeepPlace } from "../use-keep-place";
 import { PullRequestSheet, RebaseSheet, SetupSheet } from "./ActionSheets";
 
 export interface ActionsPanelProps {
@@ -47,8 +48,10 @@ export function ActionsPanel({ engine, repository, worktree, onSession, onNewWor
 	};
 
 	const sheetProps = { engine, repository, worktree, onChanged: onReload, onCancel: () => setSheet(null) };
+	const list = useRef<HTMLDivElement>(null);
+	useKeepPlace(list);
 	return (
-		<div className="scroller" role="tabpanel" data-panel="actions">
+		<div ref={list} className="scroller" role="tabpanel" data-panel="actions">
 			{problem !== null && <p className="repository-problem" role="alert" data-problem="actions">{problem}</p>}
 			{actionRows(worktree).map(row => (
 				<button key={row.id} type="button" className="row action-row" data-action-row={row.id} disabled={opening || row.blocker !== null} onClick={() => choose(row)}>

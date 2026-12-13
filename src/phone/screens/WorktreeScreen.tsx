@@ -8,6 +8,7 @@ import type { PhoneAppearance } from "../appearance";
 import type { ReadChanges } from "../commit-plan";
 import type { BrowserDictation } from "../platform";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
+import { useKeepPlace } from "../use-keep-place";
 import { useRead } from "../use-read";
 import { ActionsPanel } from "./ActionsPanel";
 import { ChangesPanel } from "./ChangesPanel";
@@ -208,8 +209,10 @@ function WorktreeHeader({ repository, worktree, status, onBack }: { repository: 
 }
 
 function SessionsPanel({ sessions, closedNote, onOpen }: { sessions: readonly TerminalSession[]; closedNote: boolean; onOpen: (id: string) => void }) {
+	const list = useRef<HTMLDivElement>(null);
+	useKeepPlace(list);
 	return (
-		<div className="scroller" role="tabpanel">
+		<div ref={list} className="scroller" role="tabpanel">
 			{closedNote && <p className="note" role="status">{SESSION_CLOSED_NOTE}</p>}
 			{sessions.length === 0
 				? <p className="empty">No sessions are open in this worktree.</p>

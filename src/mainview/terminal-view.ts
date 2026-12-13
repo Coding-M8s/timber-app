@@ -142,6 +142,27 @@ export function handleClipboardKey(store: AppStore, terminal: Terminal, event: K
 	return true;
 }
 
+/** The size xterm's fit proposes, or null when it could not measure the pane or its cells. */
+export function wholeSize(proposed: { cols: number; rows: number } | undefined): { cols: number; rows: number } | null {
+	if (!proposed || !Number.isFinite(proposed.cols) || !Number.isFinite(proposed.rows)) return null;
+	return { cols: proposed.cols, rows: proposed.rows };
+}
+
+/** The size that fits a pane, or null for one that is not drawn: it has no size, and fitting it would shrink the session to nothing. */
+export function drawnSize(host: Pick<HTMLElement, "isConnected" | "clientWidth" | "clientHeight">, propose: () => { cols: number; rows: number } | undefined): { cols: number; rows: number } | null {
+	if (!host.isConnected || host.clientWidth === 0 || host.clientHeight === 0) return null;
+	return wholeSize(propose());
+}
+
+/** Draws a terminal at its pane's own size, or wider while a phone lends it more columns (issue 862). */
+export function showTerminalSize(terminal: Pick<Terminal, "cols" | "rows" | "resize">, host: { classList: Pick<DOMTokenList, "toggle">; parentElement: { scrollLeft: number } | null }, own: { cols: number; rows: number }, lent: number): void {
+	const cols = Math.max(own.cols, lent);
+	host.classList.toggle("lent", cols > own.cols);
+	// Back to the pane's own width, nothing is left to scroll to.
+	if (cols <= own.cols && host.parentElement) host.parentElement.scrollLeft = 0;
+	if (terminal.cols !== cols || terminal.rows !== own.rows) terminal.resize(cols, own.rows);
+}
+
 function createView(store: AppStore, id: string): TerminalView {
 	const host = document.createElement("div");
 	host.className = "terminal-host";
@@ -205,7 +226,26 @@ function createView(store: AppStore, id: string): TerminalView {
 		},
 	});
 	terminal.onData(data => store.writeTerminal(id, data));
-	terminal.onResize(({ cols, rows }) => store.resizeTerminal(id, cols, rows));
+	// The pane's own size, as the window asks it of the session (`fit`), and the size last sent. Never the lent width: xterm may be wider than the pane while a phone lends columns (issue 862).
+	let own = { cols: terminal.cols, rows: terminal.rows };
+	let sent: { cols: number; rows: number } | null = null;
+	const lentColumns = () => store.getState().terminals.find(session => session.id === id)?.phoneColumns ?? 0;
+	// xterm is as wide as the pane or the columns a phone lends, whichever is more, and the pane scrolls sideways within itself (the `lent` class).
+	const showSize = () => showTerminalSize(terminal, host, own, lentColumns());
+	const sendOwn = () => {
+		if (sent?.cols === own.cols && sent.rows === own.rows) return;
+		sent = own;
+		store.resizeTerminal(id, own.cols, own.rows);
+	};
+	let shownLent = lentColumns();
+	showSize();
+	// At once, also while the view is off screen: the session's pseudo terminal has this width now, and what it prints is for it.
+	const stopLent = store.subscribe(() => {
+		const lent = lentColumns();
+		if (lent === shownLent) return;
+		shownLent = lent;
+		showSize();
+	});
 	terminal.attachCustomKeyEventHandler(event => {
 		const appKeys = [
 			() => tilingKeyHook.current?.(event),
@@ -285,7 +325,7 @@ function createView(store: AppStore, id: string): TerminalView {
 	const writer = createDrawWriter(terminal);
 	// Changing the size for a moment makes a full-screen program draw its whole screen again (./terminal-redraw.ts).
 	const redraw = createRedrawNudge({
-		size: () => ({ cols: terminal.cols, rows: terminal.rows }),
+		size: () => ({ ...own }),
 		resize: (cols, rows) => store.resizeTerminal(id, cols, rows),
 		later: (milliseconds, run) => {
 			const timer = setTimeout(run, milliseconds);
@@ -328,9 +368,13 @@ function createView(store: AppStore, id: string): TerminalView {
 			host.remove();
 		},
 		fit() {
-			// A pane that is not drawn has no size, and fitting it would shrink the session to nothing.
-			if (!host.isConnected || host.clientWidth === 0 || host.clientHeight === 0) return;
-			fitAddon.fit();
+			const proposed = drawnSize(host, () => fitAddon.proposeDimensions());
+			if (proposed === null) return;
+			own = proposed;
+			// Fitting as before keeps xterm's own redraw of the screen; with columns lent it is wider than the pane, so `showSize` sizes it.
+			if (lentColumns() <= own.cols) fitAddon.fit();
+			showSize();
+			sendOwn();
 		},
 		focus() {
 			terminal.focus();
@@ -351,6 +395,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			writer.dispose();
 			stopColors();
 			stopAppearance();
+			stopLent();
 			drawWithElements();
 			terminal.dispose();
 			terminals.delete(id);

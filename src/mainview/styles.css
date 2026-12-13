@@ -5936,6 +5936,20 @@ pre:focus-visible {
 	height: 100%;
 }
 
+/*
+ * A phone turned sideways lends the session more columns than the pane has (issue 862). The host stays as wide as
+ * the pane, so fitting measures the pane and not the wide screen, and the pane scrolls sideways within itself with
+ * no scrollbar: rows never change, and the window never scrolls (docs/decision-window-never-scrolls.md).
+ */
+.terminal-screen:has(.lent) {
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.terminal-host.lent .xterm {
+	width: max-content;
+}
+
 .terminal-host .xterm-viewport {
 	background-color: var(--bg-pane) !important;
 }

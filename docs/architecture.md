@@ -11631,6 +11631,26 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   and takes its colors from `phoneTerminalColors` in
   `src/phone/appearance.ts`. The demo answers the bridge's own calls with
   `demoTerminals` in `src/phone/demo-engine.ts`.
+- **Lent columns (issue 862).** `widenTerminal` (`{ id, cols }`, or null
+  columns to give them back) is a call the bridge answers itself. It keeps
+  what each phone asks on that phone's subscription, and `settleLending`
+  tells `TerminalSessions.lend` the most that any connected phone asks,
+  whenever that changes. Every end of a subscription goes through
+  `endSubscriptions`, which settles again, so no phone leaves columns behind:
+  an unsubscribe, a new subscribe, a closed or replaced socket, a revoke, a
+  closed session, and the bridge stopping. `Live` keeps the window's own size
+  (`cols`, `rows`) apart from `lent`; the pseudo terminal is
+  `max(cols, lent)` wide, which `size` and `read` answer. While that is more
+  than the window's own, the session's record carries `phoneColumns`, told
+  through `terminalChanged`, so a window that loads later knows it too. The
+  record sent to the session host leaves it out, and an ended session drops
+  it. A quit gives a kept session its own width back before the app lets go of
+  it. If the app crashes while columns are lent to a kept session, the
+  program stays that wide until the window first fits the terminal again.
+  In the window, `fit` in `src/mainview/terminal-view.ts` works out the
+  pane's own size and sends only that, never the width xterm has, and xterm
+  takes `phoneColumns` at once, on screen or not, so what is printed at that
+  width is drawn at it.
 - **Writes (issue 454).** `stageFiles`, `unstageFiles`, `commitStaged`, and
   `runSyncAction` are on the list with `writes: true`, and `readPullSetting` is
   a read that answers `Preferences.pull` only. Their `params` are

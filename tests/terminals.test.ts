@@ -467,6 +467,72 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		expect(changes).toEqual([]);
 	});
 
+	describe("columns a phone lends (issue 862)", () => {
+		const lentOf = (id: string) => sessions.list().find(session => session.id === id)?.phoneColumns;
+
+		test("the pseudo terminal is as wide as the window's pane or the lent columns, never fewer, with the window's rows", async () => {
+			start();
+			const { session } = await opened(worktree, { cols: 100, rows: 30 });
+			sessions.lend(session.id, 140);
+			await run(session.id, "stty size", "30 140");
+			expect(sessions.size(session.id)).toEqual({ cols: 140, rows: 30 });
+			expect(sessions.read(session.id)).toMatchObject({ cols: 140, rows: 30 });
+			expect(lentOf(session.id)).toBe(140);
+			// Fewer than the pane's own is no change to anything the window sees.
+			sessions.lend(session.id, 60);
+			expect(sessions.size(session.id)).toEqual({ cols: 100, rows: 30 });
+			expect(lentOf(session.id)).toBeUndefined();
+		});
+
+		test("the window resizing while lent keeps its own size apart, and takes the lent columns over once it is wider", async () => {
+			start();
+			const { session } = await opened(worktree, { cols: 100, rows: 30 });
+			sessions.lend(session.id, 140);
+			sessions.resize(session.id, 120, 40);
+			expect(sessions.size(session.id)).toEqual({ cols: 140, rows: 40 });
+			expect(lentOf(session.id)).toBe(140);
+			sessions.resize(session.id, 160, 40);
+			expect(sessions.size(session.id)).toEqual({ cols: 160, rows: 40 });
+			expect(lentOf(session.id)).toBeUndefined();
+			// Narrower again: the lent columns are still asked for.
+			sessions.resize(session.id, 100, 40);
+			expect(sessions.size(session.id)).toEqual({ cols: 140, rows: 40 });
+			expect(lentOf(session.id)).toBe(140);
+			await run(session.id, "stty size", "40 140");
+		});
+
+		test("giving them back returns the window's width, and the window and phones are told only when something changed", async () => {
+			start();
+			const { session } = await opened(worktree, { cols: 100, rows: 30 });
+			const told = () => changes.filter(change => change.id === session.id && change.session?.phoneColumns !== undefined).length;
+			sessions.lend(session.id, 140);
+			sessions.lend(session.id, 140);
+			expect(told()).toBe(1);
+			sessions.lend(session.id, 150);
+			expect(told()).toBe(2);
+			const before = changes.length;
+			sessions.lend(session.id, null);
+			expect(changes.length).toBe(before + 1);
+			expect(changes.at(-1)!.session!.phoneColumns).toBeUndefined();
+			sessions.lend(session.id, null);
+			expect(changes.length).toBe(before + 1);
+			await run(session.id, "stty size", "30 100");
+			expect(() => sessions.lend("gone", 140)).not.toThrow();
+		});
+
+		test("a session that exits has nothing lent any more, and is lent nothing after", async () => {
+			start();
+			const { session } = await opened(worktree, { cols: 100, rows: 30 });
+			sessions.lend(session.id, 140);
+			sessions.write(session.id, "exit\r");
+			expect(await until(() => sessions.list().find(each => each.id === session.id)?.state.kind === "exited")).toBe(true);
+			expect(lentOf(session.id)).toBeUndefined();
+			sessions.lend(session.id, 150);
+			expect(lentOf(session.id)).toBeUndefined();
+			expect(sessions.size(session.id)!.cols).toBe(100);
+		});
+	});
+
 	test("input reaches an interactive program, and resizing reaches the terminal", async () => {
 		start();
 		const { session } = await opened(worktree, { cols: 100, rows: 30 });
@@ -1183,6 +1249,19 @@ sleep 5
 			expect(await until(() => sessions.list().find(session => session.id === codex.id)?.kind === "terminal")).toBe(true);
 			expect(sessions.list()[0]!.state).toEqual({ kind: "running" });
 			expect(sessions.list()[0]!.endedAgent).toMatchObject({ exitCode: 0, signal: null });
+		});
+
+		test("the shell that takes an ended agent's place keeps the columns lent, and starts that wide (issue 862)", async () => {
+			startWithAgents();
+			const codex = await openedAgent("Codex");
+			await seen(codex.id, "fake-codex in");
+			sessions.lend(codex.id, 140);
+			sessions.write(codex.id, "\x04");
+			expect(await until(() => sessions.list().find(session => session.id === codex.id)?.kind === "terminal")).toBe(true);
+			expect(sessions.list()[0]!.phoneColumns).toBe(140);
+			expect(sessions.size(codex.id)).toEqual({ cols: 140, rows: 24 });
+			sessions.write(codex.id, "stty size\r");
+			expect(await until(() => printed(codex.id).includes("24 140"))).toBe(true);
 		});
 
 		describe("pasting a review", () => {

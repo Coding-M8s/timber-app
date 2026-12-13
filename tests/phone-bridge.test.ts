@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { createECDH } from "node:crypto";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
 import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
+import { until } from "./support/runtime";
 import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, b64url, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
@@ -247,7 +248,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "fetchNow", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setPush", "setWorktreeTag", "stageFiles", "unstageFiles", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "fetchNow", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setPush", "setWorktreeTag", "stageFiles", "unstageFiles", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -838,6 +839,8 @@ describe("terminals on a phone (issue 450)", () => {
 	 */
 	function terminalSource(bridge: () => PhoneBridge) {
 		const kept = new Map<string, { data: string; seq: number; pending: string; cols: number; rows: number }>();
+		/** Every call of `lend`, in order. */
+		const lends: Array<[string, number | null]> = [];
 		const append = (id: string, data: string) => {
 			const session = kept.get(id)!;
 			session.seq += 1;
@@ -850,6 +853,7 @@ describe("terminals on a phone (issue 450)", () => {
 				if (data !== "") append(id, data);
 			},
 			append,
+			lends,
 			/** Text gathered and not yet flushed: the next snapshot flushes it, as `read` does. */
 			gather(id: string, data: string) {
 				kept.get(id)!.pending += data;
@@ -876,6 +880,7 @@ describe("terminals on a phone (issue 450)", () => {
 					const session = kept.get(id);
 					return session ? { cols: session.cols, rows: session.rows } : null;
 				},
+				lend: (id: string, cols: number | null) => void lends.push([id, cols]),
 				unsupported: null,
 			},
 		};
@@ -982,7 +987,7 @@ describe("terminals on a phone (issue 450)", () => {
 		const client = await connect(started.socketUrl, scan(started));
 		expect(await client.ask("subscribeTerminal", "nope")).toEqual({ id: 1, result: { outcome: "gone" } });
 		expect(await client.ask("subscribeTerminal", "")).toMatchObject({ error: "subscribeTerminal was asked with what it does not take." });
-		const unsupported = start({ terminals: { snapshot: () => null, size: () => null, unsupported: "No pseudo terminal here." } });
+		const unsupported = start({ terminals: { snapshot: () => null, size: () => null, lend: () => {}, unsupported: "No pseudo terminal here." } });
 		const other = await connect(unsupported.socketUrl, scan(unsupported));
 		expect(await other.ask("subscribeTerminal", "s1")).toEqual({ id: 1, result: { outcome: "unsupported", message: "No pseudo terminal here." } });
 	});
@@ -1067,6 +1072,128 @@ describe("terminals on a phone (issue 450)", () => {
 		terminals.append("s1", "late");
 		const got = await events(client, 2);
 		expect(got).toEqual([{ event: "terminalChanged", data: { id: "s1", session: null } as never }]);
+	});
+
+	describe("columns a phone lends (issue 862)", () => {
+		const widen = (client: Client, id: string, cols: number | null) => client.ask("widenTerminal", { id, cols });
+
+		test("a followed terminal is lent what the phone asks, only when the most any phone asks changed, and null gives it back", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const client = await connect(started.socketUrl, scan(started));
+			await client.ask("subscribeTerminal", "s1");
+			expect(await widen(client, "s1", 140)).toMatchObject({ result: null });
+			expect(await widen(client, "s1", 140)).toMatchObject({ result: null });
+			expect(await widen(client, "s1", 160)).toMatchObject({ result: null });
+			expect(terminals.lends).toEqual([["s1", 140], ["s1", 160]]);
+			expect(await widen(client, "s1", null)).toMatchObject({ result: null });
+			expect(await widen(client, "s1", null)).toMatchObject({ result: null });
+			expect(terminals.lends).toEqual([["s1", 140], ["s1", 160], ["s1", null]]);
+		});
+
+		test("a terminal this phone does not follow is refused in plain words, and so is a bad width", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const client = await connect(started.socketUrl, scan(started));
+			expect(await widen(client, "s1", 140)).toMatchObject({ error: "This phone is not following that terminal." });
+			await client.ask("subscribeTerminal", "s1");
+			for (const bad of [0, -3, 1.5, 301, "140", undefined]) {
+				expect(await client.ask("widenTerminal", { id: "s1", cols: bad })).toMatchObject({ error: expect.any(String) });
+			}
+			expect(await client.ask("widenTerminal", { id: "", cols: 100 })).toMatchObject({ error: "widenTerminal was asked with what it does not take." });
+			expect(await client.ask("widenTerminal", "s1")).toMatchObject({ error: expect.any(String) });
+			expect(terminals.lends).toEqual([]);
+			expect(await widen(client, "s1", 300)).toMatchObject({ result: null });
+			expect(terminals.lends).toEqual([["s1", 300]]);
+		});
+
+		test("two phones: the largest wins, and the smaller remains when the larger goes", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const one = await connect(started.socketUrl, scan(started));
+			const two = await connect(started.socketUrl, scan(started));
+			await one.ask("subscribeTerminal", "s1");
+			await two.ask("subscribeTerminal", "s1");
+			await widen(one, "s1", 140);
+			await widen(two, "s1", 100);
+			expect(terminals.lends).toEqual([["s1", 140]]);
+			await widen(two, "s1", 120);
+			expect(terminals.lends).toEqual([["s1", 140]]);
+			await one.ask("unsubscribeTerminal", "s1");
+			expect(terminals.lends).toEqual([["s1", 140], ["s1", 120]]);
+			await two.ask("unsubscribeTerminal", "s1");
+			expect(terminals.lends.at(-1)).toEqual(["s1", null]);
+		});
+
+		test("following again, a closing socket, and a removed phone each give the columns back", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const held = scan(started);
+			const first = await connect(started.socketUrl, held);
+			await first.ask("subscribeTerminal", "s1");
+			await widen(first, "s1", 140);
+			// Subscribing again replaces the subscription, which lent nothing yet.
+			await first.ask("subscribeTerminal", "s1");
+			expect(terminals.lends).toEqual([["s1", 140], ["s1", null]]);
+			await widen(first, "s1", 150);
+			first.socket.close();
+			expect(await until(() => terminals.lends.at(-1)![1] === null && terminals.lends.length === 4)).toBe(true);
+
+			const other = scan(started);
+			const removed = await connect(started.socketUrl, other);
+			await removed.ask("subscribeTerminal", "s1");
+			await widen(removed, "s1", 130);
+			expect(started.bridge.revoke(other.deviceId)).toBe(true);
+			expect(terminals.lends.slice(4)).toEqual([["s1", 130], ["s1", null]]);
+		});
+
+		test("a phone that connects again gives back what its old socket lent, and the old socket closing later does not wipe the new one's", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			const held = scan(started);
+			const first = await connect(started.socketUrl, held);
+			await first.ask("subscribeTerminal", "s1");
+			await widen(first, "s1", 140);
+			const second = await connect(started.socketUrl, held);
+			expect(terminals.lends).toEqual([["s1", 140], ["s1", null]]);
+			await second.ask("subscribeTerminal", "s1");
+			await widen(second, "s1", 130);
+			await first.ended;
+			await Bun.sleep(30);
+			expect(terminals.lends).toEqual([["s1", 140], ["s1", null], ["s1", 130]]);
+		});
+
+		test("a session that is gone, or a bridge that stops, gives its columns back", async () => {
+			const { started, terminals } = withTerminals();
+			terminals.open("s1", "x");
+			terminals.open("s2", "y");
+			const client = await connect(started.socketUrl, scan(started));
+			await client.ask("subscribeTerminal", "s1");
+			await client.ask("subscribeTerminal", "s2");
+			await widen(client, "s1", 140);
+			await widen(client, "s2", 120);
+			started.bridge.send("terminalChanged", { id: "s1", session: null });
+			expect(terminals.lends.slice(2)).toEqual([["s1", null]]);
+			started.bridge.stop();
+			expect(terminals.lends.slice(3)).toEqual([["s2", null]]);
+		});
+
+		test("a phone that falls behind on a session that then closes gives back what it lent", async () => {
+			let waiting = 0;
+			const { started, terminals } = withTerminals({ outputLimit: 100, bufferedAmount: () => waiting });
+			terminals.open("s1", "x");
+			const client = await connect(started.socketUrl, scan(started));
+			await client.ask("subscribeTerminal", "s1");
+			await widen(client, "s1", 140);
+			waiting = 1000;
+			terminals.append("s1", "dropped");
+			terminals.close("s1");
+			waiting = 0;
+			terminals.open("s2", "y");
+			await client.ask("subscribeTerminal", "s2");
+			terminals.append("s2", "z");
+			expect(await until(() => terminals.lends.at(-1)![1] === null)).toBe(true);
+		});
 	});
 
 	test("subscriptions are dropped when the socket closes: the phone connecting again follows nothing until it asks", async () => {

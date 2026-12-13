@@ -74,8 +74,16 @@ export interface TerminalControls {
 	endTerminal(id: string, exitCode: number): void;
 	/** Everything typed into a session, in order. */
 	typedInto(id: string): string;
-	/** The last size a session was given. */
+	/** The size a session's pretend pseudo terminal has: the window's last size, with the columns a phone lends if they are more. */
 	terminalSize(id: string): { cols: number; rows: number } | null;
+	/** The last size the window gave a session, never the lent columns. */
+	windowSize(id: string): { cols: number; rows: number } | null;
+	/**
+	 * Act out a phone turned sideways lending a running session `cols` columns (issue 862), or with null giving them
+	 * back. The session's record carries `phoneColumns` while they are more than the window's own, and is announced
+	 * when that changes. Nothing for a session that is not running.
+	 */
+	widenTerminal(id: string, cols: number | null): void;
 	/** Make every later start of a terminal answer this way, or null to start them again. */
 	failTerminals(result: Exclude<OpenTerminalResult, { outcome: "opened" }> | null): void;
 	/** Act out these agent executables, by the name a command starts with, as not found on the PATH. Empty for all found. */
@@ -181,7 +189,10 @@ interface Acted {
 	scrollback: Scrollback;
 	line: string;
 	typed: string;
+	/** The size the window last asked for. */
 	size: { cols: number; rows: number };
+	/** The columns a phone lends, or null. */
+	lent: number | null;
 	drawn: number;
 	scanner: StatusScanner;
 	records: StatusRecords;
@@ -572,7 +583,7 @@ export function actedOf(
 ): Acted {
 	const { chop, launch, attempt } = parts;
 	return {
-		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", size: { cols: request.cols, rows: request.rows }, drawn: 0,
+		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", size: { cols: request.cols, rows: request.rows }, lent: null, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : "", resumable: started.resumable, conversation: started.conversation,
 		renamed: parts.savedName !== null, terminalBase, restored,
@@ -703,6 +714,20 @@ export function createMockTerminals(
 		});
 	}
 
+	/** The pretend pseudo terminal's size: the window's, widened to the columns a phone lends. */
+	function ptySize(acted: Acted): { cols: number; rows: number } {
+		return { cols: Math.max(acted.size.cols, acted.lent ?? 0), rows: acted.size.rows };
+	}
+
+	/** Keep the record's `phoneColumns` in step with the lent columns, and announce it when it changes. */
+	function noteLent(acted: Acted): void {
+		const lent = acted.lent !== null && acted.lent > acted.size.cols ? acted.lent : undefined;
+		if (acted.session.phoneColumns === lent) return;
+		const { phoneColumns: _old, ...rest } = acted.session;
+		acted.session = lent === undefined ? rest : { ...rest, phoneColumns: lent };
+		announce({ id: acted.session.id, session: acted.session });
+	}
+
 	function end(acted: Acted, exitCode: number): void {
 		if (acted.session.state.kind !== "running") return;
 		acted.records.exited();
@@ -736,7 +761,9 @@ export function createMockTerminals(
 			print(acted, prompt(acted));
 			return;
 		}
-		const { typed: _typedMark, ...ending } = acted.session;
+		// What nobody runs cannot be lent columns.
+		acted.lent = null;
+		const { typed: _typedMark, phoneColumns: _lent, ...ending } = acted.session;
 		acted.session = withWorkingSince(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 	}
@@ -1085,7 +1112,7 @@ export function createMockTerminals(
 		},
 		readTerminal: async id => {
 			const acted = sessions.get(id);
-			return acted ? { ...acted.scrollback.snapshot(), ...acted.size } : null;
+			return acted ? { ...acted.scrollback.snapshot(), ...ptySize(acted) } : null;
 		},
 		drawnTerminal(id, seq) {
 			const acted = sessions.get(id);
@@ -1113,7 +1140,9 @@ export function createMockTerminals(
 		},
 		resizeTerminal(id, cols, rows) {
 			const acted = sessions.get(id);
-			if (acted && acted.session.state.kind === "running") acted.size = { cols, rows };
+			if (!acted || acted.session.state.kind !== "running") return;
+			acted.size = { cols, rows };
+			noteLent(acted);
 		},
 		async closeTerminal(id) {
 			if (!sessions.delete(id)) return;
@@ -1189,7 +1218,17 @@ export function createMockTerminals(
 		typedInto: id => sessions.get(id)?.typed ?? "",
 		terminalSize: id => {
 			const acted = sessions.get(id);
+			return acted ? ptySize(acted) : null;
+		},
+		windowSize: id => {
+			const acted = sessions.get(id);
 			return acted ? { ...acted.size } : null;
+		},
+		widenTerminal(id, cols) {
+			const acted = sessions.get(id);
+			if (!acted || acted.session.state.kind !== "running") return;
+			acted.lent = cols;
+			noteLent(acted);
 		},
 		failTerminals(result) {
 			failing = result;

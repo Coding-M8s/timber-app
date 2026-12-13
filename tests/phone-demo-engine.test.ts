@@ -65,3 +65,21 @@ test("the demo has no notifications: the desktop's switch reads off, and turning
 	expect(await engine.readPush()).toEqual({ key: "", enabled: false, subscribed: false });
 	await expect(engine.setPush(null)).rejects.toThrow("The demo sends no notifications.");
 });
+
+test("the demo's phone lends columns: the size listeners hear each change once, and the session's record says so", async () => {
+	const engine = await createDemoEngine();
+	const [agent] = await engine.listTerminals();
+	const heard: Array<{ id: string; cols: number; rows: number }> = [];
+	const stop = engine.onTerminalSize(size => void heard.push(size));
+	engine.widenTerminal(agent!.id, 140);
+	engine.widenTerminal(agent!.id, 140);
+	expect(heard).toEqual([{ id: agent!.id, cols: 140, rows: 24 }]);
+	expect(await engine.subscribeTerminal(agent!.id)).toMatchObject({ cols: 140, rows: 24 });
+	await Bun.sleep(20);
+	expect((await engine.listTerminals()).find(session => session.id === agent!.id)?.phoneColumns).toBe(140);
+	engine.widenTerminal(agent!.id, null);
+	expect(heard.at(-1)).toEqual({ id: agent!.id, cols: 80, rows: 24 });
+	stop();
+	engine.widenTerminal(agent!.id, 120);
+	expect(heard).toHaveLength(2);
+});

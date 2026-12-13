@@ -3,11 +3,16 @@ import { useEffect, useRef } from "react";
 import type { Theme } from "../../shared/theme";
 import { TERMINAL_MINIMUM_CONTRAST } from "../../mainview/terminal-colors";
 import { phoneTerminalColors } from "../appearance";
+import { watchFingers } from "../fingers";
+import { fittingColumns } from "../sideways";
+import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, settledTop } from "../terminal-place";
 
 /**
  * The Terminal screen's xterm (issue 450): output only. It is drawn at the
- * pseudo terminal's own size, which the phone never changes, so its pane
- * scrolls both ways, and it follows new output while the pane is at its end.
+ * pseudo terminal's own size, which the desktop answers (a phone turned
+ * sideways may lend it columns, issue 862), so its pane scrolls both ways, and
+ * it keeps the last lines in view while the person has not scrolled away from
+ * them (see terminal-place.ts), through output, a turn, and the keyboard.
  * Nothing typed into xterm is sent: `onData` is never wired, so a snapshot
  * drawn again never answers a program's queries a second time, and every
  * byte goes through the screen's field and key row. xterm is loaded with the
@@ -21,6 +26,10 @@ export interface TerminalDrawing {
 	resize(cols: number, rows: number): void;
 	/** Whether the program asked for application cursor keys, as xterm read it from the output. */
 	applicationCursor(): boolean;
+	/** The columns that fit the pane's width now, or null before xterm has drawn a cell (issue 862). */
+	fittingColumns(): number | null;
+	/** Hear when the pane's width changes. Answers how to stop hearing. */
+	onPaneWidth(listener: () => void): () => void;
 }
 
 export interface TerminalViewProps {
@@ -28,9 +37,6 @@ export interface TerminalViewProps {
 	/** Called once xterm is ready, and with null when it goes. */
 	onReady(drawing: TerminalDrawing | null): void;
 }
-
-/** How near the end, in pixels, the pane counts as at its end, so output keeps it there. */
-const AT_END = 24;
 
 export function TerminalView({ theme, onReady }: TerminalViewProps) {
 	const pane = useRef<HTMLDivElement>(null);
@@ -44,6 +50,7 @@ export function TerminalView({ theme, onReady }: TerminalViewProps) {
 	useEffect(() => {
 		let gone = false;
 		let made: Terminal | null = null;
+		let observer: ResizeObserver | null = null;
 		void (async () => {
 			const [{ Terminal: XTerm }] = await Promise.all([import("@xterm/xterm"), import("@xterm/xterm/css/xterm.css")]);
 			if (gone || host.current === null) return;
@@ -60,30 +67,82 @@ export function TerminalView({ theme, onReady }: TerminalViewProps) {
 			made.open(host.current);
 			terminal.current = made;
 			const shown = made;
-			const atEnd = () => {
-				const scroller = pane.current;
-				return scroller === null || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < AT_END;
+			const scroller = pane.current;
+			const hostElement = host.current;
+			if (scroller === null) return;
+			const widthListeners = new Set<() => void>();
+			let place: Place = FIRST_PLACE;
+			// Scroll events our own sets, and the browser's clamp after a size change, send arrive a frame later: not the person's.
+			let quiet = 0;
+			const hush = () => {
+				quiet += 1;
+				requestAnimationFrame(() => requestAnimationFrame(() => void (quiet -= 1)));
 			};
-			const toEnd = () => {
-				const scroller = pane.current;
-				if (scroller !== null) scroller.scrollTop = scroller.scrollHeight;
+			const rowHeight = () => hostElement.querySelector(".xterm-screen")!.getBoundingClientRect().height / shown.rows;
+			const padding = (side: "Top" | "Bottom" | "Left" | "Right") => Number.parseFloat(getComputedStyle(hostElement)[`padding${side}`]) || 0;
+			// Where the last lines end, in pixels from the top of the pane's content, and the padding the host keeps under them.
+			const measure = () => {
+				const active = shown.buffer.active;
+				const texts = Array.from({ length: shown.rows }, (_, row) => active.getLine(active.baseY + row)?.translateToString(true) ?? "");
+				const row = lastLinesRow(active.cursorY, texts);
+				const screen = hostElement.querySelector(".xterm-screen")!.getBoundingClientRect();
+				const top = screen.top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+				return { bottom: lastLinesBottom(top, rowHeight(), row), below: padding("Bottom") };
 			};
+			// Never while a finger is down: moving the pane under it would fight it.
+			const settle = () => {
+				if (fingers.down() || shown.rows === 0) return;
+				const { bottom, below } = measure();
+				const top = settledTop(place, bottom, scroller.clientHeight, below);
+				if (Math.abs(top - scroller.scrollTop) < 1) return;
+				hush();
+				scroller.scrollTop = top;
+			};
+			scroller.addEventListener("scroll", () => {
+				if (quiet > 0) return;
+				const { bottom, below } = measure();
+				place = afterScroll(scroller, bottom, below);
+			});
+			// New output moves only a pane that follows: one scrolled up may still be gliding, and a set would stop it.
+			const follow = () => {
+				if (place.following) settle();
+			};
+			const fingers = watchFingers(scroller, follow);
+			let paneWidth = scroller.clientWidth;
+			observer = new ResizeObserver(() => {
+				// The clamp after a size change is not a scroll of the person's.
+				hush();
+				settle();
+				if (scroller.clientWidth === paneWidth) return;
+				paneWidth = scroller.clientWidth;
+				for (const listener of widthListeners) listener();
+			});
+			observer.observe(scroller);
+			observer.observe(hostElement);
 			ready.current({
 				// A full reset (RIS) written in the same stream, so a write still queued in xterm is drawn before it, not after.
 				clear: () => shown.write("\x1bc"),
-				write(data) {
-					const follow = atEnd();
-					shown.write(data, () => {
-						if (follow) toEnd();
-					});
+				write: data => shown.write(data, follow),
+				resize(cols, rows) {
+					shown.resize(cols, rows);
+					settle();
 				},
-				resize: (cols, rows) => shown.resize(cols, rows),
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
+				fittingColumns() {
+					const screen = hostElement.querySelector(".xterm-screen");
+					if (screen === null || shown.cols === 0) return null;
+					return fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: screen.getBoundingClientRect().width / shown.cols });
+				},
+				onPaneWidth(listener) {
+					widthListeners.add(listener);
+					return () => void widthListeners.delete(listener);
+				},
 			});
 		})();
 		return () => {
 			gone = true;
 			ready.current(null);
+			observer?.disconnect();
 			made?.dispose();
 			terminal.current = null;
 		};

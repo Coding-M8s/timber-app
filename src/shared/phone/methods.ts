@@ -80,6 +80,19 @@ function typed(params: unknown): { ok: true; value: { id: string; data: string }
 	return { ok: true, value: { id, data } };
 }
 
+/** The most columns a phone may lend a session: far past any phone's width, and no strain on the window that draws them. */
+export const MAX_LENT_COLUMNS = 300;
+
+const lendable = (cols: unknown): cols is number => typeof cols === "number" && Number.isInteger(cols) && cols >= 1 && cols <= MAX_LENT_COLUMNS;
+
+/** The columns a phone turned sideways lends a session it follows, or null to give them back (issue 862). Whole, from 1 to MAX_LENT_COLUMNS. */
+function lentColumns(params: unknown): { ok: true; value: { id: string; cols: number | null } } | { ok: false; reason?: string } {
+	const { id, cols } = (typeof params === "object" && params !== null ? params : {}) as { id?: unknown; cols?: unknown };
+	if (typeof id !== "string" || id === "") return { ok: false };
+	if (cols === null || lendable(cols)) return { ok: true, value: { id, cols } };
+	return { ok: false, reason: `A phone lends from 1 to ${MAX_LENT_COLUMNS} columns.` };
+}
+
 export const PHONE_METHODS = {
 	// Hello is its own sealed frame before any request (src/shared/phone/offer.ts); as a request it is always refused.
 	hello: { kind: "hello", writes: false, params: (): { ok: false } => ({ ok: false }) },
@@ -95,6 +108,8 @@ export const PHONE_METHODS = {
 	writeTerminal: { kind: "engine", writes: true, params: typed },
 	subscribeTerminal: { kind: "socket", writes: false, params: sessionId },
 	unsubscribeTerminal: { kind: "socket", writes: false, params: sessionId },
+	// Issue 862: a phone turned sideways lends a session it follows the columns that fit it, never fewer than the window's.
+	widenTerminal: { kind: "socket", writes: true, params: lentColumns },
 	// Issue 454: the Pull setting, staging, committing, and Pull and Push.
 	readPullSetting: { kind: "engine", writes: false, params: none },
 	stageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
@@ -131,7 +146,7 @@ export type PhoneSocketMethod = { [Method in PhoneMethod]: typeof PHONE_METHODS[
 /** What a method's request carries once its `params` took it. */
 export type PhoneParams<Method extends PhoneMethod> = Extract<ReturnType<typeof PHONE_METHODS[Method]["params"]>, { ok: true }>["value"];
 
-/** A terminal's size, as its pseudo terminal has it. The phone draws at this size and never changes it. */
+/** A terminal's size, as its pseudo terminal has it. The phone draws at this size. It only ever lends columns (`widenTerminal`), never rows. */
 export interface PhoneTerminalSize {
 	id: string;
 	cols: number;
@@ -184,6 +199,12 @@ export interface PhoneTerminals {
 	subscribeTerminal(id: string): Promise<TerminalSubscription>;
 	/** Stop following a terminal. Nothing to wait for. */
 	unsubscribeTerminal(id: string): void;
+	/**
+	 * Lend a followed session `cols` columns while this phone is sideways, or with null give them back. The pseudo
+	 * terminal is as wide as the window's pane or the widest phone asks, whichever is more. Nothing to wait for: a new
+	 * size comes through `onTerminalSize`.
+	 */
+	widenTerminal(id: string, cols: number | null): void;
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
 }
 

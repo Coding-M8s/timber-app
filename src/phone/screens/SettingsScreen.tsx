@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import type { BrowserDictation } from "../platform";
 import type { PushView } from "../push-state";
+import { useKeepPlace } from "../use-keep-place";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 import { DictationRows } from "./DictationRows";
 import { PushRow } from "./PushRow";
@@ -18,6 +20,8 @@ export interface SettingsScreenProps {
  * The phone's Settings screen (issue 808): Notify this phone, the only place notifications are turned on, the dictation settings, and Disconnect.
  */
 export function SettingsScreen({ status, push, dictation, onBack, onDisconnect }: SettingsScreenProps) {
+	const scroller = useRef<HTMLDivElement>(null);
+	useKeepPlace(scroller);
 	return (
 		<main className="screen" data-screen="settings">
 			<header className="header diff-header">
@@ -27,7 +31,7 @@ export function SettingsScreen({ status, push, dictation, onBack, onDisconnect }
 				<h1>Settings</h1>
 				<ConnectionStatus status={status} />
 			</header>
-			<div className="scroller settings-rows">
+			<div ref={scroller} className="scroller settings-rows">
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
 				<DictationRows dictation={dictation} />
 				<section className="push-row">

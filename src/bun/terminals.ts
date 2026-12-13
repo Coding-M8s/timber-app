@@ -285,6 +285,13 @@ export interface TerminalSessions {
 	sendPrompt(id: string, repository: string, worktreePath: string, text: string): PasteResult;
 	resize(id: string, cols: number, rows: number): void;
 	/**
+	 * A phone turned sideways lends a running session `cols` columns (issue 862), or with null gives them back. The
+	 * pseudo terminal is as wide as the window's pane or the lent columns, whichever is more, and never taller or shorter
+	 * than the window's rows. The record carries `phoneColumns` while they are more than the pane's own. Nothing for a
+	 * session that is not running.
+	 */
+	lend(id: string, cols: number | null): void;
+	/**
 	 * End a session and forget it. Everything in the shell's session is hung
 	 * up on, as when a terminal window closes, and whatever is still there
 	 * after a moment is killed. Answers once the shell has ended. Safe to
@@ -426,9 +433,11 @@ interface Live {
 	ended: Promise<void>;
 	/** What a new program in this session starts with: the environment before an arena attempt's own changes. */
 	environment: Record<string, string | undefined>;
-	/** The size the pane last asked for, for a shell that starts in place of an agent that ended. */
+	/** The size the window's pane last asked for. The pseudo terminal is `ptyCols` wide, never fewer than this. */
 	cols: number;
 	rows: number;
+	/** The columns phones turned sideways lend the session (issue 862), or null. */
+	lent: number | null;
 	/** What the session was launched as: the agent's name in Settings, the workflow's, or the attempt's label. */
 	launchName: string;
 	/** Reads OSC 7501 reports, OSC 133 prompts, and full resets out of the output. */
@@ -1029,11 +1038,38 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		};
 	}
 
+	/** The pseudo terminal's columns: the window's own, or more while phones lend them. */
+	function ptyCols(live: Live): number {
+		return Math.max(live.cols, live.lent ?? 0);
+	}
+
+	/** A record with no lent columns, for what outlives them: the session host's copy, and a session that ended. */
+	function withoutLent(session: TerminalSession): TerminalSession {
+		const { phoneColumns: _lent, ...rest } = session;
+		return rest;
+	}
+
+	/** Tell the window and the phones when the lent columns, more than the window's own, differ from the record's. */
+	function noteLent(live: Live): void {
+		const lent = live.lent !== null && live.lent > live.cols ? live.lent : undefined;
+		if (live.session.phoneColumns === lent) return;
+		const { phoneColumns: _old, ...rest } = live.session;
+		changed(live, lent === undefined ? rest : { ...rest, phoneColumns: lent });
+	}
+
+	/** The session's record as it ends: no lent columns, and nothing is lent any more. A shell that takes the place of its agent keeps them instead. */
+	function endedRecord(live: Live): Omit<TerminalSession, "typed" | "phoneColumns"> {
+		live.lent = null;
+		const { typed: _typedMark, phoneColumns: _lent, ...ending } = live.session;
+		return ending;
+	}
+
 	function changed(live: Live, session: TerminalSession | null): void {
 		// When it became Working is stamped here, the one place a session changes, so the window can tell how long it has worked.
 		if (session) live.session = withWorkingSince(live.session, session, now());
 		// The host keeps what the app knows of the session, for the notices it shows while the app is away.
-		if (session && live.kept) keptOf(live).meta({ ...live.session }, carryOf(live));
+		// The lent width is the app's own: the host keeps the session at the window's width in its record, and a crash must not bring a lent one back.
+		if (session && live.kept) keptOf(live).meta({ ...withoutLent(live.session) }, carryOf(live));
 		onChange({ id: live.session.id, session: session ? { ...live.session } : null });
 	}
 
@@ -1360,7 +1396,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (sessions.get(live.session.id) !== live) return;
 			live.pasteMode.reset();
 			releaseStatusFile(live);
-			const { typed: _typedMark, ...ending } = live.session;
+			const ending = endedRecord(live);
 			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
 		});
 	}
@@ -1376,7 +1412,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const shell = shellOf();
 		let started: StartedChild;
 		try {
-			started = startChild({ argv: [shell], cwd: live.session.path, env: live.environment, cols: live.cols, rows: live.rows }, () => live);
+			started = startChild({ argv: [shell], cwd: live.session.path, env: live.environment, cols: ptyCols(live), rows: live.rows }, () => live);
 		} catch {
 			return false;
 		}
@@ -1393,10 +1429,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	async function continueKeptAsShell(live: Live, old: KeptTerminal, end: { exitCode: number | null; signal: string | null }, notSent: { prompt?: PromptDelivery }): Promise<boolean> {
 		const shell = shellOf();
 		const sink = keptSink(() => live);
+		const asked = { cols: ptyCols(live), rows: live.rows };
 		let child: KeptTerminal;
 		try {
 			child = await host!.start({
-				id: live.session.id, argv: [shell], cwd: live.session.path, env: textOnly(live.environment), cols: live.cols, rows: live.rows,
+				id: live.session.id, argv: [shell], cwd: live.session.path, env: textOnly(live.environment), ...asked,
 				session: { ...live.session, kept: true }, statusFile: live.environment[STATUS_VARIABLE] !== undefined, replaces: live.session.id,
 			}, sink.data);
 		} catch {
@@ -1409,6 +1446,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		}
 		swapToShell(live, old, end, notSent, shell, { child, ended: watch(child, () => live) });
 		sink.bind(child);
+		// Sized meanwhile, by the window or a phone: that went to the program that ended.
+		if (ptyCols(live) !== asked.cols || live.rows !== asked.rows) child.resize(ptyCols(live), live.rows);
 		return true;
 	}
 
@@ -1699,7 +1738,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	): Live {
 		return {
 			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
-			environment: made.environment, cols: made.cols, rows: made.rows, launchName: start.base,
+			environment: made.environment, cols: made.cols, rows: made.rows, lent: null, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: plan.attempt !== null && start.kind === "agent",
@@ -1824,7 +1863,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			live.statusChanged = false;
 			flush(live);
 			if (sessions.get(live.session.id) !== live) continue;
-			const { typed: _typedMark, ...ending } = live.session;
+			const ending = endedRecord(live);
 			changed(live, { ...ending, state: { kind: "exited", exitCode: null, signal: null }, ...recordsForWindow(live.records) });
 		}
 	}
@@ -1954,6 +1993,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			dropChop(live);
 			if (live.flushTimer !== null) clearTimeout(live.flushTimer);
 			if (live.process.ended() !== null) keptOf(live).dismiss();
+			// It runs on without the app, so no phone can give these back later.
+			else if (ptyCols(live) !== live.cols) live.process.resize(live.cols, live.rows);
 			sessions.delete(live.session.id);
 		}
 		host!.detach();
@@ -1975,7 +2016,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * at an earlier launch, so it is dropped: it would name another chip.
 	 */
 	function adoptedRecord(record: TerminalSession, from: AdoptedSession | null): TerminalSession {
-		const { restored: _earlier, ...rest } = record;
+		const { restored: _earlier, phoneColumns: _lent, ...rest } = record;
 		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(from?.name ? { name: from.name } : {}) };
 	}
 
@@ -1987,7 +2028,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const known = adoptedAgent(item, from);
 		return {
 			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
-			environment: made.environment, cols, rows, launchName: known.agent ?? item.session.name,
+			environment: made.environment, cols, rows, lent: null, launchName: known.agent ?? item.session.name,
 			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			...known, program: item.session.program ?? null, lastActive: now(),
 			renamed: from?.name != null, restored: from?.restored ?? null,
@@ -2099,7 +2140,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const live = sessions.get(id);
 			if (!live) return null;
 			flush(live);
-			return { ...live.scrollback.snapshot(), cols: live.cols, rows: live.rows };
+			return { ...live.scrollback.snapshot(), cols: ptyCols(live), rows: live.rows };
 		},
 		drawn(id, seq) {
 			const live = sessions.get(id);
@@ -2115,7 +2156,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		unsupported: () => startTerminal === null ? TERMINAL_UNSUPPORTED_REASON : null,
 		size(id) {
 			const live = sessions.get(id);
-			return live ? { cols: live.cols, rows: live.rows } : null;
+			return live ? { cols: ptyCols(live), rows: live.rows } : null;
 		},
 		write(id, data) {
 			const live = sessions.get(id);
@@ -2143,7 +2184,17 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const size = clampTerminalSize(cols, rows);
 			live.cols = size.cols;
 			live.rows = size.rows;
-			live.process.resize(size.cols, size.rows);
+			live.process.resize(ptyCols(live), size.rows);
+			// A wider pane may take over the lent columns, or give them back to a window that is narrower again.
+			noteLent(live);
+		},
+		lend(id, cols) {
+			const live = sessions.get(id);
+			if (!live || live.session.state.kind !== "running") return;
+			const before = ptyCols(live);
+			live.lent = cols;
+			if (ptyCols(live) !== before) live.process.resize(ptyCols(live), live.rows);
+			noteLent(live);
 		},
 		close,
 		async closeAll() {

@@ -15220,3 +15220,45 @@ Not tried on a real phone: the iPhone rows are decided from what Safari
 reports (no push manager outside the home-screen app), which no test here
 can reach in headless Chrome, and the steps' wording was not followed on an
 iPhone.
+
+## The phone page turned sideways (issue 862)
+
+Headless Chrome on Linux (Fedora 44), with Chrome's stand-in safe areas
+(47px left and right, 21px below at 844 by 390; none at 568 by 320) and a
+stand-in keyboard of 200px.
+
+- tests/phone-sideways-browser.test.ts (the demo): at both sizes, Welcome,
+  Confirm, Workspace, Settings, the three tabs of a worktree, the Rebase sheet,
+  Terminal, Diff, Commit, and New worktree have no text or control under the
+  notch or the home bar, and the page never scrolls; a planted text under
+  each is found by the same check. Welcome and Confirm show every button
+  without scrolling. Typed text and the screen survive a turn. A long diff
+  line shows more. Eight lists keep their top row through four turns. The
+  terminal's last lines stay in view through turns, and a place scrolled up
+  to is left alone. With the keyboard up, the header is hidden and the field
+  and last lines are in the visible part. The manifest has no `orientation`.
+- tests/phone-terminal-browser.test.ts (the page as it ships, the real bridge
+  and terminal sessions, a stand-in pseudo terminal opened at 60 columns):
+  sideways makes the pseudo terminal wider and the pane no longer scrolls
+  sideways; upright, Back, the page hidden, and a closed socket give the
+  columns back; a reconnect asks again; rows never change; the scrollback
+  shows whole each time.
+- tests/phone-bridge.test.ts: the widest of two phones counts, and the other's
+  remains when it goes; every way a phone stops following gives its columns
+  back. tests/terminals.test.ts and tests/terminals-kept.test.ts: never
+  narrower than the window, rows the window's, given back at the end of a
+  session and at quit, and never in the record a kept session's host holds.
+- tests/terminal-lent-browser.test.ts (the desktop's window over the mock
+  engine): the terminal draws at the lent width, its pane scrolls sideways
+  inside itself, the page stays the window's size, the rows stay, and the
+  window sends only its pane's own size.
+- tests/phone-sideways.test.ts, tests/phone-terminal-place.test.ts,
+  tests/phone-keep-place.test.ts, tests/phone-fingers.test.ts: the decisions
+  behind these, without a window.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run
+  check:fallow:quick`, and `bunx --no-install fallow audit --base origin/main`
+  passed. The full suite was not run; CI runs it.
+- Not run, for a person: a real iPhone, in Safari and in the home-screen app
+  (the notch and home bar, whether the home-screen app turns with the rotation
+  lock off, the keyboard open sideways, a pinch zoom kept through a turn); an
+  Android phone; the desktop app itself with a paired phone; macOS; Windows.

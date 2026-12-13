@@ -41,8 +41,19 @@ import { type PhonePairing, sameSubscription } from "./phone-pairing";
  * phone has its own: while more than `outputLimit` waits to go out on its
  * socket, its parts are dropped, and once the socket is empty again it gets
  * one fresh snapshot marked `reset`. A phone never acknowledges what it drew
- * and never changes a terminal's size.
+ * and never sets a terminal's size or rows. Turned sideways, it may lend a
+ * followed terminal extra columns (`widenTerminal`, issue 862): the terminal is
+ * as wide as the widest phone asks, or the window's pane, whichever is more,
+ * and the columns go back when the phone gives them up, stops following,
+ * disconnects, is removed, or goes quiet (`PHONE_IDLE_SECONDS`).
  */
+
+/**
+ * How long a phone's socket may say nothing before Bun closes it, in seconds. Bun pings a quiet client shortly before
+ * this runs out (`sendPings`, on by default) and a live phone answers on its own, so only a phone that vanished (no
+ * network, a sleeping browser) is let go, and its lent columns with it.
+ */
+export const PHONE_IDLE_SECONDS = 60;
 
 /** The main process's handler for each phone method, called with the request's params, already checked (src/shared/phone/methods.ts). */
 export type PhoneHandlers = {
@@ -55,6 +66,8 @@ export interface PhoneTerminalSource {
 	snapshot(id: string): TerminalSnapshot | null;
 	/** The pseudo terminal's size now. Null for a session that is gone. */
 	size(id: string): { cols: number; rows: number } | null;
+	/** Set the columns phones lend a session (the most any asks), or with null give them back. Nothing for a session that is gone. */
+	lend(id: string, cols: number | null): void;
 	/** Why terminals cannot run here, or null where they can. */
 	unsupported: string | null;
 }
@@ -293,6 +306,8 @@ interface Subscription {
 	catching: boolean;
 	cols: number;
 	rows: number;
+	/** The columns this phone lends the terminal while it is sideways, or null. */
+	lent: number | null;
 }
 
 interface SocketState {
@@ -322,6 +337,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const connected = new Map<string, Socket>();
 	const waiting = new Set<Socket>();
 	let stopped = false;
+	/** What each terminal was last lent, so `lend` is called only when the most any phone asks changes. */
+	const lending = new Map<string, number>();
 	/** Reads in flight, by method and params, so the same read asked again while it runs shares it. A write is never in here. */
 	const inFlight = new Map<string, Promise<unknown>>();
 	/**
@@ -345,6 +362,38 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	};
 	const waitingOut = (socket: Socket): number => options.bufferedAmount?.(socket.data.deviceId) ?? socket.getBufferedAmount();
 
+	/** The most columns any connected phone lends a terminal, or null when none does. */
+	function widest(id: string): number | null {
+		let most: number | null = null;
+		for (const socket of connected.values()) {
+			const lent = socket.data.subscriptions.get(id)?.lent ?? null;
+			if (lent !== null && (most === null || lent > most)) most = lent;
+		}
+		return most;
+	}
+
+	/** Tell the terminals' source what is lent now, for each of `ids`, when that differs from what it was last told. */
+	function settleLending(ids: Iterable<string>): void {
+		for (const id of ids) {
+			const wanted = widest(id);
+			if ((lending.get(id) ?? null) === wanted) continue;
+			if (wanted === null) lending.delete(id);
+			else lending.set(id, wanted);
+			terminals?.lend(id, wanted);
+		}
+	}
+
+	/**
+	 * The one way a phone stops following terminals (all of its own, or those of `ids`): it also takes back the
+	 * columns they lent. A socket that left `connected` already counts for nothing, so a phone that connected again
+	 * leaves nothing behind and never wipes what its new socket lends.
+	 */
+	function endSubscriptions(socket: Socket, ids?: Iterable<string>): void {
+		const ended = [...(ids ?? socket.data.subscriptions.keys())];
+		for (const id of ended) socket.data.subscriptions.delete(id);
+		settleLending(ended);
+	}
+
 	/** Every behind terminal of a phone whose socket is empty again gets one fresh snapshot, marked reset. */
 	function catchUp(socket: Socket): void {
 		if (waitingOut(socket) > 0) return;
@@ -359,7 +408,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				subscription.catching = false;
 			}
 			if (snapshot === null) {
-				socket.data.subscriptions.delete(id);
+				endSubscriptions(socket, [id]);
 				continue;
 			}
 			subscription.behind = false;
@@ -401,12 +450,12 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	function subscribe(socket: Socket, id: string): TerminalSubscription {
 		if (terminals?.unsupported) return { outcome: "unsupported", message: terminals.unsupported };
 		const subscriptions = socket.data.subscriptions;
-		subscriptions.delete(id);
+		endSubscriptions(socket, [id]);
 		if (subscriptions.size >= MAX_SUBSCRIPTIONS) throw new Error(`A phone follows at most ${MAX_SUBSCRIPTIONS} terminals at once.`);
 		const snapshot = terminals?.snapshot(id) ?? null;
 		const size = terminals?.size(id) ?? null;
 		if (snapshot === null || size === null) return { outcome: "gone" };
-		subscriptions.set(id, { seq: snapshot.seq, behind: false, catching: false, cols: size.cols, rows: size.rows });
+		subscriptions.set(id, { seq: snapshot.seq, behind: false, catching: false, cols: size.cols, rows: size.rows, lent: null });
 		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 	}
 
@@ -428,7 +477,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
 	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
 		if (method === "unsubscribeTerminal") {
-			socket.data.subscriptions.delete(params as string);
+			endSubscriptions(socket, [params as string]);
 			return reply({ id: request, result: null });
 		}
 		try {
@@ -438,6 +487,14 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				reply({ id: request, result: null });
 				if (changed) onChange?.();
 				return;
+			}
+			if (method === "widenTerminal") {
+				const { id, cols } = params as PhoneParams<"widenTerminal">;
+				const subscription = socket.data.subscriptions.get(id);
+				if (!subscription) throw new Error("This phone is not following that terminal.");
+				subscription.lent = cols;
+				settleLending([id]);
+				return reply({ id: request, result: null });
 			}
 			reply({ id: request, result: subscribe(socket, params as string) });
 		} catch (error) {
@@ -533,7 +590,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		socket.data.stage = "paired";
 		const before = connected.get(id);
 		connected.set(id, socket);
-		if (before && before !== socket) before.close(PHONE_CLOSE.replaced, "This phone connected again.");
+		if (before && before !== socket) {
+			// The old socket left `connected` above: what it lent goes back now, not when its close is told.
+			endSubscriptions(before);
+			before.close(PHONE_CLOSE.replaced, "This phone connected again.");
+		}
 		touch(id);
 		sendSealed(socket, { t: "ready" });
 		changed();
@@ -599,6 +660,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 
 	const sockets: WebSocketHandler<SocketState> = {
 		maxPayloadLength: MAX_MESSAGE_BYTES,
+		idleTimeout: PHONE_IDLE_SECONDS,
+		sendPings: true,
 		open(socket) {
 			if (waiting.size >= MAX_WAITING) {
 				socket.close(PHONE_CLOSE.busy, "Too many phones are pairing.");
@@ -622,7 +685,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			if (socket.data.stage === "paired") catchUp(socket);
 		},
 		close(socket) {
-			socket.data.subscriptions.clear();
+			endSubscriptions(socket);
 			stopCatching(socket);
 			waiting.delete(socket);
 			if (socket.data.timer) clearTimeout(socket.data.timer);
@@ -689,7 +752,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		connectedIds: () => new Set(connected.keys()),
 		send(event, data) {
 			if (event === "terminalChanged" && (data as PhoneEvents["terminalChanged"]).session === null) {
-				for (const socket of connected.values()) socket.data.subscriptions.delete((data as PhoneEvents["terminalChanged"]).id);
+				const { id } = data as PhoneEvents["terminalChanged"];
+				for (const socket of connected.values()) endSubscriptions(socket, [id]);
 			}
 			for (const socket of connected.values()) sendSealed(socket, { event, data });
 		},
@@ -710,7 +774,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;
 			if (socket) {
-				socket.data.subscriptions.clear();
+				endSubscriptions(socket);
 				stopCatching(socket);
 				sendSealed(socket, { t: "revoked" });
 				socket.close(PHONE_CLOSE.revoked, "This phone was removed.");
@@ -726,7 +790,10 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				touch(id);
 				stopCatching(socket);
 			}
+			// Every phone's columns go back before the sockets are forgotten.
+			const sockets = [...connected.values()];
 			connected.clear();
+			for (const socket of sockets) endSubscriptions(socket);
 			server?.stop(true);
 			stopSecure();
 		},

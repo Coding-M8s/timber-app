@@ -7,9 +7,14 @@ import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
 import { FIELD_LIMIT, listeningLine } from "../dictation";
 import type { BrowserDictation } from "../platform";
+import { keyboardIsOpen } from "../keyboard";
+import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed } from "../terminal-feed";
 import { INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, enterBytes, fieldChange, rowKeyBytes } from "../terminal-keys";
 import { useDictation } from "../use-dictation";
+import { useKeyboardInset } from "../use-keyboard-inset";
+import { useLendColumns } from "../use-lend-columns";
+import { useMedia } from "../use-media";
 import { Chevron, MicrophoneIcon, type Status } from "./parts";
 import { type TerminalDrawing, TerminalView } from "./TerminalView";
 
@@ -40,7 +45,10 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const follow = useFollow(engine, session.id, live, drawing);
 	const takes = terminalTakesInput(session, follow, live);
 	const notice = terminalNotice(session, follow);
-	const theme = appearanceTheme(appearance, useSystemDark());
+	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
+	// Turned sideways, the session gets the columns that fit (issue 862); a new answer to the subscribe is a new follow object.
+	const sideways = useMedia(SIDEWAYS_QUERY);
+	useLendColumns(engine, session.id, drawing, wantsToLend(sideways, takes), follow);
 	const send = useCallback((bytes: string) => engine.writeTerminal(session.id, bytes), [engine, session.id]);
 	const keyboard = useKeyboardInset();
 	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
@@ -51,7 +59,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	};
 
 	return (
-		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} style={{ height: `calc(100dvh - ${keyboard}px)` }}>
+		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={keyboardIsOpen(keyboard) ? "open" : undefined} style={{ height: `calc(100dvh - ${keyboard}px)` }}>
 			<header className="header worktree-header terminal-header">
 				<button type="button" className="back" aria-label={`Back to ${worktreeName(worktree)}`} onClick={onBack}>
 					<Chevron back size={20} />
@@ -107,40 +115,6 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 		};
 	}, [engine, id, live, feed, drawing]);
 	return follow;
-}
-
-/** Whether the phone is set to dark, for System, as it changes. */
-function useSystemDark(): boolean {
-	const query = "(prefers-color-scheme: dark)";
-	const [dark, setDark] = useState(() => matchMedia(query).matches);
-	useEffect(() => {
-		const media = matchMedia(query);
-		const changed = () => setDark(media.matches);
-		media.addEventListener("change", changed);
-		return () => media.removeEventListener("change", changed);
-	}, []);
-	return dark;
-}
-
-/**
- * How much of the screen the phone's keyboard covers, so the screen ends above it and the field stays in sight:
- * the layout's height less the visible part's, which phones shrink for the keyboard.
- */
-function useKeyboardInset(): number {
-	const [inset, setInset] = useState(0);
-	useEffect(() => {
-		const viewport = window.visualViewport;
-		if (!viewport) return;
-		const changed = () => setInset(Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)));
-		viewport.addEventListener("resize", changed);
-		viewport.addEventListener("scroll", changed);
-		changed();
-		return () => {
-			viewport.removeEventListener("resize", changed);
-			viewport.removeEventListener("scroll", changed);
-		};
-	}, []);
-	return inset;
 }
 
 /** Keeps a tap on a key from taking focus off the field, so the phone's keyboard stays up. */
