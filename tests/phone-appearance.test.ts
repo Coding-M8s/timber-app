@@ -138,6 +138,7 @@ const PAIRS: readonly Pair[] = [
 	// Dictation (issue 461): the microphone on a key's fill, drawn filled while listening; its settings are rows on the surface.
 	{ what: "the microphone", color: "text", on: "bgRaised", kind: "meaning" },
 	{ what: "the microphone while listening, on its fill", color: "surface", on: "text", kind: "meaning" },
+	{ what: "the microphone while recording: its icon on the error fill", color: "surface", on: "error", kind: "meaning" },
 	{ what: "the line while listening", color: "text2", on: "surface", kind: "text" },
 	{ what: "why dictation stopped", color: "error", on: "surface", kind: "text" },
 	{ what: "the dictation rows' titles", color: "text", on: "surface", kind: "text" },
@@ -185,7 +186,10 @@ const PAIRS: readonly Pair[] = [
 	{ what: "Stop and its outline", color: "error", on: "surface", kind: "text" },
 	{ what: "key labels and typed text, and the text size buttons (issue 811)", color: "text", on: "bgRaised", kind: "text" },
 	{ what: "Aa and the size now, on the header's and the text size row's surface (issue 811)", color: "text", on: "surface", kind: "text" },
-	{ what: "Ctrl held, Enter, and Fit to width held, on their fill", color: "surface", on: "text", kind: "text" },
+	{ what: "Ctrl or Alt held, Enter, and Fit to width held, on their fill", color: "surface", on: "text", kind: "text" },
+	// The keyboard button's outline and the field's Clear x (issue 865).
+	{ what: "the keyboard button's icon", color: "text", on: "bgRaised", kind: "meaning" },
+	{ what: "the x that clears the field", color: "text2", on: "bgRaised", kind: "meaning" },
 	{ what: "the pane behind the terminal", color: "text", on: "bgPane", kind: "text" },
 	// Commit and its sheet (issue 454): files on a bgRaised box, the message, commands on bgPane, notes and problems on bgApp or the sheet's bgRaised.
 	{ what: "Commit title, and a note about the commit", color: "text", on: "bgApp", kind: "text" },

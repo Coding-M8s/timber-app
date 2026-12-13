@@ -452,6 +452,44 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop`)).toBe(0);
 	});
 
+	for (const small of [false, true]) {
+		test(`the key bar, with the keyboard button pinned at its end, and the field fit the terminal's bottom row ${small ? "on the smallest phone (568 by 320)" : "(844 by 390)"}`, async () => {
+			await openDemo(small);
+			await openWorktree(1);
+			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+			await tap("[data-session]");
+			await screen("terminal");
+			await phone!.until(`!document.querySelector(".enter").disabled`, "the keys turned on");
+			const boxes = () => phone!.evaluate<{ barRight: number; toggleLeft: number; toggleRight: number; toggleWidth: number; toggleHeight: number; rowRight: number; rowWidth: number; fieldLeft: number; fieldWidth: number; inputRight: number; pageWidth: number; innerWidth: number; inputOverflow: number }>(`(() => {
+				const box = selector => document.querySelector(selector).getBoundingClientRect();
+				const bar = box(".key-bar"), toggle = box(".keyboard-toggle"), field = box("#terminal-field"), input = box(".terminal-input");
+				return {
+					barRight: bar.right, toggleLeft: toggle.left, toggleRight: toggle.right, toggleWidth: toggle.width, toggleHeight: toggle.height,
+					rowRight: box(".key-row").right, rowWidth: box(".key-row").width, fieldLeft: field.left, fieldWidth: field.width, inputRight: input.right,
+					pageWidth: document.documentElement.scrollWidth, innerWidth, inputOverflow: document.querySelector(".terminal-input").scrollWidth - document.querySelector(".terminal-input").clientWidth,
+				};
+			})()`);
+			for (const keyboard of [0, 150]) {
+				await phone!.keyboard(keyboard);
+				await phone!.until(`(document.querySelector("[data-screen=terminal]").dataset.keyboard === "open") === ${keyboard > 0}`, "the keyboard state showed");
+				const now = await boxes();
+				// The key bar is the first column: it ends before the field, with the button inside it and the keys left of the button.
+				expect(now.barRight).toBeLessThanOrEqual(now.fieldLeft);
+				expect(now.toggleRight).toBeLessThanOrEqual(now.barRight + 0.5);
+				expect(now.rowRight).toBeLessThanOrEqual(now.toggleLeft + 0.5);
+				expect(now.toggleWidth).toBeGreaterThanOrEqual(44);
+				expect(now.toggleHeight).toBeGreaterThanOrEqual(44);
+				// The keys get the room the field does not need: three of them and more show even on the smallest phone.
+				expect(now.rowWidth).toBeGreaterThanOrEqual(132);
+				// The field keeps 180px, and nothing overflows the page or the input area.
+				expect(now.fieldWidth).toBeGreaterThanOrEqual(180);
+				expect(now.pageWidth).toBeLessThanOrEqual(now.innerWidth);
+				expect(now.inputOverflow).toBeLessThanOrEqual(0);
+				expect(now.inputRight).toBeLessThanOrEqual(now.innerWidth);
+			}
+		});
+	}
+
 	test("with the keyboard up sideways the header is hidden, and the field and the last lines are in the visible part", async () => {
 		await openDemo();
 		await openWorktree(1);

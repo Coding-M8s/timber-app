@@ -1189,6 +1189,8 @@ button {
 
 .stop:disabled,
 .key:disabled,
+.keyboard-toggle:disabled,
+.clear:disabled,
 .mic:disabled,
 .enter:disabled {
 	cursor: default;
@@ -1307,18 +1309,42 @@ button {
 	padding-bottom: var(--safe-bottom);
 }
 
+/* The keys scroll sideways in .key-row; the keyboard button is pinned at the bar's right end, outside the scroller. */
+.key-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
 .key-row {
 	display: flex;
+	flex: 1 1 0;
+	min-width: 0;
 	gap: 8px;
-	padding: 8px 12px;
+	padding: 8px 0 8px 12px;
 	overflow-x: auto;
 	scrollbar-width: none;
+}
+
+.keyboard-toggle {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	margin-right: 12px;
+	padding: 0;
+	border-radius: 8px;
+	border: 1px solid var(--line);
+	background: var(--bg-raised);
+	color: var(--text);
 }
 
 .key {
 	flex: none;
 	min-width: 44px;
-	height: 36px;
+	height: 44px;
 	padding: 0 10px;
 	border-radius: 8px;
 	border: 1px solid var(--line);
@@ -1328,7 +1354,7 @@ button {
 	color: var(--text);
 }
 
-/* Ctrl held until the next key: drawn as pressed, in the text color on its own. */
+/* Ctrl or Alt held until the next key: drawn as pressed, in the text color on its own. */
 .key[aria-pressed="true"] {
 	border-color: var(--text);
 	background: var(--text);
@@ -1339,6 +1365,23 @@ button {
 	display: flex;
 	gap: 8px;
 	padding: 0 12px 12px;
+}
+
+/* The keyboard is up: it covers the home indicator, so nothing is kept clear of it, and the field sits 6px above it. */
+.terminal-screen[data-keyboard="open"] .terminal-input {
+	padding-bottom: 0;
+}
+
+.terminal-screen[data-keyboard="open"] .input-row {
+	padding-bottom: 6px;
+}
+
+/* The field, with the x that clears it inside its right end. */
+.input-field {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 .input-row input {
@@ -1356,7 +1399,27 @@ button {
 	color: var(--text-3);
 }
 
-/* The microphone: a key's look at 44px, and drawn filled like Ctrl held while listening. Its own class, not .key. */
+/* Words never run under the x. */
+.input-row input:not(:placeholder-shown) {
+	padding-right: 40px;
+}
+
+.clear {
+	position: absolute;
+	top: 0;
+	right: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 44px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--text-2);
+}
+
+/* The microphone: a key's look at 44px, and red while recording. Its own class, not .key. */
 .mic {
 	flex: none;
 	display: flex;
@@ -1371,9 +1434,10 @@ button {
 	color: var(--text);
 }
 
+/* Recording: filled with the error color, the icon in the surface color, which is at least 3:1 on it in both themes. */
 .mic[aria-pressed="true"] {
-	border-color: var(--text);
-	background: var(--text);
+	border-color: var(--error);
+	background: var(--error);
 	color: var(--surface);
 }
 
@@ -2963,14 +3027,19 @@ select.field-input {
 		padding: 0 4px 6px;
 	}
 
-	.key-row {
+	.key-bar {
 		grid-area: 2 / 1;
+		min-width: 0;
+		gap: 6px;
+	}
+
+	.key-row {
 		gap: 6px;
 		padding: 0;
 	}
 
-	.key {
-		height: 44px;
+	.keyboard-toggle {
+		margin-right: 0;
 	}
 
 	.input-row {
@@ -2979,10 +3048,19 @@ select.field-input {
 		padding: 0;
 	}
 
-	.input-row input {
+	.terminal-screen[data-keyboard="open"] .input-row {
+		padding-bottom: 0;
+	}
+
+	.input-field {
 		flex-basis: 180px;
 		width: 180px;
 		min-width: 180px;
+	}
+
+	.input-row input {
+		width: 100%;
+		min-width: 0;
 	}
 
 	/* While the keyboard is up, the last lines and the field stay. The keyboard covers the home indicator, so nothing is kept clear of it. */

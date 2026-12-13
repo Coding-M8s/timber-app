@@ -32,6 +32,8 @@ export interface TerminalDrawing {
 	resize(cols: number, rows: number): void;
 	/** Whether the program asked for application cursor keys, as xterm read it from the output. */
 	applicationCursor(): boolean;
+	/** Whether the program asked for bracketed paste (mode 2004), as xterm read it from the output. */
+	bracketedPaste(): boolean;
 	/**
 	 * The columns that fit the pane's width now, or null before xterm has drawn a cell (issue 862). Worked out from
 	 * a cell at 12px whatever size is shown, so the text size never changes the columns the desktop is asked for.
@@ -229,6 +231,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				write: hold.write,
 				resize: hold.resize,
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
+				bracketedPaste: () => shown.modes.bracketedPasteMode,
 				fittingColumns() {
 					// Null while the 12px cell was not measurable.
 					return fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: standardCell ?? 0 });

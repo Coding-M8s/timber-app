@@ -4146,7 +4146,8 @@ and its order, laid out for little height:
   every button shows without scrolling.
 - Settings keeps its rows one under another, as upright, and scrolls.
 - The Terminal's keys (44px high), field (at least 180px), microphone, and
-  Enter share one line, with the dictation line above it. While the keyboard
+  Enter share one line, with the dictation line above it. The key bar (the keys
+  and the keyboard button at its end) is in the first column. While the keyboard
   is open the header hides.
 - Sheets are centered, with at most 560px of content, clear of the notch, and
   up to 12px from the top of the screen.
@@ -4459,21 +4460,32 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   Geist Mono on `bgPane` (12px unless the text size says otherwise), in the theme's terminal colors with the
   desktop's minimum contrast, at the pseudo terminal's own columns and rows,
   so the pane scrolls both ways; it opens on the scrollback and follows live
-  output while scrolled to the end. Under it, on the surface, a key row that
-  scrolls sideways: Esc, Tab, ^C, Ctrl, and the four arrows, each 36px high
-  and at least 44px wide, radius 8, on `bgRaised` with a 1px `line` border,
-  in 12px mono; Ctrl while held is drawn filled in `text` with its label in
-  the surface color. Then the field, labelled "Send to terminal" for screen
-  readers, with the placeholder "Type, then Enter", 44px high, radius 10, on
-  `bgRaised`, in 16px mono, and the filled Enter button. Where dictation is
-  available (issue 461), a microphone button sits between them: 44 by 44,
-  radius 10, on `bgRaised` with a 1px `line` border and a 20px line
-  microphone in `text`; while listening it is drawn filled like Ctrl held. A
-  12px line over the input row says what listening does (`text2`) or what went
-  wrong (`error`). Where it is not available it is not drawn at all. The screen ends
-  above the phone's keyboard, so the field stays in sight. While not
-  connected, after the session ended, or while it is not followed yet, the
-  keys, the field, Enter, and Stop are off and drawn at 60% opacity. A tap on
+  output while scrolled to the end. Under it, on the surface, the key bar: a
+  key row that scrolls sideways, and pinned at its right end, outside the
+  scroller, the keyboard button, 44 by 44, radius 8, on `bgRaised` with a 1px
+  `line` border, a 22px outline of a keyboard in `text` with a chevron above
+  it, up while the keyboard is hidden and down while it is open. The row holds
+  30 keys (Esc, Tab, ^C, Ctrl, the four arrows, Shift Tab, Alt, PgUp, PgDn,
+  Home, End, `|`, `~`, `/`, `-`, Enter, Space, Backspace, Del, and eight
+  control keys), each 44px high and at least 44px wide, radius 8, on
+  `bgRaised` with a 1px `line` border, in 12px mono; Ctrl or Alt while held is
+  drawn filled in `text` with its label in the surface color. Then the field,
+  labelled "Send to terminal" for screen readers, with the placeholder "Type,
+  then Enter", 44px high, radius 10, on `bgRaised`, in 16px mono, and the
+  filled Enter button. With text in it, the field has an x ("Clear") inside its
+  right end, 40 by 44, in `text2`, and the text has 40px of padding on that
+  side. Where dictation is available (issue 461), a microphone button sits
+  between them: 44 by 44, radius 10, on `bgRaised` with a 1px `line` border and
+  a 20px line microphone in `text`; while recording it is filled with `error`
+  and the icon is drawn in the surface color (3:1 or more on it in both
+  themes). A 12px line over the input row says what listening does (`text2`)
+  or what went wrong (`error`). Where it is not available it is not drawn at
+  all. The screen ends above the phone's keyboard, so the field stays in sight;
+  while the keyboard is open the input area keeps no padding for the home bar
+  and the field's row has 6px under it, so the field is within 8px of the
+  keyboard. While not connected, after the session ended, or while it is not
+  followed yet, the keys, the keyboard button, the field, Clear, Enter, and
+  Stop are off and drawn at 60% opacity. A tap on
   a web link opens a new tab (issue 812). For an address on the desktop itself,
   such as `http://localhost:5173`, a sheet like the Commit screen's, "This
   address is on the desktop", shows the address and the same one under the
