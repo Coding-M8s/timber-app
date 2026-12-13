@@ -532,7 +532,7 @@ first.
 - **The Commit screen.** Its title is "Commit to <worktree>". It has a box
   for each entry of the Changes list, in the list's order, and each box starts
   as the index is. A file staged in part has a box in each group, so it shows
-  twice, as the list does. "Message" is an 88px box. "Runs on the desktop"
+  twice, as the list does. "Message" is a 106px box. "Runs on the desktop"
   lists the commands in order: `git add` for the boxes turned on, `git restore
   --staged` for the boxes turned off (`git rm --cached -f` before the first
   commit), and `git commit -F -`, with the message on standard input. Commit

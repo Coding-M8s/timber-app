@@ -1,0 +1,208 @@
+import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { build } from "vite";
+import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
+import { createPhonePairing } from "../src/bun/phone-pairing";
+import { sampleRepositories } from "../src/mainview/engine/mock";
+import { otherReads } from "./support/phone";
+import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+
+/*
+ * Issue 859: iPhone zooms the page when a focused text field's text is under 16px. Every field the phone page can
+ * focus is read for its computed font size in the page's demo (the mock engine, on sample data), in headless Chrome at
+ * a phone's size. Headless Chrome does not zoom, so the size itself is what is tested.
+ */
+
+setDefaultTimeout(60_000);
+
+const projectRoot = resolve(import.meta.dirname, "..");
+
+/** The text fields each test below finds on its screen: by id, by accessible name when it has no id, and xterm's own by class. */
+const FIELDS = {
+	welcome: ["pairing-link"],
+	existingBranch: ["branch-filter"],
+	files: ["Search files by name"],
+	commit: ["commit-message"],
+	pullRequest: ["pr-title", "pr-body"],
+	terminal: ["terminal-field", "xterm-helper-textarea"],
+	copyByHand: ["Selected text"],
+	settings: ["dictation-seconds"],
+};
+
+/** New worktree's fields that are the desktop's own components, so no tag in src/phone names them: by `name`. */
+const SHARED_FIELDS = ["name", "tracker"];
+
+const timber = sampleRepositories[0]!;
+const worktreeAt = (branch: string) => timber.worktrees.find(worktree => worktree.branch === branch)!;
+let root: string;
+let pageFolder: string;
+let bridge: PhoneBridge | null = null;
+let phone: PhonePage | null = null;
+
+beforeAll(async () => {
+	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-field-size-")));
+	pageFolder = join(root, "page");
+	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	mkdirSync(join(root, "store"));
+});
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+afterEach(async () => {
+	await phone?.close();
+	phone = null;
+	bridge?.stop();
+	bridge = null;
+});
+
+const handlers: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
+
+/** A stand-in recognizer, so the Settings screen shows its dictation rows (the page is served from 127.0.0.1, a secure context). */
+const FAKE_RECOGNIZER = `window.webkitSpeechRecognition = window.SpeechRecognition = class { start() {} abort() {} };`;
+
+/** A browser that lets the page copy in neither way, so Copy shows the text in a box. */
+const NO_COPY = `Object.defineProperty(navigator, "clipboard", { value: undefined }); document.execCommand = () => false;`;
+
+/** The page, in the demo, on the Welcome screen. */
+async function openWelcome(): Promise<PhonePage> {
+	bridge = startPhoneBridge({
+		host: "127.0.0.1", port: 0, pageFolder, handlers, log: () => {},
+		pairing: createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" }),
+	});
+	const page = await openPhonePage(`http://127.0.0.1:${bridge.port}/`, { before: FAKE_RECOGNIZER + NO_COPY });
+	phone = page;
+	await screen("welcome");
+	return page;
+}
+
+async function openWorkspace(): Promise<PhonePage> {
+	const page = await openWelcome();
+	await page.tap(".button-second");
+	await screen("workspace");
+	await page.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+	return page;
+}
+
+async function openWorktree(branch: string, tab: number): Promise<PhonePage> {
+	const page = await openWorkspace();
+	await page.tap(`button[data-path="${worktreeAt(branch).path}"]`);
+	await screen("worktree");
+	await page.tap(`.tab:nth-child(${tab})`);
+	return page;
+}
+
+const screen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
+
+interface Field { names: string[]; size: number }
+
+/** Every field in the document that can take the keyboard, with its computed font size. Checkboxes, radios and ranges take none. */
+const fields = () => phone!.evaluate<Field[]>(`[...document.querySelectorAll("input, textarea, select, [contenteditable]")]
+	.filter(element => !(element instanceof HTMLInputElement && ["checkbox", "radio", "range"].includes(element.type)))
+	.map(element => ({ names: [element.id, element.getAttribute("name"), element.getAttribute("aria-label"), element.className, element.tagName.toLowerCase()].filter(Boolean), size: parseFloat(getComputedStyle(element).fontSize) }))`);
+
+/** The fields on the screen are all at least 16px, and these are among them. */
+async function expectFields(present: string[]): Promise<void> {
+	const found = await fields();
+	for (const name of present) expect(found.flatMap(field => field.names)).toContain(name);
+	const small = found.filter(field => field.size < 16);
+	expect(small).toEqual([]);
+}
+
+test("every text field in the phone's source is one a test here opens", () => {
+	const ids: string[] = [];
+	for (const file of new Bun.Glob("**/*.tsx").scanSync(join(projectRoot, "src/phone"))) {
+		const source = readFileSync(join(projectRoot, "src/phone", file), "utf8");
+		expect(source, `${file} has a contentEditable element: open its screen here`).not.toMatch(/contentEditable/i);
+		for (const [tag] of source.matchAll(/<(?:input|textarea|select)\b[\s\S]*?(?:\/>|<\/)/g)) {
+			if (/\btype="(?:checkbox|radio|range)"/.test(tag)) continue;
+			ids.push(/\bid="([^"]+)"/.exec(tag)?.[1] ?? /\baria-label="([^"]+)"/.exec(tag)?.[1] ?? `a field with no id and no aria-label in ${file}`);
+		}
+	}
+	const opened = Object.values(FIELDS).flat().filter(name => name !== "xterm-helper-textarea");
+	expect(ids.sort()).toEqual(opened.sort());
+});
+
+test.skipIf(browserPath === null)("Welcome's field is 16px", async () => {
+	await openWelcome();
+	await expectFields(FIELDS.welcome);
+});
+
+test.skipIf(browserPath === null)("New worktree's fields are 16px in both modes", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 4);
+	await page.until(`document.querySelector("[data-action-row=new-worktree]")`, "the Actions tab showed");
+	await page.tap("[data-action-row=new-worktree]");
+	await screen("new-worktree");
+	await page.until(`document.querySelector("select[name=tracker]")`, "the trackers were read");
+	await expectFields(SHARED_FIELDS);
+	await page.tap(".mode-option:nth-child(2)");
+	await page.until(`document.querySelector("#branch-filter")`, "Existing branch's field showed");
+	await expectFields(FIELDS.existingBranch);
+});
+
+test.skipIf(browserPath === null)("the Files tab's search is 16px", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 3);
+	await page.until(`document.querySelector("[data-panel=files] input")`, "the Files tab showed");
+	await expectFields(FIELDS.files);
+});
+
+test.skipIf(browserPath === null)("Commit's message is 16px", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 2);
+	await page.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+	await page.tap("[data-action=open-commit]");
+	await screen("commit");
+	await expectFields(FIELDS.commit);
+});
+
+test.skipIf(browserPath === null)("the pull request sheet's title and description are 16px", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 4);
+	await page.until(`document.querySelector("[data-action-row=pull-request]")`, "the Actions tab showed");
+	await page.tap("[data-action-row=pull-request]");
+	await page.until(`document.querySelector("[data-sheet=pull-request]")`, "the sheet opened");
+	await expectFields(FIELDS.pullRequest);
+});
+
+test.skipIf(browserPath === null)("the Terminal screen's field, xterm's own hidden textarea, and the box to copy by hand are 16px", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 4);
+	await page.until(`document.querySelector("[data-action-row=shell]")`, "the Actions tab showed");
+	await page.tap("[data-action-row=shell]");
+	await screen("terminal");
+	await page.until(`document.querySelector(".xterm-helper-textarea")`, "xterm opened");
+	await page.tap(".xterm-screen");
+	await expectFields(FIELDS.terminal);
+	// A long press on the first text drawn selects a word, and Copy, which this browser blocks, shows the box.
+	const word = `[...document.querySelectorAll(".xterm-rows span")].find(span => /\\w{2}/.test(span.textContent))`;
+	await page.until(word, "the terminal drew text");
+	const at = await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${word}.getBoundingClientRect(); return { x: box.left + 12, y: box.top + box.height / 2 }; })()`);
+	await page.finger.down(at);
+	await page.until(`document.querySelector(".selection-bar")`, "the long press selected text");
+	await page.finger.up();
+	await page.tap(".selection-bar [data-action=copy]");
+	await page.until(`document.querySelector("[data-copy-box]")`, "the box to copy by hand showed");
+	await expectFields(FIELDS.copyByHand);
+});
+
+test.skipIf(browserPath === null)("Settings' dictation box is 16px", async () => {
+	const page = await openWorkspace();
+	await page.tap("[data-open=settings]");
+	await screen("settings");
+	await phone!.until(`document.querySelector("[data-dictation=settings]")`, "the dictation rows showed");
+	await expectFields(FIELDS.settings);
+});
+
+test.skipIf(browserPath === null)("a field with no class of its own is 16px, so a field added later is too", async () => {
+	await openWelcome();
+	const sizes = await phone!.evaluate<number[]>(`["textarea", "select", "input"].map(tag => {
+		const element = document.body.appendChild(document.createElement(tag));
+		return parseFloat(getComputedStyle(element).fontSize);
+	})`);
+	expect(sizes).toEqual([16, 16, 16]);
+});
+
+test.skipIf(browserPath === null)("the viewport still lets a pinch zoom", async () => {
+	await openWelcome();
+	const content = await phone!.evaluate<string>(`document.querySelector("meta[name=viewport]").content`);
+	expect(content).not.toContain("maximum-scale");
+	expect(content).not.toContain("user-scalable");
+});

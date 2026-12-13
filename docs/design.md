@@ -4129,6 +4129,10 @@ logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
 the status bar and home indicator with the safe-area insets. Tap targets are
 at least 44px, except the 36px Disconnect button in Settings the design asks
 for (issue 808).
+Every text field on the phone is 16px (the page's one rule for `input`,
+`textarea`, and `select`, including xterm's own hidden textarea), because
+iPhone zooms the page when a field with smaller text takes focus (issue 859);
+pinch zoom stays on.
 
 Turned sideways (issue 862; at most 500px high), every screen keeps its parts
 and its order, laid out for little height:
@@ -4147,7 +4151,7 @@ and its order, laid out for little height:
 - Sheets are centered, with at most 560px of content, clear of the notch, and
   up to 12px from the top of the screen.
 - Commit and New worktree stay one scrolling column, and the message box
-  keeps its 88px.
+  keeps its 106px.
 
 Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 
@@ -4356,7 +4360,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   one per entry of the Changes list, each at least 44px tall with a 1px `line`
   divider. A row has an 18px box in the `ahead` accent, then the path in mono
   at 13px, with its group ("Staged", "Unstaged", and so on) in 11px `text3`
-  under it. Then "Message" in 13px `text2` and an 88px field in Geist 14px, on
+  under it. Then "Message" in 13px `text2` and a 106px field in Geist 16px, on
   `bgRaised` with a 1px `line` border and 10px radius. "Runs on the desktop" is
   in 13px `text2`, and the commands sit in a box of Geist Mono 12px at line
   height 1.6 on `bgPane`, with 10px radius, one line per command. A failure

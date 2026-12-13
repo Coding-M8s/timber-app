@@ -87,7 +87,7 @@ test.skipIf(browserPath === null)("Commit shows the files, the message, and the 
 	expect(await style(".commit-file input")).toMatchObject({ height: "18px" });
 	expect(await style(".commit-files")).toMatchObject({ radius: "12px", padding: "4px 14px" });
 	expect(await style(".commit-path")).toMatchObject({ size: "13px" });
-	expect(await style(".commit-message")).toMatchObject({ height: "88px", radius: "10px", size: "14px" });
+	expect(await style(".commit-message")).toMatchObject({ height: "106px", radius: "10px", size: "16px" });
 	expect(await style(".commands")).toMatchObject({ size: "12px", radius: "10px" });
 	expect(await style("[data-action=commit]")).toMatchObject({ height: "48px", radius: "12px" });
 	const accent = await phone!.evaluate<string[]>(`(() => {
