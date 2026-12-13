@@ -15570,3 +15570,72 @@ installed Timber. The full suite was not run.
 - tests/phone-sideways-browser.test.ts: Files and File stay clear of the notch
   and the home bar, and keep their place through turns.
 - Not tried on a real iPhone or Android phone.
+
+## Issue 825: phones pushed when an agent finishes and when a terminal rings its bell
+
+Two more Notify phones settings under "Let phones connect", each its own
+switch and off by default: "Notify phones when an agent finishes" (Done only,
+`notifyDone` in `phone.json`) and "Notify phones when a terminal rings its
+bell" (`notifyBell`). `readPush` says `enabled` while Let phones connect is on
+with any of the three. Done goes through the phones' alert runner, with the
+agent's message dropped (`withoutDoneMessage`); a bell has its own limiter
+(`createBellLimiter`), topic (`<session>:bell`), payload `kind: "bell"`, and
+notification tag.
+
+- `bun run test tests/phone-push.test.ts tests/phone-push-notice.test.ts
+  tests/phone-push-state.test.ts tests/phone-pairing.test.ts
+  tests/phone-bridge.test.ts tests/phone-mock.test.ts
+  tests/program-status.test.ts tests/session-host-alerts.test.ts
+  tests/terminals.test.ts tests/terminals-kept.test.ts
+  tests/phone-section.test.tsx tests/store.test.ts
+  tests/settings-search-format.test.ts tests/status-alerts.test.ts
+  tests/status-files.test.ts tests/alert-actions.test.ts
+  tests/terminals-windows.test.ts`: 610 pass, 15 skip, 0 fail across 17 files.
+  After two small refactors (`describeBell` in `src/shared/status-notices.ts`
+  and one helper in `src/bun/phone-pairing.ts`), `bun run test` on the
+  twelve files that cover them (phone-push, phone-push-notice,
+  phone-push-state, phone-pairing, phone-bridge, phone-mock, program-status,
+  session-host-alerts, phone-section, settings-search-format, status-alerts,
+  phone-format): 332 pass, 0 fail.
+- After those refactors, `bun run test` on tests/terminals.test.ts,
+  tests/terminals-kept.test.ts, tests/store.test.ts,
+  tests/status-files.test.ts, tests/alert-actions.test.ts,
+  tests/phone-push.test.ts, tests/phone-pairing.test.ts,
+  tests/phone-section.test.tsx, tests/settings-search-browser.test.ts, and
+  tests/phone-screens-browser.test.ts: 397 pass, 0 fail across 10 files.
+- What the tests check: `phoneAlertSettings` for each switch combination; a
+  Done push once, with no message and "In feat-login: Done", and a Needs you
+  push byte for byte as before; a second Done inside 10 seconds is not
+  pushed; nothing is pushed for Done or a bell with their switches off; a
+  bell with only its switch on; a second bell inside 10 seconds is dropped
+  and one after it is sent, another session being independent; the bell's
+  topic differs from Needs you's, and its tag is `<session>:bell`; scanner
+  bells (bare, split, OSC-terminated, an OSC split at every point); a
+  resync of a kept session and an adopted session's replay do not ring; a
+  real `/bin/sh` session's `printf '\a'` calls `onBell` and an OSC title does
+  not; `phone.json` defaults, persistence, and malformed values; `readPush`
+  `enabled` for any one trigger; the three settings rows; the mock engine.
+- `bun run typecheck`: passed.
+- Follow-up: `notify(notice, "bell")` sends nothing with the bell switch off
+  even with the other two on, and `setNotifyFor` holds the trigger check and
+  dispatch. `bun run test tests/phone-push.test.ts tests/phone-pairing.test.ts
+  tests/phone-bridge.test.ts`: 154 pass, 0 fail.
+- `bun run check:fallow:quick`: no issues. (A first run found `folderName`
+  exported from two files; the bell's words are now `describeBell`.)
+- `bunx --no-install fallow audit --base origin/main`: exit 0. Its two
+  duplicate groups are in `src/mainview/store/store.ts` away from this change,
+  and it reported one worsened function, `parseFile` in
+  `src/bun/phone-pairing.ts`, before the three switches' check was moved
+  into a helper; after it, none.
+- An existing test changed meaning: in tests/program-status.test.ts, a BEL
+  right after a CAN that cancelled an OSC is now a bell, since it is outside
+  any sequence.
+
+Known limits: a BEL inside a DCS, APC, PM, or SOS string is still a bell, since
+the scanner does not follow those strings and following them would change how
+existing sequences are read. Nothing is pushed while the app is closed.
+
+Not tried on a real phone: no push was sent to a phone's push service, so
+the Done and bell notifications, their tags on Android and iPhone, and the
+replacement behavior of the new topic were not seen, only decrypted in tests.
+Settings, Phone was not looked at in the running app.

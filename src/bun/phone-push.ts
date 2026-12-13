@@ -1,8 +1,10 @@
 import { hostname } from "node:os";
 import type { PhonePushPayload } from "../shared/phone/push";
 import { defaultStateSounds } from "../shared/sound-setting";
-import type { AlertSettings, StatusNotice } from "../shared/status-notices";
-import type { PhonePairing } from "./phone-pairing";
+import { alertStatus } from "../shared/session-status";
+import { type AlertSettings, type AlertState, NOTICE_INTERVAL_MILLISECONDS, type StatusNotice, describeBell } from "../shared/status-notices";
+import type { TerminalChange, TerminalSession } from "../shared/terminal";
+import { type PhonePairing, type PhoneSwitches, phonesNotified } from "./phone-pairing";
 import { sendPush } from "./web-push";
 
 /**
@@ -14,15 +16,57 @@ import { sendPush } from "./web-push";
  */
 
 /**
- * The alert settings the phones' own runner uses: only Needs you, only while Let phones connect and Notify phones
- * are both on, and never a sound.
+ * The alert settings the phones' own runner uses: Needs you and Done, each by its own switch, and only while Let
+ * phones connect is on and at least one of them is. Never a sound. A bell is not a status and has its own limiter.
  */
-export function phoneAlertSettings(pairing: Pick<PhonePairing, "enabled" | "notify">): AlertSettings {
-	return { notify: pairing.enabled() && pairing.notify(), notifyStates: ["needs-you"], sounds: defaultStateSounds() };
+export function phoneAlertSettings(pairing: Pick<PhoneSwitches, "enabled" | "notify" | "notifyDone">): AlertSettings {
+	const notifyStates: AlertState[] = [];
+	if (pairing.notify()) notifyStates.push("needs-you");
+	if (pairing.notifyDone()) notifyStates.push("done");
+	return { notify: pairing.enabled() && notifyStates.length > 0, notifyStates, sounds: defaultStateSounds() };
+}
+
+/**
+ * The change as the phones' runner should hear it: while the session's shown status is Done, without the root
+ * status's message, which can hold the program's own output, so a Done push says only "Done" (issue 825). Any other
+ * change is returned as it came, and the change is never altered: the desktop's alerts hear the original.
+ */
+export function withoutDoneMessage(change: TerminalChange): TerminalChange {
+	const session = change.session;
+	if (session === null || session.status === null || session.status.message === null) return change;
+	if (alertStatus(session).status.kind !== "done") return change;
+	return { ...change, session: { ...session, status: { ...session.status, message: null } } };
+}
+
+export interface BellLimiter {
+	/**
+	 * A session's terminal rang its bell. The notice to push, or null when bells are not wanted (`wanted` false, which
+	 * records nothing) or when this session's last bell was less than the interval ago: such a bell is dropped, not delayed.
+	 */
+	rang(session: Pick<TerminalSession, "id" | "name" | "path">, wanted: boolean, now: number): StatusNotice | null;
+	/** A session changed. One that is gone is forgotten. */
+	changed(change: TerminalChange): void;
+}
+
+/** At most one bell per session in `interval` milliseconds (issue 825). The notice holds only the session's name and its worktree's folder, never terminal output. */
+export function createBellLimiter(interval: number = NOTICE_INTERVAL_MILLISECONDS): BellLimiter {
+	const last = new Map<string, number>();
+	return {
+		rang(session, wanted, now) {
+			if (!wanted) return null;
+			const before = last.get(session.id);
+			if (before !== undefined && now - before < interval) return null;
+			last.set(session.id, now);
+			return describeBell(session);
+		},
+		changed(change) {
+			if (change.session === null) last.delete(change.id);
+		},
+	};
 }
 
 export interface PhonePushOptions {
-	pairing: Pick<PhonePairing, "enabled" | "notify" | "vapidKeys" | "pushTargets" | "setPush">;
+	pairing: Pick<PhonePairing, "vapidKeys" | "pushTargets" | "setPush"> & PhoneSwitches;
 	fetch: typeof fetch;
 	now: () => number;
 	/** Where a failed send is told, once per send, with no endpoint in it. */
@@ -34,8 +78,11 @@ export interface PhonePushOptions {
 }
 
 export interface PhonePusher {
-	/** Push every phone with a subscription about this notice. Does nothing unless both switches are on. Never throws. */
-	notify(notice: StatusNotice): Promise<void>;
+	/**
+	 * Push every phone with a subscription about this notice. Does nothing unless Let phones connect and a Notify
+	 * phones setting are on, and a bell also needs its own switch. A bell is sent as one, with its own topic. Never throws.
+	 */
+	notify(notice: StatusNotice, kind?: "bell"): Promise<void>;
 	/** Push one phone a test, whether or not Notify phones is on. Throws, in plain words, why it did not arrive. */
 	test(id: string): Promise<void>;
 }
@@ -63,11 +110,13 @@ export function createPhonePush(options: PhonePushOptions): PhonePusher {
 	}
 
 	return {
-		async notify(notice) {
-			if (!pairing.enabled() || !pairing.notify()) return;
-			const payload: PhonePushPayload = { v: 1, title: notice.title, body: notice.body, session: notice.session };
+		async notify(notice, kind) {
+			if (!phonesNotified(pairing) || (kind === "bell" && !pairing.notifyBell())) return;
+			const payload: PhonePushPayload = { v: 1, title: notice.title, body: notice.body, session: notice.session, ...kind === undefined ? {} : { kind } };
+			// A bell has its own topic, so it never replaces a Needs you push for the same session that the phone has not shown yet.
+			const topic = kind === "bell" ? `${notice.session}:bell` : notice.session;
 			await Promise.all(pairing.pushTargets().map(async ({ id, subscription }) => {
-				const outcome = await sendTo(id, subscription, payload, notice.session);
+				const outcome = await sendTo(id, subscription, payload, topic);
 				if (typeof outcome === "object") warn(`Timber could not push a phone: ${outcome.failed}`);
 				else if (outcome === "refused") warn("A phone's push service refused this desktop's token (403).");
 			}));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { describePhoneState, qrPath } from "../../phone-settings-format";
 import { useStore } from "../../store/react";
-import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "../../../shared/phone/settings";
+import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhoneTrigger } from "../../../shared/phone/settings";
 
 export interface PhoneSectionViewProps {
 	status: PhoneBridgeStatus;
@@ -21,8 +21,8 @@ export interface PhoneSectionViewProps {
 	onCopyLink: () => void;
 	onNewCode: () => void;
 	onRevoke: (id: string) => void;
-	/** Notify phones when an agent needs the person, or stop. */
-	onNotify: (enabled: boolean) => void;
+	/** Notify phones for one trigger (an agent needs the person, an agent finishes, a terminal rings its bell), or stop. */
+	onNotify: (trigger: PhoneTrigger, enabled: boolean) => void;
 	/** Send a test notification to a phone that has them on. */
 	onTest: (id: string) => void;
 }
@@ -65,15 +65,29 @@ function SwitchRow({ status, onToggle }: Pick<PhoneSectionViewProps, "status" | 
 	);
 }
 
-/** Notify phones: a check under Let phones connect, which it needs, and what a phone does to turn its own notifications on. */
-function NotifyRow({ status, onNotify }: Pick<PhoneSectionViewProps, "status" | "onNotify">) {
+/** Each trigger's field in the status and its label, in the order Settings lists them. */
+const NOTIFY_ROWS: readonly { trigger: PhoneTrigger; field: "notify" | "notifyDone" | "notifyBell"; label: string }[] = [
+	{ trigger: "needs-you", field: "notify", label: "Notify phones when an agent needs you" },
+	{ trigger: "done", field: "notifyDone", label: "Notify phones when an agent finishes" },
+	{ trigger: "bell", field: "notifyBell", label: "Notify phones when a terminal rings its bell" },
+];
+
+/** One Notify phones check: its own switch, which needs Let phones connect. */
+function NotifyCheck({ status, onNotify, row }: Pick<PhoneSectionViewProps, "status" | "onNotify"> & { row: typeof NOTIFY_ROWS[number] }) {
 	const notifyId = useId();
 	return (
+		<label className="phone-switch-label" htmlFor={notifyId}>
+			<input id={notifyId} type="checkbox" className="phone-checkbox" checked={status[row.field]} disabled={!status.enabled} onChange={event => onNotify(row.trigger, event.currentTarget.checked)} />
+			<span>{row.label}</span>
+		</label>
+	);
+}
+
+/** Notify phones: three checks under Let phones connect, which they need, and what a phone does to turn its own notifications on. */
+function NotifyRow({ status, onNotify }: Pick<PhoneSectionViewProps, "status" | "onNotify">) {
+	return (
 		<div className="phone-switch">
-			<label className="phone-switch-label" htmlFor={notifyId}>
-				<input id={notifyId} type="checkbox" className="phone-checkbox" checked={status.notify} disabled={!status.enabled} onChange={event => onNotify(event.currentTarget.checked)} />
-				<span>Notify phones when an agent needs you</span>
-			</label>
+			{NOTIFY_ROWS.map(row => <NotifyCheck key={row.trigger} status={status} onNotify={onNotify} row={row} />)}
 			<p className="phone-copy">A phone turns notifications on in its own Timber page, opened from the HTTPS address and added to the home screen.</p>
 		</div>
 	);
@@ -171,7 +185,7 @@ export function PhoneSectionView({ status, offer, phones, now, problem, note = n
 	);
 }
 
-const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false };
+const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -281,7 +295,10 @@ function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>,
 	return {
 		note,
 		onToggle: (enabled: boolean) => change("Could not change the phone bridge", { ...status, enabled }, () => store.setPhoneBridge({ enabled })),
-		onNotify: (enabled: boolean) => change("Could not change phone notifications", { ...status, notify: enabled }, () => store.setPhoneNotify({ enabled })),
+		onNotify: (trigger: PhoneTrigger, enabled: boolean) => {
+			const field = NOTIFY_ROWS.find(row => row.trigger === trigger)!.field;
+			return change("Could not change phone notifications", { ...status, [field]: enabled }, () => store.setPhoneNotify({ trigger, enabled }));
+		},
 		onTest: (id: string) =>
 			act("Could not send the test", async () => {
 				await store.testPhoneNotify({ id });

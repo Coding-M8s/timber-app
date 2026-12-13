@@ -385,7 +385,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await phone!.evaluate(`(() => {
 			const row = document.querySelector("[data-screen=settings] [data-push]");
 			return [row.querySelector(".push-title").textContent, row.querySelector(".push-note").textContent, row.querySelector(".switch"), row.querySelectorAll("button").length];
-		})()`)).toEqual(["Notify this phone", "Turn on Notify phones when an agent needs you in Settings, Phone on the desktop.", null, 0]);
+		})()`)).toEqual(["Notify this phone", "Turn on a Notify phones setting in Settings, Phone on the desktop.", null, 0]);
 		// Settings scrolls inside itself: the page stays the window's height, and its rows reach the bottom of the screen.
 		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
 		expect(await phone!.evaluate(`document.querySelector("[data-screen=settings] .scroller").getBoundingClientRect().bottom === window.innerHeight`)).toBe(true);

@@ -60,7 +60,7 @@ import type { TimberConnectionCheckRequest, TimberSettingsRequest, TimberSetting
 import type { DoneApplyRequest, DonePreviewRequest } from "./timber-done";
 import type { UninstallRequest } from "./uninstall";
 import type { AppUpdateInstallRequest, AppUpdateState } from "./app-update";
-import type { PairedPhone, PhoneBridgeStatus } from "./phone/settings";
+import type { PairedPhone, PhoneBridgeStatus, PhoneTrigger } from "./phone/settings";
 
 /** What the engine answers for a request, so the bridge and the contract cannot drift apart. */
 type Answer<Name extends keyof Engine> = Awaited<ReturnType<Engine[Name]>>;
@@ -296,7 +296,7 @@ export type AppRPC = {
 			installAppUpdate: { params: AppUpdateInstallRequest; response: Answer<"installAppUpdate"> };
 			phoneBridgeStatus: { params: {}; response: Answer<"phoneBridgeStatus"> };
 			setPhoneBridge: { params: { enabled: boolean }; response: Answer<"setPhoneBridge"> };
-			setPhoneNotify: { params: { enabled: boolean }; response: Answer<"setPhoneNotify"> };
+			setPhoneNotify: { params: { trigger: PhoneTrigger; enabled: boolean }; response: Answer<"setPhoneNotify"> };
 			testPhoneNotify: { params: { id: string }; response: Answer<"testPhoneNotify"> };
 			newPhoneOffer: { params: {}; response: Answer<"newPhoneOffer"> };
 			listPhones: { params: {}; response: Answer<"listPhones"> };

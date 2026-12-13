@@ -1,3 +1,7 @@
+/** The moments a phone can be pushed for (issue 825): an agent needs the person, an agent finished, or a terminal rang its bell. */
+export const PHONE_TRIGGERS = ["needs-you", "done", "bell"] as const;
+export type PhoneTrigger = typeof PHONE_TRIGGERS[number];
+
 /** What the desktop says about its phone bridge, for Settings, Phone. */
 export interface PhoneBridgeStatus {
 	enabled: boolean;
@@ -14,6 +18,10 @@ export interface PhoneBridgeStatus {
 	secureProblem: string | null;
 	/** Whether phones are pushed when an agent needs the person (issue 460). */
 	notify: boolean;
+	/** Whether phones are pushed when an agent finishes (issue 825). */
+	notifyDone: boolean;
+	/** Whether phones are pushed when a terminal rings its bell (issue 825). */
+	notifyBell: boolean;
 }
 
 /** The one-time pairing link, shown as a QR code. */

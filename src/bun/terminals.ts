@@ -142,6 +142,11 @@ export interface TerminalDependencies {
 	onPart?: (output: TerminalOutput) => void;
 	/** Hears every session that started, ended, or is gone. */
 	onChange: (change: TerminalChange) => void;
+	/**
+	 * Hears a bell a live session's program rang (a BEL outside any sequence), for the phone push (issue 825). Not heard
+	 * for output read again from what a kept session held, which is old, nor for a session that is gone.
+	 */
+	onBell?: (session: TerminalSession) => void;
 	/** The environment the app was started with. The shell gets it as `sessionEnvironment` changes it. */
 	environment?: Record<string, string | undefined>;
 	/**
@@ -779,7 +784,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, onBell, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -856,7 +861,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.pasteMode.scan(text);
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
 		takeChop(live);
-		for (const event of live.scanner.scan(text)) takeEvent(live, event);
+		for (const event of live.scanner.scan(text)) takeEvent(live, event, true);
 		live.pending += text;
 		if (live.prompt !== null) considerPrompt(live);
 	}
@@ -870,10 +875,18 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		else waitForChop(live, Math.min(chopQuietMilliseconds, live.chop.deadline - Date.now()));
 	}
 
-	/** Take one status sequence read out of a session's output: answer a probe, or apply a report, a prompt, or a reset. */
-	function takeEvent(live: Live, event: StatusEvent): void {
+	/**
+	 * Take one status sequence read out of a session's output: answer a probe, or apply a report, a prompt, or a reset.
+	 * A bell is no status: it touches no record, and rings only when `printed` is true, output as it printed, never when
+	 * the output is read again from what a kept session held.
+	 */
+	function takeEvent(live: Live, event: StatusEvent, printed: boolean): void {
 		if (event.type === "probe") {
 			answerProbe(live);
+			return;
+		}
+		if (event.type === "bell") {
+			if (printed && sessions.get(live.session.id) === live) onBell?.({ ...live.session });
 			return;
 		}
 		// A report from the stream says the program reports natively; a new prompt or a reset ends that, as it ends the records.
@@ -1830,7 +1843,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.native = false;
 		live.pasteMode.reset();
 		live.pasteMode.scan(text);
-		for (const event of live.scanner.scan(text)) takeEvent(live, event);
+		for (const event of live.scanner.scan(text)) takeEvent(live, event, false);
 		const seq = live.scrollback.append(text);
 		live.undrawn = [];
 		live.undrawnSize = 0;

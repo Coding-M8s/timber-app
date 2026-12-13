@@ -51,7 +51,7 @@ describe("the Notify this phone row", () => {
 
 	test("says to turn it on at the desktop when the desktop's setting is off", () => {
 		expect(pushRow({ ok: true }, state({ enabled: false }), true)).toEqual({ kind: "desktop-off", reason: DESKTOP_OFF_REASON, steps: [] });
-		expect(DESKTOP_OFF_REASON).toContain("Notify phones when an agent needs you");
+		expect(DESKTOP_OFF_REASON).toBe("Turn on a Notify phones setting in Settings, Phone on the desktop.");
 	});
 
 	test("is on only when this phone holds a subscription and the desktop says it holds one", () => {

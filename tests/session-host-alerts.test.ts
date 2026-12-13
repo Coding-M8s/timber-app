@@ -53,6 +53,16 @@ describe("what the host reads out of a session's output", () => {
 		expect(tracker.status().root?.state).toBe("done");
 	});
 
+	test("a bell is read and ignored: it changes no record and is no native report (issue 825)", () => {
+		const { tracker, written } = trackerFor();
+		expect(tracker.take("beep\x07\r\n")).toBe(false);
+		expect(tracker.status()).toEqual({ root: null, children: [], native: false });
+		expect(tracker.take(report("state=working"))).toBe(true);
+		expect(tracker.take("\x07")).toBe(false);
+		expect(tracker.status()).toMatchObject({ root: { state: "working" }, native: true });
+		expect(written).toEqual([]);
+	});
+
 	test("answers a probe with the protocol's answer, at most once in the interval, and only while the program runs", () => {
 		let now = 1000;
 		const { tracker, written } = trackerFor({ now: () => now });

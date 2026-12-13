@@ -797,8 +797,10 @@ change them here first when they change.
   how long ago, with a 28px Revoke button outlined in the error color.
   "No phones paired yet." shows when the list is empty.
 - Under "Let phones connect", "Notify phones when an agent needs you" is a
-  checkbox (issue 460). It is off by default, disabled while Let phones
-  connect is off, and has the line "A phone turns notifications on in its own
+  checkbox (issue 460), followed by "Notify phones when an agent finishes" and
+  "Notify phones when a terminal rings its bell" (issue 825), each its own
+  switch. Each is off by default and disabled while Let phones connect is off.
+  One line follows all three: "A phone turns notifications on in its own
   Timber page, opened from the HTTPS address and added to the home screen."
   A paired phone with notifications on shows "Notifications on" after its
   state, and a "Send test" button, which sends one test notification.

@@ -5,8 +5,8 @@ import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../src/mainview/sh
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
-const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false };
-const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false };
+const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false };
+const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false };
 const OFFER = { link: "http://192.168.1.24:7420/#offer", wifiLink: "http://192.168.1.24:7420/#offer", code: "7K3Q-M9XD", expiresAt: NOW + 600_000 };
 const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
 const SECURE_OFFER = { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" };
@@ -118,6 +118,25 @@ describe("Settings, Phone", () => {
 		expect(on.match(/<input[^>]*>/g)!.filter(input => input.includes("checked")).length).toBe(2);
 		const enabledOnly = view({ status: ON });
 		expect(enabledOnly.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toEqual([]);
+	});
+
+	test("two more Notify phones checks sit under the first, off by default, disabled while phones may not connect, with the line once after all three (issue 825)", () => {
+		const labels = ["Notify phones when an agent needs you", "Notify phones when an agent finishes", "Notify phones when a terminal rings its bell"];
+		const off = view();
+		const line = "A phone turns notifications on in its own Timber page";
+		for (const [index, label] of labels.entries()) {
+			expect(off).toContain(label);
+			if (index > 0) expect(off.indexOf(label)).toBeGreaterThan(off.indexOf(labels[index - 1]!));
+		}
+		expect(off.indexOf(line)).toBeGreaterThan(off.indexOf(labels[2]!));
+		expect(off.split(line)).toHaveLength(2);
+		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(3);
+		const checked = (markup: string) => labels.filter(label => markup.includes(`checked=""/><span>${label}</span>`));
+		expect(checked(view({ status: { ...ON, notifyDone: true } }))).toEqual([labels[1]!]);
+		expect(checked(view({ status: { ...ON, notifyBell: true } }))).toEqual([labels[2]!]);
+		expect(checked(view({ status: { ...ON, notify: true } }))).toEqual([labels[0]!]);
+		expect(checked(view({ status: ON }))).toEqual([]);
+		expect(view({ status: ON }).match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toEqual([]);
 	});
 
 	test("a phone with notifications shows it and Send test, and one without shows neither", () => {

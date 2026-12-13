@@ -7744,14 +7744,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			try {
 				return await engine.phoneBridgeStatus();
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false };
+				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false };
 			}
 		},
 		async setPhoneBridge(request) {
 			try {
 				return await engine.setPhoneBridge(request);
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false };
+				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false };
 			}
 		},
 		// A failure is thrown, not made into a status: Settings keeps the status it shows (the bridge may be running) and says why.

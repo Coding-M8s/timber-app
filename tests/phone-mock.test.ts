@@ -5,7 +5,7 @@ import { readOffer } from "../src/shared/phone/offer";
 describe("the mock engine's phone bridge", () => {
 	test("is off at first, runs at an address when switched on, and makes offers only then", async () => {
 		const engine = createMockEngine();
-		expect(await engine.phoneBridgeStatus()).toEqual({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false });
+		expect(await engine.phoneBridgeStatus()).toEqual({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false });
 		expect(engine.newPhoneOffer()).rejects.toThrow("The phone bridge is not running. Turn on Let phones connect first.");
 		const on = await engine.setPhoneBridge({ enabled: true });
 		expect(on).toMatchObject({ enabled: true, running: true, address: "192.168.1.24:7420" });
@@ -58,7 +58,7 @@ describe("the mock engine's phone bridge", () => {
 		const stop = engine.onPhoneStatusChanged(status => heard.push(status.secureAddress));
 		await engine.setPhoneBridge({ enabled: true });
 		engine.setMockPhoneSecure("desk.tail1234.ts.net:7420");
-		expect(await engine.phoneBridgeStatus()).toMatchObject({ secureAddress: "desk.tail1234.ts.net:7420", secureProblem: null, notify: false });
+		expect(await engine.phoneBridgeStatus()).toMatchObject({ secureAddress: "desk.tail1234.ts.net:7420", secureProblem: null, notify: false, notifyDone: false, notifyBell: false });
 		const offer = await engine.newPhoneOffer();
 		expect(offer.link.startsWith("https://desk.tail1234.ts.net:7420/#")).toBe(true);
 		expect(offer.wifiLink?.startsWith("http://192.168.1.24:7420/#")).toBe(true);
@@ -73,7 +73,7 @@ describe("the mock engine's phone bridge", () => {
 	test("notifications: a switch the status shows, a test only for a phone with push, and push shown in the list", async () => {
 		const engine = createMockEngine();
 		expect((await engine.phoneBridgeStatus()).notify).toBe(false);
-		expect((await engine.setPhoneNotify({ enabled: true })).notify).toBe(true);
+		expect((await engine.setPhoneNotify({ trigger: "needs-you", enabled: true })).notify).toBe(true);
 		expect((await engine.phoneBridgeStatus()).notify).toBe(true);
 		const id = engine.pairMockPhone("iPhone");
 		expect(await engine.listPhones()).toMatchObject([{ id, push: false }]);
@@ -85,6 +85,14 @@ describe("the mock engine's phone bridge", () => {
 		expect(await engine.listPhones()).toMatchObject([{ id, push: true }]);
 		await engine.testPhoneNotify({ id });
 		expect(engine.testPhoneNotify({ id: "nobody" })).rejects.toThrow("This phone has not turned on notifications.");
-		expect((await engine.setPhoneNotify({ enabled: false })).notify).toBe(false);
+		expect((await engine.setPhoneNotify({ trigger: "needs-you", enabled: false })).notify).toBe(false);
+	});
+
+	test("each trigger is its own switch, off by default (issue 825)", async () => {
+		const engine = createMockEngine();
+		expect(await engine.phoneBridgeStatus()).toMatchObject({ notify: false, notifyDone: false, notifyBell: false });
+		expect(await engine.setPhoneNotify({ trigger: "done", enabled: true })).toMatchObject({ notify: false, notifyDone: true, notifyBell: false });
+		expect(await engine.setPhoneNotify({ trigger: "bell", enabled: true })).toMatchObject({ notify: false, notifyDone: true, notifyBell: true });
+		expect(await engine.setPhoneNotify({ trigger: "done", enabled: false })).toMatchObject({ notify: false, notifyDone: false, notifyBell: true });
 	});
 });

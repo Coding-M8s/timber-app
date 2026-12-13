@@ -66,13 +66,49 @@ describe("scanning output", () => {
 		expect(scanAll("\x1b]0;title\x07\x1b[31mred\x1b[0m\x1b]8;;https://x\x1b\\link\x1b]8;;\x1b\\")).toEqual([]);
 	});
 
+	test("a bare BEL is a bell, though the text has no ESC (issue 825)", () => {
+		expect(scanAll("\x07")).toEqual([{ type: "bell" }]);
+		expect(scanAll("error: not found\x07\r\n")).toEqual([{ type: "bell" }]);
+		expect(scanAll("a\x07b\x07")).toEqual([{ type: "bell" }, { type: "bell" }]);
+		expect(scanAll("plain output", "more output\r\n")).toEqual([]);
+	});
+
+	test("a BEL after a sequence is a bell, and a BEL that ends an OSC is not", () => {
+		expect(scanAll("\x1b[31mred\x1b[0m\x07")).toEqual([{ type: "bell" }]);
+		expect(scanAll("\x1b]0;title\x07")).toEqual([]);
+		expect(scanAll("\x1b]0;title\x07\x07")).toEqual([{ type: "bell" }]);
+		expect(scanAll("\x1b]133;A\x07")).toEqual([{ type: "prompt" }]);
+		expect(scanAll(report("state=done", "\x07"))).toHaveLength(1);
+	});
+
+	test("an OSC ended by BEL is no bell however it is split across chunks, and a bell after it still is", () => {
+		const text = "\x1b]0;title\x07";
+		for (let at = 0; at <= text.length; at += 1) expect(scanAll(text.slice(0, at), text.slice(at))).toEqual([]);
+		const rung = `${text}\x07`;
+		for (let at = 0; at <= rung.length; at += 1) expect(scanAll(rung.slice(0, at), rung.slice(at))).toEqual([{ type: "bell" }]);
+		// The BEL alone in the chunk that follows an OSC left open is its end.
+		expect(scanAll("\x1b]0;ti", "\x07")).toEqual([]);
+		expect(scanAll("\x1b]0;ti", "\x07\x07")).toEqual([{ type: "bell" }]);
+		expect(scanAll("\x1b", "\x07")).toEqual([]);
+	});
+
+	test("a bell changes no record, whichever program reported", () => {
+		const records = createStatusRecords();
+		const [working] = scanAll(report("state=working"));
+		records.apply(working!);
+		expect(records.apply({ type: "bell" })).toBe(false);
+		expect(records.root()).toMatchObject({ state: "working" });
+		expect(records.size()).toBe(1);
+	});
+
 	test("an escape other than ST inside an OSC ends it unread, and starts its own sequence", () => {
 		expect(scanAll(`\x1b]7501;state=working\x1b${report("state=done")}`).map(event => event.type === "report" && event.report?.state)).toEqual(["done"]);
 		expect(scanAll("\x1b]7501;state=working\x1bc")).toEqual([{ type: "reset" }]);
 	});
 
 	test("CAN and SUB cancel a sequence", () => {
-		expect(scanAll("\x1b]7501;state=working\x18\x07", "\x1b]7501;state=done\x1a\x1b\\")).toEqual([]);
+		// The BEL after a CAN is outside any sequence, so it is a bell (issue 825); it ends nothing.
+		expect(scanAll("\x1b]7501;state=working\x18\x07", "\x1b]7501;state=done\x1a\x1b\\")).toEqual([{ type: "bell" }]);
 	});
 
 	test("a report over 4096 bytes is dropped whole, and the next one is read", () => {
