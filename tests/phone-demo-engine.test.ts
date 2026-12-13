@@ -105,3 +105,28 @@ test("the demo answers the file browser's calls with a tree, an ignored entry, a
 	expect(await engine.readImageFile({ ...place, path: "logo.png" })).toMatchObject({ outcome: "read", content: { kind: "image", type: "png" } });
 	expect(await engine.readWorktreeFile({ ...place, path: "../x" })).toMatchObject({ outcome: "outside" });
 });
+
+test("the demo takes files in memory: parts must follow one another, a whole file may be sent once, and a dropped one cannot", async () => {
+	const engine = await createDemoEngine();
+	const [agent] = await engine.listTerminals();
+	const a = await engine.startUpload({ name: "a.png", size: 6 });
+	const b = await engine.startUpload({ name: "b.txt", size: 2 });
+	expect(a.id).not.toBe(b.id);
+	await engine.uploadPart({ id: a.id, offset: 0, data: btoa("abc") });
+	await expect(engine.uploadPart({ id: a.id, offset: 0, data: btoa("abc") })).rejects.toThrow("does not follow");
+	await expect(engine.uploadPart({ id: a.id, offset: 3, data: btoa("defgh") })).rejects.toThrow("does not follow");
+	expect(await engine.sendUploads({ session: agent!.id, text: "", ids: [a.id] })).toMatchObject({ outcome: "refused" });
+	await engine.uploadPart({ id: a.id, offset: 3, data: btoa("def") });
+	await engine.uploadPart({ id: b.id, offset: 0, data: btoa("hi") });
+	await engine.dropUpload(b.id);
+	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [a.id, b.id] })).toMatchObject({ outcome: "refused" });
+	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [a.id] })).toEqual({ outcome: "pasted" });
+	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [a.id] })).toMatchObject({ outcome: "refused" });
+	await expect(engine.uploadPart({ id: "demo-upload-99", offset: 0, data: btoa("a") })).rejects.toThrow("not being sent");
+});
+
+test("the demo refuses a name or size the desktop would", async () => {
+	const engine = await createDemoEngine();
+	await expect(engine.startUpload({ name: "a/b", size: 1 })).rejects.toThrow("name cannot be used");
+	await expect(engine.startUpload({ name: "a", size: 0 })).rejects.toThrow("empty");
+});

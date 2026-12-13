@@ -19,7 +19,9 @@ import {
 } from "../shared/phone/secure-channel";
 import type { PhoneBridgeStatus, PhoneOffer } from "../shared/phone/settings";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
+import type { PhoneUploads } from "../shared/phone/uploads";
 import { type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
+import type { PhoneUploadStore } from "./phone-uploads";
 
 /**
  * The phone bridge (see docs/phone.md): an http server for the built phone
@@ -46,6 +48,12 @@ import { type PhonePairing, phonesNotified, sameSubscription } from "./phone-pai
  * as wide as the widest phone asks, or the window's pane, whichever is more,
  * and the columns go back when the phone gives them up, stops following,
  * disconnects, is removed, or goes quiet (`PHONE_IDLE_SECONDS`).
+ *
+ * A phone may attach files (issue 866): its calls are answered here, at once,
+ * from the store (./phone-uploads.ts), and only while this socket is the one
+ * the phone is connected on and the phone is still paired, so a call queued
+ * behind a removal does nothing. A socket's closing drops the files it began
+ * that are not whole; finished ones wait for the phone to come back.
  */
 
 /**
@@ -107,6 +115,8 @@ export interface PhoneBridgeOptions {
 	held?: () => string[] | null;
 	/** The terminal sessions, for following them. Without it, every subscribe answers that the session is gone. */
 	terminals?: PhoneTerminalSource;
+	/** The files phones attach (issue 866). Without it, every upload call answers that attaching is not available. */
+	uploads?: PhoneUploadStore;
 	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
 	outputLimit?: number;
 	bufferedAmount?: (deviceId: string) => number;
@@ -529,34 +539,68 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return true;
 	}
 
+	/** Set the columns this phone lends a terminal it follows, or with null take them back. */
+	function widen(socket: Socket, { id, cols }: PhoneParams<"widenTerminal">): void {
+		const subscription = socket.data.subscriptions.get(id);
+		if (!subscription) throw new Error("This phone is not following that terminal.");
+		subscription.lent = cols;
+		settleLending([id]);
+	}
+
+	/** The store for a phone's file calls, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
+	function uploadsFor(socket: Socket): PhoneUploadStore {
+		if (options.uploads === undefined) throw new Error("Attaching files is not available on this desktop.");
+		const id = socket.data.deviceId;
+		if (connected.get(id) !== socket || pairing.device(id) === null) throw new Error("This phone is not connected. Connect again to attach files.");
+		return options.uploads;
+	}
+
+	/** A phone's call about its files: what it answers. Throws the reason when it may not be. */
+	function answerUpload(socket: Socket, method: keyof PhoneUploads, params: unknown): unknown {
+		const store = uploadsFor(socket);
+		const { deviceId } = socket.data;
+		switch (method) {
+			case "startUpload":
+				return store.start(deviceId, socket, params as PhoneParams<"startUpload">);
+			case "uploadPart":
+				store.part(deviceId, socket, params as PhoneParams<"uploadPart">);
+				return null;
+			case "dropUpload":
+				store.drop(deviceId, params as PhoneParams<"dropUpload">);
+				return null;
+			case "sendUploads":
+				return store.send(deviceId, params as PhoneParams<"sendUploads">);
+		}
+	}
+
 	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
 	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
-		if (method === "unsubscribeTerminal") {
-			endSubscriptions(socket, [params as string]);
-			return reply({ id: request, result: null });
-		}
-		if (method === "answerShown") return reply({ id: request, result: answerShown(socket, params as { ask: number; shown: boolean }) });
 		try {
-			if (method === "seeTerminal") {
-				onSeen?.(params as string);
-				return reply({ id: request, result: null });
+			switch (method) {
+				case "unsubscribeTerminal":
+					endSubscriptions(socket, [params as string]);
+					return reply({ id: request, result: null });
+				case "answerShown":
+					return reply({ id: request, result: answerShown(socket, params as { ask: number; shown: boolean }) });
+				case "seeTerminal":
+					onSeen?.(params as string);
+					return reply({ id: request, result: null });
+				case "readPush":
+					return reply({ id: request, result: readPush(socket) });
+				case "setPush": {
+					const changed = setPush(socket, params as PushSubscriptionData | null);
+					reply({ id: request, result: null });
+					if (changed) onChange?.();
+					return;
+				}
+				case "widenTerminal":
+					widen(socket, params as PhoneParams<"widenTerminal">);
+					return reply({ id: request, result: null });
+				case "subscribeTerminal":
+					return reply({ id: request, result: subscribe(socket, params as string) });
+				default:
+					return reply({ id: request, result: answerUpload(socket, method, params) });
 			}
-			if (method === "readPush") return reply({ id: request, result: readPush(socket) });
-			if (method === "setPush") {
-				const changed = setPush(socket, params as PushSubscriptionData | null);
-				reply({ id: request, result: null });
-				if (changed) onChange?.();
-				return;
-			}
-			if (method === "widenTerminal") {
-				const { id, cols } = params as PhoneParams<"widenTerminal">;
-				const subscription = socket.data.subscriptions.get(id);
-				if (!subscription) throw new Error("This phone is not following that terminal.");
-				subscription.lent = cols;
-				settleLending([id]);
-				return reply({ id: request, result: null });
-			}
-			reply({ id: request, result: subscribe(socket, params as string) });
 		} catch (error) {
 			reply({ id: request, error: messageOf(error) });
 		}
@@ -750,6 +794,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			settleAsks(socket);
 			waiting.delete(socket);
 			if (socket.data.timer) clearTimeout(socket.data.timer);
+			// Replaced or not, the files this socket began that are not whole can never be finished.
+			options.uploads?.closed(socket);
 			if (connected.get(socket.data.deviceId) === socket) {
 				connected.delete(socket.data.deviceId);
 				touch(socket.data.deviceId);
@@ -835,6 +881,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		revoke(id) {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;
+			options.uploads?.forget(id);
 			if (socket) {
 				endSubscriptions(socket);
 				stopCatching(socket);
@@ -847,6 +894,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		},
 		stop() {
 			stopped = true;
+			options.uploads?.stopped();
 			for (const socket of waiting) if (socket.data.timer) clearTimeout(socket.data.timer);
 			waiting.clear();
 			for (const [id, socket] of connected) {

@@ -5,6 +5,7 @@ import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktree
 import { readFileListParams, readFileParams, readFolderParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
+import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
 import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
 
 /**
@@ -191,6 +192,11 @@ export const PHONE_METHODS = {
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, params: none },
 	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },
+	// Issue 866: files attached on the phone. The bridge answers them, since each belongs to the phone that sent it.
+	startUpload: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadStartParams, params) },
+	uploadPart: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadPartParams, params) },
+	dropUpload: { kind: "socket", writes: true, params: path },
+	sendUploads: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadSendParams, params) },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
@@ -296,7 +302,7 @@ export interface PhonePush {
 }
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

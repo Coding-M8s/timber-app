@@ -14,8 +14,9 @@ import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
-	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark,
+	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste,
 } from "../shared/terminal";
+import { shellQuote } from "../shared/shell-quote";
 import { recordsForWindow, withWorkingSince } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
@@ -288,6 +289,19 @@ export interface TerminalSessions {
 	 * a prompt of its own, which may be on a first-run screen.
 	 */
 	sendPrompt(id: string, repository: string, worktreePath: string, text: string): PasteResult;
+	/**
+	 * Type the paths of files a phone attached, and its text, into a running
+	 * session (issue 866). Everything is checked before anything is written,
+	 * so a refusal writes nothing: the session is gone, still waiting for the
+	 * text it was started with, the text cannot be pasted (`pasteProblem`; a
+	 * blank text is fine), or an agent has not asked for bracketed paste.
+	 * An agent gets each path, quoted for a shell with a space after it, as a
+	 * bracketed paste of its own, then the text as one when it is not blank,
+	 * then Enter a moment later, as `sendPrompt` does: an agent opens a file
+	 * only when its path stands alone. Any other session gets one line, the
+	 * text and then the paths, and Enter, so `cat` and a file works.
+	 */
+	sendAttachments(id: string, paths: string[], text: string): PasteResult;
 	resize(id: string, cols: number, rows: number): void;
 	/**
 	 * A phone turned sideways lends a running session `cols` columns (issue 862), or with null gives them back. The
@@ -936,6 +950,45 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				onEntered?.(still);
 			}, promptEnterMilliseconds);
 		}
+		return { outcome: "pasted" };
+	}
+
+	/** The running session that can take text now, or why it cannot. An agent still waiting for the text it was started with may be on a first-run screen. */
+	function takingText(id: string): Live | Exclude<PasteResult, { outcome: "pasted" }> {
+		const live = sessions.get(id);
+		if (!live || live.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
+		return live.prompt === null ? live : { outcome: "not-ready", message: PROMPT_STILL_STARTING };
+	}
+
+	/** The text typed with a phone's files and each path's paste, or why nothing can be typed. Writes nothing. */
+	function attachmentPastes(paths: string[], text: string): { pastes: string[] } | { refused: string } {
+		const blank = text.trim() === "";
+		const problem = blank ? null : pasteProblem(text);
+		if (problem !== null) return { refused: problem };
+		const pastes = paths.map(path => `${shellQuote(path)} `);
+		for (const paste of pastes) {
+			const refused = pasteProblem(paste);
+			if (refused !== null) return { refused };
+		}
+		return { pastes: blank ? pastes : [...pastes, text] };
+	}
+
+	/** Type a phone's files into a running session (`sendAttachments`). */
+	function attach(live: Live, paths: string[], text: string): PasteResult {
+		const typed = attachmentPastes(paths, text);
+		if ("refused" in typed) return { outcome: "refused", message: typed.refused };
+		if (live.session.kind !== "agent") {
+			const line = [...(text.trim() === "" ? [] : [text]), ...paths.map(shellQuote)].join(" ");
+			return deliver(live, line, true);
+		}
+		if (!live.pasteMode.on()) return { outcome: "not-ready", message: PASTE_NOT_READY };
+		live.lastActive = now();
+		for (const paste of typed.pastes) live.process.write(bracketedPaste(paste));
+		// The Enter belongs to the program that got the pastes, not to a shell that took the session over.
+		const target = live.process;
+		setTimeout(() => {
+			if (sessions.get(live.session.id) === live && live.session.state.kind === "running" && live.process === target) live.process.write("\r");
+		}, promptEnterMilliseconds);
 		return { outcome: "pasted" };
 	}
 
@@ -2191,11 +2244,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			live.process.write(data);
 		},
 		paste(id, text) {
-			const live = sessions.get(id);
-			if (!live || live.session.state.kind !== "running") return { outcome: "gone", message: "The session has ended." };
-			// An agent still waiting for the text it was started with may be on a first-run screen.
-			if (live.prompt !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
-			return deliver(live, text, false);
+			const taking = takingText(id);
+			return "outcome" in taking ? taking : deliver(taking, text, false);
 		},
 		sendPrompt(id, repository, worktreePath, text) {
 			const live = sessions.get(id);
@@ -2203,6 +2253,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (live.session.kind !== "agent" || live.session.path !== worktreePath || live.session.repository !== repository) return { outcome: "not-agent", message: "That session is not an agent of this worktree." };
 			if (live.prompt !== null) return { outcome: "not-ready", message: PROMPT_STILL_STARTING };
 			return deliver(live, text, true);
+		},
+		sendAttachments(id, paths, text) {
+			const taking = takingText(id);
+			return "outcome" in taking ? taking : attach(taking, paths, text);
 		},
 		resize(id, cols, rows) {
 			const live = sessions.get(id);

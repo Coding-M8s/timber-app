@@ -146,8 +146,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	}
 
 	/** A write: one that was sent and got no answer says it may still have run, since the desktop runs on without the phone. */
-	function write(method: PhoneEngineMethod | PhoneSocketMethod, params: unknown): Promise<unknown> {
-		return call(method, params, writeTimeoutMs).catch((error: unknown) => {
+	function write(method: PhoneEngineMethod | PhoneSocketMethod, params: unknown, waitMs = writeTimeoutMs): Promise<unknown> {
+		return call(method, params, waitMs).catch((error: unknown) => {
 			throw error instanceof TimedOut || error instanceof Lost ? new Error(writeUnknown(error.message)) : error;
 		});
 	}
@@ -359,6 +359,12 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		readPush: () => call("readPush") as ReturnType<PhoneEngine["readPush"]>,
 		setPush: subscription => write("setPush", subscription) as ReturnType<PhoneEngine["setPush"]>,
 		onNoticeCleared: listener => listen("noticeCleared", ({ session }) => listener(session)),
+		// Issue 866: a file's parts are plain calls, so a lost connection says so at once and the page may start the file again.
+		startUpload: request => call("startUpload", request) as ReturnType<PhoneEngine["startUpload"]>,
+		uploadPart: part => call("uploadPart", part).then(() => undefined),
+		dropUpload: id => call("dropUpload", id).then(() => undefined),
+		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
+		sendUploads: request => write("sendUploads", request, Math.min(timeoutMs * 2, writeTimeoutMs)) as ReturnType<PhoneEngine["sendUploads"]>,
 	};
 }
 

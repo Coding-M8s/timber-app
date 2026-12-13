@@ -340,6 +340,12 @@ Issue 826 adds `answerShown`, which a phone sends with the counter of a
 `shownAsked` event and whether it shows that session. It takes a whole
 number from 0 up and a boolean, and nothing else. The bridge answers it for
 the asking phone only, and it does not write.
+Issue 866 adds `startUpload`, `uploadPart`, `dropUpload`, and `sendUploads`,
+for the files a phone attaches on the Terminal screen. All four are writes,
+marked `writes: true`, and the bridge answers them for the asking phone only,
+on its own live, paired socket. They change the desktop only in the folder
+`phone-uploads/` (see "Issue 866" below), and `sendUploads` types into a
+session, as `writeTerminal` does.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -1571,6 +1577,181 @@ None of this has been tried on a real phone. Not known yet:
   twice in the field and be sent.
 - Whether a recognition started again after an end is refused. The line then
   still says "Listening" until the quiet time runs out, with nothing heard.
+
+## Issue 866: photos and files
+
+On the Terminal screen a paperclip button sits at the start of the input row.
+It opens a sheet with three choices. Each is its own file input on the page:
+
+- **Take photo.** The rear camera (`capture="environment"`), for one new
+  photo.
+- **Photo library.** Images from the library, several at once.
+- **Files.** Files of any kind, several at once.
+
+On an iPhone, Photo library and Files each open the phone's own picker after
+the sheet, so the choice may be asked for twice. That is expected. It is not
+checked on a real phone yet.
+
+Each file joins a tray over the input row, one row per file. A row shows a
+thumbnail when the browser can draw the file, else a page icon, then the
+name, then what the file is doing: "Waiting" (or "Waiting for the
+connection" while the phone is not connected), "Preparing…",
+"Uploading 40%", "Ready", or the reason it failed or was refused. Remove drops
+the file. Retry starts a failed file again. A message carries at most 10
+files. A pick past that adds the first ones that fit and says how many.
+
+The page sends the files one at a time, in the order they were picked, while
+typing goes on. Nothing is typed into the session until Enter.
+
+### Photos and HEIC
+
+- A file whose first bytes say it is a HEIC or HEIF photo (what an iPhone
+  saves by default) is drawn again as a JPEG on the phone before it is sent.
+  The check reads the bytes, not the name or the type, since a phone may name
+  a file anything. The JPEG keeps the photo's orientation. Its longest side is
+  at most 4096 pixels, and a larger photo is scaled down to that. Its name
+  takes `.jpg` in place of the photo's extension.
+- Any other file goes as it is: a JPEG, a PNG, or any other type.
+- A browser that cannot open a HEIC shows: "This browser cannot open HEIC
+  photos. Attach it as a JPEG, or open Timber in Safari on an iPhone." A
+  browser that opens it but cannot make the JPEG shows: "This phone could not
+  turn the photo into a JPEG. Try a smaller photo, or share it as a JPEG and
+  attach that."
+- **Location data.** A file goes with whatever it holds, so a photo's location
+  data reaches the agent unless the photo was converted. A converted HEIC is
+  drawn again without it.
+
+### Sending the files
+
+The page makes four calls: `startUpload` (the name and size), `uploadPart`
+(one part), `dropUpload` (cancel or remove), and `sendUploads` (the text and
+the files to type). They are listed under "What a phone may call".
+
+- **Parts of 32 KiB.** A message is at most 64 KiB. A part's bytes are base64
+  twice, once in the JSON and once in the sealed frame, so 32 KiB of file
+  makes about 58 KB on the wire. Two parts may be unanswered at once, so a
+  typed message is never queued behind more than two parts.
+- **Size.** A file may be up to 25 MB. An empty file is refused.
+- **Names.** A name with a slash or a backslash, a control character, "." or
+  "..", or more than 255 characters is refused. Refused files are not sent.
+  The tray says why, and only Remove clears them.
+
+Enter:
+
+- **Enter sends the text and the files together**, as one message.
+- **Enter is refused, with the reason in the tray,** while a file is still
+  waiting or uploading ("Wait for the files to upload, or remove them to send
+  now."), or while one has failed or was refused ("A file did not upload. Retry
+  it or remove it to send."). The text and the files stay.
+- **Dictation's automatic send obeys the same rule.** Words dictated while a
+  file blocks the send stay in the field.
+- **Only a sent message clears** its files and the words it carried. Words
+  typed while it went stay in the field.
+- **With no files, Enter is unchanged.** To send a bare Enter while files are
+  attached, remove the files first.
+- **Two presses at once send once.** A second press while a send is going does
+  nothing, and no words are shown for it.
+
+### How the text reaches the session
+
+- **An agent** gets each path as a bracketed paste of its own, with a space
+  after it. Then the text goes as one bracketed paste when it is not blank,
+  and Enter follows 100 ms later. Codex opens a photo only when its path is
+  pasted alone, so each path has its own paste, and the text comes after them.
+  Claude Code may number several photos in another order than they were
+  attached.
+- **Any other session** (a shell, and an agent a person started by hand in a
+  shell) gets one line: the text, then the paths, separated by spaces, then
+  Enter. A text with a line break goes to such a session only when the program
+  in it has turned on bracketed paste.
+- **Paths are quoted** for a POSIX shell when they need it, in single quotes.
+- **A session that cannot take the text** gets nothing typed. That is a
+  session that has ended, one still starting, or an agent that has not turned
+  on bracketed paste. The desktop refuses with its reason, and the tray shows
+  it.
+
+### Lost connections and failed sends
+
+- A file cut off by a lost connection starts again from its first byte once,
+  by itself, after the phone connects again. A second cut, or an error the
+  desktop gives, shows the words and Retry. Retry starts the file again with a
+  fresh count of automatic restarts.
+- Files that were waiting start when the connection comes back, one at a time.
+- A send that gets no answer says the message may have been typed: the tray
+  says it "may still have run on the desktop", to look at the terminal before
+  pressing Enter again. The files stay in the tray. The page never sends them
+  again by itself.
+
+### Where the files are saved
+
+- The desktop saves each file under `phone-uploads/`, a folder beside the
+  settings file and outside every worktree. A file waits in `pending/` while
+  it comes and until it is sent, and is moved to `sent/` when its path is
+  typed. Each file has its own folder under the one it is in, and keeps its
+  saved name there.
+- The folders are 0700 and the files 0600. Windows has no such modes: there
+  the profile folder's own permissions keep other people out. Files are opened so nothing is
+  overwritten, and nothing follows a link.
+- A saved name keeps the last extension when it is 1 to 10 letters or digits.
+  The rest keeps letters, digits, dots, dashes, and underscores, up to 80
+  characters, with no leading dot or dash. If nothing is left, the name is
+  `file`, so `照片.jpg` is saved as `file.jpg`.
+- The phone never learns a path. A path reaches the agent only as typed text.
+
+### Cleaning up
+
+- A file is dropped from the desktop when Remove is pressed on it, when the
+  Terminal screen is left, when its socket closes before it is whole, when the
+  phone is revoked (every file of it not sent), and when the app starts (all
+  of `pending/` is wiped). Leaving the screen asks the desktop to drop each
+  file the page holds. That call reaches the desktop only while the phone is
+  connected, and a page that is closed or loaded again makes none, so a whole
+  file left behind so stays until revoke, the app's start, the limit below, or
+  the daily sweep once it is a day old.
+- When the bridge stops, the files that are not whole are dropped.
+- A phone may have at most 20 files on the desktop that were not sent. The
+  oldest goes when another starts.
+- A sent file stays 7 days from the day it was sent. The sweep runs at the
+  start of the app and every 24 hours after that.
+- Uninstall's forget settings deletes `phone-uploads/` as well.
+
+### Refused names and revoked phones
+
+- The page and the desktop check the same rules for name and size. A refused
+  file never crosses the bridge.
+- A phone's file calls are answered only on the socket the phone is connected
+  on, and only while the phone is still paired. After Revoke, its calls are
+  refused with "This phone is not connected. Connect again to attach files.",
+  and its files are dropped.
+
+### Fixed limits
+
+These have no setting, in the app or in setup:
+
+- 10 files a message.
+- 25 MB a file.
+- 32 KiB a part, with 2 parts unanswered at once.
+- 8,192 characters of text a send.
+- 20 unsent files a phone, on the desktop.
+- 7 days for a sent file, and 1 day for a whole file not sent.
+- 4096 pixels on the longest side of a converted photo.
+- One automatic restart after a lost connection.
+
+### Not checked on a real phone
+
+None of this has been tried on a real phone. Not known yet:
+
+- All three choices on an iPhone and on an Android phone, including the
+  picker the iPhone shows after the sheet.
+- Whether Safari decodes a real HEIC, and what JPEG it makes.
+- Whether the phone reloads the page while the camera is open. If it does, the
+  tray is empty when the photo comes back.
+- Whether coming back from the camera or the picker makes the page check its
+  connection. On a very slow uplink (under about 40 KB a second) that check
+  waits behind the parts of a file, may give up after 3 seconds, and then cuts
+  the file, which starts over.
+- That an agent may ask before it reads a file outside the worktree that is
+  not a photo.
 
 ## The home-screen app (issue 459)
 

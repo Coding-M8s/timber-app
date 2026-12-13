@@ -9,6 +9,8 @@
  * Files panel carry their paths in `FILE_PATHS_TYPE`.
  */
 
+import { shellQuote } from "../shared/shell-quote";
+
 /** The drag data type of the absolute paths of rows dragged from the Files panel, as a JSON list. */
 export const FILE_PATHS_TYPE = "application/x-timber-paths";
 
@@ -77,15 +79,6 @@ export function droppedPaths(getData: (type: string) => string): string[] {
 /** Whether a drag, by its data types (all a page can read before the drop), carries files or paths. */
 export function carriesDroppedPaths(types: readonly string[]): boolean {
 	return types.includes("Files") || types.includes("text/uri-list") || types.includes(FILE_PATHS_TYPE);
-}
-
-/** Characters a POSIX shell reads as themselves. */
-const SAFE = /^[A-Za-z0-9_@%+=:,./-]+$/;
-
-/** A path as a POSIX shell word: as it is when it is plain, otherwise in single quotes. */
-export function shellQuote(path: string): string {
-	if (SAFE.test(path)) return path;
-	return `'${path.replaceAll("'", `'\\''`)}'`;
 }
 
 /** The text pasted for dropped paths: quoted, separated by spaces, with a space after the last. Empty for none. */

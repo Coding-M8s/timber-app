@@ -4145,10 +4145,12 @@ and its order, laid out for little height:
   Confirm the card) on the left, what to fill in and press on the right, so
   every button shows without scrolling.
 - Settings keeps its rows one under another, as upright, and scrolls.
-- The Terminal's keys (44px high), field (at least 180px), microphone, and
-  Enter share one line, with the dictation line above it. The key bar (the keys
-  and the keyboard button at its end) is in the first column. While the keyboard
-  is open the header hides.
+- The Terminal's keys (44px high), attach button, field (at least 180px),
+  microphone, and Enter share one line, with the dictation line and then the
+  attached files above it. The key bar (the keys and the keyboard button at its
+  end) is in the first column. The files show one row (58px) and one line of
+  note (17px), and the rest scrolls inside each. While the keyboard is open the
+  header hides.
 - Sheets are centered, with at most 560px of content, clear of the notch, and
   up to 12px from the top of the screen.
 - Commit and New worktree stay one scrolling column, and the message box
@@ -4480,7 +4482,32 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   and the icon is drawn in the surface color (3:1 or more on it in both
   themes). A 12px line over the input row says what listening does (`text2`)
   or what went wrong (`error`). Where it is not available it is not drawn at
-  all. The screen ends above the phone's keyboard, so the field stays in sight;
+  all. Attached
+  files (issue 866) add four parts. The attach button sits at the start of the
+  input row, before the field: 44 by 44, radius 10, on `bgRaised` with a 1px
+  `line` border and a 20px paperclip in `text`. It is at 60% opacity while the
+  keys are off or a send is going. Above the input row, under the dictation
+  line, the tray lists the files in rows 6px apart, inset 12px at the sides.
+  Its list is at most 28dvh high and scrolls inside itself. Each row is at
+  least 52px high, with 4px padding and 8px at the left, on `bgRaised` with a
+  1px `line` border and radius 10. Its 40 by 40 thumbnail has radius 6 and
+  shows the picture covering it, or a 20px page icon in `text` when there is
+  no picture. The name is 14px `text` on one line, ending in an ellipsis.
+  Under it, 12px `text2` gives the state, in `error` when the file failed or
+  was refused. At the right, Retry (13px semibold `text`, at least 44 by 44,
+  shown only for a failed file) and Remove (an 18px cross in `text`, 44 by 44)
+  have no fill and no border, and are at 60% opacity while a send is going.
+  Under the rows, a 12px `text2` note says what the last pick or send said,
+  with a 6px gap above it. It scrolls inside itself at 20dvh. Choosing the
+  paperclip opens a sheet over the screen: a backdrop of `bgApp` at 70%
+  opacity, and at its foot the sheet on `bgRaised`, with 16px radius on its
+  top corners, 20px padding above, 16px at the sides, the phone's safe area
+  plus 20px below, and 12px between its parts. Its title, "Attach", is 18px
+  semibold. Take photo, Photo library, and Files are full-width 48px buttons
+  with radius 12, filled in `text` with the label in `surface`. Cancel is a
+  48px button with a 1px `line` border and a `text` label at the regular
+  weight. A tap on the backdrop cancels.
+  The screen ends above the phone's keyboard, so the field stays in sight;
   while the keyboard is open the input area keeps no padding for the home bar
   and the field's row has 6px under it, so the field is within 8px of the
   keyboard. While not connected, after the session ended, or while it is not

@@ -1010,7 +1010,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await onScreen("terminal");
 			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 			expect(await phone!.evaluate(`document.querySelectorAll(".mic").length`)).toBe(0);
-			expect(await phone!.evaluate(`document.querySelectorAll(".input-row button").length`)).toBe(1);
+			expect(await phone!.evaluate(`[...document.querySelectorAll(".input-row button")].map(button => button.className)`)).toEqual(["attach", "enter"]);
 		});
 
 		test("the Settings rows save the phone's choices: the switch, the slider, and the box", async () => {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-	FILE_PATHS_TYPE, carriesDroppedPaths, droppedPaths, fileUriToPath, pathsFromHtml, pathsFromUriList, pathsPasteText, shellQuote, worktreeFilePath,
+	FILE_PATHS_TYPE, carriesDroppedPaths, droppedPaths, fileUriToPath, pathsFromHtml, pathsFromUriList, pathsPasteText, worktreeFilePath,
 } from "../src/mainview/terminal-drop";
+import { shellQuote } from "../src/shared/shell-quote";
 
 describe("fileUriToPath", () => {
 	test("turns a file URI into its path, decoded", () => {
