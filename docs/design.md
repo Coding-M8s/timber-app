@@ -4409,7 +4409,8 @@ and its order, laid out for little height:
   home bar.
 - Welcome and Confirm have two columns: the logo, title, and words (on
   Confirm the card) on the left, what to fill in and press on the right, so
-  every button shows without scrolling.
+  every button shows without scrolling. Where the screen is at most 350px
+  high, why Welcome shows (issue 860) takes the place of its lead text.
 - Settings keeps its rows one under another, as upright, and scrolls.
 - The Terminal's keys (44px high), attach button, field (at least 180px),
   microphone, and Enter share one line, with the dictation line and then the
@@ -4467,8 +4468,16 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   mono). Under the card, an 18px lock in the untracked color and "Everything
   between this phone and the desktop is encrypted with the key from the QR
   code. Check the key matches Settings, Phone on the desktop." Pair is the
-  filled button and Cancel the outlined one; Cancel goes back to Welcome and
-  saves nothing. A refused pairing says why above the buttons.
+  filled button and Cancel the outlined one; Cancel saves nothing and goes
+  back to Welcome, or to Workspace on a phone already paired. A refused pairing says why above the buttons.
+- When Welcome opens because nothing is saved (issue 860), a 13px `text2` line
+  under the lead text says so and what can clear it; something known to be wrong
+  is said under the field instead, as a pairing message.
+- **The Home Screen hint** (issue 860), in a paired tab on an iPhone or iPad:
+  a 1px `line` outline with 12px corners above the repositories, 13px
+  `text2`, "To open Timber like an app, tap Share, then Add to Home Screen. It
+  opens already paired." and Close, which hides it for good. Once the app's
+  code runs out it asks to load the page again, with Reload.
 - Pairing messages, in plain words under the field or the Confirm card:
   "This code was wrong, used, or is too old. Press New code in Settings,
   Phone on the desktop and scan again." for a refused code, "This phone was removed

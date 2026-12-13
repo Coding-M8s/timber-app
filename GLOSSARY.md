@@ -100,6 +100,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   session it shows, taken back when it turns upright or goes away. They only
   make the terminal wider, never narrower. `widenTerminal` in
   src/shared/phone/methods.ts, `phoneColumns` on `TerminalSession`.
+- **Handover code.** The one-time code a phone paired in the browser gives the
+  home-screen app made from its page, so the app pairs as a phone of its own
+  with nothing typed. It works once and for 10 minutes. `AppCode` in
+  src/shared/phone/offer.ts, `newHandover` in src/bun/phone-pairing.ts. Not
+  the short code typed from Settings, Phone, and not an agent handoff.
 - **Line blame.** Who last changed the cursor's line in a file tab, and in
   which commit, in the editor's status line: from `git blame` on the text the
   editor shows, unsaved edits included. Interface text says "who last changed

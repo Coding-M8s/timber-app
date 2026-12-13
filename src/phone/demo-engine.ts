@@ -1,7 +1,7 @@
 import type { Engine } from "../shared/engine";
 import type { Repository } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
-import type { PhoneEngine, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
+import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 import { type PhoneFileEditing, textDigest } from "../shared/phone/file-saves";
 import { NOT_SAVED } from "../shared/worktree-files";
 import { fromB64 } from "../shared/phone/secure-channel";
@@ -107,11 +107,12 @@ export function demoTerminals(
 }
 
 /** The demo sends no notifications: the desktop's switch reads off, and turning one on says why not. */
-export function demoPush(): PhonePush {
+export function demoPush(): PhonePush & PhoneHandover {
 	return {
 		readPush: async () => ({ key: "", enabled: false, subscribed: false, held: null }),
 		setPush: () => Promise.reject(new Error("The demo sends no notifications.")),
 		onNoticeCleared: () => () => undefined,
+		newAppCode: () => Promise.reject(new Error("The demo has no desktop to pair an app with.")),
 	};
 }
 

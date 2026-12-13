@@ -305,7 +305,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -2498,5 +2498,88 @@ describe("files saved from a phone (issue 823)", () => {
 		for (const go of checks) go();
 		await Bun.sleep(20);
 		expect(written).toEqual([]);
+	});
+});
+
+describe("the home-screen app's handover (issue 860)", () => {
+	/** A paired phone, and what its home-screen app holds once opened with the code the phone asked for. */
+	async function handedOver() {
+		const started = start();
+		const held = scan(started);
+		const browser = await connect(started.socketUrl, held, { name: "iPhone" });
+		const { result } = await browser.ask("newAppCode") as { result: { deviceId: string; token: string; expiresIn: number } };
+		const app: Pairing = { ...held, phoneKeys: nacl.box.keyPair(), deviceId: result.deviceId, token: result.token };
+		return { started, held, browser, app, code: result };
+	}
+
+	test("the code pairs the app as its own phone while the browser stays, and revoking either leaves the other", async () => {
+		const { started, held, browser, app } = await handedOver();
+		const opened = await connect(started.socketUrl, app, { name: "iPhone app" });
+		expect(opened.readyAnswer).toEqual({ t: "ready" });
+		expect(started.pairing.list().map(phone => phone.name)).toEqual(["iPhone", "iPhone app"]);
+		expect(await browser.ask("listTerminals")).toMatchObject({ result: [] });
+		started.bridge.revoke(held.deviceId);
+		expect(await opened.ask("listTerminals")).toMatchObject({ result: [] });
+		opened.socket.close();
+		expect((await connect(started.socketUrl, app)).readyAnswer).toEqual({ t: "ready" });
+	});
+
+	test("the code is refused once used, once old, and once its phone is revoked, and is never logged", async () => {
+		const used = await handedOver();
+		await connect(used.started.socketUrl, used.app);
+		expect((await connect(used.started.socketUrl, { ...used.app, phoneKeys: nacl.box.keyPair() })).welcome).toEqual({ t: "refused", revoked: false });
+
+		const old = await handedOver();
+		clock += old.code.expiresIn;
+		expect((await connect(old.started.socketUrl, old.app)).welcome).toEqual({ t: "refused", revoked: false });
+
+		const revoked = await handedOver();
+		revoked.started.bridge.revoke(revoked.held.deviceId);
+		expect((await connect(revoked.started.socketUrl, revoked.app)).welcome).toEqual({ t: "refused", revoked: false });
+		for (const { started, code } of [used, old, revoked]) expect(started.logged.join("\n")).not.toContain(code.token);
+	});
+
+	test("the phone revoked between the app's hello and its ready leaves the app unpaired", async () => {
+		const { started, held, app } = await handedOver();
+		const opened = await connect(started.socketUrl, app, { ready: false });
+		started.bridge.revoke(held.deviceId);
+		opened.socket.send(opened.channel!.seal({ t: "ready" }));
+		expect(await opened.read()).toEqual({ t: "refused" });
+		expect(started.pairing.list()).toEqual([]);
+	});
+
+	test("the code never shows on the public offer", async () => {
+		const { started, code } = await handedOver();
+		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
+		started.bridge.newOffer();
+		expect(await (await fetch(`${started.origin}/offer`)).text()).not.toContain(code.deviceId);
+	});
+});
+
+describe("the log of refusals (issue 860)", () => {
+	test("says once why a known phone was refused, by its name and the start of its id, with no token or key", async () => {
+		const started = start();
+		const held = scan(started);
+		(await connect(started.socketUrl, held, { name: "iPhone" })).socket.close();
+		const id = held.deviceId.slice(0, 6);
+		const wiped = { ...held, phoneKeys: nacl.box.keyPair() };
+		await connect(started.socketUrl, wiped, { name: "Someone else" });
+		await connect(started.socketUrl, wiped);
+		await connect(started.socketUrl, { ...held, token: "wrong-token" });
+		started.bridge.revoke(held.deviceId);
+		await connect(started.socketUrl, held);
+		expect(started.logged.slice(1)).toEqual([
+			`Refused the paired phone "iPhone" (id ${id}): its key is not the one it paired with, as after the phone lost what it had saved.`,
+			`Refused the paired phone "iPhone" (id ${id}): its token is not the one it paired with.`,
+			`Refused a removed phone (id ${id}): it was removed in Settings, Phone.`,
+		]);
+		const text = started.logged.join("\n");
+		for (const secret of [held.token, "wrong-token", b64(held.phoneKeys.publicKey), b64(wiped.phoneKeys.publicKey), b64(held.desktopKey)]) expect(text).not.toContain(secret);
+	});
+
+	test("a phone this desktop never knew is not logged", async () => {
+		const started = start();
+		await connect(started.socketUrl, { ...scan(started), deviceId: "nobody" });
+		expect(started.logged).toHaveLength(1);
 	});
 });

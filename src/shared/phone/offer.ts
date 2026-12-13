@@ -28,6 +28,13 @@ export interface OfferData {
 	desktopName: string;
 }
 
+/** A handover code as the desktop answers it (issue 860): the home-screen app's own device id, its one-time token, and for how many milliseconds it works, since the two clocks may differ. */
+export interface AppCode {
+	deviceId: string;
+	token: string;
+	expiresIn: number;
+}
+
 export type OfferRead =
 	| { ok: true; origin: string; offer: OfferData & { endpoint: string } }
 	| { ok: false; reason: string };
@@ -42,17 +49,36 @@ function shownHost(host: string): string {
 
 export type LinkScheme = "http" | "https";
 
-export function offerLink(scheme: LinkScheme, host: string, port: number, offer: OfferData): string {
+/** The offer as the text after `#`, for the desktop at `endpoint`. */
+function payloadText(endpoint: string, offer: OfferData): string {
 	const payload = {
 		v: 1,
-		endpoint: `${shownHost(host)}:${port}`,
+		endpoint,
 		deviceToken: offer.token,
 		publicKeyB64: b64(offer.publicKey),
 		deviceId: offer.deviceId,
 		desktopName: offer.desktopName,
 	};
-	const text = b64url(new TextEncoder().encode(JSON.stringify(payload)));
-	return `${scheme}://${shownHost(host)}:${port}/#${text}`;
+	return b64url(new TextEncoder().encode(JSON.stringify(payload)));
+}
+
+export function offerLink(scheme: LinkScheme, host: string, port: number, offer: OfferData): string {
+	const endpoint = `${shownHost(host)}:${port}`;
+	return `${scheme}://${endpoint}/#${payloadText(endpoint, offer)}`;
+}
+
+/** What a home-screen app's own link starts with after `#`, so the page tells it from a scanned one. */
+const APP_MARK = "#app=";
+
+/** The address a home-screen app opens at (issue 860): the desktop's page with the app's handover code after `#`, which no request carries. */
+export const appLink = (origin: string, offer: OfferData): string => `${origin}/${APP_MARK}${payloadText(new URL(origin).host, offer)}`;
+
+/** Whether the part of an address after `#` is a home-screen app's. */
+export const isAppHash = (hash: string): boolean => hash.startsWith(APP_MARK);
+
+/** The offer in a home-screen app's address, read and checked as a scanned link is. */
+export function readAppOffer(text: string): OfferRead {
+	return readOffer(text.replace(APP_MARK, "#"));
 }
 
 const bad = (reason: string): OfferRead => ({ ok: false, reason });

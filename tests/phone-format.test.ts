@@ -66,11 +66,18 @@ describe("a session row", () => {
 
 describe("the phone's name", () => {
 	test("comes from the user agent", () => {
-		expect(phoneName("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15")).toBe("iPhone");
-		expect(phoneName("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)")).toBe("iPad");
-		expect(phoneName("Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/120 Mobile")).toBe("Android phone");
-		expect(phoneName("Mozilla/5.0 (X11; Linux x86_64) Chrome/120")).toBe("Phone");
-		expect(phoneName("")).toBe("Phone");
+		expect(phoneName("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", { apple: true, ownApp: false })).toBe("iPhone");
+		expect(phoneName("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)", { apple: true, ownApp: false })).toBe("iPad");
+		expect(phoneName("Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/120 Mobile", { apple: false, ownApp: false })).toBe("Android phone");
+		expect(phoneName("Mozilla/5.0 (X11; Linux x86_64) Chrome/120", { apple: false, ownApp: false })).toBe("Phone");
+		expect(phoneName("", { apple: false, ownApp: false })).toBe("Phone");
+		// The home-screen app has a pairing of its own on an iPhone or iPad. Android's shares the browser's, so it has one name.
+		expect(phoneName("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", { apple: true, ownApp: true })).toBe("iPhone app");
+		expect(phoneName("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)", { apple: true, ownApp: true })).toBe("iPad app");
+		// An iPad's browser calls itself a Mac.
+		expect(phoneName("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15", { apple: true, ownApp: false })).toBe("iPad");
+		expect(phoneName("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15", { apple: true, ownApp: true })).toBe("iPad app");
+		expect(phoneName("Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/120 Mobile", { apple: false, ownApp: true })).toBe("Android phone");
 	});
 });
 

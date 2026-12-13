@@ -202,7 +202,8 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		await phone.until(`window.__badge.length > 0`, "the page wrote the icon's badge");
 		expect(await phone.evaluate<string[]>(`[...new Set(window.__badge)]`)).toEqual(["clear"]);
 		// Hidden, the fetcher waited; the phone pairing lets it fetch in the background again.
-		expect(fetcherVisible).toEqual([false, true]);
+		// A tab on an iPhone loads once more after pairing (issue 860), so it goes and comes back once.
+		expect(fetcherVisible).toEqual([false, true, false, true]);
 
 		// The Live badge and the tags: feat-x on Review in its color, the others on Work.
 		expect(await phone.evaluate(`document.querySelector("[data-connection]").textContent`)).toBe("Live");

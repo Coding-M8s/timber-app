@@ -212,7 +212,8 @@ async function openWorkspace(): Promise<void> {
 	phone = await openPhonePage(bridge!.newOffer().link);
 	await phone.until(`document.querySelector("[data-screen=confirm]")`, "the Confirm screen showed");
 	await phone.tap(".button-main");
-	await arrives(shown("[data-screen=workspace] button[data-worktree]"), "the Workspace list showed");
+	// A tab on an iPhone loads once more after pairing (issue 860), which `until` waits through.
+	await phone.until(shown("[data-screen=workspace] button[data-worktree]"), "the Workspace list showed");
 }
 
 /** From the Workspace list to the worktree's Changes tab, read, and the desktop watching it. */

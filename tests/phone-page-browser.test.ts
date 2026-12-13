@@ -255,10 +255,10 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(await phone!.evaluate(`sessionStorage.getItem("timber-phone-reloaded-for")`)).toBe("a-newer-desktop");
 		// The offer was not spent, and the saved desktop stays, as a stale page is not a refusal.
 		expect(pairing.list()).toEqual([]);
-		expect(await savedDesktop()).not.toBeNull();
+		expect(await phone!.evaluate(`localStorage.getItem("timber-phone-pairing")`)).not.toBeNull();
 	});
 
-	test("a paired phone that opens another link and cancels keeps its desktop, and a reload connects to it", async () => {
+	test("a paired phone that opens another link and cancels goes back to its desktop, and a reload connects to it", async () => {
 		const { bridge, link, origin } = startBridge({ handlers: EMPTY });
 		await pairWith(link());
 		await onScreen("workspace");
@@ -269,7 +269,8 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone!.open(link());
 		await onScreen("confirm");
 		await phone!.tap(".button-second");
-		await onScreen("welcome");
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Live"`, "Cancel connected the first desktop again");
 		expect(await savedDesktop()).toBe(saved);
 
 		await phone!.open(`${origin}/`);

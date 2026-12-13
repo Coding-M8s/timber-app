@@ -16661,3 +16661,60 @@ Xvfb 21.1.12, both unpacked from their packages with `apt-get download`
   177 s.
 - Not tried: the installed app's window (MiniBrowser is not it, and this ran
   on X11, not Wayland), WebKit on macOS or Windows, and the full suite.
+
+## Phone: the home-screen app opens paired (issue 860)
+
+- tests/phone-pairing.test.ts and tests/phone-bridge.test.ts: a handover code
+  pairs the app once as a phone of its own and leaves the QR code and the
+  browser's pairing as they are; it is refused when used, old, wrong, after a
+  restart, and once its phone is revoked, also between hello and ready; the
+  log names a known phone it refuses, once, with no token or key.
+- tests/phone-home-screen.test.ts: the app's address and manifest, what each
+  opening does, why Welcome shows, and a browser that keeps nothing.
+- tests/phone-home-screen-browser.test.ts (the page as it ships, the real
+  bridge, headless Chrome with an iPhone's user agent, and a second browser
+  with its own storage standing in for the app): one scan in the tab, then
+  the app at the manifest's `start_url` shows the workspace with nothing
+  typed; it opens again paired; revoking the tab leaves it; cleared storage
+  is said on Welcome, and so is a removal or a Disconnect; the hint asks for
+  a reload once the code runs out; an app from an unpaired page pairs by typed code; a
+  used code costs a paired phone nothing.
+- After the rebase on issues 808 to 885, `bun run test
+  tests/phone-action-plan.test.ts tests/phone-app-parts.test.ts
+  tests/phone-appearance.test.ts tests/phone-bridge.test.ts
+  tests/phone-connection-browser.test.ts tests/phone-demo-engine.test.ts
+  tests/phone-format.test.ts tests/phone-home-screen.test.ts
+  tests/phone-home-screen-browser.test.ts tests/phone-live-browser.test.ts
+  tests/phone-offer.test.ts tests/phone-page-browser.test.ts
+  tests/phone-pairing.test.ts tests/phone-protocol.test.ts
+  tests/phone-push.test.ts tests/phone-push-state.test.ts
+  tests/phone-saved-desktop.test.ts tests/phone-screens-browser.test.ts
+  tests/phone-section.test.tsx tests/phone-setup-waits.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-action-screens.test.tsx
+  --coverage --coverage-reporter=lcov --coverage-dir=coverage`: 482 pass, 0
+  fail, on Linux (Fedora 44), with headless Chrome and the installed Timber.
+  With that coverage, as CI measures it, `bunx --no-install fallow audit
+  --base origin/main --coverage coverage/coverage-final.json` exits 0, as do
+  `bun run typecheck` and `bun run check:fallow:quick`. The full suite was not
+  run.
+- `bun run test tests/phone-sideways-browser.test.ts
+  tests/phone-screens-browser.test.ts`: 23 pass, 0 fail. At 568 by 320 the
+  line on why Welcome shows had pushed a button off the screen, so it moved
+  under the lead text, and takes its place there.
+- After a second rebase, on issues 861, 865 to 867, 887, 889, and 798: the
+  same command with the phone-reconnect, phone-live-changes-browser,
+  phone-sideways-browser, and phone-attachments-browser tests added ran 558
+  tests, 557 pass and 1 fail. The failure was the live-changes test's own
+  wait, which broke when the page loaded itself again after pairing; with that
+  wait fixed, the file passed three times alone, 5 pass each. The audit with
+  that coverage, `bun run typecheck`, and `bun run check:fallow:quick` exit 0.
+  Five more phone browser test files (terminal, terminal-links,
+  terminal-select, tap, files): 83 pass, 0 fail.
+- Not checked yet on a real iPhone: whether iOS honors the manifest, on the
+  HTTPS and the Wi-Fi address, and the cause of the lost pairing. On the
+  desktop where it happened (2026-12-12), phone.json still held the phone
+  paired at 17:38 and its revoked list was empty, so the desktop had not
+  removed it. Nothing yet tells cleared storage from a second icon.
+- Seen on a real iPhone with the build before this change: a phone paired at
+  19:23 that evening connected again at 22:30, after the computer and Timber
+  had restarted at 22:21. A restart of the phone was not checked.

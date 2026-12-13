@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { HomeHint } from "../home-screen";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -62,10 +63,19 @@ export interface WorkspaceScreenProps {
 	/** The theme chosen with the sun button, which steps through System, Light, and Dark. */
 	appearance: PhoneAppearance;
 	onChangeAppearance: () => void;
+	/** The hint about adding Timber to the home screen (issue 860), or null where it does not apply or was closed. */
+	home?: HomeView | null;
+}
+
+/** The hint, and what its buttons do. */
+export interface HomeView {
+	hint: HomeHint;
+	onClose: () => void;
+	onReload: () => void;
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance, home = null } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -115,6 +125,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				}} />
 				<NeedsYouBanner banner={banner} onOpen={onOpen} />
 				<Problem problem={problem} />
+				{home !== null && <HomeScreenHint {...home} />}
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
@@ -169,6 +180,22 @@ function AgentsSummaryLine({ summary, connected, onOpen, onMarkAllRead }: { summ
 /** The row of the worktree at this path inside the list, or null while it is not there. */
 function findWorktreeRow(list: HTMLElement | null, path: string): Element | null {
 	return [...(list?.querySelectorAll("[data-worktree-path]") ?? [])].find(row => row.getAttribute("data-worktree-path") === path) ?? null;
+}
+
+const HINTS: Record<HomeHint, string> = {
+	ready: "To open Timber like an app, tap Share, then Add to Home Screen. It opens already paired.",
+	expired: "To add Timber to the Home Screen, load this page again first, so the app opens already paired.",
+};
+
+/** What to do after pairing in Safari (issue 860): Share, Add to Home Screen, or load the page again when the app's code ran out. */
+function HomeScreenHint({ hint, onClose, onReload }: HomeView) {
+	return (
+		<section className="home-hint" data-home-hint={hint}>
+			<p role="status">{HINTS[hint]}</p>
+			{hint === "expired" && <button type="button" className="button-small" onClick={onReload}>Reload</button>}
+			<button type="button" className="button-small" aria-label="Close the Home Screen hint" onClick={onClose}>Close</button>
+		</section>
+	);
 }
 
 /** The session that has waited longest for you, and how many more wait. Open goes to its worktree. */

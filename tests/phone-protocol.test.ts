@@ -27,7 +27,7 @@ describe("the messages between the phone and the desktop", () => {
 });
 
 describe("the allowlist", () => {
-	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, a sideways phone's lent columns (issue 862), the issue and branch reads and open of issue 821, the reads and Fetch now of issue 464, the pull request comments of issue 819, the file browser's reads (issue 822), the start sheet's read (issue 950), the chops of issue 916, where issues can move and moving one (issue 919), and this phone's push (issue 460), saying whether it shows a session (issue 826), seeing a session (issue 827), and the files of issue 866, and only typing, those writes, running a chop, moving an issue, Fetch now, seeing a session, setPush, and the four upload calls write", () => {
+	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, a sideways phone's lent columns (issue 862), the issue and branch reads and open of issue 821, the reads and Fetch now of issue 464, the pull request comments of issue 819, the file browser's reads (issue 822), the start sheet's read (issue 950), the chops of issue 916, where issues can move and moving one (issue 919), and this phone's push (issue 460), saying whether it shows a session (issue 826), seeing a session (issue 827), the files of issue 866, and the code for its home-screen app (issue 860), and only typing, those writes, running a chop, moving an issue, Fetch now, seeing a session, setPush, newAppCode, and the four upload calls write", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
 			"answerShown",
 			"closeTerminal",
@@ -54,6 +54,7 @@ describe("the allowlist", () => {
 			"listWorktreeFiles",
 			"listWorktreeFolder",
 			"loadRepository",
+			"newAppCode",
 			"newWorktree",
 			"openTerminal",
 			"openWorktree",
@@ -110,6 +111,7 @@ describe("the allowlist", () => {
 			"fileSavePart",
 			"finishFileSave",
 			"finishOperation",
+			"newAppCode",
 			"newWorktree",
 			"openTerminal",
 			"openWorktree",
