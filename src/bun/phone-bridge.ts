@@ -78,6 +78,9 @@ export interface PhoneTerminalSource {
  */
 export const PHONE_OUTPUT_LIMIT = 4 * 1024 * 1024;
 
+/** How long a phone is given to say whether it shows a session before it is pushed anyway (issue 826). */
+export const SHOWN_TIMEOUT_MS = 2_000;
+
 /** How often a phone that fell behind is looked at again for an empty socket, beside Bun's drain. */
 const CATCH_UP_MS = 250;
 
@@ -103,6 +106,8 @@ export interface PhoneBridgeOptions {
 	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
 	outputLimit?: number;
 	bufferedAmount?: (deviceId: string) => number;
+	/** Tests shorten how long a phone has to say whether it shows a session. */
+	shownTimeoutMs?: number;
 }
 
 /** What `secure` needs to listen over https: the address of the private network, the name its certificate is for, and PEM text. */
@@ -139,6 +144,12 @@ export interface PhoneBridge {
 	output(part: TerminalOutput): void;
 	/** A session's pseudo terminal may have a new size: told to every phone that follows it, when it changed. */
 	resized(id: string): void;
+	/**
+	 * Whether this phone shows the session now: it follows that terminal and its page, asked just now, says it is
+	 * visible. False at once for a phone that is not connected or does not follow it, and false when it does not
+	 * answer in time, its socket closes, or the bridge stops, so a push is never lost to a phone that cannot answer.
+	 */
+	shows(deviceId: string, session: string): Promise<boolean>;
 	/** Remove a phone: tell it, close its socket, and forget its token. False when it is not a device. */
 	revoke(id: string): boolean;
 	/** Stop listening and let every phone go. */
@@ -312,6 +323,12 @@ interface Subscription {
 	lent: number | null;
 }
 
+/** A question to one phone, whether it shows a session, waiting for its answer. */
+interface ShownAsk {
+	socket: Socket;
+	settle: (shown: boolean) => void;
+}
+
 interface SocketState {
 	stage: "waiting" | "welcomed" | "paired";
 	subscriptions: Map<string, Subscription>;
@@ -331,7 +348,7 @@ type Socket = ServerWebSocket<SocketState>;
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
 
 export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
-	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT } = options;
+	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT, shownTimeoutMs = SHOWN_TIMEOUT_MS } = options;
 	checkHandlers(handlers);
 	const files = pageFiles(pageFolder);
 	const build = options.build ?? pageBuild(pageFolder);
@@ -348,6 +365,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	 * socket closes, so a phone that pairs again does not start afresh.
 	 */
 	let reads = 0;
+	/** Questions whether a phone shows a session, by their counter, until answered, timed out, or their socket is gone. */
+	const asks = new Map<number, ShownAsk>();
+	let lastAsk = 0;
 
 	const changed = () => {
 		if (!stopped) onChange?.();
@@ -461,6 +481,35 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 	}
 
+	/** Settles every question this socket was asked as not shown, so nobody waits for a socket that is gone. */
+	function settleAsks(socket: Socket): void {
+		for (const ask of [...asks.values()]) if (ask.socket === socket) ask.settle(false);
+	}
+
+	/** Asks a phone whether it shows a session. An answer counts only from the socket that was asked. */
+	function shows(deviceId: string, session: string): Promise<boolean> {
+		const socket = connected.get(deviceId);
+		if (!socket || !socket.data.subscriptions.has(session)) return Promise.resolve(false);
+		const ask = ++lastAsk;
+		return new Promise<boolean>(resolve => {
+			const timer = setTimeout(() => settle(false), shownTimeoutMs);
+			const settle = (shown: boolean) => {
+				clearTimeout(timer);
+				asks.delete(ask);
+				resolve(shown);
+			};
+			asks.set(ask, { socket, settle });
+			if (!sendSealed(socket, { event: "shownAsked", data: { ask, id: session } })) settle(false);
+		});
+	}
+
+	/** A phone's answer. It counts only from the socket that was asked; an unknown or late counter is ignored. */
+	function answerShown(socket: Socket, { ask, shown }: { ask: number; shown: boolean }): null {
+		const asked = asks.get(ask);
+		if (asked?.socket === socket) asked.settle(shown);
+		return null;
+	}
+
 	/** What a phone needs to turn notifications on: the desktop's key, whether it notifies, and this phone's own subscription. */
 	function readPush(socket: Socket): PushState {
 		const subscribed = pairing.pushTargets().some(target => target.id === socket.data.deviceId);
@@ -482,6 +531,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			endSubscriptions(socket, [params as string]);
 			return reply({ id: request, result: null });
 		}
+		if (method === "answerShown") return reply({ id: request, result: answerShown(socket, params as { ask: number; shown: boolean }) });
 		try {
 			if (method === "readPush") return reply({ id: request, result: readPush(socket) });
 			if (method === "setPush") {
@@ -689,6 +739,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		close(socket) {
 			endSubscriptions(socket);
 			stopCatching(socket);
+			settleAsks(socket);
 			waiting.delete(socket);
 			if (socket.data.timer) clearTimeout(socket.data.timer);
 			if (connected.get(socket.data.deviceId) === socket) {
@@ -772,12 +823,14 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				sendSealed(socket, { event: "terminalSize", data: { id, cols: size.cols, rows: size.rows } });
 			}
 		},
+		shows,
 		revoke(id) {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;
 			if (socket) {
 				endSubscriptions(socket);
 				stopCatching(socket);
+				settleAsks(socket);
 				sendSealed(socket, { t: "revoked" });
 				socket.close(PHONE_CLOSE.revoked, "This phone was removed.");
 			}
@@ -794,6 +847,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			}
 			// Every phone's columns go back before the sockets are forgotten.
 			const sockets = [...connected.values()];
+			for (const ask of [...asks.values()]) ask.settle(false);
 			connected.clear();
 			for (const socket of sockets) endSubscriptions(socket);
 			server?.stop(true);

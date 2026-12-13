@@ -303,6 +303,24 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		await showing("marker-after");
 	});
 
+	test("answers whether it shows the session: yes while visible on the Terminal screen, no when the page is hidden or the screen is left", async () => {
+		const { link } = startBridge();
+		await openAgent(link);
+		await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on once the session was followed");
+		const [device] = [...bridge!.connectedIds()];
+		expect(await bridge!.shows(device!, agentId)).toBe(true);
+
+		await phone!.evaluate(`Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" })`);
+		expect(await bridge!.shows(device!, agentId)).toBe(false);
+		await phone!.evaluate(`delete document.visibilityState`);
+		expect(await bridge!.shows(device!, agentId)).toBe(true);
+
+		await phone!.tap(`button[aria-label="Back to feat-x"]`);
+		await onScreen("worktree");
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		expect(await bridge!.shows(device!, agentId)).toBe(false);
+	});
+
 	test("an ended session says so and takes no input, and one closed on the desktop goes back to the worktree with a note", async () => {
 		const shell = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 80, rows: 24 });
 		if (shell.outcome !== "opened") throw new Error("no shell");

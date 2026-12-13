@@ -1330,6 +1330,87 @@ describe("terminals on a phone (issue 450)", () => {
 		expect(started.bridge.connectedIds().size).toBe(0);
 	});
 
+	describe("whether a phone shows a session (issue 826)", () => {
+		/** Pairs a phone that follows `s1`, and reads the question the desktop asks it. */
+		async function following(options: Partial<Parameters<typeof startPhoneBridge>[0]> = {}) {
+			const { started, terminals } = withTerminals(options);
+			terminals.open("s1", "x");
+			terminals.open("s2", "y");
+			const held = scan(started);
+			const client = await connect(started.socketUrl, held);
+			await client.ask("subscribeTerminal", "s1");
+			const ask = async () => (await events(client, 1))[0]!.data as unknown as { ask: number; id: string };
+			return { started, terminals, held, client, ask };
+		}
+
+		test("a phone that follows the session and answers true shows it", async () => {
+			const { started, held, client, ask } = await following();
+			const shown = started.bridge.shows(held.deviceId, "s1");
+			const asked = await ask();
+			expect(asked.id).toBe("s1");
+			expect(await client.ask("answerShown", { ask: asked.ask, shown: true })).toMatchObject({ result: null });
+			expect(await shown).toBe(true);
+		});
+
+		test("a phone that answers false does not", async () => {
+			const { started, held, client, ask } = await following();
+			const shown = started.bridge.shows(held.deviceId, "s1");
+			await client.ask("answerShown", { ask: (await ask()).ask, shown: false });
+			expect(await shown).toBe(false);
+		});
+
+		test("a phone that does not follow it, follows another session, or is not connected is not asked", async () => {
+			const { started, held, client } = await following();
+			expect(await started.bridge.shows(held.deviceId, "s2")).toBe(false);
+			expect(await started.bridge.shows("nobody", "s1")).toBe(false);
+			await client.ask("unsubscribeTerminal", "s1");
+			expect(await started.bridge.shows(held.deviceId, "s1")).toBe(false);
+			expect(await events(client, 1)).toEqual([]);
+		});
+
+		test("no answer is false after the timeout, and a late answer is ignored", async () => {
+			const { started, held, client, ask } = await following({ shownTimeoutMs: 50 });
+			const shown = started.bridge.shows(held.deviceId, "s1");
+			const asked = await ask();
+			expect(await shown).toBe(false);
+			expect(await client.ask("answerShown", { ask: asked.ask, shown: true })).toMatchObject({ result: null });
+		});
+
+		test("a closed socket, a revoke, and a stop settle it at once as false, with the timeout long", async () => {
+			for (const end of [
+				(it: Awaited<ReturnType<typeof following>>) => it.client.socket.close(),
+				(it: Awaited<ReturnType<typeof following>>) => it.started.bridge.revoke(it.held.deviceId),
+				(it: Awaited<ReturnType<typeof following>>) => it.started.bridge.stop(),
+			]) {
+				const it = await following({ shownTimeoutMs: 60_000 });
+				const shown = it.started.bridge.shows(it.held.deviceId, "s1");
+				await it.ask();
+				const began = Date.now();
+				end(it);
+				expect(await shown).toBe(false);
+				expect(Date.now() - began).toBeLessThan(2000);
+			}
+		});
+
+		test("another phone's answer does not count", async () => {
+			const { started, held, ask } = await following({ shownTimeoutMs: 300 });
+			const other = await connect(started.socketUrl, scan(started));
+			const shown = started.bridge.shows(held.deviceId, "s1");
+			const asked = await ask();
+			expect(await other.ask("answerShown", { ask: asked.ask, shown: true })).toMatchObject({ result: null });
+			expect(await shown).toBe(false);
+		});
+
+		test("an answer with anything else is refused and the socket is kept", async () => {
+			const { client } = await following();
+			for (const params of [undefined, null, "yes", {}, { ask: 1 }, { shown: true }, { ask: -1, shown: true }, { ask: 1.5, shown: true }, { ask: "1", shown: true }, { ask: 1, shown: "true" }]) {
+				expect(await client.ask("answerShown", params)).toHaveProperty("error");
+			}
+			expect(client.closed()).toBeNull();
+			expect(await client.ask("readPush")).toHaveProperty("result");
+		});
+	});
+
 	describe("typing", () => {
 		function typing() {
 			const typed: unknown[] = [];

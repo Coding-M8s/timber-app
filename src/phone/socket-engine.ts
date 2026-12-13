@@ -98,7 +98,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
-		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(),
+		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -308,6 +308,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		widenTerminal: (id, cols) => void call("widenTerminal", { id, cols }).catch(() => undefined),
 		onTerminalOutput: listener => listen("terminalOutput", listener),
 		onTerminalSize: listener => listen("terminalSize", listener),
+		onShownAsked: listener => listen("shownAsked", listener),
+		answerShown: (ask, shown) => void call("answerShown", { ask, shown }).catch(() => undefined),
 		readPullSetting: () => call("readPullSetting") as ReturnType<PhoneEngine["readPullSetting"]>,
 		readShowIgnoredFiles: () => call("readShowIgnoredFiles") as ReturnType<PhoneEngine["readShowIgnoredFiles"]>,
 		// The file browser's reads (issue 822) may wait on Git or a large folder, as a Changes read does.
@@ -365,6 +367,13 @@ function readTerminalSize(data: unknown): PhoneEvents["terminalSize"] | null {
 	return { id: size.id, cols: size.cols, rows: size.rows };
 }
 
+/** The desktop asking whether this phone shows a session: a counter and the session's id. Anything else is null. */
+function readShownAsked(data: unknown): PhoneEvents["shownAsked"] | null {
+	const asked = data as { ask?: unknown; id?: unknown } | null;
+	if (!isCount(asked?.ask) || typeof asked.id !== "string") return null;
+	return { ask: asked.ask, id: asked.id };
+}
+
 /** How each event the desktop passes on is read: what it carries, or null for anything malformed, which is dropped. */
 const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[Name] | null } = {
 	terminalChanged: data => readTerminalChange(data),
@@ -375,6 +384,7 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 	terminalOutput: data => readTerminalOutput(data),
 	terminalSize: data => readTerminalSize(data),
 	fetchChanged: data => readRepositoryFetch(data),
+	shownAsked: data => readShownAsked(data),
 };
 
 /** A fetch failure as the desktop sends it: one of the three kinds, what Git said, and when. */

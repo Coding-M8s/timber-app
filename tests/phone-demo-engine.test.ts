@@ -58,6 +58,9 @@ test("the demo follows a terminal as the bridge does: its scrollback and size, t
 	// Nothing in the demo changes a size, and unsubscribing has nothing to stop.
 	expect(() => engine.onTerminalSize(() => {})()).not.toThrow();
 	expect(() => engine.unsubscribeTerminal(agent!.id)).not.toThrow();
+	// The demo is never asked whether it shows a session, and answering does nothing.
+	expect(() => engine.onShownAsked(() => {})()).not.toThrow();
+	expect(() => engine.answerShown(1, true)).not.toThrow();
 });
 
 test("the demo has no notifications: the desktop's switch reads off, and turning one on says why not", async () => {

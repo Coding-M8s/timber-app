@@ -670,13 +670,15 @@ const alerts = createAlertRunner({
 	act: action => carryAlert(action, desktopNotices, sounds),
 });
 // Phones are pushed the same moments, for Needs you and Done by their own switches, whether or not the window shows that worktree (issue 460):
-// a desktop left focused on it still has nobody watching. Pushes go out with the bridge off too, if Let phones connect and a Notify phones setting are on.
+// a desktop left focused on it still has nobody watching. A phone is the exception when it shows the session itself
+// (issue 826): it is asked at push time, and a phone that does not answer is pushed. Pushes go out with the bridge off too, if Let phones connect and a Notify phones setting are on.
 const phonePush = createPhonePush({
 	pairing: phonePairing,
 	fetch: globalThis.fetch,
 	now: Date.now,
 	warn: text => console.warn(text),
 	onChange: () => tellPhones(),
+	shows: async (id, session) => (await phoneBridge?.shows(id, session)) ?? false,
 });
 const phoneAlerts = createAlertRunner({
 	attention: () => ({ ...attention, focused: false }),

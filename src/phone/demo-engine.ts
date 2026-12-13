@@ -62,6 +62,8 @@ export function demoTerminals(
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
 		},
+		onShownAsked: () => () => undefined,
+		answerShown: () => undefined,
 	};
 }
 
