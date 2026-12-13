@@ -4331,11 +4331,21 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   chevron ("Back to <worktree>"), the session's name in 16px semibold, and
   under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later
   issue puts the live status there), and on the right Stop, 36px high,
-  outlined in `error` with its label in `error`. A notice line under the
+  outlined in `error` with its label in `error`. Before Stop, an "Aa"
+  button, 44 by 44, 15px semibold in `text`, opens a row under the header (issue
+  811) on the surface with a 1px `line` underline: a smaller button ("A" at 12px
+  and a minus), the size now in 13px mono ("12px", a fit size to one decimal),
+  a bigger button ("A" at 20px and a plus), and "Fit to width" at the right;
+  each at least 44px high and wide, radius 8, on `bgRaised` with a 1px `line`
+  border, Fit to width while held drawn filled like Ctrl held. Smaller is off at
+  8 and Bigger at 24, from 8 to 24 in steps of 1, 12 by default; Fit to width
+  picks the biggest size at which every column shows, and may go under 8. The
+  choice is kept on the phone for every terminal. Pinch stays the phone's own
+  zoom. A notice line under the
   header, 13px `text2` on the surface, says "Not connected", how the session
   ended ("The session ended. Exited with code 3."), or the desktop's reason
   where terminals cannot run. The terminal is xterm.js drawn in the page, in
-  12px Geist Mono on `bgPane`, in the theme's terminal colors with the
+  Geist Mono on `bgPane` (12px unless the text size says otherwise), in the theme's terminal colors with the
   desktop's minimum contrast, at the pseudo terminal's own columns and rows,
   so the pane scrolls both ways; it opens on the scrollback and follows live
   output while scrolled to the end. Under it, on the surface, a key row that

@@ -4,6 +4,12 @@ import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import { dictationAvailable, transcriptsOf } from "./dictation";
 import { PUSH_BLOCKED, type PushAvailability, pushAvailabilityOf } from "./push-state";
 
+/** A value the phone keeps for itself, as text. */
+export interface TextSizeStore {
+	get(): string | null;
+	set(value: string): void;
+}
+
 /**
  * What the phone page needs of the phone itself: keep the saved desktop (its keys and token, as JSON)
  * and the theme chosen with the sun button, notify, and vibrate. The page
@@ -21,6 +27,8 @@ export interface PhonePlatform {
 		get(): string | null;
 		set(value: string): void;
 	};
+	/** The Terminal screen's text size, as `src/phone/text-size.ts` writes it, or null when none is kept (issue 811). */
+	textSize: TextSizeStore;
 	notify(title: string, body: string): void;
 	vibrate(milliseconds: number): void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
@@ -41,10 +49,11 @@ export interface DictationListener {
 	failed(code: string): void;
 }
 
-/** What the Terminal screen takes of the phone: the microphone and the clipboard. Either may be absent. */
+/** What the Terminal screen takes of the phone: the microphone, the clipboard, and where its text size is kept (issue 811). Any may be absent. */
 export interface TerminalDevice {
 	dictation?: BrowserDictation | undefined;
 	clipboard?: BrowserClipboard | undefined;
+	textSize?: TextSizeStore | undefined;
 }
 
 export interface BrowserDictation {
@@ -96,6 +105,7 @@ const SECRET_KEY = "timber-phone-desktop";
 const OLD_SECRET_KEY = "timber-phone-token";
 const APPEARANCE_KEY = "timber-phone-appearance";
 const DICTATION_KEY = "timber-phone-dictation";
+const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
 const OPEN_CACHE = "timber-push";
 const OPEN_REQUEST = "./open-session";
@@ -138,22 +148,8 @@ export function browserPlatform(): PhonePlatform {
 				}
 			},
 		},
-		appearance: {
-			get() {
-				try {
-					return storage()?.getItem(APPEARANCE_KEY) ?? null;
-				} catch {
-					return null;
-				}
-			},
-			set(value) {
-				try {
-					storage()?.setItem(APPEARANCE_KEY, value);
-				} catch {
-					// Kept for this visit only.
-				}
-			},
-		},
+		appearance: kept(storage, APPEARANCE_KEY),
+		textSize: kept(storage, TEXT_SIZE_KEY),
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),
 		notify(title, body) {
@@ -164,6 +160,26 @@ export function browserPlatform(): PhonePlatform {
 			navigator.vibrate?.(milliseconds);
 		},
 		push: browserPush(),
+	};
+}
+
+/** One value kept in localStorage, which can be missing or refuse: nothing is read, and a write lasts for this visit only. */
+function kept(storage: () => Storage | null, key: string): { get(): string | null; set(value: string): void } {
+	return {
+		get() {
+			try {
+				return storage()?.getItem(key) ?? null;
+			} catch {
+				return null;
+			}
+		},
+		set(value) {
+			try {
+				storage()?.setItem(key, value);
+			} catch {
+				// Kept for this visit only.
+			}
+		},
 	};
 }
 
@@ -202,22 +218,7 @@ function browserDictation(storage: () => Storage | null): BrowserDictation {
 				},
 			};
 		},
-		settings: {
-			get() {
-				try {
-					return storage()?.getItem(DICTATION_KEY) ?? null;
-				} catch {
-					return null;
-				}
-			},
-			set(value) {
-				try {
-					storage()?.setItem(DICTATION_KEY, value);
-				} catch {
-					// Kept for this visit only.
-				}
-			},
-		},
+		settings: kept(storage, DICTATION_KEY),
 	};
 }
 

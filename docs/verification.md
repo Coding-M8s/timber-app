@@ -15376,3 +15376,46 @@ terminal. No real iPhone or Android phone was tried.
   tests/phone-appearance.test.ts: 121 pass, 0 fail. `bun run typecheck`,
   `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
   origin/main` passed.
+
+## Phone: the terminal's text size (issue 811)
+
+Headless Chrome on Linux (Fedora 44) at 390 by 844, with Chrome's stand-in
+safe areas and keyboard, over the real bridge and the main process's own
+terminal sessions with a stand-in pseudo terminal.
+
+- `bun run test tests/phone-text-size.test.ts tests/phone-terminal-browser.test.ts
+  tests/phone-sideways-browser.test.ts tests/phone-sideways.test.ts
+  tests/phone-terminal-place.test.ts tests/phone-appearance.test.ts
+  tests/phone-protocol.test.ts tests/phone-screens-browser.test.ts
+  tests/phone-action-screens.test.tsx tests/phone-dictation.test.ts`: 154
+  pass, 0 fail.
+- tests/phone-text-size.test.ts and tests/phone-terminal-place.test.ts (no
+  window): the sizes, steps, limits, the tolerant reader, the fit maths, the
+  12px cell width, and the scroll scaled with the row height.
+- tests/phone-terminal-browser.test.ts: Bigger and Smaller change the font and
+  the row height by 1px and are off at 8 and 24; the controls are 44px or more
+  and the page never scrolls; the pane's computed `touch-action` is `auto` and
+  the viewport has no maximum-scale or user-scalable; the choice survives
+  leaving and reopening the session and a reload; Fit shows 100 columns, then
+  200 columns at under 8px, then the sideways pane, with nothing to scroll
+  sideways; the last lines stay in view after Bigger and Smaller, and a place
+  scrolled up to stays within a row and a half; sideways, no size or Fit
+  changes the stand-in's `sizes` or `terminals.size`, also after the page
+  asks again for the columns; upright `sizes` stays empty. With the live
+  cell width in place of the 12px one, the sideways test failed (the
+  pseudo terminal's columns changed). The 12px cell is measured with xterm made
+  at 12px before the kept choice is applied, and the columns lent are equal for
+  kept sizes 12, 8, 23 and fit.
+- tests/phone-sideways-browser.test.ts: the open row is clear of the notch and
+  the home bar at 844 by 390 and at 568 by 320, and hides with the keyboard
+  up.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` passed. The full suite was not run.
+- Not run: a real iPhone or Android phone (a pinch zoom kept through a size
+  change, the font in Safari, the keyboard staying up on a tap of the row).
+- After the rebase onto issue 810 (selecting text): the fit's step is now the
+  pure `nextFit` in src/phone/text-size.ts, unit-tested, because CI's Fallow
+  check refused `fit` and the resize observer's callback as too complex. The
+  place kept for the end of a selection is scaled with the text size too; no
+  test covers a size change while text is selected. The fit test now waits for
+  the size the row says, which React draws just after xterm changes the font.

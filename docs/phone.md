@@ -747,7 +747,9 @@ key row and a field for typing.
   the pseudo terminal's own size and scrolls sideways when that is wider than
   the phone. `resizeTerminal` is not on the allowlist. Held upright, a phone
   never changes the size. Turned sideways, it may lend columns, never rows
-  (see [Turned sideways](#turned-sideways-issue-862)).
+  (see [Turned sideways](#turned-sideways-issue-862)). The text size the page
+  draws in is the phone's own and never changes the size (see
+  [Issue 811](#issue-811-the-terminals-text-size)).
 - **Typing.** xterm on the phone only shows output; its `onData` is never
   wired, so drawing a snapshot again never answers a program's queries a
   second time. Every byte goes through the field and the key row
@@ -881,8 +883,10 @@ the screen and what was typed. The looks are in [design](design.md#phone).
   take them back.
 - **The last lines.** The Terminal screen keeps the last lines in view
   through a turn, the keyboard, and new output, unless the person scrolled up
-  to read. While text is selected (issue 810) the pane stays still. The last lines end at the cursor's row or the last row with text,
-  whichever is lower.
+  to read, and through a new text size (see
+  [Issue 811](#issue-811-the-terminals-text-size)). While text is selected
+  (issue 810) the pane stays still. The last lines end at the cursor's row or
+  the last row with text, whichever is lower.
 - **The keyboard.** With it open sideways, the Terminal's header hides, so
   the last lines and the field stay in sight. Back and Stop are back when the
   keyboard closes; ^C in the key row sends what Stop does.
@@ -903,6 +907,55 @@ keyboard. A person with an iPhone still has to check:
   known.
 - The keyboard open sideways, with Safari's own bars on the screen.
 - That turning keeps a pinch zoom.
+
+## Issue 811: the terminal's text size
+
+The Terminal header has an "Aa" button, 44px, between the title and Stop. It
+opens a row under the header with Smaller, the size now ("12px"), Bigger, and
+"Fit to width". Every control is at least 44px high and wide, and a tap on
+them keeps the focus on the field, so the phone's keyboard stays up. They work
+with the session ended or the desktop gone: they only change how the page
+draws. Sideways with the keyboard open the row hides, as the header does.
+
+- **Sizes.** 8 to 24 pixels in steps of 1, 12 by default (today's). Smaller is
+  off at 8 and under, Bigger at 24. From a fit size with decimals, Bigger goes
+  to the next whole number above and Smaller to the next below, within 8 to
+  24; from a fit size under 8, Bigger goes to 8.
+- **Fit to width** is a mode that stays on, not one shot. It picks the biggest
+  size, up to 24, at which every column shows with nothing to scroll sideways,
+  and may go below 8, however small. It fits again when the terminal's columns
+  change and when the pane's width changes, as a turn does. Smaller and Bigger
+  leave it; Fit while it is held does nothing. xterm rounds what it draws, so
+  after setting the size the page measures the pane and corrects, a few rounds
+  at most, and never from the ResizeObserver's own change (the observer fits
+  again only when the width changed or the pane still scrolls sideways).
+- **Kept on the phone** for every terminal, in localStorage under
+  `timber-phone-terminal-text-size` ("fit" or the whole number), beside the sun
+  button's theme and the dictation settings. It is a phone choice, not a
+  desktop preference. What cannot be read, or is out of range, is 12px
+  (`src/phone/text-size.ts`).
+- **Pinch is not ours.** Two fingers stay the phone's own page zoom, without
+  limits, on the terminal too: the page adds no `touch-action`, no
+  `preventDefault` on touch or gesture events, and no `maximum-scale` or
+  `user-scalable`. The buttons are the way to change xterm's own size.
+- **The text size never resizes the desktop's terminal.** Sideways, the
+  columns lent (`widenTerminal`) are worked out from the width of a cell at
+  12px whatever size is shown. Measured at the live size, a smaller text would
+  ask for more columns, and a button on the phone would resize the desktop's
+  pseudo terminal. xterm rounds what it draws, so even a cell scaled from
+  another size differs by about a tenth of a percent, enough to move a column
+  at the edge. So xterm is always made at 12px, the cell is measured there
+  before the kept choice is applied (all in one task, so nothing is painted at
+  12px), and that width is used for every ask. A font that loads late changes
+  the cell, and xterm measures a cell only when its size changes: then the page
+  sets the size away and to exactly 12, measures again, and applies the choice.
+  If no cell could be measured, no columns are asked for. No engine method was
+  added, and `resizeTerminal` stays off the allowlist.
+- **The place.** A person who follows the last lines keeps them in view after
+  a size change. One who scrolled up keeps about the same rows on top: the
+  place is scaled by the row height ratio, and the sideways scroll by the
+  screen width ratio (`scaledScroll` in `src/phone/terminal-place.ts`). The
+  page's own scrolls here do not count as the person's.
 
 ## Issue 461: talking to agents by voice
 

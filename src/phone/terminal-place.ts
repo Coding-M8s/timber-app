@@ -59,3 +59,6 @@ export const settledTop = (place: Place, bottom: number, clientHeight: number, b
  * the move is asked for outright), nor before xterm has rows.
  */
 export const mayMovePane = (state: { selecting: boolean; now: boolean; fingerDown: boolean; rows: number }): boolean => !state.selecting && (state.now || !state.fingerDown) && state.rows > 0;
+
+/** A scroll position kept in proportion when what it scrolls over is scaled from `from` to `to` (a row's height, a cell's width; issue 811). Left as it was when either is not measured. */
+export const scaledScroll = (scroll: number, from: number, to: number): number => from > 0 && to > 0 ? scroll * to / from : scroll;

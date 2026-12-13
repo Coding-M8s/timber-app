@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../src/phone/terminal-place";
+import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, mayMovePane, scaledScroll, settledTop } from "../src/phone/terminal-place";
 
 describe("the last lines of the Terminal screen", () => {
 	test("end at the lower of the cursor's row and the last row with text", () => {
@@ -31,6 +31,16 @@ describe("the last lines of the Terminal screen", () => {
 		expect(settledTop(FIRST_PLACE, 368, 150, 8)).toBe(226);
 		expect(settledTop(FIRST_PLACE, 368, 300, 8)).toBe(76);
 		expect(settledTop({ following: false, top: 90 }, 368, 150, 8)).toBe(90);
+	});
+
+	test("keeps about the same rows on top when the row height changes, and the same share across when the cell width does", () => {
+		// 90px down at 15px rows is row 6: at 20px rows that is 120px.
+		expect(scaledScroll(90, 15, 20)).toBe(120);
+		expect(scaledScroll(90, 15, 7.5)).toBe(45);
+		expect(scaledScroll(0, 15, 20)).toBe(0);
+		// Nothing measured before or after: left as it was.
+		expect(scaledScroll(90, 0, 20)).toBe(90);
+		expect(scaledScroll(90, 15, 0)).toBe(90);
 	});
 });
 
