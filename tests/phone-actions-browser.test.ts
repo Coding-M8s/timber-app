@@ -64,7 +64,7 @@ async function openActions(branch: string): Promise<PhonePage> {
 	const page = await openWorkspace();
 	await page.tap(`button[data-path="${worktreeAt(branch).path}"]`);
 	await screen("worktree");
-	await page.tap(".tab:nth-child(3)");
+	await page.tap(".tab:nth-child(4)");
 	await page.until(`document.querySelector("[data-panel=actions]")`, "the Actions tab showed");
 	return page;
 }

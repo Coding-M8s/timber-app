@@ -11608,6 +11608,25 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   CodeMirror. What each screen shows from a read (`changesView`, `diffView`)
   is worked out in `src/phone/phone-format.ts`, which unit tests run, since
   Fallow counts code that runs only in Chrome as untested.
+- **The file browser (issue 822).** `listWorktreeFolder`,
+  `listWorktreeFiles`, `readWorktreeFile`, `readImageFile`, and
+  `readShowIgnoredFiles` are reads. Their `params` are the readers of
+  `src/shared/phone/files-params.ts`, which answer a fresh object with the
+  known keys and refuse a path that is not relative inside the worktree;
+  `readImageFile` never takes a request without a worktree, which the window's
+  call reads from any path. `phoneHandlers` runs the window's own
+  `createWorktreeFiles`, `createWorktreeFolders`, and `createWorktreeFileList`,
+  which refuse a worktree Timber does not list and a link that leads out, and
+  caps what a phone is sent: a picture over `MAX_PHONE_IMAGE_BYTES` (5 MB) has
+  no bytes, and a list over `MAX_PHONE_LISTED_FILES` (20,000) is cut and not
+  complete, since a frame Bun drops closes the socket. `readShowIgnoredFiles`
+  reads `Preferences.showIgnoredFiles` as `readPullSetting` reads the Pull
+  setting. The page keeps the tab's state in `useFiles`, draws the tree with
+  the window's `file-tree.ts` and the search with `find-files.ts` (shared with
+  quick open), and loads `src/phone/file-colors.ts`, with CodeMirror, only by
+  `import()` when a file opens. What each screen shows is worked out in
+  `src/phone/files-format.ts`, `files-tree.ts`, and `file-blocks.ts`, which unit
+  tests run. Rules are in [docs/phone.md](phone.md#issue-822-the-file-browser).
 - **Terminals (issue 450).** `createTerminalSessions` takes `onPart`, a
   second tap in `flush` that hears every part appended to a session's
   scrollback whether or not the window is `held`; only the window's

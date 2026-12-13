@@ -19,6 +19,7 @@ describe("the phone's handlers", () => {
 	const commentsAsked: unknown[] = [];
 	const issuesAsked: unknown[] = [];
 	const sourcesAsked: Array<[string, unknown]> = [];
+	const filesAsked: Array<[string, unknown]> = [];
 	const branches = [{ selector: "main", kind: "local" }, { selector: "feat", kind: "local" }, { selector: "origin/remote-only", kind: "remote" }] as const;
 	const sources: PhoneHandlerSources = {
 		listRepositories: async () => [listed],
@@ -42,6 +43,10 @@ describe("the phone's handlers", () => {
 		},
 		runSyncAction: async request => (writesAsked.push(["sync", request]), { outcome: "done", action: request.action, moved: true, fetchFailure: null }),
 		readPullSetting: async () => ({ ask: false, skip: [] }),
+		readShowIgnoredFiles: async () => true,
+		files: { read: async request => (filesAsked.push(["read", request]), { outcome: "missing", path: request.path, message: "none" }), readImage: async request => (filesAsked.push(["image", request]), { outcome: "missing", path: request.path, message: "none" }) },
+		folders: { list: async request => (filesAsked.push(["folder", request]), { outcome: "listed", folder: request.folder, entries: [], more: 0 }) },
+		fileList: { list: async request => (filesAsked.push(["files", request]), { outcome: "listed", files: [], complete: true }) },
 		listStartableAgents: async () => ["Claude"],
 		readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
 		worktrees: {
@@ -130,6 +135,18 @@ describe("the phone's handlers", () => {
 		const own = { repository: listed.path, worktree: `${listed.path}-feat`, tag: "work" };
 		expect(await handlers.setWorktreeTag(own)).toMatchObject({ outcome: "saved" });
 		expect(actionsAsked.at(-1)).toEqual(["tag", own]);
+	});
+
+	test("the file browser's reads run the window's own readers with the request as checked, and the ignored setting is the saved one", async () => {
+		filesAsked.length = 0;
+		const place = { repository: listed.path, worktree: listed.path };
+		expect(await handlers.readShowIgnoredFiles(undefined)).toBe(true);
+		expect(await handlers.listWorktreeFolder({ ...place, folder: "src", ignored: true })).toEqual({ outcome: "listed", folder: "src", entries: [], more: 0 });
+		expect(await handlers.listWorktreeFiles({ ...place, ignored: false })).toEqual({ outcome: "listed", files: [], complete: true });
+		expect(await handlers.readWorktreeFile({ ...place, path: "a.ts" })).toMatchObject({ outcome: "missing" });
+		expect(await handlers.readImageFile({ ...place, path: "a.png" })).toMatchObject({ outcome: "missing" });
+		expect(filesAsked.map(([name]) => name)).toEqual(["folder", "files", "read", "image"]);
+		expect(filesAsked[3]).toEqual(["image", { ...place, path: "a.png" }]);
 	});
 
 	test("the pull requests, the fetch status and the groups are the window's own reads, and Fetch now is its own", async () => {

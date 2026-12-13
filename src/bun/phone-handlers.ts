@@ -3,10 +3,16 @@ import type { BranchSuggestion, OpenWorktreeRequest, Repository, Worktree, Workt
 import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
+import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
+import type { WorktreeFileResult } from "../shared/worktree-files";
+import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import type { PhoneHandlers } from "./phone-bridge";
 import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
 import type { WorktreeCommands } from "./worktree-commands";
+import type { WorktreeFileList } from "./worktree-file-list";
+import type { WorktreeFiles } from "./worktree-files";
+import type { WorktreeFolders } from "./worktree-folders";
 
 /**
  * The phone's handlers (see docs/phone.md), from the main process's own: the
@@ -29,6 +35,14 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	readPullSetting(): Promise<PullConfirmSetting>;
 	/** The branches of a repository in the list, local and remote, as the window's `listBranches` reads them. Null when Git could not answer. */
 	readBranches(path: string): Promise<BranchSuggestion[] | null>;
+	/** The saved Show ignored files setting, as the window reads it. */
+	readShowIgnoredFiles(): Promise<boolean>;
+	/** The window's own file reads, which refuse a path outside the worktree and a link that leads out (see ./worktree-files.ts). */
+	files: Pick<WorktreeFiles, "read" | "readImage">;
+	/** The window's own folder listing (see ./worktree-folders.ts). */
+	folders: Pick<WorktreeFolders, "list">;
+	/** The window's own list of every file (see ./worktree-file-list.ts). */
+	fileList: Pick<WorktreeFileList, "list">;
 	/** The window's own new worktree, open, rebase, pull request, and head subject (see ./worktree-commands.ts). */
 	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "pullRequest" | "headSubject">;
 	/** The window's own tag for a worktree (see ./sidebar-tags.ts). */
@@ -57,6 +71,22 @@ async function openListedBranch(sources: PhoneHandlerSources, request: OpenWorkt
 	if (branches === null) return openRefused("Could not read the branches of the repository.");
 	if (!branches.some(branch => branch.selector === request.selector)) return openRefused(`${request.selector} is not a branch of this repository.`);
 	return sources.worktrees.open(request);
+}
+
+/**
+ * A picture over `MAX_PHONE_IMAGE_BYTES` answered without its bytes, as the
+ * window's own answer is for one over its limit, so the message stays inside
+ * what the bridge can send.
+ */
+export function withinImageCap(answer: WorktreeFileResult): WorktreeFileResult {
+	if (answer.outcome !== "read" || answer.content.kind !== "image" || answer.content.data === null || answer.content.bytes <= MAX_PHONE_IMAGE_BYTES) return answer;
+	return { ...answer, content: { ...answer.content, data: null } };
+}
+
+/** The files of a listing up to `MAX_PHONE_LISTED_FILES`, the ones Git does not ignore first, marked as not complete when some are left out. */
+export function withinListCap(answer: WorktreeFilesResult): WorktreeFilesResult {
+	if (answer.outcome !== "listed" || answer.files.length <= MAX_PHONE_LISTED_FILES) return answer;
+	return { ...answer, files: answer.files.slice(0, MAX_PHONE_LISTED_FILES), complete: false };
 }
 
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
@@ -93,6 +123,12 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		// not running takes nothing, as from the window (see ./terminals.ts).
 		writeTerminal: async ({ id, data }) => sources.terminals.write(id, data),
 		readPullSetting: () => sources.readPullSetting(),
+		// Issue 822: the file browser. The bridge checked each shape (src/shared/phone/files-params.ts): always a worktree and a path inside it. The main process checks again, links included, and a phone's answer is capped in size.
+		listWorktreeFolder: request => sources.folders.list(request),
+		listWorktreeFiles: async request => withinListCap(await sources.fileList.list(request)),
+		readWorktreeFile: request => sources.files.read(request),
+		readImageFile: async request => withinImageCap(await sources.files.readImage(request)),
+		readShowIgnoredFiles: () => sources.readShowIgnoredFiles(),
 		// The bridge checked each write's shape (src/shared/phone/write-params.ts); the main process refuses what the window's calls refuse: a worktree or file not listed, a command that differs from the one shown, a changed upstream.
 		stageFiles: request => sources.fileChanges.stage(request),
 		unstageFiles: request => sources.fileChanges.unstage(request),

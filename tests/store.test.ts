@@ -265,6 +265,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		onChopsChanged: () => () => {},
 		runChop: async () => ({ outcome: "no-chop", message: "No chops here." }),
 		readPullSetting: async () => ({ ask: true, skip: [] }),
+		readShowIgnoredFiles: async () => false,
 		listStartableAgents: async () => [],
 		readSetupWait: async () => null,
 		readPorts: async () => ({ outcome: "read", docker: { state: "read", ports: [] }, sessions: { state: "read", ports: [] }, clashes: [] }),

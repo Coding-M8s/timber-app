@@ -2,6 +2,7 @@ import type { Engine } from "../engine";
 import type { RepositoryFetch } from "../git-fetch";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
+import { readFileListParams, readFileParams, readFolderParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
@@ -55,6 +56,15 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * repository's branches, and opening one branch with no base, issue, or
  * workflow. An issue worktree is the existing newWorktree request with the
  * name `github:42`; it assigns and moves nothing, as the dialog does not.
+ *
+ * Issue 822 (the file browser): listWorktreeFolder, listWorktreeFiles,
+ * readWorktreeFile, and readImageFile are the window's own reads, taken only in
+ * the shapes of ./files-params.ts: always a worktree and a path inside it, so a
+ * phone never reads another file of the disk (readImageFile, asked without a
+ * worktree, reads any complete path). readShowIgnoredFiles answers the Show
+ * ignored files setting alone. The window's other file calls (readFileOutside,
+ * readFileStamp, writeWorktreeFile, createWorktreeFile, searchWorktreeText)
+ * are not here.
  *
  * Issue 464 (the Workspace list as the sidebar): readPullRequests,
  * fetchStatuses, and listRepositoryGroups are the window's own reads, and
@@ -161,6 +171,12 @@ export const PHONE_METHODS = {
 	readPullRequestComments: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
 	readIssue: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
 	readIssueDetails: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueDetailsParams, params) },
+	// Issue 822: the file browser. Reads only; each request names a listed worktree and a path inside it (./files-params.ts).
+	listWorktreeFolder: { kind: "engine", writes: false, params: (params: unknown) => checked(readFolderParams, params) },
+	listWorktreeFiles: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileListParams, params) },
+	readWorktreeFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
+	readImageFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
+	readShowIgnoredFiles: { kind: "engine", writes: false, params: none },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, params: none },
 	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },

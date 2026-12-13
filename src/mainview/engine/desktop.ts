@@ -105,6 +105,7 @@ export function createDesktopEngine(): Engine {
 		listSidebarTags: () => rpc.request.listSidebarTags({}),
 		listTags: () => rpc.request.listTags({}),
 		readPullSetting: () => rpc.request.readPullSetting({}),
+		readShowIgnoredFiles: () => rpc.request.readShowIgnoredFiles({}),
 		setWorktreeTag: request => rpc.request.setWorktreeTag(request),
 		setHeaderColor: (target, color) => rpc.request.setHeaderColor({ target, color }),
 		listPortAddresses: () => rpc.request.listPortAddresses({}),

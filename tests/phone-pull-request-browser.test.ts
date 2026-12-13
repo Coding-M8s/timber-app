@@ -130,7 +130,7 @@ test.skipIf(browserPath === null)("a section folds and unfolds, and stays folded
 	await page.until(`document.querySelector("[data-section=checks]").getAttribute("aria-expanded") === "false" && !document.querySelector("#pull-checks")`, "Checks folded");
 	await page.tap(".tab:nth-child(1)");
 	await page.until(`!document.querySelector("[data-panel=pull-request]")`, "Sessions showed");
-	await page.tap(".tab:nth-child(4)");
+	await page.tap(".tab:nth-child(5)");
 	await page.until(`document.querySelector("[data-section=checks]")`, "the tab showed again");
 	expect(await phone!.evaluate(`document.querySelector("[data-section=checks]").getAttribute("aria-expanded")`)).toBe("false");
 	// A folded section's heading keeps its place on screen.

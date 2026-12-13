@@ -70,7 +70,7 @@ export interface FileChanges {
 }
 
 /** The file asked for as the status lists it now, null when it is not, and every file listed for its path and previous path. */
-export type ListedFile =
+type ListedFile =
 	| { outcome: "read"; file: FileChange | null; listed: FileChange[]; commit: string | null }
 	| { outcome: "not-listed"; message: string }
 	| { outcome: "failed"; message: string };

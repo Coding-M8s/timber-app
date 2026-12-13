@@ -46,6 +46,11 @@ const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed, readChangedFile: texted,
 	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null,
 	readPullSetting: { ask: true, skip: [] },
+	readShowIgnoredFiles: true,
+	listWorktreeFolder: { outcome: "listed", folder: "", entries: [], more: 0 },
+	listWorktreeFiles: { outcome: "listed", files: [], complete: true },
+	readWorktreeFile: { outcome: "missing", path: "a.txt", message: "none" },
+	readImageFile: { outcome: "missing", path: "a.png", message: "none" },
 	stageFiles: { outcome: "written", command: "git add -- a.txt" },
 	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
 	commitStaged: { outcome: "committed", command: "git commit -F -", commit: "abc123", short: "abc" },
@@ -220,6 +225,21 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.commitStaged(commit)).toMatchObject({ outcome: "committed", short: "abc" });
 		expect(await engine.runSyncAction(sync)).toMatchObject({ outcome: "done", action: "pull" });
 		expect(asked).toEqual([undefined, index, index, commit, sync]);
+		engine.close();
+	});
+
+	test("the file browser's reads go over the socket and wait for readTimeoutMs, past timeoutMs, while the ignored setting waits for timeoutMs only", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		asked.length = 0;
+		const place = { repository: "/r", worktree: "/w" };
+		expect(await engine.listWorktreeFolder({ ...place, folder: "src", ignored: false })).toMatchObject({ outcome: "listed" });
+		expect(await engine.listWorktreeFiles({ ...place, ignored: true })).toMatchObject({ outcome: "listed", complete: true });
+		expect(await engine.readWorktreeFile({ ...place, path: "a.txt" })).toMatchObject({ outcome: "missing" });
+		expect(await engine.readImageFile({ ...place, path: "a.png" })).toMatchObject({ outcome: "missing" });
+		expect(asked).toEqual([{ ...place, folder: "src", ignored: false }, { ...place, ignored: true }, { ...place, path: "a.txt" }, { ...place, path: "a.png" }]);
+		await expect(engine.readShowIgnoredFiles()).rejects.toThrow("Timber did not answer in time.");
 		engine.close();
 	});
 

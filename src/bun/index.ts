@@ -960,6 +960,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			setPortAddress: ({ repository, template }) => portAddresses.setPortAddress(repository, template),
 			listTags: async () => (await preferences.load()).tags,
 			readPullSetting: async () => (await preferences.load()).pull,
+			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
 			loadRepository: ({ path }) => loadMarkedRepository(path),
 			// Read-only, and still only for a repository the app lists.
 			listBranches: async ({ repository }) => await repositories.includes(repository) ? readBranches(repository) : null,
@@ -1398,6 +1399,10 @@ function startPhoneBridgeNow(): void {
 			terminals,
 			runSyncAction: request => syncActions.run(request),
 			readPullSetting: async () => (await preferences.load()).pull,
+			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
+			files: worktreeFiles,
+			folders: worktreeFolders,
+			fileList: worktreeFileList,
 			listRepositoryGroups: () => repositories.listGroups(),
 			readPullRequests: repository => pullRequests.read(repository),
 			readPullRequestComments: request => pullRequestComments.read(request),

@@ -219,6 +219,13 @@ const PAIRS: readonly Pair[] = [
 	{ what: "the sheet's heading for how it ended, its link, and a refusal", color: "text", on: "bgRaised", kind: "text" },
 	{ what: "the sheet's conflicted files", color: "text", on: "bgRaised", kind: "text" },
 	{ what: "what did not start, on Workspace", color: "text2", on: "bgApp", kind: "text" },
+	// Files and File (issue 822): the tree and the matches on the surface, a file's contents on bgPane.
+	{ what: "an entry of the tree", color: "text", on: "surface", kind: "text" },
+	{ what: "an ignored entry, and the ignored and link marks", color: "text3", on: "surface", kind: "text" },
+	{ what: "a file's plain text", color: "text", on: "bgPane", kind: "text" },
+	{ what: "line numbers", color: "text3", on: "bgPane", kind: "text" },
+	{ what: "why a file is not shown", color: "text2", on: "bgPane", kind: "text" },
+	{ what: "why a file could not be read", color: "error", on: "bgPane", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];
@@ -250,8 +257,8 @@ describe("every color pair the phone draws", () => {
 		];
 		const byProperty = new Map<string, UiColor>(Object.entries(UI_COLOR_PROPERTIES).map(([color, property]) => [property, color as UiColor]));
 		const listed = new Set<string>(PAIRS.flatMap(pair => [pair.color, pair.on]));
-		// Not colors, or decoration: the safe-area insets, the mono stack, the diff's sizes and counts, and the hairline dividers. `--line` is also the pressed +'s fill, which is listed above and checked by its own test.
-		const exempt = new Set(["--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised", "--diff-font", "--diff-leading", "--diff-row", "--diff-pad", "--lines", "--columns"]);
+		// Not colors, or decoration: the safe-area insets, the Files tree's indent and the File screen's line height and gutter width, the mono stack, the diff's sizes and counts, and the hairline dividers. `--line` is also the pressed +'s fill, which is listed above and checked by its own test.
+		const exempt = new Set(["--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised", "--diff-font", "--diff-leading", "--diff-row", "--diff-pad", "--lines", "--columns", "--tree-indent", "--file-line", "--file-gutter"]);
 		const unlisted: string[] = [];
 		for (const file of files) {
 			const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
