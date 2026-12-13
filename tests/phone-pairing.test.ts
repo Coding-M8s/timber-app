@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
-import { MAX_CODE_TRIES, OFFER_LIFE_MS, createPhonePairing, phoneFilePath } from "../src/bun/phone-pairing";
+import { MAX_CODE_TRIES, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor } from "../src/bun/phone-pairing";
 import { codeToken } from "../src/shared/phone/offer";
 import type { PushSubscriptionData } from "../src/shared/phone/push";
 import { b64url } from "../src/shared/phone/secure-channel";
@@ -262,6 +262,72 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect(store.list()).toEqual([{ id: device!.id, name: "iPhone", lastSeen: clock, push: false }]);
 	});
 
+	test("Done and bell switches are off by default, persist on their own, and a file from before them reads off (issue 825)", () => {
+		const first = open();
+		expect([first.notify(), first.notifyDone(), first.notifyBell()]).toEqual([false, false, false]);
+		first.setNotifyDone(true);
+		expect([open().notify(), open().notifyDone(), open().notifyBell()]).toEqual([false, true, false]);
+		first.setNotifyBell(true);
+		first.setNotifyDone(false);
+		first.setNotify(true);
+		const second = open();
+		expect([second.notify(), second.notifyDone(), second.notifyBell()]).toEqual([true, false, true]);
+		const stored = JSON.parse(readFileSync(file, "utf8"));
+		delete stored.notifyDone;
+		delete stored.notifyBell;
+		write(stored);
+		expect([open().problem(), open().notifyDone(), open().notifyBell()]).toEqual([null, false, false]);
+	});
+
+	test("setNotifyFor sets one trigger's switch and no other, and an unknown trigger throws and changes nothing (issue 825)", () => {
+		const store = open();
+		const states = () => [store.notify(), store.notifyDone(), store.notifyBell()];
+		setNotifyFor(store, "needs-you", true);
+		expect(states()).toEqual([true, false, false]);
+		setNotifyFor(store, "done", true);
+		expect(states()).toEqual([true, true, false]);
+		setNotifyFor(store, "bell", true);
+		setNotifyFor(store, "needs-you", false);
+		expect(states()).toEqual([false, true, true]);
+		setNotifyFor(store, "done", false);
+		expect(states()).toEqual([false, false, true]);
+		setNotifyFor(store, "bell", false);
+		expect(states()).toEqual([false, false, false]);
+		store.setNotifyDone(true);
+		expect(states()).toEqual([false, true, false]);
+		const before = readFileSync(file, "utf8");
+		for (const bad of ["other", "", "Bell"]) expect(() => setNotifyFor(store, bad as never, true)).toThrow("That is not a trigger phones are notified for.");
+		expect(states()).toEqual([false, true, false]);
+		expect(readFileSync(file, "utf8")).toBe(before);
+	});
+
+	test("setNotifyFor changes nothing while phone.json is unreadable, and still refuses an unknown trigger", () => {
+		writeFileSync(file, "{ not json");
+		const store = open();
+		expect(store.problem()).not.toBeNull();
+		expect(setNotifyFor(store, "bell", true)).toBe(false);
+		expect(store.notifyBell()).toBe(false);
+		expect(() => setNotifyFor(store, "other" as never, true)).toThrow("That is not a trigger");
+		expect(readFileSync(file, "utf8")).toBe("{ not json");
+	});
+
+	test("phonesNotified needs Let phones connect and any one trigger", () => {
+		const store = open();
+		expect(phonesNotified(store)).toBe(false);
+		store.setEnabled(true);
+		expect(phonesNotified(store)).toBe(false);
+		for (const set of [() => store.setNotify(true), () => store.setNotifyDone(true), () => store.setNotifyBell(true)]) {
+			set();
+			expect(phonesNotified(store)).toBe(true);
+			store.setNotify(false);
+			store.setNotifyDone(false);
+			store.setNotifyBell(false);
+		}
+		store.setNotifyBell(true);
+		store.setEnabled(false);
+		expect(phonesNotified(store)).toBe(false);
+	});
+
 	test("the switch and the keys persist, and the keys are made once", () => {
 		const first = open();
 		expect(first.notify()).toBe(false);
@@ -295,7 +361,7 @@ describe("notifications in the phone file (issue 460)", () => {
 	});
 
 	test("a malformed new field makes the file unreadable and it is not overwritten", () => {
-		for (const bad of [{ notify: "yes" }, { vapid: { publicKey: "x", privateKey: "y" } }, { vapid: 3 }]) {
+		for (const bad of [{ notify: "yes" }, { notifyDone: 1 }, { notifyBell: "on" }, { vapid: { publicKey: "x", privateKey: "y" } }, { vapid: 3 }]) {
 			write({ ...base, ...bad });
 			const text = readFileSync(file, "utf8");
 			const store = open();

@@ -9,6 +9,23 @@ describe("a push's notification", () => {
 		expect(noticeFor(payload())).toEqual({ title: "Claude Code", options: { body: "needs you in timber", tag: "s1", renotify: true, data: { session: "s1" }, icon: "./icon-192.png" } });
 	});
 
+	test("a bell has its own tag, so it never replaces a Needs you for the same session, and a tap still opens the plain session (issue 825)", () => {
+		const bell = noticeFor(payload({ kind: "bell", title: "Terminal rang its bell", body: "In timber: Terminal bell" }));
+		expect(bell.options).toEqual({ body: "In timber: Terminal bell", tag: "s1:bell", renotify: true, data: { session: "s1" }, icon: "./icon-192.png" });
+		expect(noticeFor(payload()).options.tag).toBe("s1");
+		expect(sessionOf(bell.options.data)).toBe("s1");
+	});
+
+	test("an unknown or malformed kind is read as absent", () => {
+		for (const kind of ["done", "", 3, null, { kind: "bell" }, "BELL"]) {
+			expect(noticeFor(JSON.stringify({ v: 1, title: "t", body: "b", session: "s1", kind })).options.tag).toBe("s1");
+		}
+	});
+
+	test("a bell with no session is a test notification", () => {
+		expect(noticeFor(payload({ kind: "bell", session: null })).options.tag).toBe("timber-test");
+	});
+
 	test("a test push has no session and the test tag", () => {
 		const { options } = noticeFor(payload({ session: null }));
 		expect(options.tag).toBe("timber-test");

@@ -129,7 +129,11 @@ file. The file holds:
 
 - the desktop's secret key, made on first need;
 - whether phones may connect (`enabled`), and whether they are notified
-  (`notify`, issue 460);
+  when an agent needs you (`notify`, issue 460), when an agent finishes
+  (`notifyDone`, issue 825), and when a terminal rings its bell
+  (`notifyBell`, issue 825). The last two are optional and read as off when
+  absent; a value that is not true or false makes the file unreadable, as for
+  `notify`;
 - the desktop's VAPID key pair for web push (issue 460), made on first need
   beside the secret key;
 - the paired devices: id, name, the phone's public key, a SHA-256 hash of
@@ -300,7 +304,8 @@ Issue 821 adds the reads `readIssueTrackers`, `listIssues`, `searchIssues`, and
 `listBranches`, and the write `openWorktree`, each in one exact shape (see
 "Issue 821" below).
 Issue 460 adds `readPush`, which answers the desktop's VAPID public key,
-whether it notifies, and whether it holds this phone's subscription, and
+whether it notifies (Let phones connect is on with any of the three Notify
+phones settings, issue 825), and whether it holds this phone's subscription, and
 `setPush`, which stores this phone's subscription or removes it (null). Both
 answer for the asking phone only. `setPush` is a write, marked `writes:
 true`.
@@ -1701,19 +1706,24 @@ view.
 
 ## Notifications (issue 460)
 
-A paired phone can be told when an agent needs you, with the phone's page
-closed, through the phone's push service. Nothing goes through a server of
-ours.
+A paired phone can be told when an agent needs you, when an agent finishes,
+and when a terminal rings its bell (issue 825), with the phone's page closed,
+through the phone's push service. Nothing goes through a server of ours. The
+app has to be running: nothing is pushed while it is closed.
 
 ### Turning it on
 
-- **On the desktop.** Settings, Phone, "Notify phones when an agent needs
-  you". It is off by default, is disabled while "Let phones connect" is off,
-  and is saved as `notify` in `phone.json`. Its line says: "A phone turns
+- **On the desktop.** Settings, Phone, three checks under "Let phones
+  connect", each its own switch: "Notify phones when an agent needs you"
+  (`notify`), "Notify phones when an agent finishes" (`notifyDone`), and
+  "Notify phones when a terminal rings its bell" (`notifyBell`). Each is off by
+  default, is disabled while "Let phones connect" is off, and is saved in
+  `phone.json`. They are independent: finished can be on with needs-you off.
+  One line follows all three. It says: "A phone turns
   notifications on in its own Timber page, opened from the HTTPS address and
   added to the home screen." A paired phone with notifications on shows
   "Notifications on" and a "Send test" button, which sends one test
-  notification. Send test needs "Let phones connect" on, not the Notify
+  notification. Send test needs "Let phones connect" on, not a Notify
   switch.
 - **On the phone.** The "Notify this phone" row in the phone's Settings
   screen, always shown there (see "The phone's Settings screen" above). The
@@ -1736,20 +1746,48 @@ ours.
     name the HTTPS address, since the page is on it.
   - A browser without push, or notifications blocked in the phone's settings:
     the reason only.
-  - The desktop's switch off: where to turn it on, on the desktop.
+  - No Notify phones setting on, or Let phones connect off: "Turn on a Notify
+    phones setting in Settings, Phone on the desktop."
 
 ### What is pushed
 
-- **Needs you only**, with no sound. The desktop's alert policy runs a second
+- **Needs you**, with no sound. The desktop's alert policy runs a second
   time for phones: a second `createAlertRunner` (`src/shared/status-notices.ts`,
   as #123 uses), rate-limited the same way, 10 seconds per session and status
   (`NOTICE_INTERVAL_MILLISECONDS`). A child task that needs you counts too.
+  `phoneAlertSettings` builds the statuses from the switches.
+- **Finished (issue 825).** Only the Done status counts. Error and crashed are
+  not pushed. It goes through the same runner, so the same limit holds: one
+  push per session and status in 10 seconds. An agent that reports no status
+  never counts as finished, nor does a plain shell. The push says
+  "In <folder>: Done" and never holds the agent's own message, which can come
+  from the program's output: `withoutDoneMessage` (`src/bun/phone-push.ts`)
+  drops the root status's message from the change the phones' runner hears,
+  without changing what the desktop's notifications hear.
+- **A terminal's bell (issue 825).** The session's scanner
+  (`src/shared/program-status.ts`) reports a BEL that comes outside any
+  sequence; a BEL that ends an OSC, such as a title, is not one, also when the
+  sequence is split across parts. A BEL inside a DCS, APC, PM, or SOS string
+  still counts, since the scanner does not follow those strings. Any session
+  counts, a plain shell too, and a bell from the person's own typing, such as a
+  shell's failed completion, counts as well. It is not a status, so it has its
+  own limiter (`createBellLimiter`): at most one bell per session in 10
+  seconds, and one inside the interval is dropped, not delayed. With Let phones
+  connect or the bell switch off, a bell rings nothing and is not counted. The
+  push is titled "<session name> rang its bell" and says "In <folder>:
+  Terminal bell", with no terminal output. Output read again from what a kept
+  session held, and a session taken over from the session host, never ring.
 - **Even with the desktop in front.** The desktop does not notify for a
   worktree its window shows while the window has focus. Phones are pushed
   anyway, since a desktop left focused may have nobody at it.
-- **Both switches on.** Let phones connect and Notify phones must be on. The
-  bridge need not be listening at that moment. Turning Notify phones on can
-  push a session that already needs you.
+- **Switches.** Let phones connect and the trigger's own Notify phones setting
+  must be on. The pusher itself also refuses a bell while the bell switch is
+  off, whatever the other two say, and `setNotifyFor`
+  (`src/bun/phone-pairing.ts`) sets one switch and refuses an unknown trigger. The bridge need not be listening at that moment. Turning
+  Notify phones on can push a session that already needs you. `readPush` says
+  `enabled` when Let phones connect is on with any one of the three, so a
+  phone can subscribe with only a new trigger on; `phonesNotified`
+  (`src/bun/phone-pairing.ts`) is that one answer, and the pusher uses it too.
 
 ### How it is sent
 
@@ -1761,9 +1799,16 @@ ours.
   (ES256, valid 12 hours, with the project's GitHub URL as `sub`).
 - Headers: `TTL` 3600 seconds, `Urgency` high, and a `Topic` made from a hash
   of the session id, so an undelivered push for the same session is replaced.
+  A bell's topic is `<session>:bell`, so it never replaces a Needs you push for
+  the same session, which agents often follow with a bell as they block.
 - The payload is JSON `{ v: 1, title, body, session }`, kept under 3900 bytes.
   The title and body are the desktop notification's: the agent, its status,
-  the worktree folder, and the agent's short message.
+  the worktree folder, and the agent's short message (not for Done). A bell's
+  payload adds `kind: "bell"`; it is absent for every other push, so a Needs
+  you payload is unchanged. The service worker shows a bell with the tag
+  `<session>:bell`, so it does not replace a Needs you notification either,
+  while `data.session` stays the plain session id and a tap opens it. An
+  unknown or malformed `kind` reads as absent.
 - A 404 or 410 from the service drops that phone's subscription. A 403 does
   not: Apple and Google answer it for a bad or expired token too, as with a
   wrong clock on the desktop, so Timber warns and keeps the subscription. A

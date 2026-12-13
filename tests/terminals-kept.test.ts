@@ -248,6 +248,44 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(run.read(id)!.data).toBe("fresh screen and more");
 	});
 
+	test("a bell a kept session's program rings is heard, but not one in output read again after the app fell behind, nor one in what an adopted session replays (issue 825)", async () => {
+		const { port, datas } = fakeHost();
+		const bells: string[] = [];
+		const run = start({ host: port, keepSessions: async () => true, onBell: session => void bells.push(session.id) });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const id = opened.session.id;
+		datas.get(id)!("beep \x07 and an OSC title \x1b]0;title\x07");
+		expect(bells).toEqual([id]);
+		// What the host kept is scanned again for status, and its old bells do not ring.
+		datas.get(id)!("old screen \x07\x07", true);
+		expect(bells).toEqual([id]);
+		expect(run.read(id)!.data).toBe("old screen \x07\x07");
+		datas.get(id)!("\x07");
+		expect(bells).toEqual([id, id]);
+		const held: KeptSession = {
+			id: "11111111-2222-4333-8444-777777777777", pid: 7, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "earlier \x07",
+			session: { id: "11111111-2222-4333-8444-777777777777", kind: "terminal", name: "Terminal", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status: null, children: [], kept: true },
+			cols: 80, rows: 24,
+			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string };
+		run.adopt([held], () => null);
+		expect(bells).toEqual([id, id]);
+		datas.get(held.id)!("a new bell \x07");
+		expect(bells).toEqual([id, id, held.id]);
+	});
+
+	test("a bell that comes after the session is gone is not heard", async () => {
+		const { port, datas } = fakeHost();
+		const bells: string[] = [];
+		const run = start({ host: port, keepSessions: async () => true, onBell: session => void bells.push(session.id) });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		await run.close(opened.session.id);
+		datas.get(opened.session.id)!("late \x07");
+		expect(bells).toEqual([]);
+	});
+
 	test("a host that goes away ends its sessions, with a note", async () => {
 		const { port, lost } = fakeHost();
 		const run = start({ host: port, keepSessions: async () => true });

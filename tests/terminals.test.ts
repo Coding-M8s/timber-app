@@ -21,7 +21,7 @@ import { agentBrand } from "../src/shared/session-status";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { createStatusAlerts } from "../src/shared/status-notices";
 import { PROMPT_STILL_STARTING } from "../src/shared/agent-prompt";
-import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, type SessionNaming, type TerminalChange, type TerminalOutput, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
+import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
 import type { WorkflowList } from "../src/shared/workflows";
 
 /** A short review as it is pasted. */
@@ -313,6 +313,31 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 			sessions.write(session.id, "exit 4\r");
 			expect(await until(() => changes.at(-1)?.session?.state.kind === "exited")).toBe(true);
 			expect(changes.at(-1)!.session).toMatchObject({ state: { kind: "exited", exitCode: 4 }, status: { state: "done" } });
+		});
+
+		test("a bell the shell's program rings calls onBell with the session, and an OSC title ended by BEL does not (issue 825)", async () => {
+			const bells: TerminalSession[] = [];
+			start({ onBell: session => void bells.push(session) });
+			const { session } = await opened();
+			await run(session.id, "printf '\\033]0;a title\\007'; echo sent1", "sent1\r\n");
+			expect(bells).toEqual([]);
+			await run(session.id, "printf '\\a'; echo sent2", "sent2\r\n");
+			expect(bells).toHaveLength(1);
+			expect(bells[0]).toMatchObject({ id: session.id, kind: "terminal", name: session.name, path: worktree });
+			// A bell is no status: nothing about the session changed because of it.
+			expect(statusOf(session.id)).toBeNull();
+			expect(sessions.list().find(each => each.id === session.id)!.status).toBeNull();
+			// What the program printed goes on to the window as it was.
+			expect(printed(session.id)).toContain("\x07");
+		});
+
+		test("a session that has ended rings nothing more", async () => {
+			const bells: TerminalSession[] = [];
+			start({ onBell: session => void bells.push(session) });
+			const { session } = await opened();
+			sessions.write(session.id, "exit 0\r");
+			expect(await until(() => changes.at(-1)?.session?.state.kind === "exited")).toBe(true);
+			expect(bells).toEqual([]);
 		});
 
 		test("a change says when the session started working, by the main process's clock, and drops it once it stops (issue 561)", async () => {

@@ -19,7 +19,7 @@ import {
 } from "../shared/phone/secure-channel";
 import type { PhoneBridgeStatus, PhoneOffer } from "../shared/phone/settings";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
-import { type PhonePairing, sameSubscription } from "./phone-pairing";
+import { type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
 
 /**
  * The phone bridge (see docs/phone.md): an http server for the built phone
@@ -194,14 +194,14 @@ export function phoneHost(
 
 /** What the desktop says about its bridge: running at an address, or off with the reason, if any. */
 export function bridgeStatus(
-	pairing: Pick<PhonePairing, "enabled" | "problem" | "fingerprint" | "notify">,
+	pairing: Pick<PhonePairing, "enabled" | "problem" | "fingerprint" | "notify" | "notifyDone" | "notifyBell">,
 	bridge: Pick<PhoneBridge, "host" | "port" | "secureAddress"> | null,
 	startProblem: string | null,
 	secureProblem: string | null = null,
 ): PhoneBridgeStatus {
 	const running = bridge !== null && (bridge.host !== null || bridge.secureAddress !== null);
 	if (!running) {
-		return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null, secureAddress: null, secureProblem: null, notify: pairing.notify() };
+		return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null, secureAddress: null, secureProblem: null, notify: pairing.notify(), notifyDone: pairing.notifyDone(), notifyBell: pairing.notifyBell() };
 	}
 	return {
 		enabled: pairing.enabled(),
@@ -212,6 +212,8 @@ export function bridgeStatus(
 		secureAddress: bridge.secureAddress,
 		secureProblem,
 		notify: pairing.notify(),
+		notifyDone: pairing.notifyDone(),
+		notifyBell: pairing.notifyBell(),
 	};
 }
 
@@ -462,7 +464,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** What a phone needs to turn notifications on: the desktop's key, whether it notifies, and this phone's own subscription. */
 	function readPush(socket: Socket): PushState {
 		const subscribed = pairing.pushTargets().some(target => target.id === socket.data.deviceId);
-		return { key: pairing.vapidKeys().publicKey, enabled: pairing.enabled() && pairing.notify(), subscribed };
+		return { key: pairing.vapidKeys().publicKey, enabled: phonesNotified(pairing), subscribed };
 	}
 
 	/** Keep this phone's subscription, or drop it with null. The one already kept saves nothing and tells nobody. Answers whether the window should be told. */

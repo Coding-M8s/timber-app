@@ -84,7 +84,12 @@ export type StatusEvent =
 	/** A new shell prompt started (OSC 133 `A`). */
 	| { type: "prompt" }
 	/** A full reset (RIS). */
-	| { type: "reset" };
+	| { type: "reset" }
+	/**
+	 * A BEL outside any sequence: the terminal's bell. A BEL that ends an OSC is not one. It is not a status, so no record
+	 * changes for it; the main process rings a paired phone for it (issue 825).
+	 */
+	| { type: "bell" };
 
 const ESC = "\x1b";
 const BEL = "\x07";
@@ -102,7 +107,7 @@ const utf8 = new TextEncoder();
 const byteLength = (text: string) => utf8.encode(text).length;
 
 /**
- * Reads OSC 7501, OSC 133 `A`, and RIS out of a session's output, chunk by
+ * Reads OSC 7501, OSC 133 `A`, RIS, and the bell out of a session's output, chunk by
  * chunk, as it was printed. A sequence split across chunks is read once it
  * is whole. The output itself is not changed: it still goes to the window as
  * printed, and xterm.js ignores OSC 7501.
@@ -148,9 +153,10 @@ function finish(state: ScanState, terminator: number, events: StatusEvent[]): vo
 }
 
 /** One character outside any sequence. */
-function scanGround(state: ScanState, character: string): void {
+function scanGround(state: ScanState, character: string, events: StatusEvent[]): void {
 	if (character === ESC) state.mode = "escape";
 	else if (character === C1_OSC) startOsc(state, 2);
+	else if (character === BEL) events.push({ type: "bell" });
 }
 
 /** One character after `ESC`. */
@@ -207,8 +213,8 @@ const SCAN_STEPS: Record<ScanState["mode"], (state: ScanState, character: string
 /** Read one chunk of output, carrying on from where the last one ended. */
 function scanChunk(state: ScanState, data: string): StatusEvent[] {
 	const events: StatusEvent[] = [];
-	// Most output has no sequence the app reads, so it is not walked through.
-	if (state.mode === "ground" && !data.includes(ESC) && !data.includes(C1_OSC)) return events;
+	// Most output has no sequence the app reads and no bell, so it is not walked through.
+	if (state.mode === "ground" && !data.includes(ESC) && !data.includes(C1_OSC) && !data.includes(BEL)) return events;
 	for (const character of data) SCAN_STEPS[state.mode](state, character, events);
 	return events;
 }

@@ -1,6 +1,6 @@
 import type { Engine } from "../../shared/engine";
 import { formatCode, makeCode, offerLink } from "../../shared/phone/offer";
-import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
+import type { PairedPhone, PhoneBridgeStatus, PhoneTrigger } from "../../shared/phone/settings";
 
 export interface PhoneControls {
 	/** Pair a phone with this name, as if its offer was scanned. Answers its id. Connected at first. */
@@ -28,7 +28,7 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 	let made = 0;
 	let secureAddress: string | null = null;
 	let secureProblem: string | null = null;
-	let notify = false;
+	const notifies: Record<PhoneTrigger, boolean> = { "needs-you": false, "done": false, "bell": false };
 	const listeners = new Set<(phones: PairedPhone[]) => void>();
 	const statusListeners = new Set<(status: PhoneBridgeStatus) => void>();
 
@@ -36,7 +36,8 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 		const running = enabled && problem === null;
 		return {
 			enabled, running, address: running ? ADDRESS : null, problem, fingerprint: running ? FINGERPRINT : null,
-			secureAddress: running ? secureAddress : null, secureProblem: running ? secureProblem : null, notify,
+			secureAddress: running ? secureAddress : null, secureProblem: running ? secureProblem : null,
+			notify: notifies["needs-you"], notifyDone: notifies.done, notifyBell: notifies.bell,
 		};
 	};
 	const tell = () => {
@@ -58,8 +59,8 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 			if (!wanted) change(phones.map(phone => ({ ...phone, connected: false })));
 			return status();
 		},
-		async setPhoneNotify({ enabled: wanted }) {
-			notify = wanted;
+		async setPhoneNotify({ trigger, enabled: wanted }) {
+			notifies[trigger] = wanted;
 			return status();
 		},
 		async testPhoneNotify({ id }) {

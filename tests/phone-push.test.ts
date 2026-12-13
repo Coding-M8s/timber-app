@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
+import { pushTopic } from "../src/bun/web-push";
 import { createPhonePairing, phoneFilePath } from "../src/bun/phone-pairing";
-import { createPhonePush, phoneAlertSettings } from "../src/bun/phone-push";
+import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMessage } from "../src/bun/phone-push";
 import { b64url, fromB64url } from "../src/shared/phone/secure-channel";
 import { createAlertRunner } from "../src/shared/status-notices";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -47,11 +48,13 @@ function makePhone() {
 	return { subscription: { endpoint: ENDPOINT, p256dh: b64url(uaPublic), auth: b64url(auth) }, open };
 }
 
-function setup(status = 201, { enabled = true, notify = true, withPhone = true } = {}) {
+function setup(status = 201, { enabled = true, notify = true, notifyDone = false, notifyBell = false, withPhone = true } = {}) {
 	const own = mkdtempSync(join(folder, "case-"));
 	const pairing = createPhonePairing({ file: phoneFilePath(join(own, "settings.json")), desktopName: "desk" });
 	pairing.setEnabled(enabled);
 	pairing.setNotify(notify);
+	pairing.setNotifyDone(notifyDone);
+	pairing.setNotifyBell(notifyBell);
 	const offer = pairing.newOffer();
 	const device = pairing.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "iPhone", offer.token)!;
 	const phone = makePhone();
@@ -75,12 +78,22 @@ function setup(status = 201, { enabled = true, notify = true, withPhone = true }
 }
 
 describe("phoneAlertSettings", () => {
-	test("notifies for Needs you only, and only while both switches are on, with no sound", () => {
-		const settings = (enabled: boolean, notify: boolean) => phoneAlertSettings({ enabled: () => enabled, notify: () => notify });
-		expect(settings(true, true)).toEqual({ notify: true, notifyStates: ["needs-you"], sounds: { "needs-you": null, "done": null, "error": null, "crashed": null } });
-		expect(settings(true, false).notify).toBe(false);
+	const settings = (enabled: boolean, notify: boolean, notifyDone = false) => phoneAlertSettings({ enabled: () => enabled, notify: () => notify, notifyDone: () => notifyDone });
+	const SILENT = { "needs-you": null, "done": null, "error": null, "crashed": null };
+
+	test("notifies for Needs you, by its own switch, only while Let phones connect is on, with no sound", () => {
+		expect(settings(true, true)).toEqual({ notify: true, notifyStates: ["needs-you"], sounds: SILENT });
+		expect(settings(true, false)).toEqual({ notify: false, notifyStates: [], sounds: SILENT });
 		expect(settings(false, true).notify).toBe(false);
 		expect(settings(false, false).notify).toBe(false);
+	});
+
+	test("Done is its own switch: alone, with Needs you, or off, and needs Let phones connect (issue 825)", () => {
+		expect(settings(true, false, true)).toEqual({ notify: true, notifyStates: ["done"], sounds: SILENT });
+		expect(settings(true, true, true)).toEqual({ notify: true, notifyStates: ["needs-you", "done"], sounds: SILENT });
+		expect(settings(false, true, true).notify).toBe(false);
+		expect(settings(false, false, true).notify).toBe(false);
+		expect(settings(true, false, false).notify).toBe(false);
 	});
 });
 
@@ -177,6 +190,188 @@ describe("the alert runner wired to the push, as the main process does", () => {
 		await settled();
 		expect(calls).toEqual([]);
 		runner.stop();
+	});
+});
+
+describe("the Done and bell triggers (issue 825)", () => {
+	const FEATURE = "/work/timber-worktrees/feat-login";
+	const ATTENTION = { visible: true, focused: false, selected: { repository: "/work/timber", worktree: FEATURE, id: "feature" }, session: null };
+	const session = (status: NonNullable<TerminalSession["status"]> | null, more: Partial<TerminalSession> = {}): TerminalSession => ({
+		id: "s1", kind: "agent", name: "Codex", repository: "/work/timber", worktree: "w", path: FEATURE, shell: "/usr/local/bin/codex", command: "codex",
+		state: { kind: "running" }, status, children: [], ...more,
+	});
+	const status = (state: "working" | "blocked" | "done", message: string | null) => ({ state, kind: state === "blocked" ? "permission" : null, progress: null, app: null, title: null, message }) as const;
+	const header = (call: { init: RequestInit }, name: string) => (call.init.headers as Record<string, string>)[name];
+
+	/** The phones' runner as index.ts makes it, with a clock the test moves. */
+	function wired(options: Parameters<typeof setup>[1]) {
+		const made = setup(201, options);
+		const clock = { now: 1_000_000 };
+		const pushes: Promise<void>[] = [];
+		const runner = createAlertRunner({
+			attention: () => ATTENTION,
+			settings: () => phoneAlertSettings(made.pairing),
+			act: action => {
+				if (action.kind === "show") pushes.push(made.push.notify(action.notice));
+			},
+			now: () => clock.now,
+			setTimer: () => 0,
+			clearTimer: () => {},
+		});
+		const heard = (next: TerminalSession) => runner.changed(withoutDoneMessage({ id: "s1", session: next }));
+		return { ...made, runner, clock, heard, settled: () => Promise.all(pushes) };
+	}
+
+	test("a Done push goes out once with only Done switched on, says the worktree and session, and holds no message", async () => {
+		const { heard, calls, phone, settled, runner } = wired({ notify: false, notifyDone: true });
+		heard(session(status("working", null)));
+		heard(session(status("done", "printed secret-token=abc123")));
+		await settled();
+		expect(calls).toHaveLength(1);
+		expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: "Codex is done", body: "In feat-login: Done", session: "s1" });
+		expect(header(calls[0]!, "Topic")).toBe(pushTopic("s1"));
+		runner.stop();
+	});
+
+	test("a Needs you push is unchanged, with the agent's own words, and does not need Done on", async () => {
+		const { heard, calls, phone, settled, runner } = wired({ notify: true, notifyDone: false });
+		heard(session(status("working", null)));
+		heard(session(status("blocked", "approve Write: src/a.ts")));
+		heard(session(status("done", "all finished")));
+		await settled();
+		expect(calls).toHaveLength(1);
+		expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: "Codex needs you", body: "In feat-login: approve Write: src/a.ts", session: "s1" });
+		runner.stop();
+	});
+
+	test("both on: Needs you keeps its message and Done drops it", async () => {
+		const { heard, calls, phone, settled, runner, clock } = wired({ notify: true, notifyDone: true });
+		heard(session(status("working", null)));
+		heard(session(status("blocked", "approve Write: src/a.ts")));
+		clock.now += 1000;
+		heard(session(status("done", "tail of the build log")));
+		await settled();
+		expect(calls.map(call => phone.open(call.init.body as Uint8Array).body)).toEqual(["In feat-login: approve Write: src/a.ts", "In feat-login: Done"]);
+		runner.stop();
+	});
+
+	test("a second Done inside 10 seconds is not pushed, and one after the interval is", async () => {
+		const { heard, calls, settled, runner, clock } = wired({ notify: false, notifyDone: true });
+		heard(session(status("working", null)));
+		heard(session(status("done", null)));
+		clock.now += 3000;
+		heard(session(status("working", null)));
+		heard(session(status("done", null)));
+		await settled();
+		expect(calls).toHaveLength(1);
+		runner.stop();
+		const later = wired({ notify: false, notifyDone: true });
+		later.heard(session(status("working", null)));
+		later.heard(session(status("done", null)));
+		later.clock.now += 11_000;
+		later.heard(session(status("working", null)));
+		later.heard(session(status("done", null)));
+		await later.settled();
+		expect(later.calls).toHaveLength(2);
+		later.runner.stop();
+	});
+
+	test("nothing is pushed for Done or a bell when only their switches are off (Needs you off too)", async () => {
+		const { heard, calls, settled, runner } = wired({ notify: false });
+		heard(session(status("working", null)));
+		heard(session(status("done", null)));
+		await settled();
+		const { push, calls: bellCalls } = setup(201, { notify: false });
+		await push.notify({ session: "s1", title: "Terminal rang its bell", body: "In feat-login: Terminal bell" }, "bell");
+		expect(calls).toEqual([]);
+		expect(bellCalls).toEqual([]);
+		runner.stop();
+	});
+
+	test("Done never reaches a phone with Let phones connect off", async () => {
+		const { heard, calls, settled, runner } = wired({ enabled: false, notifyDone: true });
+		heard(session(status("working", null)));
+		heard(session(status("done", null)));
+		await settled();
+		expect(calls).toEqual([]);
+		runner.stop();
+	});
+
+	test("withoutDoneMessage drops only a Done status's message and never changes the change", () => {
+		const done = { id: "s1", session: session(status("done", "secret")) };
+		const before = structuredClone(done);
+		const stripped = withoutDoneMessage(done);
+		expect(stripped.session!.status!.message).toBeNull();
+		expect(stripped.session!.status).toEqual({ ...done.session.status!, message: null });
+		expect(done).toEqual(before);
+		const blocked = { id: "s1", session: session(status("blocked", "approve")) };
+		expect(withoutDoneMessage(blocked)).toBe(blocked);
+		const working = { id: "s1", session: session(status("working", "x")) };
+		expect(withoutDoneMessage(working)).toBe(working);
+		const none = { id: "s1", session: session(null) };
+		expect(withoutDoneMessage(none)).toBe(none);
+		const gone = { id: "s1", session: null };
+		expect(withoutDoneMessage(gone)).toBe(gone);
+		// A root Done with a task that needs the person is a Needs you, whose message stays.
+		const waiting = { id: "s1", session: session(status("done", "root"), { children: [{ id: "t", state: "blocked", kind: "permission", progress: null, app: null, title: null, message: "approve" }] }) };
+		expect(withoutDoneMessage(waiting)).toBe(waiting);
+	});
+
+	test("a bell is not pushed with its own switch off, whatever the other two say", async () => {
+		const { push, calls } = setup(201, { notify: true, notifyDone: true, notifyBell: false });
+		await push.notify({ session: "s1", title: "Terminal rang its bell", body: "In feat-login: Terminal bell" }, "bell");
+		expect(calls).toEqual([]);
+	});
+
+	test("a bell is pushed as one: its own topic, the kind in the payload, and the plain session to open", async () => {
+		const { push, calls, phone } = setup(201, { notify: false, notifyBell: true });
+		await push.notify({ session: "s1", title: "Terminal rang its bell", body: "In feat-login: Terminal bell" }, "bell");
+		await push.notify({ session: "s1", title: "Codex needs you", body: "In feat-login: approve" });
+		expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: "Terminal rang its bell", body: "In feat-login: Terminal bell", session: "s1", kind: "bell" });
+		expect(header(calls[0]!, "Topic")).toBe(pushTopic("s1:bell"));
+		expect(header(calls[0]!, "Topic")).not.toBe(pushTopic("s1"));
+		// The second push needs Let phones connect and any trigger, and carries no kind.
+		expect(phone.open(calls[1]!.init.body as Uint8Array)).toEqual({ v: 1, title: "Codex needs you", body: "In feat-login: approve", session: "s1" });
+		expect(header(calls[1]!, "Topic")).toBe(pushTopic("s1"));
+	});
+});
+
+describe("the bell limiter (issue 825)", () => {
+	const shell = { id: "t1", name: "Terminal", path: "/work/timber-worktrees/feat-login" };
+	const other = { id: "t2", name: "Terminal 2", path: "/work/timber-worktrees/other" };
+
+	test("a bell says the session's name and the worktree's folder, and nothing else", () => {
+		expect(createBellLimiter().rang(shell, true, 0)).toEqual({ session: "t1", title: "Terminal rang its bell", body: "In feat-login: Terminal bell" });
+	});
+
+	test("a second bell inside 10 seconds is dropped, not delayed, and one after it is sent", () => {
+		const limiter = createBellLimiter();
+		expect(limiter.rang(shell, true, 1000)).not.toBeNull();
+		expect(limiter.rang(shell, true, 1000 + 9999)).toBeNull();
+		// The dropped bell did not move the interval.
+		expect(limiter.rang(shell, true, 1000 + 10_000)).not.toBeNull();
+		expect(limiter.rang(shell, true, 1000 + 10_001)).toBeNull();
+	});
+
+	test("another session is independent", () => {
+		const limiter = createBellLimiter();
+		expect(limiter.rang(shell, true, 0)).not.toBeNull();
+		expect(limiter.rang(other, true, 1)).toMatchObject({ session: "t2", title: "Terminal 2 rang its bell" });
+	});
+
+	test("while off it rings nothing and records nothing", () => {
+		const limiter = createBellLimiter();
+		expect(limiter.rang(shell, false, 0)).toBeNull();
+		expect(limiter.rang(shell, true, 1)).not.toBeNull();
+	});
+
+	test("a session that is gone is forgotten, so a new one with its id rings at once", () => {
+		const limiter = createBellLimiter();
+		limiter.rang(shell, true, 0);
+		limiter.changed({ id: "t1", session: null });
+		expect(limiter.rang(shell, true, 1)).not.toBeNull();
+		limiter.changed({ id: "t1", session: { ...({} as TerminalSession) } });
+		expect(limiter.rang(shell, true, 2)).toBeNull();
 	});
 });
 

@@ -19,7 +19,7 @@ export type PushRow =
 	/** `ready` is false while the desktop has not said (not connected, or its answer failed), so the switch cannot be tapped. */
 	| { kind: "switch"; on: boolean; ready: boolean };
 
-export const DESKTOP_OFF_REASON = "Turn on Notify phones when an agent needs you in Settings, Phone on the desktop.";
+export const DESKTOP_OFF_REASON = "Turn on a Notify phones setting in Settings, Phone on the desktop.";
 export const NEEDS_HTTPS = "Notifications need the HTTPS address.";
 export const NEEDS_HOME_SCREEN = "On iPhone, notifications work in the Home Screen app.";
 export const NO_PUSH = "This browser cannot show notifications from Timber.";

@@ -21,7 +21,7 @@ export interface PushSubscriptionData {
 export interface PushState {
 	/** The desktop's VAPID public key, 65 bytes uncompressed P-256, base64url: the page's applicationServerKey. */
 	key: string;
-	/** Whether Settings, Phone, "Notify phones when an agent needs you" is on, with Let phones connect. */
+	/** Whether Let phones connect is on with any of Settings, Phone's three Notify phones settings: an agent needs you, an agent finishes, a terminal rings its bell. */
 	enabled: boolean;
 	/** Whether the desktop holds a subscription for this phone. */
 	subscribed: boolean;
@@ -34,6 +34,12 @@ export interface PhonePushPayload {
 	body: string;
 	/** The terminal session to open on a tap, or null for a test notification. */
 	session: string | null;
+	/**
+	 * "bell" for a terminal's bell (issue 825), left out for every other push. A bell has its own topic and tag so it
+	 * never replaces a Needs you push for the same session; `session` is still the plain session id, so a tap opens it.
+	 * Anything else a payload holds here is read as absent.
+	 */
+	kind?: "bell";
 }
 
 /** The longest endpoint taken. Real ones are a few hundred characters. */

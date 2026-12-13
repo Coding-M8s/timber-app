@@ -24,29 +24,38 @@ export interface Notice {
 	options: { body: string; tag: string; renotify: true; data: { session: string | null }; icon: string };
 }
 
+/** What a push reads as: the payload without `kind`'s unknown values, which count as absent. */
+interface ReadPayload {
+	title: string;
+	body: string;
+	session: string | null;
+	kind: "bell" | null;
+}
+
 /** The desktop's payload (src/shared/phone/push.ts) from the bytes' text, or null when it is not one. */
-function readPayload(text: string): { title: string; body: string; session: string | null } | null {
+function readPayload(text: string): ReadPayload | null {
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
 	} catch {
 		return null;
 	}
-	const { v, title, body, session } = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+	const { v, title, body, session, kind } = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
 	if (v !== 1 || typeof title !== "string" || typeof body !== "string") return null;
 	if (session !== null && typeof session !== "string") return null;
-	return { title, body, session };
+	return { title, body, session, kind: kind === "bell" ? "bell" : null };
 }
 
 /** The notification for a push whose data reads as `text` (null when it had none). Always one, readable or not. */
 export function noticeFor(text: string | null): Notice {
 	const read = text === null ? null : readPayload(text);
-	const shown = read ?? { ...GENERIC, session: null };
+	const shown = read ?? { ...GENERIC, session: null, kind: null };
 	const session = shown.session !== null && shown.session !== "" ? shown.session : null;
 	return {
 		title: shown.title === "" ? GENERIC.title : shown.title,
 		// renotify: a second Needs you for the same session sounds on Android instead of replacing the first silently.
-		options: { body: shown.body, tag: session ?? TEST_TAG, renotify: true, data: { session }, icon: ICON },
+		// A bell has its own tag, so it never replaces a Needs you notification for the same session (issue 825).
+		options: { body: shown.body, tag: session === null ? TEST_TAG : shown.kind === "bell" ? `${session}:bell` : session, renotify: true, data: { session }, icon: ICON },
 	};
 }
 

@@ -125,11 +125,11 @@ import { createSidebarIcons } from "./sidebar-icons";
 import { createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
-import { createPhonePairing, phoneFilePath } from "./phone-pairing";
-import { createPhonePush, phoneAlertSettings } from "./phone-push";
+import { createPhonePairing, phoneFilePath, setNotifyFor } from "./phone-pairing";
+import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMessage } from "./phone-push";
 import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
-import type { PairedPhone, PhoneBridgeStatus } from "../shared/phone/settings";
+import { type PairedPhone, type PhoneBridgeStatus, type PhoneTrigger } from "../shared/phone/settings";
 import type { PhoneBroadcast, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
 import { createWatching } from "./watching";
@@ -669,8 +669,8 @@ const alerts = createAlertRunner({
 	settings: () => alertSettings,
 	act: action => carryAlert(action, desktopNotices, sounds),
 });
-// Phones are pushed the same moments, for Needs you only, whether or not the window shows that worktree (issue 460):
-// a desktop left focused on it still has nobody watching. Pushes go out with the bridge off too, if both phone settings are on.
+// Phones are pushed the same moments, for Needs you and Done by their own switches, whether or not the window shows that worktree (issue 460):
+// a desktop left focused on it still has nobody watching. Pushes go out with the bridge off too, if Let phones connect and a Notify phones setting are on.
 const phonePush = createPhonePush({
 	pairing: phonePairing,
 	fetch: globalThis.fetch,
@@ -685,6 +685,7 @@ const phoneAlerts = createAlertRunner({
 		if (action.kind === "show") void phonePush.notify(action.notice).catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
 	},
 });
+const phoneBells = createBellLimiter();
 function applyAlertPreferences(saved: Preferences): void {
 	alertSettings = settingsForAlerts(saved);
 	alerts.review();
@@ -790,7 +791,14 @@ const terminals = createTerminalSessions({
 		tell("a terminal change", () => rpc.send.terminalChanged(change));
 		tellPhone("terminalChanged", change);
 		alerts.changed(change);
-		phoneAlerts.changed(change);
+		// A Done push never holds the program's own message; the desktop's notice above keeps it.
+		phoneAlerts.changed(withoutDoneMessage(change));
+		phoneBells.changed(change);
+	},
+	// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
+	onBell: session => {
+		const notice = phoneBells.rang(session, phonePairing.enabled() && phonePairing.notifyBell(), Date.now());
+		if (notice !== null) void phonePush.notify(notice, "bell").catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
 	},
 });
 // An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
@@ -1247,7 +1255,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			installAppUpdate: request => appUpdates.install(request),
 			phoneBridgeStatus: async () => phoneStatus(),
 			setPhoneBridge: async ({ enabled }) => setPhoneBridgeNow(enabled),
-			setPhoneNotify: async ({ enabled }) => setPhoneNotifyNow(enabled),
+			setPhoneNotify: async ({ trigger, enabled }) => setPhoneNotifyNow(trigger, enabled),
 			testPhoneNotify: ({ id }) => phonePush.test(id),
 			newPhoneOffer: async () => {
 				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
@@ -1445,9 +1453,8 @@ function startPhoneBridgeNow(): void {
 	void secureKeeper.check();
 }
 
-function setPhoneNotifyNow(enabled: boolean): PhoneBridgeStatus {
-	if (phonePairing.problem() !== null) return phoneStatus();
-	phonePairing.setNotify(enabled);
+function setPhoneNotifyNow(trigger: PhoneTrigger, enabled: boolean): PhoneBridgeStatus {
+	if (!setNotifyFor(phonePairing, trigger, enabled)) return phoneStatus();
 	phoneAlerts.review();
 	tellPhoneStatus();
 	return phoneStatus();

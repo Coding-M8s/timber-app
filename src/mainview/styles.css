@@ -12413,6 +12413,10 @@ pre:focus-visible {
 	font-size: 13px;
 }
 
+.phone-switch-label + .phone-switch-label {
+	margin-top: 8px;
+}
+
 .phone-checkbox {
 	width: 16px;
 	height: 16px;

@@ -73,7 +73,7 @@ import type { DoneApplyRequest, DoneApplyResult, DonePreviewRequest, DonePreview
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "./uninstall";
 import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
-import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "./phone/settings";
+import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhoneTrigger } from "./phone/settings";
 
 /**
  * Everything the interface may ask of the machine it runs on.
@@ -1787,10 +1787,11 @@ export interface Engine {
 	 */
 	setPhoneBridge(request: { enabled: boolean }): Promise<PhoneBridgeStatus>;
 	/**
-	 * Push the paired phones that turned notifications on, or stop, when an agent needs the person (issue 460). Kept
-	 * for the next start, and it works only while Let phones connect is on. Answers with the status after.
+	 * Push the paired phones that turned notifications on, or stop, for one trigger: an agent needs the person (issue
+	 * 460), an agent finished, or a terminal rang its bell (issue 825). Each is its own switch, kept for the next
+	 * start, and works only while Let phones connect is on. Answers with the status after.
 	 */
-	setPhoneNotify(request: { enabled: boolean }): Promise<PhoneBridgeStatus>;
+	setPhoneNotify(request: { trigger: PhoneTrigger; enabled: boolean }): Promise<PhoneBridgeStatus>;
 	/** Send one test notification to a paired phone. Throws, in plain words, when that phone has not turned notifications on or the push service did not take it. */
 	testPhoneNotify(request: { id: string }): Promise<void>;
 	/**

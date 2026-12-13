@@ -125,9 +125,9 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		checkForAppUpdate: async () => ({ kind: "idle" }),
 		onAppUpdateChanged: () => () => {},
 		installAppUpdate: async () => ({ outcome: "failed", message: "Not acted out here." }),
-		phoneBridgeStatus: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false }),
-		setPhoneBridge: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false }),
-		setPhoneNotify: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false }),
+		phoneBridgeStatus: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false }),
+		setPhoneBridge: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false }),
+		setPhoneNotify: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false }),
 		testPhoneNotify: async () => {},
 		newPhoneOffer: async () => { throw new Error("Not acted out here."); },
 		listPhones: async () => [],
@@ -632,7 +632,7 @@ describe("phone notifications", () => {
 		engine.setPhoneNotify = async () => {
 			throw new Error("no answer");
 		};
-		await expect(store.setPhoneNotify({ enabled: true })).rejects.toThrow("no answer");
+		await expect(store.setPhoneNotify({ trigger: "done", enabled: true })).rejects.toThrow("no answer");
 	});
 });
 

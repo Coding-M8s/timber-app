@@ -8,7 +8,7 @@ import { type OfferData, codeOfToken, makeCode } from "../shared/phone/offer";
 import { readJson } from "../shared/phone/protocol";
 import { type PushSubscriptionData, readPushSubscription } from "../shared/phone/push";
 import { b64, b64url, fromB64, fromB64url } from "../shared/phone/secure-channel";
-import type { PairedPhone } from "../shared/phone/settings";
+import type { PairedPhone, PhoneTrigger } from "../shared/phone/settings";
 import { readPrivateFile } from "./private-file";
 import { type VapidKeys, makeVapidKeys, scalar32, validVapidKeys } from "./web-push";
 
@@ -56,6 +56,10 @@ interface StoredFile {
 	revoked: StoredRevoked[];
 	/** Whether to push a phone when an agent needs the person. Absent in a file from before issue 460. */
 	notify?: boolean;
+	/** Whether to push a phone when an agent finishes (issue 825). Absent in a file from before it, which reads as off. */
+	notifyDone?: boolean;
+	/** Whether to push a phone when a terminal rings its bell (issue 825). Absent in a file from before it, which reads as off. */
+	notifyBell?: boolean;
 	/** The desktop's VAPID keys, made the first time they are needed. Absent in a file from before issue 460. */
 	vapid?: VapidKeys | null;
 }
@@ -111,12 +115,41 @@ export interface PhonePairing {
 	/** Whether the desktop pushes phones when an agent needs the person (issue 460). Off until chosen. */
 	notify(): boolean;
 	setNotify(notify: boolean): void;
+	/** Whether the desktop pushes phones when an agent finishes (issue 825). Off until chosen. */
+	notifyDone(): boolean;
+	setNotifyDone(notify: boolean): void;
+	/** Whether the desktop pushes phones when a terminal rings its bell (issue 825). Off until chosen. */
+	notifyBell(): boolean;
+	setNotifyBell(notify: boolean): void;
 	/** The desktop's VAPID keys, made and saved the first time they are asked for. */
 	vapidKeys(): VapidKeys;
 	/** Keep a subscription for a device, or with null drop it. The same endpoint is dropped from every other device. The one already kept writes nothing. False when there is no such device. */
 	setPush(id: string, subscription: PushSubscriptionData | null): boolean;
 	/** The subscription of every device that has one. */
 	pushTargets(): { id: string; subscription: PushSubscriptionData }[];
+}
+
+/** The switches phones are pushed by: Let phones connect, and each of the three triggers. */
+export type PhoneSwitches = Pick<PhonePairing, "enabled" | "notify" | "notifyDone" | "notifyBell">;
+
+/**
+ * Whether phones are pushed about anything: Let phones connect is on with any of the three triggers (issue 825).
+ * One answer for `readPush`, so a phone can subscribe, and for the pusher, so nothing is sent without it.
+ */
+export function phonesNotified(pairing: PhoneSwitches): boolean {
+	return pairing.enabled() && (pairing.notify() || pairing.notifyDone() || pairing.notifyBell());
+}
+
+/**
+ * Set one trigger's switch and no other. Throws, changing nothing, for a trigger that is not one of the three, even
+ * while phone.json cannot be used. Answers false, changing nothing, while it cannot be used.
+ */
+export function setNotifyFor(pairing: Pick<PhonePairing, "problem" | "setNotify" | "setNotifyDone" | "setNotifyBell">, trigger: PhoneTrigger, enabled: boolean): boolean {
+	const setters: Record<PhoneTrigger, (enabled: boolean) => void> = { "needs-you": pairing.setNotify, "done": pairing.setNotifyDone, "bell": pairing.setNotifyBell };
+	if (!Object.hasOwn(setters, trigger)) throw new Error("That is not a trigger phones are notified for.");
+	if (pairing.problem() !== null) return false;
+	setters[trigger](enabled);
+	return true;
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest();
@@ -187,6 +220,9 @@ function readAll<T>(items: unknown[], read: (item: unknown) => T | null): T[] | 
 	return kept;
 }
 
+/** A switch in the file: true, false, or absent. */
+const isOptionalBoolean = (value: unknown) => value === undefined || typeof value === "boolean";
+
 /** The file read as data, or the reason it cannot be used. */
 function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; reason: string } {
 	const bad = { ok: false as const, reason: "phone.json is not one this version of Timber can read." };
@@ -198,11 +234,11 @@ function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; 
 	const kept = readAll(devices as unknown[], storedDevice);
 	const removed = readAll(revoked as unknown[], storedRevoked);
 	if (kept === null || removed === null) return bad;
-	const { notify } = value;
-	if (notify !== undefined && typeof notify !== "boolean") return bad;
+	const { notify, notifyDone, notifyBell } = value;
+	if (![notify, notifyDone, notifyBell].every(isOptionalBoolean)) return bad;
 	const vapid = storedVapid(value.vapid);
 	if (vapid === undefined) return bad;
-	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed, notify: notify === true, vapid } };
+	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed, notify: notify === true, notifyDone: notifyDone === true, notifyBell: notifyBell === true, vapid } };
 }
 
 export interface PhonePairingOptions {
@@ -215,7 +251,7 @@ export interface PhonePairingOptions {
 export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	const { file, now = Date.now } = options;
 	const desktopName = (options.desktopName ?? hostname()).slice(0, 32);
-	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, vapid: null };
+	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, vapid: null };
 	let problem: string | null = null;
 	let offer: PendingOffer | null = null;
 	let misses = 0;
@@ -355,6 +391,18 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		setNotify(notify) {
 			if (data.notify === notify) return;
 			data.notify = notify;
+			save();
+		},
+		notifyDone: () => data.notifyDone === true,
+		setNotifyDone(notify) {
+			if (data.notifyDone === notify) return;
+			data.notifyDone = notify;
+			save();
+		},
+		notifyBell: () => data.notifyBell === true,
+		setNotifyBell(notify) {
+			if (data.notifyBell === notify) return;
+			data.notifyBell = notify;
 			save();
 		},
 		vapidKeys() {

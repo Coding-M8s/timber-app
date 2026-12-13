@@ -71,6 +71,14 @@ function folderName(path: string): string {
 	return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
+/**
+ * The words of a notification for a terminal that rang its bell (issue 825): the session's name and its worktree's
+ * folder only, never any of the terminal's output.
+ */
+export function describeBell(session: Pick<TerminalSession, "id" | "name" | "path">): StatusNotice {
+	return { session: session.id, title: `${session.name} rang its bell`, body: `In ${folderName(session.path)}: Terminal bell` };
+}
+
 /** Whether the session's worktree is on screen in a window that shows and has the focus. */
 export function onScreen(session: Pick<TerminalSession, "repository" | "path">, attention: Attention): boolean {
 	return attention.visible && attention.focused
