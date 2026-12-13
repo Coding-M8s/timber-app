@@ -6,7 +6,7 @@
  * it can be tested without a window.
  */
 
-import type { DiffHunk, DiffLine, DiffSection, FileChange, FileDiff } from "../shared/file-changes";
+import type { DiffHunk, DiffLine, DiffSection, FileDiff } from "../shared/file-changes";
 
 /** The unchanged lines before one hunk, or after the last: new line numbers `from` to `to`, and how far the old numbers are from them. */
 export interface UnchangedGap {
@@ -72,20 +72,6 @@ export function trailingGap(section: DiffSection, lineCount: number): UnchangedG
 	const range = last === undefined ? null : hunkRange(last.header);
 	if (range === null) return null;
 	return { from: range.newNext, to: lineCount, offset: range.oldNext - range.newNext };
-}
-
-/**
- * Whether the file on disk is the new side of this change's diff, so its
- * unchanged lines can be read from it: everything compared with the files
- * on disk, and a staged change while the same file has no unstaged edits.
- * A deleted file has nothing to expand, and a conflict's combined diff
- * numbers no lines.
- */
-export function unchangedReadable(file: FileChange, listed: readonly FileChange[]): boolean {
-	if (file.kind === "deleted" || file.kind === "conflicted" || file.kind === "untracked" || file.kind === "type-changed") return false;
-	if (file.area === "unstaged" || file.area === "base") return true;
-	if (file.area !== "staged") return false;
-	return !listed.some(other => other.area === "unstaged" && other.path === file.path);
 }
 
 /** The lines of a file's text, as the diff numbers them. A line break at the very end starts no line. */

@@ -239,6 +239,7 @@ export type AppRPC = {
 			applyDone: { params: DoneApplyRequest; response: Answer<"applyDone"> };
 			readFileChanges: { params: FileChangesRequest; response: Answer<"readFileChanges"> };
 			readFileDiff: { params: FileDiffRequest; response: Answer<"readFileDiff"> };
+			readChangedFile: { params: FileDiffRequest; response: Answer<"readChangedFile"> };
 			stageFiles: { params: IndexWriteRequest; response: Answer<"stageFiles"> };
 			unstageFiles: { params: IndexWriteRequest; response: Answer<"unstageFiles"> };
 			discardFiles: { params: DiscardRequest; response: Answer<"discardFiles"> };

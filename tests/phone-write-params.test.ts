@@ -45,6 +45,13 @@ describe("what a phone may send for a write", () => {
 		expect(reason(readIndexWriteParams, null)).toContain("repository");
 	});
 
+	test("stage and unstage keep refusing the base area, which only a diff read takes", () => {
+		for (const params of [index, { ...index, shown: ["restore", "--staged", "--", "src/a.ts"] }]) {
+			expect(reason(readIndexWriteParams, { ...params, files: [{ ...file, area: "base" }] })).toContain("area");
+			expect(reason(readIndexWriteParams, { ...params, files: [file, { ...file, area: "base" }] })).toContain("area");
+		}
+	});
+
 	test("commit takes the window's request and refuses a missing message or shown", () => {
 		expect(readCommitParams(commit)).toEqual(commit);
 		const { shown: _shown, ...withoutShown } = commit;

@@ -1,12 +1,13 @@
 import {
-	type BaseComparison, type Comparison, type FileChange, type FileChangesResult, type FileDiffResult, MAX_DIFF_BYTES, MAX_LISTED_FILES, type FileDiffRequest,
-	baseName, parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef,
+	type BaseComparison, type ChangedFileTextResult, type Comparison, type FileChange, type FileChangesResult, type FileDiffResult, MAX_DIFF_BYTES, MAX_LISTED_FILES, type FileDiffRequest,
+	baseName, parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, unchangedReadable,
 } from "../../shared/file-changes";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, commitBlocker } from "../../shared/commit-staged";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../../shared/index-writes";
 import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite } from "../../shared/change-writes";
 import type { Worktree } from "../../shared/model";
+import { fileContentOf } from "../../shared/worktree-files";
 
 /**
  * A changed file of the pretend disk, with the text `git diff` would print for
@@ -327,18 +328,43 @@ export function listMockFileChanges(all: readonly MockFileChange[], worktree: Wo
 	};
 }
 
-/** Answer a diff from the pretend files, as the main process would, through the same parser. */
-export function diffMockFileChange(all: readonly MockFileChange[], worktree: Worktree, request: FileDiffRequest): FileDiffResult {
+/** The pretend file a diff request names, as its comparison lists it now, with that list, or why the request is refused. */
+function listedMockFile(all: readonly MockFileChange[], worktree: Worktree, request: FileDiffRequest): { ok: true; files: MockFileChange[]; found: MockFileChange | undefined } | { ok: false; message: string } {
 	const { file } = request;
 	for (const path of [file.path, file.previousPath]) {
 		const problem = path === null ? null : relativePathProblem(path);
-		if (problem !== null) return { outcome: "failed", message: `${problem} No changes were read.` };
+		if (problem !== null) return { ok: false, message: `${problem} No changes were read.` };
 	}
 	const files = compareMockFiles(all, comparedFor(worktree, request.compare).compared);
-	const found = files.find(candidate => candidate.change.area === file.area && candidate.change.path === file.path);
+	return { ok: true, files, found: files.find(candidate => candidate.change.area === file.area && candidate.change.path === file.path) };
+}
+
+/** Answer a diff from the pretend files, as the main process would, through the same parser. */
+export function diffMockFileChange(all: readonly MockFileChange[], worktree: Worktree, request: FileDiffRequest): FileDiffResult {
+	const listing = listedMockFile(all, worktree, request);
+	if (!listing.ok) return { outcome: "failed", message: listing.message };
+	const { found } = listing;
 	if (!found) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
 	const tooLarge = new TextEncoder().encode(found.patch).byteLength > MAX_DIFF_BYTES;
 	return { outcome: "read", file: answered(found), diff: readDiffOutput(tooLarge ? "" : found.patch, tooLarge) };
+}
+
+/**
+ * Answer the text of a changed file from the pretend files, by the main
+ * process's rules: only a file listed now, in the comparison and area asked,
+ * whose new side is the file on disk (`unchangedReadable`), and only one with
+ * `text`, which is not binary or too large.
+ */
+export function textMockChangedFile(all: readonly MockFileChange[], worktree: Worktree, request: FileDiffRequest): ChangedFileTextResult {
+	const { file } = request;
+	const listing = listedMockFile(all, worktree, request);
+	if (!listing.ok) return { outcome: "failed", message: listing.message };
+	const { files, found } = listing;
+	if (!found || !unchangedReadable(found.change, files.map(other => other.change))) return { outcome: "unavailable", message: `${file.path} is not a changed file whose text can be read. The file was not read.` };
+	if (found.text === undefined) return { outcome: "unavailable", message: `${file.path} has no text here. The file was not read.` };
+	const content = fileContentOf(new TextEncoder().encode(found.text), found.text.length);
+	if (content.kind !== "text") return { outcome: "unavailable", message: `${file.path} is binary or too large to show in full. The file was not read.` };
+	return { outcome: "read", text: content.text };
 }
 
 /** The patch of a file staged whole: a new file stays new, a conflict becomes the edit it was resolved to. */

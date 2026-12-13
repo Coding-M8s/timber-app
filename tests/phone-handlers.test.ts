@@ -25,6 +25,7 @@ describe("the phone's handlers", () => {
 		fileChanges: {
 			read: async request => (changesAsked.push(request), { outcome: "not-listed", message: "none" }),
 			diff: async request => (changesAsked.push(request), { outcome: "failed", message: "none" }),
+			readChangedFile: async request => (changesAsked.push(request), { outcome: "unavailable", message: "none" }),
 			stage: async request => (writesAsked.push(["stage", request]), { outcome: "written", command: "git add" }),
 			unstage: async request => (writesAsked.push(["unstage", request]), { outcome: "refused", message: "not listed" }),
 			commit: async request => (writesAsked.push(["commit", request]), { outcome: "committed", command: "git commit", commit: "abc", short: "abc" }),
@@ -69,7 +70,8 @@ describe("the phone's handlers", () => {
 		const file = { area: "staged", path: "a.txt", previousPath: null } as const;
 		expect(await handlers.readFileChanges(list)).toEqual({ outcome: "not-listed", message: "none" });
 		expect(await handlers.readFileDiff({ ...list, file })).toEqual({ outcome: "failed", message: "none" });
-		expect(changesAsked).toEqual([list, { ...list, file }]);
+		expect(await handlers.readChangedFile({ ...list, file })).toEqual({ outcome: "unavailable", message: "none" });
+		expect(changesAsked).toEqual([list, { ...list, file }, { ...list, file }]);
 	});
 	test("read a terminal and type into it through the sessions' own read and write, the write before anything is awaited", async () => {
 		expect(await handlers.readTerminal("s1")).toEqual({ data: "hello", seq: 3, cols: 80, rows: 24 });

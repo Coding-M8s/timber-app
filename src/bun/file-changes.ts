@@ -2,7 +2,7 @@ import { lstat, readlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, OPERATION_MARKERS, commitBlocker, emptyMessage, operationOf } from "../shared/commit-staged";
 import {
-	type BaseComparison, type FileChange, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
+	type BaseComparison, type ChangedFileTextResult, type FileChange, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
 	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
 	parseStatus, baseName, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, withChangedContent, withLineCounts, withoutUnchangedBinaries,
 } from "../shared/file-changes";
@@ -13,6 +13,7 @@ import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
 import type { Worktree } from "../shared/model";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import { createChangedFile } from "./changed-file";
 import { messageOf } from "../shared/error-message";
 import { readGit } from "./read-git";
 
@@ -49,6 +50,10 @@ export interface FileChangesDependencies {
 export interface FileChanges {
 	read(request: FileChangesRequest): Promise<FileChangesResult>;
 	diff(request: FileDiffRequest): Promise<FileDiffResult>;
+	/** The text of one file of the list, for the unchanged lines of its diff, or why not (see ./changed-file.ts). Read-only. */
+	readChangedFile(request: FileDiffRequest): Promise<ChangedFileTextResult>;
+	/** One file as Git lists it now, with the files listed for its paths, for deciding what may be read of it (see ./changed-file.ts). Read-only. */
+	listedFile(request: FileDiffRequest): Promise<ListedFile>;
 	stage(request: IndexWriteRequest): Promise<IndexWriteResult>;
 	unstage(request: IndexWriteRequest): Promise<IndexWriteResult>;
 	discard(request: DiscardRequest): Promise<DiscardResult>;
@@ -63,6 +68,12 @@ export interface FileChanges {
 	/** What an agent must not change, as one text for each part, to compare before and after. A part Git could not read is null. Read-only. */
 	worktreeState(worktree: string): Promise<WorktreeState>;
 }
+
+/** The file asked for as the status lists it now, null when it is not, and every file listed for its path and previous path. */
+export type ListedFile =
+	| { outcome: "read"; file: FileChange | null; listed: FileChange[]; commit: string | null }
+	| { outcome: "not-listed"; message: string }
+	| { outcome: "failed"; message: string };
 
 export type GenerationInput = { ok: true; data: string; leftOut: number | null } | { ok: false; message: string };
 
@@ -499,6 +510,28 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		};
 	}
 
+	/** The file of a request as the status lists it now, with the listing it was found in. */
+	async function listedFile(request: FileDiffRequest): Promise<ListedFile> {
+		const { file } = request;
+		for (const path of [file.path, file.previousPath]) {
+			const problem = path === null ? null : relativePathProblem(path);
+			if (problem !== null) return { outcome: "failed", message: `${problem} ${NOT_READ}` };
+		}
+		const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NOT_READ);
+		if (!listed.ok) return { outcome: "not-listed", message: listed.message };
+
+		// Both paths, so that a rename is still found as one.
+		const paths = file.previousPath === null ? [file.path] : [file.previousPath, file.path];
+		const base = request.compare === "base" ? await baseOf(listed.worktree) : null;
+		const commit = base?.usable ? base.commit : null;
+		const read = commit === null ? await status(request.worktree, paths) : await changedSince(request.worktree, commit, paths);
+		if (!read.ok) return { outcome: "failed", message: read.message };
+		const current = read.files.find(candidate => candidate.area === file.area && candidate.path === file.path) ?? null;
+		return { outcome: "read", file: current, listed: read.files, commit };
+	}
+
+	const changedFile = createChangedFile({ findRepository, fileChanges: { listedFile } });
+
 	return {
 		generationInput,
 		worktreeState,
@@ -522,22 +555,13 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		discard,
 		commit,
 
-		async diff(request) {
-			const { file } = request;
-			for (const path of [file.path, file.previousPath]) {
-				const problem = path === null ? null : relativePathProblem(path);
-				if (problem !== null) return { outcome: "failed", message: `${problem} ${NOT_READ}` };
-			}
-			const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NOT_READ);
-			if (!listed.ok) return { outcome: "not-listed", message: listed.message };
+		listedFile,
+		readChangedFile: request => changedFile.read(request),
 
-			// Both paths, so that a rename is still found as one.
-			const paths = file.previousPath === null ? [file.path] : [file.previousPath, file.path];
-			const base = request.compare === "base" ? await baseOf(listed.worktree) : null;
-			const commit = base?.usable ? base.commit : null;
-			const read = commit === null ? await status(request.worktree, paths) : await changedSince(request.worktree, commit, paths);
-			if (!read.ok) return { outcome: "failed", message: read.message };
-			const current = read.files.find(candidate => candidate.area === file.area && candidate.path === file.path);
+		async diff(request) {
+			const found = await listedFile(request);
+			if (found.outcome !== "read") return found;
+			const { file: current, commit } = found;
 			if (!current) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
 
 			const { args, differencesExit } = diffArguments(current, commit);

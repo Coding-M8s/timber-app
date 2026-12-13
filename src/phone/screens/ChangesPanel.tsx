@@ -6,6 +6,8 @@ import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, 
 import type { Read } from "../use-read";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
+import { emptyChangesText } from "../changes-compare";
+import { ChangesCompare, type ChangesCompareProps } from "./ChangesCompare";
 import { PullStrip } from "./parts";
 
 /**
@@ -25,10 +27,12 @@ export interface ChangesPanelProps {
 	note: string | null;
 	/** Where the list is scrolled to, kept as it scrolls and put back when it shows again after a diff. */
 	scrollTop: { current: number };
+	/** The "Compare with" control (issue 816). Commit shows only for Uncommitted: a commit is made from there. */
+	compare: Omit<ChangesCompareProps, "result">;
 }
 
 /** The changed files of a worktree, grouped as on the desktop, one row each. */
-export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTop }: ChangesPanelProps) {
+export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTop, compare }: ChangesPanelProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(scroller, onRefresh);
 	useKeepPlace(scroller);
@@ -40,11 +44,12 @@ export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTo
 	return (
 		<div ref={scroller} className="scroller" role="tabpanel" data-panel="changes" onScroll={event => { scrollTop.current = event.currentTarget.scrollTop; }} {...touch}>
 			<PullStrip refreshing={view.refreshing} pull={pull} />
+			<ChangesCompare {...compare} result={read.result} />
 			{view.problem !== null && <p className="repository-problem" role="alert">{view.problem}</p>}
 			{view.loading && <p className="empty" data-loading="true">Reading changes…</p>}
 			{note !== null && <p className="commit-note" role="status" data-note="committed">{note}</p>}
-			{view.files !== null && <Files files={view.files} more={view.more} onOpen={onOpen} />}
-			{view.files !== null && commitRows(view.files).length > 0 && (
+			{view.files !== null && <Files files={view.files} more={view.more} empty={emptyChangesText(read.result)} onOpen={onOpen} />}
+			{compare.shown === "uncommitted" && view.files !== null && commitRows(view.files).length > 0 && (
 				<div className="commit-open">
 					<button type="button" className="button-main" data-action="open-commit" onClick={onCommit}>Commit…</button>
 				</div>
@@ -53,14 +58,17 @@ export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTo
 	);
 }
 
-function Files({ files, more, onOpen }: { files: FileChange[]; more: boolean; onOpen: (file: FileChangeTarget) => void }) {
-	if (files.length === 0) return <p className="empty">No changes</p>;
+/** The title of Base's own group: the desktop's is "Changed", which the phone's list already says above it. */
+const SINCE_BASE = "Since the base";
+
+function Files({ files, more, empty, onOpen }: { files: FileChange[]; more: boolean; empty: string; onOpen: (file: FileChangeTarget) => void }) {
+	if (files.length === 0) return <p className="empty">{empty}</p>;
 	return (
 		<>
 			<div className="repository-name" data-label="changed">{changedLabel(files.length, more)}</div>
 			{groupFileChanges(files).map(group => (
 				<section key={group.area} data-area={group.area}>
-					<div className="group-name">{areaLabel(AREA_TITLES[group.area], group.files.length)}</div>
+					<div className="group-name">{areaLabel(group.area === "base" ? SINCE_BASE : AREA_TITLES[group.area], group.files.length)}</div>
 					{group.files.map(file => <FileRow key={fileKey(file)} file={file} onOpen={onOpen} />)}
 				</section>
 			))}

@@ -246,6 +246,7 @@ describe("choosing the address and the handlers", () => {
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, and the Actions write, and resizing is not allowed", () => {
 		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
+		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
 		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "fetchNow", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setPush", "setWorktreeTag", "stageFiles", "unstageFiles", "widenTerminal", "writeTerminal"]);
@@ -565,6 +566,10 @@ describe("the encrypted session", () => {
 					seen.push(request);
 					return { outcome: "failed", message: "none" };
 				},
+				readChangedFile: async request => {
+					seen.push(request);
+					return { outcome: "unavailable", message: "none" };
+				},
 			},
 			terminals: noTerminals,
 		});
@@ -573,11 +578,23 @@ describe("the encrypted session", () => {
 		expect(await client.ask("readFileChanges", list)).toMatchObject({ result: { outcome: "not-listed", message: "none" } });
 		const file = { area: "staged", path: "a.txt", previousPath: null };
 		expect(await client.ask("readFileDiff", { ...list, file })).toMatchObject({ result: { outcome: "failed" } });
-		expect(seen).toEqual([list, { ...list, file }]);
-		expect(await client.ask("readFileChanges", { ...list, compare: "base" })).toMatchObject({ error: expect.stringContaining("uncommitted") });
-		expect(await client.ask("readFileDiff", { ...list, file: { ...file, area: "base" } })).toMatchObject({ error: expect.stringContaining("area") });
+		expect(await client.ask("readChangedFile", { ...list, file })).toMatchObject({ result: { outcome: "unavailable" } });
+		// The base comparison is allowed, in its own areas, and the diff read and the text read take the same request.
+		const base = { ...list, compare: "base" };
+		const baseFile = { ...file, area: "base" };
+		expect(await client.ask("readFileChanges", base)).toMatchObject({ result: { outcome: "not-listed" } });
+		expect(await client.ask("readFileDiff", { ...base, file: baseFile })).toMatchObject({ result: { outcome: "failed" } });
+		expect(await client.ask("readChangedFile", { ...base, file: baseFile })).toMatchObject({ result: { outcome: "unavailable" } });
+		expect(seen).toEqual([list, { ...list, file }, { ...list, file }, base, { ...base, file: baseFile }, { ...base, file: baseFile }]);
+		seen.length = 0;
+		// Anything else is refused before a handler runs.
+		expect(await client.ask("readFileChanges", { ...list, compare: "origin/main" })).toMatchObject({ error: expect.stringContaining("base or uncommitted") });
+		for (const method of ["readFileDiff", "readChangedFile"]) {
+			expect(await client.ask(method, { ...list, file: baseFile })).toMatchObject({ error: expect.stringContaining("area") });
+			expect(await client.ask(method, { ...base, file })).toMatchObject({ error: expect.stringContaining("area") });
+		}
 		expect(await client.ask("readFileChanges", "nope")).toMatchObject({ error: expect.any(String) });
-		expect(seen).toHaveLength(2);
+		expect(seen).toHaveLength(0);
 		expect(client.closed()).toBeNull();
 		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
 	});

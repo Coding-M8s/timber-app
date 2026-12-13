@@ -10,10 +10,15 @@ describe("the Changes list request", () => {
 		expect(readChangesParams({ ...list, extra: 1 })).toEqual(list);
 	});
 
-	test("refuses any other comparison, or none, with a reason", () => {
-		expect(() => readChangesParams({ ...list, compare: "base" })).toThrow("uncommitted");
-		expect(() => readChangesParams({ repository: "/r", worktree: "/w" })).toThrow("uncommitted");
-		expect(() => readChangesParams({ ...list, compare: "Uncommitted" })).toThrow("uncommitted");
+	test("takes the base comparison too, and never a ref", () => {
+		expect(readChangesParams({ ...list, compare: "base" })).toEqual({ ...list, compare: "base" });
+		expect(readChangesParams({ ...list, compare: "base", ref: "origin/main" })).toEqual({ ...list, compare: "base" });
+	});
+
+	test("refuses any other comparison, or none, with a reason naming both", () => {
+		for (const bad of [{ ...list, compare: "Uncommitted" }, { ...list, compare: "origin/main" }, { ...list, compare: 1 }, { repository: "/r", worktree: "/w" }]) {
+			expect(() => readChangesParams(bad)).toThrow("base or uncommitted");
+		}
 	});
 
 	test("refuses a shape that is not an object with text paths", () => {
@@ -31,15 +36,27 @@ describe("the diff request", () => {
 		expect(readDiffParams({ ...list, file: { ...file, previousPath: "old.txt" } }).file.previousPath).toBe("old.txt");
 	});
 
-	test("refuses the base area, an unknown area, and a bad file", () => {
+	test("takes the conflicted, base, and untracked areas of the base comparison", () => {
+		const base = { ...list, compare: "base" as const };
+		for (const area of ["conflicted", "base", "untracked"] as const) {
+			expect(readDiffParams({ ...base, file: { ...file, area } })).toEqual({ ...base, file: { ...file, area } });
+		}
+	});
+
+	test("refuses a pairing of comparison and area that the list never shows", () => {
+		const base = { ...list, compare: "base" as const };
+		for (const area of ["staged", "unstaged"]) expect(() => readDiffParams({ ...base, file: { ...file, area } })).toThrow("area");
 		expect(() => readDiffParams({ ...list, file: { ...file, area: "base" } })).toThrow("area");
+	});
+
+	test("refuses an unknown area and a bad file", () => {
 		expect(() => readDiffParams({ ...list, file: { ...file, area: 1 } })).toThrow("area");
 		expect(() => readDiffParams({ ...list, file: { ...file, path: 5 } })).toThrow("path");
 		expect(() => readDiffParams({ ...list, file: { ...file, previousPath: 5 } })).toThrow("previousPath");
 		expect(() => readDiffParams({ ...list, file: { area: "staged", path: "a" } })).toThrow("previousPath");
 		expect(() => readDiffParams({ ...list })).toThrow("file");
 		expect(() => readDiffParams({ ...list, file: "a.txt" })).toThrow("file");
-		expect(() => readDiffParams({ ...list, compare: "base", file })).toThrow("uncommitted");
+		expect(() => readDiffParams({ ...list, compare: "ref", file })).toThrow("base or uncommitted");
 		expect(() => readDiffParams(null)).toThrow();
 	});
 });

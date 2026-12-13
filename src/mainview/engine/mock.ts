@@ -53,7 +53,7 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockIndexWrite, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample } from "./mock-file-changes";
+import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockIndexWrite, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
@@ -2023,6 +2023,11 @@ export function createMockEngine(
 			const listed = listedForChanges(request.repository, request.worktree);
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return diffMockFileChange(filesOf(listed.worktree), listed.worktree, structuredClone(request));
+		},
+		async readChangedFile(request) {
+			const listed = listedForChanges(request.repository, request.worktree);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
+			return textMockChangedFile(filesOf(listed.worktree), listed.worktree, structuredClone(request));
 		},
 		stageFiles: request => writeIndex("stage", request),
 		unstageFiles: request => writeIndex("unstage", request),

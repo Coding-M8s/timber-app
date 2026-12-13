@@ -286,7 +286,7 @@ traffic metadata named above.
 The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,
 `listRepositories`, `listTerminals`, `listSidebarTags`, `listTags`, and
 `loadRepository` (issue 452), `readFileChanges` and `readFileDiff` (issue
-453), `readTerminal`, `subscribeTerminal`, and `unsubscribeTerminal` (issue
+453), `readChangedFile` (issue 816), `readTerminal`, `subscribeTerminal`, and `unsubscribeTerminal` (issue
 450), and `readPullSetting` (issue 454), and `readPullRequests`, `fetchStatuses`, and
 `listRepositoryGroups` (issue 464). It also holds the writes
 `writeTerminal` (issue 450), `stageFiles`, `unstageFiles`,
@@ -439,21 +439,24 @@ files of the worktree and opens the diff of one, and writes nothing.
   exactly what the window's Changes view runs (`createFileChanges` in
   `src/bun/file-changes.ts`, the same `read` and `diff`), so the list and
   each diff match the desktop's for the same worktree.
-- **Uncommitted only.** A phone may ask for the `uncommitted` comparison, the
-  one `git status` lists, and for the areas that comparison has: conflicted,
-  staged, unstaged, and untracked. The bridge checks each request first
-  (`src/shared/phone/changes-params.ts`, as the methods' `params` in
-  `src/shared/phone/methods.ts`) and refuses any other `compare`, including `base`, and the `base` area, with an
-  error that says why. It never rewrites the request into another one, and
+- **Uncommitted only, at first.** Issue 453 let a phone ask for the
+  `uncommitted` comparison only, the one `git status` lists, with its areas:
+  conflicted, staged, unstaged, and untracked. Issue 816 adds `base` and its
+  area (see [Issue 816](#issue-816-better-diffs)). The bridge still checks each
+  request first (`src/shared/phone/changes-params.ts`, as the methods'
+  `params` in `src/shared/phone/methods.ts`) and refuses any other shape with
+  an error that says why. It never rewrites the request into another one, and
   the socket stays open.
 - **File names, line counts, and diffs go inside the encrypted session**
   (issue 451), like the rest of what a phone reads. A diff holds the text of
   the files an agent changed, so its size still shows on the Wi-Fi.
-- **The diff has no syntax colors.** The desktop draws diffs with CodeMirror;
-  the phone page draws plain lines, which keeps the editor's packages out of
-  the page. Added and removed lines have the theme's tints, the changed words
+- **The diff had no syntax colors** in issue 453: the page drew plain lines,
+  which kept the editor's packages out of the page. Added and removed lines had
+  the theme's tints (`--diff-added`, `--diff-removed`), the changed words
   inside a pair of lines a stronger tint (the same `changedWords` the desktop
-  uses), and context lines are in `text2`.
+  uses; `--diff-added-word`, `--diff-removed-word`), and context lines are in
+  `text2`. Issue 816 keeps all of that and adds the colors, loaded after the
+  plain text (see [Issue 816](#issue-816-better-diffs)).
 - **Timeouts.** The two reads wait up to 60 seconds, as the window does; every
   other call keeps 15 seconds.
 - **A cut-off list does not count what is missing.** The issue asked for how
@@ -624,6 +627,123 @@ No command text is written in `src/phone/`. The pure plan is
   off when the request would not fit in one message.
 - **The demo** answers all of this on the mock engine, and follows its
   terminal changes, so a started session shows in the lists.
+
+## Issue 816: better diffs
+
+The Diff screen gets the desktop's syntax colors, rows that open the unchanged
+lines, Previous file and Next file, and a Base comparison on the Changes tab.
+It writes nothing.
+
+- **What was already there (confirmed in the code, not assumed).** The Diff
+  screen already drew added and removed lines on the desktop's tints and the
+  changed words on the stronger tint, through the theme's own variables
+  (`--diff-added`, `--diff-removed`, `--diff-added-word`,
+  `--diff-removed-word`), and drew no syntax colors. Only the colors are new.
+- **Colors are the desktop's own highlighter**: `DiffText`, `diffLanguage`,
+  `colorHunk`, and `codeHighlightStyle`, with the same languages, parser, and
+  limits as the editor and the desktop's Diff. Their classes use the theme's
+  terminal variables (`--terminal-magenta`, `--terminal-yellow`, and the rest),
+  which `phoneThemeStyleSheet` emits for Timber Light and Timber Dark, so the
+  colors follow the phone's light or dark setting like everything else. They
+  pull in CodeMirror's packages, so they are in one module,
+  `src/phone/diff-color-chunk.ts`, which the page loads with `import()` when a
+  diff shows. The page's first bundle does not hold them (measured: the main
+  chunk is 566,606 bytes before and 565,884 after; the colors are a separate
+  289 KB chunk and each language's parser is another small one, loaded on
+  demand). The diff draws as plain text at once and gets its colors after; a
+  chunk that fails to load leaves it plain. A changed word is drawn as
+  `.diff-word` with no added or removed class in both the plain and the colored
+  text, and `.diff-line.added .diff-word` and `.diff-line.removed .diff-word`
+  tint it.
+- **No freeze.** A diff may have 5,000 lines in one hunk. The plain text draws
+  first. Colors are worked out one hunk at a time, each in its own task
+  (`setTimeout`, since iOS has no `requestIdleCallback`), and put on the rows a
+  block of 200 lines at a time, each block a memoized piece that is not drawn
+  again unless its own colors change (`src/phone/diff-coloring.ts`). Coloring
+  stops when the screen goes or the diff is another one. Opening a gap does not
+  color the other hunks again, and a diff read again with nothing changed keeps
+  its object (`steadyResult`), so a reconnect does not draw it or color it
+  again.
+- **Unchanged lines.** Git's diff leaves out the lines far from a change. Each
+  gap is a full-width row of at least 44px, before a hunk and after the last,
+  that says "Show 12 unchanged lines" (`describeUnchangedLines`). The counts
+  between hunks come from the hunk headers alone (`unchangedGaps`). The file's
+  text is **not** read when the diff opens: the first tap on a row calls
+  `readChangedFile`, and the text is then kept for that diff, so other taps
+  read nothing. The rest after the last hunk has no known count until the text
+  is read: its row says "Show the rest of the file", and only when the last
+  hunk ends in three or more context lines (fewer means the file ends there);
+  once the text is read it has its real count, and a rest of nothing has no
+  row. Rows show only where `unchangedReadable(file, listed)` is true for the
+  file the diff answered, with the list on screen: never for a staged file that
+  also has unstaged edits, a deleted, untracked, conflicted, or type-changed
+  file, or a diff of more than one section. A tap opens at most 500 lines; the
+  row stays, below them, with what is left ("Show 1496 more unchanged lines").
+  The lines open where the row was, so what is above does not move and the pane
+  does not scroll. The diff never draws more than 5,000 lines in all, hunks and
+  opened lines together; at the limit the rows say "Too many lines to show
+  here" and are off. While the file is read the tapped row says "Reading…" and
+  every row is off.
+- **When the text is not the diff's.** The text is checked with
+  `linesMatchDiff`. If it is not the diff's new side, the diff stays and a line
+  says "The file on disk does not match this diff. The diff was read again." (`role="alert"`; it is also what a file whose line ends Git converts, such as CRLF, shows, as its text never matches), and the
+  diff is read again. If the desktop answers anything but "read", or the call
+  fails, the diff stays and its message is said in the same way. The kept text
+  and the opened lines are dropped when the diff read again has other content.
+- **What the phone may read with `readChangedFile`.** The text on disk of one
+  file the list names, in the comparison and area the diff was read in: a file
+  Git lists as changed now whose diff's new side is the file on disk
+  (`unchangedReadable`). It is a read like `readFileDiff`, checked by the same
+  params (`readDiffParams`), and it answers "read" with the text, "unavailable"
+  with a reason, "not-listed", or "failed". It **cannot** read an unchanged
+  file, an untracked file, a deleted or conflicted one, a link, a binary or a
+  too large file, or anything else the phone names: the desktop reads the
+  status again for that path and answers only for a file of the list. That is
+  why the phone does not use `readWorktreeFile`: a paired phone cannot read
+  the rest of a worktree, only the files an agent changed.
+- **Previous file and Next file.** In the diff's header, two 44px buttons and
+  "2 of 7", in the list's order as drawn (`listedOrder`), disabled at the ends
+  and not drawn when the list holds one file or no longer holds this one. A
+  file staged and edited again is two entries, told apart by their area. A step
+  opens the next file's diff on a new screen, so it starts at the top; Back
+  still returns to the list where it was scrolled; a slow answer of the file
+  left behind is never shown. Nothing is read ahead. The header is 53px sideways
+  and holds the buttons on a second line upright.
+- **Compare with.** Above the Changes list, "Compare with" has Base and
+  Uncommitted (a group of two buttons with `aria-pressed`, 44px each), Uncommitted by default. Each
+  comparison is its own read with its own answer and problem, and only the
+  shown one is read. Under the control a line says what is compared
+  (`describeComparison`, such as `origin/main @ a1b2c3d`); an empty Base list
+  says what `describeNoChanges` says. Base's own group is titled "Since the base",
+  since the list already says "Changed" above it. "Commit…" shows only for Uncommitted, and
+  the Commit screen always uses the Uncommitted list. A diff opens with the
+  `compare` the list answered. When the desktop cannot serve Base it answers
+  `compared: "uncommitted"` with `base: { usable: false, reason }`; the phone
+  then selects Uncommitted, shows the Uncommitted list, and says
+  `baseUnavailable` as a line (`role="status"`). It never shows an Uncommitted
+  list as Base. The list starts at its top when the choice changes.
+- **Off-screen rows are not drawn.** Each block of lines is a `.diff-block`
+  with `content-visibility: auto` and a height from its line count times the
+  row height (`--diff-row`, from the font and leading in CSS), so the browser
+  skips laying out what is not on screen. A skipped block adds nothing to the
+  pane's width, so the widest line sets it instead: a spacer `.diff-width` of
+  that many `ch` (`src/phone/diff-width.ts`: tabs to the next stop of 8, wide
+  characters as two columns, the 2-column marker, and the padding, which
+  includes the safe area sideways), with what is drawn still counting as a
+  fallback. Tints still run edge to edge, the pane scrolls sideways the same
+  wherever it is scrolled, and the keep-place of a turn is unchanged.
+- **Opened lines are colored too**, as pieces of at most 500 lines made once
+  (`useOpenedPieces`), each colored with the same colorer in tasks as it is
+  opened, without coloring the hunks again.
+- **Measured** (headless Chrome at 390 by 844, a quiet machine,
+  `src/huge.ts` of 4,980 lines in one hunk, three runs each). Parsing the hunk
+  whole was one task of about 2.4 s, so a hunk is parsed in pieces of 400 lines
+  (`COLOR_PIECE_LINES`; 0.5 s for all 4,980 lines in Bun). Before the
+  off-screen blocks: plain draw 328 to 484 ms, longest coloring task 186 to 253
+  ms, whole hunk colored 3.0 to 3.6 s after the tap, a tap on Back answered in
+  94 to 154 ms. After: plain draw 209 to 250 ms, longest coloring task 125 to
+  212 ms, colored 1.8 to 1.9 s after the tap, Back in 78 to 240 ms.
+  `tests/phone-diff-browser.test.ts` prints these.
 
 ## Timber Light and agent marks
 

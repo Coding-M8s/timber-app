@@ -1143,6 +1143,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Read-only Git, only in a worktree Timber lists (see ./file-changes.ts). A diff holds file contents: never log it.
 			readFileChanges: request => fileChanges.read(request),
 			readFileDiff: request => fileChanges.diff(request),
+			// The text of a file of that list, for the unchanged lines of its diff, never any other file (see ./changed-file.ts).
+			readChangedFile: request => fileChanges.readChangedFile(request),
 			// The app's own index writes, only with paths from the status read again (see ./file-changes.ts and ./git-writes.ts).
 			stageFiles: request => fileChanges.stage(request),
 			unstageFiles: request => fileChanges.unstage(request),

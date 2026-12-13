@@ -72,7 +72,7 @@ describe("the Commit screen as it first draws", () => {
 
 describe("the Changes tab and the worktree", () => {
 	const panel = (props: Partial<Parameters<typeof ChangesPanel>[0]>) =>
-		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} scrollTop={{ current: 0 }} {...props} />);
+		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} scrollTop={{ current: 0 }} compare={{ shown: "uncommitted", unavailable: null, onChoose: ignore }} {...props} />);
 
 	test("Commit… shows under a list with a file that takes a box, and the line after a commit shows above it", () => {
 		const listed = { result: read([file("unstaged", "b.ts")]), problem: null, reading: false };
@@ -82,6 +82,21 @@ describe("the Changes tab and the worktree", () => {
 		expect(panel({ read: { result: read([]), problem: null, reading: false } })).toContain("No changes");
 		expect(panel({})).toContain('data-loading="true"');
 		expect(panel({ read: { result: null, problem: "Not connected.", reading: false } })).toContain('role="alert"');
+	});
+
+	test("Compare with offers Base and Uncommitted as two toggle buttons in a group, Commit… is only for Uncommitted, and an empty Base list says more", () => {
+		const listed = { result: read([file("unstaged", "b.ts")]), problem: null, reading: false };
+		const base = (shown: "base" | "uncommitted") => panel({ read: listed, compare: { shown, unavailable: shown === "base" ? null : "Base is not available: No base is saved for this worktree.", onChoose: ignore } });
+		const markup = base("uncommitted");
+		expect(markup).toContain('role="group" aria-labelledby="compare-title"');
+		expect(markup).toContain('data-compare-choice="uncommitted" aria-pressed="true"');
+		expect(markup).toContain('data-compare-choice="base"');
+		expect(markup).toContain('role="status" data-compare-note="unavailable"');
+		expect(base("base")).not.toContain("open-commit");
+		expect(base("base")).not.toContain("data-compare-note");
+		const empty = panel({ read: { result: { ...read([]), compared: "base", base: { usable: true, ref: "origin/main", name: "origin/main", commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" } }, problem: null, reading: false }, compare: { shown: "base", unavailable: null, onChoose: ignore } });
+		expect(empty).toContain("This branch matches origin/main at a1b2c3d");
+		expect(empty).toContain("origin/main @ a1b2c3d");
 	});
 
 	test("the worktree opens on its sessions", () => {

@@ -4098,7 +4098,7 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 450, 451, 453, 454, 456, and 457, see
+The phone page (issues 449, 450, 451, 453, 454, 456, 457, and 816, see
 [docs/phone.md](phone.md)) has seven screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
@@ -4296,7 +4296,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   `−n` in `error`, 12px, each only when more than zero. "Reading changes…"
   while it loads, "No changes" for a clean worktree, and the message in
   `error` when the read fails. Pull down to read the list again. Under the
-  list, a "Commit…" main button opens the Commit screen.
+  list, a "Commit…" main button opens the Commit screen. Above the list
+  (issue 816), "Compare with" is a 12px uppercase `text3` label over a
+  two-button group, Base and Uncommitted, 44px high, on `bgRaised` with a
+  1px `line` border and 10px radius, the chosen one on the surface in `text`;
+  under it, in `text3` mono 12px, what is compared (`origin/main @ a1b2c3d`,
+  or "Last commit"), and, when Base cannot be used, the reason in 13px `text2`
+  (`role="status"`). "Commit…" is not drawn for Base.
 - **Commit** (issue 454): the title "Commit to <worktree>" at 18px, weight
   600. Its rows are in a `bgRaised` box with 12px radius and padding 4px 14px,
   one per entry of the Changes list, each at least 44px tall with a 1px `line`
@@ -4321,8 +4327,17 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   `bgMain`. A line has padding 0 12px and a marker column: "+ " on the
   `diffAdded` tint, "− " on `diffRemoved`, both in `text`, and the changed
   words in a pair of lines on `diffAddedWord` and `diffRemovedWord`;
-  context lines are in `text2` with no syntax colors, and Git's notes such as
-  "No newline at end of file" in `text3`. In place of the diff one line says
+  context lines are in `text2`, and Git's notes such as
+  "No newline at end of file" in `text3`. Code is colored as the editor
+  colors it, by the theme's terminal colors (issue 816), after the plain text
+  has drawn. Between hunks, and after the last, a gap is a button the full
+  width of the pane, at least 44px high, on `bgMain` with 1px `line` borders,
+  "Show 12 unchanged lines" in Geist 13px `text2`, its label staying at the
+  left edge while the pane scrolls sideways; at the limit of 5,000 lines it
+  says "Too many lines to show here" in `text3` and is off. When the list has
+  more than one file, the header has Previous file and Next file, 44px
+  buttons, with "2 of 7" between them in 13px `text2`, on a second line
+  upright and in the one 53px line sideways. In place of the diff one line says
   "Binary file, not shown", "Too large to show", "Empty file", "No line
   changes", "No longer changed" (then back to Changes after 1.5 seconds), or
   the error text.
