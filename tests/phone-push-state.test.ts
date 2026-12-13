@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { BrowserPush } from "../src/phone/platform";
 import { DESKTOP_OFF_REASON, NEEDS_HOME_SCREEN, NEEDS_HTTPS, NO_PUSH, PUSH_BLOCKED, type PushFacts, closeNotices, pushAvailabilityOf, pushRow, resubscribeStep, takesClears } from "../src/phone/push-state";
-import { closeNotice, closeUnheld, disablePush, enablePush, stopPush, syncPush, toggleAction, toggled } from "../src/phone/push-sync";
+import { closeNotice, closeUnheld, desktopSwitched, disablePush, enablePush, stopPush, syncPush, toggleAction, toggled } from "../src/phone/push-sync";
 import type { PushState, PushSubscriptionData } from "../src/shared/phone/push";
 
 const state = (change: Partial<PushState> = {}): PushState => ({ key: "K1", enabled: true, subscribed: false, held: [], ...change });
@@ -234,6 +234,11 @@ describe("a tap on the switch", () => {
 		expect(toggled({ state: state(), held: false }, true)).toEqual({ held: true, state: state({ subscribed: true }) });
 		expect(toggled({ state: state({ subscribed: true }), held: true }, false)).toEqual({ held: false, state: state({ subscribed: false }) });
 		expect(toggled({ state: null, held: false }, true)).toEqual({ held: true, state: null });
+	});
+
+	test("the desktop's switch changing is only its `enabled`, and nothing before it has answered", () => {
+		expect(desktopSwitched({ state: state({ enabled: true, subscribed: true }), held: true }, false)).toEqual({ held: true, state: state({ enabled: false, subscribed: true }) });
+		expect(desktopSwitched({ state: null, held: true }, true)).toEqual({ state: null, held: true });
 	});
 });
 

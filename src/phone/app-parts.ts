@@ -82,6 +82,37 @@ export function comeBackStep(saved: object | null, state: Connection["state"] | 
 	return state === "connected" ? "probe" : "connect";
 }
 
+/** How long to wait before the next try to connect again, after `failures` tries that did not work: 1, 2, 4, 8, then every 15 seconds. */
+export function retryDelay(failures: number): number {
+	return [1000, 2000, 4000, 8000][failures] ?? 15_000;
+}
+
+/** What the page wants of the connection (issue 867). */
+export type ReconnectWish = "connected" | "wants" | "waiting" | "off";
+
+export interface ReconnectInput {
+	hasSaved: boolean;
+	connection: Connection;
+	visible: boolean;
+	screenName: string;
+	demo: boolean;
+}
+
+/**
+ * Whether the page connects again by itself. It does when the connection was lost (but not taken over by another tab),
+ * could not be reached, or the desktop was busy, and there is a saved desktop, the page is in front, it is not on
+ * Confirm or Welcome, and no demo runs. A connection being made is waited for, and one that worked is "connected",
+ * which starts the delays again. Refused, revoked, stale, and replaced never retry: a retry would prove nothing or take
+ * the other tab's place.
+ */
+export function reconnectWish({ hasSaved, connection, visible, screenName, demo }: ReconnectInput): ReconnectWish {
+	if (!hasSaved || !visible || demo || screenName === "confirm" || screenName === "welcome") return "off";
+	if (connection.state === "connected") return "connected";
+	if (connection.state === "connecting") return "waiting";
+	if (connection.state === "unreachable" || connection.state === "busy") return "wants";
+	return connection.state === "lost" && !connection.replaced ? "wants" : "off";
+}
+
 /** Whether the desktop answers a read within `milliseconds`. */
 export function answersWithin(engine: Pick<SocketEngine, "listTerminals">, milliseconds: number): Promise<boolean> {
 	return Promise.race([

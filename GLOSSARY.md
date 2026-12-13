@@ -67,6 +67,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Settle.** A stage, unstage, or discard in the Changes view settles at the
   first read of the list that began after it ended; that read says which
   paths the write moved. src/mainview/store/changes-view.ts.
+- **Sidebar state.** What the sidebar draws that only the settings file
+  holds: the repository list and order, each worktree order, the groups, the
+  tags, and the header colors. Sent as `sidebarChanged` to the window and the
+  phones after a save changes it. `SidebarState` in src/shared/sidebar-state.ts;
+  made in src/bun/sidebar-changes.ts.
 - **Sleep, snooze.** Both free memory. A session sleeps: its chip stays with a
   hollow dot, and Start brings it back in the same conversation. A worktree
   is snoozed: its sessions stay asleep until Wake. src/shared/sleep.ts,
@@ -75,6 +80,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   learned nothing from it, and keeps what it showed. `unheard` in
   src/mainview/store/store.ts; `unheardRead` in
   src/mainview/store/open-file.ts.
+- **Watched worktree.** The one worktree whose files are watched for edits, so
+  a change in them shows at once: the window's selected worktree while the
+  window is visible, and a phone's worktree while its Changes tab is open.
+  `WatchedPlace` and `createWorktreeEdits` in src/bun/worktree-edits.ts;
+  `WatchedWorktree` in src/shared/phone/watch-params.ts.
 - **Workflow.** A named workflow Timber offers for a repository: a name, a
   description, and an agent command, from the machine's defaults and the
   repository's `.timber.toml`. src/shared/workflows.ts, src/bun/workflows.ts.

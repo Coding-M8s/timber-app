@@ -1,6 +1,7 @@
 import { messageOf } from "../shared/error-message";
 import type { Repository } from "../shared/model";
 import { defaultPreferences } from "../shared/preferences";
+import { sidebarTagsOf } from "../shared/sidebar-state";
 import type { Settings } from "../shared/settings";
 import {
 	type HeaderTarget,
@@ -37,21 +38,6 @@ export interface SidebarTagStore {
 	 * the listing.
 	 */
 	forgetRemoved(repositories: readonly Repository[], mark: number): Promise<void>;
-}
-
-/** The tags as the interface reads them: only tags that are saved, of repositories and groups in the list. */
-export function sidebarTagsOf(settings: Settings): SidebarTags {
-	const saved = new Set((settings.preferences ?? defaultPreferences()).tags.map(tag => tag.id));
-	const tags = emptySidebarTags();
-	for (const repository of settings.repositories) {
-		const own = Object.entries(repository.worktreeTags ?? {}).filter(([, tag]) => saved.has(tag));
-		if (own.length > 0) tags.worktrees[repository.path] = Object.fromEntries(own);
-		if (repository.color !== undefined) tags.repositories[repository.path] = repository.color;
-	}
-	for (const group of settings.groups ?? []) {
-		if (group.color !== undefined) tags.groups[group.id] = group.color;
-	}
-	return tags;
 }
 
 /** The request as the bridge sent it, checked: its shape is never assumed. */

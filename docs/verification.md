@@ -16010,3 +16010,118 @@ On 2026-12-14, on Linux x64 with Bun 1.4.5 and headless Google Chrome:
   264 pass, 0 fail. `bun run typecheck`, `bun run check:fallow:quick`, and
   `bunx --no-install fallow audit --base origin/main` pass.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs it).
+
+## Phone and desktop changes show by themselves (issue 867)
+
+Run on Linux (Fedora 44), with headless Chrome over loopback, not Wi-Fi.
+
+- tests/sidebar-state.test.ts: the sidebar's state holds the saved order, the
+  worktree orders, the groups, the tags, and the header colors. The same
+  settings give the same state, and a malformed state read from a phone is
+  refused.
+- tests/sidebar-changes.test.ts: a change of the list, a tag, a color, an
+  order, or a group is told to the window and the phones. A save that changes
+  nothing the sidebar shows tells nobody. Nothing is told while
+  TIMBER_APP_REPOS overrides the list. A side that fails does not stop the
+  other from hearing.
+- tests/settings-on-saved.test.ts: the settings holder calls its listeners
+  after a save that worked, with the settings before and after. A failed save
+  calls none. A listener that throws never fails the save or stops the
+  others, and a stopped listener hears nothing.
+- tests/mock-sidebar-changes.test.ts: the mock engine tells the same state for
+  a tag, a color, a group, an order, the list, and the saved tags, and tells
+  nothing for a save that changes nothing. A pull request change is told as
+  the main process tells it for a phone's pull request.
+- tests/sidebar-changes-store.test.ts: the window shows a tag or a color that
+  another side set at once. A tag read asked before the event never replaces
+  it. The window reads a repository's pull requests again when a phone changed
+  them.
+- tests/pull-request-changes.test.ts: a pull request the window made is told
+  to the phones only. One a phone made is told to the phones and the window.
+  A refused or failed request changes nothing. A Push that worked is told by
+  the side that did it. A Pull, or a failed Push, is not. A failure to tell
+  never changes the answer.
+- tests/phone-watch-params.test.ts: `watchWorktree` is answered by the bridge
+  and writes nothing. It takes a repository and a worktree, or null to stop.
+  Anything else is refused with a reason.
+- tests/worktree-edits.test.ts, with fake watches and a fake clock: the
+  watched worktree is the selected one while the window is visible. The
+  folders are the ones Git lists, shallowest first, and capped. Each is
+  watched alone, with the Git directory, and `node_modules` never is. Only a
+  listed worktree is watched. Owners share watches, and a newer request wins.
+  A burst makes one report after a quiet 100 ms, and at most 500 ms after its
+  first event. Ignored paths report nothing. A change of the index or HEAD
+  reports at once. A `.git` in the worktree never counts. A Git that fails
+  counts as not ignored. A folder that is removed and restored is heard again.
+  The app's own reads leave files and refs as they were, and a plain
+  `git status` is heard, so that quiet means something. Stopping closes every
+  watch. Closing a worktree's watch stops the Git it was running: many
+  alternating wants and a want of nothing leave no Git process and no warning.
+  An owner whose first want failed and who asks again, after another owner
+  started the watch, is still heard when that owner leaves. Repositories that
+  left the list end their watches and owners, and an owner may want the place
+  again (`keepRepositories`).
+- tests/phone-bridge.test.ts, beyond pairing and requests: every paired socket
+  gets a beat and a ping on the interval. A phone that sends nothing and never
+  answers a ping (a raw TCP socket) is closed after `deadMs`, its watch ends,
+  and the phone count drops. A live phone that is only quiet answers the ping
+  by itself and stays connected.
+- tests/file-changes-finders.test.ts: a Changes read and a diff read do not run
+  `timber ls` again when the last listing has the worktree. A worktree the
+  listing lacks is decided by reading the repository again.
+- tests/phone-read-queue.test.ts: a read starts at once when none runs. A burst
+  of asks while one runs makes one more read. A quiet read shows no strip. A
+  failed read says why, and the queue goes on. A read that throws at once is a
+  problem, not a stuck queue.
+- tests/phone-reconnect.test.ts: the delays are 1, 2, 4, and 8 seconds, then
+  15. Lost, unreachable, and busy connections are tried again. Refused,
+  revoked, stale, and replaced ones never are. Trying needs a saved desktop, a
+  page in front, and no Confirm, Welcome, or demo. Two tries never run at
+  once. Online tries at once. Going to the back stops the tries, and coming
+  back starts the delays again.
+- tests/phone-hold-place.test.ts: the row at the top is held by its key, not by
+  its index. A row that is gone keeps the pixel place. A staged and an
+  unstaged row of one path differ. A diff line is keyed by its section and its
+  old line number.
+- tests/phone-live-changes-browser.test.ts, the page as it ships, the real
+  bridge, the installed Timber, real temporary repositories, and the window
+  hidden: an edit shows in the open Changes list and the open diff. A write in
+  an ignored folder, in a worktree not on screen, or with no worktree open
+  sends nothing. A tag, a group, and a removed repository saved through the
+  settings holder show on the Workspace list with no list read. An edit that
+  adds a row above keeps the top row in place, and keeps the Commit message and
+  its ticks. After the bridge stops and starts again on the same port, the page
+  goes back to Live by itself, shows what changed meanwhile, and hears edits
+  again.
+- Times, from one run, printed by the browser test: edit to the open Changes
+  list 122 ms, edit to the open diff 81 ms, tag saved to the Workspace row 264
+  ms, and desktop back to Live 1842 ms. Over several runs most arrived in 12 to
+  265 ms, with one diff at 967 ms. The test prints these times and asserts only
+  that each change arrives. The 500 ms figure is recorded here, not asserted:
+  the point is that events arrive over an open connection, not a number.
+- Not tried: a real iPhone, real Wi-Fi, macOS, and Windows. No browser test
+  covers the finger-down rule, the Workspace list's scroll hold, or the
+  Terminal field surviving a reconnect.
+
+- After the rebase onto the sideways phone screens (issue 862) and the phone's
+  Settings (issue 808): `bun run test` with every tests/phone-* file that is
+  not a browser test, and tests/worktree-edits, sidebar-state,
+  sidebar-changes, settings-on-saved, mock-sidebar-changes,
+  sidebar-changes-store, pull-request-changes, file-changes-finders,
+  shutdown, and store (.test.ts): 816 pass, 0 fail. The twelve
+  tests/phone-*browser.test.ts files, two at a time: 88 pass, 0 fail, where
+  the times were 38 ms, 55 ms, 91 ms, and 1638 ms.
+- The other tests of the changed modules (file changes, settings, sidebar
+  tags, the mock engine, the store, the refresh policy, the watcher, listings,
+  and sync actions), 50 files: 804 pass, 0 fail.
+- Two browser checks were tried against broken code: with the row at the top
+  no longer put back, the scroll test fails; with no reconnecting, the bridge
+  restart test fails.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run
+  check:fallow:quick`, `bunx --no-install fallow audit --base origin/main`,
+  and `bun run build:phone` passed. The full suite was not run.
+- After the rebase onto issues 816, 821, 822, 825 to 827, and 866: the open diff
+  is main's colored one, and its lines carry what the held place is found by.
+  Only the blocks that reach into the view are measured. Base and Uncommitted
+  both update by themselves. `bun run test` on 52 files without a browser: 990
+  pass, 0 fail; on nine `tests/phone-*-browser.test.ts` files: 66 pass, 0 fail.

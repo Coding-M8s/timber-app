@@ -127,6 +127,11 @@ export interface SettingsHolder {
 	current(): Promise<Settings>;
 	/** Write the settings. Memory changes only after the save worked. */
 	save(next: Settings): Promise<void>;
+	/**
+	 * Hear every save that worked, with the settings from before it and the ones saved. A listener that throws never
+	 * fails the save. Returns a function that stops listening.
+	 */
+	onSaved(listener: (before: Settings, after: Settings) => void): () => void;
 	/** Run a change after every change asked for before it, so that each one builds on what the last one saved. */
 	inTurn<Result>(task: () => Promise<Result>): Promise<Result>;
 	/**
@@ -141,6 +146,7 @@ export function createSettingsHolder(file: string, warn: (message: string) => vo
 	let saved: Promise<Settings> | null = null;
 	let last: Promise<unknown> = Promise.resolve();
 	let discarded = false;
+	const listeners = new Set<(before: Settings, after: Settings) => void>();
 	function inTurn<Result>(task: () => Promise<Result>): Promise<Result> {
 		const run = last.then(task);
 		last = run.catch(() => {});
@@ -151,8 +157,20 @@ export function createSettingsHolder(file: string, warn: (message: string) => vo
 		current: () => saved ??= readSettings(file, warn),
 		async save(next) {
 			if (discarded) throw new Error("The settings were deleted with the app, so nothing is saved any more.");
+			const before = await (saved ??= readSettings(file, warn));
 			await writeSettings(file, next);
 			saved = Promise.resolve(next);
+			for (const listener of [...listeners]) {
+				try {
+					listener(before, next);
+				} catch (error) {
+					warn(`A listener of the saved settings failed: ${messageOf(error)}`);
+				}
+			}
+		},
+		onSaved(listener) {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
 		},
 		inTurn,
 		discard: () => inTurn(async () => {

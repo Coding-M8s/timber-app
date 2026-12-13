@@ -32,6 +32,7 @@ export function CommitScreen({ engine, repository, worktree, read, status, onBac
 	const plan = commitPlan(place, read, toggled, message);
 	const actions = useCommitActions({ engine, repository, worktree, plan, message, onCommitted, onChanged, clearTicks: () => setToggled(new Set()) });
 	const { running, sheet, outcome } = actions;
+	// The list is read again as files are edited. The ticks and the message are this screen's own state, and FormScroller holds the place.
 	return (
 		<main className="screen" data-screen="commit">
 			<header className="header diff-header">

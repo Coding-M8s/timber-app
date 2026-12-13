@@ -1,0 +1,74 @@
+import { describe, expect, test } from "bun:test";
+import { type Settings, emptySettings } from "../src/shared/settings";
+import { readSidebarState, sameSidebarState, sidebarStateOf } from "../src/shared/sidebar-state";
+import { DEFAULT_TAGS } from "../src/shared/worktree-tags";
+
+const settings = () => ({
+	...emptySettings(),
+	repositories: [
+		{ path: "/r/one", commonDir: "/r/one/.git", group: "g-1", worktreeOrder: ["/r/one-wt/b", "/r/one-wt/a"], worktreeTags: { "/r/one-wt/a": "review", "/r/one-wt/gone": "ghost" }, color: 3 as const },
+		{ path: "/r/two", commonDir: "/r/two/.git" },
+	],
+	groups: [{ id: "g-1", name: "Clients", color: 2 as const }],
+});
+
+describe("sidebarStateOf", () => {
+	test("gathers the saved order, the orders of worktrees, the groups, the tags, and the saved tags", () => {
+		const state = sidebarStateOf(settings());
+		expect(state.repositories).toEqual(["/r/one", "/r/two"]);
+		expect(state.worktreeOrders).toEqual({ "/r/one": ["/r/one-wt/b", "/r/one-wt/a"] });
+		expect(state.groups).toEqual({ groups: [{ id: "g-1", name: "Clients", color: 2 }], membership: { "/r/one": "g-1" } });
+		// A tag that is not saved shows as Work, so it is not here.
+		expect(state.sidebarTags).toEqual({ worktrees: { "/r/one": { "/r/one-wt/a": "review" } }, repositories: { "/r/one": 3 }, groups: { "g-1": 2 } });
+		expect(state.tags).toEqual([...DEFAULT_TAGS]);
+	});
+
+	test("empty settings give an empty state", () => {
+		const state = sidebarStateOf(emptySettings());
+		expect(state.repositories).toEqual([]);
+		expect(state.worktreeOrders).toEqual({});
+		expect(state.groups).toEqual({ groups: [], membership: {} });
+	});
+
+	test("the same settings are the same state, and a change of any part is not", () => {
+		const base = sidebarStateOf(settings());
+		expect(sameSidebarState(base, sidebarStateOf(settings()))).toBe(true);
+		const moved = settings();
+		moved.repositories = [...moved.repositories].reverse();
+		expect(sameSidebarState(base, sidebarStateOf(moved))).toBe(false);
+		const colored: Settings = settings();
+		colored.groups = [{ id: "g-1", name: "Clients", color: 4 as const }];
+		expect(sameSidebarState(base, sidebarStateOf(colored))).toBe(false);
+	});
+
+	test("a change to what the sidebar does not show is the same state", () => {
+		const other = { ...settings(), repositories: settings().repositories.map(entry => ({ ...entry, agent: "Claude Code" })) };
+		expect(sameSidebarState(sidebarStateOf(settings()), sidebarStateOf(other))).toBe(true);
+	});
+});
+
+describe("readSidebarState", () => {
+	test("reads what sidebarStateOf made, after JSON", () => {
+		const state = sidebarStateOf(settings());
+		expect(readSidebarState(JSON.parse(JSON.stringify(state)))).toEqual(state);
+	});
+
+	test("malformed is null", () => {
+		const good = JSON.parse(JSON.stringify(sidebarStateOf(settings()))) as Record<string, unknown>;
+		expect(readSidebarState(null)).toBeNull();
+		expect(readSidebarState("x")).toBeNull();
+		expect(readSidebarState([])).toBeNull();
+		expect(readSidebarState({})).toBeNull();
+		for (const key of Object.keys(good)) {
+			const { [key]: _, ...without } = good;
+			expect(readSidebarState(without)).toBeNull();
+		}
+		expect(readSidebarState({ ...good, repositories: [1] })).toBeNull();
+		expect(readSidebarState({ ...good, worktreeOrders: { "/r/one": "x" } })).toBeNull();
+		expect(readSidebarState({ ...good, groups: { groups: [{ id: 1, name: "x" }], membership: {} } })).toBeNull();
+		expect(readSidebarState({ ...good, groups: { groups: [], membership: { "/r/one": 4 } } })).toBeNull();
+		expect(readSidebarState({ ...good, sidebarTags: { worktrees: {}, repositories: { "/r/one": 99 }, groups: {} } })).toBeNull();
+		expect(readSidebarState({ ...good, sidebarTags: { worktrees: { "/r/one": { a: 1 } }, repositories: {}, groups: {} } })).toBeNull();
+		expect(readSidebarState({ ...good, tags: [{ id: "x", name: "X", color: 1 }] })).toBeNull();
+	});
+});

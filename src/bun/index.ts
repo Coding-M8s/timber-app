@@ -41,12 +41,17 @@ import { createGitWrites } from "./git-writes";
 import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
+import { createWorktreeEdits, editPlaceOf } from "./worktree-edits";
+import { createSidebarChanges } from "./sidebar-changes";
+import { afterAnswer, createPullRequestChanges } from "./pull-request-changes";
+import type { CreatePullRequestRequest } from "../shared/timber-pr";
+import type { SyncActionRequest } from "../shared/sync-actions";
 import { createWorktreeFileList } from "./worktree-file-list";
 import { createLineBlame } from "./line-blame";
 import { createWorktreeTextSearch } from "./worktree-text-search";
 import { createPorts } from "./ports";
 import { createWorktreePaths } from "./worktree-paths";
-import { readBranches } from "./git-engine";
+import { overrideRepositoryPaths, readBranches } from "./git-engine";
 import { createSavedLayout } from "./layout";
 import { createSavedPreferences } from "./preferences";
 import { createIssueSearcher } from "./issue-search";
@@ -126,7 +131,7 @@ import { createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
-import { createPhonePairing, phoneFilePath, setNotifyFor } from "./phone-pairing";
+import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor } from "./phone-pairing";
 import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMessage } from "./phone-push";
 import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
@@ -266,6 +271,16 @@ const themeFiles = createThemeFiles({ pickFolder, pickFile });
 // New, open, rebase, and restoring or deleting a backup run one at a time in each repository.
 const turns = createRepositoryTurns();
 const worktrees = createWorktreeCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns });
+/*
+ * A pull request created or a Push that worked changes a repository's pull requests (issue 867): every phone is told, whichever
+ * side did it, and the window too when a phone did it, since the window reads them itself after its own (see ./pull-request-changes.ts).
+ */
+const pullRequestChanges = createPullRequestChanges({
+	phones: repository => tellPhone("pullRequestsChanged", { repository }),
+	window: repository => tell(`a change of the pull requests of ${repository}`, () => rpc.send.pullRequestsChanged({ repository })),
+});
+const createdByWindow = afterAnswer((request: CreatePullRequestRequest) => worktrees.pullRequest(request), (request, result) => pullRequestChanges.created(request, result, false));
+const createdByPhone = afterAnswer((request: CreatePullRequestRequest) => worktrees.pullRequest(request), (request, result) => pullRequestChanges.created(request, result, true));
 // Timber's recovery backups. Names and paths are the person's own, and what Timber printed is private: never log either (see ./backups.ts).
 const backups = createBackupCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns });
 // Which session's worktree made an agent worktree, from Claude Code's transcripts, read only (see ./agent-worktrees.ts).
@@ -306,7 +321,7 @@ const bots = createBotCommands({
 	repositoryAgent: checkout => repositories.agentOf(checkout),
 	openTerminal: (request, chop) => terminals.open(request, chop),
 	// A pr bot's pull request goes through `timber pr` in the repository's turn, as Create pull request's does.
-	pullRequest: request => worktrees.pullRequest(request),
+	pullRequest: request => createdByWindow(request),
 	findRepository: path => repositories.find(path),
 	machine: () => hostname(),
 	turns,
@@ -430,6 +445,9 @@ const syncActions = createSyncActions({
 	whileNotFetching: (repository, task) => fetcher.whileNotFetching(repository, task),
 	timber: () => timber.current(),
 });
+// A Push that worked changes the repository's pull requests: told as a created pull request is (see `pullRequestChanges`).
+const syncedByWindow = afterAnswer((request: SyncActionRequest) => syncActions.run(request), (request, result) => pullRequestChanges.synced(request, result, false));
+const syncedByPhone = afterAnswer((request: SyncActionRequest) => syncActions.run(request), (request, result) => pullRequestChanges.synced(request, result, true));
 // The background refresh and fetching run while the window shows or a phone is paired (issue 452, see ./watching.ts).
 const watching = createWatching({ attend: next => refreshPolicy.attend(next), setVisible: visible => fetcher.setVisible(visible) });
 // Nothing is fetched in the background until the preferences say whether to.
@@ -491,12 +509,28 @@ void watchRepositories();
 const done = createDone({ timber: () => timber.current(), findRepository: path => repositories.find(path) });
 // Staging, unstaging, and committing run in the repository's turn, and the window reads the repository again (see ./git-writes.ts).
 const gitWrites = createGitWrites({ findRepository: path => repositories.find(path), turns, onWritten: heard });
-const fileChanges = createFileChanges({ findRepository: path => repositories.findRecent(path), writes: gitWrites });
+// A read of the changes uses the last listing, so an edit does not run `timber ls` before it (issue 867); the writes keep their own finder.
+const fileChanges = createFileChanges({
+	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+	writes: gitWrites,
+});
 const worktreeFiles = createWorktreeFiles({ findRepository: path => repositories.findRecent(path) });
 // The folders the file explorer shows, each watched alone, never what is below (see ./worktree-folders.ts).
 const worktreeFolders = createWorktreeFolders({
 	findRepository: path => repositories.findRecent(path),
 	onChange: change => tell(`a change in ${change.folder || "the folder"} of ${change.worktree}`, () => rpc.send.worktreeFolderChanged(change)),
+});
+/*
+ * The files of the worktrees the window and the phones show, watched for edits (see ./worktree-edits.ts and docs/architecture.md,
+ * "Watching for changes"). An edit goes to the phones that show that worktree, and to the refresh policy, whose pace keeps the
+ * listing rare. It never forgets the listings: only a change heard in the Git metadata does, as before.
+ */
+const worktreeEdits = createWorktreeEdits({
+	find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+	onEdited: place => {
+		tellPhoneTerminal("an edit of a worktree", bridge => bridge.edited(place));
+		refreshPolicy.changed(place.repository);
+	},
 });
 // Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
@@ -750,6 +784,7 @@ const shutdown = createShutdown({
 	stopWatcher: () => watcher.stop(),
 	stopChopsWatcher: () => chopsWatcher.stop(),
 	closeWorktreeFolders: () => worktreeFolders.close(),
+	closeWorktreeEdits: () => worktreeEdits.stop(),
 	stopFetcher: () => fetcher.stop(),
 	flushWindowMemory: () => windowMemory.flush(),
 	stopPhoneBridge: () => stopPhoneBridgeNow(),
@@ -1009,9 +1044,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			newWorktree: request => worktrees.create(request),
 			openWorktree: request => worktrees.open(request),
 			rebaseWorktree: request => worktrees.rebase(request),
-			runSyncAction: request => syncActions.run(request),
+			runSyncAction: request => syncedByWindow(request),
 			setWorktreeBase: request => worktrees.setBase(request),
-			createPullRequest: request => worktrees.pullRequest(request),
+			createPullRequest: request => createdByWindow(request),
 			// Read-only Git, and only for a worktree Timber lists in a repository the app lists.
 			readHeadSubject: request => worktrees.headSubject(request),
 			loadLayout: () => layout.load(),
@@ -1025,6 +1060,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 					configureFetching(result.preferences.fetch);
 					applyZoom(result.preferences.zoom);
 					applyAlertPreferences(result.preferences);
+					// A screen of a phone that lists the agents reads them again.
+					if (JSON.stringify(before.agents) !== JSON.stringify(result.preferences.agents)) tellPhone("agentsChanged", {});
 				}
 				return result;
 			},
@@ -1323,6 +1360,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				phoneAlerts.review();
 				if (opened !== null) seeSession(opened);
 				watching.window(next);
+				// The selected worktree is event driven while the window shows, as a phone's is: no wait for the next check.
+				void worktreeEdits.want("window", editPlaceOf(next));
 			},
 			windowReady: () => windowReveal.ready(),
 			watchWorktreeFolders: ({ folders }) => void worktreeFolders.watch(folders),
@@ -1433,7 +1472,7 @@ function startPhoneBridgeNow(): void {
 			listTags: async () => (await preferences.load()).tags,
 			listStartableAgents: () => startableAgents(),
 			readSetupWait: path => readSetupWait(path),
-			worktrees,
+			worktrees: { ...worktrees, pullRequest: createdByPhone },
 			sidebarTags,
 			readIssueTrackers: path => issueTrackers.read(path),
 			listIssues: request => issueLists.list(request),
@@ -1443,7 +1482,7 @@ function startPhoneBridgeNow(): void {
 			loadRepository: path => loadMarkedRepository(path),
 			fileChanges,
 			terminals,
-			runSyncAction: request => syncActions.run(request),
+			runSyncAction: request => syncedByPhone(request),
 			readPullSetting: async () => (await preferences.load()).pull,
 			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
 			files: worktreeFiles,
@@ -1471,6 +1510,7 @@ function startPhoneBridgeNow(): void {
 		onSeen: session => seeSession(session),
 		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
 		uploads: phoneUploads,
+		edits: worktreeEdits,
 		onChange: () => {
 			tellPhones();
 			watchPhones();
@@ -1496,6 +1536,8 @@ function startPhoneBridgeNow(): void {
 
 function setPhoneNotifyNow(trigger: PhoneTrigger, enabled: boolean): PhoneBridgeStatus {
 	if (!setNotifyFor(phonePairing, trigger, enabled)) return phoneStatus();
+	// What `readPush` answers as `enabled`, for a screen of a phone that shows it.
+	tellPhone("pushChanged", { enabled: phonesNotified(phonePairing) });
 	phoneAlerts.review();
 	tellPhoneStatus();
 	return phoneStatus();
@@ -1515,6 +1557,22 @@ function setPhoneBridgeNow(enabled: boolean): PhoneBridgeStatus {
 }
 
 repositoryChanges.subscribe(path => tellPhone("repositoryChanged", { path }));
+
+// What the sidebar draws from the settings file: told to the window and the phones whenever a save changed it (issue 867).
+// Nothing while TIMBER_APP_REPOS names the list, since the file does not decide it then.
+settings.onSaved(createSidebarChanges({
+	overridden: () => overrideRepositoryPaths(process.env) !== null,
+	tellWindow: state => tell("a change of the sidebar", () => rpc.send.sidebarChanged(state)),
+	tellPhones: state => tellPhone("sidebarChanged", state),
+}));
+
+// A repository that left the list ends the watches of its worktrees (issue 867). Nothing while TIMBER_APP_REPOS names the list.
+settings.onSaved((before, after) => {
+	if (overrideRepositoryPaths(process.env) !== null) return;
+	const paths = after.repositories.map(entry => entry.path);
+	if (before.repositories.map(entry => entry.path).join("\0") === paths.join("\0")) return;
+	worktreeEdits.keepRepositories(paths);
+});
 
 if (phonePairing.problem() !== null) console.warn(`The phone bridge is off: ${phonePairing.problem()}`);
 else if (phonePairing.enabled()) startPhoneBridgeNow();

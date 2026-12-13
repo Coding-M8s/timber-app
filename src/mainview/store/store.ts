@@ -7069,6 +7069,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					heardFetches.add(status.repository);
 					showFetch(status);
 				}),
+				// Tags and header colors live in the settings file, which a phone changes too (issue 867): take them from the event at once,
+				// and drop a read asked for before it. The list, the groups, the order, and the saved tags are only ever changed by this window,
+				// which already shows what it changed, so the event leaves those alone.
+				engine.onSidebarChanged(({ sidebarTags }) => {
+					tagAnswers++;
+					update({ sidebarTags });
+				}),
+				// A phone created a pull request or pushed: read that repository's pull requests again, as after this window's own.
+				engine.onPullRequestsChanged(repository => void refreshPullRequests(repository)),
 			];
 			// What was heard while the first answer was on its way is newer than it.
 			const heardFetches = new Set<string>();

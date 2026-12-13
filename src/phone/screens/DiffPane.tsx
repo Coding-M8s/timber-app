@@ -2,6 +2,7 @@ import { type CSSProperties, Fragment, memo, useMemo, useRef } from "react";
 import type { DiffHunk, DiffSection } from "../../shared/file-changes";
 import { type FoldGap, READING_FILE, foldGaps, gapRowText, roomLeft } from "../diff-fold";
 import { widestColumns } from "../diff-width";
+import { DIFF_PLACES, useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { useDiffColors } from "../use-diff-colors";
 import { useOpenedPieces } from "../use-opened-pieces";
@@ -19,6 +20,8 @@ export interface DiffPaneProps {
 /** The diff as lines in the pane, with a row for each stretch of unchanged lines, plain at first and then in color. */
 export function DiffPane({ path, sections, foldable, unchanged }: DiffPaneProps) {
 	const pane = useRef<HTMLDivElement>(null);
+	// The diff is read again as the file is edited: the line at the top stays there, held by its old line number.
+	useHoldPlace(pane, DIFF_PLACES);
 	useKeepPlace(pane);
 	const folded = foldable && sections.length === 1 ? sections[0]! : null;
 	const { lines, opened } = unchanged;
@@ -36,7 +39,7 @@ export function DiffPane({ path, sections, foldable, unchanged }: DiffPaneProps)
 						{section.header.map((line, each) => <div key={each} className="diff-hunk">{line}</div>)}
 						{folded === section
 							? <FoldedHunks section={section} gaps={gaps} pieces={pieces.byGap} unchanged={unchanged} colors={colors} Text={Text} />
-							: section.hunks.map((hunk, each) => <Hunk key={each} hunk={hunk} colors={colors.get(hunk)} Text={Text} />)}
+							: section.hunks.map((hunk, each) => <Hunk key={each} section={index} hunk={hunk} colors={colors.get(hunk)} Text={Text} />)}
 					</div>
 				))}
 			</div>
@@ -56,7 +59,7 @@ function FoldedHunks({ section, gaps, pieces, unchanged, colors, Text }: { secti
 			{section.hunks.map((hunk, index) => (
 				<Fragment key={index}>
 					{gap(index)}
-					<Hunk hunk={hunk} colors={colors.get(hunk)} Text={Text} />
+					<Hunk section={0} hunk={hunk} colors={colors.get(hunk)} Text={Text} />
 				</Fragment>
 			))}
 			{gap(section.hunks.length)}
@@ -70,7 +73,7 @@ const Gap = memo(function Gap({ gap, pieces, opened, room, reading, onOpen, colo
 	const row = gapRowText(gap, opened, room);
 	return (
 		<>
-			{pieces?.map((piece, index) => <Hunk key={index} hunk={piece} colors={colors.get(piece)} Text={Text} />)}
+			{pieces?.map((piece, index) => <Hunk key={index} section={0} hunk={piece} colors={colors.get(piece)} Text={Text} />)}
 			{row !== null && (
 				<button type="button" className="diff-gap" data-gap={gap.id} disabled={row.disabled || reading !== null} onClick={() => onOpen(gap)}>
 					<span className="diff-gap-label">{reading === gap.id ? READING_FILE : row.text}</span>

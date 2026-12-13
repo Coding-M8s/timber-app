@@ -51,6 +51,8 @@ export interface ShutdownDependencies {
 	stopWatcher: () => void;
 	stopChopsWatcher: () => void;
 	closeWorktreeFolders: () => void;
+	/** The watches of the worktrees the window and the phones show (./worktree-edits.ts). */
+	closeWorktreeEdits: () => void;
 	/** Asks a running Git to stop, so it can remove its lock files before the app goes. */
 	stopFetcher: () => void;
 	/** A resize from just before quitting is still waiting to be saved. Not waited for. */
@@ -103,6 +105,7 @@ export function createShutdown(dependencies: ShutdownDependencies): Shutdown {
 			dependencies.stopWatcher();
 			dependencies.stopChopsWatcher();
 			dependencies.closeWorktreeFolders();
+			dependencies.closeWorktreeEdits();
 			closeFolders();
 			dependencies.stopFetcher();
 			void dependencies.flushWindowMemory();

@@ -88,6 +88,7 @@ import { type SidebarIconControls, createMockSidebarIcons } from "./mock-sidebar
 import { type RemoteControls, createMockRemotes } from "./mock-remotes";
 import { createMockPortAddresses } from "./mock-port-addresses";
 import { createMockSidebarTags } from "./mock-sidebar-tags";
+import { type SidebarState, sameSidebarState } from "../../shared/sidebar-state";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
 import type { ChopList } from "../../shared/chops";
 import type { WorktreeFolderChange, WorktreeFolderWatch } from "../../shared/worktree-folders";
@@ -494,6 +495,8 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
 	announceChange(path: string): void;
+	/** Report that a phone created a pull request or pushed in a repository, as the main process would (see `Engine.onPullRequestsChanged`). */
+	announcePullRequestsChange(repository: string): void;
 	/**
 	 * Report that a repository changed every `milliseconds`, as the file watch does while an agent writes, or pass
 	 * null to stop (so does anything that is not above zero). With `adding`, each report first adds a new untracked file to the repository's worktrees that
@@ -1022,7 +1025,7 @@ export function createMockEngine(
 		groups,
 		repositories: current.map(({ path }) => (Object.hasOwn(membership, path) ? { path, group: membership[path]! } : { path })),
 	});
-	const { forgetWorktree, forgetTarget, keepOnly, ...sidebarTagEngine } = createMockSidebarTags({
+	const { forgetWorktree, forgetTarget, keepOnly, snapshot: sidebarTagsNow, ...sidebarTagEngine } = createMockSidebarTags({
 		...(options.sidebar ? { initial: options.sidebar.sidebarTags } : {}),
 		knows: target => (target.kind === "repository" ? current.some(repository => repository.path === target.path) : groups.some(group => group.id === target.id)),
 		savedTags: () => preferences.tags,
@@ -1041,6 +1044,7 @@ export function createMockEngine(
 		} else if (changed.outcome !== "unchanged") {
 			return changed;
 		}
+		checkSidebar();
 		return { outcome: "saved", groups: groupsOfList(groupedList()) };
 	};
 	// The layout lives in memory, for as long as this engine does.
@@ -1049,6 +1053,23 @@ export function createMockEngine(
 	// So do the preferences.
 	let preferences: Preferences = options.sidebar ? { ...defaultPreferences(), tags: structuredClone(options.sidebar.tags) } : defaultPreferences();
 	let preferencesFailure: string | null = null;
+	// What the sidebar draws from the settings, told through `onSidebarChanged` whenever it differs from the last state told (issue 867).
+	const sidebarListeners = new Set<(state: SidebarState) => void>();
+	const sidebarNow = (): SidebarState => ({
+		repositories: current.map(({ path }) => path),
+		worktreeOrders: Object.fromEntries([...worktreeOrders].filter(([, order]) => order.length > 0).map(([path, order]) => [path, [...order]])),
+		groups: groupsOfList(groupedList()),
+		sidebarTags: sidebarTagsNow(),
+		tags: structuredClone(preferences.tags),
+	});
+	let lastSidebar = sidebarNow();
+	function checkSidebar(): void {
+		const state = sidebarNow();
+		if (sameSidebarState(lastSidebar, state)) return;
+		lastSidebar = state;
+		for (const listener of [...sidebarListeners]) listener(structuredClone(state));
+	}
+	const pullRequestListeners = new Set<(repository: string) => void>();
 	const listeners = new Set<(path: string) => void>();
 	// The mock watches nothing: changes are acted out with `announceChange`. It only keeps what it was told.
 	let attended: Attention | null = null;
@@ -1182,6 +1203,7 @@ export function createMockEngine(
 		current = current.map(repository => repository.path === repositoryPath
 			? { ...repository, worktrees: repository.worktrees.filter(candidate => candidate.path !== path) }
 			: repository);
+		checkSidebar();
 		ignored.delete(path);
 		const { branch, head } = approvedRecord.worktree;
 		if (branchDeletionFails && branch !== null && !approved.options.keepBranch) {
@@ -1712,6 +1734,16 @@ export function createMockEngine(
 		...sidebarIcons,
 		...remotes,
 		...sidebarTagEngine,
+		async setWorktreeTag(request) {
+			const result = await sidebarTagEngine.setWorktreeTag(request);
+			checkSidebar();
+			return result;
+		},
+		async setHeaderColor(target, color) {
+			const result = await sidebarTagEngine.setHeaderColor(target, color);
+			checkSidebar();
+			return result;
+		},
 		...portAddresses,
 		listTags: async () => structuredClone(preferences.tags),
 		listStartableAgents: async () => foundNames(await terminals.locateAgents()),
@@ -1747,7 +1779,11 @@ export function createMockEngine(
 			const found = current.find(repository => repository.path === path && repository.available);
 			return found ? asRead(found) : null;
 		}),
-		addRepository: async () => structuredClone(add()),
+		async addRepository() {
+			const result = structuredClone(add());
+			checkSidebar();
+			return result;
+		},
 		async removeRepository(path) {
 			current = current.filter(repository => repository.path !== path);
 			layout = forgetRepository(layout, path);
@@ -1759,10 +1795,12 @@ export function createMockEngine(
 			worktreeOrders.delete(path);
 			// Its group stays, as it does on disk.
 			delete membership[path];
+			checkSidebar();
 			return { outcome: "removed" };
 		},
 		async reorderRepositories(order) {
 			current = applyOrder(current, order);
+			checkSidebar();
 			return { outcome: "saved" };
 		},
 		listRepositoryAgents: async () => structuredClone(repositoryAgents),
@@ -1771,6 +1809,7 @@ export function createMockEngine(
 				if (order.length > 0) worktreeOrders.set(repository, [...order]);
 				else worktreeOrders.delete(repository);
 			}
+			checkSidebar();
 			return { outcome: "saved" };
 		},
 		listRepositoryGroups: async () => groupsOfList(groupedList()),
@@ -1940,6 +1979,7 @@ export function createMockEngine(
 			preferences = next;
 			// As the main process: a tag removed takes its worktrees back to Work.
 			keepOnly(next.tags);
+			checkSidebar();
 			alerts.review();
 			// As the main process does: another Timber is looked for at once, and the window told.
 			if (timberChanged) for (const listener of [...timberListeners]) listener();
@@ -2322,6 +2362,17 @@ export function createMockEngine(
 		onFetchChanged(listener) {
 			fetchListeners.add(listener);
 			return () => void fetchListeners.delete(listener);
+		},
+		onSidebarChanged(listener) {
+			sidebarListeners.add(listener);
+			return () => void sidebarListeners.delete(listener);
+		},
+		onPullRequestsChanged(listener) {
+			pullRequestListeners.add(listener);
+			return () => void pullRequestListeners.delete(listener);
+		},
+		announcePullRequestsChange(repository) {
+			for (const listener of [...pullRequestListeners]) listener(repository);
 		},
 		forcePushSeen(next) {
 			seen.push(structuredClone(next));

@@ -12,12 +12,13 @@ import { type Folds, changedFolds, openFolded, readFolded, toggleFolded } from "
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
-import { TAKEN_OVER_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
+import { TAKEN_OVER_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, reconnectWish, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { usePush } from "./use-push";
 import { closeNotice, stopPush } from "./push-sync";
-import { EMPTY, type FetchAnswer, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
+import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
+import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import type { Status } from "./screens/parts";
 import { WelcomeScreen } from "./screens/WelcomeScreen";
@@ -109,11 +110,12 @@ export interface AppProps {
 
 export function App({ platform, build, startInDemo = false }: AppProps) {
 	const phone = usePhoneState(platform);
-	const { load, reload, connect, readPulls, fetchNow } = useConnection(phone, platform, build);
+	const { reads, load, reload, connect, readPulls, fetchNow } = useConnection(phone, platform, build);
 	const openLink = useLink(phone);
-	const startDemo = useDemo(phone, load);
+	const startDemo = useDemo(phone, reads);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
 	useComeBack(phone, platform, connect, load);
+	useReconnect(phone, platform, connect);
 	useOpenedSession(phone, platform, load);
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
 	const appearance = useAppearance(platform, hasHeader(phone.screen.name));
@@ -228,7 +230,8 @@ function useWorkspaceReads(phone: PhoneState) {
 /** Reading the workspace, and connecting to the saved desktop. */
 function useConnection(phone: PhoneState, platform: PhonePlatform, build: string) {
 	const { setScreen, setBusy, engine } = phone;
-	const { load, reload, readPulls, fetchChanged, fetchNow } = useWorkspaceReads(phone);
+	const reads = useWorkspaceReads(phone);
+	const { load, reload, readPulls, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged } = reads;
 
 	/** What to do with how a connection went. Answers whether it is connected. */
 	const settle = useCallback((result: Connection, saved: SavedDesktop, pairing: Offered | null): boolean => {
@@ -262,6 +265,9 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 			if (engine.current === next) void reload(next, path);
 		});
 		next.onFetchChanged(status => fetchChanged(next, status));
+		// What only the desktop's settings hold, and the pull requests, arrive as events, so no read follows them (issue 867).
+		next.onSidebarChanged(state => sidebarChanged(next, state));
+		next.onPullRequestsChanged(path => pullRequestsChanged(next, path));
 		setBusy(true);
 		const result = await next.connect();
 		setBusy(false);
@@ -271,7 +277,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		await load();
 	}, [build, load, platform, settle]);
 
-	return { load, reload, connect, readPulls, fetchNow };
+	return { reads, load, reload, connect, readPulls, fetchNow };
 }
 
 /** Follows the engine's connection, and forgets the desktop when it says in an encrypted frame that this phone was removed. */
@@ -333,7 +339,8 @@ function leaveDemo(phone: PhoneState) {
 }
 
 /** Try the demo: the mock engine in place of the desktop's, loaded when asked. A link, a Disconnect, or a later start since wins. */
-function useDemo(phone: PhoneState, load: () => Promise<void>) {
+function useDemo(phone: PhoneState, reads: WorkspaceReads<PhoneEngine>) {
+	const { load } = reads;
 	const { setScreen, setConnection, setWorkspace, setStartingDemo, setDemoActive, engine, demo, generation } = phone;
 	return useCallback(async () => {
 		const mine = ++generation.current;
@@ -357,12 +364,16 @@ function useDemo(phone: PhoneState, load: () => Promise<void>) {
 		made.onTerminalChanged(change => {
 			if (demo.current === made) setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, change) }));
 		});
+		// The mock fires what the desktop would: a repository's change, a tag, a group, the list, and pull requests (issue 867).
+		made.onRepositoryChanged(path => void reads.reload(made, path));
+		made.onSidebarChanged(state => reads.sidebarChanged(made, state));
+		made.onPullRequestsChanged(path => reads.pullRequestsChanged(made, path));
 		setDemoActive(true);
 		setConnection({ state: "lost", replaced: false });
 		setWorkspace(EMPTY);
 		setScreen({ name: "workspace" });
 		await load();
-	}, [load]);
+	}, [reads]);
 }
 
 /**
@@ -480,6 +491,42 @@ function useComeBack({ engine, demo, screenName }: PhoneState, platform: PhonePl
 		document.addEventListener("visibilitychange", onVisible);
 		return () => document.removeEventListener("visibilitychange", onVisible);
 	}, [connect, load, platform]);
+}
+
+/**
+ * The page keeps its connection by itself (issue 867): a lost one, an unreachable desktop, or a busy one is tried again
+ * after 1, 2, 4, 8, then every 15 seconds, while the page is in front with a saved desktop (src/phone/reconnect.ts and
+ * `reconnectWish`). The browser coming online tries at once. `connect` reads everything again once it works, and the
+ * screen stays where it is, so what was typed on it stays.
+ */
+function useReconnect({ engine, demo, screenName, connection, screen, demoActive }: PhoneState, platform: PhonePlatform, connect: Connect) {
+	const latest = useRef(connect);
+	latest.current = connect;
+	const [reconnector] = useState(() => createReconnector({
+		wish: () => reconnectWish({
+			hasSaved: savedDesktop(platform) !== null,
+			connection: engine.current?.connection() ?? { state: "lost", replaced: false },
+			visible: document.visibilityState === "visible",
+			screenName: screenName.current,
+			demo: demo.current !== null,
+		}),
+		connect: () => {
+			const saved = savedDesktop(platform);
+			return saved === null ? Promise.resolve() : latest.current(saved, null);
+		},
+	}));
+	useEffect(() => reconnector.changed(), [reconnector, connection, screen.name, demoActive]);
+	useEffect(() => {
+		const changed = () => reconnector.changed();
+		const online = () => reconnector.online();
+		document.addEventListener("visibilitychange", changed);
+		window.addEventListener("online", online);
+		return () => {
+			document.removeEventListener("visibilitychange", changed);
+			window.removeEventListener("online", online);
+			reconnector.stop();
+		};
+	}, [reconnector]);
 }
 
 /**

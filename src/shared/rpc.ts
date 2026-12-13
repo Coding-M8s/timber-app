@@ -32,6 +32,7 @@ import type { RebaseRequest } from "./timber-rebase";
 import type { RestoreTag } from "./saved-sessions";
 import type { SyncActionRequest } from "./sync-actions";
 import type { SetBaseRequest } from "./timber-base";
+import type { SidebarState } from "./sidebar-state";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "./timber-pr";
 import type { PullRequestCommentsRequest } from "./pull-request-comments";
 import type { IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenWorktreeRequest, ShowInFileManagerRequest } from "./model";
@@ -347,6 +348,10 @@ export type AppRPC = {
 			worktreeHandedOff: WorktreeHandoff;
 			/** Where fetching stands for a repository. */
 			fetchChanged: RepositoryFetch;
+			/** What the sidebar draws from the settings file changed (see `Engine.onSidebarChanged`). */
+			sidebarChanged: SidebarState;
+			/** A phone created a pull request or pushed: read the repository's pull requests again (see `Engine.onPullRequestsChanged`). */
+			pullRequestsChanged: { repository: string };
 			/** The Timber status changed without being asked, for example a newer release came out. Ask `timberStatus` for it. */
 			timberChanged: {};
 			/** A review link from the operating system waits: take it with `takeReviewLink`. */

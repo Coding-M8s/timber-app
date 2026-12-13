@@ -296,7 +296,7 @@ The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,
 `writeTerminal` (issue 450), `stageFiles`, `unstageFiles`,
 `commitStaged`, and `runSyncAction` (issue 454), and `fetchNow` (issue 464),
 each marked `writes: true`. `fetchNow` writes because a fetch moves
-remote-tracking refs; on the page it waits as long as a write does.
+remote-tracking refs; on the page it waits as long as a write does. Issue 867 adds `watchWorktree`, which the bridge answers itself and which writes nothing; see [What updates by itself](#what-updates-by-itself-issue-867).
 Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
 `readHeadSubject`, and the writes `newWorktree`, `setWorktreeTag`,
 `openTerminal`, `rebaseWorktree`, and `createPullRequest`.
@@ -396,11 +396,7 @@ for the screens.
 
 ## Live updates (issue 452)
 
-The desktop passes on its own `terminalChanged`, `repositoryChanged`, and
-`fetchChanged` (issue 464) to every connected phone, inside its encrypted session, and the page reads a
-changed repository again. Only to a phone that follows that terminal does the desktop send
-`shownAsked` (issue 826), which says a session's id and a counter and is
-answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -409,6 +405,48 @@ the window alone. The Workspace screen says "Live", shows a banner for the
 session that has needed you longest, and each worktree's status and tag; see
 [design](design.md#phone). Push notifications are not part of it; they
 are in [Notifications (issue 460)](#notifications-issue-460).
+
+### What updates by itself (issue 867)
+
+The phone keeps one live connection and does not wait for a refresh. This table lists what the phone shows and how each part changes.
+
+| What | Event | How it updates |
+| --- | --- | --- |
+| Repository list and order | `sidebarChanged` | At once, with no read. |
+| Order of worktrees in a repository | `sidebarChanged` | At once, with no read. |
+| Groups | `sidebarChanged` | At once, with no read. |
+| Tags on worktrees, with their names and colors | `sidebarChanged` | At once, with no read. |
+| Header colors of repositories and groups | `sidebarChanged` | At once, with no read. |
+| Worktree rows: name, markers, base counts, uncommitted counts, Push box | `repositoryChanged` | That repository is read again, in place. |
+| Worktree count in a repository header | `repositoryChanged` | That repository is read again. |
+| Fetch status: "fetching", its arrow, failure words | `fetchChanged` | At once, with no read. |
+| Pull requests on rows and headers | `pullRequestsChanged`, and the end of a fetch | That repository's pull requests are read again. |
+| Sessions and their marks on rows | `terminalChanged` | At once, with no read. |
+| Output on an open Terminal screen | `terminalOutput` | Drawn as it arrives. |
+| Attention: the "needs you" banner and status marks | `terminalChanged` | At once, from the session list. |
+| Changes list, on the Changes tab | `worktreeEdited` for that worktree, and `repositoryChanged` | Read again quietly, with no strip. |
+| Open diff | The same as the Changes list | Read again quietly. |
+| Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
+| New worktree: the agents to pick from | `agentsChanged` | Read again. |
+| Settings: the "Notify this phone" switch | `pushChanged` | At once. |
+
+### Not instant, on purpose
+
+- **GitHub and Bitbucket data.** A pull request made elsewhere, including by `timber pr` in a terminal, and new commits on the remote show after a fetch of the repository or a pull down. A pull request the app creates, and a Push that worked, show at once, from either side.
+- **Rows of other worktrees.** An edit makes its repository read again, and that read sets the file counts of every row in it. The read waits while another read of the repository runs, and for up to three times as long as the last one took after it ended. On a large repository the counts can lag by seconds.
+- **Commit counts and new worktrees.** A commit or a branch change reaches the page after the watcher groups the Git events (quiet for 300 ms, at most 2 seconds after the first). A new worktree shows only after the repository is listed again with `timber ls`.
+- **Folders the watch does not cover.** A worktree's watch covers at most 4,000 folders, shallowest first. Past that, and on network folders where the system reports no file events, an edit shows at the desktop's 4 second check or at a pull down. The 4 second check reads only the worktree the window has selected and worktrees where an agent is busy. For any other worktree, a pull down is the refresh.
+- **Edits outside the app.** The list, groups, tags, and colors are told only for saves the app makes. A hand edit of the settings file shows at the next read.
+- **The Pull setting.** The Pull confirmation setting is read each time Pull is used, so a change shows at the next Pull. It needs no event.
+- **Files never watched.** Ignored files, folders that hold only ignored files, and a worktree whose Changes tab is closed. The Changes tab is read again when it opens.
+
+### Reconnecting by itself
+
+The desktop sends a beat to every connected socket every 20 seconds. A dropped Wi-Fi sends no close, so the page counts 50 seconds without any frame as a lost connection.
+
+While the page is in front, has a saved desktop, is not on Confirm or Welcome, and no demo runs, a connection that was lost (and not taken over by another tab), an unreachable desktop, or a busy desktop is tried again after 1, 2, 4, and 8 seconds, then every 15 seconds. A refused, revoked, stale, or replaced connection is never tried again. A connection that works starts the delays again. When the browser comes online, the page tries at once. Each connection that works reads everything again, and the screen stays where it is.
+
+When a list updates, the row at the top of the view keeps its place, and a field with the focus stays under the finger. Nothing moves while a finger is down. What was typed in the Commit message stays.
 
 ## Issue 464: the Workspace list as the sidebar
 
@@ -449,7 +487,7 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
   folder), and Fetch, which runs `fetchNow` and shows the fetch status, as
   `describeRepositoryHead` says for both headers. Repositories sit under
   their groups, with the count the sidebar shows (the repositories inside at
-  any depth); `listRepositoryGroups` is read with the list and has no event.
+  any depth); `listRepositoryGroups` is read with the list, and a change of the groups comes as `sidebarChanged` (issue 867).
 - Pull requests are read after the list has answered, only for a repository
   with no list yet for this engine (refreshing the page reads none), without
   the list waiting for them, two repositories at a
@@ -990,10 +1028,11 @@ hint says so. See [the decision record](decision-kept-sessions.md).
 ## Losing the desktop
 
 Phones close sockets when the screen locks. Every screen then shows "Not
-connected", and the page connects again when it comes back to the front
-(`visibilitychange`). A socket that still looks open then may be dead, so
-the page first asks for the session list and waits 3 seconds: an answer
-rereads the list, and none closes the socket and connects again.
+connected", and the page connects again by itself, as described in
+[Reconnecting by itself](#reconnecting-by-itself) above. When the page comes
+back to the front, a socket that still looks open may be dead, so the page
+first asks for the session list and waits 3 seconds: an answer rereads the
+list, and none closes the socket and connects again.
 
 If the desktop is asleep, its bridge is off, or the phone is off the Wi-Fi,
 the page says it cannot reach Timber at the desktop's address and keeps the

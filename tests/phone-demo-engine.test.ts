@@ -130,3 +130,21 @@ test("the demo refuses a name or size the desktop would", async () => {
 	await expect(engine.startUpload({ name: "a/b", size: 1 })).rejects.toThrow("name cannot be used");
 	await expect(engine.startUpload({ name: "a", size: 0 })).rejects.toThrow("empty");
 });
+
+test("the demo watches nothing: watching a worktree resolves, and the live listeners take and drop a listener", async () => {
+	const engine = await createDemoEngine();
+	const [repository] = await engine.listRepositories();
+	await expect(engine.watchWorktree({ repository: repository!.path, worktree: repository!.worktrees[0]!.path })).resolves.toBeUndefined();
+	await expect(engine.watchWorktree(null)).resolves.toBeUndefined();
+	for (const stop of [engine.onAgentsChanged(() => {}), engine.onPushChanged(() => {}), engine.onWorktreeEdited(() => {}), engine.onSidebarChanged(() => {}), engine.onPullRequestsChanged(() => {})]) expect(() => stop()).not.toThrow();
+});
+
+test("a change to the sidebar made in the demo is told to its listeners, as the desktop's main process would", async () => {
+	const engine = await createDemoEngine();
+	const heard: unknown[] = [];
+	engine.onSidebarChanged(state => heard.push(state));
+	const whole = engine as unknown as Pick<Engine, "setHeaderColor">;
+	const [repository] = await engine.listRepositories();
+	await whole.setHeaderColor({ kind: "repository", path: repository!.path }, 3);
+	expect(heard).toHaveLength(1);
+});

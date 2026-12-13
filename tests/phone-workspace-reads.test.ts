@@ -4,8 +4,9 @@ import type { Repository } from "../src/shared/model";
 import type { PullRequestList } from "../src/shared/pull-requests";
 import { emptyGroups } from "../src/shared/repository-groups";
 import type { TerminalSession } from "../src/shared/terminal";
-import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
-import { EMPTY, type ReadingEngine, type Workspace, createWorkspaceReads } from "../src/phone/workspace-reads";
+import { DEFAULT_TAGS, type SidebarTags, type Tag, emptySidebarTags } from "../src/shared/worktree-tags";
+import type { SidebarState } from "../src/shared/sidebar-state";
+import { EMPTY, type ReadingEngine, type Workspace, createWorkspaceReads, withSidebarState } from "../src/phone/workspace-reads";
 
 /** A promise and the hands that settle it, so a test says when each read answers. */
 function held<T>() {
@@ -39,6 +40,10 @@ function heldEngine() {
 		pullsNow: 0,
 		/** Whether the groups read fails. */
 		groupsFail: false,
+		/** The tag reads, held when `holdTags` is set. */
+		sidebarTagReads: [] as ReturnType<typeof held<SidebarTags>>[],
+		tagReads: [] as ReturnType<typeof held<Tag[]>>[],
+		holdTags: false,
 		/** Whether the fetch statuses wait for the test; they answer none at once otherwise. */
 		holdStatuses: false,
 	};
@@ -53,8 +58,18 @@ function heldEngine() {
 			asked.terminals.push(read);
 			return read.promise;
 		},
-		listSidebarTags: async () => emptySidebarTags(),
-		listTags: async () => [...DEFAULT_TAGS],
+		listSidebarTags: () => {
+			if (!asked.holdTags) return Promise.resolve(emptySidebarTags());
+			const read = held<SidebarTags>();
+			asked.sidebarTagReads.push(read);
+			return read.promise;
+		},
+		listTags: () => {
+			if (!asked.holdTags) return Promise.resolve([...DEFAULT_TAGS]);
+			const read = held<Tag[]>();
+			asked.tagReads.push(read);
+			return read.promise;
+		},
 		loadRepository: path => {
 			const read = held<Repository | null>();
 			asked.loads.push({ path, read });
@@ -440,5 +455,103 @@ describe("the pull requests, the fetch status, and the groups", () => {
 		await loaded;
 		expect(page.workspace().groups).toEqual(emptyGroups());
 		expect(page.workspace().problem).toBeNull();
+	});
+});
+
+describe("what the desktop tells about the sidebar", () => {
+	const worktree = (path: string) => ({ id: path, path }) as never;
+	const withWorktrees = (path: string, ...worktrees: string[]): Repository => ({ path, name: path, available: true, worktrees: worktrees.map(worktree) }) as unknown as Repository;
+	const urgent: Tag = { id: "urgent", name: "Urgent", color: 1 };
+	const stateOf = (over: Partial<SidebarState> = {}): SidebarState => ({ repositories: ["/a", "/b"], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], ...over });
+	const tagged: SidebarTags = { ...emptySidebarTags(), worktrees: { "/a": { "/a/one": "urgent" } } };
+	const paths = (workspace: Workspace) => workspace.repositories?.map(each => each.path);
+
+	test("applies the tags, groups, order, and each repository's worktree order at once, and drops a repository no longer listed", () => {
+		const before: Workspace = { ...EMPTY, repositories: [withWorktrees("/a", "/a/one", "/a/two"), repository("/b"), repository("/c")] };
+		const groups = { groups: [{ id: "g", name: "G" }], membership: { "/b": "g" } };
+		const after = withSidebarState(before, stateOf({ repositories: ["/b", "/a"], worktreeOrders: { "/a": ["/a/two", "/a/one"] }, groups, sidebarTags: tagged, tags: [...DEFAULT_TAGS, urgent] }));
+		expect(paths(after)).toEqual(["/b", "/a"]);
+		expect(after.repositories?.[1]?.worktrees.map(each => each.path)).toEqual(["/a/two", "/a/one"]);
+		expect(after).toMatchObject({ groups, sidebarTags: tagged, tags: [...DEFAULT_TAGS, urgent] });
+		// A repository with no saved order keeps its worktrees as they are, and one that is already in order is the same object.
+		expect(after.repositories?.[0]).toBe(before.repositories?.[1]!);
+		expect(withSidebarState(before, stateOf({ repositories: ["/a"], worktreeOrders: { "/a": ["/a/one", "/a/two"] } })).repositories?.[0]).toBe(before.repositories?.[0]!);
+	});
+
+	test("sets the tags with no read, and keeps no list the page has not read", () => {
+		const page = reading({ ...EMPTY, repositories: [repository("/a"), repository("/b")] });
+		page.reads.sidebarChanged(page.engine, stateOf({ sidebarTags: tagged, tags: [urgent] }));
+		expect(page.workspace()).toMatchObject({ sidebarTags: tagged, tags: [urgent] });
+		expect(page.asked.repositories).toHaveLength(0);
+		expect(page.asked.loads).toHaveLength(0);
+		const unread = reading();
+		unread.reads.sidebarChanged(unread.engine, stateOf());
+		expect(unread.workspace().repositories).toBeNull();
+		expect(unread.asked.repositories).toHaveLength(0);
+	});
+
+	test("a repository the page does not show makes one whole read, and a state from an engine since replaced does nothing", async () => {
+		const page = reading({ ...EMPTY, repositories: [repository("/a")] });
+		page.reads.sidebarChanged(page.engine, stateOf({ repositories: ["/a", "/new"] }));
+		await settle();
+		expect(page.asked.repositories).toHaveLength(1);
+		const old = page.engine;
+		page.replace();
+		page.reads.sidebarChanged(old, stateOf({ sidebarTags: tagged }));
+		expect(page.workspace().sidebarTags).toEqual(emptySidebarTags());
+	});
+
+	test("a state heard while the whole list is read is applied over its answer, tags included, and reads again when the answer lacks its repository", async () => {
+		const page = reading({ ...EMPTY, repositories: [repository("/a")] });
+		page.asked.holdTags = true;
+		const loaded = page.reads.load();
+		page.reads.sidebarChanged(page.engine, stateOf({ repositories: ["/b", "/a"], sidebarTags: tagged, tags: [urgent] }));
+		// The list is not read a second time while one is on its way.
+		expect(page.asked.repositories).toHaveLength(1);
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([repository("/a"), repository("/b")]);
+		page.asked.sidebarTagReads[0]!.answer(emptySidebarTags());
+		page.asked.tagReads[0]!.answer([...DEFAULT_TAGS]);
+		await loaded;
+		expect(paths(page.workspace())).toEqual(["/b", "/a"]);
+		expect(page.workspace()).toMatchObject({ sidebarTags: tagged, tags: [urgent], refreshing: false });
+		expect(page.asked.repositories).toHaveLength(1);
+
+		// The answer was made before the repository was added: read again.
+		const second = page.reads.load();
+		page.reads.sidebarChanged(page.engine, stateOf({ repositories: ["/b", "/a", "/c"] }));
+		page.asked.terminals[1]!.answer([]);
+		page.asked.repositories[1]!.answer([repository("/a"), repository("/b")]);
+		page.asked.sidebarTagReads[1]!.answer(emptySidebarTags());
+		page.asked.tagReads[1]!.answer([...DEFAULT_TAGS]);
+		await second;
+		expect(page.asked.repositories).toHaveLength(3);
+	});
+
+	test("a repository read again takes no tags from its read, and a worktree order told while it was read is put over its answer", async () => {
+		const page = reading({ ...EMPTY, repositories: [withWorktrees("/a", "/a/one", "/a/two")] });
+		page.reads.sidebarChanged(page.engine, stateOf({ repositories: ["/a"], sidebarTags: tagged }));
+		const reloaded = page.reads.reload(page.engine, "/a");
+		await settle();
+		page.reads.sidebarChanged(page.engine, stateOf({ repositories: ["/a"], worktreeOrders: { "/a": ["/a/two", "/a/one"] }, sidebarTags: tagged }));
+		page.asked.loads[0]!.read.answer(withWorktrees("/a", "/a/one", "/a/two"));
+		await reloaded;
+		expect(page.workspace().repositories?.[0]?.worktrees.map(each => each.path)).toEqual(["/a/two", "/a/one"]);
+		expect(page.workspace().sidebarTags).toEqual(tagged);
+	});
+
+	test("a pull requests change reads that repository's pull requests again, and only for the engine it came from", async () => {
+		const page = reading({ ...EMPTY, repositories: [available("/a")] });
+		page.reads.pullRequestsChanged(page.engine, "/a");
+		await settle();
+		expect(page.asked.pulls.map(each => each.path)).toEqual(["/a"]);
+		page.asked.pulls[0]!.read.answer(found);
+		await settle();
+		expect(page.workspace().pullRequests["/a"]).toEqual(found);
+		const old = page.engine;
+		page.replace();
+		page.reads.pullRequestsChanged(old, "/a");
+		await settle();
+		expect(page.asked.pulls).toHaveLength(1);
 	});
 });

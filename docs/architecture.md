@@ -1622,9 +1622,10 @@ repository through the path described [above](#shared-state-and-live-updates).
   in the list, its common Git directory: the folder itself (HEAD, the index,
   `packed-refs`, `config`), `refs` and `worktrees` recursively (each linked
   worktree keeps its HEAD and index in `worktrees/<name>`), and `reftable`
-  when there is one. Working trees are never watched, so a dependency install
-  or a build costs nothing here. The one exception is the chops file of
-  each main checkout, watched on its own (see [chops](#chops)). `src/shared/git-watch.ts` decides, purely,
+  when there is one. Working trees are not watched here, so a dependency
+  install or a build costs nothing here. Two exceptions: the chops file of
+  each main checkout, watched on its own (see [chops](#chops)), and the files
+  of the worktrees people look at, watched by the next bullet. `src/shared/git-watch.ts` decides, purely,
   which names count: lock files, logs, objects, and the scratch files of a
   commit, merge, or rebase in progress do not. Nor does `FETCH_HEAD`:
   nothing shown reads it, and a fetch that moves refs is heard under `refs`.
@@ -1633,6 +1634,49 @@ repository through the path described [above](#shared-state-and-live-updates).
   Timber (or from the repositories the `TIMBER_APP_REPOS` override lists).
   The watches follow the list on start, after adding or removing a
   repository, and whenever the window comes back.
+- **Edits in the worktrees people look at (`src/bun/worktree-edits.ts`, issue 867).**
+  Separate from the Git metadata above, this watches the files of one
+  worktree per owner: the window's selected worktree while the window is
+  visible, and a phone's worktree while its Changes tab is open
+  (`watchWorktree`, see the phone bridge below). An owner has one worktree.
+  Owners of the same worktree share its watches, and the watches end when no
+  owner wants the worktree. Only a worktree Timber lists in a repository of
+  the list is watched. The last listing is used when it has the worktree, so
+  starting a watch usually runs no `timber ls`. Otherwise the repository is
+  read again. Git is stopped with the watch: closing a worktree's watch stops
+  the Git it was running, without a warning. A repository that leaves the
+  app's list ends the watches of its worktrees and forgets their owners
+  (`keepRepositories`, called from `settings.onSaved` in `src/bun/index.ts`,
+  and not while `TIMBER_APP_REPOS` names the list).
+  - **Folders.** Each folder that holds a file Git lists as tracked, or as
+    untracked and not ignored, is watched alone, with its parents and the
+    worktree's own folder. A folder that holds only ignored files is never
+    watched, so `node_modules` and build output are not. A tracked file
+    inside an ignored folder does put that folder in the list.
+  - **Cap.** At most 4,000 folders per worktree, shallowest first. Past it,
+    one warning names the worktree, and edits in the rest show at the next
+    check.
+  - **Git's own files.** The worktree's Git directory is watched for `index`,
+    `HEAD`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, and `REVERT_HEAD`, so staging and
+    committing are heard.
+  - **Grouping.** A burst of events is checked once it has been quiet for
+    100 ms, or 500 ms after its first event. The check asks `git check-ignore`
+    which of the burst's paths are ignored, and only the others report. A Git
+    that fails counts as not ignored. Git runs read-only, with
+    `GIT_OPTIONAL_LOCKS=0` and fsmonitor off.
+  - **New and changed folders.** A new folder, an event with no name, or a
+    changed `.gitignore` lists the folders again. A new folder reports once,
+    since files may have been written in it already. A watched folder that its
+    parent names again, as when a branch switch removes it and makes it again,
+    is watched again, with the folders below it.
+  - **A failed listing.** A failed `git ls-files` keeps the watches as they
+    are, and watches again the folders just closed. At the start, a failed
+    listing watches only the worktree's own folder, until a rescan. A new
+    folder, a changed `.gitignore`, or an event with no name starts one.
+  - **Reports.** Each report calls `onEdited`. That tells the phones that watch
+    the worktree (`worktreeEdited`) and passes the repository to the refresh
+    policy, which announces it as `repositoryChanged`. Stopping at quit closes
+    every watch (`closeWorktreeEdits`). Nothing reads or logs a file's content.
 - **Grouping.** Events for one repository are reported once nothing more
   happened for 300 ms, and at the latest 2 seconds after the first, so a
   rebase or a burst of new branches is one reload, or one every 2 seconds
@@ -11656,10 +11700,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   with a 60 second timeout (the window's), keeps the Changes list and the
   open file in `WorktreeScreen`, reads the list again whenever the
   workspace's repositories are read again, by a pull or a live update
-  (`reloadTick`), or on a pull of its own,
-  waiting for its own running read first because the bridge shares an
-  identical read in flight (`useRead` in `src/phone/use-read.ts`, which the
-  diff uses too), and draws diffs as plain lines (`DiffScreen`) without
+  (`reloadTick`), when `worktreeEdited` says a file of its worktree changed
+  (issue 867, quietly), or on a pull of its own. A read asked while one runs
+  waits for it, and of the asks that wait only the newest runs after it, so a
+  burst of edits is one more read. A quiet ask shows no strip. This is
+  `createReadQueue` in `src/phone/use-read.ts`, which `useRead` and the diff
+  use, and the bridge shares an identical read in flight too. It draws diffs as plain lines (`DiffScreen`) without
   CodeMirror. What each screen shows from a read (`changesView`, `diffView`)
   is worked out in `src/phone/phone-format.ts`, which unit tests run, since
   Fallow counts code that runs only in Chrome as untested.
@@ -11825,16 +11871,36 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   path, `dropUpload` an id, and `startUpload`, `uploadPart`, and `sendUploads`
   the shapes in `src/shared/phone/uploads.ts`. A request whose params a reader
   refuses gets an error without its handler being called.
-- **Live events (issue 452).** `bridge.send(event, data)` passes an event on,
-  sealed, to every paired phone, never to a socket still pairing. The
-  events are the window's own, `terminalChanged` and `repositoryChanged`,
-  and `noticeCleared` (issue 827), which the window has no listener for, so
-  `onNoticeCleared` is part of `PhonePush` and not of the Engine
-  (`PhoneEvents` in `src/shared/phone/methods.ts`), sent beside the window's
-  `tell`, each in its own `try`, so a failure on one side never keeps the
-  other from it. The page hears them through the Engine's own
-  `onTerminalChanged` and `onRepositoryChanged`, so `PhoneEngine` stays a
-  part of the Engine.
+- **Live events (issues 452 and 867).** `bridge.send(event, data)` passes an
+  event on, sealed, to every paired phone, never to a socket still pairing.
+  The events are listed in `PhoneEvents` in `src/shared/phone/methods.ts`:
+  `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464), and
+  since issue 867 `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`,
+  and `pushChanged`, which go to every paired phone. `worktreeEdited` goes
+  only to the sockets that watch that worktree (`bridge.edited`). Each goes
+  beside the window's `tell`, each in its own `try`, so a failure on one side
+  never keeps the other from it. The window hears `sidebarChanged` from
+  `settings.onSaved` (`src/bun/sidebar-changes.ts`, which sends nothing when
+  the list is overridden or the sidebar draws the same), and hears
+  `pullRequestsChanged` for a pull request a phone made. The page hears them
+  through the Engine's own listeners, so `PhoneEngine` stays a part of the
+  Engine. `noticeCleared` (issue 827) also goes to every paired phone, but the
+  window has no listener for it, so `onNoticeCleared` is part of `PhonePush`
+  and not of the Engine.
+- **Watching a worktree, beats, and reconnecting (issue 867).** The page sends
+  `watchWorktree` with the repository and worktree of its open Changes tab, or
+  null. The bridge answers it itself (`watch` in `src/bun/phone-bridge.ts`):
+  the socket's own owner in `src/bun/worktree-edits.ts` takes the place, and
+  the answer waits until the watch runs or could not start. A socket's watch
+  ends with the socket. The bridge sends `{ t: "beat" }` and a WebSocket ping
+  to every connected socket every 20 seconds (`BEAT_MS`), and closes a socket
+  it has not heard for 120 seconds (`DEAD_MS`): a message or the answer to a
+  ping counts as hearing it, so a quiet phone that is alive stays, and a dead
+  one's watch ends and the phone count drops. The page counts 50 seconds without
+  a frame as a lost connection (`SILENCE_MS`, `src/phone/socket-engine.ts`).
+  The page reconnects by itself: `src/phone/reconnect.ts` holds the timer, and
+  `reconnectWish` in `src/phone/app-parts.ts` decides. See
+  [Reconnecting by itself](phone.md#reconnecting-by-itself).
 - **A paired phone counts as watching.** On the bridge's `onChange` (a
   phone paired, connected, went, or was removed) and when the bridge stops,
   `src/bun/index.ts` tells `createWatching` in `src/bun/watching.ts` whether
@@ -11897,8 +11963,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
 - **The live page (`src/phone/App.tsx`, `src/phone/workspace-reads.ts`).**
   A `terminalChanged` replaces,
   adds, or removes that session at once (`withTerminalChange`). A
-  `repositoryChanged` reads that repository again with `loadRepository`,
-  the tags with `listSidebarTags` and `listTags`, and replaces it in place;
+  `repositoryChanged` reads that repository again with `loadRepository` and
+  replaces it in place;
   one the page does not have, or that answers null, reads the whole list.
   While a whole list is being read, a change is noted and read again once
   the list has answered, so an older list never hides it, and only the
@@ -11906,9 +11972,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   soon as they answer, since a change after them arrives after them. The
   waiting order (`withWaitingOrder` from `src/mainview/waiting.ts`) lives
   beside the workspace and outlives a refresh and a reconnect; it goes with
-  the saved desktop. A tag change alone sends no event, so it shows with the next
-  change or refresh. After the phone was locked or the page was in the
-  background, coming back to the front reads everything again.
+  the saved desktop. Tags, groups, colors, and the list come with
+  `sidebarChanged` and are applied at once, with no read (issue 867). After the
+  phone was locked or the page was in the background, coming back to the front
+  reads everything again.
 - **Status on the page (`src/phone/phone-format.ts`).** A session's status
   is `alertStatus`'s for a session with a status mark (`hasStatusMark`),
   else none, as on the desktop. A worktree shows the most urgent of its

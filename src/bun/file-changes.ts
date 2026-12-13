@@ -12,7 +12,7 @@ import { type GenerateKind, MAX_GENERATE_LOG_BYTES, type WorktreePart, NO_COMMIT
 import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
 import type { Worktree } from "../shared/model";
-import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { createChangedFile } from "./changed-file";
 import { messageOf } from "../shared/error-message";
 import { readGit } from "./read-git";
@@ -29,8 +29,12 @@ const NOT_READ = "No changes were read.";
 export const COMMIT_MILLISECONDS = 10 * 60_000;
 
 export interface FileChangesDependencies {
-	/** The repository in the app's list, read again (see ./listed-worktree.ts). */
-	findRepository: FindRepository;
+	/**
+	 * The repository in the app's list, read again (see ./listed-worktree.ts). With `known` and `fresh`, the last listing
+	 * is enough for a read, so an edit does not run `timber ls` before the Changes read it caused (issue 867); writes keep
+	 * the finder of `writes`.
+	 */
+	findRepository: FindRepository | LaunchFinders;
 	/** The Git executable. Tests may pass another. */
 	git?: string;
 	/** How long Git may take. Tests shorten it. */
@@ -530,7 +534,7 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		return { outcome: "read", file: current, listed: read.files, commit };
 	}
 
-	const changedFile = createChangedFile({ findRepository, fileChanges: { listedFile } });
+	const changedFile = createChangedFile({ findRepository: typeof findRepository === "function" ? findRepository : findRepository.fresh, fileChanges: { listedFile } });
 
 	return {
 		generationInput,

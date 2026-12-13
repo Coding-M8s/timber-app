@@ -9,6 +9,7 @@ import type { SidebarTags, Tag } from "../../shared/worktree-tags";
 import { toneClass, syncButtons } from "../commit-plan";
 import type { FetchAnswer } from "../workspace-reads";
 import { waitingBanner, worktreeName } from "../phone-format";
+import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
 import { useSyncActions } from "../use-sync-actions";
@@ -77,6 +78,8 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	};
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch } = usePull(scroller, onRefresh);
+	// A tag, a group, or a repository told by the desktop changes the rows above the view: the row at the top stays there.
+	useHoldPlace(scroller);
 	useKeepPlace(scroller);
 	const banner = waitingBanner(waitingOrder, sessions, repositories);
 	// The row of a worktree just made comes with the next read of the list: it is scrolled to once it is there.

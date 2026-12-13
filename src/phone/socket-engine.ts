@@ -2,6 +2,7 @@ import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
 import type { PhoneEngine, PhoneEngineMethod, PhoneEventName, PhoneEvents, PhoneSocketMethod } from "../shared/phone/methods";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
+import { readSidebarState } from "../shared/sidebar-state";
 import { type Channel, type SessionKeys, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
 /**
@@ -64,7 +65,18 @@ export interface SocketEngineOptions {
 	writeTimeoutMs?: number;
 	/** This phone shows a session (issue 827), told at once and even when not connected, so the page closes that session's notifications here too. */
 	onSeen?: (session: string) => void;
+	/**
+	 * How long the desktop may send no frame at all before the socket counts as dead (issue 867). A dropped Wi-Fi sends
+	 * no close, so without this the page would say Live for minutes. The desktop beats every 20 seconds
+	 * (`BEAT_MS` in src/bun/phone-bridge.ts). Counted once a first beat was heard, or this long after connecting.
+	 */
+	silenceMs?: number;
+	/** How often the silence is looked at. */
+	watchdogCheckMs?: number;
 }
+
+/** The longest the desktop may be silent: two beats and a half. */
+export const SILENCE_MS = 50_000;
 
 export const NOT_CONNECTED = "Not connected to Timber.";
 
@@ -91,7 +103,7 @@ interface Waiting {
 }
 
 export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
-	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000, readTimeoutMs = 60_000, writeTimeoutMs = WRITE_TIMEOUT_MS } = options;
+	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000, readTimeoutMs = 60_000, writeTimeoutMs = WRITE_TIMEOUT_MS, silenceMs = SILENCE_MS, watchdogCheckMs = 5_000 } = options;
 	const socketUrl = `${origin.replace(/^http/, "ws")}${PHONE_SOCKET_PATH}`;
 	let connection: Connection = { state: "lost", replaced: false };
 	let socket: WebSocket | null = null;
@@ -101,6 +113,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
 		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(), noticeCleared: new Set(),
+		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), pushChanged: new Set(), worktreeEdited: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -165,10 +178,16 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		let settled = false;
 		let own: Channel | null = null;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		// The desktop's silence (issue 867): when any frame last came, and whether a beat was ever heard.
+		let lastHeard = Date.now();
+		let connectedAt = 0;
+		let beaten = false;
+		let watchdog: ReturnType<typeof setInterval> | undefined;
 		return new Promise(resolve => {
-			const settle = (next: Connection) => {
+			// `own`: this socket was the engine's until a moment ago, as it is when its close is what settles the connection.
+			const settle = (next: Connection, own = false) => {
 				clearTimeout(timer);
-				if (socket === opening) change(next);
+				if (socket === opening || own) change(next);
 				if (!settled) {
 					settled = true;
 					resolve(next);
@@ -215,7 +234,18 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			const onControl = (kind: unknown) => {
 				switch (kind) {
 					case "ready":
-						if (!settled) settle({ state: "connected" });
+						if (!settled) {
+							settle({ state: "connected" });
+							connectedAt = Date.now();
+							watchdog = setInterval(() => {
+								const now = Date.now();
+								// Without beats (an older desktop) the silence counts only once it could have been told.
+								if ((beaten || now - connectedAt >= silenceMs) && now - lastHeard >= silenceMs) giveUp();
+							}, watchdogCheckMs);
+						}
+						break;
+					case "beat":
+						beaten = true;
 						break;
 					case "revoked":
 						settle({ state: "revoked" });
@@ -250,6 +280,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			};
 			opening.addEventListener("message", event => {
 				if (socket !== opening) return;
+				lastHeard = Date.now();
 				const text = String(event.data);
 				if (own === null) onWelcome(text);
 				else onFrame(own, text);
@@ -260,18 +291,21 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				awaitDesktop();
 			});
 			opening.addEventListener("close", event => {
-				if (socket === opening) {
+				clearInterval(watchdog);
+				// Whether this socket was the engine's: a connection that did not open must still say so, or it would stay "connecting" for ever (issue 867: nothing would try again).
+				const mine = socket === opening;
+				if (mine) {
 					socket = null;
 					channel = null;
 					failAll();
 				}
 				const replaced = event.code === PHONE_CLOSE.replaced;
 				if (!settled) {
-					if (!opened) return settle({ state: "unreachable" });
-					if (event.code === PHONE_CLOSE.busy) return settle({ state: "busy" });
+					if (!opened) return settle({ state: "unreachable" }, mine);
+					if (event.code === PHONE_CLOSE.busy) return settle({ state: "busy" }, mine);
 					// Before any answer, a stale close is an old page that does not speak this protocol.
-					if (event.code === PHONE_CLOSE.stale) return settle({ state: "stale", build: "" });
-					return settle(replaced ? { state: "lost", replaced: true } : { state: "unreachable" });
+					if (event.code === PHONE_CLOSE.stale) return settle({ state: "stale", build: "" }, mine);
+					return settle(replaced ? { state: "lost", replaced: true } : { state: "unreachable" }, mine);
 				}
 				if (connection.state === "connected" && socket === null) change({ state: "lost", replaced });
 			});
@@ -356,6 +390,12 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		// A fetch changes remote-tracking refs and may take as long as a Pull's: it is a write, so one with no answer says it may have run.
 		fetchNow: path => write("fetchNow", path) as ReturnType<PhoneEngine["fetchNow"]>,
 		onFetchChanged: listener => listen("fetchChanged", listener),
+		onSidebarChanged: listener => listen("sidebarChanged", listener),
+		onPullRequestsChanged: listener => listen("pullRequestsChanged", ({ repository }) => listener(repository)),
+		onAgentsChanged: listener => listen("agentsChanged", () => listener()),
+		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
+		onWorktreeEdited: listener => listen("worktreeEdited", listener),
+		watchWorktree: place => call("watchWorktree", place).then(() => undefined),
 		readPush: () => call("readPush") as ReturnType<PhoneEngine["readPush"]>,
 		setPush: subscription => write("setPush", subscription) as ReturnType<PhoneEngine["setPush"]>,
 		onNoticeCleared: listener => listen("noticeCleared", ({ session }) => listener(session)),
@@ -405,6 +445,20 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 	noticeCleared: data => {
 		const session = (data as { session?: unknown } | null)?.session;
 		return typeof session === "string" && session !== "" ? { session } : null;
+	},
+	sidebarChanged: data => readSidebarState(data),
+	pullRequestsChanged: data => {
+		const repository = (data as { repository?: unknown } | null)?.repository;
+		return typeof repository === "string" && repository !== "" ? { repository } : null;
+	},
+	agentsChanged: data => (typeof data === "object" && data !== null && !Array.isArray(data) ? {} : null),
+	pushChanged: data => {
+		const enabled = (data as { enabled?: unknown } | null)?.enabled;
+		return typeof enabled === "boolean" ? { enabled } : null;
+	},
+	worktreeEdited: data => {
+		const place = data as { repository?: unknown; worktree?: unknown } | null;
+		return typeof place?.repository === "string" && place.repository !== "" && typeof place.worktree === "string" && place.worktree !== "" ? { repository: place.repository, worktree: place.worktree } : null;
 	},
 };
 
