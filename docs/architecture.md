@@ -11512,6 +11512,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/shared/phone/methods.ts` lists them). On the phone, `src/phone/sw.ts`
   shows each push and handles the tap; `vite.phone.config.ts` builds it as
   `sw.js`. The rules are in [docs/phone.md](phone.md#notifications-issue-460).
+  Issue 826: before each send, `phone-push.ts` asks `bridge.shows(device,
+  session)` whether that phone shows the session, and skips the phones that
+  say yes; `answerShown`, which the bridge answers itself, carries the
+  phone's answer back to a `shownAsked` event.
 - **`src/bun/phone-pairing.ts`.** The phone store. `phone.json` sits beside
   the settings file and holds the desktop's secret key, whether phones may
   connect, the paired devices (a SHA-256 hash of each token, never the

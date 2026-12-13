@@ -44,7 +44,7 @@ const texted: ChangedFileTextResult = { outcome: "read", text: "one\ntwo\n" };
 const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed, readChangedFile: texted,
-	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null,
+	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null, answerShown: null,
 	readPullSetting: { ask: true, skip: [] },
 	readShowIgnoredFiles: true,
 	listWorktreeFolder: { outcome: "listed", folder: "", entries: [], more: 0 },
@@ -637,6 +637,12 @@ describe("terminals (issue 450)", () => {
 		const sizes: unknown[] = [];
 		engine.onTerminalOutput(part => parts.push(part));
 		engine.onTerminalSize(size => sizes.push(size));
+		const askedShown: unknown[] = [];
+		engine.onShownAsked(each => askedShown.push(each));
+		tell({ event: "shownAsked", data: { ask: 3, id: "s1" } });
+		tell({ event: "shownAsked", data: { ask: -1, id: "s1" } });
+		tell({ event: "shownAsked", data: { ask: 1.5, id: "s1" } });
+		tell({ event: "shownAsked", data: { ask: 2, id: 7 } });
 		tell({ event: "terminalOutput", data: { id: "s1", seq: 5, data: "x" } });
 		tell({ event: "terminalOutput", data: { id: "s1", seq: 6, data: "all", reset: true } });
 		tell({ event: "terminalOutput", data: { id: "s1", seq: -1, data: "x" } });
@@ -649,6 +655,20 @@ describe("terminals (issue 450)", () => {
 		expect(await engine.listTerminals()).toEqual(sessions as never);
 		expect(parts).toEqual([{ id: "s1", seq: 5, data: "x" }, { id: "s1", seq: 6, data: "all", reset: true }]);
 		expect(sizes).toEqual([{ id: "s1", cols: 100, rows: 30 }]);
+		expect(askedShown).toEqual([{ ask: 3, id: "s1" }]);
 		engine.close();
+	});
+
+	test("answering whether it shows a session sends the counter and the answer, and swallows a failure", async () => {
+		const { engine } = await connected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		engine.answerShown(3, true);
+		await until(() => methodsAsked.length === 1);
+		expect(methodsAsked).toEqual(["answerShown"]);
+		expect(asked).toEqual([{ ask: 3, shown: true }]);
+		engine.close();
+		expect(() => engine.answerShown(4, false)).not.toThrow();
+		await Bun.sleep(10);
 	});
 });

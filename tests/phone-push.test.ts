@@ -48,7 +48,7 @@ function makePhone() {
 	return { subscription: { endpoint: ENDPOINT, p256dh: b64url(uaPublic), auth: b64url(auth) }, open };
 }
 
-function setup(status = 201, { enabled = true, notify = true, notifyDone = false, notifyBell = false, withPhone = true } = {}) {
+function setup(status = 201, { enabled = true, notify = true, notifyDone = false, notifyBell = false, withPhone = true, shows }: { enabled?: boolean; notify?: boolean; notifyDone?: boolean; notifyBell?: boolean; withPhone?: boolean; shows?: (id: string, session: string) => Promise<boolean> } = {}) {
 	const own = mkdtempSync(join(folder, "case-"));
 	const pairing = createPhonePairing({ file: phoneFilePath(join(own, "settings.json")), desktopName: "desk" });
 	pairing.setEnabled(enabled);
@@ -73,6 +73,7 @@ function setup(status = 201, { enabled = true, notify = true, notifyDone = false
 		warn: text => warned.push(text),
 		onChange: () => void (changed += 1),
 		desktopName: "desk",
+		...(shows ? { shows } : {}),
 	});
 	return { pairing, device, phone, push, calls, warned, changed: () => changed, answer: (next: number) => void (status_.value = next) };
 }
@@ -146,6 +147,101 @@ describe("pushing phones", () => {
 		expect(warned[0]).not.toContain("secret-capability");
 		expect(pairing.pushTargets()).toHaveLength(1);
 		expect(changed()).toBe(0);
+	});
+});
+
+describe("a phone that shows the session", () => {
+	/** A second paired phone, with an endpoint of its own: one endpoint belongs to one phone. */
+	function addPhone(pairing: ReturnType<typeof setup>["pairing"]) {
+		const offer = pairing.newOffer();
+		const device = pairing.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "Pixel", offer.token)!;
+		const subscription = { ...makePhone().subscription, endpoint: "https://push.example/second-capability" };
+		pairing.setPush(device.id, subscription);
+		return device;
+	}
+
+	test("is not pushed, and is asked with its device id and the session", async () => {
+		const asked: [string, string][] = [];
+		const { push, calls, device } = setup(201, { shows: async (id, session) => (asked.push([id, session]), true) });
+		await push.notify(NOTICE);
+		expect(calls).toEqual([]);
+		expect(asked).toEqual([[device.id, "s1"]]);
+	});
+
+	test("is pushed when it does not show it, or when the question fails", async () => {
+		for (const shows of [async () => false, () => Promise.reject(new Error("socket")), () => { throw new Error("sync"); }]) {
+			const { push, calls } = setup(201, { shows });
+			await push.notify(NOTICE);
+			expect(calls).toHaveLength(1);
+		}
+	});
+
+	test("does not hold up another phone, which is pushed while the first is still asked", async () => {
+		let answerFirst: (shown: boolean) => void = () => undefined;
+		let first = "";
+		const ctx = setup(201, {
+			shows: id => id === first ? new Promise<boolean>(resolve => void (answerFirst = resolve)) : Promise.resolve(false),
+		});
+		first = ctx.device.id;
+		const second = addPhone(ctx.pairing);
+		const running = ctx.push.notify(NOTICE);
+		await Bun.sleep(20);
+		expect(ctx.calls.map(call => call.url)).toEqual(["https://push.example/second-capability"]);
+		expect(second.id).not.toBe(first);
+		answerFirst(true);
+		await running;
+		expect(ctx.calls).toHaveLength(1);
+	});
+
+	test("is pushed when its answer is false after a wait", async () => {
+		let answer: (shown: boolean) => void = () => undefined;
+		const { push, calls } = setup(201, { shows: () => new Promise<boolean>(resolve => void (answer = resolve)) });
+		const running = push.notify(NOTICE);
+		await Bun.sleep(10);
+		expect(calls).toEqual([]);
+		answer(false);
+		await running;
+		expect(calls).toHaveLength(1);
+	});
+
+	test("is not pushed when it was removed, or Notify phones was turned off, while asked", async () => {
+		for (const change of [
+			(ctx: ReturnType<typeof setup>) => ctx.pairing.revoke(ctx.device.id),
+			(ctx: ReturnType<typeof setup>) => ctx.pairing.setPush(ctx.device.id, null),
+			(ctx: ReturnType<typeof setup>) => ctx.pairing.setNotify(false),
+			(ctx: ReturnType<typeof setup>) => ctx.pairing.setEnabled(false),
+		]) {
+			let answer: (shown: boolean) => void = () => undefined;
+			const ctx = setup(201, { shows: () => new Promise<boolean>(resolve => void (answer = resolve)) });
+			const running = ctx.push.notify(NOTICE);
+			await Bun.sleep(5);
+			change(ctx);
+			answer(false);
+			await running;
+			expect(ctx.calls).toEqual([]);
+		}
+	});
+
+	test("is not pushed a bell it shows, nor one whose switch was turned off while asked", async () => {
+		const showing = setup(201, { notifyBell: true, shows: async () => true });
+		await showing.push.notify(NOTICE, "bell");
+		expect(showing.calls).toEqual([]);
+		let answer: (shown: boolean) => void = () => undefined;
+		const ctx = setup(201, { notifyBell: true, shows: () => new Promise<boolean>(resolve => void (answer = resolve)) });
+		const running = ctx.push.notify(NOTICE, "bell");
+		await Bun.sleep(5);
+		ctx.pairing.setNotifyBell(false);
+		answer(false);
+		await running;
+		expect(ctx.calls).toEqual([]);
+	});
+
+	test("the test notification does not ask", async () => {
+		let asked = 0;
+		const { push, calls, device } = setup(201, { shows: async () => (asked += 1, true) });
+		await push.test(device.id);
+		expect(asked).toBe(0);
+		expect(calls).toHaveLength(1);
 	});
 });
 

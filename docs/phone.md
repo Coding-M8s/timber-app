@@ -332,6 +332,10 @@ sends. The desktop's tracker login reaches far more issues than a phone needs,
 so `src/bun/phone-handlers.ts` narrows both issue reads: `readIssue` only for a
 worktree Timber lists, and `readIssueDetails` only for an issue one of the
 repository's listed worktrees links to. None of them writes anything.
+Issue 826 adds `answerShown`, which a phone sends with the counter of a
+`shownAsked` event and whether it shows that session. It takes a whole
+number from 0 up and a boolean, and nothing else. The bridge answers it for
+the asking phone only, and it does not write.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -384,7 +388,9 @@ for the screens.
 
 The desktop passes on its own `terminalChanged`, `repositoryChanged`, and
 `fetchChanged` (issue 464) to every connected phone, inside its encrypted session, and the page reads a
-changed repository again. A connected phone counts as someone watching:
+changed repository again. Only to a phone that follows that terminal does the desktop send
+`shownAsked` (issue 826), which says a session's id and a counter and is
+answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -1780,6 +1786,24 @@ app has to be running: nothing is pushed while it is closed.
 - **Even with the desktop in front.** The desktop does not notify for a
   worktree its window shows while the window has focus. Phones are pushed
   anyway, since a desktop left focused may have nobody at it.
+- **Not a phone that shows the session (issue 826).** A phone shows a session
+  when its Terminal screen for that session is open and its page is visible.
+  Just before a push, the desktop asks that phone (`bridge.shows`, a
+  `shownAsked` event answered with `answerShown`) and skips it when it says
+  yes. It asks only a phone that follows that terminal, which the page does
+  only while that Terminal screen is open, so any other phone is pushed with
+  no question. The phone has 2 seconds (`SHOWN_TIMEOUT_MS`); no answer, a
+  failed question, a closed socket, or a removed phone counts as not shown,
+  so the push goes out. A locked phone, a page in the background, and every
+  other paired phone are still pushed, and a phone is never kept waiting for
+  another. The desktop asks instead of remembering, since a locked iPhone can
+  be suspended before it says its page is hidden, and its socket can look open
+  for up to two minutes. After the wait, the desktop reads again whether
+  Let phones connect is on with any of the three triggers, whether the bell
+  switch is on for a bell, and whether the phone still has its subscription.
+  This holds for every trigger: Needs you, finished, and the bell. The test
+  notification never asks. Checked here with a real page in a headless browser,
+  not on a real phone.
 - **Switches.** Let phones connect and the trigger's own Notify phones setting
   must be on. The pusher itself also refuses a bell while the bell switch is
   off, whatever the other two say, and `setNotifyFor`

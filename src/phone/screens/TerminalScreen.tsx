@@ -120,6 +120,10 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 		const stopSize = engine.onTerminalSize(size => {
 			if (size.id === id) drawing.resize(size.cols, size.rows);
 		});
+		// Asked before it pushes, the desktop is told whether this page shows the session, and a hidden page says no.
+		const stopAsked = engine.onShownAsked(asked => {
+			if (asked.id === id) engine.answerShown(asked.ask, document.visibilityState === "visible");
+		});
 		engine.subscribeTerminal(id).then(answer => {
 			if (gone) return;
 			if (answer.outcome === "subscribed") {
@@ -135,6 +139,7 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 			gone = true;
 			stopOutput();
 			stopSize();
+			stopAsked();
 			engine.unsubscribeTerminal(id);
 		};
 	}, [engine, id, live, feed, drawing, refresh]);

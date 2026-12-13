@@ -73,6 +73,11 @@ export interface PhonePushOptions {
 	warn: (text: string) => void;
 	/** A phone's subscription was dropped, so the window's list of phones should be read again. */
 	onChange?: () => void;
+	/**
+	 * Whether this phone shows the session now, asked at push time (issue 826). A phone that does is not pushed. A
+	 * rejection pushes anyway, so a push is never lost to a question.
+	 */
+	shows?: (deviceId: string, session: string) => Promise<boolean>;
 	/** The name a test notification says works. The computer's name by default. */
 	desktopName?: string;
 }
@@ -109,13 +114,29 @@ export function createPhonePush(options: PhonePushOptions): PhonePusher {
 		return outcome;
 	}
 
+	/** Whether the phone shows the session. A question that fails is a no, so the phone is pushed. */
+	async function showsSession(id: string, session: string): Promise<boolean> {
+		if (options.shows === undefined) return false;
+		try {
+			return await options.shows(id, session);
+		} catch {
+			return false;
+		}
+	}
+
 	return {
 		async notify(notice, kind) {
-			if (!phonesNotified(pairing) || (kind === "bell" && !pairing.notifyBell())) return;
+			const wanted = () => phonesNotified(pairing) && (kind !== "bell" || pairing.notifyBell());
+			if (!wanted()) return;
 			const payload: PhonePushPayload = { v: 1, title: notice.title, body: notice.body, session: notice.session, ...kind === undefined ? {} : { kind } };
 			// A bell has its own topic, so it never replaces a Needs you push for the same session that the phone has not shown yet.
 			const topic = kind === "bell" ? `${notice.session}:bell` : notice.session;
-			await Promise.all(pairing.pushTargets().map(async ({ id, subscription }) => {
+			await Promise.all(pairing.pushTargets().map(async ({ id }) => {
+				if (await showsSession(id, notice.session)) return;
+				// The answer may have taken a while: the phone may have been removed or turned off meanwhile.
+				if (!wanted()) return;
+				const subscription = pairing.pushTargets().find(each => each.id === id)?.subscription;
+				if (subscription === undefined) return;
 				const outcome = await sendTo(id, subscription, payload, topic);
 				if (typeof outcome === "object") warn(`Timber could not push a phone: ${outcome.failed}`);
 				else if (outcome === "refused") warn("A phone's push service refused this desktop's token (403).");

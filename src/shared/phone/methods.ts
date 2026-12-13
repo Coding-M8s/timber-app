@@ -102,6 +102,13 @@ export const MAX_TYPED_LENGTH = 8192;
 /** A terminal session's id: what the terminal calls take. */
 const sessionId = (params: unknown): { ok: true; value: string } | { ok: false } => path(params);
 
+/** A phone's answer to whether it shows a session: the counter it was asked with, and whether it does. Anything else is refused. */
+function shownAnswer(params: unknown): { ok: true; value: { ask: number; shown: boolean } } | { ok: false } {
+	const { ask, shown } = (typeof params === "object" && params !== null ? params : {}) as { ask?: unknown; shown?: unknown };
+	if (typeof ask !== "number" || !Number.isSafeInteger(ask) || ask < 0 || typeof shown !== "boolean") return { ok: false };
+	return { ok: true, value: { ask, shown } };
+}
+
 /** What a phone types into a session: its id and the text, at most MAX_TYPED_LENGTH, never empty. */
 function typed(params: unknown): { ok: true; value: { id: string; data: string } } | { ok: false; reason?: string } {
 	const { id, data } = (typeof params === "object" && params !== null ? params : {}) as { id?: unknown; data?: unknown };
@@ -141,6 +148,8 @@ export const PHONE_METHODS = {
 	unsubscribeTerminal: { kind: "socket", writes: false, params: sessionId },
 	// Issue 862: a phone turned sideways lends a session it follows the columns that fit it, never fewer than the window's.
 	widenTerminal: { kind: "socket", writes: true, params: lentColumns },
+	// Issue 826: whether the phone shows a session, answered when the desktop asks before it pushes.
+	answerShown: { kind: "socket", writes: false, params: shownAnswer },
 	// Issue 454: the Pull setting, staging, committing, and Pull and Push.
 	readPullSetting: { kind: "engine", writes: false, params: none },
 	stageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
@@ -219,7 +228,9 @@ export const MAX_SUBSCRIPTIONS = 4;
  * carries: the window's own `terminalChanged` and `repositoryChanged`, to
  * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; and, only to a phone that follows that terminal, each
  * `terminalOutput` part (with `reset` when the phone fell too far behind and
- * gets a fresh snapshot) and each `terminalSize` change.
+ * gets a fresh snapshot), each `terminalSize` change, and (issue 826) each
+ * `shownAsked`: the desktop asking, before it pushes, whether the phone shows that
+ * session, which the phone answers with `answerShown`.
  */
 export interface PhoneEvents {
 	terminalChanged: TerminalChange;
@@ -227,6 +238,13 @@ export interface PhoneEvents {
 	fetchChanged: RepositoryFetch;
 	terminalOutput: TerminalOutput;
 	terminalSize: PhoneTerminalSize;
+	shownAsked: PhoneShownAsked;
+}
+
+/** The desktop asking whether a phone shows a session: `ask` is the counter the answer carries back. */
+export interface PhoneShownAsked {
+	ask: number;
+	id: string;
 }
 
 export type PhoneEventName = keyof PhoneEvents;
@@ -239,7 +257,7 @@ export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | 
 
 /**
  * The calls the bridge answers itself, as the page sees them: following a
- * terminal, and hearing its size. They are not part of the desktop's Engine,
+ * terminal, hearing its size, and saying whether it shows a session. They are not part of the desktop's Engine,
  * since the window has its own way to follow output.
  */
 export interface PhoneTerminals {
@@ -253,6 +271,10 @@ export interface PhoneTerminals {
 	 */
 	widenTerminal(id: string, cols: number | null): void;
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
+	/** The desktop asks whether this phone shows a session, before it pushes. Answer with `answerShown`. */
+	onShownAsked(listener: (asked: PhoneShownAsked) => void): () => void;
+	/** Say whether this phone shows the session asked about. Nothing to wait for. */
+	answerShown(ask: number, shown: boolean): void;
 }
 
 /**
