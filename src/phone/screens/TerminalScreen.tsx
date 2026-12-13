@@ -6,10 +6,11 @@ import type { TerminalSession } from "../../shared/terminal";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
 import { FIELD_LIMIT, listeningLine } from "../dictation";
-import type { BrowserDictation, TerminalDevice } from "../platform";
+import type { BrowserDictation, TerminalDevice, TextSizeStore } from "../platform";
 import { keyboardIsOpen } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed } from "../terminal-feed";
+import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
 import { INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, enterBytes, fieldChange, rowKeyBytes } from "../terminal-keys";
 import { useDictation } from "../use-dictation";
 import { useTerminalSelection } from "../use-terminal-selection";
@@ -36,13 +37,17 @@ export interface TerminalScreenProps {
 	session: TerminalSession;
 	status: Status;
 	appearance: PhoneAppearance;
-	/** The phone's dictation (issue 461), absent for no microphone button, and its clipboard (issue 810), absent to show the text to copy by hand. */
+	/**
+	 * The phone's dictation (issue 461), absent for no microphone button, its clipboard (issue 810), absent to show the
+	 * text to copy by hand, and where it keeps the text size (issue 811), absent for not kept.
+	 */
 	device?: TerminalDevice | undefined;
 	onBack: () => void;
 }
 
 export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack }: TerminalScreenProps) {
 	const [drawing, setDrawing] = useState<TerminalDrawing | null>(null);
+	const size = useTextSize(device?.textSize);
 	const live = status !== "not-connected";
 	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
 	const stopListening = useRef<() => void>(() => undefined);
@@ -71,15 +76,26 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 					<h1 className="terminal-name">{session.name}</h1>
 					<span className="row-detail terminal-subtitle">{terminalSubtitle(worktree, session)}</span>
 				</div>
+				<button type="button" className="text-size-open" aria-label="Text size" aria-expanded={size.open} aria-controls="text-size-row" onPointerDown={keepFocus} onClick={size.toggle}>Aa</button>
 				<button type="button" className="stop" disabled={!takes} onClick={stop}>Stop</button>
 			</header>
-			{!live && <p className="terminal-notice" role="status">Not connected</p>}
-			{notice !== null && <p className="terminal-notice" role="status">{notice}</p>}
-			<TerminalView theme={theme} onReady={setDrawing} onSelect={selection.select} onMissed={selection.onMissed} />
+			<TextSizeRow size={size} />
+			<Notices live={live} notice={notice} />
+			<TerminalView theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
 				<KeyRow disabled={!takes} send={send} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} />
 			</SelectionFoot>
 		</main>
+	);
+}
+
+/** The lines under the header: "Not connected", and how the session ended or why it cannot be followed. */
+function Notices({ live, notice }: { live: boolean; notice: string | null }) {
+	return (
+		<>
+			{!live && <p className="terminal-notice" role="status">Not connected</p>}
+			{notice !== null && <p className="terminal-notice" role="status">{notice}</p>}
+		</>
 	);
 }
 
@@ -124,6 +140,53 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 
 /** Keeps a tap on a key from taking focus off the field, so the phone's keyboard stays up. */
 const keepFocus = (event: PointerEvent) => event.preventDefault();
+
+/**
+ * The text size (issue 811): the choice, read from the phone once and written when it changes, the size xterm
+ * reports it shows (a fit size has decimals and may be under 8), and whether the row of buttons is open. It works
+ * with the session ended or the desktop gone: it only changes how the screen draws.
+ */
+function useTextSize(store: TextSizeStore | undefined) {
+	const [choice, setChoice] = useState<TextSizeChoice>(() => readTextSize(store?.get() ?? null));
+	const [px, setPx] = useState(choice.kind === "size" ? choice.px : DEFAULT_SIZE);
+	const [open, setOpen] = useState(false);
+	const choose = (next: TextSizeChoice) => {
+		setChoice(next);
+		store?.set(serializeTextSize(next));
+	};
+	return {
+		choice,
+		px,
+		open,
+		fit: choice.kind === "fit",
+		shown: setPx,
+		toggle: () => setOpen(was => !was),
+		smaller: () => choose({ kind: "size", px: smallerSize(px) }),
+		bigger: () => choose({ kind: "size", px: biggerSize(px) }),
+		useFit: () => {
+			if (choice.kind !== "fit") choose({ kind: "fit" });
+		},
+	};
+}
+
+/** The row under the header: smaller, the size now, bigger, and Fit to width, each 44px or more, none taking focus from the field. */
+function TextSizeRow({ size }: { size: ReturnType<typeof useTextSize> }) {
+	if (!size.open) return null;
+	return (
+		<div className="text-size-row" id="text-size-row" role="group" aria-label="Text size">
+			<button type="button" className="text-size-button" data-text-size="smaller" aria-label="Smaller text" disabled={!canSmaller(size.px)} onPointerDown={keepFocus} onClick={size.smaller}>
+				<span className="text-size-small" aria-hidden="true">A</span>
+				<span aria-hidden="true">-</span>
+			</button>
+			<span className="text-size-now" role="status">{shownSizeText(size.px)}</span>
+			<button type="button" className="text-size-button" data-text-size="bigger" aria-label="Bigger text" disabled={!canBigger(size.px)} onPointerDown={keepFocus} onClick={size.bigger}>
+				<span className="text-size-big" aria-hidden="true">A</span>
+				<span aria-hidden="true">+</span>
+			</button>
+			<button type="button" className="text-size-fit" data-text-size="fit" aria-pressed={size.fit} onPointerDown={keepFocus} onClick={size.useFit}>Fit to width</button>
+		</div>
+	);
+}
 
 /** The key row, which scrolls sideways, and under it the field, the microphone where there is one, and Enter. */
 function KeyRow({ disabled, send, drawing, dictation, stopListening }: { disabled: boolean; send: (bytes: string) => void; drawing: TerminalDrawing | null; dictation: BrowserDictation | undefined; stopListening: RefObject<() => void> }) {

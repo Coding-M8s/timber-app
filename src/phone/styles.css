@@ -940,6 +940,85 @@ button {
 	color: var(--error);
 }
 
+/* Aa opens the text size row (issue 811): 44px to tap, the header's own height around it. */
+.text-size-open {
+	flex: none;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.text-size-open[aria-expanded="true"] {
+	background: var(--bg-raised);
+}
+
+.text-size-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 16px 8px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.text-size-button,
+.text-size-fit {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 1px;
+	padding: 0 10px;
+	border-radius: 8px;
+	border: 1px solid var(--line);
+	background: var(--bg-raised);
+	font-family: var(--mono);
+	font-size: 14px;
+	color: var(--text);
+}
+
+.text-size-small {
+	font-size: 12px;
+}
+
+.text-size-big {
+	font-size: 20px;
+}
+
+.text-size-fit {
+	margin-left: auto;
+	font-family: inherit;
+	font-size: 13px;
+}
+
+/* Fit to width held: drawn as pressed, as Ctrl is. */
+.text-size-fit[aria-pressed="true"] {
+	border-color: var(--text);
+	background: var(--text);
+	color: var(--surface);
+}
+
+.text-size-now {
+	min-width: 52px;
+	text-align: center;
+	font-family: var(--mono);
+	font-size: 13px;
+	color: var(--text);
+}
+
+.text-size-button:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
 .stop:disabled,
 .key:disabled,
 .mic:disabled,
@@ -958,7 +1037,7 @@ button {
 	color: var(--text-2);
 }
 
-/* The pseudo terminal's own size, which the phone never changes, so the pane scrolls both ways. */
+/* The pseudo terminal's own columns, except sideways, where the phone may lend more (issue 862), drawn at the text size chosen (issue 811), so the pane scrolls both ways. */
 .terminal-pane {
 	flex: 1 1 0;
 	min-height: 0;
@@ -1873,6 +1952,11 @@ button {
 		min-height: calc(var(--safe-top) + 52px);
 	}
 
+	/* The text size row: clear of the notch like the header above it. */
+	.text-size-row {
+		padding: 4px calc(var(--safe-right) + 16px) 4px calc(var(--safe-left) + 12px);
+	}
+
 	.appearance,
 	.settings-open {
 		margin-top: 0;
@@ -2031,7 +2115,8 @@ button {
 	}
 
 	/* While the keyboard is up, the last lines and the field stay. The keyboard covers the home indicator, so nothing is kept clear of it. */
-	.terminal-screen[data-keyboard="open"] .terminal-header {
+	.terminal-screen[data-keyboard="open"] .terminal-header,
+	.terminal-screen[data-keyboard="open"] .text-size-row {
 		display: none;
 	}
 

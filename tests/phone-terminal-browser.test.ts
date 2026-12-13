@@ -161,6 +161,8 @@ async function typedUntil(count: number): Promise<string[]> {
 interface OpenOptions {
 	settings?: { whenQuiet: "send" | "keep"; quietSeconds: number } | null;
 	flags?: string[];
+	/** The text size the phone has kept, as written in localStorage, set once before the first load only. */
+	textSize?: string;
 }
 
 /**
@@ -189,13 +191,17 @@ const settingsScript = (settings: OpenOptions["settings"]) => settings === undef
 	? ""
 	: `localStorage.setItem("timber-phone-dictation", ${JSON.stringify(JSON.stringify(settings))});`;
 
+const textSizeScript = (saved: string | undefined) => saved === undefined
+	? ""
+	: `if (localStorage.getItem("timber-phone-terminal-text-size") === null) localStorage.setItem("timber-phone-terminal-text-size", ${JSON.stringify(saved)});`;
+
 /** The quiet time the tests use: long enough that words fired one after another never wait it out. */
 const QUIET = { whenQuiet: "send", quietSeconds: 1 } as const;
 
 /** Pair from the link and wait for the Workspace screen, with the stand-in recognizer in. */
 async function pairToWorkspace(link: string, options: OpenOptions = {}): Promise<void> {
 	const { settings = QUIET, flags } = options;
-	phone = await openPhonePage(link, { before: FAKE_RECOGNIZER + settingsScript(settings), ...(flags === undefined ? {} : { flags }) });
+	phone = await openPhonePage(link, { before: FAKE_RECOGNIZER + settingsScript(settings) + textSizeScript(options.textSize), ...(flags === undefined ? {} : { flags }) });
 	await onScreen("confirm");
 	await phone.tap(".button-main");
 	await onScreen("workspace");
@@ -637,6 +643,284 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.evaluate(`document.querySelector("#dictation-seconds").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
 			expect((await saved()).quietSeconds).toBe(1.5);
 			expect(await phone!.evaluate(`document.querySelector("#dictation-seconds").value`)).toBe("1.5");
+		});
+	});
+
+	describe("the text size (issue 811)", () => {
+		/** A session of its own, `cols` wide in the window, with `lines` numbered lines printed. */
+		async function openOwn(cols: number, lines = 3, withAgent = true): Promise<{ id: string; standIn: StandIn }> {
+			const opened = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols, rows: 30, ...(withAgent ? { agent: "Prober" } : {}) });
+			if (opened.outcome !== "opened") throw new Error(`The agent did not open: ${opened.outcome}`);
+			const standIn = standIns.at(-1)!;
+			standIn.print(Array.from({ length: lines }, (_, line) => `line-${line + 1}-${"x".repeat(Math.min(cols, 90) - 12)}\r\n`).join(""));
+			return { id: opened.session.id, standIn };
+		}
+		const ROW = `[role=group][aria-label="Text size"]`;
+		const openRow = async () => {
+			await phone!.tap(".text-size-open");
+			await phone!.until(`document.querySelector(${JSON.stringify(ROW)})`, "the row opened");
+		};
+		const tapSize = (which: "smaller" | "bigger" | "fit") => phone!.tap(`[data-text-size=${which}]`);
+		const sizeText = () => phone!.evaluate<string>(`document.querySelector(".text-size-now").textContent`);
+		const fontSize = () => phone!.evaluate<number>(`parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize)`);
+		const rowHeight = () => phone!.evaluate<number>(`document.querySelector(".xterm-rows > div").getBoundingClientRect().height`);
+		const shows = (text: string) => phone!.until(`document.querySelector(".text-size-now").textContent === ${JSON.stringify(text)}`, `the row said ${text}`);
+		const fitsPane = `(() => { const pane = document.querySelector(".terminal-pane"); return document.querySelector(".terminal-host").scrollWidth <= pane.clientWidth && pane.scrollWidth <= pane.clientWidth; })()`;
+		const saved = () => phone!.evaluate<string | null>(`localStorage.getItem("timber-phone-terminal-text-size")`);
+		const settle = () => phone!.evaluate(`new Promise(done => setTimeout(done, 500))`);
+
+		test("Aa opens a row that makes the text bigger and smaller by 1px, remembers it, and leaves pinch to the phone", async () => {
+			const { id, standIn } = await openOwn(100);
+			const { link } = startBridge();
+			await openAgent(link, {}, id);
+			await showing("line-1-");
+			expect(await phone!.evaluate(`document.querySelector(${JSON.stringify(ROW)})`)).toBeNull();
+			expect(await phone!.evaluate(`(() => { const open = document.querySelector(".text-size-open"); return [open.textContent, open.getAttribute("aria-label"), open.getAttribute("aria-expanded"), open.getAttribute("aria-controls")]; })()`))
+				.toEqual(["Aa", "Text size", "false", "text-size-row"]);
+			await openRow();
+			expect(await phone!.evaluate(`document.querySelector(".text-size-open").getAttribute("aria-expanded")`)).toBe("true");
+			expect(await phone!.evaluate(`[...document.querySelectorAll(${JSON.stringify(ROW + " button")})].map(button => [button.getAttribute("aria-label") ?? button.textContent, button.getAttribute("aria-pressed")])`))
+				.toEqual([["Smaller text", null], ["Bigger text", null], ["Fit to width", "false"]]);
+			expect(await sizeText()).toBe("12px");
+			expect(await phone!.evaluate(`document.querySelector(".text-size-now").getAttribute("role")`)).toBe("status");
+			expect(await fontSize()).toBe(12);
+
+			// Every control is 44px in both directions, and the page itself never scrolls.
+			expect(await phone!.evaluate(`[".text-size-open", "[data-text-size=smaller]", "[data-text-size=bigger]", "[data-text-size=fit]"].map(selector => { const box = document.querySelector(selector).getBoundingClientRect(); return box.width >= 44 && box.height >= 44; })`)).toEqual([true, true, true, true]);
+
+			const twelve = await rowHeight();
+			await tapSize("bigger");
+			await shows("13px");
+			expect(await fontSize()).toBe(13);
+			expect(await rowHeight()).toBeGreaterThan(twelve);
+			await tapSize("smaller");
+			await tapSize("smaller");
+			await shows("11px");
+			expect(await fontSize()).toBe(11);
+			expect(await rowHeight()).toBeLessThan(twelve);
+			expect(await saved()).toBe("11");
+
+			// Two fingers are the phone's own: the pane lets the browser pinch, and the page has no zoom limit.
+			expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-pane")).touchAction`)).toBe("auto");
+			expect(await phone!.evaluate(`document.querySelector("meta[name=viewport]").content`)).not.toMatch(/maximum-scale|minimum-scale|user-scalable/);
+			expect(await phone!.evaluate(`(() => { const page = document.scrollingElement; return [page.scrollTop, page.scrollLeft, page.scrollHeight <= innerHeight, page.scrollWidth <= innerWidth]; })()`)).toEqual([0, 0, true, true]);
+
+			// Upright, the pseudo terminal was never sized by the phone, whatever the text size.
+			expect(standIn.sizes).toEqual([]);
+			expect(terminals.size(id)).toEqual({ cols: 100, rows: 30 });
+		});
+
+		test("Smaller stops at 8 and Bigger at 24, and a size kept on the phone is drawn from the start", async () => {
+			const { id } = await openOwn(100);
+			const { link } = startBridge();
+			await openAgent(link, { textSize: "9" }, id);
+			await openRow();
+			await shows("9px");
+			expect(await fontSize()).toBe(9);
+			await tapSize("smaller");
+			await shows("8px");
+			expect(await phone!.evaluate(`document.querySelector("[data-text-size=smaller]").disabled`)).toBe(true);
+			expect(await phone!.evaluate(`document.querySelector("[data-text-size=bigger]").disabled`)).toBe(false);
+			expect(await saved()).toBe("8");
+
+			await phone!.evaluate(`localStorage.setItem("timber-phone-terminal-text-size", "23")`);
+			await phone!.tap(`button[aria-label^="Back to"]`);
+			await onScreen("worktree");
+			await phone!.tap(`[data-session="${id}"]`);
+			await onScreen("terminal");
+			await openRow();
+			await shows("23px");
+			await tapSize("bigger");
+			await shows("24px");
+			expect(await phone!.evaluate(`document.querySelector("[data-text-size=bigger]").disabled`)).toBe(true);
+			expect(await fontSize()).toBe(24);
+		});
+
+		test("a size nobody can read back is 12px", async () => {
+			const { id } = await openOwn(100);
+			const { link } = startBridge();
+			await openAgent(link, { textSize: "huge" }, id);
+			await openRow();
+			await shows("12px");
+		});
+
+		test("the row works with the session ended, and the keyboard keeps its focus on the field", async () => {
+			const { id, standIn } = await openOwn(100, 3, false);
+			const { link } = startBridge();
+			await openAgent(link, {}, id);
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			await phone!.tap("#terminal-field");
+			await openRow();
+			await tapSize("bigger");
+			await shows("13px");
+			expect(await phone!.evaluate(`document.activeElement?.id`)).toBe("terminal-field");
+			standIn.end(3);
+			await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "The session ended. Exited with code 3."`, "the screen said the session ended");
+			await tapSize("smaller");
+			await shows("12px");
+			await tapSize("fit");
+			await phone!.until(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed") === "true"`, "fit was held");
+		});
+
+		test("Fit to width shows every column without scrolling sideways, again when the columns grow and when the phone turns, and is kept", async () => {
+			const { id } = await openOwn(100);
+			const first = startBridge();
+			await openAgent(first.link, {}, id);
+			await showing("line-1-");
+			await openRow();
+			expect(await phone!.evaluate(fitsPane)).toBe(false);
+			await tapSize("fit");
+			await phone!.until(fitsPane, "100 columns fit the pane");
+			expect(await phone!.evaluate(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed")`)).toBe("true");
+			expect(await saved()).toBe("fit");
+			const small = await fontSize();
+			expect(small).toBeLessThan(12);
+			// The page says the size a moment after xterm draws it.
+			await shows(`${Math.round(small * 10) / 10}px`);
+
+			// Tapping Fit again while it is held does nothing.
+			await tapSize("fit");
+			await settle();
+			expect(await fontSize()).toBe(small);
+			expect(await saved()).toBe("fit");
+
+			// The columns grow: the text goes under 8 and still fits.
+			terminals.resize(id, 200, 30);
+			bridge!.resized(id);
+			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length === 30 && parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize) < ${small}`, "the text got smaller for 200 columns");
+			await phone!.until(fitsPane, "200 columns fit the pane");
+			expect(await fontSize()).toBeLessThan(8);
+			await phone!.until(`document.querySelector("[data-text-size=smaller]").disabled`, "Smaller went off under 8px");
+
+			// Turned, the pane is wider: the text is bigger and still fits.
+			const upright = await fontSize();
+			await phone!.turn("sideways");
+			await phone!.until(`parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize) > ${upright}`, "the text grew for the wider pane");
+			await phone!.until(fitsPane, "200 columns fit the sideways pane");
+			await phone!.turn("upright");
+			await phone!.until(`parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize) <= ${upright}`, "the text shrank again");
+			await phone!.until(fitsPane, "200 columns fit again upright");
+
+			// Bigger from a fit size under 8 goes to 8, and leaves the mode.
+			await tapSize("bigger");
+			await shows("8px");
+			expect(await phone!.evaluate(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed")`)).toBe("false");
+			expect(await saved()).toBe("8");
+			await tapSize("fit");
+			await phone!.until(fitsPane, "fit again");
+
+			// Back and into the session again, and a reload of the page: the choice is kept.
+			await phone!.tap(`button[aria-label^="Back to"]`);
+			await onScreen("worktree");
+			await phone!.tap(`[data-session="${id}"]`);
+			await onScreen("terminal");
+			await phone!.until(fitsPane, "the reopened session fit");
+			await openRow();
+			expect(await phone!.evaluate(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed")`)).toBe("true");
+			await phone!.evaluate(`location.reload()`);
+			await onScreen("workspace");
+			const row = `button[data-path="${repository.worktrees[1]!.path}"]`;
+			await phone!.until(`document.querySelector(${JSON.stringify(row)})`, "the worktrees showed");
+			await phone!.tap(row);
+			await onScreen("worktree");
+			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+			await phone!.tap(`[data-session="${id}"]`);
+			await onScreen("terminal");
+			await phone!.until(fitsPane, "the reloaded page fit");
+			await openRow();
+			expect(await phone!.evaluate(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed")`)).toBe("true");
+			expect(await saved()).toBe("fit");
+		});
+
+		test("sideways, no text size or fit changes the pseudo terminal's size", async () => {
+			const { id, standIn } = await openOwn(60);
+			const { link } = startBridge();
+			await openAgent(link, {}, id);
+			await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+			await phone!.turn("sideways");
+			for (let round = 0; round < 300 && terminals.size(id)!.cols <= 60; round += 1) await Bun.sleep(20);
+			expect(terminals.size(id)!.cols).toBeGreaterThan(60);
+			await settle();
+			const lent = terminals.size(id)!;
+			const sized = standIn.sizes.length;
+			await openRow();
+			for (const which of ["bigger", "bigger", "smaller", "fit", "bigger", "smaller", "smaller"] as const) {
+				await tapSize(which);
+				await settle();
+			}
+			await tapSize("fit");
+			await phone!.until(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed") === "true"`, "fit was held");
+			await settle();
+			expect(terminals.size(id)).toEqual(lent);
+			expect(standIn.sizes.length).toBe(sized);
+			// The page asks again whenever it comes back to the front: at any text size it asks for the columns that fit at 12px.
+			await phone!.evaluate(`window.dispatchEvent(new Event("pagehide"))`);
+			for (let round = 0; round < 300 && terminals.size(id)!.cols > 60; round += 1) await Bun.sleep(20);
+			expect(terminals.size(id)!.cols).toBe(60);
+			await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+			for (let round = 0; round < 300 && terminals.size(id)!.cols <= 60; round += 1) await Bun.sleep(20);
+			await settle();
+			expect(terminals.size(id)).toEqual(lent);
+			// The engine's allowlist has no way to resize, so the page cannot ask.
+			expect(await phone!.evaluate<string[]>(`window.sentFrames.filter(frame => frame.includes("resizeTerminal"))`)).toEqual([]);
+		});
+
+		test("the columns lent sideways are the same whatever size the phone had kept: 12, 8, 23 or fit", async () => {
+			const lentAt: Record<string, number> = {};
+			for (const saved of ["12", "8", "23", "fit"]) {
+				const { id } = await openOwn(60);
+				const { link } = startBridge();
+				await openAgent(link, { textSize: saved }, id);
+				await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+				await phone!.turn("sideways");
+				for (let round = 0; round < 300 && terminals.size(id)!.cols <= 60; round += 1) await Bun.sleep(20);
+				await settle();
+				lentAt[saved] = terminals.size(id)!.cols;
+				await phone!.close();
+				phone = null;
+				bridge?.stop();
+				bridge = null;
+			}
+			expect(lentAt["8"]).toBeGreaterThan(60);
+			expect(lentAt).toEqual({ "12": lentAt["12"]!, "8": lentAt["12"]!, "23": lentAt["12"]!, fit: lentAt["12"]! });
+		});
+
+		test("the last lines stay in view after Bigger while following, and a place scrolled up to stays about the same", async () => {
+			const { id } = await openOwn(60, 80);
+			const { link } = startBridge();
+			await openAgent(link, {}, id);
+			await showing("line-80-");
+			await openRow();
+			const lastInView = `(() => {
+				const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
+				const rows = [...document.querySelectorAll(".xterm-rows > div")].filter(row => row.textContent.trim() !== "");
+				const last = rows.at(-1).getBoundingClientRect();
+				return last.top >= pane.top - 1 && last.bottom <= pane.bottom + 1;
+			})()`;
+			await phone!.until(lastInView, "the last lines were in view");
+			await tapSize("bigger");
+			await tapSize("bigger");
+			await shows("14px");
+			await phone!.until(lastInView, "the last lines stayed in view after Bigger");
+			await tapSize("smaller");
+			await shows("13px");
+			await phone!.until(lastInView, "the last lines stayed in view after Smaller");
+
+			// Scrolled up to row 5 at the top: after Bigger, row 5 is still about the top.
+			const topRow = `(() => {
+				const pane = document.querySelector(".terminal-pane");
+				const height = document.querySelector(".xterm-rows > div").getBoundingClientRect().height;
+				const screen = document.querySelector(".xterm-screen").getBoundingClientRect();
+				return (pane.scrollTop - (screen.top - pane.getBoundingClientRect().top + pane.scrollTop)) / height;
+			})()`;
+			await phone!.evaluate(`(() => { const pane = document.querySelector(".terminal-pane"); const height = document.querySelector(".xterm-rows > div").getBoundingClientRect().height; pane.scrollTop = 5 * height + 8; })()`);
+			await settle();
+			const before = await phone!.evaluate<number>(topRow);
+			await tapSize("bigger");
+			await tapSize("bigger");
+			await shows("15px");
+			await settle();
+			expect(Math.abs((await phone!.evaluate<number>(topRow)) - before)).toBeLessThan(1.5);
 		});
 	});
 });

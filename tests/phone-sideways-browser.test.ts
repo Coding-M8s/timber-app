@@ -209,6 +209,10 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await screen("terminal");
 		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
 		await fits("terminal");
+		// The text size row (issue 811) is as clear of the notch and the home bar as the header over it.
+		await tap(".text-size-open");
+		await phone!.until(`document.querySelector("#text-size-row")`, "the text size row opened");
+		await fits("terminal with the text size row");
 	});
 
 	test("the check itself sees text under the notch and the home bar", async () => {
@@ -427,9 +431,13 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await tap("[data-session]");
 		await screen("terminal");
 		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
+		await tap(".text-size-open");
+		await phone!.until(`document.querySelector("#text-size-row")`, "the text size row opened");
 		await phone!.keyboard(200);
 		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard was open");
 		expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-header")).display`)).toBe("none");
+		// The row hides with the header, so the last lines keep the room.
+		expect(await phone!.evaluate(`getComputedStyle(document.querySelector("#text-size-row")).display`)).toBe("none");
 		await phone!.until(`document.querySelector("#terminal-field").getBoundingClientRect().bottom <= visualViewport.height`, "the field was in the visible part");
 		await phone!.until(`(() => {
 			const pane = document.querySelector(".terminal-pane").getBoundingClientRect();

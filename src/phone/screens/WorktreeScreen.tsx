@@ -29,7 +29,7 @@ export interface WorktreeScreenProps {
 	reloadTick: number;
 	/** The page's light or dark choice, which the Terminal screen's xterm draws in. */
 	appearance: PhoneAppearance;
-	/** The phone's dictation (issue 461) and clipboard (issue 810), for the Terminal screen. Absent means none. */
+	/** The phone's dictation (issue 461), clipboard (issue 810), and text size store (issue 811), for the Terminal screen. Absent means none. */
 	device?: TerminalDevice | undefined;
 	onBack: () => void;
 	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */

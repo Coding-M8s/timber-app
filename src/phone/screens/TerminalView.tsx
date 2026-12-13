@@ -8,13 +8,16 @@ import { fittingColumns } from "../sideways";
 import { createHold } from "../terminal-hold";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
+import { createTextSizing, type TextSizing } from "../terminal-sizing";
+import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
 
 /**
  * The Terminal screen's xterm (issue 450): output only. It is drawn at the
  * pseudo terminal's own size, which the desktop answers (a phone turned
  * sideways may lend it columns, issue 862), so its pane scrolls both ways, and
  * it keeps the last lines in view while the person has not scrolled away from
- * them (see terminal-place.ts), through output, a turn, and the keyboard.
+ * them (see terminal-place.ts), through output, a turn, the keyboard, and a new
+ * text size (issue 811, see terminal-sizing.ts).
  * Nothing typed into xterm is sent: `onData` is never wired, so a snapshot
  * drawn again never answers a program's queries a second time, and every
  * byte goes through the screen's field and key row. xterm is loaded with the
@@ -28,7 +31,10 @@ export interface TerminalDrawing {
 	resize(cols: number, rows: number): void;
 	/** Whether the program asked for application cursor keys, as xterm read it from the output. */
 	applicationCursor(): boolean;
-	/** The columns that fit the pane's width now, or null before xterm has drawn a cell (issue 862). */
+	/**
+	 * The columns that fit the pane's width now, or null before xterm has drawn a cell (issue 862). Worked out from
+	 * a cell at 12px whatever size is shown, so the text size never changes the columns the desktop is asked for.
+	 */
 	fittingColumns(): number | null;
 	/** Hear when the pane's width changes. Answers how to stop hearing. */
 	onPaneWidth(listener: () => void): () => void;
@@ -36,6 +42,10 @@ export interface TerminalDrawing {
 
 export interface TerminalViewProps {
 	theme: Theme;
+	/** The text size to draw at (issue 811). Fit picks the biggest size at which every column shows. */
+	textSize: TextSizeChoice;
+	/** Told the size xterm draws at, in pixels, whenever it is set: a fit size has decimals and may be under 8. */
+	onTextSize(px: number): void;
 	/** Called once xterm is ready, and with null when it goes. */
 	onReady(drawing: TerminalDrawing | null): void;
 	/** Text was selected, or null once selecting is over (issue 810). */
@@ -44,7 +54,7 @@ export interface TerminalViewProps {
 	onMissed(): void;
 }
 
-export function TerminalView({ theme, onReady, onSelect, onMissed }: TerminalViewProps) {
+export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, onMissed }: TerminalViewProps) {
 	const pane = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
 	const terminal = useRef<Terminal | null>(null);
@@ -54,18 +64,25 @@ export function TerminalView({ theme, onReady, onSelect, onMissed }: TerminalVie
 	selected.current = { onSelect, onMissed };
 	const colors = useRef(theme);
 	colors.current = theme;
+	const choice = useRef(textSize);
+	choice.current = textSize;
+	const reportSize = useRef(onTextSize);
+	reportSize.current = onTextSize;
+	const sizing = useRef<TextSizing | null>(null);
 
 	useEffect(() => {
 		let gone = false;
 		let made: Terminal | null = null;
 		let observer: ResizeObserver | null = null;
 		let selector: { dispose(): void } | null = null;
+		let stopFonts = () => {};
 		void (async () => {
 			const [{ Terminal: XTerm }] = await Promise.all([import("@xterm/xterm"), import("@xterm/xterm/css/xterm.css")]);
 			if (gone || host.current === null) return;
 			made = new XTerm({
 				fontFamily: '"Geist Mono", ui-monospace, monospace',
-				fontSize: 12,
+				// Always 12 first: the cell width the columns lent are worked out from is measured here, then the remembered choice is applied, all before a paint.
+				fontSize: DEFAULT_SIZE,
 				disableStdin: true,
 				cursorBlink: false,
 				scrollback: 10000,
@@ -120,24 +137,60 @@ export function TerminalView({ theme, onReady, onSelect, onMissed }: TerminalVie
 				if (place.following) settle();
 			};
 			const fingers = watchFingers(scroller, follow);
+			const text = createTextSizing({
+				terminal: shown,
+				scroller,
+				host: hostElement,
+				rowHeight,
+				place: {
+					get: () => place,
+					// The place kept for the end of a selection is scaled too, or the pane would end on other rows.
+					set(next) {
+						place = next;
+						kept = next;
+					},
+				},
+				hush,
+				settle,
+				report: px => reportSize.current(px),
+			});
+			sizing.current = text;
+			const fitting = () => choice.current.kind === "fit";
+			// A cell's width at 12px, measured at 12px whatever size is shown: xterm rounds what it draws, so a measure at another size differs by a tenth of a percent, enough to move a column and resize the desktop.
+			let standardCell = text.standardCell();
 			let paneWidth = scroller.clientWidth;
+			// A fit goes again when the pane's width changes, and when a font that loaded late made the columns wider than it said.
+			const refitAfter = (turned: boolean) => {
+				if (fitting() && (turned || text.overflows())) text.refit();
+			};
 			observer = new ResizeObserver(() => {
 				// The clamp after a size change is not a scroll of the person's.
 				hush();
 				settle();
-				if (scroller.clientWidth === paneWidth) return;
+				const turned = scroller.clientWidth !== paneWidth;
 				paneWidth = scroller.clientWidth;
+				refitAfter(turned);
+				if (!turned) return;
 				for (const listener of widthListeners) listener();
 			});
 			observer.observe(scroller);
 			observer.observe(hostElement);
+			text.apply(choice.current);
+			// The page's Geist Mono may load after xterm measured a cell: measure again once it has.
+			const fontsLoaded = () => {
+				standardCell = text.standardCell();
+				text.apply(choice.current);
+			};
+			document.fonts?.addEventListener("loadingdone", fontsLoaded);
+			stopFonts = () => document.fonts?.removeEventListener("loadingdone", fontsLoaded);
 			const hold = createHold({
 				// A full reset (RIS) written in the same stream, so a write still queued in xterm is drawn before it, not after.
 				clear: () => shown.write("\x1bc"),
 				write: data => shown.write(data, follow),
 				resize(cols, rows) {
 					shown.resize(cols, rows);
-					settle();
+					if (fitting()) text.refit();
+					else settle();
 				},
 			});
 			selector = watchSelecting({
@@ -168,9 +221,8 @@ export function TerminalView({ theme, onReady, onSelect, onMissed }: TerminalVie
 				resize: hold.resize,
 				applicationCursor: () => shown.modes.applicationCursorKeysMode,
 				fittingColumns() {
-					const screen = hostElement.querySelector(".xterm-screen");
-					if (screen === null || shown.cols === 0) return null;
-					return fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: screen.getBoundingClientRect().width / shown.cols });
+					// Null while the 12px cell was not measurable.
+					return fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: standardCell ?? 0 });
 				},
 				onPaneWidth(listener) {
 					widthListeners.add(listener);
@@ -183,8 +235,10 @@ export function TerminalView({ theme, onReady, onSelect, onMissed }: TerminalVie
 			ready.current(null);
 			observer?.disconnect();
 			selector?.dispose();
+			stopFonts();
 			made?.dispose();
 			terminal.current = null;
+			sizing.current = null;
 		};
 	}, []);
 
@@ -192,6 +246,11 @@ export function TerminalView({ theme, onReady, onSelect, onMissed }: TerminalVie
 	useEffect(() => {
 		if (terminal.current !== null) terminal.current.options.theme = phoneTerminalColors(theme);
 	}, [theme]);
+
+	// A new choice, once xterm is there: the first one is applied as xterm opens.
+	useEffect(() => {
+		sizing.current?.apply(textSize);
+	}, [textSize]);
 
 	return (
 		<div className="terminal-pane" ref={pane}>
