@@ -91,10 +91,10 @@ test.skipIf(browserPath === null)("New worktree shows its command as you type, t
 	const page = await openActions("feat/github-issue-lookup");
 	await page.tap("[data-action-row=new-worktree]");
 	await screen("new-worktree");
-	expect(await text(".commit-title")).toBe("New worktree in timber");
-	expect(await style(".commit-title")).toMatchObject({ size: "18px", weight: "600" });
-	expect(await style("#worktree-name")).toMatchObject({ height: "44px", radius: "10px" });
-	expect(await style(".chip")).toMatchObject({ height: "40px", radius: "10px" });
+	// The header names the repository: there is no heading repeating it in the form.
+	expect(await phone!.evaluate(`document.querySelector(".commit-title") === null && document.querySelector("[data-screen=new-worktree] header").textContent.includes("timber")`)).toBe(true);
+	expect(await style("[data-field=name] input")).toMatchObject({ height: "44px", radius: "10px" });
+	expect(await style(".chip")).toMatchObject({ height: "44px", radius: "10px" });
 	expect(await phone!.evaluate(`document.querySelector("[data-tag=work]").style.borderColor`)).not.toBe("");
 	expect(await style("[data-tag=work]")).toMatchObject({ border: "2px" });
 	// The agents saved and found on the desktop come first, the first one chosen; Shell and None follow.
@@ -107,7 +107,7 @@ test.skipIf(browserPath === null)("New worktree shows its command as you type, t
 	expect(await phone!.evaluate(`document.querySelector("[data-action=create]").disabled`)).toBe(true);
 	expect(await text("[data-commands=setup]")).toContain("timber open --setup");
 
-	await page.tap("#worktree-name");
+	await page.tap("[data-field=name] input");
 	await page.type("fix the login");
 	await page.until(`document.querySelector("[data-commands=new]").textContent.includes("fix the login")`, "the command followed the name");
 	expect(await text("[data-commands=new]")).toMatch(/^timber new /);
@@ -121,6 +121,34 @@ test.skipIf(browserPath === null)("New worktree shows its command as you type, t
 	expect(await phone!.evaluate(`document.querySelectorAll("[data-tag=review][data-worktree]").length`)).toBe(1);
 });
 
+test.skipIf(browserPath === null)("Cancel and Create sit side by side in a bar at the bottom, at least 44px high and inside the 390 by 844 screen, while the form scrolls above", async () => {
+	const page = await openActions("feat/github-issue-lookup");
+	await page.tap("[data-action-row=new-worktree]");
+	await screen("new-worktree");
+	const boxes = () => phone!.evaluate<Array<{ top: number; bottom: number; left: number; right: number; height: number }>>(`["[data-action=cancel]", "[data-action=create]"].map(selector => { const box = document.querySelector(selector).getBoundingClientRect(); return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height }; })`);
+	const check = async () => {
+		const [cancel, create] = await boxes();
+		expect(await phone!.evaluate(`[innerWidth, innerHeight]`)).toEqual([390, 844]);
+		for (const box of [cancel!, create!]) {
+			expect(box.height).toBeGreaterThanOrEqual(44);
+			expect(box.top).toBeGreaterThanOrEqual(0);
+			expect(box.left).toBeGreaterThanOrEqual(0);
+			expect(box.bottom).toBeLessThanOrEqual(844);
+			expect(box.right).toBeLessThanOrEqual(390);
+		}
+		expect(cancel!.top).toBe(create!.top);
+		expect(cancel!.right).toBeLessThanOrEqual(create!.left);
+	};
+	await check();
+	// The form scrolls above the bar, which does not move: the bar is below the form's last line.
+	expect(await phone!.evaluate(`document.querySelector(".scroller").getBoundingClientRect().bottom <= document.querySelector(".form-foot").getBoundingClientRect().top + 1`)).toBe(true);
+	// The form scrolled to its end still leaves the buttons where they were.
+	await page.tap("[data-field=name] input");
+	await page.type("a name");
+	await phone!.evaluate(`document.querySelector(".scroller").scrollTop = 10000`);
+	await check();
+});
+
 test.skipIf(browserPath === null)("the + on a repository header opens New worktree, Back and Cancel return to Workspace, and Create shows the new row in view", async () => {
 	const page = await openWorkspace();
 	const plus = `[data-new-worktree="${timber.path}"]`;
@@ -132,7 +160,6 @@ test.skipIf(browserPath === null)("the + on a repository header opens New worktr
 	}
 	await page.tap(plus);
 	await screen("new-worktree");
-	expect(await text(".commit-title")).toBe("New worktree in timber");
 	// Back, and then Cancel, return to Workspace, not to a worktree.
 	await page.tap("button[aria-label=Back]");
 	await screen("workspace");
@@ -144,7 +171,7 @@ test.skipIf(browserPath === null)("the + on a repository header opens New worktr
 	const before = await phone!.evaluate<number>(`document.querySelectorAll("${inTimber} [data-worktree-path]").length`);
 	await page.tap(plus);
 	await screen("new-worktree");
-	await page.tap("#worktree-name");
+	await page.tap("[data-field=name] input");
 	await page.type("from the plus");
 	await page.tap("[data-start=none]");
 	await page.tap("[data-action=create]");
@@ -169,7 +196,7 @@ test.skipIf(browserPath === null)("Create worktree with a shell opens the setup 
 	const page = await openActions("feat/github-issue-lookup");
 	await page.tap("[data-action-row=new-worktree]");
 	await screen("new-worktree");
-	await page.tap("#worktree-name");
+	await page.tap("[data-field=name] input");
 	await page.type("add a shell");
 	await page.tap("[data-start=shell]");
 	await page.tap("[data-action=create]");

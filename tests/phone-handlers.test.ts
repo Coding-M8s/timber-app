@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { phoneHandlers } from "../src/bun/phone-handlers";
+import { type PhoneHandlerSources, phoneHandlers } from "../src/bun/phone-handlers";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { Repository } from "../src/shared/model";
 import { emptyGroups } from "../src/shared/repository-groups";
@@ -18,7 +18,9 @@ describe("the phone's handlers", () => {
 	const pullsAsked: string[] = [];
 	const commentsAsked: unknown[] = [];
 	const issuesAsked: unknown[] = [];
-	const handlers = phoneHandlers({
+	const sourcesAsked: Array<[string, unknown]> = [];
+	const branches = [{ selector: "main", kind: "local" }, { selector: "feat", kind: "local" }, { selector: "origin/remote-only", kind: "remote" }] as const;
+	const sources: PhoneHandlerSources = {
 		listRepositories: async () => [listed],
 		listTerminals: () => [],
 		listSidebarTags: async () => emptySidebarTags(),
@@ -44,11 +46,16 @@ describe("the phone's handlers", () => {
 		readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
 		worktrees: {
 			create: async request => (actionsAsked.push(["new", request]), { outcome: "cancelled" }),
+			open: async request => (actionsAsked.push(["open-worktree", request]), { outcome: "cancelled" }),
 			rebase: async request => (actionsAsked.push(["rebase", request]), { outcome: "failed", ran: false, failure: { command: null, diagnostic: "none", output: null } }),
 			pullRequest: async request => (actionsAsked.push(["pr", request]), { outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "none", output: null } }),
 			headSubject: async request => (actionsAsked.push(["subject", request]), "Subject"),
 		},
 		sidebarTags: { setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }) },
+		readIssueTrackers: async path => (sourcesAsked.push(["trackers", path]), { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null }),
+		listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: [], truncated: false, sprint: null }),
+		searchIssues: async request => (sourcesAsked.push(["search", request]), { ok: true, outcome: "found", issues: [], truncated: false }),
+		readBranches: async path => (sourcesAsked.push(["branches", path]), path === listed.path ? [...branches] : null),
 		listRepositoryGroups: async () => emptyGroups(),
 		readPullRequests: async path => (pullsAsked.push(path), { ok: true, worktrees: [] }),
 		readPullRequestComments: async request => (commentsAsked.push(request), { ok: true, outcome: "none", branch: "feat/login" }),
@@ -56,7 +63,8 @@ describe("the phone's handlers", () => {
 		readIssueDetails: async request => (issuesAsked.push(request), { ok: false, unsupported: true, message: "none" }),
 		fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
 		fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
-	});
+	};
+	const handlers = phoneHandlers(sources);
 
 	test("read one repository again only when it is in the app's list, so no other folder is ever read", async () => {
 		expect(await handlers.loadRepository(listed.path)).toEqual(listed);
@@ -163,5 +171,40 @@ describe("the phone's handlers", () => {
 			expect(await handlers.readIssueDetails(other)).toMatchObject({ ok: false, unsupported: false });
 		}
 		expect(issuesAsked).toEqual([]);
+	});
+
+	test("the issue reads and the branch list reach a source only for a repository in the app's list, and answer in their own failure shape for any other", async () => {
+		sourcesAsked.length = 0;
+		const other = "/home/someone/secret-project";
+		expect(await handlers.readIssueTrackers(other)).toEqual({ ok: false, message: `${other} is not a repository in this app's list.` });
+		expect(await handlers.listIssues({ repository: other, tracker: "github", list: "open" })).toEqual({ ok: false, unsupported: false, message: `${other} is not a repository in this app's list.` });
+		expect(await handlers.searchIssues({ repository: other, tracker: "github", text: "x" })).toMatchObject({ ok: false, unsupported: false });
+		expect(await handlers.listBranches(other)).toBeNull();
+		expect(sourcesAsked).toEqual([]);
+		const list = { repository: listed.path, tracker: "github", list: "open" } as const;
+		expect(await handlers.readIssueTrackers(listed.path)).toMatchObject({ ok: true });
+		expect(await handlers.listIssues(list)).toMatchObject({ ok: true, outcome: "found" });
+		expect(await handlers.searchIssues({ repository: listed.path, tracker: "github", text: "x" })).toMatchObject({ ok: true });
+		expect(await handlers.listBranches(listed.path)).toEqual([...branches]);
+		expect(sourcesAsked.map(([name]) => name)).toEqual(["trackers", "list", "search", "branches"]);
+	});
+
+	test("opening a branch runs only for a listed local or remote branch of a listed repository, and refuses a path, a ticket, or an unlisted name without running", async () => {
+		actionsAsked.length = 0;
+		const refused = (diagnostic: string) => ({ outcome: "failed" as const, failure: { command: null, diagnostic, output: null }, worktree: null, created: false, setupSkipped: false });
+		for (const selector of [`${listed.path}-feat`, "/etc", "github:42", "ENG-42", "origin/missing", "fea", "Main"]) {
+			expect(await handlers.openWorktree({ repository: listed.path, selector })).toEqual(refused(`${selector} is not a branch of this repository. Nothing was run.`));
+		}
+		expect(await handlers.openWorktree({ repository: "/home/someone/secret", selector: "main" })).toEqual(refused("/home/someone/secret is not a repository in this app's list. Nothing was run."));
+		expect(actionsAsked).toEqual([]);
+		for (const selector of ["feat", "origin/remote-only"]) expect(await handlers.openWorktree({ repository: listed.path, selector })).toEqual({ outcome: "cancelled" });
+		expect(actionsAsked).toEqual([["open-worktree", { repository: listed.path, selector: "feat" }], ["open-worktree", { repository: listed.path, selector: "origin/remote-only" }]]);
+	});
+
+	test("opening a branch refuses, without running, when the branches cannot be read", async () => {
+		actionsAsked.length = 0;
+		const unreadable = phoneHandlers({ ...sources, readBranches: async () => null });
+		expect(await unreadable.openWorktree({ repository: listed.path, selector: "main" })).toMatchObject({ outcome: "failed", failure: { diagnostic: "Could not read the branches of the repository. Nothing was run." } });
+		expect(actionsAsked).toEqual([]);
 	});
 });

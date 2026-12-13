@@ -296,6 +296,9 @@ remote-tracking refs; on the page it waits as long as a write does.
 Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
 `readHeadSubject`, and the writes `newWorktree`, `setWorktreeTag`,
 `openTerminal`, `rebaseWorktree`, and `createPullRequest`.
+Issue 821 adds the reads `readIssueTrackers`, `listIssues`, `searchIssues`, and
+`listBranches`, and the write `openWorktree`, each in one exact shape (see
+"Issue 821" below).
 Issue 460 adds `readPush`, which answers the desktop's VAPID public key,
 whether it notifies, and whether it holds this phone's subscription, and
 `setPush`, which stores this phone's subscription or removes it (null). Both
@@ -576,7 +579,8 @@ No command text is written in `src/phone/`. The pure plan is
   exactly one shape for each call and refuses any other key with a reason,
   before the handler runs. `newWorktree` is the repository, a name of at most
   1000 characters, and `base: null`: no workflow, branch, issue assignment, or
-  closed issue. `openTerminal` is the repository and worktree at 80x24 with
+  closed issue. From an issue (issue 821) the name is the issue's own, such as
+  `github:42`; the request does not change. `openTerminal` is the repository and worktree at 80x24 with
   either nothing (a shell), `agent` (the name of an agent saved in Settings),
   or `timberWorktreeSetup: {}` (setup with no workflow). Every other key of
   the desktop's `OpenTerminalRequest`, among them `arenaAttempt`,
@@ -591,10 +595,13 @@ No command text is written in `src/phone/`. The pure plan is
   gets `loadPreferences` or `locateAgents`, which carry commands.
   `readSetupWait` answers only the `wait_for_setup` rule of the repository's
   Timber settings, never a setting's value.
-- **New worktree.** "New worktree in <repository>" in 18px semibold, a Name
-  field in mono, Tag chips (40px, radius 10, `bgRaised` with a 1px `line`; the
-  every chip has a 10px dot in its tag color, and the chosen one a 2px border in it), Start chips (each saved agent
-  that was found, Shell, and None; the chosen one has a 2px `text` border;
+- **New worktree.** The header names the repository, and the form does not
+  repeat it. The desktop's switch (New branch, Existing branch; see "Issue
+  821"), then a Name field in mono, Tag chips (44px, radius 10, `bgRaised` with
+  a 1px `line`; every chip has a 10px dot in its tag color, and the chosen one a
+  2px border in it), the Tracker field when two or more trackers are set up,
+  Start chips (44px; each saved agent that was found, Shell, and None; the
+  chosen one has a 2px `text` border;
   the first agent, else Shell, starts chosen), and a "Run setup scripts"
   switch, on. "Runs on the desktop" shows the `timber new` command as the
   window would, following the name, and, with setup on, the setup command
@@ -602,8 +609,10 @@ No command text is written in `src/phone/`. The pure plan is
   `setWorktreeTag` (Work is the default and sets nothing), runs setup in a
   terminal whenever Timber left setup scripts to run, as the desktop does,
   even for a worktree that was already there, and starts the agent or shell,
-  and sets the tag, only in a worktree this run made. Then the page goes back to Workspace and reads the
-  repository again. Back and Cancel return to the worktree whose Actions tab
+  and sets the tag, only in a worktree this run made. Cancel and Create sit
+  side by side in a bar fixed at the bottom of the screen (48px buttons, with
+  the safe area below), while the form scrolls above it. Then the page goes
+  back to Workspace and reads the repository again. Back and Cancel return to the worktree whose Actions tab
   opened the screen, or to Workspace when the repository header's + did.
 - **Agents that wait for setup.** When Timber's settings say `wait_for_setup`
   (`readSetupWait` with `waitsForSetup`), Create worktree does not wait: it
@@ -623,8 +632,8 @@ No command text is written in `src/phone/`. The pure plan is
   desktop closed, and to start it from the desktop. Every ending stops the
   listener. A failed tag, setup, agent, or shell is a note on Workspace; the
   worktree stays.
-- **Errors.** A bad name or a refusal shows Timber's words under the Name
-  field. A failure after the worktree was made tags it, starts nothing, and
+- **Errors.** A bad name or a refusal shows Timber's words under the field in
+  use: Name, or the issue or branch picked (issue 821). A failure after the worktree was made tags it, starts nothing, and
   says the worktree was created. A call with no answer says it may still have
   run, and the repository is read again.
 - **Open a shell** opens a shell at 80x24 and goes to its terminal. **Run
@@ -759,6 +768,105 @@ It writes nothing.
   94 to 154 ms. After: plain draw 209 to 250 ms, longest coloring task 125 to
   212 ms, colored 1.8 to 1.9 s after the tap, Back in 78 to 240 ms.
   `tests/phone-diff-browser.test.ts` prints these.
+
+## Issue 821: new worktree from an issue or an existing branch
+
+The New worktree screen, from either way in (the + on a repository header,
+issue 806, or the "New worktree…" row of a worktree's Actions tab), works like
+the desktop's New worktree dialog. The desktop's own switch (`ModeSwitch`),
+full width at the top of the form, has two modes: New branch and Existing
+branch, each at least 44px high. What was typed or picked in each mode is kept
+when the mode changes. Tag, Start, and Run setup scripts are the same for
+both. Text fields are 16px, so an iPhone does not zoom the page, and the rows
+wrap long titles and branch names rather than push the page sideways.
+
+- **New branch.** One Name field, in the desktop's `NameField`: label "Name",
+  placeholder "Fix login bug", and the hint "A branch name, a sentence, or an
+  issue." The issues are the ones the desktop's New worktree dialog lists, made
+  by the same code: `createIssueSuggestions` in
+  `src/mainview/components/worktree-modes/issue-suggestions.ts`, over the
+  phone's engine. With nothing typed, the open issues that are the person's or
+  unassigned, my sprint's first, under the desktop's caption. Typed text
+  filters them, and Timber's search is asked when none matches. Each row shows
+  the key, the title, the status, and "Has a worktree" for an issue that has
+  one, and is at least 44px high. Titles are tracker text, drawn as text only.
+  The list floats over the form under the field, as on the desktop, so nothing
+  moves when it opens; it is at most 250px high (and 40% of the screen) and
+  scrolls inside itself. It opens when Name has the keyboard, and closes when a
+  row is tapped, when Name loses the keyboard, and on a tap outside the field
+  (a phone's browser does not always take the keyboard away on a tap on plain
+  space, so the page does). A tap on a row is not lost to the field losing the
+  keyboard. A pick fills Name with `github:42` (`jira:ENG-42`, `linear:ENG-42`)
+  and puts the keyboard away. No card shows the issue and there is no "Change
+  issue": the name is edited as any other. Create then sends the existing
+  `newWorktree` request with that name and `base: null`, so Timber names the
+  branch and the folder as it does for the desktop. The issue is not assigned
+  or moved, as on the desktop's dialog: only the issues board's Start work
+  assigns, and a phone's `newWorktree` still has no `assign`.
+- **Tracker.** After Tag, only when two or more trackers are set up
+  (`shownTrackers`), the desktop's `TrackerField`: "Default (GitHub)" first,
+  with its hint. Default passes the name unchanged. A chosen tracker prefixes a
+  name with the shape of that tracker's issue (`issueSelector`), as the
+  desktop does, and also chooses the tracker the suggestions come from. The
+  command shown and the request sent are made from the same name
+  (`sentName` in `src/phone/start-target.ts`).
+- **Existing branch.** A "Branch" field with the repository's local and remote
+  branches listed inline under it, each marked "local" or "remote", filtered by
+  the desktop's `matchBranches` and cut at its `SHOWN_BRANCHES` with "N more.
+  Type to narrow the list." Reading, unreadable, empty, and no match are each
+  said. Picking a row fills the field and closes the list; editing the text
+  opens it again and drops the pick. Only a listed branch can be opened, so the
+  field must name one exactly. Create (the button says "Open worktree", as on
+  the desktop) sends `openWorktree` with the repository and the branch as
+  listed, which runs `timber open -- <branch>`, never `timber new`.
+  `timber open origin/foo` makes the local branch `foo` tracking `origin/foo`,
+  so no local `origin/foo` branch is ever made. A picked remote branch says
+  that Timber makes the local branch under its own name, without the remote's,
+  and tracks it.
+- **What runs.** "Runs on the desktop" follows the pick, from the shared
+  builders (`newWorktreeArguments` or `openWorktreeArguments` through
+  `describeTimberCommand`), and Create is off until a name is typed or a
+  branch is listed. A
+  branch's run is the same as a name's: setup only when Timber left it
+  (`setupSkipped`), and the tag, agent, or shell only when the run created the
+  worktree. When the branch already had its worktree, Timber opened it and a
+  note says that nothing was started in it. A cancelled run says "timber open
+  was cancelled before anything was changed." A problem shows under the field
+  of the mode it started in, and not under another one.
+- **What a phone may send.** `readIssueTrackers` and `listBranches` are the
+  repository's path. `listIssues` is exactly the repository, a tracker
+  (`github`, `jira`, `linear`), and a list of the suggestions' (`open`,
+  `assigned`, `my-sprint`); it refuses `sprint`, `boardFilters`,
+  `savedFilters`, `label`, `milestone`, and any other key. `searchIssues` is
+  exactly the repository, a tracker, and text of 1 to 200 characters.
+  `openWorktree` is exactly the repository and the selector (at most 1000
+  characters); it refuses `base`, `issue`, `workflow`, and any other key. They
+  are read in `src/shared/phone/action-params.ts`, with the refusals in
+  `tests/phone-action-params.test.ts`. The issue reads and `listBranches` wait
+  as long as the Changes reads do, since Timber asks the tracker.
+- **What the desktop checks.** Only a repository in the app's list reaches a
+  source (`includes`); for any other the answer has the failure shape of its
+  own type. `openWorktree` reads the repository's branches again and refuses,
+  with "Nothing was run.", a selector that is not a listed branch, so a phone
+  can never open a path, a ticket, or an unlisted name. The answers carry the
+  trackers set up and the issues Timber lists, which the window shows too, and
+  no secret: Timber reads the tracker with its own login. The tests are
+  `tests/phone-handlers.test.ts` and
+  `tests/phone-new-worktree-sources-browser.test.ts`, which, with the
+  installed Timber on real repositories, opens a remote branch from the + and
+  checks that a local branch tracks it and none named `origin/...` exists,
+  taps an issue from the Actions row and checks that Name is filled and the
+  list closes, that the list closes on blur and on a tap outside, and that
+  Create sends exactly `{ repository, name: "github:<n>", base: null }`, and
+  that, with two trackers, a chosen one prefixes the name in the command and
+  the request.
+- **The page's size.** Reusing the desktop's suggestion code added about 17 kB
+  (5 kB gzipped) to the page, which still holds no store. The page's own code
+  is `src/phone/start-from.ts`, `src/phone/use-start-sources.ts`, and
+  `src/phone/screens/BranchPicker.tsx`, with the Name field in
+  `NewWorktreeScreen.tsx`. The desktop's `ModeSwitch`, `NameField`, and
+  `TrackerField` are used as they are; the page draws them with its own CSS.
+- **The demo** answers the issue and branch reads on the mock engine.
 
 ## Timber Light and agent marks
 
@@ -1621,7 +1729,7 @@ Android (Chrome):
 ## Not yet
 
 Done and discard (458). Watching and typing in terminals (450),
-committing (454), new worktrees and actions (455), Timber Light and agent
+committing (454), new worktrees and actions (455), new worktrees from an issue or a branch (821), Timber Light and agent
 marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in
 [what has been verified](verification.md) when it is done.

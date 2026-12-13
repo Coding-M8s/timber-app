@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { type Tag, WORK_TAG_ID, tagColorVariable } from "../../shared/worktree-tags";
-import { type NewWorktreeInput, type NewWorktreeProgress, type NewWorktreeRun, type StartChoice, SETUP_NOTE, hasName, defaultStart, newWorktreeCommand, runNewWorktree, setupCommandFor, startChoices, startKey, startLabel, startNote } from "../action-plan";
+import { ModeSwitch } from "../../mainview/components/worktree-modes/ModeSwitch";
+import { NameField } from "../../mainview/components/worktree-modes/name-field";
+import { TrackerField } from "../../mainview/components/worktree-modes/tracker-choice";
+import { type NewWorktreeInput, type NewWorktreeProgress, type NewWorktreeRun, type StartChoice, SETUP_NOTE, defaultStart, runNewWorktree, setupCommandFor, startChoices, startKey, startLabel, startNote } from "../action-plan";
+import { START_MODES, type StartFrom } from "../start-from";
+import { createLabel, newWorktreeInput, targetCommand, targetOf } from "../start-target";
+import { type StartFromSources, useStartFrom } from "../use-start-from";
+import { BranchPicker } from "./BranchPicker";
 import { ConnectionStatus, Chevron, FormScroller, type Status } from "./parts";
 
 export interface NewWorktreeScreenProps {
@@ -38,9 +45,9 @@ function useAgents(engine: PhoneEngine): string[] | null {
 }
 
 /** Create worktree: the step it is on while it runs, and how it ended when it stopped. Done goes on, with the notes. */
-function useCreate(engine: PhoneEngine, input: NewWorktreeInput, onChanged: () => void, onDone: (run: NewWorktreeRun) => void) {
+function useCreate(engine: PhoneEngine, from: StartFrom, input: NewWorktreeInput, onChanged: () => void, onDone: (run: NewWorktreeRun) => void) {
 	const [step, setStep] = useState<NewWorktreeProgress | null>(null);
-	const [ended, setEnded] = useState<NewWorktreeRun | null>(null);
+	const [ended, setEnded] = useState<{ from: StartFrom; run: NewWorktreeRun } | null>(null);
 	const create = async () => {
 		setEnded(null);
 		setStep("creating");
@@ -48,20 +55,76 @@ function useCreate(engine: PhoneEngine, input: NewWorktreeInput, onChanged: () =
 		setStep(null);
 		if (run.changed) onChanged();
 		if (run.problem === null) return onDone(run);
-		setEnded(run);
+		setEnded({ from, run });
 	};
-	return { step, ended, create };
+	// How a run ended is said only with the mode it started in, never under another mode's field.
+	return { step, ended: ended?.from === from ? ended.run : null, create };
 }
 
-/** New worktree in one repository: Name, Tag, Start, Run setup scripts, the commands it will run on the desktop, and Create worktree. */
+/** The Name's words on the phone: the desktop's, without its list of issue forms, which the list under the field shows. */
+const NAME_HINT = "A branch name, a sentence, or an issue.";
+
+/** Put the phone's keyboard away when it is in `box`. A field elsewhere keeps it. */
+function dropKeyboard(box: HTMLElement | null): void {
+	box?.querySelector<HTMLElement>(":focus")?.blur();
+}
+
+/**
+ * Name, with the desktop's issue suggestions floating under it. The list
+ * closes when Name loses the keyboard, and a tap outside the field takes the
+ * keyboard away, since a phone's browser leaves it on a tap on plain space.
+ * A pick fills Name with the issue and puts the keyboard away.
+ */
+function NameBox({ sources, disabled, problem }: { sources: StartFromSources; disabled: boolean; problem: string | null }) {
+	const box = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const away = (event: PointerEvent) => {
+			if (!box.current?.contains(event.target as Node)) dropKeyboard(box.current);
+		};
+		document.addEventListener("pointerdown", away);
+		return () => document.removeEventListener("pointerdown", away);
+	}, []);
+	const picked = (name: string) => {
+		sources.setName(name);
+		dropKeyboard(box.current);
+	};
+	return (
+		<div ref={box} data-field="name">
+			<NameField value={sources.picks.name} suggestions={sources.suggestions} disabled={disabled} hint={NAME_HINT} onChange={sources.setName} onPick={picked} />
+			{problem !== null && <p className="field-error" role="alert" data-problem="name">{problem}</p>}
+		</div>
+	);
+}
+
+/** The field of the mode chosen: Name for New branch, or Branch for Existing branch. Only that field is drawn, so a problem shows under it. */
+function SourceField({ sources, disabled, problem }: { sources: StartFromSources; disabled: boolean; problem: string | null }) {
+	const { picks } = sources;
+	if (picks.from === "name") return <NameBox sources={sources} disabled={disabled} problem={problem} />;
+	return <BranchPicker text={sources.branchText} listed={sources.listed} open={sources.listOpen} picked={picks.branch} disabled={disabled} problem={problem} onText={sources.setBranchText} onPick={sources.pickBranch} onFocus={() => picks.branch === null && sources.openList()} />;
+}
+
+/** The bar at the bottom: Cancel, and Create worktree with its step while it runs. */
+function FormFoot({ label, running, ready, onCancel, onCreate }: { label: string; running: boolean; ready: boolean; onCancel: () => void; onCreate: () => void }) {
+	return (
+		<div className="form-foot">
+			<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onCancel}>Cancel</button>
+			<button type="button" className="button-main" data-action="create" disabled={running || !ready} onClick={onCreate}>{label}</button>
+		</div>
+	);
+}
+
+/** New worktree in one repository: the mode (New branch or Existing branch) and its field, Tag, Tracker, Start, Run setup scripts, the command it will run on the desktop, and Cancel and Create worktree in a bar at the bottom. */
 export function NewWorktreeScreen({ engine, repository, tags, status, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
 	const agents = useAgents(engine);
-	const [name, setName] = useState("");
 	const [tag, setTag] = useState(WORK_TAG_ID);
 	const [chosen, setChosen] = useState<StartChoice | null>(null);
 	const [setup, setSetup] = useState(true);
-	const start = chosen ?? defaultStart(agents ?? []);
-	const { step, ended, create } = useCreate(engine, { repository: repository.path, name, tag, start, setup }, onChanged, onDone);
+	const found = agents ?? [];
+	const start = chosen ?? defaultStart(found);
+	const sources = useStartFrom(engine, repository.path);
+	const { picks } = sources;
+	const target = targetOf(picks);
+	const { step, ended, create } = useCreate(engine, picks.from, newWorktreeInput(repository.path, target, { tag, start, setup }), onChanged, onDone);
 	const running = step !== null;
 
 	return (
@@ -77,23 +140,19 @@ export function NewWorktreeScreen({ engine, repository, tags, status, onBack, on
 				<ConnectionStatus status={status} />
 			</header>
 			<FormScroller>
-				<h2 className="commit-title">New worktree in {repository.name}</h2>
-				<div className="field">
-					<label htmlFor="worktree-name">Name</label>
-					<input id="worktree-name" value={name} disabled={running} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => setName(event.target.value)} />
-					{ended?.problem != null && <p className="field-error" role="alert" data-problem="name">{ended.problem}</p>}
-				</div>
+				<ModeSwitch labels={START_MODES.map(each => each.label)} selected={START_MODES.findIndex(each => each.id === picks.from)} disabled={running} onSelect={index => sources.setFrom(START_MODES[index]!.id)} />
+				<SourceField sources={sources} disabled={running} problem={ended?.problem ?? null} />
 				<TagChips tags={tags} chosen={tag} disabled={running} onChoose={setTag} />
-				<StartChips choices={startChoices(agents ?? [])} chosen={start} disabled={running} onChoose={setChosen} />
+				{picks.from === "name" && <TrackerField options={sources.trackers} chosen={picks.tracker} disabled={running} onPick={sources.setTracker} />}
+				<StartChips choices={startChoices(found)} chosen={start} disabled={running} onChoose={setChosen} />
 				<label className="switch-row" data-switch="setup">
 					<input type="checkbox" checked={setup} disabled={running} onChange={event => setSetup(event.target.checked)} />
 					<span>Run setup scripts</span>
 				</label>
-				<Commands repository={repository.path} name={name} start={start} setup={setup} />
-				{ended !== null && ended.notes.map((note, index) => <p key={index} className="commit-blocker" data-note="new-worktree">{note}</p>)}
-				<button type="button" className="button-main" data-action="create" disabled={running || !hasName(name)} onClick={() => void create()}>{running ? PROGRESS[step] : "Create worktree"}</button>
-				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onBack}>Cancel</button>
+				<Commands command={targetCommand(repository.path, picks)} from={picks.from} start={start} setup={setup} />
+				{ended?.notes.map((note, index) => <p key={index} className="commit-blocker" data-note="new-worktree">{note}</p>)}
 			</FormScroller>
+			<FormFoot label={step === null ? createLabel(picks.from) : PROGRESS[step]} running={running} ready={target !== null} onCancel={onBack} onCreate={() => void create()} />
 		</main>
 	);
 }
@@ -127,14 +186,13 @@ function StartChips({ choices, chosen, disabled, onChoose }: { choices: StartCho
 	);
 }
 
-/** Runs on the desktop: `timber new` as typed, then setup's command when Run setup scripts is on, then what starts. */
-function Commands({ repository, name, start, setup }: { repository: string; name: string; start: StartChoice; setup: boolean }) {
-	const shown = useMemo(() => newWorktreeCommand(repository, name), [repository, name]);
+/** Runs on the desktop: `timber new` as sent, or `timber open` for the branch; then setup's command when Run setup scripts is on, then what starts. */
+function Commands({ command, from, start, setup }: { command: string | null; from: StartFrom; start: StartChoice; setup: boolean }) {
 	const started = startNote(start, setup);
 	return (
 		<>
 			<div className="commit-label">Runs on the desktop</div>
-			<pre className="commands" data-commands="new">{shown}</pre>
+			{command === null ? <p className="sheet-note" data-note="no-command">Pick a branch to see the command.</p> : <pre className="commands" data-commands={from === "branch" ? "open" : "new"}>{command}</pre>}
 			{setup && (
 				<>
 					<p className="sheet-note">{SETUP_NOTE}</p>

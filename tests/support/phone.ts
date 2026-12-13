@@ -10,7 +10,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -39,6 +39,11 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	readIssueDetails: async () => ({ ok: false, unsupported: false, message: "not used" }),
 	fetchStatuses: async () => [],
 	fetchNow: async () => ({ outcome: "not-listed", message: "not used" }),
+	readIssueTrackers: async () => ({ ok: false, message: "not used" }),
+	listIssues: async () => ({ ok: false, unsupported: false, message: "not used" }),
+	searchIssues: async () => ({ ok: false, unsupported: false, message: "not used" }),
+	listBranches: async () => null,
+	openWorktree: async () => ({ outcome: "cancelled" }),
 };
 
 /** A stand-in for the window's Changes reads, for a test that never opens the Changes tab. */
@@ -67,8 +72,13 @@ export const noSyncSources = {
 	readPullSetting: async () => defaultPullConfirmSetting(),
 	listStartableAgents: async (): Promise<string[]> => [],
 	readSetupWait: async (_repository: string): Promise<null> => null,
+	readIssueTrackers: otherReads.readIssueTrackers,
+	listIssues: otherReads.listIssues,
+	searchIssues: otherReads.searchIssues,
+	readBranches: async (_path: string): Promise<null> => null,
 	worktrees: {
 		create: async (request: unknown) => otherReads.newWorktree(request as never),
+		open: async (request: unknown) => otherReads.openWorktree(request as never),
 		rebase: async (request: unknown) => otherReads.rebaseWorktree(request as never),
 		pullRequest: async (request: unknown) => otherReads.createPullRequest(request as never),
 		headSubject: async (request: unknown) => otherReads.readHeadSubject(request as never),

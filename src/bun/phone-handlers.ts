@@ -1,5 +1,5 @@
 import type { Engine } from "../shared/engine";
-import type { Repository, Worktree } from "../shared/model";
+import type { BranchSuggestion, OpenWorktreeRequest, Repository, Worktree, WorktreeCommandResult } from "../shared/model";
 import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
@@ -13,7 +13,7 @@ import type { WorktreeCommands } from "./worktree-commands";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow"> {
+export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -27,8 +27,10 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	runSyncAction(request: SyncActionRequest): Promise<SyncActionResult>;
 	/** The saved Pull setting, as the window reads it. */
 	readPullSetting(): Promise<PullConfirmSetting>;
-	/** The window's own new worktree, rebase, pull request, and head subject (see ./worktree-commands.ts). */
-	worktrees: Pick<WorktreeCommands, "create" | "rebase" | "pullRequest" | "headSubject">;
+	/** The branches of a repository in the list, local and remote, as the window's `listBranches` reads them. Null when Git could not answer. */
+	readBranches(path: string): Promise<BranchSuggestion[] | null>;
+	/** The window's own new worktree, open, rebase, pull request, and head subject (see ./worktree-commands.ts). */
+	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "pullRequest" | "headSubject">;
 	/** The window's own tag for a worktree (see ./sidebar-tags.ts). */
 	sidebarTags: Pick<SidebarTagStore, "setWorktreeTag">;
 }
@@ -36,6 +38,25 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 /** The worktrees of a repository in the app's list as Timber lists them now, or none for any other path, which is never read. */
 async function listedWorktrees(sources: Pick<PhoneHandlerSources, "includes" | "loadRepository">, path: string): Promise<readonly Worktree[]> {
 	return await sources.includes(path) ? (await sources.loadRepository(path))?.worktrees ?? [] : [];
+}
+
+const notListed = (path: string) => `${path} is not a repository in this app's list.`;
+
+/** An open that did not run: nothing was changed. */
+function openRefused(diagnostic: string): WorktreeCommandResult {
+	return { outcome: "failed", failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null }, worktree: null, created: false, setupSkipped: false };
+}
+
+/**
+ * Opens a branch only when it is one the repository lists now, local or remote, so a phone never opens a path, a
+ * ticket, or a name that is not a listed branch. The window's own open then runs, as for any other branch.
+ */
+async function openListedBranch(sources: PhoneHandlerSources, request: OpenWorktreeRequest): Promise<WorktreeCommandResult> {
+	if (!await sources.includes(request.repository)) return openRefused(notListed(request.repository));
+	const branches = await sources.readBranches(request.repository);
+	if (branches === null) return openRefused("Could not read the branches of the repository.");
+	if (!branches.some(branch => branch.selector === request.selector)) return openRefused(`${request.selector} is not a branch of this repository.`);
+	return sources.worktrees.open(request);
 }
 
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
@@ -86,5 +107,11 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		openTerminal: request => sources.terminals.open(request),
 		rebaseWorktree: request => sources.worktrees.rebase(request),
 		createPullRequest: request => sources.worktrees.pullRequest(request),
+		// Issue 821. Only a repository in the app's list reaches a source, with the failure shape of each answer otherwise. The issue lists and tracker names carry no secret: Timber reads the tracker with its own login.
+		readIssueTrackers: async repository => await sources.includes(repository) ? sources.readIssueTrackers(repository) : { ok: false, message: notListed(repository) },
+		listIssues: async request => await sources.includes(request.repository) ? sources.listIssues(request) : { ok: false, unsupported: false, message: notListed(request.repository) },
+		searchIssues: async request => await sources.includes(request.repository) ? sources.searchIssues(request) : { ok: false, unsupported: false, message: notListed(request.repository) },
+		listBranches: async repository => await sources.includes(repository) ? sources.readBranches(repository) : null,
+		openWorktree: request => openListedBranch(sources, request),
 	};
 }

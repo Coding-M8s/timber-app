@@ -140,6 +140,9 @@ export function NameField({ value, suggestions, disabled, onChange, onPick, labe
 				value={value}
 				placeholder={placeholder ?? undefined}
 				autoComplete="off"
+				// The phone page draws this field too: its keyboard would make github:42 into Github:42.
+				autoCapitalize="none"
+				autoCorrect="off"
 				spellCheck={false}
 				onChange={event => onChange(event.target.value)}
 				onKeyDown={onKeyDown}

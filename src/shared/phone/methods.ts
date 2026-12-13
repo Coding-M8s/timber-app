@@ -2,7 +2,7 @@ import type { Engine } from "../engine";
 import type { RepositoryFetch } from "../git-fetch";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
-import { readHeadSubjectParams, readNewWorktreeParams, readOpenTerminalParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
 
@@ -47,6 +47,14 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * request, and for a terminal only a shell, a saved agent, or setup with no
  * workflow. listStartableAgents and readSetupWait answer names and a rule
  * only, never a command, a path, or a setting's value.
+ *
+ * Issue 821: readIssueTrackers, listIssues, searchIssues, listBranches, and
+ * openWorktree are the window's own calls for its New worktree dialog, taken
+ * only in the shapes of ./action-params.ts: the lists the dialog's suggestions
+ * read (open, assigned, my-sprint) with no filter, one search text, a
+ * repository's branches, and opening one branch with no base, issue, or
+ * workflow. An issue worktree is the existing newWorktree request with the
+ * name `github:42`; it assigns and moves nothing, as the dialog does not.
  *
  * Issue 464 (the Workspace list as the sidebar): readPullRequests,
  * fetchStatuses, and listRepositoryGroups are the window's own reads, and
@@ -138,6 +146,12 @@ export const PHONE_METHODS = {
 	openTerminal: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenTerminalParams, params) },
 	rebaseWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readRebaseParams, params) },
 	createPullRequest: { kind: "engine", writes: true, params: (params: unknown) => checked(readPullRequestParams, params) },
+	// Issue 821: a new worktree from an issue (the trackers and issues the window's New worktree dialog reads) or from an existing branch.
+	readIssueTrackers: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	listIssues: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueListParams, params) },
+	searchIssues: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueSearchParams, params) },
+	listBranches: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	openWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenWorktreeParams, params) },
 	// Issue 464: the pull requests, the fetch status, and the groups of the repositories, and Fetch now.
 	readPullRequests: { kind: "engine", writes: false, params: path },
 	fetchStatuses: { kind: "engine", writes: false, params: none },

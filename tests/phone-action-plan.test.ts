@@ -6,13 +6,15 @@ import type { RebaseResult } from "../src/shared/timber-rebase";
 import { STARTS_BESIDE, type SetupWait } from "../src/shared/setup-wait";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { type NewBranchFields, shownCommand } from "../src/mainview/components/worktree-modes/new-branch-model";
+import { openWorktreeArguments } from "../src/shared/worktree-commands";
+import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import { setupCommand as desktopSetupCommand } from "../src/mainview/components/worktree-modes/agent-choice";
 import { pullRequestCommandFor } from "../src/mainview/pull-request-create-format";
 import { REBASE_DIRTY_NOTE, REBASE_FOLDER_MISSING, REBASE_REWRITES } from "../src/mainview/rebase-format";
 import { describeAgentHeldBack } from "../src/mainview/setup-format";
 import {
 	PULL_REQUEST_TOO_LARGE, actionRows, hasName, defaultStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
-	pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
+	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
 } from "../src/phone/action-plan";
 
 const repository = sampleRepositories[0]!;
@@ -69,12 +71,19 @@ const session = (id: string, state: TerminalSession["state"] = { kind: "running"
 /** A fake desktop that records each call, and lets a test end the setup session. */
 function fake(result: WorktreeCommandResult | Error, options: { rule?: SetupWait | null; tag?: "saved" | "unknown"; opened?: (request: Record<string, unknown>) => unknown } = {}) {
 	const calls: string[] = [];
+	const opened: unknown[] = [];
 	const listeners = new Set<(change: TerminalChange) => void>();
 	/** The desktop's list of sessions, as it stands: opened ones join, and a change updates or removes one. */
 	const listed = new Map<string, TerminalSession>();
 	const engine = {
 		async listTerminals() {
 			return [...listed.values()];
+		},
+		async openWorktree(request: unknown) {
+			calls.push("open");
+			opened.push(request);
+			if (result instanceof Error) throw result;
+			return result;
 		},
 		async newWorktree() {
 			calls.push("new");
@@ -111,7 +120,7 @@ function fake(result: WorktreeCommandResult | Error, options: { rule?: SetupWait
 		if (change.session === null) listed.delete(change.id);
 		else listed.set(change.id, change.session);
 	};
-	return { engine: engine as never, calls, emit, quietly, listeners };
+	return { engine: engine as never, calls, opened, emit, quietly, listeners };
 }
 
 const input = { repository: repository.path, name: "x", tag: "review", start: { kind: "agent", name: "Codex" } as const, setup: true };
@@ -192,6 +201,67 @@ describe("Create worktree", () => {
 		expect(run.changed).toBe(true);
 		expect(run.notes).toEqual(["Nothing was started or tagged after it."]);
 		expect(calls).toEqual(["new"]);
+	});
+});
+
+describe("Open worktree, for an existing branch (issue 821)", () => {
+	const branchInput = { ...input, branch: "origin/foo" };
+
+	test("the command is the desktop's timber open for the branch, and the request has no base, issue, or workflow", () => {
+		for (const selector of ["feat", "origin/foo"]) {
+			expect(openBranchCommand(repository.path, selector)).toBe(describeTimberCommand(openWorktreeArguments({ repository: repository.path, selector }, RESULT_FILE_PLACEHOLDER)));
+			expect(phoneOpenRequest(repository.path, selector)).toEqual({ repository: repository.path, selector });
+		}
+		expect(openBranchCommand(repository.path, "origin/foo")).toContain("timber open");
+	});
+
+	test("a worktree it made is tagged, gets setup beside the agent, and the agent, as for a new one, and never goes through timber new", async () => {
+		const { engine, calls, opened } = fake(succeeded());
+		expect(await runNewWorktree(engine, branchInput)).toEqual({ problem: null, changed: true, notes: [], waiting: null, made: made.path });
+		expect(calls).toEqual(["open", "tag:review", "setup", "rule", "agent:Codex"]);
+		expect(opened).toEqual([{ repository: repository.path, selector: "origin/foo" }]);
+	});
+
+	test("setup runs only when Timber left it", async () => {
+		const { engine, calls } = fake(succeeded({ setupSkipped: false }));
+		await runNewWorktree(engine, branchInput);
+		expect(calls).toEqual(["open", "tag:review", "agent:Codex"]);
+	});
+
+	test("a worktree that was already there is opened with a note, and gets no tag, agent, or shell", async () => {
+		const { engine, calls } = fake(succeeded({ created: false, setupSkipped: false }));
+		const run = await runNewWorktree(engine, branchInput);
+		expect(run).toEqual({ problem: null, changed: true, notes: [ALREADY_THERE_NOTE], waiting: null, made: made.path });
+		expect(ALREADY_THERE_NOTE).toContain("nothing was started in it");
+		expect(calls).toEqual(["open"]);
+	});
+
+	test("a new worktree that was already there says nothing more, as before", async () => {
+		const { engine } = fake(succeeded({ created: false, setupSkipped: false }));
+		expect((await runNewWorktree(engine, input)).notes).toEqual([]);
+	});
+
+	test("cancelled says timber open was cancelled, and changes nothing", async () => {
+		const { engine, calls } = fake({ outcome: "cancelled" });
+		expect(await runNewWorktree(engine, branchInput)).toEqual({ problem: "timber open was cancelled before anything was changed.", changed: false, notes: [], waiting: null, made: null });
+		expect(calls).toEqual(["open"]);
+	});
+
+	test("a refusal shows Timber's words, and a failure after the worktree was made tags it and starts nothing", async () => {
+		const refused = fake({ outcome: "failed", failure, worktree: null, created: false, setupSkipped: false });
+		expect(await runNewWorktree(refused.engine, branchInput)).toEqual({ problem: "Timber said no.\nmore words", changed: false, notes: [], waiting: null, made: null });
+		const half = fake({ outcome: "failed", failure, worktree: made, created: true, setupSkipped: true });
+		const run = await runNewWorktree(half.engine, branchInput);
+		expect(run.changed).toBe(true);
+		expect(run.notes.at(-1)).toContain("The worktree was created");
+		expect(half.calls).toEqual(["open", "tag:review"]);
+	});
+
+	test("no answer says what did not run, and reads the lists again", async () => {
+		const { engine } = fake(new Error("Timber did not say how it ended, so it may still have run on the desktop: closed"));
+		const run = await runNewWorktree(engine, branchInput);
+		expect(run).toMatchObject({ changed: true, notes: ["Nothing was started or tagged after it."] });
+		expect(run.problem).toContain("may still have run");
 	});
 });
 

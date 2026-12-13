@@ -15508,3 +15508,43 @@ mock engine's samples).
   typecheck`, `bun run typecheck:desktop`, and `bun run check:fallow:quick`
   passed, and `bunx --no-install fallow audit --base origin/main` with those
   files' coverage found no new issues. The full suite was not run; CI runs it.
+
+## The phone's New worktree from an issue or an existing branch (issue 821)
+
+On Linux (Fedora 44), with headless Chrome and Timber 0.5.2. The screen was
+redone to work like the desktop's New worktree dialog: the desktop's switch
+(New branch, Existing branch), one Name field with the desktop's issue list
+floating under it, the Tracker field, a Branch field with its list inline, and
+Cancel and Create in a bar fixed at the bottom.
+
+- tests/phone-new-worktree-sources-browser.test.ts runs the page as it ships
+  against the real bridge, at 390 by 844. From the + on the repository header,
+  a picked `origin/topic` ran the real `timber open` on a temporary repository:
+  a local `topic` tracks `origin/topic`, and `refs/heads/origin` is empty;
+  editing the Branch text opened the list again and turned Create off. From the
+  Actions row, a tap on an issue filled Name with `github:42`, closed the
+  list, and sent exactly `{ repository, name: "github:42", base: null }`; the
+  list also closed on blur and on a tap outside, did not move the Tag field
+  while open, and its rows were at least 44px high. With two trackers, Jira
+  chosen turned the name `eng-7` into `jira:eng-7` in the command shown and in
+  the request sent. The tracker's answers and `timber new` are stand-ins there,
+  so no test reached GitHub.
+- tests/phone-actions-browser.test.ts (the demo): Cancel and Create are side by
+  side, at least 44px high and inside the 390 by 844 screen, also with the form
+  scrolled to its end. The Create button was 21px high in portrait because
+  `.commit-body` let its children shrink; `flex-shrink: 0` now holds in
+  portrait too. Commit uses the same column and its tests pass.
+- `bun run test` on 19 test files that cover the change, including
+  tests/phone-sideways-browser.test.ts, the commit tests,
+  tests/phone-appearance.test.ts, and the desktop dialog's own
+  tests/new-worktree-dialog.test.tsx: 384 pass, 0 fail. The full suite was not
+  run.
+- `bun run typecheck` and `bun run check:fallow:quick` passed.
+- Screenshots at 390 by 844 of the real demo, dark and light: New branch with
+  the list open, an issue picked, Existing branch with its list, and a remote
+  branch picked. They were looked at; no fault was left.
+
+Not tried: a real phone (the keyboard, and a tap on plain space closing the
+list on iOS), a real tracker from the phone, Jira or Linear, a phone turned
+sideways with this screen's new bar by eye (only the sideways tests ran), and
+the Commit screen by eye after the `.commit-body` change.

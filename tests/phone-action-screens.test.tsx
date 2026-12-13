@@ -77,9 +77,19 @@ describe("the New worktree screen", () => {
 	const screen = (props: Partial<Parameters<typeof NewWorktreeScreen>[0]> = {}) =>
 		renderToStaticMarkup(<NewWorktreeScreen engine={engine} repository={repository} tags={DEFAULT_TAGS} status="demo" onBack={ignore} onChanged={ignore} onDone={ignore} {...props} />);
 
-	test("the title, a chip per tag with Work chosen, Start with Shell chosen, Run setup scripts on, and the command with the setup command under it", () => {
+	test("the header names the repository, with the switch, Name, a chip per tag with Work chosen, Start with Shell chosen, Run setup scripts on, the command with the setup command under it, and the buttons in a bar", () => {
 		const markup = screen();
-		expect(markup).toContain(`New worktree in ${repository.name}`);
+		expect(markup).toContain(`<span class="row-detail">${repository.name}</span>`);
+		expect(markup).not.toContain("New worktree in");
+		expect(markup).toContain('class="mode-switch"');
+		expect(markup).toContain(">New branch<");
+		expect(markup).toContain(">Existing branch<");
+		expect(markup).toContain(">Name</label>");
+		expect(markup).toContain('placeholder="Fix login bug"');
+		expect(markup).toMatch(/<input[^>]*autoCapitalize="none" autoCorrect="off"[^>]*name="name"/);
+		expect(markup).toContain("A branch name, a sentence, or an issue.");
+		expect(markup).not.toContain("data-from=");
+		expect(markup).toMatch(/<div class="form-foot"><button[^>]*data-action="cancel"[^>]*>Cancel<\/button><button[^>]*data-action="create"/);
 		expect(markup).toMatch(/data-tag="work" aria-pressed="true"/);
 		expect(markup).toMatch(/data-tag="review" aria-pressed="false"/);
 		expect(markup).toMatch(/data-start="shell" aria-pressed="true"/);
