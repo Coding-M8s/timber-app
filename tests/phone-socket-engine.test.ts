@@ -57,6 +57,11 @@ const answers: Record<string, unknown> = {
 	fetchStatuses: [{ repository: "/work/sample", fetching: false, lastFetched: 5, failure: null }],
 	listRepositoryGroups: { groups: [], membership: {} },
 	fetchNow: { outcome: "not-listed", message: "none" },
+	readIssueTrackers: { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null },
+	listIssues: { ok: true, outcome: "found", issues: [], truncated: false, sprint: null },
+	searchIssues: { ok: true, outcome: "found", issues: [], truncated: false },
+	listBranches: [{ selector: "origin/foo", kind: "remote" }],
+	openWorktree: { outcome: "cancelled" },
 	readPush: { key: "K1", enabled: true, subscribed: false }, setPush: null,
 };
 const methodsAsked: string[] = [];
@@ -306,6 +311,33 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 		await expect(lost).rejects.toThrow(writeUnknown(NOT_CONNECTED));
 		await expect(engine.commitStaged(commit)).rejects.toThrow(new Error(NOT_CONNECTED));
+	});
+
+	test("the issue reads and the branch list, and opening a branch as a write that says it may still have run, each send what it carries (issue 821)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		asked.length = 0;
+		expect(await engine.readIssueTrackers("/r")).toMatchObject({ ok: true });
+		expect(await engine.listIssues({ repository: "/r", tracker: "github", list: "open" })).toMatchObject({ ok: true });
+		expect(await engine.searchIssues({ repository: "/r", tracker: "github", text: "x" })).toMatchObject({ ok: true });
+		expect(await engine.listBranches("/r")).toEqual([{ selector: "origin/foo", kind: "remote" }]);
+		expect(await engine.openWorktree({ repository: "/r", selector: "origin/foo" })).toEqual({ outcome: "cancelled" });
+		expect(asked).toEqual(["/r", { repository: "/r", tracker: "github", list: "open" }, { repository: "/r", tracker: "github", text: "x" }, "/r", { repository: "/r", selector: "origin/foo" }]);
+		engine.close();
+		// Timber asks the tracker, so these reads wait past the other reads' limit, as the Changes reads do.
+		const patient = engineFor(fakeDesktop("pair", desktop, 600).origin, { timeoutMs: 300, readTimeoutMs: 3000 });
+		expect(await patient.connect()).toEqual({ state: "connected" });
+		expect(await patient.listIssues({ repository: "/r", tracker: "github", list: "open" })).toMatchObject({ ok: true });
+		expect(await patient.searchIssues({ repository: "/r", tracker: "github", text: "x" })).toMatchObject({ ok: true });
+		expect(await patient.readIssueTrackers("/r")).toMatchObject({ ok: true });
+		expect(await patient.listBranches("/r")).toHaveLength(1);
+		await expect(patient.listTerminals()).rejects.toThrow("Timber did not answer in time.");
+		patient.close();
+		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { writeTimeoutMs: 100 });
+		await slow.connect();
+		await expect(slow.openWorktree({ repository: "/r", selector: "foo" })).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		slow.close();
 	});
 
 	test("the Changes reads wait for readTimeoutMs, past timeoutMs, and the other reads do not", async () => {

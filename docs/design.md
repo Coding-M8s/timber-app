@@ -4258,14 +4258,20 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   fill, and Cancel (Close once it worked). A conflict lists its files in mono
   and offers "Open a shell". A pull request's link is underlined `text` and
   opens in a new tab.
-- **New worktree** (issue 455): a back chevron, "New worktree" with the
-  repository in mono, "New worktree in <repository>" in 18px semibold, a Name
-  field in mono (44px, radius 10), Tag chips and Start chips (40px, radius 10,
+- **New worktree** (issues 455 and 821): a back chevron and "New worktree"
+  with the repository in mono, which the form does not repeat. The desktop's
+  switch (New branch, Existing branch) full width, each option 44px high. A
+  Name field (44px, radius 10, with the desktop's issue list floating under it)
+  or, for Existing branch, a Branch field with its list inline. Tag chips and
+  Start chips (44px, radius 10,
   `bgRaised` with a 1px `line`; every Tag chip has a 10px dot in its tag color, and the chosen one a 2px
-  border in the same color, the chosen Start chip a 2px `text` border), a
-  "Run setup scripts" switch, "Runs on the desktop" with the `timber new`
-  command and, with setup on, the setup command, then Create worktree (the
-  main button, "Creating…" while it runs) and Cancel. A bad name or a refusal
+  border in the same color, the chosen Start chip a 2px `text` border), the
+  Tracker field when two or more trackers are set up, a
+  "Run setup scripts" switch, and "Runs on the desktop" with the `timber new`
+  command and, with setup on, the setup command. Cancel and Create worktree
+  (the main button, "Creating…" while it runs) sit side by side in a bar fixed
+  at the bottom, 48px high with the safe area below, while the form scrolls
+  above. A bad name or a refusal
   shows its reason under the field in `error`. The button says
   "Creating…", "Setting the tag…", "Starting setup…", or "Starting…" while it
   runs, and never waits for setup: an agent that waits for it is started later

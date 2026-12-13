@@ -317,6 +317,12 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		readSetupWait: repository => call("readSetupWait", repository) as ReturnType<PhoneEngine["readSetupWait"]>,
 		readHeadSubject: request => call("readHeadSubject", request, readTimeoutMs) as ReturnType<PhoneEngine["readHeadSubject"]>,
 		newWorktree: request => write("newWorktree", request) as ReturnType<PhoneEngine["newWorktree"]>,
+		// Issue 821. Timber asks the tracker for the issues, so they wait as long as the Changes reads do.
+		readIssueTrackers: repository => call("readIssueTrackers", repository, readTimeoutMs) as ReturnType<PhoneEngine["readIssueTrackers"]>,
+		listIssues: request => call("listIssues", request, readTimeoutMs) as ReturnType<PhoneEngine["listIssues"]>,
+		searchIssues: request => call("searchIssues", request, readTimeoutMs) as ReturnType<PhoneEngine["searchIssues"]>,
+		listBranches: repository => call("listBranches", repository, readTimeoutMs) as ReturnType<PhoneEngine["listBranches"]>,
+		openWorktree: request => write("openWorktree", request) as ReturnType<PhoneEngine["openWorktree"]>,
 		setWorktreeTag: request => write("setWorktreeTag", request) as ReturnType<PhoneEngine["setWorktreeTag"]>,
 		openTerminal: request => write("openTerminal", request) as ReturnType<PhoneEngine["openTerminal"]>,
 		rebaseWorktree: request => write("rebaseWorktree", request) as ReturnType<PhoneEngine["rebaseWorktree"]>,

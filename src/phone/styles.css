@@ -138,6 +138,7 @@ button {
 	color: var(--text-2);
 }
 
+/* 16px, since a phone's browser zooms the page when a smaller field is focused. */
 .field input {
 	height: 44px;
 	padding: 0 12px;
@@ -145,7 +146,7 @@ button {
 	border: 1px solid var(--line);
 	background: var(--bg-raised);
 	font-family: var(--mono);
-	font-size: 13px;
+	font-size: 16px;
 }
 
 .field input::placeholder {
@@ -1449,6 +1450,11 @@ button {
 	padding: 16px 16px calc(var(--safe-bottom) + 24px);
 }
 
+/* The column scrolls, so nothing in it is squeezed to fit: a button or a message box would shrink to a few pixels. */
+.commit-body > * {
+	flex-shrink: 0;
+}
+
 .commit-title {
 	margin: 0;
 	font-size: 18px;
@@ -1603,7 +1609,7 @@ button {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	height: 40px;
+	height: 44px;
 	padding: 0 14px;
 	border: 1px solid var(--line);
 	border-radius: 10px;
@@ -1627,6 +1633,169 @@ button {
 	width: 10px;
 	height: 10px;
 	border-radius: 5px;
+}
+
+/* New worktree (issue 821): the desktop's switch, Name, and Tracker, and the issue and branch lists under them, with rows at least 44px high. */
+.mode-switch {
+	display: flex;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-pane);
+}
+
+.mode-option {
+	position: relative;
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	justify-content: center;
+	min-height: 44px;
+	border-radius: 8px;
+	font-size: 14px;
+	color: var(--text-2);
+}
+
+.mode-option.selected {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/* The radio button itself is not drawn, but it stays focusable and takes the tap. */
+.mode-radio {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+}
+
+.mode-option:has(.mode-radio:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.mode-option:has(.mode-radio:disabled) {
+	opacity: 0.55;
+}
+
+.field-label,
+.field-hint {
+	font-size: 13px;
+	line-height: 20px;
+	color: var(--text-2);
+}
+
+.name-field input {
+	font-family: inherit;
+}
+
+/* Two lines from the start: the hint takes a second one while the issues are read, and the fields below must not move under a finger. */
+.name-field .field-hint {
+	min-height: 40px;
+}
+
+select.field-input {
+	width: 100%;
+	height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: inherit;
+	font: inherit;
+	font-size: 16px;
+}
+
+.suggestion-list {
+	max-height: 250px;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border: 1px solid var(--line-raised);
+	border-radius: 10px;
+	background: var(--bg-raised);
+}
+
+/* Name's list floats over the fields below, so nothing moves when it opens: under the label (20px), the gap (8px), and the 44px field. */
+.name-field {
+	position: relative;
+}
+
+.name-field .suggestion-list {
+	position: absolute;
+	top: 76px;
+	left: 0;
+	right: 0;
+	z-index: 2;
+	max-height: min(250px, 40dvh);
+	background: var(--surface);
+}
+
+.suggestion {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 8px;
+	border-radius: 7px;
+	font-size: 14px;
+}
+
+.suggestion.active {
+	background: var(--fill-selected);
+}
+
+/* The line above the opening list of an empty Name, saying which issues it holds. */
+.suggestion-caption {
+	position: sticky;
+	top: -4px;
+	padding: 4px 8px;
+	background: var(--surface);
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.suggestion-key {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 13px;
+	color: var(--text-2);
+}
+
+.suggestion-title,
+.branch-name {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.suggestion-mark,
+.suggestion-status {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.suggestion-mark {
+	padding: 0 5px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+}
+
+/* The buttons of a form, fixed at the bottom while the form scrolls above: Cancel and Create side by side, 48px high. */
+.form-foot {
+	flex: none;
+	display: flex;
+	gap: 8px;
+	padding: 8px 16px calc(var(--safe-bottom) + 8px);
+	border-top: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.form-foot button {
+	flex: 1 1 0;
 }
 
 .switch-row {
@@ -2433,8 +2602,12 @@ button {
 		padding: 16px calc(var(--safe-right) + 16px) calc(var(--safe-bottom) + 24px) calc(var(--safe-left) + 16px);
 	}
 
-	/* These columns scroll, so nothing in them is squeezed to fit: today the message box goes to 22px high. */
-	.commit-body > *,
+	/* The form's buttons run edge to edge, with their own text kept clear of the notch. */
+	.form-foot {
+		padding: 8px calc(var(--safe-right) + 16px) calc(var(--safe-bottom) + 8px) calc(var(--safe-left) + 16px);
+	}
+
+	/* The sheets scroll too, so nothing in them is squeezed to fit. */
 	.sheet > * {
 		flex-shrink: 0;
 	}

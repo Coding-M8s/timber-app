@@ -1,5 +1,5 @@
 import { messageOf } from "../shared/error-message";
-import type { CapturedOutput, NewWorktreeRequest, ReportedWorktree, TimberFailure, Worktree } from "../shared/model";
+import type { CapturedOutput, NewWorktreeRequest, OpenWorktreeRequest, ReportedWorktree, TimberFailure, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
 import { waitsForSetup } from "../shared/setup-wait";
@@ -8,7 +8,7 @@ import { RESULT_FILE_PLACEHOLDER, WORKTREE_PLACEHOLDER, describeTimberCommand } 
 import { type CreatePullRequestRequest, initialPullRequestBase, prResultArguments } from "../shared/timber-pr";
 import { type RebaseRequest, rebaseResultArguments, shortBase } from "../shared/timber-rebase";
 import { WORK_TAG_ID, describeTagsProblem } from "../shared/worktree-tags";
-import { newWorktreeArguments, worktreeSetupArguments } from "../shared/worktree-commands";
+import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } from "../shared/worktree-commands";
 import { worktreeLabel } from "../mainview/format";
 import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
 import { REBASE_DIRTY_NOTE, REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, REBASE_REWRITES, describeConflictsAdvice, describeConflictsTitle, hasLocalChanges, presentRebase } from "../mainview/rebase-format";
@@ -50,6 +50,14 @@ export function phoneWorktreeRequest(repository: string, name: string): NewWorkt
 /** The `timber new` command for what is typed, as the desktop shows it. */
 export function newWorktreeCommand(repository: string, name: string): string {
 	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name), RESULT_FILE_PLACEHOLDER));
+}
+
+/** The request an existing branch makes: the branch as listed, with no base, issue, or workflow. */
+export const phoneOpenRequest = (repository: string, selector: string): OpenWorktreeRequest => ({ repository, selector });
+
+/** The `timber open` command for a listed branch, as the desktop's Existing branch mode shows it. */
+export function openBranchCommand(repository: string, selector: string): string {
+	return describeTimberCommand(openWorktreeArguments(phoneOpenRequest(repository, selector), RESULT_FILE_PLACEHOLDER));
 }
 
 /** Setup's command: `timber open --setup` for the worktree, or a placeholder while it is not made yet. With no workflow, as a phone never sends one. */
@@ -190,10 +198,16 @@ export function setupSheet(worktree: Worktree): SetupSheet {
 	};
 }
 
-/** What a new worktree asks of the runner: what was typed and chosen. */
+/**
+ * What a new worktree asks of the runner: what was typed and chosen. `name` is
+ * what `timber new` gets (typed text, or `github:42` for a picked issue).
+ * `branch` is a listed branch to open with `timber open` instead; the name is
+ * then not used.
+ */
 export interface NewWorktreeInput {
 	repository: string;
 	name: string;
+	branch?: string;
 	tag: string;
 	start: StartChoice;
 	setup: boolean;
@@ -224,6 +238,9 @@ export function failureText(failure: TimberFailure): string {
 	return [failure.diagnostic, output?.text].filter((part): part is string => part !== undefined && part !== null && part !== "").join("\n");
 }
 
+/** Said when an existing branch already had its worktree: Timber opened it, and no tag, agent, or shell goes into one that was already there. */
+export const ALREADY_THERE_NOTE = "That branch already had a worktree, so it was opened and nothing was started in it.";
+
 const NOT_TAGGED = "Nothing was started or tagged after it.";
 
 /** Sets a new worktree's tag, as the desktop does: Work is every worktree's default and is not set. Returns a note when it was not saved. */
@@ -238,10 +255,12 @@ async function tagWorktree(engine: Pick<PhoneEngine, "setWorktreeTag">, input: N
 	}
 }
 
-type Engine455 = Pick<PhoneEngine, "newWorktree" | "setWorktreeTag" | "openTerminal" | "readSetupWait" | "onTerminalChanged">;
+type Engine455 = Pick<PhoneEngine, "newWorktree" | "openWorktree" | "setWorktreeTag" | "openTerminal" | "readSetupWait" | "onTerminalChanged">;
 
 /**
- * Runs Create worktree on the desktop. `timber new` first; when it made the
+ * Runs Create worktree on the desktop. `timber new` first (or `timber open` for
+ * a listed branch, `input.branch`, which says in a note when the branch already
+ * had its worktree); when it made the
  * worktree, its tag; then setup if it is on and Timber left it to run; then
  * the agent or the shell, only in a worktree this run made. An agent that
  * waits for setup (`wait_for_setup`, read with `readSetupWait`) starts once the
@@ -251,8 +270,9 @@ type Engine455 = Pick<PhoneEngine, "newWorktree" | "setWorktreeTag" | "openTermi
 export async function runNewWorktree(engine: Engine455, input: NewWorktreeInput, say: (step: NewWorktreeProgress) => void = () => {}): Promise<NewWorktreeRun> {
 	say("creating");
 	try {
-		const result = await engine.newWorktree(phoneWorktreeRequest(input.repository, input.name));
-		if (result.outcome === "cancelled") return { problem: "timber new was cancelled before anything was changed.", changed: false, notes: [], waiting: null, made: null };
+		const opens = input.branch !== undefined;
+		const result = await (opens ? engine.openWorktree(phoneOpenRequest(input.repository, input.branch!)) : engine.newWorktree(phoneWorktreeRequest(input.repository, input.name)));
+		if (result.outcome === "cancelled") return { problem: `timber ${opens ? "open" : "new"} was cancelled before anything was changed.`, changed: false, notes: [], waiting: null, made: null };
 		if (result.outcome === "failed") return afterFailedNew(engine, input, result, say);
 		return await afterNew(engine, input, result, say);
 	} catch (error) {
@@ -272,13 +292,19 @@ async function afterFailedNew(engine: Engine455, input: NewWorktreeInput, result
 async function afterNew(engine: Engine455, input: NewWorktreeInput, result: Extract<Awaited<ReturnType<PhoneEngine["newWorktree"]>>, { outcome: "succeeded" }>, say: (step: NewWorktreeProgress) => void): Promise<NewWorktreeRun> {
 	const made = result.worktree;
 	const notes: string[] = [];
-	if (result.created) notes.push(...noteOf(await tagWorktree(engine, input, made, say)));
+	notes.push(...await tagOrExplain(engine, input, result, say));
 	const setup = input.setup && result.setupSkipped ? await startSetup(engine, input, made, say) : null;
 	notes.push(...noteOf(setup?.note ?? null));
 	// An agent or a shell starts only in a worktree this run made, as on the desktop.
 	const started = result.created && input.start.kind !== "none" ? await startAfter(engine, input, made, setup?.session ?? null, say) : { note: null, waiting: null };
 	notes.push(...noteOf(started.note));
 	return { problem: null, changed: true, notes, waiting: started.waiting, made: made.path };
+}
+
+/** A new worktree gets its tag; one that was already there gets nothing, and a branch says so. Notes for what did not happen. */
+async function tagOrExplain(engine: Engine455, input: NewWorktreeInput, result: Extract<Awaited<ReturnType<PhoneEngine["newWorktree"]>>, { outcome: "succeeded" }>, say: (step: NewWorktreeProgress) => void): Promise<string[]> {
+	if (result.created) return noteOf(await tagWorktree(engine, input, result.worktree, say));
+	return input.branch === undefined ? [] : [ALREADY_THERE_NOTE];
 }
 
 /** A note as a list of none or one, to add to the notes. */

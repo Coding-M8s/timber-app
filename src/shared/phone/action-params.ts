@@ -1,6 +1,10 @@
 import { isRecord, text } from "./changes-params";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "../timber-pr";
-import type { NewWorktreeRequest } from "../model";
+import type { IssueListRequest } from "../issue-lists";
+import { SUGGESTION_LISTS } from "../issue-lists";
+import { type IssueSearchRequest, SEARCH_TEXT_LIMIT } from "../issue-search";
+import { ISSUE_TRACKERS } from "../issue-trackers";
+import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../model";
 import type { OpenTerminalRequest } from "../terminal";
 import type { RebaseRequest } from "../timber-rebase";
 import type { SetWorktreeTagRequest } from "../worktree-tags";
@@ -70,6 +74,41 @@ export function readNewWorktreeParams(params: unknown): NewWorktreeRequest {
 	if (record.base !== null) throw new Error("A phone starts a new worktree from Timber's base (base: null).");
 	const name = limited(record, "name", MAX_NAME_LENGTH);
 	return { repository: path(record, "repository"), name, base: null };
+}
+
+/** The tracker a phone names: one the app knows. */
+function trackerOf(record: Record<string, unknown>): IssueTracker {
+	const { tracker } = record;
+	if (typeof tracker !== "string" || !(ISSUE_TRACKERS as readonly string[]).includes(tracker)) throw new Error("The request needs tracker as github, jira, or linear.");
+	return tracker as IssueTracker;
+}
+
+/**
+ * One list of a tracker's issues, as the New worktree dialog's suggestions read it (`SUGGESTION_LISTS`): no sprint, board
+ * filter, saved filter, label, or milestone. Throws when it is not exactly that.
+ */
+export function readIssueListParams(params: unknown): IssueListRequest {
+	const record = asRecord(params, "an issue list");
+	only(record, ["repository", "tracker", "list"], "an issue list");
+	const { list } = record;
+	if (typeof list !== "string" || !(SUGGESTION_LISTS as readonly string[]).includes(list)) throw new Error(`The request needs list as ${SUGGESTION_LISTS.join(", ")}.`);
+	return { repository: path(record, "repository"), tracker: trackerOf(record), list: list as IssueListRequest["list"] };
+}
+
+/** A search of one tracker's issues for typed text of 1 to SEARCH_TEXT_LIMIT characters. Throws when it is not exactly that. */
+export function readIssueSearchParams(params: unknown): IssueSearchRequest {
+	const record = asRecord(params, "an issue search");
+	only(record, ["repository", "tracker", "text"], "an issue search");
+	const text = limited(record, "text", Number.MAX_SAFE_INTEGER);
+	if (Array.from(text).length > SEARCH_TEXT_LIMIT) throw new Error(`The request needs text of at most ${SEARCH_TEXT_LIMIT} characters.`);
+	return { repository: path(record, "repository"), tracker: trackerOf(record), text };
+}
+
+/** Opening an existing branch: the repository and the branch as listed, with no base, issue, or workflow. Throws when it is not exactly that. */
+export function readOpenWorktreeParams(params: unknown): OpenWorktreeRequest {
+	const record = asRecord(params, "an open worktree");
+	only(record, ["repository", "selector"], "an open worktree");
+	return { repository: path(record, "repository"), selector: limited(record, "selector", MAX_NAME_LENGTH) };
 }
 
 /** A tag for a worktree. Throws when it is not exactly that. */

@@ -260,11 +260,11 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await tap(".tab:nth-child(3)");
 		await tap("[data-action-row=new-worktree]");
 		await screen("new-worktree");
-		await tap("#worktree-name");
+		await tap("[data-field=name] input");
 		await phone!.type("kept-name");
 		for (const way of ["upright", "sideways"] as const) {
 			await phone!.turn(way);
-			expect(await phone!.evaluate(`[document.querySelector("[data-screen]").dataset.screen, document.querySelector("#worktree-name").value]`)).toEqual(["new-worktree", "kept-name"]);
+			expect(await phone!.evaluate(`[document.querySelector("[data-screen]").dataset.screen, document.querySelector("[data-field=name] input").value]`)).toEqual(["new-worktree", "kept-name"]);
 		}
 	});
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_BODY_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readNewWorktreeParams, readOpenTerminalParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
+import { MAX_BODY_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
+import { SEARCH_TEXT_LIMIT } from "../src/shared/issue-search";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 
 const place = { repository: "/r", worktree: "/r-feat" };
@@ -107,5 +108,49 @@ describe("what a phone may send for the Actions", () => {
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null, multiplexer: "tmux" })).toMatchObject({ ok: false });
 		expect(Object.keys(PHONE_METHODS).filter(name => /preferences|settings|multiplexer/i.test(name))).toEqual([]);
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "n", base: null } });
+	});
+
+	test("an issue list takes a repository, a tracker, and one of the suggestion lists, and refuses every other key of the window's request", () => {
+		for (const list of ["open", "assigned", "my-sprint"] as const) expect(readIssueListParams({ repository: "/r", tracker: "jira", list })).toEqual({ repository: "/r", tracker: "jira", list });
+		for (const tracker of ["github", "jira", "linear"] as const) expect(readIssueListParams({ repository: "/r", tracker, list: "open" }).tracker).toBe(tracker);
+		for (const extra of ["boardFilters", "savedFilters", "label", "milestone", "sprint", "assignee"]) expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "open", [extra]: ["1"] })).toContain(extra);
+		expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "sprint" })).toContain("list");
+		expect(reason(readIssueListParams, { repository: "/r", tracker: "github" })).toContain("list");
+		expect(reason(readIssueListParams, { repository: "/r", tracker: "gitlab", list: "open" })).toContain("tracker");
+		expect(reason(readIssueListParams, { repository: "/r", list: "open" })).toContain("tracker");
+		expect(reason(readIssueListParams, { tracker: "github", list: "open" })).toContain("repository");
+		expect(reason(readIssueListParams, "/r")).toContain("fields");
+	});
+
+	test("an issue search takes a repository, a tracker, and text of 1 to SEARCH_TEXT_LIMIT characters, counted as characters", () => {
+		expect(readIssueSearchParams({ repository: "/r", tracker: "linear", text: "login bug" })).toEqual({ repository: "/r", tracker: "linear", text: "login bug" });
+		expect(readIssueSearchParams({ repository: "/r", tracker: "github", text: "\u{1F600}".repeat(SEARCH_TEXT_LIMIT) }).text).toHaveLength(SEARCH_TEXT_LIMIT * 2);
+		expect(reason(readIssueSearchParams, { repository: "/r", tracker: "github", text: "\u{1F600}".repeat(SEARCH_TEXT_LIMIT + 1) })).toContain(String(SEARCH_TEXT_LIMIT));
+		expect(reason(readIssueSearchParams, { repository: "/r", tracker: "github", text: "" })).toContain("text");
+		expect(reason(readIssueSearchParams, { repository: "/r", tracker: "github", text: "  " })).toContain("text");
+		expect(reason(readIssueSearchParams, { repository: "/r", tracker: "github", text: 4 })).toContain("text");
+		expect(reason(readIssueSearchParams, { repository: "/r", tracker: "github", text: "x", limit: 500 })).toContain("limit");
+		expect(reason(readIssueSearchParams, { repository: "/r", text: "x" })).toContain("tracker");
+	});
+
+	test("opening a branch takes a repository and a selector and nothing else", () => {
+		expect(readOpenWorktreeParams({ repository: "/r", selector: "origin/foo" })).toEqual({ repository: "/r", selector: "origin/foo" });
+		for (const extra of ["base", "issue", "workflow", "assign"]) expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "foo", [extra]: "x" })).toContain(extra);
+		expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "" })).toContain("selector");
+		expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "  " })).toContain("selector");
+		expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "x".repeat(MAX_NAME_LENGTH + 1) })).toContain("selector");
+		expect(reason(readOpenWorktreeParams, { repository: "/r" })).toContain("selector");
+		expect(readOpenWorktreeParams({ repository: "/r", selector: "x".repeat(MAX_NAME_LENGTH) }).selector).toHaveLength(MAX_NAME_LENGTH);
+	});
+
+	test("the allowlist lists the issue and branch reads as reads, openWorktree as a write, and an issue worktree stays the name-only newWorktree", () => {
+		for (const method of ["readIssueTrackers", "listIssues", "searchIssues", "listBranches"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: false });
+		expect(PHONE_METHODS.openWorktree).toMatchObject({ kind: "engine", writes: true });
+		expect(PHONE_METHODS.readIssueTrackers.params("/r")).toEqual({ ok: true, value: "/r" });
+		expect(PHONE_METHODS.listBranches.params("")).toMatchObject({ ok: false });
+		expect(PHONE_METHODS.listIssues.params({ repository: "/r", tracker: "github", list: "open", label: "bug" })).toMatchObject({ ok: false, reason: expect.stringContaining("label") });
+		expect(PHONE_METHODS.openWorktree.params({ repository: "/r", selector: "foo", base: "main" })).toMatchObject({ ok: false, reason: expect.stringContaining("base") });
+		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "github:42", base: null } });
+		for (const extra of ["workflow", "branch", "assign", "allowClosed", "issue"]) expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null, [extra]: "x" })).toMatchObject({ ok: false });
 	});
 });

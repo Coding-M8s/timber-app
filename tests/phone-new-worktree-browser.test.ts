@@ -112,7 +112,7 @@ describe.skipIf(browserPath === null || realTimber === null)("the + on a reposit
 		await phone.evaluate(`document.querySelector(${JSON.stringify(plus)}).scrollIntoView({ block: "center" })`);
 		await phone.tap(plus);
 		await phone.until(`document.querySelector("[data-screen=new-worktree]")`, "the New worktree screen showed");
-		await phone.tap("#worktree-name");
+		await phone.tap("[data-field=name] input");
 		await phone.type("from the plus");
 		await phone.tap("[data-switch=setup] input");
 		await phone.tap("[data-start=none]");
