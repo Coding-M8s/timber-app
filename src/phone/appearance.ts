@@ -73,8 +73,9 @@ export function themeColor(appearance: PhoneAppearance, systemDark: boolean, hea
 
 /**
  * The colors of the Terminal screen's xterm (issue 450): the theme's own terminal colors, on `bgPane` as the
- * screen draws its pane. Theme data, never a color written out, so it follows Timber Light and Timber Dark.
+ * screen draws its pane. Theme data, never a color written out, so it follows Timber Light and Timber Dark. The
+ * phone's xterm never has focus, so it always draws the inactive selection: it gets the active color (issue 810).
  */
 export function phoneTerminalColors(theme: Theme): Theme["terminal"] {
-	return { ...theme.terminal, background: theme.ui.bgPane };
+	return { ...theme.terminal, background: theme.ui.bgPane, selectionInactiveBackground: theme.terminal.selectionBackground };
 }

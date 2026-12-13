@@ -15262,3 +15262,117 @@ stand-in keyboard of 200px.
   (the notch and home bar, whether the home-screen app turns with the rotation
   lock off, the keyboard open sideways, a pinch zoom kept through a turn); an
   Android phone; the desktop app itself with a paired phone; macOS; Windows.
+
+## Selecting and copying text in the phone's terminal (issue 810)
+
+Headless Chrome on Linux (Fedora 44), real touches through the DevTools
+protocol (`Input.dispatchTouchEvent`), the page as it ships over the real
+bridge and the main process's terminal sessions with a stand-in pseudo
+terminal. No real iPhone or Android phone was tried.
+
+- `bun run test tests/phone-terminal-select-browser.test.ts
+  tests/phone-terminal-browser.test.ts tests/phone-sideways-browser.test.ts
+  tests/phone-terminal-place.test.ts tests/phone-fingers.test.ts
+  tests/phone-terminal-feed.test.ts tests/phone-terminal-hold.test.ts
+  tests/phone-terminal-select.test.ts tests/phone-clipboard.test.ts
+  tests/phone-action-screens.test.tsx tests/phone-commit-screens.test.tsx
+  tests/phone-sideways.test.ts tests/phone-app-parts.test.ts
+  tests/phone-appearance.test.ts`: 166 pass,
+  0 fail (with tests/phone-appearance.test.ts added to the list).
+- tests/phone-terminal-select-browser.test.ts (16 tests): a long press selects
+  the word, shows two handles (44px or more, `aria-hidden`, outside xterm)
+  and the bar, makes the key row inert, and Copy gives exactly the word and
+  ends the selection with "Copied"; dragging on without lifting extends it
+  ("bravo-charlie delta"), and an end handle dragged a row down copies
+  "bravo-charlie delta\nsecond"; crossed handles copy the same text in
+  reading order; a start handle held at the pane's top edge scrolls the
+  scrollback into view and the copied text has the line above the screen
+  through the word; a redraw with cursor moves and a clear, arriving while
+  the finger is down and again while selected, change neither the selection
+  nor the copied text, and show after Cancel; a tap away from the handles
+  ends the selection and a long press on another row starts a new one; a
+  swipe, a tap, and a finger drifting 30px start nothing; the stand-in's
+  typed bytes never grew in any of them. Over plain http
+  (`isSecureContext` false, no `navigator.clipboard`) the copy command copied
+  the word; a refused `writeText` fell back to the command; with the command
+  made to fail the "Copy by hand" box showed the word, selected, 16px,
+  read-only, and Close ended the selection. At 844 by 390 and 568 by 320 the
+  bar is inside the screen, clear of the notch, with 44px buttons, and the
+  pane's rectangle is the same before and after selecting.
+- Found while testing: xterm's hidden text field, which follows the cursor,
+  took the touch aimed at a handle over the last row, so the page finds a
+  handle by where the touch is, not by its target. A first test that moved
+  the finger 14px was never heard, because Chrome holds back moves inside its
+  own slop; a press that drifts less than about 15px is therefore still a
+  long press.
+- Found in review and fixed, each with a browser test that failed first: after
+  turning the phone with text selected both handles stayed 47px left of the
+  selection (the first sideways screenshot showed it), because nothing placed
+  them again once the host's padding changed; a still tap on a handle over the
+  cursor's row, where xterm's field takes the touch, cleared xterm's selection
+  while the bar stayed; and a long press on the first row, inside the 32px edge
+  zone, scrolled the history at the first pixel of a drag, so an edge now only
+  pushes after the finger moved more than 10px toward it. The tests: handle
+  knobs within 2px of the edges of xterm's drawn selection upright, sideways,
+  and upright again; a still tap, then Copy gives the word; a drag along the
+  first row of 80 lines scrolls nothing and copies only that row. 70 chunks of
+  65,536 characters printed while text was selected are dropped, and after
+  Cancel the latest line shows (about 4.5 MiB through the real bridge, fast).
+  Copy of only blanks ends the selection without touching the clipboard: not
+  tested in a browser. The phone's xterm now draws the theme's selection color
+  for the inactive selection too (it never has focus), which is plainly
+  stronger on screen.
+- Screenshots of a selection upright and sideways, from a throwaway test since
+  deleted, were looked at again after the fixes: in the sideways one each knob
+  is under the matching edge of the selection.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` passed (the audit first failed on the
+  cognitive complexity of `TerminalScreen` and `WorktreeScreen`, which now take
+  `device` for the dictation and the clipboard, and the selection's state moved
+  into `useTerminalSelection`). The full suite and `check:fallow` with
+  coverage were not run; CI runs them.
+- Not run, for a person: a real iPhone, in Safari and in the home-screen app,
+  and an Android phone (feel of the long press and handles, Safari's own
+  selection or magnifier, the copy command over plain http in Safari,
+  Android's context menu); the desktop app with a paired phone; a very large
+  amount of output while text is selected (the 4 Mi limit is unit-tested only).
+
+### Issue 810: coverage check and the full-screen test
+
+- CI's `check:fallow` scores every function with bun's coverage, which cannot
+  see code that only headless Chrome runs, so a function with cyclomatic 5 or
+  more and no unit test fails. Measured over the limit before: `lift` (90),
+  `selectWord` (42), `pressed` (30), `readRow` (30) in
+  src/phone/terminal-selecting.ts, `settle` (42) in TerminalView.tsx, `tick`
+  (30) in edge-scroll.ts, and the handle lookup (30) in selection-handles.ts.
+  Their decisions are now pure and tested: `isTap`, `swallowsLift`,
+  `pointInBox`, `rowOfLine` in src/phone/terminal-select.ts, and
+  `mayMovePane` in src/phone/terminal-place.ts; the rest were split into
+  functions of cyclomatic 4 or less.
+- Checked as CI does: `bun run test tests/phone-terminal-select.test.ts
+  tests/phone-terminal-hold.test.ts tests/phone-clipboard.test.ts
+  tests/phone-action-screens.test.tsx tests/phone-commit-screens.test.tsx
+  tests/phone-rows.test.tsx tests/phone-appearance.test.ts
+  tests/phone-terminal-place.test.ts --coverage --coverage-reporter=lcov
+  --coverage-dir=coverage` (96 pass, 0 fail), `bun scripts/lcov-to-istanbul.ts
+  coverage/lcov.info`, `bun run check:fallow`, then `rm -rf coverage`. The
+  check still exits 1 with 1,281 findings in files whose tests were not run;
+  none is in a file this branch added or changed.
+- tests/phone-terminal-select-browser.test.ts has a test for a full-screen
+  program: `\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h` and text, with xterm
+  seen in mouse tracking (`enable-mouse-events` on `.xterm`). A long press and
+  a drag copy "bravo-charlie delta", an end handle dragged a row down copies
+  "bravo-charlie delta\nsecond", and the stand-in's typed bytes did not grow.
+  The matching resets are printed at the end. It passed at the first try; a
+  first version that began with a full reset (`\x1bc`) turned the modes off
+  and proved nothing, which the `enable-mouse-events` check now rules out.
+- The top-edge test was made steadier: it ended its drag at a column that is
+  blank on the line above, so it failed when it lifted after one line.
+- Re-run: tests/phone-terminal-select-browser.test.ts (17 tests),
+  tests/phone-terminal-select.test.ts, tests/phone-terminal-hold.test.ts,
+  tests/phone-clipboard.test.ts, tests/phone-terminal-place.test.ts,
+  tests/phone-terminal-browser.test.ts, tests/phone-sideways-browser.test.ts,
+  tests/phone-terminal-feed.test.ts, tests/phone-fingers.test.ts,
+  tests/phone-appearance.test.ts: 121 pass, 0 fail. `bun run typecheck`,
+  `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
+  origin/main` passed.

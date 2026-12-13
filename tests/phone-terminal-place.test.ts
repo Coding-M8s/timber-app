@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, settledTop } from "../src/phone/terminal-place";
+import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../src/phone/terminal-place";
 
 describe("the last lines of the Terminal screen", () => {
 	test("end at the lower of the cursor's row and the last row with text", () => {
@@ -31,5 +31,23 @@ describe("the last lines of the Terminal screen", () => {
 		expect(settledTop(FIRST_PLACE, 368, 150, 8)).toBe(226);
 		expect(settledTop(FIRST_PLACE, 368, 300, 8)).toBe(76);
 		expect(settledTop({ following: false, top: 90 }, 368, 150, 8)).toBe(90);
+	});
+});
+
+describe("whether the pane may be moved", () => {
+	const free = { selecting: false, now: false, fingerDown: false, rows: 24 };
+	test("it may when nothing holds it", () => {
+		expect(mayMovePane(free)).toBe(true);
+	});
+	test("never while text is selected, even asked for outright", () => {
+		expect(mayMovePane({ ...free, selecting: true })).toBe(false);
+		expect(mayMovePane({ ...free, selecting: true, now: true })).toBe(false);
+	});
+	test("not under a finger, unless asked for outright", () => {
+		expect(mayMovePane({ ...free, fingerDown: true })).toBe(false);
+		expect(mayMovePane({ ...free, fingerDown: true, now: true })).toBe(true);
+	});
+	test("not before xterm has rows", () => {
+		expect(mayMovePane({ ...free, rows: 0 })).toBe(false);
 	});
 });

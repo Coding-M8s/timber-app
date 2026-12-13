@@ -6,16 +6,18 @@ import type { TerminalSession } from "../../shared/terminal";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
 import { FIELD_LIMIT, listeningLine } from "../dictation";
-import type { BrowserDictation } from "../platform";
+import type { BrowserDictation, TerminalDevice } from "../platform";
 import { keyboardIsOpen } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed } from "../terminal-feed";
 import { INTERRUPT, ROW_KEYS, ROW_KEY_LABELS, ROW_KEY_NAMES, type RowKey, enterBytes, fieldChange, rowKeyBytes } from "../terminal-keys";
 import { useDictation } from "../use-dictation";
+import { useTerminalSelection } from "../use-terminal-selection";
 import { useKeyboardInset } from "../use-keyboard-inset";
 import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
 import { Chevron, MicrophoneIcon, type Status } from "./parts";
+import { SelectionFoot } from "./SelectionBar";
 import { type TerminalDrawing, TerminalView } from "./TerminalView";
 
 /**
@@ -34,15 +36,18 @@ export interface TerminalScreenProps {
 	session: TerminalSession;
 	status: Status;
 	appearance: PhoneAppearance;
-	/** The phone's dictation (issue 461). Absent means no microphone button. */
-	dictation?: BrowserDictation | undefined;
+	/** The phone's dictation (issue 461), absent for no microphone button, and its clipboard (issue 810), absent to show the text to copy by hand. */
+	device?: TerminalDevice | undefined;
 	onBack: () => void;
 }
 
-export function TerminalScreen({ engine, worktree, session, status, appearance, dictation, onBack }: TerminalScreenProps) {
+export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack }: TerminalScreenProps) {
 	const [drawing, setDrawing] = useState<TerminalDrawing | null>(null);
 	const live = status !== "not-connected";
-	const follow = useFollow(engine, session.id, live, drawing);
+	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
+	const stopListening = useRef<() => void>(() => undefined);
+	const selection = useTerminalSelection(device?.clipboard, stopListening);
+	const follow = useFollow(engine, session.id, live, drawing, selection.missed);
 	const takes = terminalTakesInput(session, follow, live);
 	const notice = terminalNotice(session, follow);
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
@@ -51,8 +56,6 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	useLendColumns(engine, session.id, drawing, wantsToLend(sideways, takes), follow);
 	const send = useCallback((bytes: string) => engine.writeTerminal(session.id, bytes), [engine, session.id]);
 	const keyboard = useKeyboardInset();
-	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
-	const stopListening = useRef<() => void>(() => undefined);
 	const stop = () => {
 		stopListening.current();
 		send(INTERRUPT);
@@ -72,8 +75,10 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 			</header>
 			{!live && <p className="terminal-notice" role="status">Not connected</p>}
 			{notice !== null && <p className="terminal-notice" role="status">{notice}</p>}
-			<TerminalView theme={theme} onReady={setDrawing} />
-			<KeyRow disabled={!takes} send={send} drawing={drawing} dictation={dictation} stopListening={stopListening} />
+			<TerminalView theme={theme} onReady={setDrawing} onSelect={selection.select} onMissed={selection.onMissed} />
+			<SelectionFoot selection={selection}>
+				<KeyRow disabled={!takes} send={send} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} />
+			</SelectionFoot>
 		</main>
 	);
 }
@@ -82,7 +87,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
  * Follows the session while the page can, and again whenever the engine or the connection changes (each reconnect
  * makes a new engine): every part goes through one feed, so the screen shows one clean copy, never a part twice.
  */
-function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null): FollowState {
+function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number): FollowState {
 	const [follow, setFollow] = useState<FollowState>({ kind: "waiting" });
 	const feed = useMemo(() => drawing === null ? null : createTerminalFeed(drawing), [drawing]);
 	useEffect(() => {
@@ -113,7 +118,7 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 			stopSize();
 			engine.unsubscribeTerminal(id);
 		};
-	}, [engine, id, live, feed, drawing]);
+	}, [engine, id, live, feed, drawing, refresh]);
 	return follow;
 }
 

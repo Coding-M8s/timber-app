@@ -248,7 +248,9 @@ describe("the Terminal screen's xterm (issue 450)", () => {
 	for (const theme of [DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]) {
 		test(`draws the theme's terminal colors on bgPane in ${theme.name}, its text at 4.5:1`, () => {
 			const colors = phoneTerminalColors(theme);
-			expect(colors).toEqual({ ...theme.terminal, background: theme.ui.bgPane });
+			expect(colors).toEqual({ ...theme.terminal, background: theme.ui.bgPane, selectionInactiveBackground: theme.terminal.selectionBackground });
+			// The phone's xterm never has focus, so the selection it draws is the inactive one, in the active color.
+			expect(colors.selectionInactiveBackground).toBe(colors.selectionBackground);
 			expect(contrastRatio(colors.foreground, colors.background, theme.ui.bgApp)).toBeGreaterThanOrEqual(CONTRAST_MINIMUMS.text);
 		});
 	}

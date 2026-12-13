@@ -965,11 +965,92 @@ button {
 	overflow: auto;
 	overscroll-behavior: contain;
 	background: var(--bg-pane);
+	/* Text is selected with xterm's own selection and handles (issue 810), never the browser's. */
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 .terminal-host {
+	position: relative;
 	width: max-content;
 	padding: 8px;
+}
+
+/* Room under the last row for a handle, while text is selected. */
+.terminal-host[data-selecting] {
+	padding-bottom: 52px;
+}
+
+/* Under the keys, so a bar over them leaves the terminal's size alone. */
+.terminal-foot {
+	position: relative;
+	flex: none;
+}
+
+/* The two ends of a selection: a 44px hit area, a small knob under the text. */
+.select-handle {
+	position: absolute;
+	z-index: 3;
+	width: 44px;
+	height: 44px;
+	touch-action: none;
+}
+
+.select-handle[hidden] {
+	display: none;
+}
+
+.select-knob {
+	position: absolute;
+	top: 6px;
+	left: 15px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	border: 2px solid var(--bg-pane);
+	background: var(--text);
+}
+
+/* Over the key row while text is selected: that output waits, Cancel, and Copy. */
+.selection-bar {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px calc(var(--safe-bottom) + 8px);
+	border-top: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.selection-note {
+	flex: 1 1 0;
+	min-width: 0;
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.3;
+	color: var(--text-2);
+}
+
+.selection-button {
+	flex: none;
+	min-width: 80px;
+	height: 44px;
+	padding: 0 16px;
+}
+
+/* The text to copy by hand: 16px, so the phone does not zoom in on it. */
+.copy-box {
+	width: 100%;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-pane);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: 16px;
+	resize: none;
 }
 
 .terminal-input {
@@ -1906,6 +1987,10 @@ button {
 	.terminal-host {
 		padding-left: calc(var(--safe-left) + 8px);
 		padding-right: calc(var(--safe-right) + 8px);
+	}
+
+	.selection-bar {
+		padding: 6px calc(var(--safe-right) + 8px) max(var(--safe-bottom), 6px) calc(var(--safe-left) + 8px);
 	}
 
 	/* The keys and the field on one line, what dictation says on a line above it. The keys give way, the field keeps 180px. */
