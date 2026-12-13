@@ -150,6 +150,8 @@ export const PHONE_METHODS = {
 	widenTerminal: { kind: "socket", writes: true, params: lentColumns },
 	// Issue 826: whether the phone shows a session, answered when the desktop asks before it pushes.
 	answerShown: { kind: "socket", writes: false, params: shownAnswer },
+	// Issue 827: the phone shows this session, so its notification goes from the desktop and from every phone.
+	seeTerminal: { kind: "socket", writes: true, params: sessionId },
 	// Issue 454: the Pull setting, staging, committing, and Pull and Push.
 	readPullSetting: { kind: "engine", writes: false, params: none },
 	stageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
@@ -236,6 +238,8 @@ export interface PhoneEvents {
 	terminalChanged: TerminalChange;
 	repositoryChanged: { path: string };
 	fetchChanged: RepositoryFetch;
+	/** A session's notification was taken back (issue 827): it was seen, or no longer needs the person. Every paired phone closes its own. */
+	noticeCleared: { session: string };
 	terminalOutput: TerminalOutput;
 	terminalSize: PhoneTerminalSize;
 	shownAsked: PhoneShownAsked;
@@ -250,7 +254,7 @@ export interface PhoneShownAsked {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged";
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "noticeCleared";
 
 /** The Engine's listeners for those events, which the phone page answers too. */
 export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged";
@@ -270,6 +274,8 @@ export interface PhoneTerminals {
 	 * size comes through `onTerminalSize`.
 	 */
 	widenTerminal(id: string, cols: number | null): void;
+	/** This phone shows the session (issue 827): the desktop takes its notification back, from every phone. Nothing to wait for. */
+	seeTerminal(id: string): void;
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
 	/** The desktop asks whether this phone shows a session, before it pushes. Answer with `answerShown`. */
 	onShownAsked(listener: (asked: PhoneShownAsked) => void): () => void;
@@ -285,6 +291,8 @@ export interface PhonePush {
 	readPush(): Promise<PushState>;
 	/** Keep this subscription for this phone, or with null stop its notifications. */
 	setPush(subscription: PushSubscriptionData | null): Promise<void>;
+	/** A session's notification was taken back (issue 827). Not an Engine listener, so it is part of this. */
+	onNoticeCleared(listener: (session: string) => void): () => void;
 }
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */

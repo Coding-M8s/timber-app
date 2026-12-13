@@ -199,7 +199,7 @@ function storedVapid(value: unknown): VapidKeys | null | undefined {
 /** Whether two subscriptions are the same, both null counting. */
 export function sameSubscription(a: PushSubscriptionData | null | undefined, b: PushSubscriptionData | null | undefined): boolean {
 	if (a == null || b == null) return a == null && b == null;
-	return a.endpoint === b.endpoint && a.p256dh === b.p256dh && a.auth === b.auth;
+	return a.endpoint === b.endpoint && a.p256dh === b.p256dh && a.auth === b.auth && (a.clears === true) === (b.clears === true);
 }
 
 /** A stored revoked phone, or null when a field is missing or of the wrong kind. */

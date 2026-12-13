@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { messageOf } from "../shared/error-message";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { PhonePlatform } from "./platform";
-import { type PushSync, disablePush, enablePush, syncPush, toggleAction, toggled } from "./push-sync";
+import { type PushSync, closeNotice, closeUnheld, disablePush, enablePush, syncPush, toggleAction, toggled } from "./push-sync";
 import { type PushView, pushRow } from "./push-state";
 
 /**
@@ -21,6 +21,20 @@ export function usePush(platform: PhonePlatform, engine: () => PhoneEngine | nul
 		let live = true;
 		void syncPush(current, platform.push).then(next => live && setKnown(next));
 		return () => void (live = false);
+	}, [connected, demo, platform]);
+
+	// A notification the desktop took back goes from this phone too, and one it no longer holds goes when the page comes
+	// back to the front (issue 827), whether or not it notifies.
+	useEffect(() => {
+		const current = engine();
+		if (!connected || demo || current === null) return;
+		const stop = current.onNoticeCleared(session => void closeNotice(platform.push, session));
+		const visible = () => void (document.visibilityState === "visible" && closeUnheld(current, platform.push));
+		document.addEventListener("visibilitychange", visible);
+		return () => {
+			stop();
+			document.removeEventListener("visibilitychange", visible);
+		};
 	}, [connected, demo, platform]);
 
 	const onToggle = useCallback(() => {

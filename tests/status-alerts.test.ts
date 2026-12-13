@@ -331,3 +331,90 @@ describe("a session's tasks, told once", () => {
 		expect(waiting.changed(at("working", child("b", "blocked")), away, all, 0)).toEqual([withdraw()]);
 	});
 });
+
+describe("a session that was seen (issue 827)", () => {
+	const needs = change({ status: status("blocked") });
+	const other = (id: string, more: Partial<TerminalSession> = {}) => change(more, id);
+
+	test("seen withdraws a shown notification, only that session's, and drops a waiting one", () => {
+		const alerts = createStatusAlerts(10_000);
+		alerts.changed(working, away, all, 0);
+		alerts.changed(other("t", { status: status("working") }), away, all, 0);
+		alerts.changed(needs, away, all, 0);
+		alerts.changed(other("t", { status: status("blocked") }), away, all, 0);
+		expect(alerts.seen("s")).toEqual([withdraw("s")]);
+		// Nothing more to withdraw the second time, and an unknown id does nothing.
+		expect(alerts.seen("s")).toEqual([]);
+		expect(alerts.seen("nobody")).toEqual([]);
+		// The other session's notification is still its own: review leaves it be.
+		expect(alerts.review(away, all, 1000)).toEqual([]);
+		alerts.changed(working, away, all, 1000);
+		alerts.changed(needs, away, all, 2000);
+		expect(alerts.nextDue()).toBe(10_000);
+		expect(alerts.seen("s")).toEqual([]);
+		expect(alerts.nextDue()).toBeNull();
+		expect(alerts.review(away, all, 20_000)).toEqual([]);
+	});
+
+	test("a seen session is not told about again while its status holds, but is when it moves away and back", () => {
+		const alerts = createStatusAlerts(0);
+		alerts.changed(working, away, all, 0);
+		alerts.changed(needs, away, all, 0);
+		alerts.seen("s");
+		expect(alerts.changed(needs, away, all, 1000)).toEqual([]);
+		expect(alerts.review(away, all, 2000)).toEqual([]);
+		expect(alerts.held()).toEqual([]);
+		alerts.changed(working, away, all, 3000);
+		expect(alerts.changed(needs, away, all, 4000)).toEqual([show("Codex needs you", "In feat-github-issue-lookup: Needs you")]);
+		expect(alerts.held()).toEqual(["s"]);
+	});
+
+	test("held lists the marked sessions that need you and were not seen, whatever was shown", () => {
+		const alerts = createStatusAlerts(0);
+		const off: AlertSettings = { ...all, notify: false };
+		alerts.changed(working, away, off, 0);
+		alerts.changed(other("t", { status: status("working") }), away, off, 0);
+		alerts.changed(other("u", { kind: "terminal" }), away, off, 0);
+		alerts.changed(other("v", { status: status("working") }), away, off, 0);
+		alerts.changed(needs, away, off, 0);
+		alerts.changed(other("t", { status: status("blocked") }), away, off, 0);
+		alerts.changed(other("u", { kind: "terminal", state: { kind: "running" } }), away, off, 0);
+		alerts.changed(other("v", { status: status("done") }), away, off, 0);
+		expect(alerts.held()).toEqual(["s", "t"]);
+		alerts.seen("t");
+		expect(alerts.held()).toEqual(["s"]);
+		alerts.changed(other("s", { state: { kind: "exited", exitCode: 0, signal: null } }), away, off, 0);
+		expect(alerts.held()).toEqual([]);
+	});
+
+	test("held lists a session whose Done notification is out, until it is seen (issue 825)", () => {
+		const alerts = createStatusAlerts(0);
+		alerts.changed(working, away, all, 0);
+		expect(alerts.changed(other("s", { status: status("done") }), away, all, 0)).toMatchObject([{ kind: "show" }]);
+		expect(alerts.held()).toEqual(["s"]);
+		alerts.seen("s");
+		expect(alerts.held()).toEqual([]);
+	});
+
+	test("the runner passes seen on, and cancels the timer of a waiting alert", () => {
+		const acted: AlertAction[] = [];
+		const timers: unknown[] = [];
+		const runner = createAlertRunner({
+			attention: () => away, settings: () => all, act: action => acted.push(action), now: () => 0, interval: 10_000,
+			setTimer: () => timers.push(1) && timers.length, clearTimer: () => void timers.pop(),
+		});
+		runner.changed(working);
+		runner.changed(needs);
+		expect(acted).toEqual([show("Codex needs you", "In feat-github-issue-lookup: Needs you")]);
+		runner.seen("s");
+		expect(acted.at(-1)).toEqual(withdraw());
+		expect(runner.held()).toEqual([]);
+		runner.changed(working);
+		runner.changed(needs);
+		runner.seen("s");
+		expect(timers).toEqual([]);
+		runner.stop();
+		runner.seen("s");
+		expect(acted).toHaveLength(2);
+	});
+});

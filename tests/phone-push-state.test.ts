@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { BrowserPush } from "../src/phone/platform";
-import { DESKTOP_OFF_REASON, NEEDS_HOME_SCREEN, NEEDS_HTTPS, NO_PUSH, PUSH_BLOCKED, type PushFacts, pushAvailabilityOf, pushRow, resubscribeStep } from "../src/phone/push-state";
-import { disablePush, enablePush, stopPush, syncPush, toggleAction, toggled } from "../src/phone/push-sync";
+import { DESKTOP_OFF_REASON, NEEDS_HOME_SCREEN, NEEDS_HTTPS, NO_PUSH, PUSH_BLOCKED, type PushFacts, closeNotices, pushAvailabilityOf, pushRow, resubscribeStep, takesClears } from "../src/phone/push-state";
+import { closeNotice, closeUnheld, disablePush, enablePush, stopPush, syncPush, toggleAction, toggled } from "../src/phone/push-sync";
 import type { PushState, PushSubscriptionData } from "../src/shared/phone/push";
 
-const state = (change: Partial<PushState> = {}): PushState => ({ key: "K1", enabled: true, subscribed: false, ...change });
+const state = (change: Partial<PushState> = {}): PushState => ({ key: "K1", enabled: true, subscribed: false, held: [], ...change });
 const data: PushSubscriptionData = { endpoint: "https://push.example/abc", p256dh: "p", auth: "a" };
 
 /** An Android phone in Chrome over the HTTPS address, where notifications work. */
@@ -92,6 +92,8 @@ describe("what a connect does with a held subscription", () => {
 /** A phone's push with a subscription it can hold, recording what was done. */
 function fakePush(held: { data: PushSubscriptionData; key: string } | null, permission = "granted", available = true) {
 	const log: string[] = [];
+	/** The sessions it was asked to close the notifications of. */
+	const cleared: string[] = [];
 	let current = held;
 	const push: BrowserPush = {
 		availability: () => available ? { ok: true } : { ok: false, reason: "no", steps: [] },
@@ -108,8 +110,11 @@ function fakePush(held: { data: PushSubscriptionData; key: string } | null, perm
 		},
 		takeOpenedSession: async () => null,
 		onOpenSession: () => () => undefined,
+		clearNotices: async clears => {
+			for (const session of ["s1", "s2", "s3"]) if (clears(session)) cleared.push(session);
+		},
 	};
-	return { push, log };
+	return { push, log, cleared };
 }
 
 function fakeEngine(answer: PushState, fail = false) {
@@ -229,5 +234,84 @@ describe("a tap on the switch", () => {
 		expect(toggled({ state: state(), held: false }, true)).toEqual({ held: true, state: state({ subscribed: true }) });
 		expect(toggled({ state: state({ subscribed: true }), held: true }, false)).toEqual({ held: false, state: state({ subscribed: false }) });
 		expect(toggled({ state: null, held: false }, true)).toEqual({ held: true, state: null });
+	});
+});
+
+describe("which push services take a clear (issue 827)", () => {
+	test("only Google's, where Chromium browsers on Android push through", () => {
+		expect(takesClears("https://fcm.googleapis.com/fcm/send/abc")).toBe(true);
+		for (const endpoint of [
+			"https://web.push.apple.com/abc", "https://updates.push.services.mozilla.com/wpush/v2/abc", "https://push.example/abc",
+			"https://fcm.googleapis.com.evil.example/abc", "https://evilfcm.googleapis.com/abc", "https://example.com/fcm.googleapis.com",
+			"http://fcm.googleapis.com/abc", "https://user@fcm.googleapis.com.evil.example/", "not a url", "",
+		]) expect(takesClears(endpoint)).toBe(false);
+	});
+});
+
+describe("closing what a phone shows (issue 827)", () => {
+	const shown = (session: unknown) => {
+		const item = { data: { session } as unknown, closed: false, close() { item.closed = true; } };
+		return item;
+	};
+	const registration = (items: ReturnType<typeof shown>[], tags: (string | undefined)[] = []) => ({
+		getNotifications: async (filter?: { tag?: string }) => {
+			tags.push(filter?.tag);
+			return items;
+		},
+	});
+
+	test("closes the notifications whose session matches, reading them without a tag, and leaves the others and test ones", async () => {
+		const items = [shown("s1"), shown("s2"), shown(null), shown(""), shown(7), shown("s1")];
+		const tags: (string | undefined)[] = [];
+		await closeNotices(registration(items, tags), session => session === "s1");
+		expect(items.map(item => item.closed)).toEqual([true, false, false, false, false, true]);
+		expect(tags).toEqual([undefined]);
+	});
+
+	test("closes nothing when no session matches, and never throws", async () => {
+		const items = [shown("s1")];
+		await closeNotices(registration(items), () => false);
+		expect(items[0]!.closed).toBe(false);
+		await closeNotices({ getNotifications: () => Promise.reject(new Error("no")) }, () => true);
+		const broken = { data: { session: "s1" }, close: () => { throw new Error("no"); } };
+		const other = shown("s1");
+		await closeNotices({ getNotifications: async () => [broken, other] }, () => true);
+		expect(other.closed).toBe(true);
+	});
+
+	test("a cleared notice closes only that session's, and any failure is swallowed", async () => {
+		const { push, cleared } = fakePush(null);
+		await closeNotice(push, "s2");
+		expect(cleared).toEqual(["s2"]);
+		await closeNotice({ ...push, clearNotices: () => Promise.reject(new Error("no")) }, "s2");
+	});
+
+	test("coming back reads what the desktop holds and closes every session not in it, even with notifications off on the desktop", async () => {
+		const { push, cleared } = fakePush({ data, key: "K1" });
+		await closeUnheld(fakeEngine(state({ held: ["s2"], enabled: false })), push);
+		expect(cleared).toEqual(["s1", "s3"]);
+	});
+
+	test("with the desktop silent, or no way to show notifications here, closes nothing", async () => {
+		const { push, cleared } = fakePush({ data, key: "K1" });
+		await closeUnheld({ readPush: () => Promise.reject(new Error("no")) }, push);
+		const unavailable = fakePush(null, "granted", false);
+		await closeUnheld(fakeEngine(state()), unavailable.push);
+		// A desktop still starting does not know its kept sessions, so nothing is taken for old.
+		await closeUnheld(fakeEngine(state({ held: null })), push);
+		expect(cleared).toEqual([]);
+		expect(unavailable.cleared).toEqual([]);
+	});
+
+	test("every connect closes what the desktop no longer holds, and keeps what it holds", async () => {
+		const { push, cleared } = fakePush({ data, key: "K1" });
+		await syncPush(fakeEngine(state({ held: ["s1"] })), push);
+		expect(cleared).toEqual(["s2", "s3"]);
+		const off = fakePush(null);
+		await syncPush(fakeEngine(state({ enabled: false, held: [] })), off.push);
+		expect(off.cleared).toEqual(["s1", "s2", "s3"]);
+		const silent = fakePush({ data, key: "K1" });
+		await syncPush({ readPush: () => Promise.reject(new Error("no")), setPush: async () => undefined }, silent.push);
+		expect(silent.cleared).toEqual([]);
 	});
 });

@@ -51,6 +51,7 @@ export function demoTerminals(
 			return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 		},
 		unsubscribeTerminal: () => undefined,
+		seeTerminal: () => undefined,
 		widenTerminal(id, cols) {
 			const before = engine.terminalSize(id);
 			engine.widenTerminal(id, cols);
@@ -70,7 +71,8 @@ export function demoTerminals(
 /** The demo sends no notifications: the desktop's switch reads off, and turning one on says why not. */
 export function demoPush(): PhonePush {
 	return {
-		readPush: async () => ({ key: "", enabled: false, subscribed: false }),
+		readPush: async () => ({ key: "", enabled: false, subscribed: false, held: null }),
 		setPush: () => Promise.reject(new Error("The demo sends no notifications.")),
+		onNoticeCleared: () => () => undefined,
 	};
 }

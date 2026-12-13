@@ -2,7 +2,7 @@ import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import { dictationAvailable, transcriptsOf } from "./dictation";
-import { PUSH_BLOCKED, type PushAvailability, pushAvailabilityOf } from "./push-state";
+import { PUSH_BLOCKED, type PushAvailability, closeNotices, pushAvailabilityOf, takesClears } from "./push-state";
 
 /** A value the phone keeps for itself, as text. */
 export interface TextSizeStore {
@@ -94,6 +94,11 @@ export interface BrowserPush {
 	enable(key: string): Promise<PushSubscriptionData>;
 	/** Unsubscribe, if subscribed. */
 	disable(): Promise<void>;
+	/**
+	 * Close this phone's notifications whose session `clears` picks (issue 827), using the worker already registered:
+	 * it never registers one. Best effort: never throws.
+	 */
+	clearNotices(clears: (session: string) => boolean): Promise<void>;
 	/** The session a tapped notification saved for the page, taken once; null when none. */
 	takeOpenedSession(): Promise<string | null>;
 	/** Hears a tapped notification's session while the page is open. Answers a function that stops it. */
@@ -271,7 +276,9 @@ const dataOf = (subscription: PushSubscription): PushSubscriptionData => {
 	const p256dh = subscription.getKey("p256dh");
 	const auth = subscription.getKey("auth");
 	if (p256dh === null || auth === null) throw new Error("This phone's push subscription has no keys.");
-	return { endpoint: subscription.endpoint, p256dh: b64url(new Uint8Array(p256dh)), auth: b64url(new Uint8Array(auth)) };
+	const data = { endpoint: subscription.endpoint, p256dh: b64url(new Uint8Array(p256dh)), auth: b64url(new Uint8Array(auth)) };
+	// Says that this phone's worker takes a clear push, and only where the push service allows one (issue 827).
+	return takesClears(subscription.endpoint) ? { ...data, clears: true } : data;
 };
 
 /** The browser's web push: the service worker at sw.js, and a subscription made only by `enable`. */
@@ -295,6 +302,15 @@ function browserPush(): BrowserPush {
 		},
 		async disable() {
 			await (await heldSubscription())?.unsubscribe();
+		},
+		async clearNotices(clears) {
+			try {
+				if (!pushAvailable()) return;
+				const registration = await navigator.serviceWorker.getRegistration("./");
+				if (registration !== undefined) await closeNotices(registration, clears);
+			} catch {
+				// Left as it is.
+			}
 		},
 		async takeOpenedSession() {
 			if (typeof caches === "undefined" || inDemo()) return null;

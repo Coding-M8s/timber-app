@@ -62,6 +62,8 @@ export interface SocketEngineOptions {
 	readTimeoutMs?: number;
 	/** How long a write may wait: hooks, signing, and a push can take long, and the window gives them no limit. Longer than the desktop's own limits, so the desktop answers first. */
 	writeTimeoutMs?: number;
+	/** This phone shows a session (issue 827), told at once and even when not connected, so the page closes that session's notifications here too. */
+	onSeen?: (session: string) => void;
 }
 
 export const NOT_CONNECTED = "Not connected to Timber.";
@@ -98,7 +100,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
-		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(),
+		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(), noticeCleared: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -306,6 +308,14 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		subscribeTerminal: id => call("subscribeTerminal", id) as ReturnType<PhoneEngine["subscribeTerminal"]>,
 		unsubscribeTerminal: id => void call("unsubscribeTerminal", id).catch(() => undefined),
 		widenTerminal: (id, cols) => void call("widenTerminal", { id, cols }).catch(() => undefined),
+		seeTerminal: id => {
+			try {
+				options.onSeen?.(id);
+			} catch {
+				// A page that cannot close its own notifications does not keep the desktop from hearing.
+			}
+			void call("seeTerminal", id).catch(() => undefined);
+		},
 		onTerminalOutput: listener => listen("terminalOutput", listener),
 		onTerminalSize: listener => listen("terminalSize", listener),
 		onShownAsked: listener => listen("shownAsked", listener),
@@ -348,6 +358,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onFetchChanged: listener => listen("fetchChanged", listener),
 		readPush: () => call("readPush") as ReturnType<PhoneEngine["readPush"]>,
 		setPush: subscription => write("setPush", subscription) as ReturnType<PhoneEngine["setPush"]>,
+		onNoticeCleared: listener => listen("noticeCleared", ({ session }) => listener(session)),
 	};
 }
 
@@ -385,6 +396,10 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 	terminalSize: data => readTerminalSize(data),
 	fetchChanged: data => readRepositoryFetch(data),
 	shownAsked: data => readShownAsked(data),
+	noticeCleared: data => {
+		const session = (data as { session?: unknown } | null)?.session;
+		return typeof session === "string" && session !== "" ? { session } : null;
+	},
 };
 
 /** A fetch failure as the desktop sends it: one of the three kinds, what Git said, and when. */

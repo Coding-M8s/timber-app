@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OPEN_CACHE, OPEN_REQUEST, noticeFor, sessionOf, tapStep } from "../src/phone/push-notice";
+import { OPEN_CACHE, OPEN_REQUEST, noticeFor, pushStep, sessionOf, tapStep, withSession } from "../src/phone/push-notice";
 import type { PhonePushPayload } from "../src/shared/phone/push";
 
 const payload = (change: Partial<PhonePushPayload> = {}): string => JSON.stringify({ v: 1, title: "Claude Code", body: "needs you in timber", session: "s1", ...change });
@@ -45,6 +45,33 @@ describe("a push's notification", () => {
 		const notice = noticeFor(payload({ title: "", session: "" }));
 		expect(notice.title).toBe("Timber");
 		expect(notice.options.data).toEqual({ session: null });
+	});
+});
+
+describe("a push that takes a notification back (issue 827)", () => {
+	test("a readable clear for a session closes that session's notifications and shows nothing", () => {
+		expect(pushStep(payload({ clear: true } as Partial<PhonePushPayload>))).toEqual({ kind: "clear", session: "s1" });
+	});
+
+	test("anything else still shows a notification, as before", () => {
+		for (const text of [payload(), payload({ session: null }), payload({ clear: false } as never), payload({ clear: "true" } as never), payload({ clear: 1 } as never), null, "", "not json", "null"]) {
+			expect(pushStep(text)).toEqual({ kind: "show", notice: noticeFor(text) });
+		}
+	});
+
+	test("a clear with no session, an empty one, or one that is not text shows the generic notice, never nothing", () => {
+		for (const session of [null, "", 7]) {
+			const step = pushStep(payload({ clear: true, session } as never));
+			expect(step.kind).toBe("show");
+		}
+		expect(pushStep(JSON.stringify({ v: 2, title: "t", body: "b", session: "s1", clear: true })).kind).toBe("show");
+		expect(pushStep(JSON.stringify({ v: 1, clear: true, session: "s1" })).kind).toBe("show");
+	});
+
+	test("only the notifications of that session are picked to close", () => {
+		const shown = [{ data: { session: "s1" } }, { data: { session: "s2" } }, { data: { session: null } }, { data: null }, { data: { session: "" } }, { data: { session: "s1" } }];
+		expect(withSession(shown, "s1")).toEqual([shown[0]!, shown[5]!]);
+		expect(withSession(shown, "s3")).toEqual([]);
 	});
 });
 

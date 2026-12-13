@@ -44,6 +44,10 @@ export interface BellLimiter {
 	 * records nothing) or when this session's last bell was less than the interval ago: such a bell is dropped, not delayed.
 	 */
 	rang(session: Pick<TerminalSession, "id" | "name" | "path">, wanted: boolean, now: number): StatusNotice | null;
+	/** The person saw this session, or its notifications were taken back (issue 827). Answers whether a bell of it was not seen until now. */
+	seen(id: string): boolean;
+	/** The sessions whose bell was not seen, so a phone keeps their notifications (issue 827). */
+	held(): string[];
 	/** A session changed. One that is gone is forgotten. */
 	changed(change: TerminalChange): void;
 }
@@ -51,17 +55,23 @@ export interface BellLimiter {
 /** At most one bell per session in `interval` milliseconds (issue 825). The notice holds only the session's name and its worktree's folder, never terminal output. */
 export function createBellLimiter(interval: number = NOTICE_INTERVAL_MILLISECONDS): BellLimiter {
 	const last = new Map<string, number>();
+	const unseen = new Set<string>();
 	return {
 		rang(session, wanted, now) {
 			if (!wanted) return null;
 			const before = last.get(session.id);
 			if (before !== undefined && now - before < interval) return null;
 			last.set(session.id, now);
+			unseen.add(session.id);
 			return describeBell(session);
 		},
 		changed(change) {
-			if (change.session === null) last.delete(change.id);
+			if (change.session !== null) return;
+			last.delete(change.id);
+			unseen.delete(change.id);
 		},
+		seen: id => unseen.delete(id),
+		held: () => [...unseen],
 	};
 }
 
@@ -88,6 +98,14 @@ export interface PhonePusher {
 	 * phones setting are on, and a bell also needs its own switch. A bell is sent as one, with its own topic. Never throws.
 	 */
 	notify(notice: StatusNotice, kind?: "bell"): Promise<void>;
+	/**
+	 * Take back the push about this session (issue 827), because it was seen or no longer needs the person. Only a phone
+	 * that was sent that alert and declared that its worker takes clears gets one, and one clear takes back all of the
+	 * session's alerts, its bell too. Does nothing unless Let phones connect and a Notify phones setting are on, for a revoked phone, or after `stop`. Never throws.
+	 */
+	clear(session: string): Promise<void>;
+	/** Send nothing more, for quitting: the sessions may live on in the session host, so quitting takes nothing back. */
+	stop(): void;
 	/** Push one phone a test, whether or not Notify phones is on. Throws, in plain words, why it did not arrive. */
 	test(id: string): Promise<void>;
 }
@@ -124,9 +142,42 @@ export function createPhonePush(options: PhonePushOptions): PhonePusher {
 		}
 	}
 
+	/**
+	 * The phones each session's alerts were sent to, with the topic its clear goes to, kept so only they are sent it.
+	 * Memory only: a restart forgets.
+	 */
+	const alerted = new Map<string, Map<string, string>>();
+	/** The end of each session's last operation, so one session's alerts and clears go out in order. */
+	const lines = new Map<string, Promise<void>>();
+	let stopped = false;
+
+	/** Run an operation of one session after the ones before it, whatever they did. */
+	function inOrder(session: string, operation: () => Promise<void>): Promise<void> {
+		const run = (lines.get(session) ?? Promise.resolve()).then(operation);
+		const line = run.catch(() => {});
+		lines.set(session, line);
+		void line.then(() => {
+			if (lines.get(session) === line) lines.delete(session);
+		});
+		return run;
+	}
+
+	/** Tell the log, without the endpoint, why a push did not arrive. */
+	function warnOf(outcome: Awaited<ReturnType<typeof sendTo>>): void {
+		if (typeof outcome === "object") warn(`Timber could not push a phone: ${outcome.failed}`);
+		else if (outcome === "refused") warn("A phone's push service refused this desktop's token (403).");
+	}
+
+	/** Keep that this phone was sent an alert. One clear takes back every alert of a session, to Needs you's or Done's topic before a bell's. */
+	function keepAlerted(session: string, id: string, topic: string): void {
+		const topics = alerted.get(session) ?? new Map<string, string>();
+		if (topic === session || !topics.has(id)) topics.set(id, topic);
+		alerted.set(session, topics);
+	}
+
 	return {
-		async notify(notice, kind) {
-			const wanted = () => phonesNotified(pairing) && (kind !== "bell" || pairing.notifyBell());
+		notify: (notice, kind) => inOrder(notice.session, async () => {
+			const wanted = () => !stopped && phonesNotified(pairing) && (kind !== "bell" || pairing.notifyBell());
 			if (!wanted()) return;
 			const payload: PhonePushPayload = { v: 1, title: notice.title, body: notice.body, session: notice.session, ...kind === undefined ? {} : { kind } };
 			// A bell has its own topic, so it never replaces a Needs you push for the same session that the phone has not shown yet.
@@ -138,9 +189,24 @@ export function createPhonePush(options: PhonePushOptions): PhonePusher {
 				const subscription = pairing.pushTargets().find(each => each.id === id)?.subscription;
 				if (subscription === undefined) return;
 				const outcome = await sendTo(id, subscription, payload, topic);
-				if (typeof outcome === "object") warn(`Timber could not push a phone: ${outcome.failed}`);
-				else if (outcome === "refused") warn("A phone's push service refused this desktop's token (403).");
+				warnOf(outcome);
+				if (outcome === "sent") keepAlerted(notice.session, id, topic);
 			}));
+		}).catch(error => warn(`Timber could not push the phones: ${error instanceof Error ? error.message : String(error)}`)),
+		clear: session => inOrder(session, async () => {
+			const topics = alerted.get(session);
+			alerted.delete(session);
+			if (topics === undefined || stopped || !phonesNotified(pairing)) return;
+			const payload: PhonePushPayload = { v: 1, clear: true, title: "Timber", body: "Seen.", session };
+			// The same topic as the alert, so one the phone never got is replaced and not shown late.
+			await Promise.all(pairing.pushTargets().map(async ({ id, subscription }) => {
+				const topic = topics.get(id);
+				if (topic !== undefined && subscription.clears === true) warnOf(await sendTo(id, subscription, payload, topic));
+			}));
+		}).catch(error => warn(`Timber could not take back a phone's notification: ${error instanceof Error ? error.message : String(error)}`)),
+		stop() {
+			stopped = true;
+			alerted.clear();
 		},
 		async test(id) {
 			if (!pairing.enabled()) throw new Error("Let phones connect is off.");

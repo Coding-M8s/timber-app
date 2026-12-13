@@ -53,6 +53,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Review round.** One round of a Timber review of a branch, kept on
   `refs/timber/reviews/<branch>`. A round not seen yet shows a `review 3` chip
   on the worktree's row. src/shared/review-rounds.ts.
+- **Seen (a session).** The person looked at a session that needs them: its
+  chip came to show in the focused window, or a phone showed it. Its
+  notification then goes from the desktop and every phone until the session's
+  status moves again. `seen` in src/shared/status-notices.ts. Not a seen
+  review round, which is kept with the settings.
 - **Session, chip.** A session is one process in a pseudo terminal in a
   worktree: a terminal, an agent, Timber, an editor, or a multiplexer. Its
   chip is its tab in the Workspace panes, and the docs often say "chip" for

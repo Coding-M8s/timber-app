@@ -77,6 +77,51 @@ export function resubscribeStep(state: PushState, held: { key: string } | null, 
 	return state.enabled ? "send" : "none";
 }
 
+/**
+ * Whether this push service takes a push that shows nothing (issue 827): only Google's, which Chromium browsers on
+ * Android use and which allows a limited number. Apple revokes a subscription after a push that shows nothing, and
+ * Mozilla's behavior is not known, so those and anything else are sent none.
+ */
+export function takesClears(endpoint: string): boolean {
+	try {
+		const url = new URL(endpoint);
+		return url.protocol === "https:" && url.hostname === "fcm.googleapis.com";
+	} catch {
+		return false;
+	}
+}
+
+/** The session in a notification's data, or null. The worker has its own (push-notice.ts), which the page must not import. */
+function sessionIn(data: unknown): string | null {
+	const session = typeof data === "object" && data !== null ? (data as { session?: unknown }).session : null;
+	return typeof session === "string" && session !== "" ? session : null;
+}
+
+/** The part of a service worker registration that lists and closes what it shows. */
+export interface ShownNotices {
+	getNotifications(): Promise<{ data: unknown; close(): void }[]>;
+}
+
+/**
+ * Close the notifications whose session `clears` picks (issue 827). They are read without a tag, since the tag is not
+ * reliable on every phone, and a test notification, which has no session, stays. Best effort: never throws.
+ */
+export async function closeNotices(registration: ShownNotices, clears: (session: string) => boolean): Promise<void> {
+	try {
+		for (const notice of await registration.getNotifications()) {
+			const session = sessionIn(notice.data);
+			if (session === null || !clears(session)) continue;
+			try {
+				notice.close();
+			} catch {
+				// One that cannot be closed does not keep the others.
+			}
+		}
+	} catch {
+		// Left as it is.
+	}
+}
+
 /** What the Settings screen draws and does for "Notify this phone". */
 export interface PushView {
 	/** The Settings row. */

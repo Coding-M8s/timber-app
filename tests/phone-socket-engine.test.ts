@@ -44,7 +44,7 @@ const texted: ChangedFileTextResult = { outcome: "read", text: "one\ntwo\n" };
 const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed, readChangedFile: texted,
-	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null, answerShown: null,
+	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null, answerShown: null, seeTerminal: null,
 	readPullSetting: { ask: true, skip: [] },
 	readShowIgnoredFiles: true,
 	listWorktreeFolder: { outcome: "listed", folder: "", entries: [], more: 0 },
@@ -67,7 +67,7 @@ const answers: Record<string, unknown> = {
 	searchIssues: { ok: true, outcome: "found", issues: [], truncated: false },
 	listBranches: [{ selector: "origin/foo", kind: "remote" }],
 	openWorktree: { outcome: "cancelled" },
-	readPush: { key: "K1", enabled: true, subscribed: false }, setPush: null,
+	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -202,7 +202,7 @@ describe("the page's Engine over the secure socket", () => {
 		asked.length = 0;
 		methodsAsked.length = 0;
 		const subscription = { endpoint: "https://push.example/a", p256dh: "p", auth: "a" };
-		expect(await engine.readPush()).toEqual({ key: "K1", enabled: true, subscribed: false });
+		expect(await engine.readPush()).toEqual({ key: "K1", enabled: true, subscribed: false, held: ["s9"] });
 		await engine.setPush(subscription);
 		await engine.setPush(null);
 		expect(methodsAsked).toEqual(["readPush", "setPush", "setPush"]);
@@ -562,6 +562,23 @@ describe("live events (issue 452)", () => {
 		engine.close();
 	});
 
+	test("a cleared notice is heard through onNoticeCleared with its session, and one with no session is dropped (issue 827)", async () => {
+		const { engine, tell } = await connected();
+		const heard: string[] = [];
+		const stop = engine.onNoticeCleared(session => heard.push(session));
+		tell({ event: "noticeCleared", data: { session: "s1" } });
+		tell({ event: "noticeCleared", data: { session: 7 } });
+		tell({ event: "noticeCleared", data: { session: "" } });
+		tell({ event: "noticeCleared", data: null });
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		expect(heard).toEqual(["s1"]);
+		stop();
+		tell({ event: "noticeCleared", data: { session: "s2" } });
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		expect(heard).toEqual(["s1"]);
+		engine.close();
+	});
+
 	test("malformed or unknown events are dropped, and answers still arrive", async () => {
 		const { engine, tell } = await connected();
 		const heard: unknown[] = [];
@@ -617,6 +634,19 @@ describe("terminals (issue 450)", () => {
 		expect(methodsAsked).toEqual(["widenTerminal", "widenTerminal"]);
 		expect(asked).toEqual([{ id: "s1", cols: 140 }, { id: "s1", cols: null }]);
 		engine.close();
+	});
+
+	test("seeing a session asks seeTerminal with the id, and never rejects when the desktop cannot be reached (issue 827)", async () => {
+		const { engine } = await connected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		engine.seeTerminal("s1");
+		await until(() => methodsAsked.length === 1);
+		expect(methodsAsked).toEqual(["seeTerminal"]);
+		expect(asked).toEqual(["s1"]);
+		engine.close();
+		expect(() => engine.seeTerminal("s1")).not.toThrow();
+		await Bun.sleep(20);
 	});
 
 	test("typing while not connected goes nowhere and is never sent later", async () => {

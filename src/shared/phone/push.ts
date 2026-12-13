@@ -15,6 +15,13 @@ export interface PushSubscriptionData {
 	p256dh: string;
 	/** The browser's auth secret, 16 bytes, base64url. */
 	auth: string;
+	/**
+	 * The phone's worker can take a clear push (issue 827): one that closes a
+	 * notification and shows none. Only a phone that says so is sent one, since
+	 * a worker from before it would show any push it does not know as "An agent
+	 * needs you." Absent when it does not.
+	 */
+	clears?: true;
 }
 
 /** What `readPush` answers a phone. */
@@ -25,6 +32,13 @@ export interface PushState {
 	enabled: boolean;
 	/** Whether the desktop holds a subscription for this phone. */
 	subscribed: boolean;
+	/**
+	 * The sessions with something the person has not seen (issue 827), by the desktop's own view: they need the person
+	 * now, were pushed as Done, or rang their bell. A phone closes
+	 * every notification of a session not in it, so one it missed being told about still goes. Null while the desktop
+	 * starts and does not know its kept sessions yet: the phone then closes none.
+	 */
+	held: string[] | null;
 }
 
 /** What one push carries, inside the push service's encryption. */
@@ -40,6 +54,11 @@ export interface PhonePushPayload {
 	 * Anything else a payload holds here is read as absent.
 	 */
 	kind?: "bell";
+	/**
+	 * Set on a push that takes a notification back (issue 827): the worker closes the notifications of `session` and
+	 * shows none. `title` and `body` are plain words for a worker that shows it anyway.
+	 */
+	clear?: true;
 }
 
 /** The longest endpoint taken. Real ones are a few hundred characters. */
@@ -51,7 +70,7 @@ const MAX_ENDPOINT = 2048;
  * auth secret. Throws with the reason, for `checked` in ./methods.ts.
  */
 export function readPushSubscription(params: unknown): PushSubscriptionData {
-	const { endpoint, p256dh, auth } = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
+	const { endpoint, p256dh, auth, clears } = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
 	if (typeof endpoint !== "string" || endpoint.length > MAX_ENDPOINT) throw new Error("A push subscription needs its endpoint.");
 	let url: URL;
 	try {
@@ -64,7 +83,8 @@ export function readPushSubscription(params: unknown): PushSubscriptionData {
 	if (key === null || key.length !== 65 || key[0] !== 4) throw new Error("A push subscription's p256dh key must be an uncompressed P-256 key.");
 	const secret = typeof auth === "string" ? fromB64url(auth) : null;
 	if (secret === null || secret.length !== 16) throw new Error("A push subscription's auth secret must be 16 bytes.");
-	return { endpoint, p256dh: p256dh as string, auth: auth as string };
+	const subscription: PushSubscriptionData = { endpoint, p256dh: p256dh as string, auth: auth as string };
+	return clears === true ? { ...subscription, clears: true } : subscription;
 }
 
 /** `setPush`'s params: a subscription, or null to stop this phone's notifications. */

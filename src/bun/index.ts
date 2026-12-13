@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
 import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
-import { type Attention, assumedAttention } from "../shared/attention";
+import { type Attention, assumedAttention, openedSession } from "../shared/attention";
 import { type ForcePushMarks, withForcePushes } from "../shared/git-fetch";
 import type { Repository } from "../shared/model";
 import type { BotList } from "../shared/bots";
@@ -680,14 +680,33 @@ const phonePush = createPhonePush({
 	onChange: () => tellPhones(),
 	shows: async (id, session) => (await phoneBridge?.shows(id, session)) ?? false,
 });
+/** Set at quit: the runner's own withdrawals then take nothing back, since the sessions may live on in the session host. */
+let phoneQuitting = false;
+const phoneBells = createBellLimiter();
+/** Take a session's notifications back from every phone, its bell's too (issue 827): a phone closes them by the session. */
+function takeBackFromPhones(session: string): void {
+	phoneBells.seen(session);
+	tellPhone("noticeCleared", { session });
+	void phonePush.clear(session).catch(error => console.warn(`Could not take back a phone's notification: ${messageOf(error)}`));
+}
 const phoneAlerts = createAlertRunner({
 	attention: () => ({ ...attention, focused: false }),
 	settings: () => phoneAlertSettings(phonePairing),
 	act: action => {
 		if (action.kind === "show") void phonePush.notify(action.notice).catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
+		// A notification that no longer holds, seen anywhere or not needing the person, goes from every phone (issue 827).
+		if (action.kind === "withdraw" && !phoneQuitting) takeBackFromPhones(action.session);
 	},
 });
-const phoneBells = createBellLimiter();
+/** False until the sessions the host kept were taken over at launch: before that a phone must not take a waiting session's alert for an old one. */
+let keptSessionsKnown = false;
+/** The person looked at this session, on the desktop or on a phone: its notification goes from the desktop and from every phone (issue 827). */
+function seeSession(id: string): void {
+	alerts.seen(id);
+	phoneAlerts.seen(id);
+	// A bell is no status, so the runner knows nothing of it: one not taken back with an alert above goes here.
+	if (phoneBells.seen(id)) takeBackFromPhones(id);
+}
 function applyAlertPreferences(saved: Preferences): void {
 	alertSettings = settingsForAlerts(saved);
 	alerts.review();
@@ -710,6 +729,9 @@ const shutdown = createShutdown({
 	stopUsage: () => usage.stopAll(),
 	stopAlerts: () => {
 		alerts.stop();
+		// First, so quitting takes nothing back: the sessions may live on in the session host.
+		phonePush.stop();
+		phoneQuitting = true;
 		phoneAlerts.stop();
 	},
 	stopTypedWatch: () => stopTypedWatch(),
@@ -1281,11 +1303,14 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			terminalDrawn: ({ id, seq }) => terminals.drawn(id, seq),
 			attend: next => {
+				// Phones are pushed with the desktop in front too (issue 460), so only a session coming forward counts as seen.
+				const opened = openedSession(attention, next);
 				attention = next;
 				// The selected worktree and its shown chip, for the save at quit.
 				sessionLayout.attend(next);
 				alerts.review();
 				phoneAlerts.review();
+				if (opened !== null) seeSession(opened);
 				watching.window(next);
 			},
 			windowReady: () => windowReveal.ready(),
@@ -1432,6 +1457,8 @@ function startPhoneBridgeNow(): void {
 		},
 		log: text => console.log(text),
 		pairing: phonePairing,
+		onSeen: session => seeSession(session),
+		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
 		onChange: () => {
 			tellPhones();
 			watchPhones();
@@ -1531,12 +1558,14 @@ if (hostClient !== null) {
 		pendingHandoffs = attached.handoffs;
 		pendingShow = attached.show;
 	}
+	// A host slow to answer has its sessions taken over first; with no host there is nothing to wait for.
+	void hostClient.slow().finally(() => void (keptSessionsKnown = true));
 	pushHostSettings();
 	void restarter.launch().then(launch => {
 		hostLaunch = launch;
 		pushHostSettings();
 	});
-}
+} else keptSessionsKnown = true;
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */
 const startingPreferences = await preferences.load().catch(() => defaultPreferences());

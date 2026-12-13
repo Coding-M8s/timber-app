@@ -65,7 +65,7 @@ test("the demo follows a terminal as the bridge does: its scrollback and size, t
 
 test("the demo has no notifications: the desktop's switch reads off, and turning one on says why not", async () => {
 	const engine = await createDemoEngine();
-	expect(await engine.readPush()).toEqual({ key: "", enabled: false, subscribed: false });
+	expect(await engine.readPush()).toEqual({ key: "", enabled: false, subscribed: false, held: null });
 	await expect(engine.setPush(null)).rejects.toThrow("The demo sends no notifications.");
 });
 
