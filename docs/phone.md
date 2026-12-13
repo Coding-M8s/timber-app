@@ -1122,18 +1122,69 @@ key row and a field for typing.
 - **Typing.** xterm on the phone only shows output; its `onData` is never
   wired, so drawing a snapshot again never answers a program's queries a
   second time. Every byte goes through the field and the key row
-  (`src/phone/terminal-keys.ts`): Esc, Tab, ^C, Ctrl, and the four arrows,
-  which send `ESC O` and a letter once the program asked for application
-  cursor keys, as xterm reads it from the output. Ctrl stays held until the
-  next key; a letter typed in the field then sends its code AND `0x1f` and
-  stays out of the field, and any other key lets Ctrl go and acts as usual.
-  Enter sends the field's text and `\r` and clears it, and Enter with an
-  empty field sends `\r`. Stop sends Ctrl-C. A request types at most 8,192
+  (`src/phone/terminal-keys.ts`), a data table of 30 keys that type straight
+  into the terminal, not the field. The first eight are as they were: Esc,
+  Tab, ^C, Ctrl, and the four arrows. Then Shift Tab (`ESC [ Z`), Alt, PgUp
+  and PgDn, Home and End, the characters `|`, `~`, `/`, and `-`, Enter, Space,
+  Backspace (`0x7f`), Del, and ^D, ^Z, ^R, ^A, ^E, ^W, ^U, and ^L. The arrows,
+  Home, and End send `ESC O` and a letter once the program asked for
+  application cursor keys, as xterm reads it from the output. Ctrl and Alt
+  are held for the next key, one at a time: pressing one lets the other go,
+  and pressing the held one lets it go. A letter typed at the end of the field
+  while Ctrl is held sends its code AND `0x1f`; one printable ASCII character
+  typed there while Alt is held sends `ESC` and that character; either stays
+  out of the field, and anything else goes into the field and lets the
+  modifier go. Alt and one of `|`, `~`, `/`, `-`, Enter, Space, or Backspace
+  sends `ESC` and its byte. Any other key lets Ctrl or Alt go and acts as
+  usual. Every key is at least 44 by 44 and the row scrolls sideways.
+  Stop sends Ctrl-C. A request types at most 8,192
   characters (`MAX_TYPED_LENGTH`); the field holds 4,096. Typing is never
   queued: while the page is not connected the keys, the field, and Stop are
   off, and a write asked meanwhile is dropped, never sent after a reconnect.
   A write is answered before any read in flight and never counts toward the
   8 reads in flight.
+- **Enter, and why it was sent twice (issue 865).** An agent reads text and a
+  carriage return that arrive in one write as a paste, so the `\r` did not
+  submit: the text stayed in its prompt and a second tap was needed. The
+  desktop's own prompt delivery waits a moment before its carriage return
+  for the same reason (`PROMPT_ENTER_MILLISECONDS`, 100 ms). The phone now
+  asks `enterWrites` (`src/phone/terminal-keys.ts`) for the writes. Where the
+  program asked for bracketed paste (mode 2004, which xterm reads from the
+  output, and which a snapshot restores) and an agent runs in the session
+  (an agent that has not ended, or one typed into a shell), longer text goes
+  as one bracketed paste with the `\r` in the same write, and one character
+  (counted in code points) goes as a key, and then the `\r` 100 ms later, as a
+  key too, since an agent's numbered menu ignores a paste and a carriage
+  return would accept the highlighted option. Text that is not safe to paste
+  (`isSafeText`), or only whitespace, goes as it is, so nothing can end a
+  paste early. A shell or an editor keeps the text and `\r` in one write
+  whatever it asked for: vim's normal mode would insert a pasted `:wq`.
+  An empty field sends `\r` alone. The late `\r` is dropped when the screen
+  goes, the session changes, the keys turn off, or Stop or ^C is sent; if
+  anything else is sent within the 100 ms, the `\r` goes first so the order
+  holds (`src/phone/terminal-output.ts`). The automatic send after dictation
+  goes through the same submit.
+- **The keyboard button.** At the right end of the key bar, outside the
+  scrolling keys, a 44 by 44 button with a small keyboard outline and a
+  chevron above it, up to show the keyboard and down to hide it, so it does
+  not read as the arrow keys. Its label is "Show keyboard" or "Hide
+  keyboard", from the keyboard's measured height (`keyboardIsOpen`), not from
+  focus. Hide blurs the field. Show focuses the field inside the tap, which
+  iPhone needs, without scrolling the page; a field that kept focus while the
+  keyboard was hidden (Android's back button) is blurred first and then
+  focused. It is off with the keys.
+- **The gap.** While the keyboard is open the input area keeps no safe-area
+  padding under it (the keyboard covers the home indicator) and the field's
+  row has 6px under it, so the field sits within 8px of the keyboard.
+  Closed, the home bar's padding returns.
+- **Clear.** When the field has text, an x sits inside its right end (40 by
+  44, labelled "Clear"), and the text has padding so words do not run under
+  it. It stops dictation, empties the field, sends nothing, and leaves the
+  focus where it was.
+- **The ↑ ↓ Done bar is iOS's.** The bar above the iPhone keyboard with up and
+  down arrows and Done is iOS's own. We found no way for a web page or a
+  home-screen app to remove it; only a native app's web view can. This is
+  from published sources, not tried on a phone.
 - **Coming back.** After the screen was locked, the page connects again (see
   [Losing the desktop](#losing-the-desktop)) and subscribes again on the new
   connection, which clears the screen and draws one clean snapshot.
@@ -1147,8 +1198,22 @@ key row and a field for typing.
 - **xterm is loaded with the screen.** A phone that never opens a terminal
   never loads it. The field turns off autocapitalize, autocorrect, and spell
   check, and is 16px so a phone does not zoom into it. Setting the field's
-  value back while Ctrl is held may misbehave with some Android keyboards'
-  composition; that is not checked on a real phone yet.
+  value back while Ctrl or Alt is held may misbehave with some Android
+  keyboards' composition; that is not checked on a real phone yet.
+
+### Not checked on a real phone
+
+Checked in headless Chrome only, with a stand-in keyboard and a stand-in
+recognizer. A person with an iPhone still has to check, in Safari and in the
+home-screen app:
+
+- The gap: that the field sits just above the keyboard, with nothing between.
+- The keyboard button: that Show opens the keyboard from one tap, Hide closes
+  it, and the label follows the keyboard when it is closed another way.
+- The red microphone while recording, and that a second tap stops it, keeps
+  the words, and sends nothing.
+- One Enter: that an agent submits text, one character, and the empty field
+  at the first tap.
 
 ## Issue 810: selecting and copying text
 
@@ -1416,8 +1481,10 @@ phone call, no desktop preference. The words are sent like typed text.
 - **Listening.** A tap starts listening. The call that starts the recognizer is
   made inside the tap with nothing awaited before it, because iPhone needs
   that. The recognizer is continuous and gives interim results. Starting to
-  listen lets Ctrl go. The button is drawn filled, like Ctrl held, its label is
-  "Stop dictating", and a line over the field says what happens: "Listening.
+  listen lets Ctrl and Alt go. The button is drawn filled red (the theme's
+  error color, its icon in the surface color, at least 3:1 on it in both
+  themes), its label is "Recording. Tap to stop" (it is "Dictate" otherwise),
+  and a line over the field says what happens: "Listening.
   Sends after 2 seconds of quiet. Tap the microphone to stop without sending."
   or, when the phone is set to keep the words, "Listening. Stops after 2
   seconds of quiet, or tap the microphone." The number is the setting.
@@ -1436,13 +1503,15 @@ phone call, no desktop preference. The words are sent like typed text.
   nothing: text typed before the tap is never sent by silence alone. When it runs out, listening is aborted, and then, if a word
   was heard, the phone is set to send, the keys are still on, and the field
   holds more than spaces, the field's text is sent
-  exactly as Enter sends it (the text and a carriage return), the field clears
-  and Ctrl lets go. If the phone is set to keep, or the field is empty or only
+  exactly as Enter sends it (see Enter above), the field clears
+  and Ctrl and Alt let go. If the phone is set to keep, or the field is empty or only
   spaces, nothing is sent and the words stay in the field. The timer never sends
   a carriage return alone.
 - **Stopping.** Tapping the microphone again aborts listening, stops the timer,
-  keeps the words, and sends nothing. Enter while listening aborts and sends as
-  Enter always does. Typing in the field by hand while listening aborts and
+  keeps the words, and sends nothing; everything is let go before the abort,
+  so a recognizer whose `abort()` throws cannot leave the button on. Clear
+  stops listening too. Enter while listening aborts and sends as Enter
+  always does (once: see Enter above). Typing in the field by hand while listening aborts and
   keeps what was typed. So do Stop and every key of the key row, so words
   heard before an interrupt are not sent after it. The keys turning off, or leaving the screen, aborts. A
   result that arrives when the page is not listening is dropped, so a late

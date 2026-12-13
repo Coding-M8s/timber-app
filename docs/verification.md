@@ -15862,3 +15862,34 @@ with "Notify this phone" on and Timber closed on the phone:
   the left safe area sideways. The ten test files that cover the change (127
   tests) pass, the failures of the first run fixed and their files rerun, on
   Linux (Fedora 44) with headless Chrome. The full suite was not run.
+
+## The phone Terminal's input row and its keys (issues 865 and 809)
+
+On Linux (Fedora 44).
+
+- The cause of the double Enter, with the real Claude Code 2.1.346 and Codex
+  0.172.0 in a pseudo terminal, their API address pointed at a closed port, so
+  a prompt that was sent showed a connection error. Text and `\r` in one write,
+  as the phone sent it: Codex kept 1, 2, 20, and 1026 characters unsent;
+  Claude Code sent 20 and 60 and kept 80, 120, 200, 850, and 1026 unsent.
+  One bracketed paste and `\r` in one write: both sent 20, 1026, and 4096
+  characters. Plain text and `\r` 250 ms later: Codex still kept 1026
+  characters. One character and `\r` as its own write: Codex sent it.
+- A pasted `3` and `\r` on Claude Code's numbered sign-in menu took the
+  highlighted first option, not the third. `3` as a key took the third. That
+  is why one character is never pasted.
+- In headless Chrome, with the page as it ships, the real bridge and terminal
+  sessions, and a stand-in pseudo terminal (tests/phone-terminal-browser.test.ts):
+  the bytes of Enter, of the automatic send, and of every key; Clear; the
+  keyboard button; the field within 8px of a stand-in keyboard; the red
+  microphone and its second tap. tests/phone-sideways-browser.test.ts: the
+  row fits at 844 by 390 and 568 by 320.
+- A microphone that a second tap does not stop was reproduced in one way only:
+  a stand-in recognizer whose `abort()` throws. Whether an iPhone does that is
+  not known. An end that comes late, a start refused while the last one ends,
+  and a fast double tap all stopped before the change too.
+- The full suite was not run; CI runs it.
+- Not run, for a person: a real iPhone, in Safari and in the home-screen app
+  (the gap, the keyboard button, one Enter, the microphone's second tap, the
+  ↑ ↓ Done bar); an Android phone. The fixed page was not tried against the
+  real Claude Code and Codex; its bytes are the ones tried above.

@@ -49,10 +49,16 @@ export function useDictation(field: DictationField) {
 		if (timer.current !== null) clearTimeout(timer.current);
 		timer.current = null;
 		generation.current += 1;
-		recognition.current?.abort();
+		// All state is cleared before the abort, so an abort that throws cannot leave the button listening (issue 865).
+		const stopped = recognition.current;
 		recognition.current = null;
 		settings.current = null;
 		setListening(null);
+		try {
+			stopped?.abort();
+		} catch {
+			// The recognizer is already gone or refuses: nothing it says is heard now.
+		}
 	}, []);
 
 	const arm = useCallback(() => {

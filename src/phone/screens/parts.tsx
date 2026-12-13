@@ -66,6 +66,26 @@ export function MicrophoneIcon() {
 	);
 }
 
+/** The phone's keyboard as a small outline, with a chevron above it: up to show the keyboard, down to hide it. */
+export function KeyboardIcon({ open }: { open: boolean }) {
+	return (
+		<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+			<rect x="2" y="10" width="20" height="11" rx="2" />
+			<path d="M6 14h.01M10 14h.01M14 14h.01M18 14h.01M7 17.5h10" />
+			<path d={open ? "M9 3.5l3 3 3-3" : "M9 6.5l3-3 3 3"} />
+		</svg>
+	);
+}
+
+/** The x that clears the Terminal's field. */
+export function ClearIcon() {
+	return (
+		<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M6 6l12 12M18 6L6 18" />
+		</svg>
+	);
+}
+
 /**
  * A session's icon: the agent's own mark, drawn by the desktop's AgentIcon,
  * when the agent registry knows the agent (`agentBrand`, as the desktop
