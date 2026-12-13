@@ -15771,3 +15771,49 @@ with "Notify this phone" on and Timber closed on the phone:
    that showed nothing. Note whether Chrome shows a notification of its own.
 5. Answer the second session on the desktop. Its notification should go the
    same way.
+
+## Phone: every text field is 16px, so iPhone should not zoom the page (issue 859)
+
+- tests/phone-field-size-browser.test.ts (the demo, headless Chrome at a
+  phone's size): on Welcome, New worktree in both modes, the Files tab,
+  Commit, the pull request sheet, the Terminal screen, its box to copy by
+  hand, and Settings, every `input` (except checkbox, radio,
+  and range), `textarea`, `select`, and `[contenteditable]` found in the
+  document has a computed font size of 16px or more, and the expected
+  fields (`pairing-link`, New worktree's `name`, `tracker`, and
+  `branch-filter`, the file search, `commit-message`, `pr-title`, `pr-body`,
+  `terminal-field`, xterm's `xterm-helper-textarea`, the copy box, and
+  `dictation-seconds`) were among them. A bare `<textarea>`, `<select>`, and
+  `<input>` appended to the page are 16px, and the viewport meta has no `maximum-scale` or
+  `user-scalable`, so pinch zoom stays on. One more test, with no browser,
+  reads src/phone for every text field and fails when one is not among the
+  fields the tests above open, so a field on a new screen needs its own test.
+  It does not read the desktop's components the phone draws (`name` and
+  `tracker`), which are named in the test by hand.
+- Before the stylesheet change the test failed for the right reason: the
+  fields under 16px were `pairing-link` 13px, `worktree-name` 13px,
+  `commit-message` 14px, `pr-title` 14px, `pr-body` 14px, and
+  `xterm-helper-textarea` 13.3333px; a bare textarea, select, and input were
+  13.3333px, 13.3333px, and 15px. `terminal-field`, `dictation-seconds`, the
+  viewport check, and the screens' presence checks already passed.
+- `src/phone/styles.css`: `input, textarea, select` take `font: inherit;
+  color: inherit; font-size: 16px`; the 13px in `.field input`, the 14px in
+  `.commit-message` and `.sheet-input`, and the repeated 16px in `.input-row
+  input` and `.dictation-box` are gone; `.commit-message` is 106px high, not
+  88px, so four lines still fit. Checkbox and range inputs have no `em`-based
+  size in the stylesheet, and the existing checks of the commit rows' 18px box
+  still pass.
+- After the rebase onto main at 53951cc7: `bun run test
+  tests/phone-field-size-browser.test.ts tests/phone-commit-browser.test.ts
+  tests/phone-screens-browser.test.ts tests/phone-actions-browser.test.ts
+  tests/phone-files-browser.test.ts
+  tests/phone-new-worktree-sources-browser.test.ts
+  tests/phone-terminal-select-browser.test.ts
+  tests/phone-sideways-browser.test.ts tests/phone-appearance.test.ts`: 85
+  pass, 0 fail, on Linux (Fedora 44), with headless Chrome. `bun run typecheck`
+  and `bun run check:fallow:quick` passed. `bunx
+  --no-install fallow audit --base origin/main` found no introduced issues in
+  6 changed files, with advisory styling notes main already has. The full suite was not run.
+- Not run: a real iPhone, in Safari and in the home-screen app. Headless
+  Chrome does not reproduce the zoom, so the test checks the font size that
+  causes it, not the zoom itself.

@@ -51,10 +51,18 @@ body {
 	font-size: 15px;
 }
 
-button,
-input {
+button {
 	font: inherit;
 	color: inherit;
+}
+
+/* 16px, never smaller: iPhone zooms the page when a focused field's text is under 16px (issue 859). */
+input,
+textarea,
+select {
+	font: inherit;
+	color: inherit;
+	font-size: 16px;
 }
 
 button {
@@ -138,7 +146,6 @@ button {
 	color: var(--text-2);
 }
 
-/* 16px, since a phone's browser zooms the page when a smaller field is focused. */
 .field input {
 	height: 44px;
 	padding: 0 12px;
@@ -146,7 +153,6 @@ button {
 	border: 1px solid var(--line);
 	background: var(--bg-raised);
 	font-family: var(--mono);
-	font-size: 16px;
 }
 
 .field input::placeholder {
@@ -654,7 +660,6 @@ button {
 	border-radius: 10px;
 	border: 1px solid var(--line);
 	background: var(--bg-raised);
-	font-size: 16px;
 	text-align: right;
 	color: var(--text);
 }
@@ -1345,7 +1350,6 @@ button {
 	border: 1px solid var(--line);
 	background: var(--bg-raised);
 	font-family: var(--mono);
-	font-size: 16px;
 }
 
 .input-row input::placeholder {
@@ -1672,14 +1676,13 @@ button {
 }
 
 .commit-message {
-	height: 88px;
+	height: 106px;
 	padding: 10px 12px;
 	border: 1px solid var(--line);
 	border-radius: 10px;
 	background: var(--bg-raised);
 	color: var(--text);
 	font-family: "Geist", system-ui, sans-serif;
-	font-size: 14px;
 	resize: none;
 }
 
@@ -1997,7 +2000,6 @@ select.field-input {
 	background: var(--bg-raised);
 	color: var(--text);
 	font-family: "Geist", system-ui, sans-serif;
-	font-size: 14px;
 }
 
 .sheet-outcome {
