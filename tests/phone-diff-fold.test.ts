@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_DIFF_LINES, type DiffHunk, type DiffLine, type DiffSection, type FileDiff } from "../src/shared/file-changes";
-import { FILE_CHANGED, OPEN_AT_A_TIME, SHOW_REST_OF_FILE, TOO_MANY_LINES, checkText, foldGaps, gapRowText, gapSlice, opensNow, roomLeft, trailingContext } from "../src/phone/diff-fold";
+import { FILE_CHANGED, OPEN_AT_A_TIME, SHOW_REST_OF_FILE, TOO_MANY_LINES, checkText, foldGaps, gapRowText, gapSlice, openedAfterTap, opensNow, roomLeft, trailingContext } from "../src/phone/diff-fold";
 
 const line = (kind: DiffLine["kind"], text: string, oldLine: number | null, newLine: number | null): DiffLine => ({ kind, text, oldLine, newLine });
 
@@ -120,5 +120,22 @@ describe("the text read for a diff", () => {
 	test("says the desktop's message, and keeps the diff, when the file was not read", () => {
 		expect(checkText(diff, { outcome: "unavailable", message: "Not a changed file." })).toEqual({ problem: "Not a changed file.", again: false });
 		expect(checkText(diff, { outcome: "failed", message: "Git stopped." })).toEqual({ problem: "Git stopped.", again: false });
+	});
+});
+
+describe("what a tap on a row opens", () => {
+	test("adds the gap's lines to what is open, and leaves the other gaps as they are", () => {
+		expect(openedAfterTap(section, 0, {}, 20)).toEqual({ 0: 6 });
+		expect(openedAfterTap(section, 1, { 0: 6 }, 20)).toEqual({ 0: 6, 1: 7 });
+	});
+
+	test("opens a large gap a piece at a time", () => {
+		const first = openedAfterTap(section, 1, {}, 13 + OPEN_AT_A_TIME + 1);
+		expect(first).toEqual({ 1: OPEN_AT_A_TIME });
+		expect(openedAfterTap(section, 1, first, 13 + OPEN_AT_A_TIME + 1)).toEqual({ 1: OPEN_AT_A_TIME + 1 });
+	});
+
+	test("opens nothing for a gap that is not there", () => {
+		expect(openedAfterTap(section, 9, { 0: 6 }, 20)).toEqual({ 0: 6, 9: 0 });
 	});
 });
