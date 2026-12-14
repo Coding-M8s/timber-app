@@ -16125,3 +16125,32 @@ Run on Linux (Fedora 44), with headless Chrome over loopback, not Wi-Fi.
   Only the blocks that reach into the view are measured. Base and Uncommitted
   both update by themselves. `bun run test` on 52 files without a browser: 990
   pass, 0 fail; on nine `tests/phone-*-browser.test.ts` files: 66 pass, 0 fail.
+
+## The desktop engine's requests derive from Engine (issue 799)
+
+On 2026-12-14, on Linux x64 (kernel 7.2.15) with Bun 1.4.5 and TypeScript 7:
+
+- `bun run test tests/desktop-requests.test.ts`: 6 pass, 0 fail. The type
+  checks there hold: the bridge's requests are exactly `EngineRequestName`,
+  the handler table needs every one, and only the 17 subscriptions and 10
+  messages are left out. The proxy sends the arguments in order, without
+  `undefined` at the end, with the limit from the table or none (also for
+  a request called from a part made by hand), is not taken for a promise,
+  sends nothing for `toString` or `JSON.stringify`, and keeps one function
+  per name.
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors.
+- Each of these was done alone and undone:
+  - `"attend"` taken out of the test's list of names kept by hand: `bun run
+    typecheck` exit 1, `tests/desktop-requests.test.ts(20,7): error TS2322:
+    Type 'true' is not assignable to type 'false'.`
+  - The `timberStatus` handler removed from `src/bun/index.ts`: `bun run
+    typecheck:desktop` exit 1, `src/bun/index.ts(958,3): error TS2741:
+    Property 'timberStatus' is missing in type ...`.
+- The time limits: a one-off script read every `maxRequestTime` of
+  `origin/main`'s `src/mainview/engine/desktop.ts` (181 requests, 102 with
+  a limit) and compared them with `REQUEST_TIME_LIMITS`: 102 entries, no
+  difference in name or value. The bridge's 15 second default on both
+  sides and the main process's 2 second `askQuit` are unchanged.
+- `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
+  origin/main`: no issues.
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs it).

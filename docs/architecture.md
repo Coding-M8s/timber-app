@@ -122,7 +122,9 @@ the Electrobun browser SDK (`types/electrobun-web.d.ts`).
 process's bridge table, because `bun run typecheck` leaves out
 `src/bun/index.ts`. Electrobun types the handler maps of `defineRPC` as
 optional, so a request or message declared in `src/shared/rpc.ts` with no
-handler would compile and fail only when the window sent it. The table in
+handler would compile and fail only when the window sent it (see
+[the bridge's requests](#the-bridges-requests) for where the requests come
+from). The table in
 `src/bun/index.ts` therefore ends with `satisfies BunHandlers`, a type in
 `src/shared/rpc.ts` that needs one handler for every request and message of
 `AppRPC["bun"]`, with the declared params and response. A missing handler
@@ -130,8 +132,44 @@ fails with TS2741 and one for a name that is not declared fails with TS2353.
 Electrobun's own type already rejected an undeclared name; it now fails
 against our type too. `BunHandlers` leaves out Electrobun's `_` and `"*"`
 fallbacks, since a fallback would hide a missing handler. This is types
-only: nothing changes at run time, and the time limits stay in
-`src/mainview/engine/desktop.ts`.
+only: nothing changes at run time, and the time limits stay in the window
+(`REQUEST_TIME_LIMITS` in `src/mainview/engine/desktop-requests.ts`).
+
+### The bridge's requests
+
+Each `Engine` method that returns a promise is a request, and is written
+out once, in `src/shared/engine.ts` (issue 799). `EngineRequestName` in
+`src/shared/rpc.ts` names them, and `AppRPC["bun"]["requests"]` gives each
+one its method's arguments, as an array in order, and its method's answer.
+
+- **The window.** `engineRequests` in
+  `src/mainview/engine/desktop-requests.ts` answers every request of the
+  desktop engine with one JavaScript `Proxy`: a call sends its name and its
+  arguments, without the `undefined` ones at the end, and the time limit
+  that `REQUEST_TIME_LIMITS` gives that name, or none for the bridge's 15
+  second default. The table says why each limit is what it is. `then` and
+  symbols are not requests, so the engine can pass through `await`
+  (`createEngine` is async). `src/mainview/engine/desktop.ts` writes out
+  only the `on*` subscriptions, the messages it sends, and one request
+  that does more than cross the bridge: `agentWorktreeParents`, which
+  answers no parents when it fails or runs out of time. Only those parts
+  are there to spread or list: `{ ...engine }` and `Object.keys` see no
+  request.
+- **The main process.** The handler table in `src/bun/index.ts` stays
+  explicit, since many handlers check or do more than pass a call on. Each
+  takes the arguments array (`removeRepository: ([path]) => ...`).
+  `BunHandlers` needs one for every request, so a missing one fails `bun
+  run typecheck:desktop`. The bridge sends JSON, so an argument left out
+  before the last one arrives as `null`: `WireArguments` types each one
+  that may be `undefined` as maybe `null` too, and the handler turns it
+  back (`createRepositoryGroup`, `placeRepository`, `takeBot`,
+  `slackConnectStart`), or takes `null` as left out (`savePreferences`,
+  `agentUsage`, `confirmQuit`).
+- **Kept by hand.** The messages each way, the window's `askQuit`, and the
+  `on*` subscriptions, in `src/shared/rpc.ts` and
+  `src/mainview/engine/desktop.ts`. `tests/desktop-requests.test.ts` checks
+  that the bridge holds exactly the `Engine` requests and that only these
+  are left out, and how the proxy sends.
 
 ### Browser tests
 
@@ -2041,7 +2079,8 @@ engine call, one dialog, and one kind of row control.
   `%(upstream)`).
 - **The contract.** `Engine.runSyncAction` takes the action, the repository,
   the worktree's registered path, and the target (remote and upstream ref)
-  the shown commands named. `src/shared/rpc.ts` gives it no time limit.
+  the shown commands named. The window gives it no time limit
+  (`REQUEST_TIME_LIMITS` in `src/mainview/engine/desktop-requests.ts`).
 - **The runner (`src/bun/sync-actions.ts`).** One runner per action. Each
   run is in the repository's turn (`src/bun/repository-turns.ts`), so it
   never overlaps a rebase or another command there, and only for a worktree
