@@ -71,6 +71,9 @@ scrolls to the wrong place. Leave it out only where an absolute child must
 be drawn outside the panel, such as a menu that should not be cut off by
 the panel's edge, and say so in a comment.
 
+Which panel a wheel scrolls is a decision of its own:
+[docs/decision-wheel-routing.md](decision-wheel-routing.md).
+
 ## What was not chosen
 
 - **`overscroll-behavior: contain` on each panel.** It stops a wheel from

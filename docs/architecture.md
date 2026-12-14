@@ -2232,6 +2232,15 @@ panel cannot make the page taller than the window, and each panel that
 scrolls is the positioned box of its own hidden labels (as decided in
 [docs/decision-window-never-scrolls.md](decision-window-never-scrolls.md)).
 
+The window also picks the panel every mouse wheel event scrolls, instead of
+the browser engine (`routeWheels` in `src/mainview/wheel-routing.ts`, issue
+889, as decided in
+[docs/decision-wheel-routing.md](decision-wheel-routing.md)): the panel
+under the pointer, else the one in focus; while a dialog is open, only a
+panel in the dialog; and a panel at its end keeps the wheel. A part that
+scrolls on its own, such as a terminal, cancels the event it used and is
+left alone.
+
 - **Title bar.** The logo, a breadcrumb of the selected repository and
   worktree, and the command palette button. The side panel's views open
   from its rail (see "One side panel, five views").

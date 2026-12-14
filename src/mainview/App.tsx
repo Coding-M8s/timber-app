@@ -39,6 +39,7 @@ import { applySavedTheme } from "./theme-apply";
 import { applyMergedName } from "./merged-name-apply";
 import { isMac } from "./platform";
 import { watchCopyOnSelect } from "./copy-on-select";
+import { routeWheels } from "./wheel-routing";
 
 function Body() {
 	const store = useStore();
@@ -254,6 +255,16 @@ function CopyOnSelect() {
 }
 
 /**
+ * The mouse wheel scrolls the panel under the pointer, or the one in focus,
+ * and only inside an open dialog (issue 889, ./wheel-routing.ts). Draws
+ * nothing.
+ */
+function WheelRouting() {
+	useEffect(() => routeWheels(window), []);
+	return null;
+}
+
+/**
  * Every part below reads the one store it is given. See docs/architecture.md.
  * `children` sit over the window, inside the store: the browser build uses
  * that for its sample dialog.
@@ -290,6 +301,7 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<ZoomKeys />
 				<CopyOnSelect />
 				<FocusReturn />
+				<WheelRouting />
 			</div>
 		</StoreProvider>
 	);

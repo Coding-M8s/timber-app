@@ -1,0 +1,317 @@
+/**
+ * The mouse wheel always scrolls the right panel (issue 889). The window
+ * picks the panel for every wheel event itself, instead of leaving it to the
+ * browser engine, which can keep a wheel tied to the panel it scrolled last:
+ * in WebKitGTK a wheel still turning when Settings opened went on scrolling
+ * the sidebar behind the dialog. See docs/decision-wheel-routing.md.
+ *
+ * 1. The panel under the pointer scrolls, if it can scroll.
+ * 2. If nothing under the pointer can scroll, the panel in focus scrolls.
+ * 3. While a dialog is open, only the dialog can scroll.
+ * 4. A panel at its end keeps the wheel: it never passes it on to another.
+ */
+
+export type Axis = "x" | "y";
+
+/** The part of an element this needs, so it can be tested without a window. */
+export interface WheelBox {
+	readonly parentElement: WheelBox | null;
+	readonly scrollHeight: number;
+	readonly scrollWidth: number;
+	readonly clientHeight: number;
+	readonly clientWidth: number;
+	matches(selectors: string): boolean;
+	getBoundingClientRect(): { left: number; top: number; right: number; bottom: number };
+}
+
+/** What the window holds that the choice reads. */
+export interface WheelScene<Box extends WheelBox> {
+	/** The open modal dialog on top, or null when none is open. */
+	dialog: Box | null;
+	/** What has the keyboard, or null when nothing in the page does. */
+	focused: Box | null;
+	/**
+	 * The panel each axis of the wheel scrolled a moment ago, while the same
+	 * turn of the wheel goes on: kept, so content moving under a pointer that
+	 * stands still does not hand the wheel to a list or box inside it.
+	 */
+	latched: { x: Box | null; y: Box | null };
+	/** The element's computed `overflow-x` or `overflow-y`. */
+	overflow(box: Box, axis: Axis): string;
+	/** The dialog, or else the first element inside it in page order, that `scrolls` says can scroll. */
+	firstIn(dialog: Box, scrolls: (box: Box) => boolean): Box | null;
+}
+
+/** The part of a wheel event this needs. */
+export interface WheelTurn<Box extends WheelBox> {
+	target: Box | null;
+	clientX: number;
+	clientY: number;
+	deltaX: number;
+	deltaY: number;
+	deltaMode: number;
+	shiftKey: boolean;
+}
+
+/** One panel to scroll, by this many pixels. */
+export interface WheelScroll<Box extends WheelBox> {
+	panel: Box;
+	left: number;
+	top: number;
+}
+
+/**
+ * What draws and scrolls its own content and so takes the wheel itself, as a
+ * terminal does: xterm scrolls its scrollback, or hands the wheel to the
+ * program that reads the mouse, and cancels the event when it did. A wheel it
+ * left alone, at the end of the scrollback, stops here and moves nothing.
+ */
+const OWN_WHEEL = ".xterm";
+
+/** Pixels for one line, when the wheel counts in lines, as Chromium scrolls one. */
+const LINE_PIXELS = 40;
+
+const SCROLLING = new Set(["auto", "scroll"]);
+
+/**
+ * How much more than it shows a box must hold to count as scrolling: at a
+ * zoom that is not whole, a box that fits can measure a pixel taller than it
+ * shows, and would otherwise keep the wheel from the panel around it.
+ */
+const ROUNDING_PIXELS = 1;
+
+/** Whether the box scrolls in the axis and has more than it shows. */
+function scrolls<Box extends WheelBox>(scene: WheelScene<Box>, box: Box, axis: Axis): boolean {
+	if (!SCROLLING.has(scene.overflow(box, axis))) return false;
+	return axis === "y" ? box.scrollHeight > box.clientHeight + ROUNDING_PIXELS : box.scrollWidth > box.clientWidth + ROUNDING_PIXELS;
+}
+
+/**
+ * The panel that takes the wheel in `axis`, from `start` outward up to
+ * `scope` (the open dialog, or the whole page when `scope` is null): the
+ * nearest one that can scroll, even at its end. "held" when a part that
+ * takes the wheel itself comes first, and null when nothing on the way can
+ * scroll.
+ */
+function panelFrom<Box extends WheelBox>(scene: WheelScene<Box>, start: Box, scope: Box | null, axis: Axis): Box | "held" | null {
+	for (let box: Box | null = start; box !== null; box = box.parentElement as Box | null) {
+		if (box.matches(OWN_WHEEL)) return "held";
+		if (scrolls(scene, box, axis)) return box;
+		if (box === scope) return null;
+	}
+	return null;
+}
+
+/** Whether `box` is `scope` or inside it. */
+function within(box: WheelBox, scope: WheelBox): boolean {
+	for (let at: WheelBox | null = box; at !== null; at = at.parentElement) if (at === scope) return true;
+	return false;
+}
+
+/** Whether the point is inside the box. */
+function inside(box: WheelBox, x: number, y: number): boolean {
+	const rect = box.getBoundingClientRect();
+	return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
+/**
+ * Where the wheel is aimed: the element under the pointer, unless a dialog is
+ * open and the pointer is not over it. The dimmed window around a dialog is
+ * the dialog's own backdrop, so the event names the dialog; the pointer's
+ * place tells the two apart. An element outside the open dialog is never
+ * aimed at, whatever the engine names.
+ */
+function aimed<Box extends WheelBox>(turn: WheelTurn<Box>, dialog: Box | null): Box | null {
+	const target = turn.target;
+	if (target === null || dialog === null) return target;
+	if (!within(target, dialog)) return null;
+	return target === dialog && !inside(dialog, turn.clientX, turn.clientY) ? null : target;
+}
+
+/** The pixels the wheel asks for in each axis. A vertical wheel with Shift held scrolls sideways, as browsers do. */
+function asked<Box extends WheelBox>(turn: WheelTurn<Box>): { x: number; y: number } {
+	if (turn.shiftKey && turn.deltaX === 0) return { x: turn.deltaY, y: 0 };
+	return { x: turn.deltaX, y: turn.deltaY };
+}
+
+/** The delta in pixels, for a wheel that counts in pixels, lines, or pages of the panel (`page` pixels long). */
+function pixels(delta: number, deltaMode: number, page: number): number {
+	if (deltaMode === 1) return delta * LINE_PIXELS;
+	if (deltaMode === 2) return delta * page;
+	return delta;
+}
+
+/**
+ * The panel that takes the wheel in one axis, or null for none: the one the
+ * same turn scrolled a moment ago, if it is still in the dialog that is open;
+ * else the panel under the pointer; else the panel in focus; else, in a
+ * dialog, its first panel that can scroll, so the dimmed window around it
+ * always scrolls the dialog.
+ */
+function panelFor<Box extends WheelBox>(scene: WheelScene<Box>, start: Box | null, axis: Axis): Box | null {
+	const { dialog } = scene;
+	const inScope = (box: Box | null): box is Box => box !== null && (dialog === null || within(box, dialog));
+	const latched = scene.latched[axis];
+	if (inScope(latched)) return latched;
+	const walk = (from: Box | null) => (from === null ? null : panelFrom(scene, from, dialog, axis));
+	const found = walk(start) ?? walk(inScope(scene.focused) ? scene.focused : null);
+	if (found !== null) return found === "held" ? null : found;
+	return dialog === null ? null : scene.firstIn(dialog, box => scrolls(scene, box, axis));
+}
+
+/** Add a scroll of `by` pixels in the axis, to the panel's entry when it has one. */
+function addScroll<Box extends WheelBox>(scrolled: WheelScroll<Box>[], panel: Box, axis: Axis, by: number): void {
+	const entry = scrolled.find(candidate => candidate.panel === panel);
+	if (entry === undefined) scrolled.push({ panel, left: axis === "x" ? by : 0, top: axis === "y" ? by : 0 });
+	else if (axis === "x") entry.left = by;
+	else entry.top = by;
+}
+
+/**
+ * The panels one wheel event scrolls, and by how much: at most one for each
+ * axis. Nothing when no panel should move, as over a terminal at the end of
+ * its scrollback.
+ */
+export function wheelScrolls<Box extends WheelBox>(turn: WheelTurn<Box>, scene: WheelScene<Box>): WheelScroll<Box>[] {
+	const delta = asked(turn);
+	const start = aimed(turn, scene.dialog);
+	const scrolled: WheelScroll<Box>[] = [];
+	for (const axis of ["y", "x"] as const) {
+		const panel = delta[axis] === 0 ? null : panelFor(scene, start, axis);
+		if (panel !== null) addScroll(scrolled, panel, axis, pixels(delta[axis], turn.deltaMode, axis === "y" ? panel.clientHeight : panel.clientWidth));
+	}
+	return scrolled;
+}
+
+/** The open modal dialog on top: the one that holds the keyboard, else the last open one in page order. */
+function topDialog(document: Document): HTMLDialogElement | null {
+	const modal = (element: Element | null) => {
+		try {
+			return element?.closest<HTMLDialogElement>("dialog:modal") ?? null;
+		} catch {
+			// An engine without :modal: any open dialog counts.
+			return element?.closest<HTMLDialogElement>("dialog[open]") ?? null;
+		}
+	};
+	const holding = modal(document.activeElement);
+	if (holding !== null) return holding;
+	let open: NodeListOf<HTMLDialogElement>;
+	try {
+		open = document.querySelectorAll<HTMLDialogElement>("dialog:modal");
+	} catch {
+		open = document.querySelectorAll<HTMLDialogElement>("dialog[open]");
+	}
+	return open.length > 0 ? open[open.length - 1]! : null;
+}
+
+/** How long after a wheel event the next one still belongs to the same turn of the wheel, in milliseconds. */
+const TURN_MILLISECONDS = 200;
+
+/** The panels the last turn of the wheel scrolled, while it goes on. */
+export interface Latch<Box> {
+	x: Box | null;
+	y: Box | null;
+	/** The dialog that was open: another one opening, or it closing, ends the turn. */
+	dialog: Box | null;
+	/** When the last wheel event came, in the event's own milliseconds. */
+	at: number;
+	/** Where the pointer was. A move elsewhere ends the turn; an engine that says the pointer moved as content scrolled under it does not. */
+	pointer: { x: number; y: number };
+}
+
+/** The latch's panels, while the turn goes on and nothing changed under it; none otherwise. */
+export function heldPanels<Box extends { readonly isConnected: boolean }>(latch: Latch<Box> | null, dialog: Box | null, now: number): { x: Box | null; y: Box | null } {
+	if (latch === null || latch.dialog !== dialog || now - latch.at > TURN_MILLISECONDS) return { x: null, y: null };
+	const kept = (panel: Box | null) => (panel?.isConnected ? panel : null);
+	return { x: kept(latch.x), y: kept(latch.y) };
+}
+
+/** Whether a pointer move to this point ends the turn of the wheel. */
+export function moveEndsTurn(latch: Latch<unknown> | null, at: { x: number; y: number }): boolean {
+	return latch !== null && (latch.pointer.x !== at.x || latch.pointer.y !== at.y);
+}
+
+/** The panels this wheel event scrolled, kept for the rest of its turn. */
+function latchOf(scrolls: WheelScroll<Element>[], dialog: Element | null, event: WheelEvent): Latch<Element> {
+	const panel = (moved: (entry: WheelScroll<Element>) => boolean) => scrolls.find(moved)?.panel ?? null;
+	return { x: panel(entry => entry.left !== 0), y: panel(entry => entry.top !== 0), dialog, at: event.timeStamp, pointer: { x: event.clientX, y: event.clientY } };
+}
+
+/**
+ * Scroll the panel by the wheel's pixels. An engine that keeps whole pixels
+ * moves nothing for less than one, as a touchpad sends; such a part is kept
+ * for the next event, so slow touchpad strokes add up.
+ */
+function scrollPanel(panel: Element, left: number, top: number, rests: WeakMap<Element, { left: number; top: number }>): void {
+	const rest = rests.get(panel) ?? { left: 0, top: 0 };
+	const wanted = { left: left + rest.left, top: top + rest.top };
+	const before = { left: panel.scrollLeft, top: panel.scrollTop };
+	panel.scrollBy({ left: wanted.left, top: wanted.top, behavior: "instant" });
+	const kept = (asked: number, moved: number) => (Math.abs(asked) < 1 && moved === 0 ? asked : 0);
+	rests.set(panel, { left: kept(wanted.left, panel.scrollLeft - before.left), top: kept(wanted.top, panel.scrollTop - before.top) });
+}
+
+/** The first element inside the dialog, in page order, that can scroll. */
+function firstIn(dialog: Element, scrolls: (box: Element) => boolean): Element | null {
+	if (scrolls(dialog)) return dialog;
+	for (const box of dialog.querySelectorAll("*")) if (scrolls(box)) return box;
+	return null;
+}
+
+/** The window as the choice reads it. */
+function liveScene(window: Window, dialog: Element | null, latched: { x: Element | null; y: Element | null }): WheelScene<Element> {
+	const focused = window.document.activeElement;
+	return {
+		dialog,
+		focused: focused === window.document.body ? null : focused,
+		latched,
+		overflow: (box, axis) => {
+			const style = window.getComputedStyle(box);
+			return axis === "y" ? style.overflowY : style.overflowX;
+		},
+		firstIn,
+	};
+}
+
+/**
+ * Route every wheel event in the window to the panel it should scroll, and
+ * cancel the engine's own scrolling. Left alone: an event a part already
+ * cancelled (a terminal that scrolled, or a program that reads the mouse),
+ * one with Ctrl held (a pinch, or zoom), and one the engine says cannot be
+ * cancelled, which it scrolls itself. A turn of the wheel keeps the panels it
+ * started on until it pauses, the pointer moves elsewhere, or a dialog opens
+ * or closes. Answers a function that stops it.
+ */
+export function routeWheels(window: Window): () => void {
+	const document = window.document;
+	let latch: Latch<Element> | null = null;
+	const rests = new WeakMap<Element, { left: number; top: number }>();
+	const onWheel = (event: WheelEvent) => {
+		if (event.defaultPrevented || event.ctrlKey || !event.cancelable) return;
+		event.preventDefault();
+		const dialog = topDialog(document);
+		const target = isElement(event.target) ? event.target : null;
+		const scrolls = wheelScrolls<Element>({ ...wheelTurnOf(event), target }, liveScene(window, dialog, heldPanels(latch, dialog, event.timeStamp)));
+		latch = latchOf(scrolls, dialog, event);
+		for (const { panel, left, top } of scrolls) scrollPanel(panel, left, top, rests);
+	};
+	const onMove = (event: MouseEvent) => {
+		if (moveEndsTurn(latch, { x: event.clientX, y: event.clientY })) latch = null;
+	};
+	window.addEventListener("wheel", onWheel, { passive: false });
+	window.addEventListener("mousemove", onMove, { passive: true });
+	return () => {
+		window.removeEventListener("wheel", onWheel);
+		window.removeEventListener("mousemove", onMove);
+	};
+}
+
+/** Whether the event's target is an element, not the window or the document. Read by its shape, so it can be tested without a window. */
+function isElement(target: EventTarget | null): target is Element {
+	return target !== null && "parentElement" in target && "matches" in target;
+}
+
+function wheelTurnOf(event: WheelEvent): Omit<WheelTurn<Element>, "target"> {
+	const { clientX, clientY, deltaX, deltaY, deltaMode, shiftKey } = event;
+	return { clientX, clientY, deltaX, deltaY, deltaMode, shiftKey };
+}
