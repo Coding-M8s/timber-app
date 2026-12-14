@@ -76,6 +76,13 @@ export function opensNow(gap: FoldGap, opened: number, room: number): number {
 	return Math.max(0, Math.min(OPEN_AT_A_TIME, left, room));
 }
 
+/** How much of each gap is open after a tap on gap `id`'s row, with the file's `lineCount` known. */
+export function openedAfterTap(section: DiffSection, id: number, opened: Readonly<Record<number, number>>, lineCount: number): Readonly<Record<number, number>> {
+	const gap = foldGaps(section, lineCount)[id] ?? null;
+	const before = opened[id] ?? 0;
+	return { ...opened, [id]: before + (gap === null ? 0 : opensNow(gap, before, roomLeft(section, opened))) };
+}
+
 /** What a gap's row says and whether it can be tapped. Null when the gap has nothing left to open. */
 export function gapRowText(gap: FoldGap, opened: number, room: number): { text: string; disabled: boolean } | null {
 	if (gap.count === null) return room === 0 ? { text: TOO_MANY_LINES, disabled: true } : { text: SHOW_REST_OF_FILE, disabled: false };

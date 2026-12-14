@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../shared/error-message";
 import type { DiffSection, FileChangeTarget, FileDiff, FileDiffRequest } from "../shared/file-changes";
 import type { PhoneEngine } from "../shared/phone/methods";
-import { type FoldGap, checkText, foldGaps, opensNow, roomLeft } from "./diff-fold";
+import { type FoldGap, type TextCheck, checkText, openedAfterTap } from "./diff-fold";
 
 /** What a diff keeps for its unchanged lines: the file's lines once read, how many of each gap are open, and what is happening. */
 interface Kept {
@@ -15,6 +15,11 @@ interface Kept {
 }
 
 const fresh = (of: object | null): Kept => ({ of, lines: null, opened: {}, reading: null });
+
+/** A text diff of one section with that section, the only kind whose unchanged lines open. Null for any other. */
+function oneSection(diff: FileDiff | null): { diff: FileDiff; section: DiffSection } | null {
+	return diff !== null && diff.kind === "text" && diff.sections.length === 1 ? { diff, section: diff.sections[0]! } : null;
+}
 
 export interface UnchangedLines extends Pick<Kept, "lines" | "opened" | "reading"> {
 	/** Why the last tap opened nothing, kept until the next tap, also across the read of the diff that follows a mismatch. */
@@ -51,35 +56,32 @@ export function useUnchangedLines(options: {
 			alive.current = false;
 		};
 	}, []);
-	const section: DiffSection | null = diff !== null && diff.kind === "text" && diff.sections.length === 1 ? diff.sections[0]! : null;
+	const foldable = useMemo(() => oneSection(diff), [diff]);
 
 	const open = useCallback((gap: FoldGap) => {
-		if (kept.reading !== null || section === null || diff === null) return;
+		if (kept.reading !== null || foldable === null) return;
 		const asked = result;
+		const still = () => alive.current && current.current === asked;
 		const place = (change: (before: Kept) => Kept) => {
-			if (alive.current && current.current === asked) setState(before => change(before.of === asked ? before : fresh(asked)));
+			if (still()) setState(before => change(before.of === asked ? before : fresh(asked)));
 		};
-		const opening = (lines: string[]) => (before: Kept): Kept => {
-			const target = foldGaps(section, lines.length)[gap.id];
-			const count = target === null || target === undefined ? 0 : opensNow(target, before.opened[gap.id] ?? 0, roomLeft(section, before.opened));
-			return { ...before, lines, reading: null, opened: { ...before.opened, [gap.id]: (before.opened[gap.id] ?? 0) + count } };
+		const openWith = (lines: string[]) =>
+			place(before => ({ ...before, lines, reading: null, opened: openedAfterTap(foldable.section, gap.id, before.opened, lines.length) }));
+		const refused = (check: Extract<TextCheck, { problem: string }>) => {
+			place(before => ({ ...before, reading: null }));
+			if (alive.current) setProblem(check.problem);
+			if (check.again && still()) reread();
 		};
 		setProblem(null);
 		if (kept.lines !== null) {
-			place(opening(kept.lines));
+			openWith(kept.lines);
 			return;
 		}
 		place(before => ({ ...before, reading: gap.id }));
-		engine.readChangedFile({ ...request, file: target }).then(answer => checkText(diff, answer), (error: unknown) => ({ problem: messageOf(error), again: false })).then(check => {
-			if ("lines" in check) {
-				place(opening(check.lines));
-				return;
-			}
-			place(before => ({ ...before, reading: null }));
-			if (alive.current) setProblem(check.problem);
-			if (check.again && alive.current && current.current === asked) reread();
-		});
-	}, [engine, request, target, result, diff, section, kept, reread]);
+		engine.readChangedFile({ ...request, file: target })
+			.then(answer => checkText(foldable.diff, answer), (error: unknown) => ({ problem: messageOf(error), again: false }))
+			.then(check => "lines" in check ? openWith(check.lines) : refused(check));
+	}, [engine, request, target, result, foldable, kept, reread]);
 
 	return { lines: kept.lines, opened: kept.opened, reading: kept.reading, problem, open };
 }
