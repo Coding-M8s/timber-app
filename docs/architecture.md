@@ -2693,9 +2693,13 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   the side of the side panel and the order of its buttons (`sidePanelOrder`,
   issue 832), both saved at once,
   where the title bar's agent status shows (`agentChipsPlace`, `"right"`
-  by default, issue 783; `TitleBar` draws the waiting button and
-  `WorkingAgents` after the logo for `"left"`, after the breadcrumb for
-  `"right"`), where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
+  by default, issues 783 and 887; `TitleBar` draws the waiting button and
+  `WorkingAgents` after the breadcrumb in both; for `"after-name"` the
+  breadcrumb fits its text (`.breadcrumb-fit`, a grid whose columns share
+  the room evenly when the names do not fit) and `.titlebar-space`
+  after the chips takes the free space, so they sit right after the
+  branch; a saved `"left"`, the old Top left, is salvaged as
+  `"after-name"`), where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
   by default; see [the file explorer](#the-file-explorer)), the zoom
   (see [interface zoom](#interface-zoom)), "Review text size"
   (`reviewTextSize`, issue 663; see "The Review tab" under

@@ -238,14 +238,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"][value="right"]').click()`);
 		await pickZoom(page, "1.5");
 		await pickZoom(page, "1.25", "Review text size");
-		await page.evaluate(`${PANEL}.querySelector('input[name="agent-chips-place"][value="left"]').click()`);
+		await page.evaluate(`${PANEL}.querySelector('input[name="agent-chips-place"][value="after-name"]').click()`);
 		await page.evaluate(`${PANEL}.querySelector('input[name="plan-limits-place"][value="sidebar"]').click()`);
 		await page.evaluate(`${PANEL}.querySelector('input[type="checkbox"]').click()`);
 		await page.until(`${SAVE}.getAttribute("aria-disabled") === "false"`, "Save was offered");
 		await page.evaluate(`${SAVE}.click()`);
 		await page.until(`${PANEL}.textContent.includes("Saved")`, "Layout said Saved");
 		const saved = await page.evaluate<Record<string, unknown>>(`(({ sidebarSide, agentChipsPlace, zoom, reviewTextSize, planLimitsPlace, showIgnoredFiles }) => ({ sidebarSide, agentChipsPlace, zoom, reviewTextSize, planLimitsPlace, showIgnoredFiles }))(${STORE}.getState().preferences)`);
-		expect(saved).toEqual({ sidebarSide: "right", agentChipsPlace: "left", zoom: 1.5, reviewTextSize: 1.25, planLimitsPlace: "sidebar", showIgnoredFiles: false });
+		expect(saved).toEqual({ sidebarSide: "right", agentChipsPlace: "after-name", zoom: 1.5, reviewTextSize: 1.25, planLimitsPlace: "sidebar", showIgnoredFiles: false });
 		await page.evaluate(`${STORE}.savePreferences({ sidebarSide: "left", agentChipsPlace: "right", zoom: 1, reviewTextSize: 1, planLimitsPlace: "title-bar", showIgnoredFiles: true })`);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);

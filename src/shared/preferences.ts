@@ -44,8 +44,13 @@ export type SidePanelSide = SidebarSide;
 export const PLAN_LIMITS_PLACES = ["title-bar", "sidebar"] as const;
 export type PlanLimitsPlace = typeof PLAN_LIMITS_PLACES[number];
 
-/** Where the title bar's agent status shows (issue 783): at its left, after the logo, or at its right, after the breadcrumb. */
-export const AGENT_CHIPS_PLACES = ["left", "right"] as const;
+/**
+ * Where the title bar's agent status shows: right after the repository and
+ * branch (issue 887), or at the title bar's right (issue 783). A settings
+ * file that says "left", the Top left place issue 887 replaced, reads as
+ * "after-name".
+ */
+export const AGENT_CHIPS_PLACES = ["after-name", "right"] as const;
 export type AgentChipsPlace = typeof AGENT_CHIPS_PLACES[number];
 
 export interface Preferences {
@@ -68,9 +73,9 @@ export interface Preferences {
 	/** Where the plan limits readout shows (issue 555). The title bar by default. */
 	planLimitsPlace: PlanLimitsPlace;
 	/**
-	 * Where the title bar's agent status shows (issue 783): the Needs you /
-	 * Done button and the working agents. The right by default, and so is a
-	 * file saved before it.
+	 * Where the title bar's agent status shows (issues 783 and 887): the
+	 * Needs you / Done button and the working agents. The right by default,
+	 * and so is a file saved before it; a saved "left" reads as "after-name".
 	 */
 	agentChipsPlace: AgentChipsPlace;
 	/** Custom colors for the plan limit ranges. Unset ranges follow the current theme. */
@@ -344,6 +349,8 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: value => AGENT_CHIPS_PLACES.includes(value as AgentChipsPlace) ? value as AgentChipsPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
+		// Top left became After the name (issue 887), so whoever chose it gets the chips next to the name.
+		salvage: value => value === "left" ? "after-name" : undefined,
 	},
 	planLimitsColors: {
 		fallback: () => ({}),

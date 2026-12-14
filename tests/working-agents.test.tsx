@@ -160,32 +160,44 @@ async function inTwoRepositories() {
 	return { engine, store, codex: codex!, claude: claude!, shell: shell!, report };
 }
 
-describe("the title bar's agent status, at its left or right (issue 783)", () => {
+describe("the title bar's agent status, after the name or at the right (issues 783 and 887)", () => {
 	/** Where each part of the title bar starts in its markup, in the order drawn, which is the order the keyboard reaches them. */
 	const titleBarOrder = (store: ReturnType<typeof createAppStore>) => {
 		const html = render(store);
 		const header = html.slice(html.indexOf('<header class="titlebar"'), html.indexOf("</header>"));
-		const parts = { logo: 'class="titlebar-logo"', breadcrumb: 'class="breadcrumb"', waiting: 'class="titlebar-waiting"', working: 'class="titlebar-working"', palette: "titlebar-palette" };
+		const parts = { logo: 'class="titlebar-logo"', breadcrumb: 'class="breadcrumb', branch: 'class="titlebar-branch"', waiting: 'class="titlebar-waiting"', working: 'class="titlebar-working"', palette: "titlebar-palette" };
 		const found = Object.entries(parts).map(([name, pattern]) => [name, header.indexOf(pattern)] as const);
 		expect(found.every(([, at]) => at > -1)).toBe(true);
 		return found.sort((one, other) => one[1] - other[1]).map(([name]) => name);
 	};
+	/** The breadcrumb's class, and whether the free space after the chips is drawn. */
+	const layout = (store: ReturnType<typeof createAppStore>) => {
+		const html = render(store);
+		return { breadcrumb: /<div class="(breadcrumb[^"]*)"/.exec(html)?.[1], space: html.includes('class="titlebar-space"') };
+	};
 
-	test("at the right by default, after the breadcrumb; at the left, after the logo and before the breadcrumb, once saved", async () => {
+	test("at the right by default, after the breadcrumb; after the name, the breadcrumb fits its text and the free space follows the chips, once saved", async () => {
 		const { store, codex, claude, report } = await inTwoRepositories();
 		await report(codex.id, "state=working");
 		await report(claude.id, "state=blocked:kind=permission");
 		expect(store.getState().preferences.agentChipsPlace).toBe("right");
-		expect(titleBarOrder(store)).toEqual(["logo", "breadcrumb", "waiting", "working", "palette"]);
-		await store.savePreferences({ agentChipsPlace: "left" });
-		expect(titleBarOrder(store)).toEqual(["logo", "waiting", "working", "breadcrumb", "palette"]);
+		expect(titleBarOrder(store)).toEqual(["logo", "breadcrumb", "branch", "waiting", "working", "palette"]);
+		expect(layout(store)).toEqual({ breadcrumb: "breadcrumb", space: false });
+		await store.savePreferences({ agentChipsPlace: "after-name" });
+		// The same order, which is the order the keyboard reaches them; only where the free space falls differs.
+		expect(titleBarOrder(store)).toEqual(["logo", "breadcrumb", "branch", "waiting", "working", "palette"]);
+		expect(layout(store)).toEqual({ breadcrumb: "breadcrumb breadcrumb-fit", space: true });
+		const header = render(store);
+		expect(header.indexOf('class="titlebar-working"')).toBeLessThan(header.indexOf('class="titlebar-space"'));
+		expect(header.indexOf('class="titlebar-space"')).toBeLessThan(header.indexOf("titlebar-palette"));
 		// The same buttons in both places: their words, names, and tooltips.
 		const html = render(store);
 		expect(html).toContain(`aria-label="${describeWorkingButton(1)}"`);
 		expect(html).toContain(`title="${workingHint(false)}"`);
 		expect(html).toContain('class="titlebar-waiting" aria-label="1 needs you"');
 		await store.savePreferences({ agentChipsPlace: "right" });
-		expect(titleBarOrder(store)).toEqual(["logo", "breadcrumb", "waiting", "working", "palette"]);
+		expect(titleBarOrder(store)).toEqual(["logo", "breadcrumb", "branch", "waiting", "working", "palette"]);
+		expect(layout(store)).toEqual({ breadcrumb: "breadcrumb", space: false });
 	});
 });
 

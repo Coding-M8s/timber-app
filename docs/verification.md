@@ -15977,3 +15977,36 @@ Chrome.
   test` on the 21 files that cover this passed, and so did `bun run typecheck`,
   `bun run check:fallow:quick`, and `bunx --no-install fallow audit --base
   origin/main`.
+
+## Agent status right after the repository and branch (issue 887)
+
+On 2026-12-14, on Linux x64 with Bun 1.4.5 and headless Google Chrome:
+
+- tests/preferences.test.ts, "where the agent status shows (issues 783 and
+  887)": `agentChipsPlace` reads "after-name" and "right", anything else as
+  "right"; a settings file that says "left" loads as "after-name", keeps
+  the rest of the file, and is written back as "after-name"; a change that
+  says "left" is refused.
+- tests/working-agents.test.tsx: the parts of the title bar keep one order
+  in both places; after the name the breadcrumb is `breadcrumb-fit` and
+  `titlebar-space` comes after the chips and before the palette button.
+- tests/app-shell.test.tsx: Layout, Window shows After the name and Top
+  right, Top right chosen by default, and the new hint.
+- tests/titlebar-agent-status-browser.test.ts: at 1200 pixels wide, After
+  the name and Save put the waiting button 8 pixels after the branch with
+  the free space before the palette button, and Top right puts every name
+  and the palette button back where they were; at 560 pixels the branch,
+  and a long repository name, are cut short while the chips keep their
+  words, and a long branch leaves the repository at least two fifths of
+  the names' room; at 440 and 360 pixels each chip is the element on top at its
+  middle, in both places. With the chips drawn inside the breadcrumb
+  instead, the 360 pixel check failed: the plan limits covered them.
+- `bun run test tests/preferences.test.ts tests/app-shell.test.tsx
+  tests/working-agents.test.tsx tests/titlebar-agent-status-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/plan-limits.test.tsx
+  tests/waiting.test.tsx tests/working-agents-browser.test.ts
+  tests/settings-search-format.test.ts tests/settings-search-browser.test.ts
+  tests/app.test.tsx tests/shell.test.ts tests/sidebar-reveal-browser.test.ts`:
+  264 pass, 0 fail. `bun run typecheck`, `bun run check:fallow:quick`, and
+  `bunx --no-install fallow audit --base origin/main` pass.
+- Not run: the desktop app, macOS, Windows, and the full suite (CI runs it).
