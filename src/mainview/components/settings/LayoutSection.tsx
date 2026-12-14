@@ -14,8 +14,8 @@ import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from ".
 /** The words of each place the plan limits can show. */
 const PLAN_LIMITS_PLACE_LABELS: Record<PlanLimitsPlace, string> = { "title-bar": "In the title bar", sidebar: "At the foot of the sidebar" };
 
-/** The words of each place the title bar's agent status can show (issue 783). */
-const AGENT_CHIPS_PLACE_LABELS: Record<AgentChipsPlace, string> = { left: "Top left", right: "Top right" };
+/** The words of each place the title bar's agent status can show (issues 783 and 887). */
+const AGENT_CHIPS_PLACE_LABELS: Record<AgentChipsPlace, string> = { "after-name": "After the name", right: "Top right" };
 
 /** The label of the copy on select switch, also what the Settings search finds. */
 const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
@@ -130,7 +130,7 @@ export function LayoutSection() {
 							</label>
 						))}
 						<span id={chipsHintId} className="field-hint">
-							Where the title bar says how many agents need you, are done, or are working: after the logo, or after the repository and branch.
+							Where the title bar says how many agents need you, are done, or are working: right after the repository and branch, or at the right of the title bar.
 						</span>
 					</fieldset>
 					<div className="field">

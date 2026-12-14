@@ -29,9 +29,14 @@ export function titleBarNames(state: AppState) {
 	return { repository: selection?.repository ?? null, branch: selection && worktreeLabel(selection.worktree) };
 }
 
-function breadcrumb({ repository, branch }: ReturnType<typeof titleBarNames>) {
+/**
+ * The repository and branch. With the agent status after the name (issue
+ * 887), it shrinks to fit its text, so the chips after it sit right after the
+ * branch.
+ */
+function breadcrumb({ repository, branch }: ReturnType<typeof titleBarNames>, afterName: boolean) {
 	return (
-		<div className="breadcrumb">
+		<div className={afterName ? "breadcrumb breadcrumb-fit" : "breadcrumb"}>
 			{repository
 				? <span className="titlebar-repo" title={repository.name}>{repository.name}</span>
 				: <span className="titlebar-repo">Timber</span>}
@@ -77,8 +82,8 @@ export function TitleBar() {
 	const state = useAppState();
 	const mac = isMac();
 	const hint = paletteHint(mac, shortcutChord(state.preferences.shortcuts, "palette"));
-	// The agent status sits after the logo or after the breadcrumb, as Settings, Layout says (issue 783). It never shrinks: the breadcrumb does.
-	const left = state.preferences.agentChipsPlace === "left";
+	// The agent status sits right after the branch or at the right, as Settings, Layout says (issues 783 and 887). It never shrinks: the names do.
+	const afterName = state.preferences.agentChipsPlace === "after-name";
 	const agentStatus = (
 		<>
 			{waitingButton(store, state, mac)}
@@ -88,10 +93,11 @@ export function TitleBar() {
 	return (
 		<header className="titlebar">
 			<img className="titlebar-logo" src={logoUrl} alt="Timber" width={22} height={22} />
-			{left && agentStatus}
 			{/* Long names are cut short here, so each part carries its whole name as a tooltip. */}
-			{breadcrumb(titleBarNames(state))}
-			{!left && agentStatus}
+			{breadcrumb(titleBarNames(state), afterName)}
+			{agentStatus}
+			{/* After the name, the free space falls here, after the chips, so the plan limits and the palette button stay at the right. */}
+			{afterName && <div className="titlebar-space" aria-hidden="true" />}
 			<PlanLimits place="title-bar" />
 			{/* Opens the palette, as its shortcut does. The tooltip names the shortcut for this platform. */}
 			<button type="button" className="icon-button titlebar-palette" aria-label={hint} title={hint} aria-haspopup="dialog" onClick={() => store.openPalette()}>

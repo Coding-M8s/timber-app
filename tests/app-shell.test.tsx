@@ -444,18 +444,19 @@ describe("settings dialog", () => {
 		expect(markup).toContain('<input type="radio" name="sidebar-side" value="right"/>');
 	});
 
-	test("Layout, Window has Agent status, Top right by default, and shows the saved place (issue 783)", async () => {
+	test("Layout, Window has Agent status, Top right by default, and shows the saved place (issues 783 and 887)", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings" });
 		const radios = () => [...render(store).matchAll(/<input type="radio" name="agent-chips-place"[^>]*\/><span class="check-text">([^<]+)(?=<)/g)].map(match => match[0]);
 		expect(render(store)).toMatch(/<fieldset class="settings-choice" aria-describedby="[^"]+"><legend class="field-label">Agent status<\/legend>/);
 		expect(radios()).toEqual([
-			'<input type="radio" name="agent-chips-place" value="left"/><span class="check-text">Top left',
+			'<input type="radio" name="agent-chips-place" value="after-name"/><span class="check-text">After the name',
 			'<input type="radio" name="agent-chips-place" checked="" value="right"/><span class="check-text">Top right',
 		]);
-		await store.savePreferences({ agentChipsPlace: "left" });
+		expect(render(store)).toContain("right after the repository and branch, or at the right of the title bar.");
+		await store.savePreferences({ agentChipsPlace: "after-name" });
 		expect(radios()).toEqual([
-			'<input type="radio" name="agent-chips-place" checked="" value="left"/><span class="check-text">Top left',
+			'<input type="radio" name="agent-chips-place" checked="" value="after-name"/><span class="check-text">After the name',
 			'<input type="radio" name="agent-chips-place" value="right"/><span class="check-text">Top right',
 		]);
 	});
@@ -576,7 +577,7 @@ describe("settings dialog", () => {
 			at(">Window</h4>"),
 			at('name="sidebar-side"'),
 			at('<legend class="field-label">Agent status</legend>'),
-			at(">Top left<"),
+			at(">After the name<"),
 			at(">Top right<"),
 			at(">Zoom</label>"),
 			at(">Plan limits</h4>"),

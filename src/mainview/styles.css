@@ -134,7 +134,7 @@ pre:focus-visible {
 
 /*
  * "2 need you, 1 done": each part in its state's color with its shape. "3 working" (issue 561) is the same pill, apart from it.
- * At the title bar's left or right (issue 783), they never shrink or wrap: the breadcrumb is cut short instead.
+ * Right after the branch or at the title bar's right (issues 783 and 887), they never shrink or wrap: the names are cut short instead.
  */
 .titlebar-waiting,
 .titlebar-working {
@@ -4429,6 +4429,36 @@ pre:focus-visible {
 
 .titlebar-branch {
 	flex: 0 1 auto;
+}
+
+/*
+ * With the agent status after the name (issue 887), the breadcrumb shrinks
+ * to fit its text and the chips follow it, title bar children as at the
+ * right, so in a very narrow window both places run out of room the same
+ * way. The free space falls in .titlebar-space after the chips. A breadcrumb
+ * that fits its text has no width of its own for the repository's 45% to
+ * measure, so it is a grid instead: when the names do not fit, the
+ * repository and the branch share the room evenly, a name shorter than its
+ * share stays whole, and neither can push the other out. What still does
+ * not fit is cut at the breadcrumb's edge, never drawn under the chips.
+ */
+.breadcrumb-fit {
+	flex: 0 1 auto;
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, max-content);
+	overflow: hidden;
+}
+
+.breadcrumb-fit .titlebar-repo {
+	max-width: none;
+}
+
+/* Its negative margin takes back the title bar's gap, so the chips and the plan limits sit a single gap apart when there is no free space. */
+.titlebar-space {
+	flex: 1 1 0;
+	min-width: 0;
+	margin-left: -8px;
 }
 
 /* A control for something that is not built yet does not answer to the pointer. */

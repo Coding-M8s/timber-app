@@ -42,21 +42,31 @@ describe("readPreferences", () => {
 	});
 });
 
-describe("where the agent status shows (issue 783)", () => {
-	test("is the right when missing or not a side, and either side is read", () => {
+describe("where the agent status shows (issues 783 and 887)", () => {
+	test("is the right when missing or not a place, and either place is read", () => {
 		expect(defaultPreferences().agentChipsPlace).toBe("right");
 		expect(readPreferences({ sidebarSide: "left" }).agentChipsPlace).toBe("right");
-		for (const value of ["top", "Left", 1, null, ["left"]]) expect(readPreferences({ agentChipsPlace: value }).agentChipsPlace).toBe("right");
-		expect(readPreferences({ agentChipsPlace: "left" }).agentChipsPlace).toBe("left");
+		for (const value of ["top", "Left", "After-name", 1, null, ["left"], ["after-name"]]) expect(readPreferences({ agentChipsPlace: value }).agentChipsPlace).toBe("right");
+		expect(readPreferences({ agentChipsPlace: "after-name" }).agentChipsPlace).toBe("after-name");
 		expect(readPreferences({ agentChipsPlace: "right" }).agentChipsPlace).toBe("right");
 	});
 
+	test("a saved Top left loads as After the name, and is written back as it", () => {
+		const preferences = readPreferences({ agentChipsPlace: "left", sidebarSide: "right" });
+		expect(preferences.agentChipsPlace).toBe("after-name");
+		// Nothing else in the file is lost.
+		expect(preferences.sidebarSide).toBe("right");
+		expect(writePreferences(preferences).agentChipsPlace).toBe("after-name");
+	});
+
 	test("saves and loads like the sidebar's side, and a change it cannot read is refused", () => {
-		const { preferences, unreadable } = applyPreferenceChange(defaultPreferences(), { agentChipsPlace: "left" });
+		const { preferences, unreadable } = applyPreferenceChange(defaultPreferences(), { agentChipsPlace: "after-name" });
 		expect(unreadable).toEqual([]);
-		expect(preferences.agentChipsPlace).toBe("left");
-		expect(readPreferences(writePreferences(preferences)).agentChipsPlace).toBe("left");
+		expect(preferences.agentChipsPlace).toBe("after-name");
+		expect(readPreferences(writePreferences(preferences)).agentChipsPlace).toBe("after-name");
 		expect(applyPreferenceChange(preferences, { agentChipsPlace: "middle" })).toEqual({ preferences, unreadable: ["agentChipsPlace"] });
+		// The old word is only read from the settings file: a change that says it is refused.
+		expect(applyPreferenceChange(defaultPreferences(), { agentChipsPlace: "left" })).toEqual({ preferences: defaultPreferences(), unreadable: ["agentChipsPlace"] });
 	});
 });
 
@@ -143,7 +153,7 @@ describe("applyPreferenceChange", () => {
 	});
 
 	test("every preference in the table is read, compared, and written", () => {
-		const changed = { sidebarSide: "right" as const, sidePanelSide: "left" as const, sidePanelOrder: ["bots", "files"] as const, planLimitsPlace: "sidebar" as const, agentChipsPlace: "left" as const, planLimitsColors: { low: "#257744", high: "#ae7620" }, showIgnoredFiles: false, focusAfterStartWork: false, copyOnSelect: false, showLineBlame: false, tags: [{ id: "work", name: "Mine", color: 3 as const }, { id: "tag-1", name: "Bots", color: 5 as const }], mergedName: "green" as const, editor: { command: "code", terminal: false }, agents: [{ name: "Aider", command: "aider --no-auto-commits" }], multiplexers: [{ name: "Byobu", command: "byobu new-session -A -s {session}" }], generateWith: "Aider", idleSleep: 30 as const, chops: [{ name: "Test", kind: "command" as const, text: "bun test", description: "", agent: null, repository: "/work/app", sound: null }], useChops: false, chopOrder: { "/work/app": { favorites: ["Test"], rest: ["Lint"] } }, fileChopSounds: { "/work/app": [{ name: "Lint", sound: { kind: "bundled" as const, name: "ping" as const } }] }, playChopSounds: false, shortcuts: { "run-chop": "Ctrl+Shift+Y" }, fetch: { background: false, intervalMinutes: 30 }, pull: { ask: false, skip: ["/work/app"] }, reviewDelete: { always: ["/work/app"] }, agentReviews: { timberReviews: false, publishWithoutAsking: true }, zoom: 1.6, reviewTextSize: 1.25, theme: { mode: "system" as const, light: "timber-light", dark: "nord" }, customThemes: [{ ...DEFAULT_LIGHT_THEME, id: "custom-mine", name: "Mine" }], terminal: { fontFamily: "JetBrainsMono Nerd Font", fontSize: 15, cursor: "bar" as const }, sessionNames: "issue" as const, statusNotifications: false, notifyStates: ["needs-you" as const], sounds: { "needs-you": { kind: "bundled" as const, name: "knock" as const }, done: { kind: "custom" as const, path: "/home/me/sounds/bell.ogg" }, error: null, crashed: { kind: "system" as const } }, dmabuf: "off" as const, keepSessions: true, timber: { kind: "file" as const, path: "/opt/timber/bin/timber" } };
+		const changed = { sidebarSide: "right" as const, sidePanelSide: "left" as const, sidePanelOrder: ["bots", "files"] as const, planLimitsPlace: "sidebar" as const, agentChipsPlace: "after-name" as const, planLimitsColors: { low: "#257744", high: "#ae7620" }, showIgnoredFiles: false, focusAfterStartWork: false, copyOnSelect: false, showLineBlame: false, tags: [{ id: "work", name: "Mine", color: 3 as const }, { id: "tag-1", name: "Bots", color: 5 as const }], mergedName: "green" as const, editor: { command: "code", terminal: false }, agents: [{ name: "Aider", command: "aider --no-auto-commits" }], multiplexers: [{ name: "Byobu", command: "byobu new-session -A -s {session}" }], generateWith: "Aider", idleSleep: 30 as const, chops: [{ name: "Test", kind: "command" as const, text: "bun test", description: "", agent: null, repository: "/work/app", sound: null }], useChops: false, chopOrder: { "/work/app": { favorites: ["Test"], rest: ["Lint"] } }, fileChopSounds: { "/work/app": [{ name: "Lint", sound: { kind: "bundled" as const, name: "ping" as const } }] }, playChopSounds: false, shortcuts: { "run-chop": "Ctrl+Shift+Y" }, fetch: { background: false, intervalMinutes: 30 }, pull: { ask: false, skip: ["/work/app"] }, reviewDelete: { always: ["/work/app"] }, agentReviews: { timberReviews: false, publishWithoutAsking: true }, zoom: 1.6, reviewTextSize: 1.25, theme: { mode: "system" as const, light: "timber-light", dark: "nord" }, customThemes: [{ ...DEFAULT_LIGHT_THEME, id: "custom-mine", name: "Mine" }], terminal: { fontFamily: "JetBrainsMono Nerd Font", fontSize: 15, cursor: "bar" as const }, sessionNames: "issue" as const, statusNotifications: false, notifyStates: ["needs-you" as const], sounds: { "needs-you": { kind: "bundled" as const, name: "knock" as const }, done: { kind: "custom" as const, path: "/home/me/sounds/bell.ogg" }, error: null, crashed: { kind: "system" as const } }, dmabuf: "off" as const, keepSessions: true, timber: { kind: "file" as const, path: "/opt/timber/bin/timber" } };
 		for (const key of Object.keys(PREFERENCE_PARTS) as (keyof typeof PREFERENCE_PARTS)[]) {
 			expect(key in defaultPreferences()).toBe(true);
 			expect(samePreferences(defaultPreferences(), { ...defaultPreferences(), [key]: changed[key] })).toBe(false);
