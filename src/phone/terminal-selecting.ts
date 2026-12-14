@@ -7,11 +7,13 @@ import {
 	LONG_PRESS_MS,
 	PRESS_SLOP,
 	type Point,
+	type TappedLink,
 	type WordRow,
 	cellAt,
 	cellCentre,
 	extendWord,
 	isTap,
+	linkOfLift,
 	rowOfLine,
 	selectArguments,
 	swallowsLift,
@@ -46,6 +48,10 @@ export interface SelectingOptions {
 	begin(): void;
 	/** The selection is made and on screen. */
 	started(selection: TerminalSelection): void;
+	/** The link a finger goes down on, or null (issue 812). Not asked while text is selected. */
+	linkAt(point: Point): TappedLink | null;
+	/** A quick, still tap on that link. Called inside the touchend, so the browser lets the page open a tab. */
+	openLink(link: TappedLink): void;
 	/** Selecting is over, whether it began or not: draw output again. */
 	ended(): void;
 }
@@ -64,6 +70,8 @@ interface Press {
 	last: Point;
 	/** The long press was recognized. */
 	recognized: boolean;
+	/** The link under it as it went down, so output that moves the text before the lift does not change what opens. */
+	link: TappedLink | null;
 	timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -218,7 +226,7 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 
 	function startPress(target: Node, start: Point, fingers: number): void {
 		if (fingers > 1) return cancelPress();
-		const held: Press = { start, last: start, at: Date.now(), dead: false, recognized: false, timer: null };
+		const held: Press = { start, last: start, at: Date.now(), dead: false, recognized: false, link: current === null ? options.linkAt(start) : null, timer: null };
 		press = held;
 		held.timer = setTimeout(() => recognize(held), LONG_PRESS_MS);
 		track(target, move => pressMoved(held, move), end => lift(held, end));
@@ -248,12 +256,21 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 
 	function lift(held: Press, event: TouchEvent): void {
 		const tap = isTap(held, Date.now(), current !== null);
+		const link = linkOfLift(held, Date.now(), current !== null, event);
 		cancelPress();
 		if (press === held) press = null;
 		edge.stop();
 		drag = null;
 		if (swallowsLift(held, tap, event.cancelable)) event.preventDefault();
 		if (tap) finish();
+		openTapped(link, event);
+	}
+
+	function openTapped(link: TappedLink | null, event: TouchEvent): void {
+		if (link === null) return;
+		// No mouse events are made of this tap, so the field keeps its focus and the phone's keyboard stays as it is.
+		event.preventDefault();
+		options.openLink(link);
 	}
 
 	function grab(index: 0 | 1, event: TouchEvent): void {

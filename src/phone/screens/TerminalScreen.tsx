@@ -18,6 +18,7 @@ import { useKeyboardInset } from "../use-keyboard-inset";
 import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
 import { Chevron, MicrophoneIcon, type Status } from "./parts";
+import { LinkSheet, useTerminalLinks } from "./LinkSheet";
 import { SelectionFoot } from "./SelectionBar";
 import { type TerminalDrawing, TerminalView } from "./TerminalView";
 
@@ -52,6 +53,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	// Stop also ends listening, so words heard before an interrupt are never sent after it by the quiet time.
 	const stopListening = useRef<() => void>(() => undefined);
 	const selection = useTerminalSelection(device?.clipboard, stopListening);
+	const links = useTerminalLinks();
 	const follow = useFollow(engine, session.id, live, drawing, selection.missed);
 	const takes = terminalTakesInput(session, follow, live);
 	const notice = terminalNotice(session, follow);
@@ -81,10 +83,11 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 			</header>
 			<TextSizeRow size={size} />
 			<Notices live={live} notice={notice} />
-			<TerminalView theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onMissed={selection.onMissed} />
+			<TerminalView theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
 				<KeyRow disabled={!takes} send={send} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} />
 			</SelectionFoot>
+			<LinkSheet links={links} />
 		</main>
 	);
 }

@@ -4377,7 +4377,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   wrong (`error`). Where it is not available it is not drawn at all. The screen ends
   above the phone's keyboard, so the field stays in sight. While not
   connected, after the session ended, or while it is not followed yet, the
-  keys, the field, Enter, and Stop are off and drawn at 60% opacity.
+  keys, the field, Enter, and Stop are off and drawn at 60% opacity. A tap on
+  a web link opens a new tab (issue 812). For an address on the desktop itself,
+  such as `http://localhost:5173`, a sheet like the Commit screen's, "This
+  address is on the desktop", shows the address and the same one under the
+  desktop's host in mono boxes, with Open and Cancel; a name under `localhost`
+  has the first box and Close only. A link shown as other text gets the same
+  sheet with its address in one box, "Open this address?".
 
 Statuses take the desktop's words and colors: Working and Running in
 `ahead`, Needs you in `behind`, Done in `untracked`, Error and Crashed in

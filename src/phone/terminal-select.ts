@@ -121,6 +121,49 @@ export interface PressFacts {
 export const isTap = (press: PressFacts, now: number, selecting: boolean): boolean => !press.dead && !press.recognized && selecting && now - press.at < LONG_PRESS_MS;
 
 /**
+ * Whether a lift opens the link the finger went down on (issue 812): quick, still, one finger, and nothing selected. A
+ * lift the browser will not let the page stop is the end of a scroll.
+ */
+const opensLinkOnLift = (press: PressFacts, now: number, selecting: boolean, cancelable: boolean): boolean => cancelable && !press.dead && !press.recognized && !selecting && now - press.at < LONG_PRESS_MS;
+
+/** The link a touch that ends opens: the one it went down on, when the end is a lift, not a touch the browser took away. */
+export const linkOfLift = (press: PressFacts & { link: TappedLink | null }, now: number, selecting: boolean, event: { type: string; cancelable: boolean }): TappedLink | null =>
+	event.type === "touchend" && opensLinkOnLift(press, now, selecting, event.cancelable) ? press.link : null;
+
+/** A link in the terminal: where it leads, and its text there, which for one a program marked can be anything. */
+export interface TappedLink {
+	address: string;
+	shown: string;
+}
+
+/** How far from a link, in pixels, a finger still means it: under half a row at 12px, so a tap on the middle of the next row does not open it. */
+export const LINK_REACH = 6;
+
+/** The part of xterm's screen that shows in its scrolling pane: a link scrolled out of sight is not near a finger. */
+export const shownPart = (screen: Sides, pane: Sides): Sides => ({
+	left: Math.max(screen.left, pane.left),
+	top: Math.max(screen.top, pane.top),
+	right: Math.min(screen.right, pane.right),
+	bottom: Math.min(screen.bottom, pane.bottom),
+});
+
+/** A touch this soon after the person's own scroll, in milliseconds, stops a pane that still glides: it is not a tap. */
+export const GLIDE_MS = 100;
+
+/**
+ * The link at a point, or the only one within `LINK_REACH` of it. Two different links near a point with none under it
+ * give null, so a tap between them opens neither. Only points inside `screen` are asked for.
+ */
+export function linkNear(point: Point, screen: Sides, linkAt: (point: Point) => TappedLink | null, reach = LINK_REACH): TappedLink | null {
+	const ask = (at: Point) => (pointInBox(at, screen) ? linkAt(at) : null);
+	const exact = ask(point);
+	if (exact !== null) return exact;
+	const around = [-reach, 0, reach].flatMap(y => [-reach, 0, reach].map(x => ({ x: point.x + x, y: point.y + y })));
+	const found = around.map(ask).filter(link => link !== null);
+	return new Set(found.map(link => link.address)).size === 1 ? found[0]! : null;
+}
+
+/**
  * Whether the touchend is swallowed. The mouse events Chrome makes of a lift would clear xterm's selection and focus
  * its field, so a recognized press and a tap that ends a selection swallow it (when the browser lets them).
  */

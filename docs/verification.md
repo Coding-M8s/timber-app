@@ -15453,3 +15453,36 @@ the real Timber, and real temporary repositories.
   two functions whose test coverage it estimates.
 - Not run, for a person: a real iPhone or Android phone, above all a diff near
   5,000 lines; the desktop app itself with a paired phone; macOS; Windows.
+
+## Phone: tapping links in the terminal (issue 812)
+
+Headless Chrome on Linux (Fedora 44) at 390 by 844, with real touches, over
+the real bridge and the main process's own terminal sessions with a stand-in
+pseudo terminal. New tabs are seen by a small server they ask for, so a tab
+Chrome blocked would fail the test.
+
+- `bun run test tests/terminal-web-links-browser.test.ts
+  tests/phone-terminal-links-browser.test.ts
+  tests/phone-terminal-select-browser.test.ts tests/phone-terminal-select.test.ts
+  tests/desktop-address.test.ts tests/phone-terminal-browser.test.ts
+  tests/phone-tap-browser.test.ts tests/terminal-links.test.ts
+  tests/terminal-view-parts.test.ts tests/terminal-parse.test.ts
+  tests/terminal-bare-path-browser.test.ts
+  tests/terminal-wrapped-path-browser.test.ts tests/phone-sideways-browser.test.ts`:
+  171 pass, 0 fail.
+- tests/phone-terminal-links-browser.test.ts: a plain and a wrapped address
+  each open one tab, and a marked (OSC 8) one shows its address in a sheet first;
+  a tap just beside an address opens it and one on the next row does not, also
+  sideways and at 16px; the same spot opens again on a second tap
+  and opens the new address after the row is drawn again; what the finger went
+  down on opens when output replaces it before the lift; a swipe, a drift, a
+  long press, a tap that ends a selection, and a tap on a pane still scrolling
+  open nothing; a link opens while output streams; a file path and a
+  `javascript:` link open nothing; from a page at timber.test, a localhost
+  address shows the sheet and Open opens it at timber.test; nothing is typed.
+- tests/terminal-web-links-browser.test.ts: on the desktop, over the mock
+  engine, a plain and a marked address open once with Ctrl and not without.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` passed. The full suite was not run.
+- Not run: a real iPhone or Android phone, so whether Safari opens a tab from a
+  touchend, also in the home-screen app, is not known.

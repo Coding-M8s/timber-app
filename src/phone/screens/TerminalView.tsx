@@ -6,6 +6,7 @@ import { phoneTerminalColors } from "../appearance";
 import { watchFingers } from "../fingers";
 import { fittingColumns } from "../sideways";
 import { createHold } from "../terminal-hold";
+import { GLIDE_MS, type TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
@@ -50,18 +51,20 @@ export interface TerminalViewProps {
 	onReady(drawing: TerminalDrawing | null): void;
 	/** Text was selected, or null once selecting is over (issue 810). */
 	onSelect(selection: TerminalSelection | null): void;
+	/** A web link was tapped, told inside the tap (issue 812). */
+	onLink(link: TappedLink): void;
 	/** Output that waited during a selection was too much to keep: follow the session again for a fresh snapshot. */
 	onMissed(): void;
 }
 
-export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, onMissed }: TerminalViewProps) {
+export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, onLink, onMissed }: TerminalViewProps) {
 	const pane = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
 	const terminal = useRef<Terminal | null>(null);
 	const ready = useRef(onReady);
 	ready.current = onReady;
-	const selected = useRef({ onSelect, onMissed });
-	selected.current = { onSelect, onMissed };
+	const selected = useRef({ onSelect, onLink, onMissed });
+	selected.current = { onSelect, onLink, onMissed };
 	const colors = useRef(theme);
 	colors.current = theme;
 	const choice = useRef(textSize);
@@ -77,7 +80,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 		let selector: { dispose(): void } | null = null;
 		let stopFonts = () => {};
 		void (async () => {
-			const [{ Terminal: XTerm }] = await Promise.all([import("@xterm/xterm"), import("@xterm/xterm/css/xterm.css")]);
+			const [{ Terminal: XTerm }, { createLinkFinder }] = await Promise.all([import("@xterm/xterm"), import("../terminal-tap"), import("@xterm/xterm/css/xterm.css")]);
 			if (gone || host.current === null) return;
 			made = new XTerm({
 				fontFamily: '"Geist Mono", ui-monospace, monospace',
@@ -127,8 +130,11 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				hush();
 				scroller.scrollTop = top;
 			};
+			// When the person last scrolled the pane, or it glided on from that.
+			let scrolledAt = Number.NEGATIVE_INFINITY;
 			scroller.addEventListener("scroll", () => {
 				if (quiet > 0 || selecting) return;
+				scrolledAt = performance.now();
 				const { bottom, below } = measure();
 				place = afterScroll(scroller, bottom, below);
 			});
@@ -193,6 +199,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 					else settle();
 				},
 			});
+			const links = createLinkFinder(shown, scroller, hostElement);
 			selector = watchSelecting({
 				terminal: shown,
 				pane: scroller,
@@ -204,6 +211,8 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 					hold.hold();
 				},
 				started: selection => selected.current.onSelect(selection),
+				linkAt: point => (performance.now() - scrolledAt < GLIDE_MS ? null : links.at(point)),
+				openLink: link => selected.current.onLink(link),
 				ended() {
 					selecting = false;
 					delete hostElement.dataset.selecting;

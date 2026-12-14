@@ -976,6 +976,55 @@ an Android phone:
   the screen.
 - A very large amount of output while text is selected.
 
+## Issue 812: tapping links
+
+A tap on a web link in the Terminal screen opens it in a new tab.
+
+- **What is a link.** What the desktop's terminal calls one: `watchWebLinks` in
+  `src/mainview/terminal-web-links.ts` finds plain http and https URLs, also
+  over wrapped rows, and links that programs mark (OSC 8), for both. The phone
+  adds no pattern of its own. File paths are plain text until the phone can
+  show a file (issue 822).
+- **Finding it.** xterm finds links only under a mouse, so
+  `src/phone/terminal-tap.ts` shows xterm the finger's point as a mouse that
+  comes and goes, in events that do not bubble, and xterm answers with the
+  address. With no link under the finger, the only one in sight within 6px
+  counts; between two different links neither opens. The link is the one the finger
+  went down on, so output that moves the text before the lift changes nothing.
+- **What is a tap.** One finger, lifted within 450 ms and 10px of where it went
+  down. A swipe, a long press (which selects), a second finger, a tap that ends
+  a selection, and a touch within 100 ms of the person's own scroll, which
+  stops a glide, open nothing. The lift is swallowed, so the field keeps its
+  focus and nothing is typed.
+  Only a finger opens a link: a mouse on the phone page does not.
+- **Opening.** `openWebLink` opens it inside the touchend, with `noopener` and
+  `noreferrer`, and only when `webLink` takes the address.
+- **An address behind other text.** A program can mark any text as a link, and
+  what it printed may come from anywhere. When the text is not the address
+  itself, a sheet, "Open this address?", shows the address, with Open and
+  Cancel. The desktop asks for Ctrl or Cmd instead. A marked address that wraps
+  over rows gets the sheet too. A sheet takes the keyboard off the field.
+- **Localhost is the desktop.** `localhost`, `*.localhost`, `127.x.x.x`,
+  `0.0.0.0`, `[::1]`, and `[::]` in the desktop's terminal mean the desktop, and
+  the phone would look on itself. Decision: neither a silent rewrite, which
+  fails with no reason given when the server listens only to the desktop, as
+  most development servers do, nor only a note. A sheet, "This address is on
+  the desktop", shows the address, the same one under the host this page came
+  from, and Open, and says that the server has to listen to other devices. A
+  name under `localhost` gets the note alone, since its server would not know
+  it by another name. On a page that is itself on this machine, as the demo is,
+  the address opens as it is (`src/shared/desktop-address.ts`).
+
+### Not checked on a real phone
+
+Checked with real touches in headless Chrome only. Not tried on an iPhone or
+an Android phone:
+
+- Whether Safari lets a touchend open a tab, also from the home-screen app.
+- Whether a link is easy to hit at the small text sizes.
+- Whether Safari keeps a scroll that begins on a link: xterm draws that row
+  again as the finger comes down.
+
 ## Turned sideways (issue 862)
 
 The page works upright and sideways. Every screen keeps its one set of
