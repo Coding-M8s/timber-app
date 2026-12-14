@@ -3,7 +3,7 @@ import { type DiffMatch, type FindEvent, type FindSession, type ShownDiff, curre
 import type { DiffLayout } from "../src/shared/layout";
 import type { ShownSection } from "../src/mainview/diff-unchanged";
 import { lineSegments } from "../src/mainview/diff-highlight";
-import { initialState } from "../src/mainview/store/state";
+import type { OnScreen } from "../src/mainview/on-screen";
 import { MAX_MATCHES } from "../src/mainview/text-editor-format";
 import type { DiffLine } from "../src/shared/file-changes";
 
@@ -172,26 +172,28 @@ describe("the marks of each line", () => {
 
 describe("Ctrl+F in the window", () => {
 	const key = (change: Partial<KeyboardEvent> = {}) => ({ key: "f", ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...change });
-	const diffShown = { ...initialState, tab: "workspace" as const, selection: { repository: "/r", worktree: "w" }, shownDocs: { w: "doc-1" }, diffs: { "doc-1": { id: "doc-1", worktree: "w", file: { area: "unstaged" as const, path: "a", previousPath: null }, preview: false } } };
+	const diff = { id: "doc-1", worktree: "w", file: { area: "unstaged" as const, path: "a", previousPath: null }, preview: false };
+	const diffShown: OnScreen = { kind: "diff", worktree: "w", diff };
+	const free = { dialog: null, quitRequest: null };
 	const anywhere = { inFindBar: false, inTextField: false };
 
 	test("opens the diff's search while the diff tab shows, with Ctrl or Cmd", () => {
-		expect(diffFindKey(key(), diffShown, anywhere)).toBe("open");
-		expect(diffFindKey(key({ ctrlKey: false, metaKey: true, key: "F" }), diffShown, anywhere)).toBe("open");
+		expect(diffFindKey(key(), free, diffShown, anywhere)).toBe("open");
+		expect(diffFindKey(key({ ctrlKey: false, metaKey: true, key: "F" }), free, diffShown, anywhere)).toBe("open");
 	});
 
 	test("from the bar's field selects its text; another field keeps the key", () => {
-		expect(diffFindKey(key(), diffShown, { inFindBar: true, inTextField: true })).toBe("field");
-		expect(diffFindKey(key(), diffShown, { inFindBar: false, inTextField: true })).toBeNull();
+		expect(diffFindKey(key(), free, diffShown, { inFindBar: true, inTextField: true })).toBe("field");
+		expect(diffFindKey(key(), free, diffShown, { inFindBar: false, inTextField: true })).toBeNull();
 	});
 
 	test("does nothing with Shift or Alt, without the diff tab, or with a dialog open", () => {
-		expect(diffFindKey(key({ shiftKey: true }), diffShown, anywhere)).toBeNull();
-		expect(diffFindKey(key({ altKey: true }), diffShown, anywhere)).toBeNull();
-		expect(diffFindKey(key({ ctrlKey: false }), diffShown, anywhere)).toBeNull();
-		expect(diffFindKey(key(), { ...diffShown, tab: "pull-request" }, anywhere)).toBeNull();
-		expect(diffFindKey(key(), { ...diffShown, shownDocs: {} }, anywhere)).toBeNull();
-		expect(diffFindKey(key(), { ...diffShown, dialog: { kind: "settings", section: "editor" } }, anywhere)).toBeNull();
+		expect(diffFindKey(key({ shiftKey: true }), free, diffShown, anywhere)).toBeNull();
+		expect(diffFindKey(key({ altKey: true }), free, diffShown, anywhere)).toBeNull();
+		expect(diffFindKey(key({ ctrlKey: false }), free, diffShown, anywhere)).toBeNull();
+		expect(diffFindKey(key(), free, { kind: "worktree", worktree: "w", tab: "pull-request" }, anywhere)).toBeNull();
+		expect(diffFindKey(key(), free, { kind: "worktree", worktree: "w", tab: "workspace" }, anywhere)).toBeNull();
+		expect(diffFindKey(key(), { ...free, dialog: { kind: "settings", section: "editor" } }, diffShown, anywhere)).toBeNull();
 	});
 });
 

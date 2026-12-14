@@ -38,7 +38,6 @@ import type { IssueTracker } from "../../shared/model";
 import type { Backup, BackupList } from "../../shared/backups";
 import type { AgentWorktreeParents } from "../../shared/agent-worktrees";
 import type { ArenaList } from "../../shared/arenas";
-import { groupArenaRows } from "../arena-format";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { Repository, TimberFailure, TimberStatus, Worktree } from "../../shared/model";
 import { type TurnStarts, editedThisTurn } from "../turn-edits";
@@ -1067,8 +1066,8 @@ export interface AppState {
 	 * What shows in the main pane in place of the selected worktree, or null
 	 * for the worktree: a repository's issues board, or an arena's dashboard
 	 * (issue 782). Choosing a worktree puts it away. The selected worktree and
-	 * its sessions stay as they were. Read it through `mainShown`, which
-	 * drops one whose repository or arena is gone.
+	 * its sessions stay as they were. Read what shows through `onScreen`
+	 * (../on-screen.ts), which drops one whose repository or arena is gone.
 	 */
 	main: MainView | null;
 	/** Each repository's issues board as last read, by the path of its primary checkout (./issue-board.ts). Kept for the run. */
@@ -1354,30 +1353,6 @@ export function fileTabsOf(state: Pick<AppState, "files">, worktreeId: string): 
 export function shownDoc(state: Pick<AppState, "files" | "diffs" | "shownDocs">, worktreeId: string): DocTab | null {
 	const id = state.shownDocs[worktreeId];
 	return id === undefined ? null : docById(state, id);
-}
-
-/** Whether the selected worktree's Workspace tab is on screen: no board or dashboard covers it. */
-export function workspaceOnScreen(state: Pick<AppState, "tab" | "selection" | "main" | "repositories" | "arenas">): boolean {
-	return state.tab === "workspace" && state.selection !== null && mainShown(state) === null;
-}
-
-/** A diff tab that shows in the selected worktree, while its Workspace tab is on screen. */
-export function shownDiffTab(state: AppState): DiffTab | null {
-	if (!workspaceOnScreen(state)) return null;
-	const doc = shownDoc(state, state.selection!.worktree);
-	return doc?.kind === "diff" ? doc.diff : null;
-}
-
-/**
- * Whether the selected worktree's changes should be read now: the Changes
- * view shows, or a diff tab shows in one of its panes (`visible`, the tabs
- * active in its panes, see ./panes.ts).
- */
-export function changesWanted(state: AppState, visible: readonly string[] = []): boolean {
-	if (changesPanelShown(state)) return true;
-	if (!workspaceOnScreen(state)) return false;
-	const worktree = state.selection!.worktree;
-	return [state.shownDocs[worktree], ...visible].some(id => id !== undefined && state.diffs[id]?.worktree === worktree);
 }
 
 /**
@@ -1691,45 +1666,9 @@ export function shownSession(state: Pick<AppState, "terminals" | "savedChips" | 
 	return chip?.kind === "session" ? chip.session : null;
 }
 
-/**
- * What shows in the main pane in place of the selected worktree, or null
- * when the worktree does: the issues board of a repository in the list, or
- * the dashboard of an arena the sidebar still has a header for
- * (`groupArenaRows`). An arena whose attempts are gone, as after a pick
- * whose winner took the arena's name, leaves the worktree showing.
- */
-export function mainShown(state: Pick<AppState, "main" | "repositories" | "arenas">): MainView | null {
-	const { main } = state;
-	if (main === null) return null;
-	const repository = state.repositories.find(candidate => candidate.path === main.repository);
-	if (!repository) return null;
-	if (main.kind === "board") return main;
-	return groupArenaRows(repository.worktrees, state.arenas[repository.path]).arenas.some(arena => arena.name === main.arena) ? main : null;
-}
-
 /** What the main pane keeps showing after the list was read again: nothing of a repository that left the list. */
 export function keptMain(main: MainView | null, repositories: readonly Repository[]): MainView | null {
 	return main !== null && repositories.some(repository => repository.path === main.repository) ? main : null;
-}
-
-/** The repository whose issues board shows in the main pane, or null. */
-export function boardShown(state: Pick<AppState, "main" | "repositories" | "arenas">): string | null {
-	const shown = mainShown(state);
-	return shown?.kind === "board" ? shown.repository : null;
-}
-
-/** The arena whose dashboard shows in the main pane, or null. */
-export function arenaShown(state: Pick<AppState, "main" | "repositories" | "arenas">): Extract<MainView, { kind: "arena" }> | null {
-	const shown = mainShown(state);
-	return shown?.kind === "arena" ? shown : null;
-}
-
-/** The session on screen right now: the chosen one of the selected worktree, while its Workspace tab shows and no board or dashboard covers it. */
-export function sessionOnScreen(state: Pick<AppState, "tab" | "selection" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "main" | "repositories" | "arenas"> & Partial<Pick<AppState, "shownDocs">>): TerminalSession | null {
-	if (state.tab !== "workspace" || !state.selection || mainShown(state) !== null) return null;
-	// A file or diff tab shows in place of the chosen chip.
-	if (state.shownDocs?.[state.selection.worktree] !== undefined) return null;
-	return shownSession(state, state.selection.worktree);
 }
 
 /**

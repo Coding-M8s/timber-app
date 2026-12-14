@@ -5,12 +5,13 @@ import {
 	describeFilterResult, describeLineCounts, describeSteppedTo, filterFiles, speakLineCounts, steppedFile, totalLineCounts,
 } from "../src/mainview/changes-format";
 import { fileStepOf, takesFileStepKey } from "../src/mainview/changes-panel-format";
+import type { OnScreen } from "../src/mainview/on-screen";
 import {
 	describeUnchangedLines, fileLines, fillUnchanged, linesMatchDiff, shownSections, trailingGap, unchangedGaps,
 } from "../src/mainview/diff-unchanged";
 import { browserSampleRepositories, createMockEngine } from "../src/mainview/engine/mock";
 import { GALLERY_WORKTREE, type MockFileChange, listMockFileChanges, mockLineCounts, sampleSpreadEdit, samplePatch } from "../src/mainview/engine/mock-file-changes";
-import { fileViewed, initialState } from "../src/mainview/store/state";
+import { fileViewed } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { type DiffSection, type FileChange, type FileDiff, parseDiff, unchangedReadable } from "../src/shared/file-changes";
 import { OUTDATED_MARK } from "../src/shared/review";
@@ -184,12 +185,14 @@ describe("words and keys of the review helpers", () => {
 		expect(fileStepOf(key("ArrowDown", { altKey: false }))).toBeNull();
 		expect(fileStepOf(key("ArrowDown", { shiftKey: true }))).toBeNull();
 		expect(fileStepOf(key("ArrowDown", { ctrlKey: true }))).toBeNull();
-		const diffShown = { ...initialState, tab: "workspace" as const, selection: { repository: "/r", worktree: "w" }, shownDocs: { w: "doc-1" }, diffs: { "doc-1": { id: "doc-1", worktree: "w", file: { area: "unstaged" as const, path: "a", previousPath: null }, preview: false } } };
-		expect(takesFileStepKey(key("ArrowDown"), diffShown, false)).toBe(1);
-		expect(takesFileStepKey(key("ArrowDown"), diffShown, true)).toBeNull();
-		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, tab: "pull-request" }, false)).toBeNull();
-		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, shownDocs: {} }, false)).toBeNull();
-		expect(takesFileStepKey(key("ArrowDown"), { ...diffShown, dialog: { kind: "settings", section: "editor" } }, false)).toBeNull();
+		const diff = { id: "doc-1", worktree: "w", file: { area: "unstaged" as const, path: "a", previousPath: null }, preview: false };
+		const diffShown: OnScreen = { kind: "diff", worktree: "w", diff };
+		const free = { dialog: null, quitRequest: null };
+		expect(takesFileStepKey(key("ArrowDown"), free, diffShown, false)).toBe(1);
+		expect(takesFileStepKey(key("ArrowDown"), free, diffShown, true)).toBeNull();
+		expect(takesFileStepKey(key("ArrowDown"), free, { kind: "worktree", worktree: "w", tab: "pull-request" }, false)).toBeNull();
+		expect(takesFileStepKey(key("ArrowDown"), free, { kind: "worktree", worktree: "w", tab: "workspace" }, false)).toBeNull();
+		expect(takesFileStepKey(key("ArrowDown"), { ...free, dialog: { kind: "settings", section: "editor" } }, diffShown, false)).toBeNull();
 	});
 });
 

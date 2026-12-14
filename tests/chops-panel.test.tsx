@@ -12,7 +12,8 @@ import { runChopIn } from "../src/mainview/palette-run";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import { chopsWidthAfterDrag, chopsWidthAfterKey, SIDEBAR_KEY_STEP } from "../src/mainview/shell";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
-import { boardShown, canToggleChopsPanel, chopsEnabled, chopsPanelShown } from "../src/mainview/store/state";
+import { canToggleChopsPanel, chopsEnabled, chopsPanelShown } from "../src/mainview/store/state";
+import { boardShown, onScreen } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { isWaitingShortcut } from "../src/mainview/waiting";
 import { DEFAULT_CHOPS_WIDTH, MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH } from "../src/shared/layout";
@@ -390,10 +391,10 @@ describe("running a chop from the panel (mock engine)", () => {
 	test("Run puts the issues board away, as choosing the worktree does", async () => {
 		const { store } = await panelStore();
 		store.openBoard(TIMBER);
-		expect(boardShown(store.getState())).toBe(TIMBER);
+		expect(boardShown(onScreen(store.getState()))).toBe(TIMBER);
 		runChopIn(store, TIMBER, FEATURE.id, "Hello", size);
 		await settle();
-		expect(boardShown(store.getState())).toBeNull();
+		expect(boardShown(onScreen(store.getState()))).toBeNull();
 	});
 
 	test("Copy with no agent saved leaves the view as it is", async () => {

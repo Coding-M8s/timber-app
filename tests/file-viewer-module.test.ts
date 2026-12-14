@@ -36,7 +36,9 @@ type OnDisk = { text: string } | { link: string };
 function setup() {
 	const worktreePaths: Record<string, string> = { [W]: "/repo/w", [OTHER]: "/repo/other" };
 	// Each worktree's file tab has the worktree's id as its tab id here, and shows in its Workspace tab.
-	const state: Pick<AppState, "files" | "shownDocs" | "tab" | "main" | "repositories" | "arenas" | "selection"> = { files: {}, shownDocs: {}, tab: "workspace", main: null, repositories: [], arenas: {}, selection: { repository: REPO, worktree: W } };
+	const state: Pick<AppState, "files" | "shownDocs"> = { files: {}, shownDocs: {} };
+	// The worktree whose Workspace tab is on screen, or null while another tab or a board covers it.
+	const shown: { workspace: string | null } = { workspace: W };
 	// The pretend disk, by worktree path and path, and outside every worktree by complete path.
 	const disk = new Map<string, OnDisk>();
 	const keyOf = (request: WorktreeFileRequest | OutsideFileRequest) => ("worktree" in request ? `${request.worktree}:${request.path}` : request.path);
@@ -112,6 +114,7 @@ function setup() {
 			};
 		},
 		watching: () => true,
+		workspaceShown: () => shown.workspace,
 		visibleTabs: () => [],
 		reloadRepository: path => reloads.push(path),
 		unheard: what => `No answer about ${what}.`,
@@ -120,6 +123,7 @@ function setup() {
 
 	return {
 		state,
+		shown,
 		module,
 		reads,
 		stamps,
@@ -175,7 +179,7 @@ describe("a late read over a draft", () => {
 	test("a read that began before the first edit keeps the draft and the text it started from, and says the disk changed (274a187)", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
-		viewer.state.tab = "pull-request";
+		viewer.shown.workspace = null;
 		await viewer.open(W, "notes.txt");
 		viewer.holdReads(true);
 		const late = viewer.module.read(W);
@@ -196,7 +200,7 @@ describe("a late read over a draft", () => {
 	test("a read that began before a save does not land over the save's answer", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
-		viewer.state.tab = "pull-request";
+		viewer.shown.workspace = null;
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "saved text" });
 		viewer.holdReads(true);
@@ -215,7 +219,7 @@ describe("a late read over a draft", () => {
 	test("a read that began while a save ran does not land over the save's answer", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
-		viewer.state.tab = "pull-request";
+		viewer.shown.workspace = null;
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "saved text" });
 		viewer.holdSaves(true);
@@ -240,7 +244,7 @@ describe("a link that leads out", () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		viewer.writeOutside(OUTSIDE, "outside text");
-		viewer.state.tab = "pull-request";
+		viewer.shown.workspace = null;
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "first, edited" });
 		const memory = viewer.module.editMemory(W, "notes.txt");
@@ -254,7 +258,7 @@ describe("a link that leads out", () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		viewer.writeOutside(OUTSIDE, "outside text");
-		viewer.state.tab = "pull-request";
+		viewer.shown.workspace = null;
 		await viewer.open(W, "notes.txt");
 		viewer.module.change(W, { mode: "edit", draft: "first" });
 		const memory = viewer.module.editMemory(W, "notes.txt");
@@ -311,16 +315,16 @@ describe("the disk check", () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		viewer.write(OTHER, "plan.md", { text: "plan" });
-		viewer.state.tab = "pull-request";
+		viewer.shown.workspace = null;
 		await viewer.open(W, "notes.txt");
 		await viewer.open(OTHER, "plan.md");
 		viewer.holdStamps(true);
-		viewer.state.tab = "workspace";
+		viewer.shown.workspace = W;
 		viewer.module.follow();
 		await settle();
 		expect(viewer.stamps.at(-1)).toBe("/repo/w:notes.txt");
 		// The other worktree shows while the check of the first file runs.
-		viewer.state.selection = { repository: REPO, worktree: OTHER };
+		viewer.shown.workspace = OTHER;
 		viewer.module.follow();
 		await settle();
 		expect(viewer.stamps.at(-1)).toBe("/repo/w:notes.txt");

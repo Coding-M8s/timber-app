@@ -8,7 +8,8 @@ import { type RepositoryGroup, ancestorsOf, itemsInGroup } from "../../shared/re
 import { opensWorktreeMenu, cleanUpMenuItems, groupCleanUpMenuItem } from "../worktree-menu-format";
 import { clashMarksOf } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, isRunning, mainShown } from "../store/state";
+import { type AppState, isRunning } from "../store/state";
+import { onScreen, worktreeShown } from "../on-screen";
 import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
 import { unseenStatuses } from "../seen-status";
 import type { Repository, Worktree } from "../../shared/model";
@@ -98,7 +99,7 @@ function sidebarView(hooks: ReturnType<typeof useSidebarHooks>) {
 	return {
 		...hooks, repositories, repositoryGroups, collapsed, collapsedGroups, query, arranged,
 		// While an issues board or an arena's dashboard shows, no worktree row is the one shown.
-		selectedId: mainShown(state) === null ? state.selection?.worktree ?? null : null,
+		selectedId: worktreeShown(onScreen(state)),
 		failure: state.error && describeReloadError(state.error, repositories),
 		now: Date.now(),
 		groupCount: repositoryGroups.groups.length,

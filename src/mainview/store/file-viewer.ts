@@ -6,7 +6,7 @@ import { afterSave, canEditFile, canTickTasks, editableFileText, fileText, hasUn
 import { toggleTask as toggledTask } from "../markdown-format";
 import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
 import { fileReadStep, readOutdated, unheardRead } from "./open-file";
-import { type AppState, type FileView, workspaceOnScreen } from "./state";
+import type { AppState, FileView } from "./state";
 
 /*
  * The file tabs' reads, disk checks, and saves, and the order between them
@@ -28,7 +28,9 @@ export type FileViewerEngine = Pick<Engine, "readWorktreeFile" | "readFileOutsid
 /** What the store gives the module. */
 export interface FileViewerHost {
 	engine: FileViewerEngine;
-	state(): Pick<AppState, "files" | "shownDocs" | "tab" | "main" | "repositories" | "arenas" | "selection">;
+	state(): Pick<AppState, "files" | "shownDocs">;
+	/** The selected worktree, while its Workspace tab is on screen (`workspaceShown` in ../on-screen.ts), or null. */
+	workspaceShown(): string | null;
 	/** The tab each pane of a worktree shows (see ./panes.ts). */
 	visibleTabs(id: string): readonly string[];
 	update(patch: Partial<AppState>): void;
@@ -172,8 +174,8 @@ export function createFileViewer(host: FileViewerHost) {
 	function shownFiles(): Map<string, { key: string; request: FileRequest }> {
 		const shown = new Map<string, { key: string; request: FileRequest }>();
 		const state = host.state();
-		if (!host.watching() || !workspaceOnScreen(state)) return shown;
-		const worktreeId = state.selection!.worktree;
+		const worktreeId = host.workspaceShown();
+		if (!host.watching() || worktreeId === null) return shown;
 		for (const id of [state.shownDocs[worktreeId], ...host.visibleTabs(worktreeId)]) {
 			const view = id === undefined ? undefined : state.files[id];
 			// Not while the first read runs.

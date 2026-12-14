@@ -80,7 +80,7 @@ export function describeBell(session: Pick<TerminalSession, "id" | "name" | "pat
 }
 
 /** Whether the session's worktree is on screen in a window that shows and has the focus. */
-export function onScreen(session: Pick<TerminalSession, "repository" | "path">, attention: Attention): boolean {
+export function shownInFocusedWindow(session: Pick<TerminalSession, "repository" | "path">, attention: Attention): boolean {
 	return attention.visible && attention.focused
 		&& attention.selected?.repository === session.repository && attention.selected.worktree === session.path;
 }
@@ -236,7 +236,7 @@ function staysQuiet(entry: Tracked, state: AlertState, moment: AlertMoment): boo
 	if (!wantsNotice(moment.settings, state) && !wantsSound(moment.settings, state)) return true;
 	// A child already told about for this status, which never left it, is not told again.
 	if (entry.child !== null && entry.toldChildren.get(entry.child) === state) return true;
-	return onScreen(entry.session, moment.attention);
+	return shownInFocusedWindow(entry.session, moment.attention);
 }
 
 /** Tell about a session that just moved to its status, or let it wait for its interval. `actions` withdraw what was on screen. */
@@ -302,7 +302,7 @@ function waitingHolds(entry: Tracked, state: AlertState, here: boolean, settings
 
 /** Look again at one session: withdraw its notification, or drop or let out its waiting alert. */
 function reviewEntry(id: string, entry: Tracked, attention: Attention, settings: AlertSettings, now: number): AlertAction[] {
-	const here = onScreen(entry.session, attention);
+	const here = shownInFocusedWindow(entry.session, attention);
 	const actions = entry.shown !== null && (here || !wantsNotice(settings, entry.shown)) ? withdraw(id, entry) : [];
 	const waiting = entry.waiting;
 	if (waiting === null) return actions;

@@ -5,7 +5,8 @@ import { handleWaitingKey } from "../src/mainview/components/WaitingShortcut";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { paletteEntries } from "../src/mainview/palette";
 import { runPaletteEntry } from "../src/mainview/palette-run";
-import { finishedSessions, initialState, sessionOnScreen, sessionsToVisit, waitingSessions } from "../src/mainview/store/state";
+import { finishedSessions, initialState, sessionsToVisit, waitingSessions } from "../src/mainview/store/state";
+import { onScreen, sessionShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import {
@@ -185,25 +186,25 @@ describe("the next session that needs you, across repositories", () => {
 		let state = store.getState();
 		expect(state.selection).toEqual({ repository: API, worktree: apiId });
 		expect(state.tab).toBe("workspace");
-		expect(sessionOnScreen(state)?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(state))?.id).toBe(claude.id);
 		expect(takeTerminalFocus(apiId)).toBe(true);
 
 		expect(store.jumpToWaiting()).toBe(true);
 		state = store.getState();
 		expect(state.selection).toEqual({ repository: TIMBER, worktree: featureId });
-		expect(sessionOnScreen(state)?.id).toBe(codex.id);
+		expect(sessionShown(onScreen(state))?.id).toBe(codex.id);
 		expect(takeTerminalFocus(featureId)).toBe(true);
 
 		// Around again to the oldest.
 		expect(store.jumpToWaiting()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 
 		// Claude Code got its answer: only Codex is left, and it comes next.
 		await report(claude.id, "state=working");
 		expect(waitingSessions(store.getState())).toEqual([codex.id]);
 		expect(render(store)).toContain("1 needs you");
 		expect(store.jumpToWaiting()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(codex.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(codex.id);
 
 		// Codex got its answer too: none waits.
 		await report(codex.id, "state=working");
@@ -227,7 +228,7 @@ describe("the next session that needs you, across repositories", () => {
 		store.showTab("pull-request");
 		expect(store.jumpToWaiting()).toBe(true);
 		expect(store.getState().tab).toBe("workspace");
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 	});
 
 	test("the key is always taken from the page, and jumps once per press", async () => {
@@ -250,7 +251,7 @@ describe("the next session that needs you, across repositories", () => {
 		press({ repeat: true });
 		expect(store.getState().selection?.worktree).toBe(primaryId);
 		press();
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 	});
 
 	test("finished agents come after those that need you, in the order they finished, each once", async () => {
@@ -272,17 +273,17 @@ describe("the next session that needs you, across repositories", () => {
 		expect(html).toContain("2 done");
 
 		expect(store.jumpToWaiting()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(third.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(third.id);
 		expect(store.jumpToWaiting()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 		// On screen it stays in the list, so the next press goes on from it.
 		expect(finishedSessions(store.getState())).toEqual([claude.id, codex.id]);
 		expect(store.jumpToWaiting()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(codex.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(codex.id);
 		// Claude Code was seen, so it is gone; around again to the one that needs you.
 		expect(finishedSessions(store.getState())).toEqual([codex.id]);
 		expect(store.jumpToWaiting()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(third.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(third.id);
 		expect(store.getState().finishedOrder).toEqual([]);
 		expect(render(store)).toContain(`class="titlebar-waiting" aria-label="1 needs you"`);
 
@@ -366,7 +367,7 @@ describe("the next session that needs you, across repositories", () => {
 		expect(entry.detail).toBe("1 needs you");
 		runPaletteEntry(store, entry, () => ({ cols: 80, rows: 24 }));
 		expect(store.getState().dialog).toBeNull();
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 	});
 
 	test("nothing happens while a dialog or the quit question is open", async () => {

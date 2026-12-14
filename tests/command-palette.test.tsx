@@ -138,6 +138,14 @@ describe("the command palette", () => {
 		runs.shift()!();
 		expect(takeTerminalFocus(API_MAIN_ID)).toBe(false);
 
+		// Nor while the issues board covers the Workspace tab: the wish would wait and fire once the board closes.
+		store.select(API_MAIN_ID);
+		store.showTab("workspace");
+		store.openBoard(store.getState().selection!.repository);
+		keyboardToTerminal(store, API_MAIN_ID, later);
+		runs.shift()!();
+		expect(takeTerminalFocus(API_MAIN_ID)).toBe(false);
+
 		store.showTab("workspace");
 		keyboardToTerminal(store, API_MAIN_ID, later);
 		runs.shift()!();

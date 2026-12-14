@@ -3,7 +3,7 @@ import { browserSampleRepositories, createMockEngine } from "../src/mainview/eng
 import { paletteEntries } from "../src/mainview/palette";
 import { runPaletteEntry } from "../src/mainview/palette-run";
 import { type RevealRoot, revealWishedRow, wantSidebarReveal } from "../src/mainview/sidebar-reveal";
-import { sessionOnScreen } from "../src/mainview/store/state";
+import { onScreen, sessionShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { WAITING_LABEL } from "../src/mainview/waiting";
 
@@ -122,7 +122,7 @@ async function hiddenAgent() {
 function expectRevealed(store: ReturnType<typeof createAppStore>, session: { id: string }, groups: string[]) {
 	const state = store.getState();
 	expect(state.selection?.worktree).toBe(idOf(AGENT));
-	expect(sessionOnScreen(state)?.id).toBe(session.id);
+	expect(sessionShown(onScreen(state))?.id).toBe(session.id);
 	expect(state.layout.collapsed).not.toContain(DOCS);
 	for (const group of groups) expect(state.layout.collapsedGroups).not.toContain(group);
 	expect(state.layout.openAgentLists).toContain(PARENT);

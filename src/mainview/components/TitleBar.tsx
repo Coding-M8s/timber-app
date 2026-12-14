@@ -4,7 +4,8 @@ import { paletteHint } from "../palette";
 import { ISSUES_ROW_LABEL } from "../issue-board-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
-import { type AppState, finishedSessions, mainShown, selectedWorktree, timberReady, waitingSessions } from "../store/state";
+import { type AppState, finishedSessions, selectedWorktree, timberReady, waitingSessions } from "../store/state";
+import { onScreen } from "../on-screen";
 import { arenaTitle } from "../arena-format";
 import { describeFinished, describeToVisit, describeWaiting, waitingHint } from "../waiting";
 import { StatusGlyph } from "./StatusGlyph";
@@ -21,8 +22,8 @@ import { isMac } from "../platform";
  */
 export function titleBarNames(state: AppState) {
 	const selection = selectedWorktree(state);
-	const shown = mainShown(state);
-	if (shown !== null) {
+	const shown = onScreen(state);
+	if (shown.kind === "board" || shown.kind === "arena") {
 		const repository = state.repositories.find(candidate => candidate.path === shown.repository) ?? null;
 		return { repository, branch: shown.kind === "board" ? ISSUES_ROW_LABEL : arenaTitle(shown.arena) };
 	}

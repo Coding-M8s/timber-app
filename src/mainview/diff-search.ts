@@ -2,7 +2,8 @@ import { type DiffSide, splitRows } from "../shared/diff-split";
 import type { DiffLayout } from "../shared/layout";
 import type { Comparison, DiffLine } from "../shared/file-changes";
 import type { ShownSection } from "./diff-unchanged";
-import { type AppState, shownDiffTab } from "./store/state";
+import type { OnScreen } from "./on-screen";
+import type { AppState } from "./store/state";
 import { MAX_MATCHES } from "./text-editor-format";
 
 /**
@@ -120,10 +121,10 @@ type Keys = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "al
  * that edits text, such as a note being written, keeps the key. Ctrl+Shift+F
  * stays search in files.
  */
-export function diffFindKey(event: Keys, state: AppState, place: { inFindBar: boolean; inTextField: boolean }): DiffFindKey {
+export function diffFindKey(event: Keys, state: Pick<AppState, "dialog" | "quitRequest">, on: OnScreen, place: { inFindBar: boolean; inTextField: boolean }): DiffFindKey {
 	if (event.key.toLowerCase() !== "f" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return null;
 	if (state.dialog !== null || state.quitRequest !== null) return null;
-	if (shownDiffTab(state) === null) return null;
+	if (on.kind !== "diff") return null;
 	if (place.inFindBar) return "field";
 	return place.inTextField ? null : "open";
 }

@@ -2,7 +2,7 @@ import type { PaletteEntry } from "./palette";
 import type { AppStore } from "./store/store";
 import { keyboardToFileTree } from "./components/FilesPanel";
 import { toggleSidePanel } from "./components/SidePanel";
-import { shownSession } from "./store/state";
+import { onScreen, workspaceShown } from "./on-screen";
 import { wantTerminalFocus } from "./terminal-focus";
 import { redrawTerminal } from "./terminal-redraw";
 
@@ -87,13 +87,14 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 export function keyboardToTerminal(store: Pick<AppStore, "getState">, worktree: string, later: (run: () => void) => void = run => void setTimeout(run, 0)): void {
 	later(() => {
 		const state = store.getState();
-		// Only while it is still what shows: something chosen since then decides for itself.
-		if (state.tab !== "workspace" || state.selection?.worktree !== worktree) return;
+		const shown = onScreen(state);
+		// Only while its Workspace tab is still what shows, with no board or dashboard over it: something chosen since then decides for itself.
+		if (workspaceShown(shown) !== worktree) return;
+		// A file or diff tab that shows keeps it (issue 746), as does one whose tab is gone, which hides the chip too.
+		if (state.shownDocs[worktree] !== undefined) return;
 		// And only with a terminal there to take it, now or once it starts, so the wish never waits for a later one.
 		const starting = state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktree);
-		// A file or diff tab that shows keeps it (issue 746).
-		if (state.shownDocs[worktree] !== undefined) return;
-		if (shownSession(state, worktree) !== null || starting) wantTerminalFocus(worktree);
+		if (shown.kind === "session" || starting) wantTerminalFocus(worktree);
 	});
 }
 

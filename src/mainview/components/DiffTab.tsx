@@ -3,6 +3,7 @@ import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange
 import type { Repository, Worktree } from "../../shared/model";
 import { NEXT_FILE, PREVIOUS_FILE, describeSteppedTo, filterFiles, listedOrder } from "../changes-format";
 import { reviewButtonLabel, takesFileStepKey } from "../changes-panel-format";
+import { onScreen } from "../on-screen";
 import { useAppState, useStore } from "../store/react";
 import { type DiffTab as DiffTabState, changesPanelShown, fileViewed } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -38,7 +39,8 @@ function FileStepShortcut({ onStep }: { onStep: (by: 1 | -1) => void }) {
 	const store = useStore();
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			const by = takesFileStepKey(event, store.getState(), inTextField(event.target));
+			const state = store.getState();
+			const by = takesFileStepKey(event, state, onScreen(state), inTextField(event.target));
 			if (by === null) return;
 			event.preventDefault();
 			onStep(by);

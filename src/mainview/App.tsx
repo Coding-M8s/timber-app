@@ -28,7 +28,8 @@ import { WorkflowsPanel } from "./components/WorkflowsPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
-import { type AppState, isRunning, sessionOnScreen, shownDoc, workspaceOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
+import { onScreen } from "./on-screen";
+import { type AppState, isRunning, sidePanelShown, sidePanelView, timberReady } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { bodyWidths, panelWidthStyle, zoomStepOf } from "./app-parts";
 import type { AppStore } from "./store/store";
@@ -171,16 +172,10 @@ function TerminalLookKeeper() {
 	return null;
 }
 
-/** The selected worktree, while its Workspace tab is on screen. */
-function worktreeOnScreen(state: AppState): string | null {
-	return state.selection !== null && workspaceOnScreen(state) ? state.selection.worktree : null;
-}
-
 /** The file tab the selected worktree shows on screen, if one does. */
 function shownFileOnScreen(state: AppState) {
-	const worktree = worktreeOnScreen(state);
-	const shown = worktree === null ? null : shownDoc(state, worktree);
-	return shown?.kind === "file" ? shown : null;
+	const shown = onScreen(state);
+	return shown.kind === "file" ? shown : null;
 }
 
 /**
@@ -204,7 +199,7 @@ function FocusReturn() {
 		},
 		sessionShows: () => {
 			const state = store.getState();
-			return sessionOnScreen(state) !== null;
+			return onScreen(state).kind === "session";
 		},
 		focusTerminal: () => {
 			const worktree = store.getState().selection?.worktree;
