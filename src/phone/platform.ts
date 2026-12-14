@@ -2,6 +2,7 @@ import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import { dictationAvailable, transcriptsOf } from "./dictation";
+import { type BrowserBadge, browserBadge } from "./badge";
 import { PUSH_BLOCKED, type PushAvailability, closeNotices, pushAvailabilityOf, takesClears } from "./push-state";
 
 /** A value the phone keeps for itself, as text. */
@@ -43,6 +44,8 @@ export interface PhonePlatform {
 	dictation: BrowserDictation;
 	/** Copying text (issue 810): the browser's clipboard, or the copy command over plain http. */
 	clipboard: BrowserClipboard;
+	/** The number on the home-screen app's icon (issue 828). */
+	badge: BrowserBadge;
 }
 
 /** What a listening recognizer tells the page. After `abort` it tells nothing more. */
@@ -182,6 +185,7 @@ export function browserPlatform(): PhonePlatform {
 			navigator.vibrate?.(milliseconds);
 		},
 		push: browserPush(),
+		badge: browserBadge(),
 	};
 }
 

@@ -14,6 +14,7 @@ import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, 
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
 import { TAKEN_OVER_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, reconnectWish, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
+import { useBadge } from "./use-badge";
 import { usePush } from "./use-push";
 import { closeNotice, stopPush } from "./push-sync";
 import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
@@ -118,6 +119,7 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	useReconnect(phone, platform, connect);
 	useOpenedSession(phone, platform, load);
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
+	useBadge(platform, push, phone.workspace.sessions, phone.connection.state === "connected", phone.demoActive);
 	const appearance = useAppearance(platform, hasHeader(phone.screen.name));
 	return screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, push });
 }
@@ -306,6 +308,8 @@ function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: strin
 	// A removed phone's subscription is the desktop's to forget already; this phone drops its own too.
 	if (reason === REMOVED_REASON) void platform.push.disable().catch(() => undefined);
 	platform.secret.clear();
+	// The number on the icon is this desktop's: it goes, and the worker's kept time with it, since another desktop has another clock (issue 828).
+	platform.badge.forget();
 	// The folded paths are this desktop's repositories', so they go with it.
 	platform.folded.clear();
 	phone.keepFolds({ saved: [] });

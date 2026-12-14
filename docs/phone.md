@@ -2234,6 +2234,11 @@ app has to be running: nothing is pushed while it is closed.
   `<session>:bell`, so it does not replace a Needs you notification either,
   while `data.session` stays the plain session id and a tap opens it. An
   unknown or malformed `kind` reads as absent. A clear adds `clear: true`.
+  Issue 828 adds two optional numbers to every push: `badge`, how many
+  sessions need the person when the push was made, and `at`, the desktop's
+  clock in milliseconds when it was counted (see
+  [The icon's badge](#the-icons-badge-issue-828)). Both are left out while the
+  desktop does not know its kept sessions yet.
 - A 404 or 410 from the service drops that phone's subscription. A 403 does
   not: Apple and Google answer it for a bad or expired token too, as with a
   wrong clock on the desktop, so Timber warns and keeps the subscription. A
@@ -2269,6 +2274,10 @@ scope `./` and served with `Cache-Control: no-store`.
   and closes those whose data names that session. `pushStep` in
   `src/phone/push-notice.ts` decides; a clear with no session shows the
   generic notification.
+- Beside the notification or the clear, never instead of it, it sets the app
+  icon's badge from the push's `badge` (see
+  [The icon's badge](#the-icons-badge-issue-828)). A failure there never
+  changes what the push shows.
 - It has no fetch handler and caches no page.
 - On a tap it saves the session id in the Cache API (cache `timber-push`),
   then focuses an open window and posts it a message, or opens the page.
@@ -2317,6 +2326,55 @@ stops needing you.
   in memory only.
 - **Quitting clears nothing.** The sessions may live on in the session host.
 
+### The icon's badge (issue 828)
+
+The home-screen app's icon shows how many sessions need the person.
+
+- **The number.** Sessions shown as Needs you, the sessions' own or through a
+  child task: `waitingCount` in `src/shared/session-status.ts`, which counts
+  the sessions `isWaiting` is true for, as the desktop's own Needs you does. A
+  session that was seen has lost its notification (issue 827) but still counts,
+  and so does one opened and not answered. Done sessions and bells do not count.
+  It is not `held` from `readPush`, which drops the seen and adds Done and bells.
+- **Raised by a push.** `createPhonePush` takes an optional `waiting` function
+  and asks it when it sends, so every push carries `badge` and `at`: a Needs you
+  push, a Done, a bell, a clear, and a test. It answers null while the desktop's
+  kept sessions are not known yet, and then both fields are left out. No push is
+  ever sent just for the badge.
+- **The worker.** `badgeStep` in `src/phone/push-notice.ts` reads `badge` and
+  `at` and takes only a nonnegative whole number and a finite time. Anything
+  else leaves the icon alone, and a bad number never makes the notification
+  unreadable. 0 takes the badge off. Pushes held while a phone was offline can
+  arrive in any order, so the worker keeps the `at` of the last push it applied
+  in the Cache API (cache `timber-push`, its own request) and skips an older
+  push. If the kept time is more than an hour, the push's `TTL`, newer than the
+  push, the push is applied: none waits that long, so the desktop's clock was
+  set back. Updates run one after another, since push events overlap. After
+  setting the badge it tells every window (`{ t: "badge" }`).
+- **Corrected by the open page.** `useBadge` in `src/phone/use-badge.ts` puts
+  the live count on the icon on every change of the sessions, even to the same
+  number, and again when the worker says a push set it, so a late push never
+  stays over what the page knows. `badgeAction` in `src/phone/badge-state.ts`
+  decides. It leaves the icon alone in the demo, while not connected, until the
+  sessions were read since this connect (never the empty first list nor the old
+  one from before a lost connection), while this phone's notification row is not
+  ready, and where notifications are unavailable. A lost connection leaves the
+  number as it is. It takes the badge off, with 0, when this phone's
+  notifications are off or the desktop's are, since nothing could correct a
+  number while Timber is closed. Forgetting the desktop (Disconnect, a revoked
+  phone, an unknown phone) also takes it off and drops the worker's kept time,
+  since another desktop has another clock.
+- **Where it shows.** Per
+  [WebKit's](https://webkit.org/blog/14112/badging-for-home-screen-web-apps/)
+  and
+  [MDN's](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/How_to/Display_badge_on_app_icon)
+  documentation, and not tested on a real phone: iPhone and iPad home-screen
+  apps from iOS 16.4, with notifications allowed. Chrome and Firefox on Android
+  do not have the API, and Android shows its own dot for an unread notification
+  instead. Samsung Internet: the sources disagree, so the page and the worker
+  look for the API and use it when it is there. Everywhere else nothing shows
+  and nothing breaks.
+
 ### Setting up
 
 Web push works only for a home-screen app opened from a secure page. Install
@@ -2360,6 +2418,13 @@ Android (Chrome):
 - Whether an iPhone closes a shown notification from the page is reported by
   users to work from about iOS 18. That is unverified.
 - No real phone was tested for any of this.
+- The badge (issue 828): an iPhone with Timber closed keeps its number after the
+  session was answered elsewhere, until the next push or until Timber is
+  opened, since no push is sent for the badge. A push held while the phone was
+  offline that lands after the page was closed again can leave an old number
+  the same way. The badge needs this phone's notifications on, and is taken off
+  when they are off. A seen session loses its notification (issue 827) but
+  still counts.
 - When Disconnect cannot reach the desktop in time, the phone still
   unsubscribes, but the desktop keeps the dead subscription and shows
   "Notifications on" until its next push is answered 404 or 410. Nothing

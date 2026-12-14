@@ -9,6 +9,10 @@
 /** The cache and request the worker saves a tapped session in, and the page reads it from (platform.ts holds the same two). */
 export const OPEN_CACHE = "timber-push";
 export const OPEN_REQUEST = "./open-session";
+/** The request the worker keeps the desktop time of the last badge it applied under, in the same cache (issue 828; badge.ts holds it too). */
+export const BADGE_REQUEST = "./badge-stamp";
+/** How long a push service holds a push (src/bun/web-push.ts's TTL, an hour): no push is older than this when it arrives. */
+export const PUSH_TTL = 3_600_000;
 
 /** The icon a notification shows, beside sw.js at the page's root. */
 const ICON = "./icon-192.png";
@@ -31,6 +35,19 @@ interface ReadPayload {
 	session: string | null;
 	kind: "bell" | null;
 	clear: boolean;
+	/** The count of sessions that need the person and when it was counted, or null when either is not usable (issue 828). */
+	badge: { count: number; at: number } | null;
+}
+
+/** The badge a payload holds: a nonnegative whole number counted at a finite time, else null. Never makes the payload unreadable. */
+function readBadge(badge: unknown, at: unknown): ReadPayload["badge"] {
+	if (typeof badge !== "number" || !Number.isSafeInteger(badge) || badge < 0) return null;
+	return typeof at === "number" && Number.isFinite(at) ? { count: badge, at } : null;
+}
+
+/** The value as a record of unknown values, or an empty one when it is not an object. */
+function asRecord(value: unknown): Record<string, unknown> {
+	return (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
 }
 
 /** The desktop's payload (src/shared/phone/push.ts) from the bytes' text, or null when it is not one. */
@@ -41,10 +58,10 @@ function readPayload(text: string): ReadPayload | null {
 	} catch {
 		return null;
 	}
-	const { v, title, body, session, kind, clear } = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+	const { v, title, body, session, kind, clear, badge, at } = asRecord(value);
 	if (v !== 1 || typeof title !== "string" || typeof body !== "string") return null;
 	if (session !== null && typeof session !== "string") return null;
-	return { title, body, session, kind: kind === "bell" ? "bell" : null, clear: clear === true };
+	return { title, body, session, kind: kind === "bell" ? "bell" : null, clear: clear === true, badge: readBadge(badge, at) };
 }
 
 /** The notification for a push whose data reads as `text` (null when it had none). Always one, readable or not. */
@@ -72,6 +89,21 @@ export function pushStep(text: string | null): PushStep {
 	const read = text === null ? null : readPayload(text);
 	if (read !== null && read.clear && read.session !== null && read.session !== "") return { kind: "clear", session: read.session };
 	return { kind: "show", notice: noticeFor(text) };
+}
+
+/** What a push does to the icon's badge (issue 828): leave it, or set it to `count`, counted at the desktop's time `at` (0 clears). */
+export type BadgeStep = { kind: "leave" } | { kind: "set"; count: number; at: number };
+
+/**
+ * What a push does to the badge, given the desktop time of the last badge applied here (null when none). Pushes held
+ * while a phone was offline arrive in any order, so one counted before the kept time is skipped, unless the kept time
+ * is more than a push's whole lifetime newer: no push waits that long, so the desktop's clock was set back.
+ */
+export function badgeStep(text: string | null, kept: number | null): BadgeStep {
+	const badge = text === null ? null : readPayload(text)?.badge ?? null;
+	if (badge === null) return { kind: "leave" };
+	if (kept !== null && badge.at < kept && kept - badge.at <= PUSH_TTL) return { kind: "leave" };
+	return { kind: "set", count: badge.count, at: badge.at };
 }
 
 /** The notifications among `shown` that carry this session, and no others. */

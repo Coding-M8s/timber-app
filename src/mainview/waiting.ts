@@ -1,4 +1,4 @@
-import { alertStatus, shownStatus } from "../shared/session-status";
+import { isWaiting, shownStatus } from "../shared/session-status";
 import type { TerminalSession } from "../shared/terminal";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord } from "../shared/shortcuts";
 
@@ -13,11 +13,6 @@ import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesCh
  * After the window reloads, sessions already waiting or done are put in the
  * order they started, which is the best that is known then.
  */
-
-/** Whether a session is shown as Needs you, agent or not, itself or through one of its children. */
-export function isWaiting(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children">>): boolean {
-	return alertStatus(session).status.kind === "needs-you";
-}
 
 /**
  * The waiting order after the sessions changed: the ids still waiting keep

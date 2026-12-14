@@ -28,6 +28,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
   `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
   Not search in files (Ctrl+Shift+F), nor the editor's own search.
+- **Icon badge.** The number on the phone's home-screen app icon: how many
+  sessions are shown as Needs you (`waitingCount` in
+  src/shared/session-status.ts), put there by a push and put right by the open
+  page. A seen session still counts. Not the notifications that are held, which
+  `readPush` lists.
 - **Lent columns.** The extra columns a phone turned sideways gives a
   session it shows, taken back when it turns upright or goes away. They only
   make the terminal wider, never narrower. `widenTerminal` in

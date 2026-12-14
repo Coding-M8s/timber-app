@@ -160,6 +160,11 @@ async function startDesktop(): Promise<string> {
 	return started.newOffer().link;
 }
 
+/** A phone that has the badge API: it keeps what the page asks of it, as "clear" or "set N", in window.__badge. */
+const BADGE_STUB = `window.__badge = [];
+navigator.setAppBadge = async count => void window.__badge.push("set " + count);
+navigator.clearAppBadge = async () => void window.__badge.push("clear");`;
+
 const row = (path: string) => `button[data-path="${path}"]`;
 /** A worktree's whole item: its row's button, the second line with the session marks, and the Push box beside them (issue 464). */
 const item = (path: string) => `[data-worktree-path="${path}"]`;
@@ -187,11 +192,15 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 	test("with the window hidden and a phone paired, statuses, a commit, and worktrees made and removed reach the phone without a refresh", async () => {
 		const before = fingerprint(primary);
 		const link = await startDesktop();
-		phone = await openPhonePage(link);
+		// The icon's badge (issue 828) is a stub that records what the page asks of it.
+		phone = await openPhonePage(link, { before: BADGE_STUB });
 		// Confirm, then Pair, as a person does after scanning the code.
 		await phone.until(`document.querySelector("[data-screen=confirm]")`, "the Confirm screen showed");
 		await phone.tap(".button-main");
 		await phone.until(`document.querySelector(${JSON.stringify(row(linked))})`, "the worktrees showed");
+		// This phone's notifications are off, so once the sessions were read the page takes the badge off, and it never shows a number (issue 828).
+		await phone.until(`window.__badge.length > 0`, "the page wrote the icon's badge");
+		expect(await phone.evaluate<string[]>(`[...new Set(window.__badge)]`)).toEqual(["clear"]);
 		// Hidden, the fetcher waited; the phone pairing lets it fetch in the background again.
 		expect(fetcherVisible).toEqual([false, true]);
 
@@ -233,8 +242,12 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		expect(await colorOf(".needs-you-open")).toBe(await variableColor("--behind"));
 
 		// The second goes back to work: the first is the only one; it goes back to work too, and then the second is done, and the banner goes.
+		// Every change of the sessions writes the badge again, even to the same number.
+		const writes = await phone.evaluate<number>(`window.__badge.length`);
 		second.write(report("working"));
 		await phone.until(`document.querySelector(".needs-you") && !document.querySelector(".needs-you-more")`, "only the first waited");
+		await phone.until(`window.__badge.length > ${writes}`, "the badge was written again");
+		expect(await phone.evaluate<string[]>(`[...new Set(window.__badge)]`)).toEqual(["clear"]);
 		expect(await bannerText()).toBe(`${first.name} in look needs you`);
 		first.write(report("working"));
 		await phone.until(`!document.querySelector(".needs-you")`, "nothing waited");
