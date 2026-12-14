@@ -7,7 +7,7 @@ import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
 import { FIELD_LIMIT, listeningLine } from "../dictation";
 import type { BrowserDictation, TerminalDevice, TextSizeStore } from "../platform";
-import { keyboardIsOpen } from "../keyboard";
+import { keyboardIsOpen, keyboardMark } from "../keyboard";
 import { SIDEWAYS_QUERY, wantsToLend } from "../sideways";
 import { createTerminalFeed } from "../terminal-feed";
 import { DEFAULT_SIZE, type TextSizeChoice, biggerSize, canBigger, canSmaller, readTextSize, serializeTextSize, shownSizeText, smallerSize } from "../text-size";
@@ -20,7 +20,7 @@ import { useKeyboardInset } from "../use-keyboard-inset";
 import { useLendColumns } from "../use-lend-columns";
 import { useMedia } from "../use-media";
 import { AttachButton, AttachmentPicker, AttachmentTray } from "./Attachments";
-import { Chevron, ClearIcon, KeyboardIcon, MicrophoneIcon, type Status } from "./parts";
+import { BranchButton, Chevron, ClearIcon, KeyboardIcon, MicrophoneIcon, type Status } from "./parts";
 import { LinkSheet, useTerminalLinks } from "./LinkSheet";
 import { SelectionFoot } from "./SelectionBar";
 import { type TerminalDrawing, TerminalView } from "./TerminalView";
@@ -47,9 +47,11 @@ export interface TerminalScreenProps {
 	 */
 	device?: TerminalDevice | undefined;
 	onBack: () => void;
+	/** Open the Branch sheet (issue 807): the header's Branch button. */
+	onBranch: () => void;
 }
 
-export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack }: TerminalScreenProps) {
+export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack, onBranch }: TerminalScreenProps) {
 	const [drawing, setDrawing] = useState<TerminalDrawing | null>(null);
 	const size = useTextSize(device?.textSize);
 	const live = status !== "not-connected";
@@ -72,8 +74,8 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	};
 
 	return (
-		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={keyboardIsOpen(keyboard) ? "open" : undefined} style={{ height: `calc(100dvh - ${keyboard}px)` }}>
-			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} />
+		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={keyboardMark(keyboard)} style={{ height: `calc(100dvh - ${keyboard}px)` }}>
+			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} />
 			<TerminalView theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
 				<KeyRow disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} />
@@ -83,8 +85,8 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	);
 }
 
-/** The header, with Back, the text size, and Stop, and under it the text size row and what keeps the session from being typed into. */
-function TerminalTop({ worktree, session, live, notice, takes, size, onBack, stop }: { worktree: Worktree; session: TerminalSession; live: boolean; notice: string | null; takes: boolean; size: ReturnType<typeof useTextSize>; onBack: () => void; stop: () => void }) {
+/** The header, with Back, the text size, Stop, and Branch, and under it the text size row and what keeps the session from being typed into. */
+function TerminalTop({ worktree, session, live, notice, takes, size, onBack, stop, onBranch }: { worktree: Worktree; session: TerminalSession; live: boolean; notice: string | null; takes: boolean; size: ReturnType<typeof useTextSize>; onBack: () => void; stop: () => void; onBranch: () => void }) {
 	return (
 		<>
 			<header className="header worktree-header terminal-header">
@@ -97,6 +99,7 @@ function TerminalTop({ worktree, session, live, notice, takes, size, onBack, sto
 				</div>
 				<button type="button" className="text-size-open" aria-label="Text size" aria-expanded={size.open} aria-controls="text-size-row" onPointerDown={keepFocus} onClick={size.toggle}>Aa</button>
 				<button type="button" className="stop" disabled={!takes} onClick={stop}>Stop</button>
+				<BranchButton onOpen={onBranch} />
 			</header>
 			<TextSizeRow size={size} />
 			<TerminalNotices live={live} notice={notice} />

@@ -1,6 +1,13 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { ActionOutcome } from "../action-plan";
 import { toneClass } from "../commit-plan";
+import { runTooSoon } from "../run-guard";
+
+/** Whether a shell is being opened from a sheet, and why none opened. */
+export interface ShellState {
+	opening: boolean;
+	problem: string | null;
+}
 
 export interface ActionSheetProps {
 	/** Which sheet it is, for the page's own markers. */
@@ -21,11 +28,18 @@ export interface ActionSheetProps {
 	onCancel: () => void;
 	/** Open a shell in the worktree, offered when the outcome asks for it. */
 	onShell?: (() => void) | undefined;
+	/** The shell's state: its button waits for a shell being opened, and a shell that did not open says why. */
+	shell?: ShellState | undefined;
 }
 
-/** A bottom sheet over the Actions tab: what the action would run on the desktop, and Run. One for Rebase, Run setup, and Open pull request. */
-export function ActionSheet({ name, title, notes, fields, command, blocker, outcome, running, onRun, onCancel, onShell }: ActionSheetProps) {
+/** A bottom sheet over the Worktree and Terminal screens: what the action would run on the desktop, and Run. One for Rebase, Run setup, and Open pull request. */
+export function ActionSheet({ name, title, notes, fields, command, blocker, outcome, running, onRun, onCancel, onShell, shell }: ActionSheetProps) {
 	const finished = outcome?.tone === "done";
+	// When the sheet first drew, so a Run pressed by a tap meant for the row under it does nothing.
+	const [drawnAt] = useState(() => performance.now());
+	const run = () => {
+		if (!runTooSoon(drawnAt, performance.now())) onRun();
+	};
 	return (
 		<div className="sheet-backdrop" data-sheet={name}>
 			<div className="sheet" role="dialog" aria-label={title}>
@@ -35,8 +49,8 @@ export function ActionSheet({ name, title, notes, fields, command, blocker, outc
 				<div className="commit-label">Runs on the desktop</div>
 				<pre className="commands" data-commands="sheet">{command}</pre>
 				{blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
-				{outcome !== null && <ActionOutcomeView outcome={outcome} onShell={onShell} />}
-				{!finished && <button type="button" className="button-main" data-action="run" disabled={running || blocker !== null} onClick={onRun}>{running ? "Running…" : "Run"}</button>}
+				{outcome !== null && <ActionOutcomeView outcome={outcome} onShell={onShell} shell={shell} />}
+				{!finished && <button type="button" className="button-main" data-action="run" disabled={running || blocker !== null} onClick={run}>{running ? "Running…" : "Run"}</button>}
 				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onCancel}>{finished ? "Close" : "Cancel"}</button>
 			</div>
 		</div>
@@ -44,14 +58,15 @@ export function ActionSheet({ name, title, notes, fields, command, blocker, outc
 }
 
 /** How an action ended: a heading, Timber's words, the conflicted files, a pull request's link, and a button for a shell. */
-export function ActionOutcomeView({ outcome, onShell }: { outcome: ActionOutcome; onShell?: (() => void) | undefined }) {
+export function ActionOutcomeView({ outcome, onShell, shell }: { outcome: ActionOutcome; onShell?: (() => void) | undefined; shell?: ShellState | undefined }) {
 	return (
 		<div className="sheet-outcome" data-outcome={outcome.tone} role={outcome.tone === "done" ? "status" : "alert"}>
 			{outcome.title !== null && <h3 className="sheet-outcome-title" data-outcome-title="true">{outcome.title}</h3>}
 			{outcome.text !== "" && <p className={toneClass(outcome.tone)}>{outcome.text}</p>}
 			{outcome.files.length > 0 && <ul className="conflict-files" data-conflicts="true">{outcome.files.map(file => <li key={file}>{file}</li>)}</ul>}
 			{outcome.link !== null && <a className="sheet-link" data-link="pull-request" href={outcome.link.href} target="_blank" rel="noopener noreferrer">{outcome.link.label}</a>}
-			{outcome.shell && onShell !== undefined && <button type="button" className="sync-button" data-action="open-shell" onClick={onShell}>Open a shell</button>}
+			{outcome.shell && onShell !== undefined && <button type="button" className="sync-button" data-action="open-shell" disabled={shell?.opening === true} onClick={onShell}>Open a shell</button>}
+			{shell !== undefined && shell.problem !== null && <p className="repository-problem" role="alert" data-problem="rebase">{shell.problem}</p>}
 		</div>
 	);
 }

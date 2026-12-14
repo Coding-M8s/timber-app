@@ -209,10 +209,11 @@ const PAIRS: readonly Pair[] = [
 	{ what: "why Commit may not run", color: "text2", on: "bgApp", kind: "text" },
 	{ what: "what Git said, in the sheet", color: "error", on: "bgRaised", kind: "text" },
 	{ what: "Run and Commit labels on their fill", color: "surface", on: "text", kind: "text" },
-	// Actions and New worktree (issue 455): rows on the surface, chips and the sheet's fields on bgRaised, notes on bgApp.
+	// Actions and New worktree (issue 455, the actions moved in issue 807): rows on the surface, chips and the sheet's fields on bgRaised, notes on bgApp.
 	{ what: "an action row's label", color: "text", on: "surface", kind: "text" },
 	{ what: "why an action row is off", color: "text2", on: "surface", kind: "text" },
 	{ what: "the chevron of an action row", color: "text3", on: "surface", kind: "meaning" },
+	{ what: "the Branch button's icon", color: "text", on: "bgRaised", kind: "meaning" },
 	{ what: "a chip's label, and the Name and Title fields", color: "text", on: "bgRaised", kind: "text" },
 	{ what: "the chosen Start chip's border", color: "text", on: "bgRaised", kind: "meaning" },
 	{ what: "the box of Run setup scripts and Draft", color: "ahead", on: "bgRaised", kind: "meaning" },

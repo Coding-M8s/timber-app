@@ -11868,7 +11868,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   Unstaged row is ticked, since `git add` stages it whole, and turns Commit
   off with `TOO_LARGE` when a request would not fit in one message
   (`fitsOneMessage`, from `MAX_MESSAGE_BYTES`).
-- **Actions (issue 455).** `listStartableAgents`, `readSetupWait`, and
+- **Actions (issue 455, placed by issue 807).** The page shows them as "Open a
+  shell" and "Run setup" at the end of the Sessions tab (`StartSession`, rows
+  from `startRows`) and "Rebase" and "Open pull request" in the Branch sheet
+  (`BranchSheet`, rows from `branchSheetRows`), which the Worktree screen owns and
+  draws over its own and the Terminal screen; `useBackCloses` lets the phone's
+  back gesture close a sheet. `listStartableAgents`, `readSetupWait`, and
   `readHeadSubject` are reads; `newWorktree`, `setWorktreeTag`, `openTerminal`,
   `rebaseWorktree`, and `createPullRequest` are writes. Their `params` are
   the readers of `src/shared/phone/action-params.ts`, which accept exactly one

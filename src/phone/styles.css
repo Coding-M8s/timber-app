@@ -700,6 +700,22 @@ button {
 	color: var(--text);
 }
 
+/* The Branch button of the Worktree and Terminal headers (issue 807): a 36px square with a line, between the title and what follows. */
+.icon-button.branch-button {
+	border: 1px solid var(--line);
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.icon-button.branch-button:active {
+	background: var(--line);
+}
+
+/* The Back button's 44px has room around its chevron, so the header gives some of it to the Branch button on a narrow phone. */
+.worktree-header:has(.branch-button) .back {
+	margin-right: -8px;
+}
+
 .worktree-title {
 	display: flex;
 	flex-direction: column;
@@ -1215,6 +1231,8 @@ button {
 	overflow: auto;
 	overscroll-behavior: contain;
 	background: var(--bg-pane);
+	/* A layer of its own: without it Chrome draws the pane's scrollbar over a sheet. */
+	isolation: isolate;
 	/* Text is selected with xterm's own selection and handles (issue 810), never the browser's. */
 	-webkit-touch-callout: none;
 	-webkit-user-select: none;
@@ -1890,10 +1908,11 @@ button {
 	cursor: default;
 }
 
-/* The sheet over the Commit screen. The backdrop is bgApp, dimmed. */
+/* A sheet over the screen. The backdrop is bgApp, dimmed. It lies over the terminal's selection handles (z-index 3) too. */
 .sheet-backdrop {
 	position: fixed;
 	inset: 0;
+	z-index: 4;
 	display: flex;
 	align-items: flex-end;
 	background: transparent;
@@ -1938,6 +1957,25 @@ button {
 
 .action-row:disabled {
 	cursor: default;
+}
+
+/* A row's reason wraps, since it is a sentence, not a name. */
+.action-row .row-detail {
+	white-space: normal;
+	line-height: 1.4;
+}
+
+.action-row:not(:disabled):active {
+	background: var(--bg-app);
+}
+
+/* The Branch sheet's rows run to the sheet's edges, like the list they are. */
+.sheet-rows {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	margin: 0 -16px;
+	border-top: 1px solid var(--line);
 }
 
 .chips {
@@ -2928,8 +2966,13 @@ select.field-input {
 		margin-bottom: 0;
 	}
 
-	.stop {
+	.stop,
+	.icon-button.branch-button {
 		height: 44px;
+	}
+
+	.icon-button.branch-button {
+		width: 44px;
 	}
 
 	.tabs {
@@ -3200,6 +3243,12 @@ select.field-input {
 		justify-content: center;
 		padding-left: var(--safe-left);
 		padding-right: var(--safe-right);
+	}
+
+	/* The backdrop is already inset by the safe areas, so the sheet's rows need only the usual padding. */
+	.sheet-rows .row {
+		padding-left: 20px;
+		padding-right: 20px;
 	}
 
 	.sheet {

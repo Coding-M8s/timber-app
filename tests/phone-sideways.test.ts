@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { keyboardInset, keyboardIsOpen } from "../src/phone/keyboard";
+import { keyboardInset, keyboardIsOpen, keyboardMark } from "../src/phone/keyboard";
 import { SIDEWAYS_QUERY, fittingColumns, wantsToLend } from "../src/phone/sideways";
 import { MAX_LENT_COLUMNS } from "../src/shared/phone/methods";
 
@@ -46,5 +46,6 @@ describe("the keyboard's inset", () => {
 
 	test("counts as an open keyboard above 60 pixels", () => {
 		expect([keyboardIsOpen(60), keyboardIsOpen(61)]).toEqual([false, true]);
+		expect([keyboardMark(60), keyboardMark(61)]).toEqual([undefined, "open"]);
 	});
 });

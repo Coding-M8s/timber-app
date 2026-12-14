@@ -510,8 +510,8 @@ Workspace and scrolls the new row into view once the list has it. While the
 phone is not connected the + is marked off (`aria-disabled`) with the reason
 as its title and does nothing. A repository that is unavailable has neither
 Fetch nor +; one whose worktrees could not be listed keeps its +. New
-worktree also still opens from a worktree's Actions tab (issue 455), where
-Back returns to that worktree.
+worktree opens only from this + (issue 807 took away the "New worktree…" row
+of a worktree's Actions tab, which the Worktree screen no longer has).
 
 ### Folding a repository (issue 861)
 
@@ -557,7 +557,7 @@ outside it, so the + still only opens New worktree. Groups do not fold.
 - **The demo** keeps its folds in memory only: `timber-phone-folded` is never
   written, and leaving the demo drops them.
 - **Opening on create.** When New worktree makes a worktree (from the header's
-  + or the Actions tab) in a folded repository, Workspace opens that
+  +) in a folded repository, Workspace opens that
   repository and saves that like a tap, so the new row is there to scroll into
   view. A tap that folds or opens also stops any row still waiting to be
   scrolled to.
@@ -679,9 +679,11 @@ first.
 
 ## Issue 455: new worktree, shell, setup, rebase and pull request
 
-The Actions tab can now be tapped. It lists "New worktree…", "Open a shell",
-"Run setup", "Rebase onto <base>" (the worktree's saved base, or "Rebase…"
-when none is saved), and "Open pull request…", each a row at least 44px high.
+The phone can now start a shell, run setup, rebase, and open a pull request.
+Since issue 807 these are "Open a shell" and "Run setup" under "Start a
+session" at the end of the Sessions tab, and "Rebase onto <base>" (the
+worktree's saved base, or "Rebase…" when none is saved) and "Open pull
+request…" in the Branch sheet; each is a row at least 44px high.
 Everything runs through Timber with the desktop's own handlers, and every
 action that runs a Timber command shows it first, from the shared builders
 (`describeTimberCommand` with `newWorktreeArguments`,
@@ -726,8 +728,8 @@ No command text is written in `src/phone/`. The pure plan is
   and sets the tag, only in a worktree this run made. Cancel and Create sit
   side by side in a bar fixed at the bottom of the screen (48px buttons, with
   the safe area below), while the form scrolls above it. Then the page goes
-  back to Workspace and reads the repository again. Back and Cancel return to the worktree whose Actions tab
-  opened the screen, or to Workspace when the repository header's + did.
+  back to Workspace and reads the repository again. Back and Cancel return to Workspace, since the + on the
+  repository's header is the only way in (issue 807).
 - **Agents that wait for setup.** When Timber's settings say `wait_for_setup`
   (`readSetupWait` with `waitsForSetup`), Create worktree does not wait: it
   starts setup, goes back to Workspace at once, and hands the wait to the page
@@ -887,8 +889,7 @@ It writes nothing.
 
 ## Issue 821: new worktree from an issue or an existing branch
 
-The New worktree screen, from either way in (the + on a repository header,
-issue 806, or the "New worktree…" row of a worktree's Actions tab), works like
+The New worktree screen, from the + on a repository header (issue 806), works like
 the desktop's New worktree dialog. The desktop's own switch (`ModeSwitch`),
 full width at the top of the form, has two modes: New branch and Existing
 branch, each at least 44px high. What was typed or picked in each mode is kept
@@ -971,7 +972,7 @@ wrap long titles and branch names rather than push the page sideways.
   `tests/phone-new-worktree-sources-browser.test.ts`, which, with the
   installed Timber on real repositories, opens a remote branch from the + and
   checks that a local branch tracks it and none named `origin/...` exists,
-  taps an issue from the Actions row and checks that Name is filled and the
+  taps an issue after opening it from the + and checks that Name is filled and the
   list closes, that the list closes on blur and on a tap outside, and that
   Create sends exactly `{ repository, name: "github:<n>", base: null }`, and
   that, with two trackers, a chosen one prefixes the name in the command and
@@ -1078,7 +1079,7 @@ A worktree's pull request, and its linked issue, can be read on the phone, and
 only read: nothing on the tab replies, resolves, approves, merges, or comments.
 
 - **How to open it.** Tap "PR #42" (or "#42" on the primary checkout) on a
-  Workspace row: the Worktree screen opens with its fifth tab, "Pull request",
+  Workspace row: the Worktree screen opens with its fourth tab, "Pull request",
   chosen, and Back goes to Workspace. Or, on any tab of the Worktree screen, tap
   the line under the header: the pull request's number with its markers and a
   chevron, or the quiet word ("PRs offline") when it could not be read. It
@@ -1945,9 +1946,63 @@ demo too); Back returns to Workspace. It holds, in order:
 Workspace has no notification row and no footer: its list runs to the bottom
 of the screen and ends clear of the home indicator (`--safe-bottom`).
 
+## Issue 807: the actions moved out of the tabs
+
+The Worktree screen has four tabs: Sessions, Changes, Files, and Pull request.
+The Actions tab of issue 455 is gone, and each action lives where it fits what
+it does:
+
+- **Start a session is Sessions.** The Sessions tab ends, after its sessions (or
+  "No sessions are open in this worktree."), with a "Start a session" heading
+  and two rows, "Open a shell" and "Run setup". A session started here opens on
+  the Terminal screen. When no shell opens, "No shell opened: <message>" shows
+  above the rows.
+- **Change the branch is Branch.** The Worktree header, before the connection
+  status, and the Terminal header, after Stop, have a Branch button. It opens
+  the Branch sheet, a bottom sheet with "Rebase onto <base>" and "Open pull
+  request…". Choosing a row replaces the Branch sheet with that action's own
+  sheet; Cancel there closes everything. A tap on the Branch sheet's dimmed
+  backdrop closes it; the other sheets do not close that way. The Commit, Diff,
+  and File screens have no Branch button. Opening the sheet takes the keyboard
+  away, so it never lies over the buttons.
+- **New worktree is the repository's +.** There is no "New worktree…" row in a
+  worktree any more.
+
+The Worktree screen owns the Branch sheet's state once and draws it over the
+Worktree screen and the Terminal screen alike (`useBranchSheet` and
+`BranchSheet` in `src/phone/screens/BranchSheet.tsx`), never inside a header,
+so it is still there if the session under it is closed on the desktop. A
+session started from a sheet closes the sheet and opens on the Terminal screen.
+The Rebase conflict's "Open a shell" does too; when no shell opens, the Rebase
+sheet stays with its outcome and says "No shell opened: <message>" in it, and
+the button cannot start two shells at once.
+
+The phone's back gesture closes a sheet instead of leaving the page
+(`useBackCloses` in `src/phone/use-back-closes.ts`). While a sheet is shown the
+hook keeps one extra history entry, so the gesture fires `popstate`; the Branch
+sheet and the sheet chosen from it share one entry, and the Run setup sheet has
+its own. While an action runs in a sheet, back is refused (Cancel is off too)
+and the entry is pushed again. That entry comes without a tap, so a browser may
+skip it, and a second back gesture while an action runs may still leave the page
+while the action goes on at the desktop; this was not checked on a phone. A
+`popstate` with a `#` in the address, from a pairing link opened in the same
+tab, is no back gesture: it is noted and nothing is pushed over it. Run in a
+sheet ignores a press in the first 400ms after the sheet drew (`runTooSoon` in
+`src/phone/run-guard.ts`), so the second tap of a double tap on a row that a
+sheet replaced cannot run it. A sheet closed any other way takes its entry off
+with `history.back()`, so history does not grow, and a sheet opened right after
+waits for that to finish before it pushes its own.
+
+Done joins the Branch sheet and Discard joins Changes with issue 458.
+
+The tests are `tests/phone-actions-browser.test.ts` (the tabs, the rows, the
+Branch button on both headers, the back gesture, and the button's fit at 390 and
+320px wide), `tests/phone-action-plan.test.ts` (`startRows` and `branchSheetRows`),
+and `tests/phone-action-screens.test.tsx`.
+
 ## Issue 822: the file browser
 
-The Worktree screen has a Files tab, between Changes and Actions. It
+The Worktree screen has a Files tab, between Changes and Pull request. It
 shows a read-only tree of the worktree's folder, a search by file name, and a
 preview of each file. It writes nothing. The preview is a separate component,
 `FilePreview` in `src/phone/screens/FilePreview.tsx`, that takes the answer of

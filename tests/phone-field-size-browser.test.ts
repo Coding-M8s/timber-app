@@ -130,9 +130,8 @@ test.skipIf(browserPath === null)("Welcome's field is 16px", async () => {
 });
 
 test.skipIf(browserPath === null)("New worktree's fields are 16px in both modes", async () => {
-	const page = await openWorktree("feat/github-issue-lookup", 4);
-	await page.until(`document.querySelector("[data-action-row=new-worktree]")`, "the Actions tab showed");
-	await page.tap("[data-action-row=new-worktree]");
+	const page = await openWorkspace();
+	await page.tap(`[data-new-worktree="${timber.path}"]`);
 	await screen("new-worktree");
 	await page.until(`document.querySelector("select[name=tracker]")`, "the trackers were read");
 	await expectFields(SHARED_FIELDS);
@@ -156,16 +155,17 @@ test.skipIf(browserPath === null)("Commit's message is 16px", async () => {
 });
 
 test.skipIf(browserPath === null)("the pull request sheet's title and description are 16px", async () => {
-	const page = await openWorktree("feat/github-issue-lookup", 4);
-	await page.until(`document.querySelector("[data-action-row=pull-request]")`, "the Actions tab showed");
+	const page = await openWorktree("feat/github-issue-lookup", 1);
+	await page.tap("[data-screen=worktree] .branch-button");
+	await page.until(`document.querySelector("[data-action-row=pull-request]")`, "the Branch sheet showed");
 	await page.tap("[data-action-row=pull-request]");
 	await page.until(`document.querySelector("[data-sheet=pull-request]")`, "the sheet opened");
 	await expectFields(FIELDS.pullRequest);
 });
 
 test.skipIf(browserPath === null)("the Terminal screen's field, xterm's own hidden textarea, and the box to copy by hand are 16px", async () => {
-	const page = await openWorktree("feat/github-issue-lookup", 4);
-	await page.until(`document.querySelector("[data-action-row=shell]")`, "the Actions tab showed");
+	const page = await openWorktree("feat/github-issue-lookup", 1);
+	await page.until(`document.querySelector("[data-action-row=shell]")`, "the Start a session rows showed");
 	await page.tap("[data-action-row=shell]");
 	await screen("terminal");
 	await page.until(`document.querySelector(".xterm-helper-textarea")`, "xterm opened");

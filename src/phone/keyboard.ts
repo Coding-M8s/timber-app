@@ -24,3 +24,6 @@ export function keyboardInset(reading: ViewportReading, previous: number): numbe
 const KEYBOARD_OPEN = 60;
 
 export const keyboardIsOpen = (inset: number): boolean => inset > KEYBOARD_OPEN;
+
+/** The Terminal screen's `data-keyboard` mark: "open" while the keyboard is open, none otherwise. */
+export const keyboardMark = (inset: number): "open" | undefined => keyboardIsOpen(inset) ? "open" : undefined;

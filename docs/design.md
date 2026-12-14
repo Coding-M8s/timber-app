@@ -4295,16 +4295,27 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   the demo" in the demo) with a 36px "Disconnect" button in `text2`, which
   forgets the desktop and goes to Welcome, or leaves the demo. In the
   Workspace header the gear sits against the sun with no gap.
-- **Actions** (issue 455): rows of at least 44px on the surface, each a label
-  and a `text3` chevron: "New worktree…", "Open a shell", "Run setup",
-  "Rebase onto <base>" (or "Rebase…"), and "Open pull request…". A row whose
-  folder is missing is off, with the desktop's reason under it. Rebase, Run
+- **Actions** (issues 455 and 807): rows of at least 44px on the surface, each a label
+  and a `text3` chevron. "Open a shell" and "Run setup" are the end of the
+  Sessions tab, under a "Start a session" group heading; "Rebase onto <base>"
+  (or "Rebase…") and "Open pull request…" are in the Branch sheet (see
+  Branch). A row whose folder is missing is off, with the desktop's reason
+  under it, which wraps. A pressed row is filled with `bgApp`. Rebase, Run
   setup, and Open pull request open a bottom sheet (radius 16 on `bgRaised`):
   its title in 18px semibold, notes in `text2`, the command in mono on
   `bgPane` under "Runs on the desktop", then how it ended, Run in the `text`
   fill, and Cancel (Close once it worked). A conflict lists its files in mono
   and offers "Open a shell". A pull request's link is underlined `text` and
   opens in a new tab.
+- **Branch** (issue 807): a 36px square button with a 1px `line` border on
+  `bgRaised`, the branch icon (18px, stroke in `text`) inside, in the Worktree
+  header before the connection status and in the Terminal header after Stop;
+  while pressed it is filled with `line`. Sideways it is 44px square, like
+  Stop. It opens a bottom sheet like the other sheets, titled "Branch", with
+  the rows "Rebase onto <base>" and "Open pull request…" running to the sheet's
+  edges between 1px `line` rules, then Cancel. A tap on the dimmed backdrop
+  closes this sheet; choosing a row replaces it with that action's sheet. The
+  phone's back gesture closes whichever sheet is open.
 - **New worktree** (issues 455 and 821): a back chevron and "New worktree"
   with the repository in mono, which the form does not repeat. The desktop's
   switch (New branch, Existing branch) full width, each option 44px high. A
@@ -4329,19 +4340,20 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   with a 1px `line` above it: the progress mark, "PR #42" in 13px weight 500
   `text`, its markers in 12px `text2`, and a `text3` chevron, or the quiet word
   in `error` in place of the number and markers; it is on every tab and
-  chooses the Pull request tab; the Sessions, Changes, Files, Actions, and
-  Pull request tabs (the row scrolls sideways when five do not fit); the selected tab has a 2px `text` underline. Sessions has a 60px
+  chooses the Pull request tab; the Sessions, Changes, Files, and
+  Pull request tabs (the row scrolls sideways when they do not fit); the selected tab has a 2px `text` underline. Sessions has a 60px
   row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
   and a `text3` chevron on the right: tapping the row opens the session on
-  the Terminal screen (issue 450). After a session open on the phone is
+  the Terminal screen (issue 450). After the rows, a "Start a session" group
+  heading and the rows "Open a shell" and "Run setup" (issue 807). After a session open on the phone is
   closed on the desktop, the list says "The session was closed on the
   desktop." above the rows. An agent's icon is its
   mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the
   text color); an agent the registry does not know has a generic agent icon
   in the outgoing color, and a shell the shell icon in `text2`.
-- **Pull request** (issue 819), the Worktree screen's fifth tab, read-only,
+- **Pull request** (issue 819), the Worktree screen's fourth tab, read-only,
   on a scrolling panel with 8px plus `--safe-bottom` below it: a block on the
   surface with the title in 18px weight 600, the state (weight 500, `text`),
   number, and base in 13px `text2`, and a "Open in browser" second button; then
@@ -4419,7 +4431,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   changes", "No longer changed" (then back to Changes after 1.5 seconds), or
   the error text.
 
-- **Files** (issue 822): the tab between Changes and Actions. A search field
+- **Files** (issue 822): the tab between Changes and Pull request. A search field
   at the top, 44px tall at least, in 16px type so a phone does not zoom in,
   with autocapitalize, autocorrect, and spellcheck off and a 44px "×" to
   clear it, on `bgRaised` with a 1px `line` border and 10px radius. Under it,
@@ -4455,7 +4467,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   chevron ("Back to <worktree>"), the session's name in 16px semibold, and
   under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later
   issue puts the live status there), and on the right Stop, 36px high,
-  outlined in `error` with its label in `error`. Before Stop, an "Aa"
+  outlined in `error` with its label in `error`, and after it the Branch
+  button (issue 807). Before Stop, an "Aa"
   button, 44 by 44, 15px semibold in `text`, opens a row under the header (issue
   811) on the surface with a 1px `line` underline: a smaller button ("A" at 12px
   and a minus), the size now in 13px mono ("12px", a fit size to one decimal),

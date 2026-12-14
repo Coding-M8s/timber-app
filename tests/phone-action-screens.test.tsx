@@ -8,12 +8,16 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import type { ActionOutcome } from "../src/phone/action-plan";
 import { ActionOutcomeView, ActionSheet } from "../src/phone/screens/ActionSheet";
 import { PullRequestSheet, RebaseSheet, SetupSheet } from "../src/phone/screens/ActionSheets";
-import { ActionsPanel } from "../src/phone/screens/ActionsPanel";
+import { ActionRows } from "../src/phone/screens/ActionRows";
+import { BranchSheet, useBranchSheet } from "../src/phone/screens/BranchSheet";
+import { StartSession } from "../src/phone/screens/StartSession";
+import { BranchButton, BranchIcon } from "../src/phone/screens/parts";
+import { branchSheetRows } from "../src/phone/action-plan";
 import { NewWorktreeScreen } from "../src/phone/screens/NewWorktreeScreen";
 import { WorkspaceScreen } from "../src/phone/screens/WorkspaceScreen";
 
 /**
- * The Actions tab, its sheets, and the New worktree screen as they first draw, in Bun, so the functions the browser
+ * Start a session, the Branch sheet and the sheets in it, and the New worktree screen as they first draw, in Bun, so the functions the browser
  * tests run in Chrome are measured too (see docs/architecture.md, "Test coverage for Fallow").
  */
 
@@ -23,15 +27,50 @@ const engine = createMockEngine() as unknown as PhoneEngine;
 const ignore = () => {};
 const outcome = (rest: Partial<ActionOutcome>): ActionOutcome => ({ tone: "failed", title: null, text: "", files: [], link: null, shell: false, ...rest });
 
-describe("the Actions tab", () => {
-	test("a row for each action, the saved base on Rebase, and a row off with its reason when the folder is missing", () => {
-		const markup = renderToStaticMarkup(<ActionsPanel engine={engine} repository={repository} worktree={worktree} onSession={ignore} onNewWorktree={ignore} onReload={ignore} />);
-		for (const id of ["new-worktree", "shell", "setup", "rebase", "pull-request"]) expect(markup).toContain(`data-action-row="${id}"`);
-		expect(markup).toContain("Rebase onto origin/main");
+describe("Start a session and the Branch sheet (issue 807)", () => {
+	test("Start a session is a heading and a row for a shell and for setup, off with the reason when the folder is missing", () => {
+		const markup = renderToStaticMarkup(<StartSession engine={engine} repository={repository} worktree={worktree} onSession={ignore} onReload={ignore} />);
+		expect(markup).toContain('<div class="group-name">Start a session</div>');
+		for (const id of ["shell", "setup"]) expect(markup).toContain(`data-action-row="${id}"`);
+		expect(markup).not.toContain("new-worktree");
 		expect(markup).not.toContain("disabled");
-		const gone = renderToStaticMarkup(<ActionsPanel engine={engine} repository={repository} worktree={{ ...worktree, pathExists: false }} onSession={ignore} onNewWorktree={ignore} onReload={ignore} />);
-		expect(gone).toContain("The worktree&#x27;s folder is missing, so a rebase cannot start there.");
-		expect(gone).toMatch(/data-action-row="new-worktree"(?![^>]*disabled)/);
+		const gone = renderToStaticMarkup(<StartSession engine={engine} repository={repository} worktree={{ ...worktree, pathExists: false }} onSession={ignore} onReload={ignore} />);
+		expect(gone).toContain("The worktree&#x27;s folder is missing.");
+		expect(gone.match(/disabled/g)).toHaveLength(2);
+	});
+
+	test("the rows draw a button with a name, the reason when off, and a chevron", () => {
+		const markup = renderToStaticMarkup(<ActionRows rows={branchSheetRows({ ...worktree, pathExists: false })} busy={false} onChoose={ignore} />);
+		expect(markup).toContain("The worktree&#x27;s folder is missing, so a rebase cannot start there.");
+		expect(markup).toContain('class="row action-row"');
+		expect(markup).toContain("Rebase onto origin/main");
+	});
+
+	test("the Branch button names itself and opens a dialog, and its icon is a branch", () => {
+		const markup = renderToStaticMarkup(<BranchButton onOpen={ignore} />);
+		expect(markup).toContain('aria-label="Branch actions"');
+		expect(markup).toContain('aria-haspopup="dialog"');
+		expect(renderToStaticMarkup(<BranchIcon />)).toContain('<circle cx="18" cy="6" r="3"></circle>');
+	});
+
+	test("the Branch sheet is drawn only while open, with Rebase and Open pull request and Cancel", () => {
+		const draw = (open: boolean, which: "branch" | "rebase" | "pull-request" = "branch") => {
+			function Host() {
+				const branch = useBranchSheet();
+				if (open && branch.sheet === null) branch.choose(which);
+				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onReload={ignore} />;
+			}
+			return renderToStaticMarkup(<Host />);
+		};
+		expect(draw(false)).toBe("");
+		const branch = draw(true);
+		expect(branch).toContain('data-sheet="branch"');
+		expect(branch).toContain('aria-label="Branch"');
+		expect(branch).toContain('data-action-row="rebase"');
+		expect(branch).toContain('data-action-row="pull-request"');
+		expect(branch).toContain('data-action="cancel"');
+		expect(draw(true, "rebase")).toContain('data-sheet="rebase"');
+		expect(draw(true, "pull-request")).toContain('data-sheet="pull-request"');
 	});
 });
 
@@ -70,6 +109,15 @@ describe("the sheets", () => {
 		expect(markup).toContain('target="_blank" rel="noopener noreferrer"');
 		expect(markup).toContain('data-action="open-shell"');
 		expect(renderToStaticMarkup(<ActionOutcomeView outcome={outcome({ shell: true })} />)).not.toContain("open-shell");
+	});
+
+	test("a shell being opened turns the shell button off, and one that did not open says why as an alert (issue 807)", () => {
+		const draw = (shell: { opening: boolean; problem: string | null }) => renderToStaticMarkup(<ActionOutcomeView outcome={outcome({ shell: true })} onShell={ignore} shell={shell} />);
+		expect(draw({ opening: false, problem: null })).not.toContain("disabled");
+		expect(draw({ opening: true, problem: null })).toMatch(/data-action="open-shell" disabled=""/);
+		const refused = draw({ opening: false, problem: "No shell opened: no terminal." });
+		expect(refused).toContain('role="alert" data-problem="rebase"');
+		expect(refused).toContain("No shell opened: no terminal.");
 	});
 });
 
