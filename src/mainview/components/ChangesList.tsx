@@ -11,12 +11,13 @@ import type { IndexAction } from "../../shared/index-writes";
 import { fileDiscardable } from "../../shared/discard-files";
 import { shownDiscardPlan, shownIndexCommand } from "../store/changes-view";
 import { DISCARD_ALL_LABEL, DISCARD_LABEL } from "../discard-format";
-import { CHANGES_CLOSE_LABEL, takesChangesPanelKey } from "../changes-panel-format";
+import { CHANGES_CLOSE_LABEL, changesWanted, takesChangesPanelKey } from "../changes-panel-format";
+import { onScreen } from "../on-screen";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { BASE_ACTION_TITLE, describeBaseAction } from "../base-change-format";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, type ChangesView, changesBusy, changesWanted, fileViewed, selectedWorktree, writesWait } from "../store/state";
+import { type AppState, type ChangesView, changesBusy, fileViewed, selectedWorktree, writesWait } from "../store/state";
 import { type ChangeRow, type ChangesListing, type WorktreeChangesLook, changeRowKey, describeChangeRow, describeWorktreeChanges, filesIn } from "./changes-list-parts";
 import type { AppStore } from "../store/store";
 import { StatusGlyph } from "./StatusGlyph";
@@ -679,7 +680,7 @@ export function ChangesReader() {
 	const selected = selectedWorktree(state);
 	// A diff tab shown in any pane wants the changes, so its diff keeps up (issue 746).
 	useTabLayout(selected?.worktree.id ?? "");
-	const wanted = changesWanted(state, selected ? visibleTabs(selected.worktree.id) : []);
+	const wanted = changesWanted(state, onScreen(state), selected ? visibleTabs(selected.worktree.id) : []);
 	const repository = selected?.repository.path ?? null;
 	// `worktree` is a new object after every reload of its repository, so this follows the rest of the status.
 	const worktree = selected?.worktree ?? null;

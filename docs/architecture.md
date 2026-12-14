@@ -2256,6 +2256,18 @@ left alone.
   holds the panes, whose tabs are the sessions' chips and the open file and
   diff tabs (see [File and diff tabs](#file-and-diff-tabs)). Which tab
   shows is in the store and is not remembered between runs.
+- **On screen** (issue 798). `onScreen` in `src/mainview/on-screen.ts` is
+  the one answer to what the main pane shows: `board`, `arena`, `session`,
+  `file`, `diff`, `worktree` (the selected worktree with nothing more
+  specific: its Pull request or Review tab, or a Workspace tab whose chosen
+  chip sleeps or that has none), or `none`. It reads `tab`, `main`, the
+  selection, and the shown doc and chip, so a board or a dashboard covers
+  every tab. A caller that asks what is visible switches on its kind, or
+  reads `worktreeShown`, `workspaceShown`, `sessionShown`, or `boardShown`
+  from it, and pure helpers such as `diffFindKey` and `takesFileStepKey`
+  take the value instead of the state it comes from. Only a check of which
+  tab is chosen, such as the tab strip's highlight or waking a chip on
+  select, reads `state.tab` itself.
 - **Command palette.** The title bar button, and Ctrl+Shift+P (Cmd+Shift+P on
   macOS, or the key set in Settings, Shortcuts), open the palette: a `{ kind: "palette" }` dialog in the store, drawn
   by `CommandPalette.tsx`. `PaletteShortcut` listens on the window in the
@@ -4905,7 +4917,7 @@ Each repository's board lists issues that Timber reads with its own logins.
 - **Showing.** `IssuesBoard` and `IssuesRow` in
   `src/mainview/components/IssuesBoard.tsx`; `state.main` holds `{ kind:
   "board", repository }` for the repository whose board replaces the
-  workspace (`boardShown` reads it), and `select` clears it. An arena's
+  workspace (`onScreen` reads it, `boardShown` from that), and `select` clears it. An arena's
   dashboard uses the same field (see Arenas).
   A list not set up (its hint under the toggles, or the board's own line
   when no list is), and a first read that failed because Timber cannot
@@ -5371,7 +5383,7 @@ run from `src/bun/arenas.ts`.
   `store.showArena` from the arena's header. Every choice of a worktree,
   session, tab, or file writes `main: null`, so the board and the dashboard
   never show together, and the compiler finds every place that must. Read
-  it through `mainShown` in `src/mainview/store/state.ts`, which drops a
+  what shows through `onScreen` in `src/mainview/on-screen.ts`, which drops a
   repository that left the list and an arena that `groupArenaRows` no
   longer gives a header, as after a pick whose winner took the arena's
   name, so no store step has to clear it when the arenas are read again.
@@ -5380,7 +5392,8 @@ run from `src/bun/arenas.ts`.
   comes back unasked and a removed loser never shows. While the arenas are
   read again after Timber changed, the dashboard gives way to the selected
   worktree until they are back.
-  `sessionOnScreen` is null while a board or a dashboard shows, so a
+  `onScreen` gives the board or the dashboard, never a session, while one
+  shows, so a
   session behind one is not marked seen and gets its unseen mark (the
   board did neither before). `ArenaDashboard` in
   `src/mainview/components/ArenaDashboard.tsx` draws it; its tiles' words
@@ -6604,7 +6617,8 @@ Comparing against a backup is a later step.
   leaves keys from the bar alone.
 - **Refreshing.** `ChangesReader` reads the list while the Changes view
   shows or a diff tab of the selected worktree does, as the shown tab or in
-  any pane (`changesWanted`), and again whenever the
+  any pane (`changesWanted` in `src/mainview/changes-panel-format.ts`,
+  from `onScreen`), and again whenever the
   worktree's status on screen is read again, which is whenever its
   repository reloads: the sidebar's Refresh, the view's own Refresh, or a
   reported change. It always asks with `{ follows: true }`. The open file's
@@ -9495,7 +9509,8 @@ and one diff tab per worktree.
   read them; `docsOf` orders a worktree's tabs as they were opened.
 - **What shows.** `shownDocs` holds, by worktree, the file or diff tab its
   chosen tab is, beside `shownSessions` for sessions (`shownDoc`);
-  `sessionOnScreen` is null while a doc shows. `showSession` takes a doc id
+  `onScreen` gives the file or diff tab, not the session, while a doc
+  shows. `showSession` takes a doc id
   too and passes it to `showDoc`, which selects a diff tab's file so its
   diff is read. Choosing a session's chip, the sidebar's jump, and an
   editor session clear the worktree's `shownDocs`.

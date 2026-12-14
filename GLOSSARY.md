@@ -40,6 +40,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Main view.** The React interface in `src/mainview`, which runs in the
   webview. It never touches Git, files, or processes; it asks the `Engine`
   contract. Not the main process (`src/bun`).
+- **On screen.** What the main pane shows now: a repository's issues board,
+  an arena's dashboard, or the selected worktree in its chosen tab, and in
+  its Workspace tab the shown file tab, diff tab, or chip's session. A board
+  or a dashboard covers every tab of the worktree. It is about the main pane
+  only: not the side panel, the other panes of the Workspace tab, dialogs,
+  or whether the window itself shows. `onScreen` in src/mainview/on-screen.ts.
+  Not the chosen tab, which `state.tab` holds even while a board covers it.
 - **Pick, winner.** Picking an arena keeps one attempt, the winner, and
   removes or archives the others under `refs/timber/arena/`. The button says
   "Keep". `pickArena` on the `Engine`. "Picked" also means an agent

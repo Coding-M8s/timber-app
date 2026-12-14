@@ -7,7 +7,8 @@ import { browserSampleAgents } from "../src/mainview/engine/mock-sample-agents";
 import { memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
 import { paletteEntries } from "../src/mainview/palette";
 import { runPaletteEntry } from "../src/mainview/palette-run";
-import { sessionOnScreen, waitingSessions, workingAgents, workingSessions } from "../src/mainview/store/state";
+import { waitingSessions, workingAgents, workingSessions } from "../src/mainview/store/state";
+import { onScreen, sessionShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import {
@@ -235,17 +236,17 @@ describe("the next working agent, across repositories", () => {
 		let state = store.getState();
 		expect(state.selection).toEqual({ repository: API, worktree: apiId });
 		expect(state.tab).toBe("workspace");
-		expect(sessionOnScreen(state)?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(state))?.id).toBe(claude.id);
 		expect(takeTerminalFocus(apiId)).toBe(true);
 
 		expect(store.jumpToWorking()).toBe(true);
 		state = store.getState();
 		expect(state.selection).toEqual({ repository: TIMBER, worktree: featureId });
-		expect(sessionOnScreen(state)?.id).toBe(codex.id);
+		expect(sessionShown(onScreen(state))?.id).toBe(codex.id);
 
 		// Around again to the one that has worked longest.
 		expect(store.jumpToWorking()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 
 		// Claude Code asks for permission: it leaves the working list and joins Needs you, which the waiting jump has to itself.
 		await report(claude.id, "state=blocked:kind=permission");
@@ -295,11 +296,11 @@ describe("the next working agent, across repositories", () => {
 		expect(agents[1]!.keywords).toContain("timber");
 
 		runPaletteEntry(store, agents[1]!, () => ({ cols: 80, rows: 24 }));
-		expect(sessionOnScreen(store.getState())?.id).toBe(codex.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(codex.id);
 		expect(store.getState().selection).toEqual({ repository: TIMBER, worktree: featureId });
 
 		runPaletteEntry(store, next, () => ({ cols: 80, rows: 24 }));
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 	});
 
 	test("the shortcut is its own key, as set, and leaves the waiting jump alone", async () => {
@@ -308,10 +309,10 @@ describe("the next working agent, across repositories", () => {
 		await report(claude.id, "state=blocked:kind=permission");
 		const press = (key: string) => ({ type: "keydown", key, ctrlKey: true, shiftKey: true, metaKey: false, altKey: false, repeat: false, preventDefault: () => {} });
 		expect(handleWaitingKey(press("M"), () => store.jumpToWorking(), false, DEFAULT_SHORTCUTS["next-working"])).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(codex.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(codex.id);
 		expect(handleWaitingKey(press("J"), () => store.jumpToWorking(), false, DEFAULT_SHORTCUTS["next-working"])).toBe(false);
 		expect(handleWaitingKey(press("J"), () => store.jumpToWaiting(), false, DEFAULT_SHORTCUTS["next-waiting"])).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(claude.id);
 	});
 
 	test("an agent typed into a Terminal chip in another repository counts while it works, once, and the shortcut and palette reach it (issue 693)", async () => {
@@ -348,14 +349,14 @@ describe("the next working agent, across repositories", () => {
 
 		// The shortcut goes to the launched one, then to the typed one in its own worktree.
 		expect(store.jumpToWorking()).toBe(true);
-		expect(sessionOnScreen(store.getState())?.id).toBe(codex.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(codex.id);
 		expect(store.jumpToWorking()).toBe(true);
 		expect(store.getState().selection).toEqual({ repository: API, worktree: apiId });
-		expect(sessionOnScreen(store.getState())?.id).toBe(typedIn.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(typedIn.id);
 		store.select(primaryId);
 		await settle();
 		runPaletteEntry(store, entry, () => ({ cols: 80, rows: 24 }));
-		expect(sessionOnScreen(store.getState())?.id).toBe(typedIn.id);
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(typedIn.id);
 
 		// Done, it leaves; at work again, it joins at the end.
 		await type("done");

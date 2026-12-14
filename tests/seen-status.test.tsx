@@ -4,7 +4,7 @@ import { App } from "../src/mainview/App";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { paletteEntries } from "../src/mainview/palette";
 import { SEEABLE_KINDS, canBeSeen, isSeen, unseenStatuses, withSeenStatuses } from "../src/mainview/seen-status";
-import { sessionOnScreen } from "../src/mainview/store/state";
+import { onScreen, sessionShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeRowSessions, describeSessionChip } from "../src/mainview/terminal-format";
 import { BUILT_IN_THEMES } from "../src/shared/builtin-themes";
@@ -202,7 +202,7 @@ describe("seen statuses in the app, on the mock engine", () => {
 		store.showTab("pull-request");
 		await settle();
 		await report(codex.id, "state=done");
-		expect(sessionOnScreen(store.getState())).toBeNull();
+		expect(sessionShown(onScreen(store.getState()))).toBeNull();
 		expect(seen(store, codex.id)).toBe(false);
 	});
 

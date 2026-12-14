@@ -7,7 +7,8 @@ import type { Repository, Worktree } from "../../shared/model";
 import { TAB_LABELS, shownTab, tabAfterKey, visibleTabs } from "../shell";
 import { CENTER_ID } from "../copy-on-select";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, type WorkspaceTab, isBeingRemoved, isRunning, mainShown, selectedWorktree, timberReady } from "../store/state";
+import { type AppState, type WorkspaceTab, isBeingRemoved, isRunning, selectedWorktree, timberReady } from "../store/state";
+import { onScreen } from "../on-screen";
 import { ArenaDashboard } from "./ArenaDashboard";
 import type { AppStore } from "../store/store";
 import { IssueHeaderLink, issueOf } from "./IssueSummary";
@@ -209,9 +210,9 @@ export function Workspace() {
 	const state = useAppState();
 	const selection = selectedWorktree(state);
 	// A repository's issues board, or an arena's dashboard, shows in place of the selected worktree, whose sessions keep running.
-	const main = mainShown(state);
-	if (main?.kind === "board") return <IssuesBoard key={main.repository} repository={main.repository} />;
-	if (main?.kind === "arena") return <ArenaDashboard key={`${main.repository}\0${main.arena}`} repository={main.repository} arena={main.arena} />;
+	const main = onScreen(state);
+	if (main.kind === "board") return <IssuesBoard key={main.repository} repository={main.repository} />;
+	if (main.kind === "arena") return <ArenaDashboard key={`${main.repository}\0${main.arena}`} repository={main.repository} arena={main.arena} />;
 	if (!selection) return emptyWorkspace(store, state);
 
 	const { repository, worktree } = selection;

@@ -5,7 +5,7 @@ import { type ArenaTile, arenaTiles, describeArenaSummary, describeTileChanges, 
 import { ArenaDashboardView, type ArenaDashboardViewProps } from "../src/mainview/components/ArenaDashboard";
 import { titleBarNames } from "../src/mainview/components/TitleBar";
 import { createMockEngine, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
-import { arenaShown, boardShown, mainShown, sessionOnScreen } from "../src/mainview/store/state";
+import { boardShown, onScreen, sessionShown, worktreeShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import type { ArenaAttempt, ArenaInspection } from "../src/shared/arenas";
 import type { Worktree } from "../src/shared/model";
@@ -189,13 +189,13 @@ describe("showing an arena's dashboard", () => {
 	test("the header shows it in place of the selected worktree, stays selected, and the worktree's sessions keep running", async () => {
 		const { store } = await arenaStore();
 		const selected = store.getState().selection;
-		expect(sessionOnScreen(store.getState())).not.toBeNull();
+		expect(sessionShown(onScreen(store.getState()))).not.toBeNull();
 		store.showArena(TIMBER, "demo");
 		const state = store.getState();
-		expect(arenaShown(state)).toEqual({ kind: "arena", repository: TIMBER, arena: "demo" });
+		expect(onScreen(state)).toEqual({ kind: "arena", repository: TIMBER, arena: "demo" });
 		expect(state.selection).toEqual(selected);
 		// Nothing of the worktree is on screen, so its sessions are not seen meanwhile.
-		expect(sessionOnScreen(state)).toBeNull();
+		expect(sessionShown(onScreen(state))).toBeNull();
 		expect(titleBarNames(state).branch).toBe("Arena demo");
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toMatch(/<button type="button" class="arena-head selected" aria-current="true"/);
@@ -223,19 +223,19 @@ describe("showing an arena's dashboard", () => {
 		store.showArena(TIMBER, "demo");
 		const codex = agentOf(store, "codex-2");
 		store.revealSession(codex.id);
-		expect(mainShown(store.getState())).toBeNull();
-		expect(sessionOnScreen(store.getState())?.id).toBe(codex.id);
+		expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
+		expect(sessionShown(onScreen(store.getState()))?.id).toBe(codex.id);
 
 		store.showArena(TIMBER, "demo");
 		store.select(store.getState().selection!.worktree);
-		expect(mainShown(store.getState())).toBeNull();
+		expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
 
 		store.showArena(TIMBER, "demo");
 		store.openBoard(TIMBER);
-		expect(boardShown(store.getState())).toBe(TIMBER);
-		expect(arenaShown(store.getState())).toBeNull();
+		expect(boardShown(onScreen(store.getState()))).toBe(TIMBER);
+		expect(onScreen(store.getState()).kind).toBe("board");
 		store.showArena(TIMBER, "demo");
-		expect(boardShown(store.getState())).toBeNull();
+		expect(boardShown(onScreen(store.getState()))).toBeNull();
 	});
 
 	test("Start agent from the dashboard starts the attempt's agent and keeps the dashboard showing", async () => {
@@ -248,7 +248,7 @@ describe("showing an arena's dashboard", () => {
 		const path = store.getState().repositories.find(each => each.path === TIMBER)!.worktrees.find(each => each.path.endsWith("arena-demo-codex-2"))!.path;
 		store.startAttemptAgent({ repository: TIMBER, worktree: path, arena: "demo", attempt: "codex-2" }, true);
 		await settle();
-		expect(arenaShown(store.getState())).not.toBeNull();
+		expect(onScreen(store.getState()).kind).toBe("arena");
 		expect(agentOf(store, "codex-2").state.kind).toBe("running");
 		expect(renderToStaticMarkup(<App store={store} />)).toContain('aria-label="codex-2: Running"');
 	});
@@ -270,9 +270,9 @@ describe("showing an arena's dashboard", () => {
 
 	test("nothing behind the issues board counts as on screen either", async () => {
 		const { store } = await arenaStore();
-		expect(sessionOnScreen(store.getState())).not.toBeNull();
+		expect(sessionShown(onScreen(store.getState()))).not.toBeNull();
 		store.openBoard(TIMBER);
-		expect(sessionOnScreen(store.getState())).toBeNull();
+		expect(sessionShown(onScreen(store.getState()))).toBeNull();
 	});
 
 	test("a watcher hears the session's size before the first draw, and nothing once it stopped", async () => {
@@ -298,6 +298,6 @@ describe("showing an arena's dashboard", () => {
 		store.showArena("/nowhere", "demo");
 		expect(store.getState().main).toBeNull();
 		store.showArena(TIMBER, "other");
-		expect(mainShown(store.getState())).toBeNull();
+		expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
 	});
 });

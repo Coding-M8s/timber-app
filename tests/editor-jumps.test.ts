@@ -76,6 +76,15 @@ describe("go to definition in other files", () => {
 		expect(store.goBack(FEATURE.id, USE)).toEqual({ kind: "none" });
 	});
 
+	test("an answer that comes while the issues board covers the file does nothing", async () => {
+		const { store } = await storeWith({ [USE]: "helper();\n", "src/helper.ts": "export function helper() {}\n" });
+		const asked = store.findDefinitionElsewhere(FEATURE.id, { name: "helper", language: "TypeScript", from: from() });
+		store.openBoard(sampleRepositories[0]!.path);
+		expect(await asked).toEqual({ kind: "shown" });
+		expect(shown(store)?.path).toBe(USE);
+		expect(store.goBack(FEATURE.id, USE)).toEqual({ kind: "none" });
+	});
+
 	test("with unsaved edits, the definition opens in a tab of its own, and go back returns to the edited file (issue 746)", async () => {
 		const { store } = await storeWith({ [USE]: "helper();\n", "src/helper.ts": "export function helper() {}\n" });
 		const use = fileIdOf(store.getState(), FEATURE.id);

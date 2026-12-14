@@ -20,7 +20,8 @@ import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcu
 import type { Repository } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
 import { defaultAgent } from "../shared/agent-lookup";
-import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, workflowsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, sessionOnScreen, waitingSessions, workingAgents } from "./store/state";
+import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, workflowsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions, workingAgents } from "./store/state";
+import { onScreen, sessionShown } from "./on-screen";
 import type { SidePanelView } from "../shared/layout";
 import type { SidePanelSide } from "../shared/preferences";
 import { moveSidePanelLabel, otherSide } from "./side-panel-format";
@@ -321,7 +322,7 @@ function sessionEntries(state: AppState, { repository, worktree }: Selection, ma
 			agent.name === fallback ? shortcutKeys(keys, "new-agent-session", mac) : undefined));
 	}
 	// Only while a session's terminal is on screen, as it is the one redrawn; an issues board or an arena's dashboard covers it.
-	const shown = sessionOnScreen(state);
+	const shown = sessionShown(onScreen(state));
 	if (shown !== null) entries.push(redrawEntry(shown, repository, worktree.id));
 	return entries;
 }

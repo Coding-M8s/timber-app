@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { DiffLayout } from "../../shared/layout";
 import { type DiffMatch, FIND_BAR, type ShownDiff, currentMatch, diffFindKey, diffMatches, foundByLine, inTextField, initialFind, reduceFind, selectedText, shownEvent } from "../diff-search";
+import { onScreen } from "../on-screen";
 import type { AppStore } from "../store/store";
 import { describeMatches } from "../text-editor-format";
 import { findFieldKey } from "./text-editor-parts";
@@ -72,7 +73,8 @@ export function useDiffFind({ store, shown, layout, section, body }: {
 			dispatch({ type: "opened", selected: selectedText(window.getSelection(), body.current), active: active instanceof HTMLElement ? active : null, section: section.current });
 		};
 		const onKey = (event: globalThis.KeyboardEvent) => {
-			const action = diffFindKey(event, store.getState(), { inFindBar: inFindBar(event.target), inTextField: inTextField(event.target) });
+			const state = store.getState();
+			const action = diffFindKey(event, state, onScreen(state), { inFindBar: inFindBar(event.target), inTextField: inTextField(event.target) });
 			if (action === null) return;
 			event.preventDefault();
 			if (action === "open") openFind();

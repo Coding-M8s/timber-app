@@ -6,7 +6,8 @@ import {
 	isPaletteShortcut, matchEntries, paletteEntries, paletteHint, paletteScope, paletteView, pointerMoved, rowAfterKey, rowTarget,
 } from "../src/mainview/palette";
 import { REBASE_FOLDER_MISSING } from "../src/mainview/rebase-format";
-import { type AppState, initialState, sessionOnScreen } from "../src/mainview/store/state";
+import { type AppState, initialState } from "../src/mainview/store/state";
+import { onScreen, sessionShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { runPaletteEntry } from "../src/mainview/palette-run";
 import type { Repository, Worktree } from "../src/shared/model";
@@ -590,7 +591,7 @@ describe("Redraw terminal (issue 709)", () => {
 
 	test("is listed for the session on screen, and names it", async () => {
 		const { store, worktree } = await withSessionOnScreen();
-		const session = sessionOnScreen(store.getState());
+		const session = sessionShown(onScreen(store.getState()));
 		if (session === null) throw new Error("no session on screen");
 		expect(redrawOf(store.getState())).toMatchObject({
 			section: "worktree", label: REDRAW_TERMINAL_LABEL, disabledReason: null,

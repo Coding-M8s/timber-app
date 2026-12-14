@@ -1,7 +1,8 @@
 import type { FileChangeTarget } from "../shared/file-changes";
 import { describeNoteCount } from "./review-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
-import { type AppState, canToggleSidePanel, shownDiffTab } from "./store/state";
+import { type OnScreen, workspaceShown } from "./on-screen";
+import { type AppState, canToggleSidePanel, changesPanelShown } from "./store/state";
 
 /**
  * Words and keys of the side panel's Changes view and of a diff tab it
@@ -36,11 +37,24 @@ export function fileStepOf(event: Keys): 1 | -1 | null {
  * the selected worktree's diff tab shows and no dialog or question is open,
  * unless the key goes to a field that edits text, where it moves the cursor.
  */
-export function takesFileStepKey(event: Keys, state: AppState, inTextField: boolean): 1 | -1 | null {
+export function takesFileStepKey(event: Keys, state: Pick<AppState, "dialog" | "quitRequest">, on: OnScreen, inTextField: boolean): 1 | -1 | null {
 	const step = fileStepOf(event);
 	if (step === null || inTextField || state.dialog !== null || state.quitRequest !== null) return null;
-	if (shownDiffTab(state) === null) return null;
+	if (on.kind !== "diff") return null;
 	return step;
+}
+
+/**
+ * Whether the selected worktree's changes should be read now: the Changes
+ * view shows, or a diff tab of the worktree shows in one of its Workspace
+ * tab's panes (`visible`, the tabs active in its panes, see
+ * ./store/panes.ts).
+ */
+export function changesWanted(state: AppState, on: OnScreen, visible: readonly string[] = []): boolean {
+	if (changesPanelShown(state)) return true;
+	const worktree = workspaceShown(on);
+	if (worktree === null) return false;
+	return [state.shownDocs[worktree], ...visible].some(id => id !== undefined && state.diffs[id]?.worktree === worktree);
 }
 
 /** A diff tab's name: the file's name, without its folders. */

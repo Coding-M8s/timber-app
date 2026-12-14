@@ -1,0 +1,86 @@
+import type { TerminalSession } from "../shared/terminal";
+import { groupArenaRows } from "./arena-format";
+import { type AppState, type DiffTab, type FileView, type MainView, type WorkspaceTab, docById, shownSession } from "./store/state";
+
+/**
+ * What the main pane shows right now (see "On screen" in GLOSSARY.md). A
+ * repository's issues board or an arena's dashboard covers the selected
+ * worktree in every tab. Otherwise the selected worktree shows: in its
+ * Workspace tab, the file or diff tab shown there, or else its chosen chip's
+ * session; `worktree` when nothing more specific shows (its Pull request or
+ * Review tab, or a Workspace tab whose chosen chip sleeps or that has none).
+ * `none` when nothing is selected.
+ *
+ * The tab is the chosen one, `state.tab`. A Review tab chosen in a worktree
+ * with no review draws as the Workspace tab (`shownTab` in ../shell.ts),
+ * which this does not follow yet. Checks that ask only which tab is chosen,
+ * such as the tab strip's highlight or a wish for a terminal's focus right
+ * after a select, read `state.tab` themselves.
+ */
+export type OnScreen =
+	| { kind: "board"; repository: string }
+	| { kind: "arena"; repository: string; arena: string }
+	| { kind: "session"; worktree: string; session: TerminalSession }
+	| { kind: "file"; worktree: string; view: FileView }
+	| { kind: "diff"; worktree: string; diff: DiffTab }
+	| { kind: "worktree"; worktree: string; tab: WorkspaceTab }
+	| { kind: "none" };
+
+/** The parts of the app's state that decide what is on screen. */
+export type OnScreenState = Pick<AppState,
+	"tab" | "selection" | "main" | "repositories" | "arenas" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "shownDocs" | "files" | "diffs">;
+
+/** What the main pane shows: see `OnScreen`. */
+export function onScreen(state: OnScreenState): OnScreen {
+	const main = mainShown(state);
+	if (main !== null) return main;
+	if (state.selection === null) return { kind: "none" };
+	const { worktree } = state.selection;
+	if (state.tab !== "workspace") return { kind: "worktree", worktree, tab: state.tab };
+	const id = state.shownDocs[worktree];
+	// A file or diff tab shows in place of the chosen chip, even one whose tab is gone.
+	if (id !== undefined) {
+		const doc = docById(state, id);
+		if (doc?.kind === "file") return { kind: "file", worktree, view: doc.view };
+		if (doc?.kind === "diff") return { kind: "diff", worktree, diff: doc.diff };
+		return { kind: "worktree", worktree, tab: "workspace" };
+	}
+	const session = shownSession(state, worktree);
+	return session === null ? { kind: "worktree", worktree, tab: "workspace" } : { kind: "session", worktree, session };
+}
+
+/**
+ * The board or dashboard that covers the selected worktree, or null when
+ * the worktree shows: the issues board of a repository in the list, or the
+ * dashboard of an arena the sidebar still has a header for
+ * (`groupArenaRows`). An arena whose attempts are gone, as after a pick
+ * whose winner took the arena's name, leaves the worktree showing.
+ */
+function mainShown(state: Pick<AppState, "main" | "repositories" | "arenas">): MainView | null {
+	const { main } = state;
+	if (main === null) return null;
+	const repository = state.repositories.find(candidate => candidate.path === main.repository);
+	if (!repository) return null;
+	if (main.kind === "board") return main;
+	return groupArenaRows(repository.worktrees, state.arenas[repository.path]).arenas.some(arena => arena.name === main.arena) ? main : null;
+}
+
+/** The repository whose issues board is on screen, or null. */
+export function boardShown(on: OnScreen): string | null {
+	return on.kind === "board" ? on.repository : null;
+}
+
+/** The selected worktree, while it shows in any of its tabs: no board or dashboard covers it. */
+export function worktreeShown(on: OnScreen): string | null {
+	return on.kind === "session" || on.kind === "file" || on.kind === "diff" || on.kind === "worktree" ? on.worktree : null;
+}
+
+/** The selected worktree, while its Workspace tab is on screen. */
+export function workspaceShown(on: OnScreen): string | null {
+	return on.kind === "worktree" && on.tab !== "workspace" ? null : worktreeShown(on);
+}
+
+/** The session on screen: the chosen one of the selected worktree, while its Workspace tab shows it. */
+export function sessionShown(on: OnScreen): TerminalSession | null {
+	return on.kind === "session" ? on.session : null;
+}

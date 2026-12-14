@@ -156,8 +156,9 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, boardShown, keptMain, mainShown, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
+import { boardShown, onScreen, sessionShown, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -1709,7 +1710,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** The round the selected worktree's Review tab shows now, while its row is marked with a new one, or null. */
 	function reviewShownNow(): ReviewSeen | null {
-		const marked = state.tab === "review" && mainShown(state) === null ? markedSelection() : null;
+		const on = onScreen(state);
+		const marked = on.kind === "worktree" && on.tab === "review" ? markedSelection() : null;
 		if (marked === null) return null;
 		const { selected, branch } = marked;
 		const shown = state.reviewTabs[selected.worktree.id];
@@ -1881,21 +1883,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** Mark what the session on screen has been seen to do, given the sessions and the one on screen before the change. */
 	function markSeen(terminalsBefore: AppState["terminals"], shownBefore: string | null): void {
 		// A finished session joins the end of its order, and leaves once it was seen: on screen, then not.
-		const onScreen = sessionOnScreen(state);
+		const shownNow = sessionShown(onScreen(state))?.id ?? null;
 		const finishedOrder = withFinishedOrder(state.finishedOrder, {
-			before: terminalsBefore, now: state.terminals, shownBefore, shownNow: onScreen?.id ?? null,
+			before: terminalsBefore, now: state.terminals, shownBefore, shownNow,
 		});
 		if (finishedOrder !== state.finishedOrder) state = { ...state, finishedOrder };
 		// A Done, Error, or crash on screen in a focused window is seen, and stays seen until the agent's state changes.
-		const seenNow = windowState.visible && windowState.focused ? onScreen?.id ?? null : null;
+		const seenNow = windowState.visible && windowState.focused ? shownNow : null;
 		if (state.terminals !== seenFrom.terminals || seenNow !== seenFrom.onScreen) {
 			seenFrom = { terminals: state.terminals, onScreen: seenNow };
 			const seenStatuses = withSeenStatuses(state.seenStatuses, state.terminals, seenNow);
 			if (seenStatuses !== state.seenStatuses) state = { ...state, seenStatuses };
 		}
 		// A session on screen is seen, whatever put it there: a chip, the selection, the tab, or a session that started or ended.
-		if (onScreen && state.unseenSessions.includes(onScreen.id)) {
-			state = { ...state, unseenSessions: state.unseenSessions.filter(id => id !== onScreen.id) };
+		if (shownNow !== null && state.unseenSessions.includes(shownNow)) {
+			state = { ...state, unseenSessions: state.unseenSessions.filter(id => id !== shownNow) };
 		}
 	}
 
@@ -1942,7 +1944,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function update(change: Partial<AppState>): void {
-		const shownBefore = sessionOnScreen(state)?.id ?? null;
+		const shownBefore = sessionShown(onScreen(state))?.id ?? null;
 		const terminalsBefore = state.terminals;
 		state = { ...state, ...change };
 		botsHear(change);
@@ -2374,7 +2376,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		else await reloadAll("all");
 		// The open Issues board reads its trackers and lists again, so a sprint just set up shows. Another board does so when it opens.
 		// A read already running when the save landed is not repeated: Refresh reads again.
-		const shown = boardShown(state);
+		const shown = boardShown(onScreen(state));
 		if (shown !== null && (request.scope === "machine" || shown === request.repository)) void refreshBoard(shown);
 		// A Bitbucket login saved or removed is the one every repository's pull requests are read with (issue 661): read them again.
 		if (credentials.bitbucket !== "unchanged") refreshEveryPullRequestList();
@@ -2986,6 +2988,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const fileViewer = createFileViewer({
 		engine,
 		state: () => state,
+		workspaceShown: () => workspaceShown(onScreen(state)),
 		update: patch => update(patch),
 		schedule,
 		watching: () => attending && windowState.visible,
@@ -5303,7 +5306,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await reloadOne(repository);
 		if (stay) {
 			// The board stays open, so it is read again: the card then offers its worktree, not Start work.
-			if (boardShown(state) === repository) void refreshBoard(repository);
+			if (boardShown(onScreen(state)) === repository) void refreshBoard(repository);
 		} else if (result.outcome !== "cancelled" && result.worktree) selectReported(repository, result.worktree);
 		return result;
 	}
@@ -5552,6 +5555,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** Start the chip chosen in a worktree if it sleeps and the Workspace tab shows it. Nothing otherwise. */
 	function wakeShown(worktreeId: string | null): void {
+		// Asks only which tab is chosen, not what is on screen: a board that covers it does not keep the chip asleep.
 		if (worktreeId === null || state.tab !== "workspace") return;
 		const chip = shownChip(state, worktreeId);
 		// One put to sleep, or of a snoozed worktree, stays asleep until Start (issue 533).
@@ -5688,6 +5692,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!chip || state.settledChips.includes(id) || !wantsWaking(chip)) return;
 		// Starting a chip of a snoozed worktree wakes the worktree (issue 533).
 		unsnooze(chip.worktree);
+		// Asks only which tab is chosen, as `wakeShown` does: a chip woken on select, which put any board away, takes the keyboard.
 		if (state.tab === "workspace" && state.selection?.worktree === chip.worktree) wantTerminalFocus(chip.worktree);
 		await openTerminalInTurn(restoreRequest(chip), undefined, chip);
 	}
@@ -6247,7 +6252,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** After a pick made from the arena's dashboard (issue 782) left the arena no header, as when the winner took its name: the winner shows. */
 	function showWinnerAfterDashboard(request: PickArenaRequest, result: PickArenaResult): void {
 		const { main } = state;
-		if (main?.kind !== "arena" || main.repository !== request.repository || main.arena !== request.arena || mainShown(state) !== null) return;
+		if (main?.kind !== "arena" || main.repository !== request.repository || main.arena !== request.arena || onScreen(state).kind === "arena") return;
 		const winner = result.outcome === "picked" ? winnerWorktree(request, result, null) : null;
 		if (winner !== null) select(winner.id);
 		else update({ main: null });
@@ -6570,7 +6575,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** Reveal the session after the one on screen in a list, or its first, as the jumps do. */
 	function jumpToNext(list: (current: AppState) => readonly string[]): boolean {
 		if (state.dialog !== null || state.quitRequest !== null || !timberReady(state)) return false;
-		const next = nextWaitingSession(list(state), sessionOnScreen(state)?.id ?? null);
+		const next = nextWaitingSession(list(state), sessionShown(onScreen(state))?.id ?? null);
 		if (next === null) return false;
 		revealSession(next);
 		return true;
@@ -6705,7 +6710,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function terminalOutput(part: TerminalOutput): void {
 		if (!watched.has(part.id)) engine.drawnTerminal(part.id, part.seq);
 		// A chip marks a session that printed while it was not on screen.
-		if (part.data === "" || state.unseenSessions.includes(part.id) || sessionOnScreen(state)?.id === part.id) return;
+		if (part.data === "" || state.unseenSessions.includes(part.id) || sessionShown(onScreen(state))?.id === part.id) return;
 		if (state.terminals.some(session => session.id === part.id)) update({ unseenSessions: [...state.unseenSessions, part.id] });
 	}
 

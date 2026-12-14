@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type AlertAction, type AlertSettings, createAlertRunner, createStatusAlerts, onScreen } from "../src/shared/status-notices";
+import { type AlertAction, type AlertSettings, createAlertRunner, createStatusAlerts, shownInFocusedWindow } from "../src/shared/status-notices";
 import { type SoundChoice, defaultStateSounds } from "../src/shared/sound-setting";
 import type { TerminalSession } from "../src/shared/terminal";
 import { createStatusRecords, parseStatusReport } from "../src/shared/program-status";
@@ -48,10 +48,10 @@ describe("which statuses are told about", () => {
 	});
 
 	test("none for the worktree on screen in a focused window, but one when the window is hidden or not focused", () => {
-		expect(onScreen(session(), here)).toBe(true);
-		expect(onScreen(session(), { ...here, focused: false })).toBe(false);
-		expect(onScreen(session(), { ...here, visible: false })).toBe(false);
-		expect(onScreen(session(), { ...here, selected: { repository: "/other", worktree: FEATURE, id: "other" } })).toBe(false);
+		expect(shownInFocusedWindow(session(), here)).toBe(true);
+		expect(shownInFocusedWindow(session(), { ...here, focused: false })).toBe(false);
+		expect(shownInFocusedWindow(session(), { ...here, visible: false })).toBe(false);
+		expect(shownInFocusedWindow(session(), { ...here, selected: { repository: "/other", worktree: FEATURE, id: "other" } })).toBe(false);
 		const alerts = createStatusAlerts(0);
 		alerts.changed(working, here, all, 0);
 		expect(alerts.changed(done, here, all, 0)).toEqual([]);

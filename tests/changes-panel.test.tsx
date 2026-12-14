@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	diffTabLabel, diffTabTitle, isChangesPanelShortcut, reviewButtonLabel, takesChangesPanelKey,
+	changesWanted, diffTabLabel, diffTabTitle, isChangesPanelShortcut, reviewButtonLabel, takesChangesPanelKey,
 } from "../src/mainview/changes-panel-format";
 import { settleTabs } from "../src/mainview/file-view-format";
 import { diffShows, diffTabOf } from "./support/doc-tabs";
@@ -11,7 +11,8 @@ import { type MockFileChange, samplePatch } from "../src/mainview/engine/mock-fi
 import { paletteEntries } from "../src/mainview/palette";
 import { railButtonId } from "../src/mainview/side-panel-format";
 import { runPaletteEntry } from "../src/mainview/palette-run";
-import { canToggleSidePanel, changesPanelShown, changesWanted, initialState, offeredSidePanelViews, sidePanelShown, sidePanelView } from "../src/mainview/store/state";
+import { canToggleSidePanel, changesPanelShown, initialState, offeredSidePanelViews, sidePanelShown, sidePanelView } from "../src/mainview/store/state";
+import { onScreen } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import type { FileChange } from "../src/shared/file-changes";
 import { defaultLayout } from "../src/shared/layout";
@@ -78,7 +79,7 @@ describe("the side panel's Changes view", () => {
 	test("drawn, it holds Refresh and ⋯ in its header, Compare with in its toolbar, the base, the counts, the files, and Review and the commit box at its foot", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("changes");
-		expect(changesWanted(store.getState())).toBe(true);
+		expect(changesWanted(store.getState(), onScreen(store.getState()))).toBe(true);
 		await store.readChanges(TIMBER, FEATURE.id);
 		const markup = render(store);
 		expect(markup).toContain('data-view="changes"');
@@ -201,7 +202,7 @@ describe("the diff tab", () => {
 		store.select(FEATURE.id);
 		// With the side panel hidden, the diff tab that shows alone asks for the changes.
 		expect(sidePanelShown(store.getState())).toBe(false);
-		expect(changesWanted(store.getState())).toBe(true);
+		expect(changesWanted(store.getState(), onScreen(store.getState()))).toBe(true);
 		expect(render(store)).toContain("Reading the diff");
 		await store.readChanges(TIMBER, FEATURE.id);
 		expect(store.getState().changes?.selected?.path).toBe("src/deep/b.ts");
