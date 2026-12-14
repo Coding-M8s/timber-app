@@ -10,6 +10,9 @@ change them here first when they change.
 - The window itself never scrolls; only panels inside it do, and a wheel
   turned past a panel's end goes nowhere (see
   [docs/decision-window-never-scrolls.md](decision-window-never-scrolls.md)).
+  The wheel scrolls the panel under the pointer, else the one in focus, and
+  only the dialog while one is open (see
+  [docs/decision-wheel-routing.md](decision-wheel-routing.md)).
 - No built-in code editor beyond a small text editor for quick fixes in the
   file tabs (see File viewer). "Open in editor" launches the configured one; a terminal editor
   opens as a new session.

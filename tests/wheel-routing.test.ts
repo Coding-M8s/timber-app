@@ -1,0 +1,353 @@
+import { describe, expect, test } from "bun:test";
+import { heldPanels, type Latch, moveEndsTurn, routeWheels, type WheelBox, type WheelScene, type WheelTurn, wheelScrolls } from "../src/mainview/wheel-routing";
+
+/**
+ * Which panel one wheel event scrolls (issue 889), without a window: the one
+ * under the pointer, else the one in focus, only inside an open dialog, and
+ * never past a panel at its end. See src/mainview/wheel-routing.ts.
+ */
+
+interface Box extends WheelBox {
+	readonly name: string;
+	readonly parentElement: Box | null;
+	readonly overflowX: string;
+	readonly overflowY: string;
+	readonly classes: string[];
+	readonly rect: { left: number; top: number; right: number; bottom: number };
+	readonly children: Box[];
+}
+
+interface BoxSpec {
+	/** Scrolls up and down, with more than it shows. */
+	scrollsY?: boolean;
+	/** Scrolls sideways, with more than it shows. */
+	scrollsX?: boolean;
+	/** `overflow-y: auto` with nothing more to show. */
+	fits?: boolean;
+	/** How much taller than it shows a box that fits measures, as at a zoom that is not whole. */
+	over?: number;
+	classes?: string[];
+	rect?: { left: number; top: number; right: number; bottom: number };
+}
+
+function box(name: string, parent: Box | null, spec: BoxSpec = {}): Box {
+	const made: Box = {
+		name,
+		parentElement: parent,
+		overflowY: spec.scrollsY || spec.fits ? "auto" : "visible",
+		overflowX: spec.scrollsX ? "auto" : "visible",
+		classes: spec.classes ?? [],
+		rect: spec.rect ?? { left: 0, top: 0, right: 1000, bottom: 600 },
+		children: [],
+		scrollHeight: spec.scrollsY ? 900 : 100 + (spec.over ?? 0),
+		clientHeight: 100,
+		scrollWidth: spec.scrollsX ? 900 : 100,
+		clientWidth: 100,
+		matches: selectors => selectors === ".xterm" && (spec.classes ?? []).includes("xterm"),
+		getBoundingClientRect: () => made.rect,
+	};
+	parent?.children.push(made);
+	return made;
+}
+
+/** Every box under `root`, in page order. */
+function descendants(root: Box): Box[] {
+	return root.children.flatMap(child => [child, ...descendants(child)]);
+}
+
+function scene(over: Partial<WheelScene<Box>> = {}): WheelScene<Box> {
+	return {
+		dialog: null,
+		focused: null,
+		latched: { x: null, y: null },
+		overflow: (element, axis) => (axis === "y" ? element.overflowY : element.overflowX),
+		firstIn: (dialog, scrolls) => [dialog, ...descendants(dialog)].find(scrolls) ?? null,
+		...over,
+	};
+}
+
+function turn(target: Box | null, over: Partial<WheelTurn<Box>> = {}): WheelTurn<Box> {
+	return { target, clientX: 500, clientY: 300, deltaX: 0, deltaY: 100, deltaMode: 0, shiftKey: false, ...over };
+}
+
+/** What scrolled, by name, and by how much. */
+function scrolled(turnOf: WheelTurn<Box>, sceneOf: WheelScene<Box>) {
+	return wheelScrolls(turnOf, sceneOf).map(({ panel, left, top }) => ({ panel: panel.name, left, top }));
+}
+
+/** The window: a sidebar list beside a workspace with a terminal, and a Settings dialog with its section list and content. */
+function window() {
+	const root = box("root", null);
+	const sidebar = box("sidebar", root, { scrollsY: true });
+	const row = box("row", sidebar);
+	const header = box("header", root);
+	const workspace = box("workspace", root);
+	const terminal = box("terminal", workspace, { classes: ["xterm"] });
+	const terminalInput = box("terminal-input", terminal);
+	const settings = box("settings", root, { rect: { left: 16, top: 24, right: 984, bottom: 576 } });
+	const close = box("close", settings);
+	const nav = box("nav", settings, { scrollsY: true });
+	const navItem = box("nav-item", nav);
+	const content = box("content", settings, { scrollsY: true });
+	const field = box("field", content);
+	const code = box("code", content, { scrollsX: true });
+	const codeLine = box("code-line", code);
+	return { root, sidebar, row, header, workspace, terminal, terminalInput, settings, close, nav, navItem, content, field, code, codeLine };
+}
+
+describe("with no dialog open", () => {
+	test("the panel under the pointer scrolls, even while another has the keyboard", () => {
+		const page = window();
+		expect(scrolled(turn(page.row), scene({ focused: page.terminalInput }))).toEqual([{ panel: "sidebar", left: 0, top: 100 }]);
+	});
+
+	test("the nearest panel that scrolls in that direction takes it, even at its end: a sideways panel lets an up and down wheel through", () => {
+		const page = window();
+		expect(scrolled(turn(page.codeLine), scene())).toEqual([{ panel: "content", left: 0, top: 100 }]);
+		expect(scrolled(turn(page.codeLine, { deltaX: 30, deltaY: 0 }), scene())).toEqual([{ panel: "code", left: 30, top: 0 }]);
+	});
+
+	test("a box set to scroll with nothing more to show does not take the wheel", () => {
+		const root = box("root", null);
+		const outer = box("outer", root, { scrollsY: true });
+		const inner = box("inner", outer, { fits: true });
+		expect(scrolled(turn(inner), scene())).toEqual([{ panel: "outer", left: 0, top: 100 }]);
+	});
+
+	test("a box a pixel taller than it shows, as at a zoom that is not whole, does not take the wheel", () => {
+		const root = box("root", null);
+		const outer = box("outer", root, { scrollsY: true });
+		const rounded = box("rounded", outer, { fits: true, over: 1 });
+		const taller = box("taller", outer, { fits: true, over: 2 });
+		expect(scrolled(turn(rounded), scene())).toEqual([{ panel: "outer", left: 0, top: 100 }]);
+		expect(scrolled(turn(taller), scene())).toEqual([{ panel: "taller", left: 0, top: 100 }]);
+	});
+
+	test("over something that cannot scroll, the panel in focus scrolls", () => {
+		const page = window();
+		expect(scrolled(turn(page.header), scene({ focused: page.row }))).toEqual([{ panel: "sidebar", left: 0, top: 100 }]);
+		expect(scrolled(turn(page.header), scene())).toEqual([]);
+	});
+
+	test("a terminal takes the wheel itself: one it left alone moves nothing else, whatever has the focus", () => {
+		const page = window();
+		expect(scrolled(turn(page.terminalInput), scene({ focused: page.row }))).toEqual([]);
+		expect(scrolled(turn(page.header), scene({ focused: page.terminalInput }))).toEqual([]);
+	});
+
+	test("a turn of the wheel keeps the panel it started on, even with another under the pointer now", () => {
+		const page = window();
+		const going = scene({ latched: { x: null, y: page.sidebar } });
+		expect(scrolled(turn(page.codeLine), going)).toEqual([{ panel: "sidebar", left: 0, top: 100 }]);
+	});
+});
+
+describe("with a dialog open", () => {
+	test("over the section list or the content, that one scrolls", () => {
+		const page = window();
+		const open = scene({ dialog: page.settings, focused: page.navItem });
+		expect(scrolled(turn(page.navItem), open)).toEqual([{ panel: "nav", left: 0, top: 100 }]);
+		expect(scrolled(turn(page.field), open)).toEqual([{ panel: "content", left: 0, top: 100 }]);
+	});
+
+	test("over the dimmed window, the area in focus scrolls, never the sidebar", () => {
+		const page = window();
+		// The backdrop is the dialog's own: the event names the dialog, at a point outside its box.
+		const backdrop = turn(page.settings, { clientX: 6, clientY: 300 });
+		expect(scrolled(backdrop, scene({ dialog: page.settings, focused: page.navItem }))).toEqual([{ panel: "nav", left: 0, top: 100 }]);
+		expect(scrolled(backdrop, scene({ dialog: page.settings, focused: page.field }))).toEqual([{ panel: "content", left: 0, top: 100 }]);
+	});
+
+	test("an element outside the dialog is never scrolled, whatever the engine names or held", () => {
+		const page = window();
+		expect(scrolled(turn(page.row), scene({ dialog: page.settings, focused: page.field }))).toEqual([{ panel: "content", left: 0, top: 100 }]);
+		expect(scrolled(turn(page.row), scene({ dialog: page.settings, focused: page.field, latched: { x: null, y: page.sidebar } }))).toEqual([{ panel: "content", left: 0, top: 100 }]);
+	});
+
+	test("with the focus on nothing that scrolls, or outside the dialog, the dialog's first panel that scrolls takes it", () => {
+		const page = window();
+		const backdrop = turn(page.settings, { clientX: 6, clientY: 300 });
+		expect(scrolled(backdrop, scene({ dialog: page.settings, focused: page.close }))).toEqual([{ panel: "nav", left: 0, top: 100 }]);
+		expect(scrolled(backdrop, scene({ dialog: page.settings, focused: page.row }))).toEqual([{ panel: "nav", left: 0, top: 100 }]);
+		expect(scrolled(turn(page.close), scene({ dialog: page.settings, focused: null }))).toEqual([{ panel: "nav", left: 0, top: 100 }]);
+	});
+
+	test("a dialog that scrolls as a whole takes the wheel over itself and over the dimmed window", () => {
+		const root = box("root", null);
+		box("sidebar", root, { scrollsY: true });
+		const dialog = box("dialog", root, { scrollsY: true, rect: { left: 240, top: 24, right: 760, bottom: 576 } });
+		const field = box("field", dialog);
+		expect(scrolled(turn(field), scene({ dialog }))).toEqual([{ panel: "dialog", left: 0, top: 100 }]);
+		expect(scrolled(turn(dialog, { clientX: 6 }), scene({ dialog, focused: field }))).toEqual([{ panel: "dialog", left: 0, top: 100 }]);
+	});
+});
+
+describe("how far", () => {
+	test("Shift turns an up and down wheel sideways", () => {
+		const page = window();
+		expect(scrolled(turn(page.codeLine, { shiftKey: true }), scene())).toEqual([{ panel: "code", left: 100, top: 0 }]);
+	});
+
+	test("a wheel that counts in lines moves 40 pixels a line", () => {
+		const page = window();
+		expect(scrolled(turn(page.row, { deltaY: 3, deltaMode: 1 }), scene())).toEqual([{ panel: "sidebar", left: 0, top: 120 }]);
+	});
+
+	test("a wheel that counts in pages moves the panel's own height a page", () => {
+		const page = window();
+		expect(scrolled(turn(page.row, { deltaY: 1, deltaMode: 2 }), scene())).toEqual([{ panel: "sidebar", left: 0, top: 100 }]);
+	});
+
+	test("a wheel in both directions scrolls each panel in its own", () => {
+		const page = window();
+		expect(scrolled(turn(page.codeLine, { deltaX: 20, deltaY: 50 }), scene())).toEqual([
+			{ panel: "content", left: 0, top: 50 },
+			{ panel: "code", left: 20, top: 0 },
+		]);
+		const both = box("both", null, { scrollsX: true, scrollsY: true });
+		expect(scrolled(turn(both, { deltaX: 20, deltaY: 50 }), scene())).toEqual([{ panel: "both", left: 20, top: 50 }]);
+	});
+});
+
+describe("a turn of the wheel", () => {
+	const panel = (name: string, isConnected = true) => ({ name, isConnected });
+	const sidebar = panel("sidebar");
+	const latch = (over: Partial<Latch<{ name: string; isConnected: boolean }>> = {}): Latch<{ name: string; isConnected: boolean }> => ({
+		x: null,
+		y: sidebar,
+		dialog: null,
+		at: 1000,
+		pointer: { x: 50, y: 300 },
+		...over,
+	});
+
+	test("keeps its panel while the next event comes within 200 milliseconds", () => {
+		expect(heldPanels(latch(), null, 1150)).toEqual({ x: null, y: sidebar });
+		expect(heldPanels(latch(), null, 1201)).toEqual({ x: null, y: null });
+		expect(heldPanels(null, null, 1000)).toEqual({ x: null, y: null });
+	});
+
+	test("ends when a dialog opens or closes, or its panel leaves the page", () => {
+		const settings = panel("settings");
+		expect(heldPanels(latch(), settings, 1050)).toEqual({ x: null, y: null });
+		expect(heldPanels(latch({ dialog: settings }), null, 1050)).toEqual({ x: null, y: null });
+		expect(heldPanels(latch({ y: panel("gone", false) }), null, 1050)).toEqual({ x: null, y: null });
+	});
+
+	test("ends when the pointer moves elsewhere, not when the engine says it moved where it stands", () => {
+		expect(moveEndsTurn(latch(), { x: 50, y: 300 })).toBe(false);
+		expect(moveEndsTurn(latch(), { x: 51, y: 300 })).toBe(true);
+		expect(moveEndsTurn(null, { x: 51, y: 300 })).toBe(false);
+	});
+});
+
+describe("the window's wheel listener", () => {
+	/** An element as the listener reads it, that keeps whole pixels as WebKit does. */
+	interface FakeElement {
+		parentElement: FakeElement | null;
+		isConnected: boolean;
+		scrollTop: number;
+		scrollLeft: number;
+		scrollHeight: number;
+		scrollWidth: number;
+		clientHeight: number;
+		clientWidth: number;
+		overflowY: string;
+		matches(selectors: string): boolean;
+		closest(selectors: string): FakeElement | null;
+		querySelectorAll(selectors: string): FakeElement[];
+		getBoundingClientRect(): { left: number; top: number; right: number; bottom: number };
+		scrollBy(options: { left: number; top: number }): void;
+	}
+
+	function element(parent: FakeElement | null, scrolling: boolean): FakeElement {
+		const made: FakeElement = {
+			parentElement: parent,
+			isConnected: true,
+			scrollTop: 0,
+			scrollLeft: 0,
+			scrollHeight: scrolling ? 900 : 100,
+			scrollWidth: 100,
+			clientHeight: 100,
+			clientWidth: 100,
+			overflowY: scrolling ? "auto" : "visible",
+			matches: () => false,
+			closest: () => null,
+			querySelectorAll: () => [],
+			getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 600 }),
+			scrollBy: ({ top }) => {
+				made.scrollTop += Math.trunc(top);
+			},
+		};
+		return made;
+	}
+
+	function fakeWindow() {
+		const listeners = new Map<string, (event: unknown) => void>();
+		const body = element(null, false);
+		const fake = {
+			document: { activeElement: body, body, querySelectorAll: () => [] },
+			getComputedStyle: (box: FakeElement) => ({ overflowY: box.overflowY, overflowX: "visible" }),
+			addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+			removeEventListener: (type: string) => listeners.delete(type),
+		};
+		return { window: fake as unknown as Window, listeners, body };
+	}
+
+	function wheelEvent(target: FakeElement, over: Record<string, unknown> = {}) {
+		const event = { target, clientX: 50, clientY: 300, deltaX: 0, deltaY: 100, deltaMode: 0, shiftKey: false, ctrlKey: false, cancelable: true, defaultPrevented: false, timeStamp: 1000, cancelled: false, ...over };
+		return Object.assign(event, { preventDefault: () => (event.cancelled = true) });
+	}
+
+	test("cancels the engine's scrolling and scrolls the panel under the pointer, until stopped", () => {
+		const { window, listeners, body } = fakeWindow();
+		const sidebar = element(body, true);
+		const row = element(sidebar, false);
+		const stop = routeWheels(window);
+		const event = wheelEvent(row);
+		listeners.get("wheel")!(event);
+		expect(event.cancelled).toBe(true);
+		expect(sidebar.scrollTop).toBe(100);
+		stop();
+		expect([...listeners.keys()]).toEqual([]);
+	});
+
+	test("leaves alone an event a part cancelled, one with Ctrl, and one that cannot be cancelled", () => {
+		const { window, listeners, body } = fakeWindow();
+		const sidebar = element(body, true);
+		routeWheels(window);
+		for (const over of [{ defaultPrevented: true }, { ctrlKey: true }, { cancelable: false }]) {
+			const event = wheelEvent(sidebar, over);
+			listeners.get("wheel")!(event);
+			expect(event.cancelled).toBe(false);
+		}
+		expect(sidebar.scrollTop).toBe(0);
+	});
+
+	test("keeps the panel for the rest of the turn, until the pointer moves elsewhere", () => {
+		const { window, listeners, body } = fakeWindow();
+		const outer = element(body, true);
+		const inner = element(outer, true);
+		const innerChild = element(inner, false);
+		routeWheels(window);
+		listeners.get("wheel")!(wheelEvent(outer));
+		// The list inside came under the pointer as the panel scrolled.
+		listeners.get("wheel")!(wheelEvent(innerChild, { timeStamp: 1100 }));
+		expect([outer.scrollTop, inner.scrollTop]).toEqual([200, 0]);
+		// A move the engine reports where the pointer stands keeps the turn; one elsewhere ends it.
+		listeners.get("mousemove")!({ clientX: 50, clientY: 300 });
+		listeners.get("wheel")!(wheelEvent(innerChild, { timeStamp: 1200 }));
+		expect([outer.scrollTop, inner.scrollTop]).toEqual([300, 0]);
+		listeners.get("mousemove")!({ clientX: 60, clientY: 300 });
+		listeners.get("wheel")!(wheelEvent(innerChild, { timeStamp: 1250, clientX: 60 }));
+		expect([outer.scrollTop, inner.scrollTop]).toEqual([300, 100]);
+	});
+
+	test("adds up less than a pixel from a slow touchpad stroke, in an engine that keeps whole pixels", () => {
+		const { window, listeners, body } = fakeWindow();
+		const panel = element(body, true);
+		routeWheels(window);
+		for (let tick = 0; tick < 4; tick += 1) listeners.get("wheel")!(wheelEvent(panel, { deltaY: 0.4, timeStamp: 1000 + tick }));
+		expect(panel.scrollTop).toBe(1);
+	});
+});
