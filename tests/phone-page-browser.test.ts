@@ -113,7 +113,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 			id: session.id, name: session.name, kind: session.kind === "agent" ? "Running" : "Shell",
 		})));
 		expect(shownSessions.map(session => session.kind).sort()).toEqual(["Running", "Shell"]);
-		expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", false], ["Actions", false]]);
+		expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", false], ["Actions", false], ["Pull request", false]]);
 		// Each session row can be tapped and has a chevron (issue 450); the note that it could not is gone.
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-session]")].every(row => row.tagName === "BUTTON" && row.querySelector(".chevron"))`)).toBe(true);
 		expect(await phone!.evaluate(`document.querySelector(".note")`)).toBeNull();

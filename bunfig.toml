@@ -1,4 +1,5 @@
 [test]
-# windows.ts: on Windows, the temporary folder in its long form. cleanup.ts:
+# windows.ts: on Windows, the temporary folder in its long form, and folders
+# a program still holds removed by trying again. cleanup.ts:
 # close the browsers a test file left open. See each file.
 preload = ["./tests/support/windows.ts", "./tests/support/cleanup.ts"]

@@ -16,6 +16,7 @@ let other: string;
 let plain: string;
 let settingsFile: string;
 let cases = 0;
+let standIns = 0;
 
 beforeAll(() => {
 	// Git reports real paths, so resolve the temporary folder once (it is a link on macOS).
@@ -367,7 +368,8 @@ describe.skipIf(realTimber === null)("includes", () => {
 });
 
 describe("when Timber cannot list the worktrees", () => {
-	const failing = () => createRepositoryReader(async () => ({ state: "ready", source: "path", path: standInTimber(root, "failing-timber", recorded.failed, 1).path, version: "0.1.1" }));
+	// Its own name each time: Windows may still hold the last one's timber.cmd, so it cannot be written again.
+	const failing = () => createRepositoryReader(async () => ({ state: "ready", source: "path", path: standInTimber(root, `failing-timber-${++standIns}`, recorded.failed, 1).path, version: "0.1.1" }));
 	const diagnostic = "Not a Git repository: /work/plain";
 
 	test("adding reports the diagnostic and saves nothing", async () => {

@@ -28,6 +28,10 @@ export interface IssueDescription {
 	issue: Issue | null;
 }
 
+/** The heading over a worktree's issue in the Pull request tab, and what it says of an issue nobody has taken. */
+export const ISSUE_HEADING = "Issue";
+export const UNASSIGNED = "Unassigned";
+
 export const TRACKER_NAMES: Record<IssueTracker, string> = { github: "GitHub", jira: "Jira", linear: "Linear" };
 
 /** The short marker for link metadata Timber cannot use. */

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { PullRequestList } from "../src/shared/pull-requests";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BaseComparison, ChangeArea, FileChange } from "../src/shared/file-changes";
 import type { Worktree } from "../src/shared/model";
@@ -107,6 +108,28 @@ describe("the Changes tab and the worktree", () => {
 		expect(markup).toContain("No sessions are open in this worktree.");
 	});
 
+	test("the Pull request tab is the fourth, and the line under the header, with a pull request, is on every tab (issue 819)", () => {
+		const list: PullRequestList = { ok: true, host: "github", worktrees: [{ path: worktree.path, branch: worktree.branch, outcome: "found", pullRequest: { number: 42, url: "https://github.com/a/b/pull/42", title: "Add it", state: "open", baseBranch: "main", checks: { summary: "passing", passing: 1, failing: 0, pending: 0, runs: [] }, review: "approved", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null } }] };
+		const draw = (extra: { pullRequests?: PullRequestList; initialTab?: "pull-request" }) => renderToStaticMarkup(
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} {...extra} />,
+		);
+		const sessions = draw({ pullRequests: list });
+		expect(sessions).toContain('data-action="open-pull-request"');
+		expect(sessions).toContain('aria-label="Pull request #42, checks pass, approved"');
+		expect(sessions).toContain('data-tab="pull-request" aria-selected="false">Pull request</button>');
+		expect(sessions.indexOf('data-action="open-pull-request"')).toBeLessThan(sessions.indexOf('role="tablist"'));
+		expect(sessions).toContain("No sessions are open in this worktree.");
+		const onPull = draw({ pullRequests: list, initialTab: "pull-request" });
+		expect(onPull).toContain('data-tab="pull-request" aria-selected="true"');
+		expect(onPull).toContain('data-panel="pull-request"');
+		expect(onPull).toContain('data-action="open-pull-request"');
+		// No pull request, and none unreadable: no line, and the tab says why in the desktop's words.
+		const none = draw({ pullRequests: { ok: true, host: "github", worktrees: [{ path: worktree.path, branch: worktree.branch, outcome: "none" }] }, initialTab: "pull-request" });
+		expect(none).not.toContain("open-pull-request");
+		expect(none).toContain("No pull request yet");
+		expect(draw({})).not.toContain("open-pull-request");
+	});
+
 	test("with an initial session, as a tapped notification asks, it opens that session's Terminal screen", () => {
 		const session: TerminalSession = {
 			id: "tapped", kind: "agent", name: "Codex", repository: repository.path, worktree: worktree.id, path: worktree.path, shell: "/usr/local/bin/codex", command: "codex",
@@ -146,7 +169,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("draws a row for every worktree, the repository's header with Fetch, and no sheet until a box is pressed", () => {
 		const markup = renderToStaticMarkup(
-			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onNewWorktree={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
 		);
 		expect(markup).toContain('data-screen="workspace"');
 		expect(markup).toContain(`data-fetch="${repository.path}"`);
@@ -189,7 +212,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("Workspace has the Settings gear, no notification row and no footer, and neither Disconnect nor the dictation rows", () => {
 		const markup = renderToStaticMarkup(
-			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onNewWorktree={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
 		);
 		expect(markup).toContain('class="settings-open" aria-label="Settings"');
 		expect(markup).toContain('data-open="settings"');

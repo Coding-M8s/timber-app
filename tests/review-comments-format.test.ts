@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fillUnchanged } from "../src/mainview/diff-unchanged";
 import { sampleSpreadEdit } from "../src/mainview/engine/mock-file-changes";
 import {
-	NOT_ON_A_LINE, QUOTE_FRAME, commentCounts, commentThreads, describeCommentsState, describeRefreshCommand, describeWrittenOn, fileThreads, placeThreads, placedNewLines,
+	NOT_ON_A_LINE, QUOTE_FRAME, commentCounts, COMMENTS_HEADING, OUTDATED, RESOLVED, commentThreads, describeAllCommentsState, describeCommentsState, describeRefreshCommand, describeThreadLabel, describeThreadWhere, describeWrittenOn, generalFirst, fileThreads, placeThreads, placedNewLines,
 	threadNoteText, threadsAtLine,
 } from "../src/mainview/review-comments-format";
 import { parseDiff } from "../src/shared/file-changes";
@@ -151,5 +151,42 @@ describe("the line about the read", () => {
 
 	test("Refresh shows the Timber command it runs", () => {
 		expect(describeRefreshCommand("feat/login")).toBe("Read the review comments again: timber __app-pr comments --branch feat/login --json");
+	});
+});
+
+describe("the pull request screen's words (issue 819)", () => {
+	const answer = (comments: PullRequestComment[], complete = true) => ({ branch: "feat", reading: false, answer: { ok: true as const, outcome: "found" as const, branch: "feat", host: "github" as const, pullRequest: { number: 12, url: "https://github.com/a/b/pull/12", state: "open" as const, headCommit: null }, complete, comments } });
+
+	test("every comment that is not deleted is counted, general ones too, where Changes counts the ones on files", () => {
+		const comments = [comment({ id: "1" }), comment({ id: "2", path: null }), comment({ id: "3", deleted: true })];
+		expect(describeAllCommentsState(answer(comments))).toEqual({ text: "2 comments on #12.", detail: null, problem: false });
+		expect(describeAllCommentsState(answer([comment({ id: "1", path: null })]))?.text).toBe("1 comment on #12.");
+		expect(describeAllCommentsState(answer([], false))?.text).toBe("0 comments on #12. Some may be missing: the pull request has more than Timber reads at once.");
+		expect(describeCommentsState(answer(comments))?.text).toBe("1 review comment on #12.");
+	});
+
+	test("it says what the line about the read says in every other case", () => {
+		expect(describeAllCommentsState({ branch: "feat", reading: false, answer: { ok: false, message: "timber exited with code 2" } })).toEqual(describeCommentsState({ branch: "feat", reading: false, answer: { ok: false, message: "timber exited with code 2" } }));
+		expect(describeAllCommentsState({ branch: "feat", reading: false, answer: { ok: true, outcome: "none", branch: "feat" } })?.problem).toBe(false);
+		expect(describeAllCommentsState({ branch: "feat", reading: true, answer: null })?.text).toBe("Reading review comments");
+		expect(describeAllCommentsState(undefined)).toBeNull();
+	});
+
+	test("the words of a thread: its label, its flags, and where it is", () => {
+		expect(COMMENTS_HEADING).toBe("Comments");
+		expect([OUTDATED, RESOLVED]).toEqual(["outdated", "resolved"]);
+		expect(describeThreadLabel({ root: comment({ id: "1" }), replies: [] })).toBe("Review comment from mona");
+		expect(describeThreadLabel({ root: comment({ id: "1", author: null }), replies: [] })).toBe("Review comment from A former user");
+		expect(describeThreadWhere(comment({ id: "1", path: null }))).toBeNull();
+		expect(describeThreadWhere(comment({ id: "1", path: "README.md", newLine: 3 }))).toEqual({ place: "README.md, line 3", note: null });
+		expect(describeThreadWhere(comment({ id: "1", path: "README.md", oldLine: 3 }))).toEqual({ place: "README.md, removed line 3", note: null });
+		expect(describeThreadWhere(comment({ id: "1", path: "README.md", newLine: null, originalNewLine: 12, outdated: true }))).toEqual({ place: "README.md", note: "Written on line 12" });
+		expect(describeThreadWhere(comment({ id: "1", path: "README.md" }))).toEqual({ place: "README.md", note: "On the whole file" });
+	});
+
+	test("threads on no file come first, each part in its own order, and the input is not changed", () => {
+		const threads = commentThreads([comment({ id: "1" }), comment({ id: "2", path: null }), comment({ id: "3", path: "b.ts" }), comment({ id: "4", path: null })]);
+		expect(generalFirst(threads).map(thread => thread.root.id)).toEqual(["2", "4", "1", "3"]);
+		expect(threads.map(thread => thread.root.id)).toEqual(["1", "2", "3", "4"]);
 	});
 });

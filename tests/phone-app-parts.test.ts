@@ -244,8 +244,14 @@ describe("the tapped notification's effect", () => {
 		const shown = shownWorktree(repositories, { name: "worktree", id: "w2", session: "s1" });
 		expect(shown?.worktree.id).toBe("w2");
 		expect(shown?.session).toBe("s1");
-		expect(shown?.key).toBe("w2\0s1");
-		expect(shownWorktree(repositories, { name: "worktree", id: "w1" })?.key).toBe("w1\0");
+		expect(shown?.key).toBe("w2\0s1\0");
+		expect(shownWorktree(repositories, { name: "worktree", id: "w1" })?.key).toBe("w1\0\0");
+		// Opened on its pull request, the worktree mounts afresh, with that tab chosen.
+		const onPull = shownWorktree(repositories, { name: "worktree", id: "w1", tab: "pull-request" });
+		expect(onPull?.tab).toBe("pull-request");
+		expect(onPull?.key).toBe("w1\0\0pull-request");
+		expect(onPull?.key).not.toBe(shownWorktree(repositories, { name: "worktree", id: "w1" })?.key);
+		expect(shown?.tab).toBeUndefined();
 		expect(shownWorktree(repositories, { name: "worktree", id: "gone" })).toBeNull();
 		expect(shownWorktree(repositories, { name: "workspace" })).toBeNull();
 	});

@@ -39,6 +39,8 @@ export interface WorkspaceScreenProps {
 	onRefresh: () => void;
 	/** Open a worktree; with a session's id, its Terminal screen. */
 	onOpen: (worktreeId: string, sessionId?: string) => void;
+	/** Open a worktree's pull request in the app (issue 819). */
+	onOpenPullRequest: (worktreeId: string) => void;
 	/** Fetch now for a repository. Answers when the desktop has. */
 	onFetch: (path: string) => Promise<FetchAnswer | null>;
 	/** Open New worktree for the repository at this path. */
@@ -57,7 +59,7 @@ export interface WorkspaceScreenProps {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onNewWorktree, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -103,7 +105,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={engine !== null && status !== "not-connected"} onOpen={onOpen} onFetch={fetchPressed} onNewWorktree={onNewWorktree}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={engine !== null && status !== "not-connected"} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 			</div>

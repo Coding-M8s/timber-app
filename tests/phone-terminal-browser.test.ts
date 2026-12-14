@@ -710,6 +710,18 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			expect(terminals.size(id)).toEqual({ cols: 100, rows: 30 });
 		});
 
+		test("a second tap that comes before xterm has drawn the first one's size still counts", async () => {
+			const { id } = await openOwn(100);
+			const { link } = startBridge();
+			await openAgent(link, {}, id);
+			await openRow();
+			// Both clicks in one task: only React's own microtasks run between them.
+			await phone!.evaluate(`(async () => { const bigger = document.querySelector("[data-text-size=bigger]"); bigger.click(); for (let turn = 0; turn < 10; turn += 1) await null; bigger.click(); return true; })()`);
+			await shows("14px");
+			expect(await fontSize()).toBe(14);
+			expect(await saved()).toBe("14");
+		});
+
 		test("Smaller stops at 8 and Bigger at 24, and a size kept on the phone is drawn from the start", async () => {
 			const { id } = await openOwn(100);
 			const { link } = startBridge();

@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Comparison, FileChangeTarget, FileChangesRequest, FileChangesResult } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
+import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
 import { describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
@@ -9,13 +10,16 @@ import type { ReadChanges } from "../commit-plan";
 import type { TerminalDevice } from "../platform";
 import { baseFellBack, compareView } from "../changes-compare";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
+import { TAB_LABELS } from "../../mainview/shell";
 import { useKeepPlace } from "../use-keep-place";
+import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead } from "../use-read";
 import { ActionsPanel } from "./ActionsPanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommitScreen } from "./CommitScreen";
 import { DiffScreen } from "./DiffScreen";
 import { TerminalScreen } from "./TerminalScreen";
+import { PullLine, PullRequestPanel } from "./PullRequestPanel";
 import { Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
@@ -39,9 +43,13 @@ export interface WorktreeScreenProps {
 	onSession: (session: TerminalSession) => void;
 	/** Open the New worktree screen for this repository. */
 	onNewWorktree: () => void;
+	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
+	pullRequests?: PullRequestList | undefined;
+	/** The tab to open on, when a row's pull request was pressed. Without it, Sessions. */
+	initialTab?: "pull-request" | undefined;
 }
 
-type Tab = "sessions" | "changes" | "actions";
+type Tab = "sessions" | "changes" | "actions" | "pull-request";
 
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
@@ -49,31 +57,53 @@ type Tab = "sessions" | "changes" | "actions";
  * Rebase, and Open pull request (issue 455). A session
  * closed on the desktop while open here goes back to the list with a note.
  */
-export function WorktreeScreen({ engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onNewWorktree }: WorktreeScreenProps) {
-	const [tab, setTab] = useState<Tab>("sessions");
+export function WorktreeScreen(props: WorktreeScreenProps) {
+	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onNewWorktree, pullRequests, initialTab } = props;
+	const [tab, setTab] = useState<Tab>(initialTab ?? "sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
-	const { setOpened } = changes;
-	const commit = useCommit(changes.uncommitted.result);
+	const { commit } = changes;
 	const started = startedBy(onSession, open);
+	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, commit: onChanges ? commit : null });
 	if (over !== null) return over;
 
-	// Only the chosen tab's panel is drawn.
-	const panels: Record<Tab, ReactNode> = {
-		sessions: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />,
-		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
-		actions: <ActionsPanel engine={engine} repository={repository} worktree={worktree} onSession={started} onNewWorktree={onNewWorktree} onReload={onReload} />,
-	};
+	const panels = tabPanels({ engine, repository, worktree, sessions, closedNote, open, changes, commit, started, onNewWorktree, onReload, pullRequests, pull });
 	return (
 		<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
 			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
+			<PullLine worktree={worktree} list={pullRequests} sessions={sessions} onOpen={() => setTab("pull-request")} />
 			<Tabs tab={tab} onTab={setTab} />
 			{panels[tab]}
 		</main>
 	);
+}
+
+/** Every tab's panel; only the chosen tab's is drawn. */
+function tabPanels(view: {
+	engine: PhoneEngine;
+	repository: Repository;
+	worktree: Worktree;
+	sessions: readonly TerminalSession[];
+	closedNote: boolean;
+	open: (id: string) => void;
+	changes: ReturnType<typeof useChanges>;
+	commit: ReturnType<typeof useCommit>;
+	started: (session: TerminalSession) => void;
+	onNewWorktree: () => void;
+	onReload: () => void;
+	pullRequests: PullRequestList | undefined;
+	pull: PullTab;
+}): Record<Tab, ReactNode> {
+	const { engine, repository, worktree, sessions, closedNote, open, changes, commit, started, onNewWorktree, onReload, pullRequests, pull } = view;
+	return {
+		sessions: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />,
+		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
+		actions: <ActionsPanel engine={engine} repository={repository} worktree={worktree} onSession={started} onNewWorktree={onNewWorktree} onReload={onReload} />,
+		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
+	};
 }
 
 /** What a session just started does: tell the app, and open its terminal. */
@@ -115,10 +145,13 @@ function screenOver(view: {
 	return <DiffScreen key={`${opened.area}\0${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={request} target={opened} listed={listed} onBack={() => setOpened(null)} onStep={setOpened} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
 }
 
+/** What a list was compared with: what its answer says, since Base can fall back, or what was asked for while there is none. */
+const comparedIn = (answer: FileChangesResult | null, asked: Comparison): Comparison => answer?.outcome === "read" ? answer.compared : asked;
+
 /**
  * The worktree's Changes: the list, read when the tab opens and again with every reload of the workspace while it is
  * open, and the file whose diff is open, if any. Base and Uncommitted are two reads, each keeping its own answer and
- * problem, and only the one that is shown is read (issue 816); the Commit screen always uses the Uncommitted one.
+ * problem, and only the one that is shown is read (issue 816); the Commit screen, whose state is here too, always uses the Uncommitted one.
  */
 function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, onChanges: boolean, reloadTick: number) {
 	const listTop = useRef(0);
@@ -149,12 +182,12 @@ function useChanges(engine: PhoneEngine, repository: Repository, worktree: Workt
 		setOpened(null);
 		load();
 	}, [load]);
-	const answer = view.read.result;
-	const compared = answer?.outcome === "read" ? answer.compared : shown;
+	const compared = comparedIn(view.read.result, shown);
 	// The same request while the comparison is: an open diff is not read again because the list was.
 	const request = useMemo(() => requestOf(compared), [requestOf, compared]);
+	const commit = useCommit(uncommitted.result);
 	// A diff shows only on the Changes tab.
-	return { request, read: view.read, uncommitted, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
+	return { request, read: view.read, uncommitted, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff, commit, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
 }
 
 /**
@@ -185,11 +218,17 @@ function useCommit(result: FileChangesResult | null) {
 }
 
 function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
+	const row = useRef<HTMLDivElement>(null);
+	// On a narrow phone the row scrolls, and the pull request's tab can be chosen from the line above it or a row: its name is brought into view.
+	useEffect(() => {
+		row.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}, [tab]);
 	return (
-		<div className="tabs" role="tablist">
+		<div ref={row} className="tabs" role="tablist">
 			<button type="button" role="tab" className="tab" aria-selected={tab === "sessions"} onClick={() => onTab("sessions")}>Sessions</button>
 			<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
 			<button type="button" role="tab" className="tab" aria-selected={tab === "actions"} onClick={() => onTab("actions")}>Actions</button>
+			<button type="button" role="tab" className="tab" data-tab="pull-request" aria-selected={tab === "pull-request"} onClick={() => onTab("pull-request")}>{TAB_LABELS["pull-request"]}</button>
 		</div>
 	);
 }

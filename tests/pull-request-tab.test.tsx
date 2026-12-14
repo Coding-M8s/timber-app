@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { browserSampleRepositories, createMockEngine, samplePickableRepository, sampleRepositories } from "../src/mainview/engine/mock";
 import { samplePullRequests } from "../src/mainview/engine/mock-pull-requests";
-import { NO_CHECKS, NO_DESCRIPTION, NO_REVIEWERS, OPEN_IN_BROWSER, type PullRequestTabView, describePullRequestTab } from "../src/mainview/pull-request-tab-format";
+import { NO_CHECKS, NO_DESCRIPTION, NO_REVIEWERS, OPEN_IN_BROWSER, type PullRequestTabView, CHECKS_HEADING, DESCRIPTION_HEADING, REVIEW_HEADING, describeOpenCheck, describePullRequestTab, failingFirst } from "../src/mainview/pull-request-tab-format";
+import { pullRequestLabel } from "../src/mainview/pull-request-format";
 import { createAppStore } from "../src/mainview/store/store";
 import type { PullRequest, PullRequestEntry, PullRequestList } from "../src/shared/pull-requests";
 
@@ -315,5 +316,26 @@ describe("the Pull request tab", () => {
 		await store.fetchNow(TIMBER);
 		await settle();
 		expect(showing(store, LOOKUP)).toContain('<span class="pull-state merged">Merged</span>');
+	});
+});
+
+describe("the words the phone's pull request tab shares (issue 819)", () => {
+	test("a pull request is called by its number, and an untitled one is headed with it", () => {
+		expect(pullRequestLabel(42)).toBe("Pull request #42");
+		const untitled = describePullRequestTab({ ok: true, host: "github", worktrees: [{ path: LOOKUP, branch: BRANCH, outcome: "found", pullRequest: pull({ title: "" }) }] }, { path: LOOKUP, branch: BRANCH, outcome: "found", pullRequest: pull({ title: "" }) }, BRANCH);
+		expect(untitled.kind === "found" && untitled.heading).toBe("Pull request #42");
+	});
+
+	test("the section headings and the words of a check's link", () => {
+		expect([REVIEW_HEADING, CHECKS_HEADING, DESCRIPTION_HEADING]).toEqual(["Review", "Checks", "Description"]);
+		expect(describeOpenCheck({ name: "test (macos)", status: "failing", url: null })).toBe("Open test (macos) in the browser");
+	});
+
+	test("failing checks come first, then pending, passing, and skipped, each in the order given, and the input is not changed", () => {
+		const run = (name: string, status: "passing" | "failing" | "pending" | "skipped") => ({ name, status, url: null });
+		const given = [run("a", "passing"), run("b", "skipped"), run("c", "failing"), run("d", "pending"), run("e", "passing"), run("f", "failing")];
+		expect(failingFirst(given).map(each => each.name)).toEqual(["c", "f", "d", "a", "e", "b"]);
+		expect(given.map(each => each.name)).toEqual(["a", "b", "c", "d", "e", "f"]);
+		expect(failingFirst([])).toEqual([]);
 	});
 });

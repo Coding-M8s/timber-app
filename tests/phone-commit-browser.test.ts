@@ -214,9 +214,10 @@ test.skipIf(browserPath === null)("Fetch runs Fetch now for its repository and t
 	// The repository header: the sample's name, its worktree count, and Fetch.
 	expect(await text(".repository-head .group-count")).toBe(String(timber.worktrees.length));
 	expect(await phone!.evaluate(`document.querySelector("[data-fetch]").getAttribute("aria-label")`)).toMatch(/^Fetch .* now\./);
-	// The sample's pull requests are read after the list, so a row leads with "PR #n", which opens in a new tab.
+	// The sample's pull requests are read after the list, so a row leads with "PR #n", which opens in the app (issue 819).
 	await page.until(`document.querySelector(".row-lead-link")`, "a pull request showed on a row");
-	expect(await phone!.evaluate(`document.querySelector(".row-lead-link").target`)).toBe("_blank");
+	expect(await phone!.evaluate(`document.querySelector(".row-lead-link").tagName`)).toBe("BUTTON");
+	expect(await phone!.evaluate(`document.querySelector(".row-lead-link").getAttribute("aria-label")`)).toMatch(/^Pull request #\d+$/);
 	await page.tap(`[data-fetch="${timber.path}"]`);
 	await page.until(`/^Fetch .* now\\. Last fetched/.test(document.querySelector("[data-fetch]").getAttribute("aria-label"))`, "the fetch status showed on the header");
 });

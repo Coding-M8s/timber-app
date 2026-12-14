@@ -155,6 +155,8 @@ function useTextSize(store: TextSizeStore | undefined) {
 	const [open, setOpen] = useState(false);
 	const choose = (next: TextSizeChoice) => {
 		setChoice(next);
+		// At once, not when xterm reports it: a second quick tap counts from this size. A fit size is only known from xterm.
+		if (next.kind === "size") setPx(next.px);
 		store?.set(serializeTextSize(next));
 	};
 	return {

@@ -158,6 +158,12 @@ const PAIRS: readonly Pair[] = [
 	{ what: "modified letter", color: "modified", on: "surface", kind: "text" },
 	{ what: "untracked letter and lines added", color: "untracked", on: "surface", kind: "text" },
 	{ what: "removed letter and lines removed", color: "error", on: "surface", kind: "text" },
+	// Pull request tab (issue 819): sections on the surface under headings on bgApp, which are buttons with a chevron.
+	{ what: "a pull request section's heading button, and its chevron", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "the sentences of a pull request section, and a check's result", color: "text2", on: "surface", kind: "text" },
+	{ what: "a failing check, changes requested, and a comment that could not be read", color: "error", on: "surface", kind: "text" },
+	{ what: "an outdated comment's word", color: "modified", on: "surface", kind: "text" },
+	{ what: "the arrow after a check's name", color: "text3", on: "surface", kind: "meaning" },
 	// Diff: the header on the surface, the lines on bgPane, hunks on bgMain.
 	{ what: "unchanged lines", color: "text2", on: "bgPane", kind: "text" },
 	{ what: "notes in the diff", color: "text3", on: "bgPane", kind: "text" },

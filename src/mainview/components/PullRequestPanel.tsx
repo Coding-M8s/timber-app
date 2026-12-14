@@ -4,7 +4,7 @@ import { type PullRequestHost, type PullRequestList, pullRequestOf } from "../..
 import type { GeneratorChoice } from "../../shared/generate-text";
 import type { IssueDescription } from "../issue-format";
 import { BASE_HINT, CREATE_HEADING, CREATE_RUNNING, CREATE_SUBMIT, type PullRequestFields, createNote, issueMentionHint, type ReportedPullRequestView, type ReviewerFailuresView, type ReviewerSuggestion, pullRequestCommandFor, reviewerFieldOf } from "../pull-request-create-format";
-import { NO_DESCRIPTION, OPEN_IN_BROWSER, type PullRequestTabView, RUN_STATUS_LABELS, describePullRequestTab } from "../pull-request-tab-format";
+import { CHECKS_HEADING, DESCRIPTION_HEADING, NO_DESCRIPTION, OPEN_IN_BROWSER, type PullRequestTabView, REVIEW_HEADING, RUN_STATUS_LABELS, describeOpenCheck, describePullRequestTab } from "../pull-request-tab-format";
 import { pullRequestHostName } from "../pull-request-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppState, GenerationRun, PullRequestForm } from "../store/state";
@@ -166,7 +166,7 @@ function foundPullRequest({ view, issue, form, store, worktree }: FoundProps) {
 			{checksSection(view, store)}
 
 			<section className="pull-tab-section" aria-labelledby="pull-description">
-				<h3 className="pull-tab-section-title" id="pull-description">Description</h3>
+				<h3 className="pull-tab-section-title" id="pull-description">{DESCRIPTION_HEADING}</h3>
 				{/* Text from the host, shown as text: never rendered as markup. */}
 				{pull.description === "" ? <p className="pull-tab-line quiet">{NO_DESCRIPTION}</p> : <div className="pull-description">{pull.description}</div>}
 			</section>
@@ -196,7 +196,7 @@ function pullRequestHeader(view: FoundView, afterIssue: boolean, store: AppStore
 function reviewSection(view: FoundView, store: AppStore) {
 	return (
 		<section className="pull-tab-section" aria-labelledby="pull-review">
-			<h3 className="pull-tab-section-title" id="pull-review">Review</h3>
+			<h3 className="pull-tab-section-title" id="pull-review">{REVIEW_HEADING}</h3>
 			<p className={view.review.warning ? "pull-tab-line failing" : "pull-tab-line"}>
 				<span className="pull-tab-strong">{view.review.label}.</span> {view.review.sentence}
 			</p>
@@ -227,7 +227,7 @@ function checksSection(view: FoundView, store: AppStore) {
 	const pull = view.pullRequest;
 	return (
 		<section className="pull-tab-section" aria-labelledby="pull-checks">
-			<h3 className="pull-tab-section-title" id="pull-checks">Checks</h3>
+			<h3 className="pull-tab-section-title" id="pull-checks">{CHECKS_HEADING}</h3>
 			<p className={view.checks.warning ? "pull-tab-line failing" : "pull-tab-line"}>{view.checks.text}</p>
 			{pull.checks.runs.length > 0 && (
 				<ul className="pull-checks">
@@ -236,7 +236,7 @@ function checksSection(view: FoundView, store: AppStore) {
 							<span className={`pull-check-status ${run.status}`}>{RUN_STATUS_LABELS[run.status]}</span>
 							<span className="pull-check-name" title={run.name}>{run.name}</span>
 							{run.url !== null && (
-								<button type="button" className="text-button" title={`Open ${run.name} in the browser`} onClick={() => void store.openLink(run.url!)}>
+								<button type="button" className="text-button" title={describeOpenCheck(run)} onClick={() => void store.openLink(run.url!)}>
 									Open
 								</button>
 							)}

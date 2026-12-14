@@ -140,6 +140,35 @@ export function describeWrittenOn(root: PullRequestComment): string {
 	return "On the whole file";
 }
 
+/** The flags a thread carries, as words: the host marks it outdated or resolved. */
+export const OUTDATED = "outdated";
+export const RESOLVED = "resolved";
+
+/** What a thread's section is called for a screen reader: "Review comment from mona". */
+export const describeThreadLabel = (thread: CommentThread) => `Review comment from ${describeAuthor(thread.root)}`;
+
+/**
+ * Where a thread is, for a screen that has no diff to put it under: null for
+ * a general comment (no path). With a current line, `place` is the path and
+ * the line, "README.md, line 3" or "README.md, removed line 3". With none
+ * (outdated, or on the whole file) `place` is the path alone and `note` says
+ * where it was written, as `describeWrittenOn` does.
+ */
+export function describeThreadWhere(root: PullRequestComment): { place: string; note: string | null } | null {
+	if (root.path === null) return null;
+	const at = threadPlace({ root, replies: [] });
+	if (at === null) return { place: root.path, note: describeWrittenOn(root) };
+	return { place: `${root.path}, ${at.side === "old" ? "removed line" : "line"} ${at.line}`, note: null };
+}
+
+/** The threads that are on no file first, then the ones on a file, each part in its own order. */
+export function generalFirst(threads: readonly CommentThread[]): CommentThread[] {
+	return [...threads.filter(thread => thread.root.path === null), ...threads.filter(thread => thread.root.path !== null)];
+}
+
+/** The heading over a pull request's comments, all of them, on a screen with no diff. */
+export const COMMENTS_HEADING = "Comments";
+
 /** The heading over a file's threads that are not on a line of its diff. */
 export const NOT_ON_A_LINE = "Not on a current line";
 
@@ -189,19 +218,42 @@ const REASON_WORDS = {
 	"failed": "Could not read the review comments.",
 } as const;
 
+/** The line about a read of comments: its words, Timber's own words as detail, and whether it is a problem. */
+export type CommentsState = { text: string; detail: string | null; problem: boolean };
+
+/** Which comments a count takes in: Changes counts the ones on files, the phone's Pull request tab every one. */
+type CommentFilter = (comment: PullRequestComment) => boolean;
+
+const onFiles: CommentFilter = comment => comment.path !== null && !comment.deleted;
+const notDeleted: CommentFilter = comment => !comment.deleted;
+
 /**
  * The one line the Changes view shows about review comments in Base: how
  * many, that there is no pull request, or why they could not be read, with
- * Timber's words as its detail. Null while the first read runs.
+ * Timber's words as its detail. Null while the first read runs. Changes shows
+ * only comments on files, so the count is of those.
  */
-export function describeCommentsState(read: CommentsRead | undefined): { text: string; detail: string | null; problem: boolean } | null {
+export function describeCommentsState(read: CommentsRead | undefined): CommentsState | null {
+	return describeState(read, onFiles, "review comment");
+}
+
+/**
+ * The same line for a screen that shows every comment, general ones on the
+ * pull request too ("8 comments on #42."), since Changes would leave those
+ * out and the two counts must not be mixed up.
+ */
+export function describeAllCommentsState(read: CommentsRead | undefined): CommentsState | null {
+	return describeState(read, notDeleted, "comment");
+}
+
+function describeState(read: CommentsRead | undefined, counted: CommentFilter, noun: string): CommentsState | null {
 	const answer = read?.answer ?? null;
 	if (answer === null) return read?.reading ? { text: "Reading review comments", detail: null, problem: false } : null;
 	if (!answer.ok) return { text: "Could not read the review comments.", detail: answer.message, problem: true };
 	if (answer.outcome === "none") return { text: "No open pull request, so no review comments.", detail: null, problem: false };
 	if (answer.outcome === "failed") return { text: REASON_WORDS[answer.reason], detail: answer.diagnostic, problem: true };
-	const onFiles = answer.comments.filter(comment => comment.path !== null && !comment.deleted).length;
-	const count = onFiles === 1 ? "1 review comment" : `${onFiles} review comments`;
+	const total = answer.comments.filter(counted).length;
+	const count = total === 1 ? `1 ${noun}` : `${total} ${noun}s`;
 	const missing = answer.complete ? "" : " Some may be missing: the pull request has more than Timber reads at once.";
 	return { text: `${count} on #${answer.pullRequest.number}.${missing}`, detail: null, problem: false };
 }

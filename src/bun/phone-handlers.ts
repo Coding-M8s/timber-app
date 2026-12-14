@@ -1,5 +1,5 @@
 import type { Engine } from "../shared/engine";
-import type { Repository } from "../shared/model";
+import type { Repository, Worktree } from "../shared/model";
 import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
@@ -13,7 +13,7 @@ import type { WorktreeCommands } from "./worktree-commands";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "fetchStatuses" | "fetchNow"> {
+export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -33,6 +33,11 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	sidebarTags: Pick<SidebarTagStore, "setWorktreeTag">;
 }
 
+/** The worktrees of a repository in the app's list as Timber lists them now, or none for any other path, which is never read. */
+async function listedWorktrees(sources: Pick<PhoneHandlerSources, "includes" | "loadRepository">, path: string): Promise<readonly Worktree[]> {
+	return await sources.includes(path) ? (await sources.loadRepository(path))?.worktrees ?? [] : [];
+}
+
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 	return {
 		listRepositories: () => sources.listRepositories(),
@@ -43,6 +48,16 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		listRepositoryGroups: () => sources.listRepositoryGroups(),
 		// A path not in the app's list never reaches the source, with the answers the fetcher and the reader give themselves for one.
 		readPullRequests: async path => await sources.includes(path) ? sources.readPullRequests(path) : { ok: false, message: `${path} is not a repository in this app's list.` },
+		// The reader itself refuses a repository or worktree that is not listed, and names the branch from the listing, so a phone never says which branch to ask about.
+		readPullRequestComments: request => sources.readPullRequestComments(request),
+		// The window's own reads, narrowed: the desktop's tracker login reaches far more issues than a phone needs, so a phone
+		// reads only the issue that a listed worktree links to, never one it names freely.
+		readIssue: async request => (await listedWorktrees(sources, request.repository)).some(worktree => worktree.path === request.worktree)
+			? sources.readIssue(request)
+			: { ok: false, message: `${request.worktree} is not a worktree of a repository in this app's list.` },
+		readIssueDetails: async request => (await listedWorktrees(sources, request.repository)).some(({ issue }) => issue?.kind === "linked" && issue.tracker === request.tracker && issue.key === request.key)
+			? sources.readIssueDetails(request)
+			: { ok: false, unsupported: false, message: `No worktree of ${request.repository} is linked to this issue.` },
 		fetchStatuses: () => sources.fetchStatuses(),
 		fetchNow: async path => await sources.includes(path) ? sources.fetchNow(path) : { outcome: "not-listed", message: `${path} is not a repository in this app's list. Nothing was fetched.` },
 		// Only a repository in the app's list, so a phone never makes Timber or Git read any other folder.

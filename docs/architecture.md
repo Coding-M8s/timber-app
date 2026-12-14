@@ -11488,6 +11488,19 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   https comes up. Arguments go to `tailscale` as arrays; on macOS the app's
   own binary is tried when none is on the path. Uninstall's forget settings
   deletes `phone-tls/`.
+- **The pull request tab (issue 819).** The phone's Worktree screen has a
+  read-only Pull request tab, and a line under its header, that read the
+  desktop's own `readPullRequestComments`, `readIssue`, and `readIssueDetails`
+  through three `PHONE_METHODS` reads (`readWorktreeRequestParams` and
+  `readIssueDetailsParams` in `src/shared/phone/changes-params.ts`), answered by
+  the desktop's own readers, which refuse a repository that is not listed;
+  `src/bun/phone-handlers.ts` lets a phone read only an issue that a listed
+  worktree links to.
+  Their words come from `src/mainview` (`pull-request-tab-format.ts`,
+  `review-comments-format.ts`, `issue-format.ts`, `issue-details-format.ts`),
+  what shows is worked out in `src/phone/pull-comments.ts` and
+  `src/phone/pull-issue.ts`, and `src/phone/use-pull-tab.ts` holds the reads and
+  the folded sections while the worktree is open.
 - **Push to phones (issue 460).** `phoneAlerts` in `src/bun/index.ts` is a
   second `createAlertRunner` (`src/shared/status-notices.ts`) for Needs you
   only, with no sound. It calls `src/bun/phone-push.ts`, which reads each

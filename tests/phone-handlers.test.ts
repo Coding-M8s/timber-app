@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { phoneHandlers } from "../src/bun/phone-handlers";
+import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { Repository } from "../src/shared/model";
 import { emptyGroups } from "../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 
 /** The phone's handler table as src/bun/index.ts builds it, over stand-ins that count what they are asked. */
 describe("the phone's handlers", () => {
-	const listed: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null, worktrees: [] };
+	const listed: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null, worktrees: [{ ...sampleRepositories[0]!.worktrees[1]!, path: "/work/sample-feat", issue: { kind: "linked", tracker: "jira", key: "PROJ-1", url: "https://example.atlassian.net/browse/PROJ-1" } }] };
 	const loaded: string[] = [];
 	const changesAsked: unknown[] = [];
 	const terminalsRead: string[] = [];
@@ -15,6 +16,8 @@ describe("the phone's handlers", () => {
 	const actionsAsked: Array<[string, unknown]> = [];
 	const fetchAsked: string[] = [];
 	const pullsAsked: string[] = [];
+	const commentsAsked: unknown[] = [];
+	const issuesAsked: unknown[] = [];
 	const handlers = phoneHandlers({
 		listRepositories: async () => [listed],
 		listTerminals: () => [],
@@ -48,6 +51,9 @@ describe("the phone's handlers", () => {
 		sidebarTags: { setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }) },
 		listRepositoryGroups: async () => emptyGroups(),
 		readPullRequests: async path => (pullsAsked.push(path), { ok: true, worktrees: [] }),
+		readPullRequestComments: async request => (commentsAsked.push(request), { ok: true, outcome: "none", branch: "feat/login" }),
+		readIssue: async request => (issuesAsked.push(request), { ok: true, outcome: "none" }),
+		readIssueDetails: async request => (issuesAsked.push(request), { ok: false, unsupported: true, message: "none" }),
 		fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
 		fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
 	});
@@ -132,5 +138,30 @@ describe("the phone's handlers", () => {
 		expect(await handlers.fetchNow("/home/someone/secret-project")).toEqual({ outcome: "not-listed", message: "/home/someone/secret-project is not a repository in this app's list. Nothing was fetched." });
 		expect(await handlers.readPullRequests("/home/someone/secret-project")).toEqual({ ok: false, message: "/home/someone/secret-project is not a repository in this app's list." });
 		expect([pullsAsked, fetchAsked]).toEqual([[], []]);
+	});
+
+	test("the pull request comments are the window's own read, asked with the repository and worktree the phone sent, since the reader refuses what is not listed", async () => {
+		const request = { repository: listed.path, worktree: `${listed.path}-feat` };
+		expect(await handlers.readPullRequestComments(request)).toEqual({ ok: true, outcome: "none", branch: "feat/login" });
+		expect(commentsAsked).toEqual([request]);
+	});
+
+	test("the linked issue and its details are the window's own reads, asked with what the phone sent", async () => {
+		const worktree = { repository: listed.path, worktree: `${listed.path}-feat` };
+		const issue = { repository: listed.path, tracker: "jira" as const, key: "PROJ-1" };
+		expect(await handlers.readIssue(worktree)).toEqual({ ok: true, outcome: "none" });
+		expect(await handlers.readIssueDetails(issue)).toEqual({ ok: false, unsupported: true, message: "none" });
+		expect(issuesAsked).toEqual([worktree, issue]);
+	});
+
+	test("a phone reads only the issue a listed worktree links to: any other worktree, repository, tracker, or key never reaches the tracker", async () => {
+		issuesAsked.length = 0;
+		expect(await handlers.readIssue({ repository: listed.path, worktree: "/home/someone/secret-project" })).toMatchObject({ ok: false });
+		expect(await handlers.readIssue({ repository: "/home/someone/secret-project", worktree: `${listed.path}-feat` })).toMatchObject({ ok: false });
+		const own = { repository: listed.path, tracker: "jira" as const, key: "PROJ-1" };
+		for (const other of [{ ...own, key: "PROJ-2" }, { ...own, tracker: "linear" as const }, { ...own, repository: "/home/someone/secret-project" }]) {
+			expect(await handlers.readIssueDetails(other)).toMatchObject({ ok: false, unsupported: false });
+		}
+		expect(issuesAsked).toEqual([]);
 	});
 });

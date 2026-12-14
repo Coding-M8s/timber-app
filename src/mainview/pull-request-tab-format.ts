@@ -1,5 +1,5 @@
-import { APP_PR_COMMAND, type CheckRunStatus, type PullRequest, type PullRequestEntry, type PullRequestFailureReason, type PullRequestHost, type PullRequestList, type PullRequestState, type ReviewDecision, type Reviewer, type ReviewerState } from "../shared/pull-requests";
-import { asSentence, describeOpenPullRequest, pullRequestFailureSentence, pullRequestHostName } from "./pull-request-format";
+import { APP_PR_COMMAND, type CheckRun, type CheckRunStatus, type PullRequest, type PullRequestEntry, type PullRequestFailureReason, type PullRequestHost, type PullRequestList, type PullRequestState, type ReviewDecision, type Reviewer, type ReviewerState } from "../shared/pull-requests";
+import { asSentence, describeOpenPullRequest, pullRequestFailureSentence, pullRequestHostName, pullRequestLabel } from "./pull-request-format";
 
 /**
  * Words for the Pull request tab: what it shows for the selected worktree,
@@ -13,6 +13,11 @@ export const OPEN_IN_BROWSER = "Open in browser";
 export const NO_DESCRIPTION = "No description.";
 export const NO_CHECKS = "No checks were reported for the head commit.";
 export const NO_REVIEWERS = "No reviewers were requested, and no one has reviewed it.";
+
+/** The tab's section headings, shared with the phone's Pull request tab. */
+export const REVIEW_HEADING = "Review";
+export const CHECKS_HEADING = "Checks";
+export const DESCRIPTION_HEADING = "Description";
 
 export const STATE_LABELS: Record<PullRequestState, string> = {
 	open: "Open",
@@ -68,6 +73,21 @@ function problemTitle(reason: PullRequestFailureReason, host: PullRequestHost | 
 		case "not-github": return "Not on GitHub or Bitbucket";
 		case "failed": return "The pull request could not be read";
 	}
+}
+
+/** What a check's link says it opens, for its tooltip and the phone's label. */
+export const describeOpenCheck = (run: CheckRun): string => `Open ${run.name} in the browser`;
+
+const RUN_ORDER: Record<CheckRunStatus, number> = { failing: 0, pending: 1, passing: 2, skipped: 3 };
+
+/**
+ * The runs with the ones that need a look first: failing, pending, passing,
+ * then skipped, each in the order the host gave. The desktop keeps the host's
+ * order; a phone's screen is small, so it leads with what is wrong. Never
+ * changes its input.
+ */
+export function failingFirst(runs: readonly CheckRun[]): CheckRun[] {
+	return runs.map((run, index) => ({ run, index })).sort((a, b) => RUN_ORDER[a.run.status] - RUN_ORDER[b.run.status] || a.index - b.index).map(({ run }) => run);
 }
 
 /** The review decision, in a short label and a sentence. */
@@ -160,7 +180,7 @@ function describeFound(pull: PullRequest, host: PullRequestHost | undefined): Pu
 	return {
 		kind: "found",
 		pullRequest: pull,
-		heading: pull.title === "" ? `Pull request #${pull.number}` : pull.title,
+		heading: pull.title === "" ? pullRequestLabel(pull.number) : pull.title,
 		state: STATE_LABELS[pull.state],
 		base: pull.state === "merged" ? `merged into ${pull.baseBranch}` : `into ${pull.baseBranch}`,
 		checks: describeChecks(pull, host),
