@@ -1,4 +1,4 @@
-// The tiling keys as Settings and the help popover list them. Pure: the platform comes in as `mac`.
+// The tiling keys as Settings lists them. Pure: the platform comes in as `mac`.
 // Keep in step with `keyRun` in ./layout-state.ts, and with RESERVED_CHORDS in ../../shared/shortcuts.ts.
 
 export interface TilingKey {
