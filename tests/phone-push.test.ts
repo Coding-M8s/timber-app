@@ -49,7 +49,7 @@ function makePhone() {
 	return { subscription: { endpoint: ENDPOINT, p256dh: b64url(uaPublic), auth: b64url(auth) }, open };
 }
 
-function setup(status = 201, { enabled = true, notify = true, notifyDone = false, notifyBell = false, withPhone = true, clears = false, gate = null, shows }: { enabled?: boolean; notify?: boolean; notifyDone?: boolean; notifyBell?: boolean; withPhone?: boolean; clears?: boolean; gate?: Promise<void> | null; shows?: (id: string, session: string) => Promise<boolean> } = {}) {
+function setup(status = 201, { enabled = true, notify = true, notifyDone = false, notifyBell = false, withPhone = true, clears = false, gate = null, shows, waiting }: { enabled?: boolean; notify?: boolean; notifyDone?: boolean; notifyBell?: boolean; withPhone?: boolean; clears?: boolean; gate?: Promise<void> | null; shows?: (id: string, session: string) => Promise<boolean>; waiting?: () => number | null } = {}) {
 	const own = mkdtempSync(join(folder, "case-"));
 	const file = phoneFilePath(join(own, "settings.json"));
 	const pairing = createPhonePairing({ file, desktopName: "desk" });
@@ -77,6 +77,7 @@ function setup(status = 201, { enabled = true, notify = true, notifyDone = false
 		onChange: () => void (changed += 1),
 		desktopName: "desk",
 		...(shows ? { shows } : {}),
+		...(waiting ? { waiting } : {}),
 	});
 	return { file, pairing, device, phone, push, calls, warned, changed: () => changed, answer: (next: number) => void (status_.value = next) };
 }
@@ -686,4 +687,37 @@ describe("the test notification", () => {
 
 test("fromB64url is what the subscription holds", () => {
 	expect(fromB64url(makePhone().subscription.p256dh)!.length).toBe(65);
+});
+
+describe("the number for the phone's icon (issue 828)", () => {
+	test("every push carries how many sessions need the person and when it was counted, read at send time", async () => {
+		let count: number | null = 2;
+		const { push, calls, phone } = setup(201, { clears: true, waiting: () => count });
+		await push.notify(NOTICE);
+		expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: NOTICE.title, body: NOTICE.body, session: "s1", badge: 2, at: 1_700_000_000_000 });
+		count = 0;
+		await push.clear("s1");
+		expect(phone.open(calls[1]!.init.body as Uint8Array)).toMatchObject({ clear: true, session: "s1", badge: 0, at: 1_700_000_000_000 });
+		count = 5;
+		await push.notify({ ...NOTICE, session: "s2" });
+		expect(phone.open(calls[2]!.init.body as Uint8Array)).toMatchObject({ session: "s2", badge: 5 });
+	});
+
+	test("a bell and a test push carry it too", async () => {
+		const { push, calls, phone, device } = setup(201, { notifyBell: true, waiting: () => 3 });
+		await push.notify(NOTICE, "bell");
+		await push.test(device.id);
+		expect(phone.open(calls[0]!.init.body as Uint8Array)).toMatchObject({ kind: "bell", badge: 3, at: 1_700_000_000_000 });
+		expect(phone.open(calls[1]!.init.body as Uint8Array)).toMatchObject({ session: null, badge: 3, at: 1_700_000_000_000 });
+	});
+
+	test("with no count known, or none asked for, both fields are left out", async () => {
+		for (const waiting of [() => null, undefined]) {
+			const { push, calls, phone, device } = setup(201, waiting === undefined ? {} : { waiting });
+			await push.notify(NOTICE);
+			await push.test(device.id);
+			expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: NOTICE.title, body: NOTICE.body, session: "s1" });
+			expect(phone.open(calls[1]!.init.body as Uint8Array)).not.toHaveProperty("badge");
+		}
+	});
 });

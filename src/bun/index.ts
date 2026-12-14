@@ -13,6 +13,7 @@ import type { BotList } from "../shared/bots";
 import { type Preferences, defaultPreferences } from "../shared/preferences";
 import { sameTimberChoice } from "../shared/timber-choice";
 import { readSoundChoice } from "../shared/sound-setting";
+import { waitingCount } from "../shared/session-status";
 import type { AppRPC, BunHandlers } from "../shared/rpc";
 import { availableThemes, themeStyleSheet } from "../shared/theme";
 import { DEFAULT_WINDOW_FRAME, type WindowFrame, fitWindowFrame } from "../shared/window-frame";
@@ -721,6 +722,8 @@ const phonePush = createPhonePush({
 	warn: text => console.warn(text),
 	onChange: () => tellPhones(),
 	shows: async (id, session) => (await phoneBridge?.shows(id, session)) ?? false,
+	// The number on the phone's icon (issue 828): not known until the kept sessions were taken over.
+	waiting: () => keptSessionsKnown ? waitingCount(terminals.list()) : null,
 });
 /** Set at quit: the runner's own withdrawals then take nothing back, since the sessions may live on in the session host. */
 let phoneQuitting = false;

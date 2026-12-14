@@ -90,6 +90,11 @@ export interface PhonePushOptions {
 	shows?: (deviceId: string, session: string) => Promise<boolean>;
 	/** The name a test notification says works. The computer's name by default. */
 	desktopName?: string;
+	/**
+	 * How many sessions need the person now (issue 828), or null while that is not known. Asked at send time, so every
+	 * push carries the number for the phone's icon, with the time it was counted. A push carries neither without it.
+	 */
+	waiting?: () => number | null;
 }
 
 export interface PhonePusher {
@@ -114,13 +119,19 @@ export function createPhonePush(options: PhonePushOptions): PhonePusher {
 	const { pairing, now, warn, onChange } = options;
 	const desktopName = (options.desktopName ?? hostname()).slice(0, 32);
 
+	/** The payload with the count of sessions that need the person and when it was counted (issue 828), or as it is when none is known. */
+	function withBadge(payload: PhonePushPayload): PhonePushPayload {
+		const count = options.waiting?.() ?? null;
+		return count === null ? payload : { ...payload, badge: count, at: now() };
+	}
+
 	/**
 	 * Send one payload to one phone. A subscription the push service no longer knows (404, 410) is dropped. A 403 is
 	 * not: Apple and Google answer it for a token they will not take, as with a wrong clock on this computer, and a key
 	 * that does not match heals when the phone's page compares keys on its next connect and subscribes again.
 	 */
 	async function sendTo(id: string, subscription: Parameters<typeof sendPush>[0]["subscription"], payload: PhonePushPayload, topic: string) {
-		const outcome = await sendPush({ subscription, payload, keys: pairing.vapidKeys(), topic, now: now(), fetch: options.fetch });
+		const outcome = await sendPush({ subscription, payload: withBadge(payload), keys: pairing.vapidKeys(), topic, now: now(), fetch: options.fetch });
 		if (outcome === "gone") {
 			try {
 				pairing.setPush(id, null);

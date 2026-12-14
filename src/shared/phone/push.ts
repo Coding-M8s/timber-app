@@ -59,6 +59,14 @@ export interface PhonePushPayload {
 	 * shows none. `title` and `body` are plain words for a worker that shows it anyway.
 	 */
 	clear?: true;
+	/**
+	 * How many sessions need the person (issue 828), as the desktop counted them when it made this push: the number for
+	 * the app icon's badge. Left out when the desktop does not know yet. A worker takes only a nonnegative whole number
+	 * and otherwise leaves the icon alone.
+	 */
+	badge?: number;
+	/** The desktop's clock, in milliseconds, when `badge` was counted, so a worker can tell a late push from a newer one. */
+	at?: number;
 }
 
 /** The longest endpoint taken. Real ones are a few hundred characters. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OPEN_CACHE, OPEN_REQUEST, noticeFor, pushStep, sessionOf, tapStep, withSession } from "../src/phone/push-notice";
+import { BADGE_REQUEST, OPEN_CACHE, OPEN_REQUEST, PUSH_TTL, badgeStep, noticeFor, pushStep, sessionOf, tapStep, withSession } from "../src/phone/push-notice";
 import type { PhonePushPayload } from "../src/shared/phone/push";
 
 const payload = (change: Partial<PhonePushPayload> = {}): string => JSON.stringify({ v: 1, title: "Claude Code", body: "needs you in timber", session: "s1", ...change });
@@ -92,5 +92,44 @@ describe("a tap", () => {
 		const platform = readFileSync(new URL("../src/phone/platform.ts", import.meta.url), "utf8");
 		expect(platform).toContain(`const OPEN_CACHE = "${OPEN_CACHE}";`);
 		expect(platform).toContain(`const OPEN_REQUEST = "${OPEN_REQUEST}";`);
+		const badge = readFileSync(new URL("../src/phone/badge.ts", import.meta.url), "utf8");
+		expect(badge).toContain(`const BADGE_CACHE = "${OPEN_CACHE}";`);
+		expect(badge).toContain(`const BADGE_REQUEST = "${BADGE_REQUEST}";`);
+	});
+});
+
+describe("the icon's badge from a push (issue 828)", () => {
+	const HOUR = PUSH_TTL;
+	const T = 1_700_000_000_000;
+	const counted = (badge: unknown, at: unknown = T) => payload({ badge, at } as never);
+
+	test("a readable count is set, and 0 is a count that clears", () => {
+		expect(badgeStep(counted(3), null)).toEqual({ kind: "set", count: 3, at: T });
+		expect(badgeStep(counted(0), null)).toEqual({ kind: "set", count: 0, at: T });
+		expect(badgeStep(payload({ clear: true, badge: 2, at: T } as never), null)).toEqual({ kind: "set", count: 2, at: T });
+		expect(badgeStep(payload({ session: null, badge: 1, at: T } as never), null)).toEqual({ kind: "set", count: 1, at: T });
+	});
+
+	test("anything but a nonnegative whole number and a finite time leaves the icon alone, and the notification is still shown", () => {
+		for (const badge of [-1, 1.5, NaN, Infinity, "3", null, undefined, {}, [], 2 ** 53]) expect(badgeStep(counted(badge), null)).toEqual({ kind: "leave" });
+		for (const at of [NaN, Infinity, "5", null]) expect(badgeStep(counted(2, at), null)).toEqual({ kind: "leave" });
+		expect(badgeStep(payload({ badge: 2 } as never), null)).toEqual({ kind: "leave" });
+		for (const text of [null, "", "not json", "null", payload()]) expect(badgeStep(text, null)).toEqual({ kind: "leave" });
+		expect(pushStep(counted(-4))).toEqual({ kind: "show", notice: noticeFor(counted(-4)) });
+		expect(noticeFor(counted("x")).options.tag).toBe("s1");
+		expect(pushStep(payload({ clear: true, badge: "x" } as never))).toEqual({ kind: "clear", session: "s1" });
+	});
+
+	test("a push older than the last one applied is skipped, an equal or newer one is applied", () => {
+		expect(badgeStep(counted(4, T - 1), T)).toEqual({ kind: "leave" });
+		expect(badgeStep(counted(4, T - 1000), T)).toEqual({ kind: "leave" });
+		expect(badgeStep(counted(4, T), T)).toEqual({ kind: "set", count: 4, at: T });
+		expect(badgeStep(counted(4, T + 1), T)).toEqual({ kind: "set", count: 4, at: T + 1 });
+	});
+
+	test("a kept stamp more than the push's hour newer means the desktop's clock was set back, so the push is applied", () => {
+		expect(badgeStep(counted(4, T - HOUR), T)).toEqual({ kind: "leave" });
+		expect(badgeStep(counted(4, T - HOUR - 1), T)).toEqual({ kind: "set", count: 4, at: T - HOUR - 1 });
+		expect(badgeStep(counted(0, T - 5 * HOUR), T)).toEqual({ kind: "set", count: 0, at: T - 5 * HOUR });
 	});
 });

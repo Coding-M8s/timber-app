@@ -180,6 +180,16 @@ export function alertStatus(session: Pick<TerminalSession, "state" | "status"> &
 	return { status: root, child: null };
 }
 
+/** Whether a session is shown as Needs you, agent or not, itself or through one of its children. */
+export function isWaiting(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children">>): boolean {
+	return alertStatus(session).status.kind === "needs-you";
+}
+
+/** How many of the sessions are shown as Needs you (`isWaiting`): the number on the phone's icon (issue 828). A seen session still counts. */
+export function waitingCount(sessions: readonly (Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children">>)[]): number {
+	return sessions.filter(isWaiting).length;
+}
+
 /**
  * A session as changed, with when it became Working (`workingSince`): kept
  * from `before` while it stays Working, the time `now` when it starts

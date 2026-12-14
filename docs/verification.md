@@ -16228,3 +16228,70 @@ On 2026-12-14, on Linux x64 (kernel 7.2.15) with Bun 1.4.5 and TypeScript 7:
 - Not run: a real phone. Headless Chrome does not send the phone's back
   gesture, so the tests call `history.back()`, which fires the same
   `popstate`, and the keyboard going away on opening the sheet was not seen.
+
+## Phone: the badge on the app icon (issue 828)
+
+On 2026-12-14, on Linux x64 (kernel 7.3.3) with Bun 1.4.5, headless Chrome over loopback, not a phone:
+
+- `bun run test tests/child-tasks.test.tsx tests/waiting.test.tsx
+  tests/shortcuts.test.ts tests/file-tree.test.ts tests/chops-panel.test.tsx
+  tests/phone-push.test.ts tests/phone-push-notice.test.ts
+  tests/phone-push-state.test.ts tests/phone-sw-build.test.ts
+  tests/phone-sw-badge.test.ts tests/phone-badge.test.ts
+  tests/phone-app-parts.test.ts tests/phone-demo-engine.test.ts
+  tests/phone-protocol.test.ts tests/phone-live-browser.test.ts
+  tests/phone-connection-browser.test.ts tests/status-alerts.test.ts
+  tests/phone-badge-browser.test.ts`: 315 pass, 0 fail, over 18 files.
+- tests/child-tasks.test.tsx: `waitingCount` counts a session that needs you
+  through a child task, and not Done or Working ones.
+- tests/phone-push.test.ts: every push (Needs you, a clear, a bell, a test)
+  carries `badge` and `at` read at send time, and the number goes up and down.
+  With no `waiting` function or a null answer both fields are left out and the
+  payloads are the old exact ones.
+- tests/phone-push-notice.test.ts: the worker reads 0, a count, and a count on
+  a clear. A negative, fractional, huge, text, or missing number, or a missing
+  or infinite time, leaves the icon alone and the notification is still shown.
+  An older push is skipped and an equal or newer one applied. A push more than
+  an hour older than the kept time is applied (the clock was set back).
+- tests/phone-sw-badge.test.ts runs src/phone/sw.ts itself with a fake `self`,
+  Cache API, and navigator: the notification and the badge, 0 clears, a clear
+  push closes and still sets, garbage leaves the icon, an older push is skipped,
+  two overlapping pushes are applied in order, no badge API or a rejecting one
+  never fails the push, and open pages are told `{ t: "badge" }` after a set.
+- tests/phone-sw-badge.test.ts also covers the worker's tap on a notification
+  (`tapped`): an open window is focused and told the session, none opens one, a
+  window whose focus rejects is replaced, and a test notification focuses with
+  no message and saves nothing. This is what keeps `sw.ts` measured as covered.
+- tests/phone-badge.test.ts: `badgeAction` leaves the icon alone in the demo,
+  while not connected, before the sessions were read, while the row is not
+  ready, with no row, and where notifications are unavailable; it sets 0 for a
+  ready switch that is off and for desktop-off; else the count. The browser's
+  badge with no API, with a throwing or rejecting API (no unhandled rejection),
+  0 clears, forget clears and deletes the kept time, and only a `badge` message
+  is heard.
+- tests/phone-live-browser.test.ts, with `navigator.setAppBadge` and
+  `clearAppBadge` stubbed in the page: with this phone's notifications off the
+  page writes only "clear", and writes it again on each change of the sessions.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run
+  check:fallow:quick`, `bunx --no-install fallow audit --base origin/main`
+  (no introduced issues in 21 changed files), and `bun run build:phone` passed.
+- tests/phone-badge-browser.test.ts, headless Chrome and the real bridge, with
+  the badge API and a held push subscription faked in the page before it loads
+  (no product code changed, nothing sent to a push service): three sessions,
+  two of them waiting, and Notify phones on in the pairing. Before this phone
+  turns notifications on, the last write is "clear" and "set 2" was never
+  written. After turning "Notify this phone" on in Settings the last write is
+  "set 2"; one answered gives "set 1"; opening the other waiting session
+  without answering writes only "set 1". A late push (`setAppBadge(9)`) and
+  then a `{ t: "badge" }` message on the fake service worker makes the page
+  write "set 1" again. The bridge was stopped, the sessions changed so none
+  waits, a new bridge started on the same port and the page came back to the
+  front: nothing was written while the connection was lost, and everything
+  written after the reconnect is "clear", the last write too. It can fail: with
+  `use-badge.ts` changed so it never writes after a lost connection, the test
+  failed with "Never happened: the badge was clear", and passed again with the
+  file restored.
+- Not tried: a real phone (the iPhone home-screen app, Android, Samsung
+  Internet), a real push through a push service, the real service worker
+  setting the badge in a browser (the worker is run with fake globals), the
+  desktop app, macOS, Windows, and the full suite.

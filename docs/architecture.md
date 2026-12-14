@@ -11663,6 +11663,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `phonePush.stop()` runs first, so quitting clears nothing. `held()` of the
   runner is what `readPush` answers. See
   [Taking a notification back](phone.md#taking-a-notification-back-issue-827).
+  Issue 828: `createPhonePush` takes `waiting`, so every push carries `badge`
+  (`waitingCount` of the sessions) and `at` for the app icon's badge. See
+  [The icon's badge](phone.md#the-icons-badge-issue-828).
 - **`src/bun/phone-pairing.ts`.** The phone store. `phone.json` sits beside
   the settings file and holds the desktop's secret key, whether phones may
   connect, the paired devices (a SHA-256 hash of each token, never the

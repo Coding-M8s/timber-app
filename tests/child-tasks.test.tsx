@@ -6,10 +6,9 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import { sessionsOf, waitingSessions } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeRowSessions, describeSessionChip, describeTerminalState } from "../src/mainview/terminal-format";
-import { isWaiting } from "../src/mainview/waiting";
 import { type ChildStatus, createStatusRecords, parseStatusReport } from "../src/shared/program-status";
 import {
-	alertStatus, childBadge, childRows, describeChild, describeNotableChildren, describeSessionStatus, hasStatusMark, recordsForWindow, runningChildren, stillWorking,
+	alertStatus, childBadge, childRows, describeChild, describeNotableChildren, describeSessionStatus, hasStatusMark, isWaiting, recordsForWindow, runningChildren, stillWorking, waitingCount,
 } from "../src/shared/session-status";
 import type { TerminalSession } from "../src/shared/terminal";
 
@@ -81,6 +80,14 @@ describe("a session's tasks in words", () => {
 		expect(alertStatus(session({ status: status("done"), children: [child("a", "working")] })).status).toEqual({ kind: "done" });
 		expect(alertStatus(session({ state: exited, children: [blocked] }))).toEqual({ status: { kind: "stopped" }, child: null });
 		expect(isWaiting(session({ children: [blocked] }))).toBe(true);
+	});
+
+	test("waitingCount counts the sessions shown as Needs you, a child task's too, and not Done or Working (issue 828)", () => {
+		const needs = session({ status: status("blocked") });
+		const viaChild = session({ id: "t2", children: [child("b", "blocked", { kind: "permission" })] });
+		expect(waitingCount([needs, viaChild, session({ id: "t3", status: status("done") }), session({ id: "t4", status: status("working") })])).toBe(2);
+		expect(waitingCount([])).toBe(0);
+		expect(waitingCount([needs])).toBe(1);
 	});
 
 	test("each task in words, by its title or its path", () => {
