@@ -28,7 +28,7 @@ import { beginDrag } from "../tiling/drag";
 import type { Layout } from "../tiling/layout";
 import { focusLeaf, isPinned, othersOf, paneOf, splitTab, stripOrder, tabAfterClose, tabClick, togglePin, useTabLayout } from "../tiling/layout-state";
 import { tabMenuItems } from "../tiling/menus";
-import { HelpButton, Tiling } from "../tiling/tiling";
+import { Tiling } from "../tiling/tiling";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
 import {
 	chipAfterClose, chipAfterKey, chipBrand, chipCommand, closeTerminalLabel, sessionKindMark, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
@@ -1051,7 +1051,7 @@ function emptyPanel(parts: PanelParts) {
 }
 
 /** The shown chip's pane: a session's terminal, or what a sleeping chip will start. */
-function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChip, renaming: string | null, strip: (list: WorktreeChip[], active: string, group: string, help: boolean) => ReactNode, multi: boolean) {
+function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChip, renaming: string | null, strip: (list: WorktreeChip[], active: string, group: string) => ReactNode, multi: boolean) {
 	if (shown.kind === "sleeping" && !multi) return <SleepingPane chip={shown.chip} parts={parts} />;
 	const docPane = (doc: DocTab) => <DocPane key={docId(doc)} doc={doc} repository={parts.repository} worktree={parts.worktree} />;
 	const single = shown.kind === "session" ? <Session key={shown.session.id} session={shown.session} renaming={renaming === shown.session.id} /> : shown.kind === "doc" ? docPane(shown.doc) : null;
@@ -1066,7 +1066,7 @@ function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChi
 				single={single}
 				start={parts.start}
 				screen={session => <TerminalScreen session={session} />}
-				strip={(tabs, active, group, first) => strip(tabs.flatMap(id => chips.filter(c => panelChipId(c) === id)), active, group, first)}
+				strip={(tabs, active, group) => strip(tabs.flatMap(id => chips.filter(c => panelChipId(c) === id)), active, group)}
 				doc={id => {
 					const doc = docById(parts.state, id);
 					return doc !== null ? docPane(doc) : null;
@@ -1084,7 +1084,7 @@ function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChi
  * A row of chips: their tabs, "+", and the controls of the active one. One for the whole worktree, or, with several
  * groups, one above each pane with that group's chips.
  */
-function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, shownId: string, renaming: string | null, setRenaming: (id: string | null) => void, group: string | undefined, help: boolean) {
+function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, shownId: string, renaming: string | null, setRenaming: (id: string | null) => void, group: string | undefined) {
 	const { state, worktree, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, multiplexers, start, setUpAgents, runChop } = parts;
 	const ids = list.map(panelChipId);
 	const active = list.find(chip => panelChipId(chip) === activeId);
@@ -1128,7 +1128,6 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 						})}
 				</div>
 				<SessionMenu items={sessionMenuItems(agents, multiplexers)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={(agent, multiplexer) => { inGroup(() => start(agent, multiplexer))(); }} onRunChop={name => inGroup(() => runChop(name))()} onSetUp={setUpAgents} />
-				{help && <HelpButton />}
 				</div>
 			{active?.kind === "session" && <SessionControls key={activeId} session={active.session} sleepRefusal={state.sleepRefusals[activeId]} onRename={() => setRenaming(activeId)} />}
 		</div>
@@ -1147,10 +1146,10 @@ function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: Worktree
 		const at = (chip: WorktreeChip) => { const i = order.indexOf(panelChipId(chip)); return i < 0 ? order.length : i; };
 		chips = [...chips].sort((a, b) => at(a) - at(b));
 	}
-	const strip = (list: WorktreeChip[], active: string, group: string, help: boolean) => chipStrip(parts, list, active, shownId, renaming, setRenaming, group, help);
+	const strip = (list: WorktreeChip[], active: string, group: string) => chipStrip(parts, list, active, shownId, renaming, setRenaming, group);
 	return (
 		<div className="sessions" ref={panel}>
-			{!multi && chipStrip(parts, chips, shownId, shownId, renaming, setRenaming, layout?.tree.kind === "leaf" ? layout.tree.id : undefined, true)}
+			{!multi && chipStrip(parts, chips, shownId, shownId, renaming, setRenaming, layout?.tree.kind === "leaf" ? layout.tree.id : undefined)}
 			{shownParts(parts, chips, shown, renaming, strip, multi)}
 		</div>
 	);

@@ -52,7 +52,7 @@ test("the keys that are the same everywhere work on both", () => {
 	expect(getLayout("w")).toBeDefined();
 });
 
-test("the help lists the keys of this platform", () => {
+test("Settings lists the keys of this platform", () => {
 	const off = tilingKeys(false).map(entry => entry.keys);
 	const mac = tilingKeys(true).map(entry => entry.keys);
 	expect(off).toEqual(expect.arrayContaining(["Ctrl+Shift+D", "Alt+Shift+D", "Alt+1 to Alt+9"]));

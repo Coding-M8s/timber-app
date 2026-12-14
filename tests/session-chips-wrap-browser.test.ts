@@ -224,4 +224,18 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		await page.until(CONTROLS_ON_FIRST_LINE, "the controls moved up beside the chips");
 		expect(await page.evaluate<string[]>(hidden([".session-add", ...CONTROLS]))).toEqual([]);
 	}, 30_000);
+
+	test("a strip ends with +, with no help button after it, in one pane and in each pane of a split (issue 881)", async () => {
+		const afterAdd = `[...document.querySelectorAll(".session-chip-area")].map(area => [...area.querySelectorAll("button")].at(-1).className)`;
+		const helpButtons = `[...document.querySelectorAll(".sessions button")].filter(button => button.textContent.trim() === "?").length`;
+		const add = await page.evaluate<string>(`document.querySelector(".session-add").className`);
+		expect(await page.evaluate<string[]>(afterAdd)).toEqual([add]);
+		expect(await page.evaluate<number>(helpButtons)).toBe(0);
+		// The key that opens a new terminal in a pane to the right: Cmd+D on macOS, Ctrl+Shift+D elsewhere.
+		const chord = process.platform === "darwin" ? { key: "d", metaKey: true } : { key: "D", ctrlKey: true, shiftKey: true };
+		await page.evaluate(`void window.dispatchEvent(new KeyboardEvent("keydown", ${JSON.stringify({ ...chord, code: "KeyD", bubbles: true, cancelable: true })}))`);
+		await page.until(`document.querySelectorAll(".tiling-group").length === 2`, "the pane split in two");
+		expect(await page.evaluate<string[]>(afterAdd)).toEqual([add, add]);
+		expect(await page.evaluate<number>(helpButtons)).toBe(0);
+	}, 30_000);
 });

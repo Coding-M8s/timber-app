@@ -2151,7 +2151,7 @@ logins. The app never reads a tracker login and never signs in.
     Alt+9 (Ctrl+1 to Ctrl+9 on macOS) show that tab, 9 the last; Ctrl+Shift+[
     and ] previous or next tab; Ctrl+Tab the tab used before. They are
     listed in Settings, Shortcuts, which cannot be given to a custom
-    shortcut, and under the "?" beside the tabs.
+    shortcut.
   - The layout, the pins, and an expanded pane are kept in memory: a restart
     brings the sessions back in one pane.
 - Multiplexers (issue 131). Settings, Multiplexers lists a name and a

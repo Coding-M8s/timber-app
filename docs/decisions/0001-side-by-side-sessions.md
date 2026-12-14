@@ -71,8 +71,8 @@ and resize only inside it, never into the sidebar or other tabs.
   collapses it).
 - **Dividers** drag to resize, and a double click makes both sides equal.
 - **Keys** are listed below, from `src/mainview/tiling/keys.ts`, and in
-  Settings, Shortcuts and the `?` help next to the tabs. They avoid keys a
-  shell, tmux, or Zellij takes by default where that could be avoided.
+  Settings, Shortcuts. They avoid keys a shell, tmux, or Zellij takes by
+  default where that could be avoided.
 
 | Key (Linux and Windows / macOS) | What it does |
 |---|---|

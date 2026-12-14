@@ -9483,8 +9483,7 @@ pane looks as the tab did before.
     and how to show a session and focus its terminal).
   - `drag.ts` is the pointer drag, `keys.ts` the key table (`tilingKeys`),
     `menus.ts` the entries of the tab menu and the pane menu, and
-    `tiling.tsx` the view: panes, dividers, drop marks, the help popover, and
-    the pane menu.
+    `tiling.tsx` the view: panes, dividers, drop marks, and the pane menu.
   - `TerminalPanel.tsx` wires them to the chips, the "+" menu, and the
     session list; `terminal-view.ts` gives the pane menu each session's
     xterm Terminal (`sessionTerminal`) and lets the tiling keys take a key

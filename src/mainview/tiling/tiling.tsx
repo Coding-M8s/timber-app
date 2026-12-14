@@ -1,14 +1,12 @@
 // Tab groups: each pane has its own tab strip; drag tabs between strips, or to a pane edge to split.
 import { type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { TerminalSession } from "../../shared/terminal";
-import { isMac } from "../platform";
 import { WorktreeMenu } from "../components/WorktreeMenu";
 import { useStore } from "../store/react";
 import { useDrag } from "./drag";
 import { equalize, findLeaf, leaves, single as singleLayout, type Layout, type Node as TreeNode, type Split } from "./layout";
 import { focusLeaf, getLayout, handleKey, host, layoutFollowing, setLayout, stripOrder, useExpandedPane, useTabLayout } from "./layout-state";
 import { choosePaneMenuItem } from "./pane-actions";
-import { tilingKeys } from "./keys";
 import { paneMenuItems } from "./menus";
 import { dropMark } from "./drop-mark";
 import { labelPlace, moveDivider, paneStyle } from "./pane-style";
@@ -19,9 +17,6 @@ const STYLE = `
 .tiling-group .session-controls .session-shell, .tiling-group .session-controls .session-state, .tiling-group .session-controls .text-button { display: none; }
 .tiling-divider { flex: none; background: var(--line); touch-action: none; }
 .tiling-divider:hover, .tiling-divider.dragging { background: var(--focus); }
-.tiling-help { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; width: 340px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-main); color: var(--text-2); font-size: 12px; line-height: 1.6; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
-.tiling-help b { color: var(--text); font-weight: 600; }
-.tiling-help kbd { font-family: var(--font-mono); font-size: 11px; color: var(--text); }
 `;
 if (typeof document !== "undefined" && !document.getElementById("tiling-style")) {
 	const style = document.createElement("style");
@@ -32,39 +27,9 @@ if (typeof document !== "undefined" && !document.getElementById("tiling-style"))
 
 const DIVIDER = 5;
 
-/** The `?` next to the chips: the keys and the mouse moves of the tiling. */
-export function HelpButton() {
-	const [open, setOpen] = useState(false);
-	const box = useRef<HTMLSpanElement>(null);
-	useEffect(() => {
-		if (!open) return;
-		const away = (e: globalThis.PointerEvent) => {
-			if (!box.current?.contains(e.target as unknown as globalThis.Node)) setOpen(false);
-		};
-		document.addEventListener("pointerdown", away);
-		return () => document.removeEventListener("pointerdown", away);
-	}, [open]);
-	return (
-		<span ref={box} style={{ position: "relative", display: "inline-flex" }}>
-			<button type="button" className="icon-button" aria-label="Tiling help" aria-expanded={open} title="Tiling keys and mouse" style={{ width: 26, height: 26 }} onClick={() => setOpen(!open)}>?</button>
-			{open && (
-				<div className="tiling-help" role="dialog" aria-label="Tiling help">
-					<b>Mouse</b>
-					<div>Click a tab to show it in its pane. Drag a tab (past a few pixels) onto a tab strip to reorder it or move it there: the bar shows where it lands. Drag it onto a pane's outer fifth on a side to split a new pane there (a pane's own tab too, if it has others); onto the middle of a pane to move it into that pane. Anywhere else, or Esc, cancels.</div>
-					<div>Drag a divider to resize, double click it to make both sides equal. Click in a pane to focus it.</div>
-					<b>Keys</b>
-					{tilingKeys(isMac()).map(({ keys, words }) => <div key={keys}><kbd>{keys}</kbd> {words.charAt(0).toLowerCase() + words.slice(1)}</div>)}
-					<b>Menus</b>
-					<div>Right click a tab: Split right / down, Close others, Close pane, Rename, Pin tab (pinned tabs sit first and Close others keeps them). Right click in a pane: Copy, Paste, Split right / down, Equalize pane sizes, Expand / Collapse pane.</div>
-				</div>
-			)}
-		</span>
-	);
-}
-
 interface PaneParts {
 	sessions: TerminalSession[];
-	strip: (tabs: string[], active: string, group: string, first: boolean) => ReactNode;
+	strip: (tabs: string[], active: string, group: string) => ReactNode;
 	sleeping: (id: string) => ReactNode;
 	/** A file or diff tab's pane (issue 746), or null when the id is not one. */
 	doc: (id: string) => ReactNode;
@@ -93,7 +58,7 @@ function focusTab(id: string): void {
 	void import("../terminal-view").then(m => m.sessionTerminal(id)?.focus());
 }
 
-function Pane({ leaf, tabs, active, first, parts, focused, style, hidden, onMenu }: { leaf: string; tabs: string[]; active: string; first: boolean; parts: PaneParts; focused: boolean; style: CSSProperties; hidden: boolean; onMenu: (event: MouseEvent, leaf: string) => void }) {
+function Pane({ leaf, tabs, active, parts, focused, style, hidden, onMenu }: { leaf: string; tabs: string[]; active: string; parts: PaneParts; focused: boolean; style: CSSProperties; hidden: boolean; onMenu: (event: MouseEvent, leaf: string) => void }) {
 	return (
 		<div
 			className="tiling-group"
@@ -102,7 +67,7 @@ function Pane({ leaf, tabs, active, first, parts, focused, style, hidden, onMenu
 			}}
 			style={paneStyle(style, hidden, focused)}
 		>
-			{parts.strip(stripOrder(tabs), active, leaf, first)}
+			{parts.strip(stripOrder(tabs), active, leaf)}
 			<div data-pane={leaf} onContextMenu={event => onMenu(event, leaf)} style={{ flex: "1 1 auto", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
 				{paneContent(parts, active)}
 			</div>
@@ -157,7 +122,7 @@ const holds = (node: TreeNode, leaf: string): boolean => leaves(node).some(l => 
 function Branch({ node, layout, parts, style, open, onMenu }: { node: TreeNode; layout: Layout; parts: PaneParts; style: CSSProperties; open: string | undefined; onMenu: (event: MouseEvent, leaf: string) => void }) {
 	const hidden = open !== undefined && !holds(node, open);
 	if (node.kind === "leaf") {
-		return <Pane leaf={node.id} tabs={node.tabs} active={node.active} first={leaves(layout.tree)[0]!.id === node.id} parts={parts} focused={layout.focus === node.id} style={style} hidden={hidden} onMenu={onMenu} />;
+		return <Pane leaf={node.id} tabs={node.tabs} active={node.active} parts={parts} focused={layout.focus === node.id} style={style} hidden={hidden} onMenu={onMenu} />;
 	}
 	const out: ReactNode[] = [];
 	node.children.forEach((child, i) => {
