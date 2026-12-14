@@ -10409,7 +10409,12 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   so its id is exact from the first moment. It shows in the command beside
   the chips. At quit the id is saved only when Claude Code wrote that
   conversation, so a session that never got a message starts fresh after a
-  restart, without a note that it was not found.
+  restart, without a note that it was not found. After `/clear`, Claude
+  Code (2.1.346) writes the new conversation's file at once, before any
+  message, with a record of type `derived-from` whose `sessions` name the
+  one it left with `"via": "clear"`: a session cleared with no message
+  since is saved in that new conversation and comes back in it, empty, at
+  the point right after `/clear` (issue 884).
 - **Grok Build** gets `--session-id` with a new UUID on every fresh start,
   as Claude Code does. Grok writes the session's folder as soon as its
   screen is up, before any message, and goes back to such an empty one
@@ -10490,11 +10495,22 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   conversation: when two are in the same one, the session that was given it
   at its start keeps it, or neither takes it, and each other one keeps the
   id from its own start. With no answer, the id from the start is saved.
+  A wrapper that replaces itself with Claude Code (`exec claude "$@"`, as
+  `claude-personal` does with `CLAUDE_CONFIG_DIR` set to the row's Config
+  folder) keeps the session's process, so it is followed too (issue 884).
 - **Known limits.** Following a new conversation needs Claude Code's file
   for its process and `/proc`, so it works on Linux only. Where the row's
   command is a script that runs Claude Code as its child, or sets another
   config folder than the row's, the file is not found and the new
-  conversation is not followed. Grok Build, Qwen Code, and Pi keep no such
+  conversation is not followed. The move is read only at quit and when
+  the session is put to sleep, and `sessions.json` is written only at
+  quit: after a crash, a session comes back in the conversation it had at
+  the last quit, also one put to sleep since. A chip saved by a build
+  before issue 761 comes back in the id from its start until it runs and
+  a later quit saves it again. The move is not followed either when the
+  time for the checks at quit is used up, or when Claude Code no longer
+  runs in the chip's worktree. The conversations it went to are still in
+  Claude Code's own `/resume` list. Grok Build, Qwen Code, and Pi keep no such
   file, so a new conversation started inside one of them is not followed
   either: it comes back in the one from its start. Two Codex sessions in one worktree, running
   together or one after the other, are not told apart. A prompt typed in
