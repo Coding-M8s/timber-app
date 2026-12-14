@@ -1,6 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -12,6 +11,7 @@ import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
 import { NEW_LINE_INPUT, clipboardKey, newLineKey, redrawsAfter, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
+import { watchWebLinks } from "./terminal-web-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
 import { shellFolderOfOsc7 } from "./terminal-path-target";
 import { createShownDraws } from "./terminal-feed";
@@ -182,12 +182,6 @@ function createView(store: AppStore, id: string): TerminalView {
 		// The theme's, and they follow it: xterm redraws at once, keeping the screen and the scrollback.
 		theme: { ...terminalColors() },
 		minimumContrastRatio: TERMINAL_MINIMUM_CONTRAST,
-		// Links that programs mark (OSC 8) open as plain ones do, never inside the app's own window.
-		linkHandler: {
-			activate: (event, uri) => links.activate(event, uri),
-			hover: () => links.hover(),
-			leave: () => links.leave(),
-		},
 	});
 	terminals.set(id, terminal);
 	const fitAddon = new FitAddon();
@@ -195,10 +189,12 @@ function createView(store: AppStore, id: string): TerminalView {
 	// Emoji and other wide characters take the two cells that today's programs count for them, so a full-screen program's columns line up.
 	terminal.loadAddon(new Unicode11Addon());
 	terminal.unicode.activeVersion = "11";
-	terminal.loadAddon(new WebLinksAddon((event, uri) => {
-		event.preventDefault();
-		links.activate(event, uri);
-	}, { hover: () => links.hover(), leave: () => links.leave() }));
+	// Links that programs mark (OSC 8) open as plain ones do, never inside the app's own window.
+	watchWebLinks(terminal, {
+		activate: (event, uri) => links.activate(event, uri),
+		hover: () => links.hover(),
+		leave: () => links.leave(),
+	});
 	// File paths, such as `docs/plan.md` or `src/a.ts:45` an agent wrote, open in the file viewer of the session's worktree with a plain click: they stay in the app.
 	// A path that wraps onto the next rows is one link over all of them (`pathsOnRow`), whichever row the pointer is on.
 	const rowAt = (index: number): TerminalRow | undefined => bufferRow(terminal.buffer.active, index);

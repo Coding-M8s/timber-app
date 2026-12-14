@@ -8536,7 +8536,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   is a plain URL. A program that tracks the mouse, such as Claude Code in
   fullscreen, may open a clicked link itself, so a press that opens a link
   here is not reported to it; every other press still is
-  (`src/mainview/terminal-links.ts`). Fonts come from the stylesheet and colors from the
+  (`src/mainview/terminal-links.ts`). What a web link is, is found in one place,
+  `src/mainview/terminal-web-links.ts`, which the phone's terminal uses too. Fonts come from the stylesheet and colors from the
   theme, the sixteen ANSI colors included, and an open terminal takes a new
   theme at once (see [themes](#themes)). Text is drawn at a contrast of at
   least 4.5:1 with its cell's background (`TERMINAL_MINIMUM_CONTRAST` in

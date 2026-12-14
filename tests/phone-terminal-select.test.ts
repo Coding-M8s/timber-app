@@ -10,6 +10,9 @@ import {
 	extendWord,
 	handlePoint,
 	isTap,
+	linkNear,
+	linkOfLift,
+	shownPart,
 	pointInBox,
 	rowOfLine,
 	swallowsLift,
@@ -241,5 +244,48 @@ describe("rowOfLine", () => {
 	});
 	test("null past the buffer", () => {
 		expect(rowOfLine(undefined, 3)).toBeNull();
+	});
+});
+
+describe("tapping a link (issue 812)", () => {
+	const link = { address: "https://example.com/", shown: "https://example.com/" };
+	const press = { dead: false, recognized: false, at: 1000, link };
+	const opens = (held: typeof press, now: number, selecting: boolean, cancelable: boolean, type = "touchend") => linkOfLift(held, now, selecting, { type, cancelable }) === link;
+	test("a quick, still, one-finger lift opens the link it went down on; a touch the browser took away, a swipe, a long press, a lift while text is selected, and the end of a scroll do not", () => {
+		expect(opens(press, 1100, false, true)).toBe(true);
+		expect(opens(press, 1450, false, true)).toBe(false);
+		expect(opens({ ...press, dead: true }, 1100, false, true)).toBe(false);
+		expect(opens({ ...press, recognized: true }, 1100, false, true)).toBe(false);
+		expect(opens(press, 1100, true, true)).toBe(false);
+		expect(opens(press, 1100, false, false)).toBe(false);
+		expect(opens(press, 1100, false, true, "touchcancel")).toBe(false);
+		expect(linkOfLift({ ...press, link: null }, 1100, false, { type: "touchend", cancelable: true })).toBeNull();
+	});
+
+	const screen = { left: 0, top: 0, right: 100, bottom: 100 };
+	/** Two links, on the rows from 20 to 30 and from 40 to 50, from x 20 to 60. */
+	const linkAt = ({ x, y }: { x: number; y: number }) => {
+		const address = x < 20 || x > 60 ? null : y >= 20 && y < 30 ? "first" : y >= 40 && y < 50 ? "second" : null;
+		return address === null ? null : { address, shown: address };
+	};
+	test("the link under the finger wins, also with another near", () => {
+		expect(linkNear({ x: 30, y: 29 }, screen, linkAt, 15)?.address).toBe("first");
+	});
+	test("a near miss takes the only link in reach, and neither of two", () => {
+		expect(linkNear({ x: 30, y: 15 }, screen, linkAt)?.address).toBe("first");
+		expect(linkNear({ x: 65, y: 25 }, screen, linkAt)?.address).toBe("first");
+		expect(linkNear({ x: 30, y: 35 }, screen, linkAt)).toBeNull();
+		expect(linkNear({ x: 30, y: 75 }, screen, linkAt)).toBeNull();
+	});
+	test("a link scrolled out of the pane is not near", () => {
+		const pane = { left: 0, top: 31, right: 80, bottom: 90 };
+		expect(shownPart(screen, pane)).toEqual({ left: 0, top: 31, right: 80, bottom: 90 });
+		expect(linkNear({ x: 30, y: 33 }, shownPart(screen, pane), linkAt)).toBeNull();
+		expect(linkNear({ x: 30, y: 33 }, screen, linkAt)?.address).toBe("first");
+	});
+	test("points outside the screen are never asked for: xterm would answer for the cell at its edge", () => {
+		const asked: number[] = [];
+		linkNear({ x: 3, y: 3 }, screen, at => (asked.push(at.x, at.y), null));
+		expect(Math.min(...asked)).toBeGreaterThanOrEqual(0);
 	});
 });

@@ -549,6 +549,8 @@ export interface PhonePage {
 	pullDown(selector: string, distance: number): Promise<void>;
 	/** One finger, left where each call puts it, so a test can hold it still: down on a point of the page, moved to another, and lifted. */
 	finger: { down(at: { x: number; y: number }): Promise<void>; move(to: { x: number; y: number }): Promise<void>; up(): Promise<void> };
+	/** Come back to the page from a tab it opened, which Chrome shows instead: a page behind another draws nothing and takes no touch. */
+	comeBack(): Promise<void>;
 	/** Type text into whatever has the keyboard. */
 	type(text: string): Promise<void>;
 	/** What the page looks like now, as PNG bytes. */
@@ -732,6 +734,10 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 			async up() {
 				await touch("touchEnd", []);
 			},
+		},
+		async comeBack() {
+			await send("Page.bringToFront");
+			await until(`document.visibilityState === "visible"`, "the page was in front again");
 		},
 		async type(text) {
 			await send("Input.insertText", { text });
