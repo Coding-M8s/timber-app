@@ -1,0 +1,221 @@
+import type { Engine } from "../../shared/engine";
+import type { EngineRequestName } from "../../shared/rpc";
+
+/**
+ * How long the window waits for each request that may take longer than the
+ * bridge's default of 15 seconds, in milliseconds. A request not named here
+ * gets the default. `Infinity` waits for as long as the main process takes.
+ */
+export const REQUEST_TIME_LIMITS = {
+	// The folder picker stays open for as long as the person likes.
+	addRepository: Infinity,
+	// The file picker stays open for as long as the person likes.
+	setSidebarIcon: Infinity,
+	// Setup scripts take as long as they take.
+	newWorktree: Infinity,
+	openWorktree: Infinity,
+	// A fetch and Git hooks take as long as they take.
+	rebaseWorktree: Infinity,
+	// A fetch, a fast-forward, and Git hooks take as long as they take.
+	runSyncAction: Infinity,
+	setWorktreeBase: Infinity,
+	// A push and GitHub take as long as they take. Timber stops each GitHub request after ten seconds.
+	createPullRequest: Infinity,
+	// The main process reads the list first, and stops a stuck preview after 30 seconds.
+	previewDone: 60_000,
+	// Scripts that run before deletion take as long as they take.
+	applyDone: Infinity,
+	// A large fetch takes as long as it takes; the main process stops one after ten minutes.
+	fetchNow: Infinity,
+	// The main process gives each status command a few seconds; this leaves it time to end them.
+	agentSignIns: 30_000,
+	// Each client may take 20 seconds, after its status command.
+	agentUsage: 60_000,
+	useUsageReset: 60_000,
+	// Timber runs once per Claude Code Config folder, one after another, each allowed 30 seconds (issue 776).
+	agentSkill: 120_000,
+	changeAgentSkill: 240_000,
+	// Both wait for the person to pick in a file dialog.
+	exportTheme: Infinity,
+	importTheme: Infinity,
+	// The person may take their time in the file dialog.
+	chooseSoundFile: Infinity,
+	// The main process reads the list first, and waits a moment to hear whether the editor stopped right away.
+	openInEditor: 60_000,
+	showInFileManager: 60_000,
+	// The main process stops a stuck read after 30 seconds.
+	readTimberSettings: 60_000,
+	// Timber may wait on its lock, so a save takes as long as it takes.
+	saveTimberSettings: Infinity,
+	// The main process stops a stuck check after 30 seconds.
+	checkTimberConnection: 60_000,
+	// The main process stops Timber after 30 seconds and Git after 10.
+	readIssueTrackers: 60_000,
+	// The main process stops a stuck read after 30 seconds.
+	readPullRequests: 60_000,
+	readPullRequestComments: 60_000,
+	readIssue: 60_000,
+	// The main process stops a stuck read after 30 seconds.
+	readReviewers: 60_000,
+	listReviews: 180_000,
+	deleteReview: 180_000,
+	// The main process stops a read after 30 seconds, and a decision or a sync after five minutes.
+	readReview: 60_000,
+	decideReview: 6 * 60_000,
+	syncReview: 6 * 60_000,
+	readReviewRound: 60_000,
+	readReviewShot: 60_000,
+	searchIssues: 60_000,
+	listIssues: 60_000,
+	listBoardFilters: 60_000,
+	listSavedFilters: 60_000,
+	listIssuePeople: 60_000,
+	listMilestones: 60_000,
+	readIssueStatuses: 60_000,
+	readMoveSupport: 30_000,
+	readIssueDetails: 60_000,
+	// The main process stops a stuck list after 30 seconds.
+	readBackups: 60_000,
+	// Copying every file back, and deleting, take as long as they take.
+	restoreBackup: Infinity,
+	backupPausedRebase: Infinity,
+	deleteBackup: Infinity,
+	// The main process stops a stuck read after 30 seconds.
+	listArenas: 60_000,
+	agentWorktreeParents: 60_000,
+	listArenaPresets: 60_000,
+	listArenaTools: 60_000,
+	listArenaModels: 60_000,
+	inspectArena: 60_000,
+	// Creating every attempt's worktree and setup, and archiving and removing attempts, take as long as they take.
+	newArena: Infinity,
+	pickArena: Infinity,
+	// Each is longer than the main process waits for Timber (BOT_TIMEOUTS_MS in src/bun/bots.ts).
+	listBots: 60_000,
+	checkBot: 90_000,
+	// A take waits for the repository's turn, behind setup that takes as long as it takes.
+	takeBot: Infinity,
+	verifyBot: 360_000,
+	updateIssue: 90_000,
+	// The main process waits up to 120 seconds for Timber (src/bun/issue-create.ts).
+	createIssue: 150_000,
+	newBot: 60_000,
+	// An agent starts as openTerminal's does, after the list is read with Timber.
+	startBotAgent: 120_000,
+	// `timber pr` waits for the repository's turn; a verify and an update after it each stay under their limits.
+	openBotPullRequest: Infinity,
+	finishBot: 420_000,
+	// Each chains a few Slack calls (15 seconds each at most) and Timber's bot list (30 seconds), and finish waits for the repository's turn.
+	slackConnectStart: 120_000,
+	slackConnectFinish: Infinity,
+
+	slackState: 30_000,
+	// Ten pages of members, 15 seconds each at most; adding callers lists the bots twice and waits for the repository's turn.
+	slackMembers: 180_000,
+	slackAddCallers: Infinity,
+	// A reply reads the thread first (up to 10 pages) and posts, 15 seconds each at most, one reply at a time per bot.
+	slackReply: Infinity,
+	// The main process reads the list first, then Git, which it stops after 20 seconds.
+	readFileChanges: 60_000,
+	readFileDiff: 60_000,
+	readChangedFile: 60_000,
+	// The main process waits its turn in the repository, then stops Git after 20 seconds.
+	stageFiles: 120_000,
+	unstageFiles: 120_000,
+	discardFiles: 120_000,
+	// The main process waits its turn, then lets the hooks run for up to ten minutes before it stops Git.
+	commitStaged: 15 * 60_000,
+	// The main process reads Git first, then lets the agent run for up to five minutes before it stops it.
+	generateText: 10 * 60_000,
+
+	stopGenerating: 30_000,
+	readWorktreeFile: 60_000,
+	readFileOutside: 60_000,
+	readFileStamp: 60_000,
+	readImageFile: 60_000,
+	writeWorktreeFile: 60_000,
+	createWorktreeFile: 60_000,
+	listWorktreeFolder: 60_000,
+	listWorktreeFiles: 60_000,
+	// Past the main process's own time limit for a search (TEXT_SEARCH_MILLISECONDS) and the reading of the list before it.
+	searchWorktreeText: 60_000,
+	// Past the main process's own time limit (LINE_BLAME_MILLISECONDS) and the reading of the list before it.
+	blameLine: 60_000,
+
+	readPorts: 30_000,
+	listChops: 60_000,
+	// The main process reads the chops and the list first.
+	runChop: 60_000,
+	// The main process reads the list first.
+	openTerminal: 60_000,
+	// Ending every session can take a moment, and the app quits right after.
+	confirmQuit: 30_000,
+	// Each session gets two seconds to end, all at once.
+	stopKeptSessions: 30_000,
+	// The main process stops a stuck uninstaller after a minute.
+	uninstall: 120_000,
+	// Ending every session can take a moment, like confirmQuit, and the app quits right after.
+	restart: 30_000,
+	// Ending every session can take a moment, like restart, and the app quits right after.
+	installAppUpdate: 30_000,
+	// The push service may take its 15 seconds to answer, longer than the default limit.
+	testPhoneNotify: 30_000,
+} satisfies Partial<Record<EngineRequestName, number>>;
+
+/** Sends one request across the bridge: its name, its arguments in order, and its time limit when it has one. */
+export type SendRequest = (name: EngineRequestName, args: unknown[], options?: { maxRequestTime: number }) => Promise<unknown>;
+
+/** The rest of the engine: the `on*` subscriptions, the messages, and any request that does more than cross the bridge. */
+export type OwnParts = Omit<Engine, EngineRequestName> & Partial<Pick<Engine, EngineRequestName>>;
+
+/** The arguments without the `undefined` ones at the end, which JSON would send as `null`. */
+export function withoutTrailingUndefined(args: readonly unknown[]): unknown[] {
+	let end = args.length;
+	while (end > 0 && args[end - 1] === undefined) end -= 1;
+	return args.slice(0, end);
+}
+
+/** The engine's requests, each sent across the bridge as it is. */
+export type EngineRequests = Pick<Engine, EngineRequestName>;
+
+/**
+ * Names that are never requests: `then`, so the engine can pass through
+ * `await` and a promise without being taken for one, and `toJSON`, so
+ * `JSON.stringify` sends nothing.
+ */
+const NOT_REQUESTS = new Set(["then", "toJSON"]);
+
+/** Whether a property name can be a request. Symbols are not. */
+function requestName(key: string | symbol): key is EngineRequestName {
+	return typeof key === "string" && !NOT_REQUESTS.has(key);
+}
+
+/**
+ * The engine whose every request is sent with `send`, so no request is
+ * written out one by one. `ownParts` is given those plain requests and makes
+ * the rest; a name it holds, or an object's own such as `toString`, is
+ * answered by it, and any other string is a request. Only the parts made by
+ * hand are there to spread or list: `{ ...engine }`, `Object.keys`, and `in`
+ * see no request. A name that is no `Engine` method compiles only with a cast, and
+ * the main process refuses it when called. Each request's function is made
+ * once, so it stays the same between reads.
+ */
+export function engineRequests(ownParts: (requests: EngineRequests) => OwnParts, send: SendRequest, limits: Partial<Record<EngineRequestName, number>> = REQUEST_TIME_LIMITS): Engine {
+	const made = new Map<EngineRequestName, (...args: unknown[]) => Promise<unknown>>();
+	const request = (name: EngineRequestName) => {
+		const known = made.get(name);
+		if (known) return known;
+		const limit = Object.hasOwn(limits, name) ? limits[name] : undefined;
+		const call = (...args: unknown[]) => send(name, withoutTrailingUndefined(args), limit === undefined ? undefined : { maxRequestTime: limit });
+		made.set(name, call);
+		return call;
+	};
+	const requests = new Proxy({}, { get: (_target, key) => (requestName(key) ? request(key) : undefined) }) as EngineRequests;
+	const own = ownParts(requests);
+	return new Proxy(own, {
+		get(target, key, receiver) {
+			if (!requestName(key) || key in target) return Reflect.get(target, key, receiver);
+			return request(key);
+		},
+	}) as Engine;
+}

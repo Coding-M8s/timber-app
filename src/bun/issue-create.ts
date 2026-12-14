@@ -15,7 +15,7 @@ export const ISSUE_CREATE_TIMEOUT_MS = 45_000;
 /**
  * With a part asked, Timber may look up the milestone, create the issue,
  * and run one update, each stopped after 30 seconds. The app waits past all
- * three. The window waits longer still (src/mainview/engine/desktop.ts).
+ * three. The window waits longer still (REQUEST_TIME_LIMITS in src/mainview/engine/desktop-requests.ts).
  */
 export const ISSUE_CREATE_WITH_PARTS_TIMEOUT_MS = 120_000;
 

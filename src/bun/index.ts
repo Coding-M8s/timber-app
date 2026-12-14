@@ -1000,7 +1000,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				if (result.outcome === "added") await watchRepositories();
 				return result;
 			},
-			removeRepository: async ({ path }) => {
+			removeRepository: async ([path]) => {
 				const result = await repositories.remove(path);
 				if (result.outcome === "removed") {
 					fetcher.remove(path);
@@ -1010,49 +1010,49 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				await watchRepositories();
 				return result;
 			},
-			reorderRepositories: ({ order }) => repositories.reorder(order),
-			reorderWorktrees: ({ repository, order }) => repositories.reorderWorktrees(repository, order),
+			reorderRepositories: ([order]) => repositories.reorder(order),
+			reorderWorktrees: ([repository, order]) => repositories.reorderWorktrees(repository, order),
 			// Grouping only changes the settings file: the set of repositories stays, so nothing is watched or fetched anew.
 			listRepositoryGroups: () => repositories.listGroups(),
-			createRepositoryGroup: ({ name, repository, parent }) => repositories.createGroup(name, repository ?? undefined, parent ?? undefined),
-			renameRepositoryGroup: ({ id, name }) => repositories.renameGroup(id, name),
-			deleteRepositoryGroup: ({ id }) => repositories.deleteGroup(id),
-			moveRepositoryGroup: ({ id, parent, before }) => repositories.moveGroup(id, parent, before),
-			placeRepository: ({ path, group, order }) => repositories.place(path, group, order ?? undefined),
+			createRepositoryGroup: ([name, repository, parent]) => repositories.createGroup(name, repository ?? undefined, parent ?? undefined),
+			renameRepositoryGroup: ([id, name]) => repositories.renameGroup(id, name),
+			deleteRepositoryGroup: ([id]) => repositories.deleteGroup(id),
+			moveRepositoryGroup: ([id, parent, before]) => repositories.moveGroup(id, parent, before),
+			placeRepository: ([path, group, order]) => repositories.place(path, group, order ?? undefined),
 			// Icons only change the settings file too. Setting one waits on the file picker or the network, so it is not timed out.
 			listRepositoryAgents: () => repositories.listAgents(),
 			listSidebarIcons: () => sidebarIcons.list(),
-			readRemoteIconSource: ({ path }) => sidebarIcons.remoteSource(path),
+			readRemoteIconSource: ([path]) => sidebarIcons.remoteSource(path),
 			// Read-only; the URLs lose their credentials before they leave this process and are never logged.
-			listRemotes: ({ path }) => listRemotes(path, candidate => repositories.includes(candidate)),
+			listRemotes: ([path]) => listRemotes(path, candidate => repositories.includes(candidate)),
 			takeReviewLink: () => reviewLinks.take(),
-			setSidebarIcon: ({ target, choice }) => sidebarIcons.set(target, choice),
+			setSidebarIcon: ([target, choice]) => sidebarIcons.set(target, choice),
 			// Tags and header colors only change the settings file too, never Timber's metadata.
 			listSidebarTags: () => sidebarTags.list(),
-			setWorktreeTag: request => sidebarTags.setWorktreeTag(request),
-			setHeaderColor: ({ target, color }) => sidebarTags.setHeaderColor(target, color),
+			setWorktreeTag: ([request]) => sidebarTags.setWorktreeTag(request),
+			setHeaderColor: ([target, color]) => sidebarTags.setHeaderColor(target, color),
 			// Port address templates only change the settings file too, never Timber's config.
 			listPortAddresses: () => portAddresses.listPortAddresses(),
-			setPortAddress: ({ repository, template }) => portAddresses.setPortAddress(repository, template),
+			setPortAddress: ([repository, template]) => portAddresses.setPortAddress(repository, template),
 			listTags: async () => (await preferences.load()).tags,
 			readPullSetting: async () => (await preferences.load()).pull,
 			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
-			loadRepository: ({ path }) => loadMarkedRepository(path),
+			loadRepository: ([path]) => loadMarkedRepository(path),
 			// Read-only, and still only for a repository the app lists.
-			listBranches: async ({ repository }) => await repositories.includes(repository) ? readBranches(repository) : null,
+			listBranches: async ([repository]) => await repositories.includes(repository) ? readBranches(repository) : null,
 			// What these answer holds what the command printed, which is private: never log it.
-			newWorktree: request => worktrees.create(request),
-			openWorktree: request => worktrees.open(request),
-			rebaseWorktree: request => worktrees.rebase(request),
-			runSyncAction: request => syncedByWindow(request),
-			setWorktreeBase: request => worktrees.setBase(request),
-			createPullRequest: request => createdByWindow(request),
+			newWorktree: ([request]) => worktrees.create(request),
+			openWorktree: ([request]) => worktrees.open(request),
+			rebaseWorktree: ([request]) => worktrees.rebase(request),
+			runSyncAction: ([request]) => syncedByWindow(request),
+			setWorktreeBase: ([request]) => worktrees.setBase(request),
+			createPullRequest: ([request]) => createdByWindow(request),
 			// Read-only Git, and only for a worktree Timber lists in a repository the app lists.
-			readHeadSubject: request => worktrees.headSubject(request),
+			readHeadSubject: ([request]) => worktrees.headSubject(request),
 			loadLayout: () => layout.load(),
-			saveLayout: ({ layout: next }) => layout.save(next),
+			saveLayout: ([next]) => layout.save(next),
 			loadPreferences: () => preferences.load(),
-			savePreferences: async ({ change, repositoryAgents }) => {
+			savePreferences: async ([change, repositoryAgents]) => {
 				const before = await preferences.load();
 				const result = await preferences.save(change, repositoryAgents);
 				if (result.outcome === "saved") {
@@ -1068,16 +1068,16 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Looks for the saved agents' executables only; nothing starts (see ./terminals.ts).
 			locateAgents: () => terminals.locateAgents(),
 			listStartableAgents: () => startableAgents(),
-			readSetupWait: ({ repository }) => readSetupWait(repository),
+			readSetupWait: ([repository]) => readSetupWait(repository),
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
 			// Runs the saved agents' own clients for their plan limits, or asks Cursor with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
-			agentUsage: request => usage.read(request ?? {}),
+			agentUsage: ([request]) => usage.read(request ?? {}),
 			// Runs the row's own client once to use one of its resets. Only the outcome leaves (see ./agent-usage.ts).
-			useUsageReset: ({ name, attempt }) => usage.useReset(name, attempt),
+			useUsageReset: ([{ name, attempt }]) => usage.useReset(name, attempt),
 			// Which agents have a key, never the key itself (see ./agent-keys.ts).
 			agentUsageKeys: async () => ({ agents: agentKeys.agents(), problem: agentKeys.problem() }),
-			setAgentUsageKey: async ({ agent, key }) => {
+			setAgentUsageKey: async ([{ agent, key }]) => {
 				const before = agentKeys.key(agent);
 				const problem = agentKeys.set(agent, key);
 				if (problem === null) {
@@ -1088,170 +1088,170 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			// Reads and writes only the app's entries in an agent's file the registry names, for an agent a saved row runs (see ./status-hook-files.ts).
 			statusHooks: () => statusHooks.list(),
-			installStatusHook: request => statusHooks.install(request),
-			removeStatusHook: request => statusHooks.remove(request),
+			installStatusHook: ([request]) => statusHooks.install(request),
+			removeStatusHook: ([request]) => statusHooks.remove(request),
 			agentSkill: () => agentSkill.read(),
-			changeAgentSkill: ({ action }) => agentSkill.change(action),
-			exportTheme: ({ theme }) => themeFiles.exportTheme(theme),
+			changeAgentSkill: ([action]) => agentSkill.change(action),
+			exportTheme: ([theme]) => themeFiles.exportTheme(theme),
 			importTheme: () => themeFiles.importTheme(),
 			// Answers the path the person picked, which is private: never log it.
 			chooseSoundFile: () => chooseSoundFile(pickFile),
 			// A preview from Settings. A custom path is checked again before it plays (see ./sounds.ts).
-			playSound: ({ choice }) => {
+			playSound: ([choice]) => {
 				const read = readSoundChoice(choice);
 				return read === undefined ? Promise.resolve({ outcome: "missing" as const }) : sounds.play(read);
 			},
 			// Starts the editor from the saved setting only. The request names the worktree, never the command (see ./editor.ts).
-			openInEditor: request => editor.open(request),
-			showInFileManager: request => fileManager.show(request),
-			readTimberSettings: request => timberSettings.read(request),
+			openInEditor: ([request]) => editor.open(request),
+			showInFileManager: ([request]) => fileManager.show(request),
+			readTimberSettings: ([request]) => timberSettings.read(request),
 			// A save request can hold a login typed in Settings: never log it, or what Timber printed (see ./timber-settings.ts).
-			saveTimberSettings: request => timberSettings.save(request),
-			checkTimberConnection: request => timberSettings.check(request),
+			saveTimberSettings: ([request]) => timberSettings.save(request),
+			checkTimberConnection: ([request]) => timberSettings.check(request),
 			// An agent's arguments can hold tokens: never log the answer.
-			listWorkflows: ({ repository }) => workflows.list(repository),
-			readIssueTrackers: ({ repository }) => issueTrackers.read(repository),
-			readPullRequests: ({ repository }) => pullRequests.read(repository),
+			listWorkflows: ([repository]) => workflows.list(repository),
+			readIssueTrackers: ([repository]) => issueTrackers.read(repository),
+			readPullRequests: ([repository]) => pullRequests.read(repository),
 			// Read-only: comments are other people's text, so the answer is never logged (see ./pull-request-comments.ts).
-			readPullRequestComments: request => pullRequestComments.read(request),
-			readIssue: request => issues.read(request),
+			readPullRequestComments: ([request]) => pullRequestComments.read(request),
+			readIssue: ([request]) => issues.read(request),
 			// Read-only: Timber lists who can review with its own login and changes nothing (see ./reviewers.ts).
-			readReviewers: request => reviewers.read(request),
+			readReviewers: ([request]) => reviewers.read(request),
 			// Lists the reviews on the review remote; Timber deletes its scratch copies (see ./reviews.ts).
-			listReviews: request => reviews.list(request),
+			listReviews: ([request]) => reviews.list(request),
 			// Deletes a review for everyone. The interface asks first, and Timber refuses anyone but the pull request's author.
-			deleteReview: request => reviews.delete(request),
+			deleteReview: ([request]) => reviews.delete(request),
 			// A branch's review on refs/timber/reviews, through Timber; reviews and decisions are other people's text, never logged (see ./review-artifacts.ts).
-			readReview: request => reviewArtifacts.read(request),
-			decideReview: request => reviewArtifacts.decide(request),
-			syncReview: request => reviewArtifacts.sync(request),
-			readReviewRound: request => reviewArtifacts.readRound(request),
-			readReviewShot: request => reviewArtifacts.readShot(request),
-			searchIssues: request => issueSearch.search(request),
+			readReview: ([request]) => reviewArtifacts.read(request),
+			decideReview: ([request]) => reviewArtifacts.decide(request),
+			syncReview: ([request]) => reviewArtifacts.sync(request),
+			readReviewRound: ([request]) => reviewArtifacts.readRound(request),
+			readReviewShot: ([request]) => reviewArtifacts.readShot(request),
+			searchIssues: ([request]) => issueSearch.search(request),
 			// Read-only: Timber lists issues with its own login and changes nothing (see ./issue-lists.ts).
-			listIssues: request => issueLists.list(request),
+			listIssues: ([request]) => issueLists.list(request),
 			// Read-only, as listIssues: the custom filters of the repository's Jira board (see ./issue-lists.ts).
-			listBoardFilters: request => issueLists.boardFilters(request),
+			listBoardFilters: ([request]) => issueLists.boardFilters(request),
 			// Read-only, as listIssues: the saved Jira filters the login can see (see ./issue-lists.ts).
-			listSavedFilters: request => issueLists.savedFilters(request),
+			listSavedFilters: ([request]) => issueLists.savedFilters(request),
 			// Read-only, as listIssues: who an issue can be assigned to, for the board's Assign to menu (see ./issue-lists.ts).
-			listIssuePeople: request => issueLists.people(request),
-			listMilestones: request => issueLists.milestones(request),
+			listIssuePeople: ([request]) => issueLists.people(request),
+			listMilestones: ([request]) => issueLists.milestones(request),
 			// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
-			readIssueStatuses: request => issueStatuses.read(request),
+			readIssueStatuses: ([request]) => issueStatuses.read(request),
 			// Changes nothing: Timber refuses --any-direction without --status before reading a login (see ./issue-moves.ts).
-			readMoveSupport: ({ repository, tracker }) => moveSupport.read(repository, tracker),
+			readMoveSupport: ([repository, tracker]) => moveSupport.read(repository, tracker),
 			// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
-			readIssueDetails: request => issueDetails.read(request),
-			readBackups: ({ repository }) => backups.list(repository),
+			readIssueDetails: ([request]) => issueDetails.read(request),
+			readBackups: ([repository]) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
-			restoreBackup: request => backups.restore(request),
+			restoreBackup: ([request]) => backups.restore(request),
 			// Backs up a listed worktree's paused rebase before the app sends its conflicts to an agent (see ./backups.ts).
-			backupPausedRebase: request => backups.create(request),
+			backupPausedRebase: ([request]) => backups.create(request),
 			// Deletes one backup, only as the person confirmed it: Timber checks its digest first.
-			deleteBackup: request => backups.remove(request),
-			listArenas: ({ repository }) => arenas.list(repository),
+			deleteBackup: ([request]) => backups.remove(request),
+			listArenas: ([repository]) => arenas.list(repository),
 			// Read-only: the start of Claude Code's transcripts, never written (see ./agent-worktrees.ts).
-			agentWorktreeParents: ({ repository }) => agentWorktreeParents(repository),
+			agentWorktreeParents: ([repository]) => agentWorktreeParents(repository),
 			// Only names and tools leave the main process, never a preset's command (see ./arenas.ts).
-			listArenaPresets: ({ repository }) => arenas.presets(repository),
-			listArenaTools: ({ repository }) => arenas.tools(repository),
+			listArenaPresets: ([repository]) => arenas.presets(repository),
+			listArenaTools: ([repository]) => arenas.tools(repository),
 			// Timber may run the tool to ask it; it never starts a task (see ./arenas.ts).
-			listArenaModels: request => arenas.models(request),
-			inspectArena: request => arenas.inspect(request),
+			listArenaModels: ([request]) => arenas.models(request),
+			inspectArena: ([request]) => arenas.inspect(request),
 			// The request holds the task: never log it (see ./arenas.ts).
-			newArena: request => arenas.create(request),
+			newArena: ([request]) => arenas.create(request),
 			// Removes the attempts other than the winner, only while no session of the app runs in one (see ./arenas.ts).
-			pickArena: request => arenas.pick(request),
+			pickArena: ([request]) => arenas.pick(request),
 			// Bots (see ./bots.ts). Records, instructions, comments, and field values are never logged.
-			listBots: ({ repository }) => listBots(repository),
-			checkBot: ({ repository, name, skip }) => bots.check(repository, name, skip),
+			listBots: ([repository]) => listBots(repository),
+			checkBot: ([repository, name, skip]) => bots.check(repository, name, skip),
 			// Runs nothing for a bot that is off or not approved here, read inside the repository's turn.
-			takeBot: ({ repository, name, key, options }) => bots.take(repository, name, key, options),
-			verifyBot: ({ repository, name, worktree }) => bots.verify(repository, name, worktree),
-			updateIssue: ({ repository, key, update }) => bots.updateIssue(repository, key, update),
+			takeBot: ([repository, name, key, options]) => bots.take(repository, name, key, options ?? undefined),
+			verifyBot: ([repository, name, worktree]) => bots.verify(repository, name, worktree),
+			updateIssue: ([repository, key, update]) => bots.updateIssue(repository, key, update),
 			// Writes the tracker only; the body goes in a temporary file only this user can read (see ./issue-create.ts).
-			createIssue: ({ repository, request }) => issueCreator.create(repository, request),
-			newBot: ({ repository, template, name }) => bots.create(repository, template, name),
-			approveBot: ({ repository, name, digest, workflowDigest }) => bots.approve(repository, name, digest, workflowDigest),
-			setBotEnabled: async ({ repository, name, on }) => {
+			createIssue: ([repository, request]) => issueCreator.create(repository, request),
+			newBot: ([repository, template, name]) => bots.create(repository, template, name),
+			approveBot: ([repository, name, digest, workflowDigest]) => bots.approve(repository, name, digest, workflowDigest),
+			setBotEnabled: async ([repository, name, on]) => {
 				const result = await bots.setEnabled(repository, name, on);
 				// A bot turned off stops listening to Slack at once; one turned on starts with the window's next list.
 				if (result.ok && !on) slackBots.drop(repository, name);
 				return result;
 			},
-			botRecords: ({ repository }) => bots.records(repository),
-			retryBotKey: ({ repository, name, key }) => bots.retry(repository, name, key),
+			botRecords: ([repository]) => bots.records(repository),
+			retryBotKey: ([repository, name, key]) => bots.retry(repository, name, key),
 			// The prompt is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
-			startBotAgent: request => bots.startAgent(request),
+			startBotAgent: ([request]) => bots.startAgent(request),
 			// What is sent is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
-			openBotPullRequest: request => bots.openPullRequest(request),
-			finishBot: request => bots.finish(request),
+			openBotPullRequest: ([request]) => bots.openPullRequest(request),
+			finishBot: ([request]) => bots.finish(request),
 			// Slack (see ./slack-setup.ts). The tokens given are never logged, and no answer holds one.
-			slackConnectStart: ({ repository, bot, config }) => slackSetup.start(repository, bot, config),
-			slackConnectFinish: async ({ repository, bot, botToken, appToken }) => {
+			slackConnectStart: ([repository, bot, config]) => slackSetup.start(repository, bot, config ?? undefined),
+			slackConnectFinish: async ([repository, bot, botToken, appToken]) => {
 				const result = await slackSetup.finish(repository, bot, botToken, appToken);
 				// Its approval lands after finish's last list, so list again to open its socket.
 				if (result.outcome === "connected") void listBots(repository).catch(error => console.warn(`Could not list the bots of ${repository}: ${messageOf(error)}`));
 				return result;
 			},
-			slackDisconnect: async ({ repository, bot }) => {
+			slackDisconnect: async ([repository, bot]) => {
 				const result = await slackSetup.disconnect(repository, bot);
 				if (result.outcome === "disconnected") slackBots.drop(repository, bot);
 				return result;
 			},
-			slackState: ({ repository, bot, app, owner }) => slackSetup.state(repository, bot, app, owner),
+			slackState: ([repository, bot, app, owner]) => slackSetup.state(repository, bot, app, owner),
 			// Issue mode (see ./slack-items.ts): a reply only in a thread a call was handed on for, or an item holds.
-			slackReply: async ({ repository, bot, thread, text }) => await slackItems.knows(repository, bot, thread, text)
+			slackReply: async ([repository, bot, thread, text]) => await slackItems.knows(repository, bot, thread, text)
 				? slackBots.reply(repository, bot, { channel: thread.channel, threadTs: thread.threadTs }, text)
 				: { outcome: "failed", message: `${bot} was not called in that Slack thread, so nothing was posted.` },
-			slackItems: ({ repository }) => slackItems.load(repository),
-			putSlackItem: ({ repository, item }) => slackItems.put(repository, item),
-			removeSlackItem: ({ repository, bot, key }) => slackItems.remove(repository, bot, key),
+			slackItems: ([repository]) => slackItems.load(repository),
+			putSlackItem: ([repository, item]) => slackItems.put(repository, item),
+			removeSlackItem: ([repository, bot, key]) => slackItems.remove(repository, bot, key),
 			// Read with the bot's own token; no answer holds one.
-			slackMembers: ({ repository, bot }) => slackSetup.members(repository, bot),
+			slackMembers: ([repository, bot]) => slackSetup.members(repository, bot),
 			// The window lists the bots again once added, which gives the socket the new callers.
-			slackAddCallers: ({ repository, bot, members }) => slackSetup.addCallers(repository, bot, Array.isArray(members) ? members.filter(member => typeof member === "string") : []),
-			notifyBot: async notice => {
+			slackAddCallers: ([repository, bot, members]) => slackSetup.addCallers(repository, bot, Array.isArray(members) ? members.filter(member => typeof member === "string") : []),
+			notifyBot: async ([notice]) => {
 				if (!isBotNotice(notice) || !alertSettings.notify) return;
 				desktopNotices.show({ session: botNoticeId(notice), title: notice.title, body: notice.body }, { withSound: false });
 			},
-			previewDone: request => done.preview(request),
+			previewDone: ([request]) => done.preview(request),
 			// Removes a worktree. Only ever with a preview that `previewDone` handed out (see ./done.ts).
-			applyDone: request => done.apply(request),
+			applyDone: ([request]) => done.apply(request),
 			// Read-only Git, only in a worktree Timber lists (see ./file-changes.ts). A diff holds file contents: never log it.
-			readFileChanges: request => fileChanges.read(request),
-			readFileDiff: request => fileChanges.diff(request),
+			readFileChanges: ([request]) => fileChanges.read(request),
+			readFileDiff: ([request]) => fileChanges.diff(request),
 			// The text of a file of that list, for the unchanged lines of its diff, never any other file (see ./changed-file.ts).
-			readChangedFile: request => fileChanges.readChangedFile(request),
+			readChangedFile: ([request]) => fileChanges.readChangedFile(request),
 			// The app's own index writes, only with paths from the status read again (see ./file-changes.ts and ./git-writes.ts).
-			stageFiles: request => fileChanges.stage(request),
-			unstageFiles: request => fileChanges.unstage(request),
-			discardFiles: request => fileChanges.discard(request),
-			commitStaged: request => fileChanges.commit(request),
+			stageFiles: ([request]) => fileChanges.stage(request),
+			unstageFiles: ([request]) => fileChanges.unstage(request),
+			discardFiles: ([request]) => fileChanges.discard(request),
+			commitStaged: ([request]) => fileChanges.commit(request),
 			// Runs the agent picked in the saved Settings, never one the window names. It holds file contents: never log it (see ./generate-text.ts).
-			generateText: request => textGenerator.generate(request),
-			stopGenerating: async ({ id }) => textGenerator.stop(id),
+			generateText: ([request]) => textGenerator.generate(request),
+			stopGenerating: async ([id]) => textGenerator.stop(id),
 			// Reads one file, only inside a worktree Timber lists, links included (see ./worktree-files.ts). It holds file contents: never log it.
-			readWorktreeFile: request => worktreeFiles.read(request),
-			readFileOutside: request => worktreeFiles.readOutside(request),
-			readFileStamp: request => worktreeFiles.stamp(request),
-			readImageFile: request => worktreeFiles.readImage(request),
+			readWorktreeFile: ([request]) => worktreeFiles.read(request),
+			readFileOutside: ([request]) => worktreeFiles.readOutside(request),
+			readFileStamp: ([request]) => worktreeFiles.stamp(request),
+			readImageFile: ([request]) => worktreeFiles.readImage(request),
 			// Writes only that file, in place, and only a file that is there (see ./worktree-files.ts). It holds file contents: never log it.
-			writeWorktreeFile: request => worktreeFiles.write(request),
+			writeWorktreeFile: ([request]) => worktreeFiles.write(request),
 			// Makes one new, empty file and the folders missing on the way, never over anything (see ./create-worktree-file.ts). Runs no Git.
-			createWorktreeFile: request => worktreeFiles.create(request),
+			createWorktreeFile: ([request]) => worktreeFiles.create(request),
 			// Lists one folder, only inside a worktree Timber lists, never following a link (see ./worktree-folders.ts). Git runs only to ask what it ignores.
-			listWorktreeFolder: request => worktreeFolders.list(request),
-			listWorktreeFiles: request => worktreeFileList.list(request),
-			searchWorktreeText: request => worktreeTextSearch.search(request),
+			listWorktreeFolder: ([request]) => worktreeFolders.list(request),
+			listWorktreeFiles: ([request]) => worktreeFileList.list(request),
+			searchWorktreeText: ([request]) => worktreeTextSearch.search(request),
 			// Read-only Git, only on a file a read would open (see ./line-blame.ts). It holds file contents: never log it.
-			blameLine: request => lineBlame.read(request),
+			blameLine: ([request]) => lineBlame.read(request),
 			// Read-only Docker and process table, only in a worktree Timber lists, never while the window is hidden (see ./ports.ts).
-			readPorts: request => ports.read(request),
-			listChops: request => chops.list(request),
+			readPorts: ([request]) => ports.read(request),
+			listChops: ([request]) => chops.list(request),
 			// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
-			runChop: request => chops.run(request),
+			runChop: ([request]) => chops.run(request),
 			listTerminals: () => terminals.list(),
 			// Answered once per run, so a reloaded window shows no sleeping chip twice. Each chip starts with openTerminal, when it is shown, which checks it.
 			takeSavedSessions: async () => {
@@ -1261,20 +1261,20 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				showKeptSession();
 				return saved;
 			},
-			forgetSavedSessions: ({ worktrees }) => sessionLayout.forget(worktrees),
+			forgetSavedSessions: ([worktrees]) => sessionLayout.forget(worktrees),
 			// The person closed a sleeping chip: it is forgotten, so the save at quit does not carry it.
-			dropSavedSession: ({ tag }) => sessionLayout.drop(tag),
+			dropSavedSession: ([tag]) => sessionLayout.drop(tag),
 			// Read-only: whether each session could come back whole if it slept now (see ./session-layout.ts).
-			sleepable: async ({ sessions }) => sessionSleep.sleepable(sessions),
+			sleepable: async ([sessions]) => sessionSleep.sleepable(sessions),
 			// Ends only sessions that can come back in their conversations, after telling the window (see ./session-sleep.ts).
-			sleepSessions: request => sessionSleep.sleep(request),
+			sleepSessions: ([request]) => sessionSleep.sleep(request),
 			// After an arena's winner took its name (issue 530): its sleeping chips go to the worktree at its new folder.
-			moveSavedSessions: async ({ from, to }) => sessionLayout.move(from, to),
-			setSnoozed: async ({ worktree, snoozed }) => {
+			moveSavedSessions: async ([from, to]) => sessionLayout.move(from, to),
+			setSnoozed: async ([worktree, snoozed]) => {
 				if (typeof worktree === "string" && worktree !== "") sessionLayout.snooze(worktree, snoozed === true);
 			},
 			// Starts a shell, an agent from the saved Settings, or timber rebase, only in a worktree Timber lists (see ./terminals.ts).
-			async openTerminal(request) {
+			async openTerminal([request]) {
 				// What came of opening a saved session again tells the quit save whether to keep the saved one.
 				try {
 					const result = await terminals.open(request);
@@ -1285,11 +1285,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 					throw error;
 				}
 			},
-			readTerminal: ({ id }) => terminals.read(id),
-			renameTerminal: ({ id, name }) => terminals.rename(id, name),
-			closeTerminal: ({ id }) => terminals.close(id),
-			confirmQuit: async ({ stopKept }) => {
-				await quitGuard.confirm(stopKept === true ? { stopKept: true } : undefined);
+			readTerminal: ([id]) => terminals.read(id),
+			renameTerminal: ([id, name]) => terminals.rename(id, name),
+			closeTerminal: ([id]) => terminals.close(id),
+			confirmQuit: async ([options]) => {
+				await quitGuard.confirm(options?.stopKept === true ? { stopKept: true } : undefined);
 			},
 			keptSessionsPlan: async () => {
 				// A host that is there but was not attached to (the launch attach was too slow) is looked for now, so its sessions are counted and can be stopped.
@@ -1297,16 +1297,16 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				return { available: keptUnavailable === null, reason: keptUnavailable, kept: hostClient?.count() ?? 0, foreign: hostClient?.foreign() ?? 0 };
 			},
 			stopKeptSessions: () => terminals.stopKept(),
-			writeClipboard: ({ text }) => Utils.clipboardWriteText(text),
+			writeClipboard: ([text]) => Utils.clipboardWriteText(text),
 			readClipboard: () => Utils.clipboardReadText(),
 			// Only web links, to the person's browser, never through a shell (see ./open-link.ts).
-			openLink: ({ url }) => openWebLink(url),
+			openLink: ([url]) => openWebLink(url),
 			fetchStatuses: async () => fetcher.statuses(),
 			// Writes only remote-tracking refs, and never asks for credentials (see ./fetcher.ts).
-			fetchNow: ({ repository }) => fetcher.fetchNow(repository),
+			fetchNow: ([repository]) => fetcher.fetchNow(repository),
 			uninstallPlan: () => uninstaller.plan(),
 			// Removes the app, and its settings only when asked. Then the app quits (see ./uninstall.ts).
-			uninstall: async request => {
+			uninstall: async ([request]) => {
 				// Kept sessions end first, awaited: their host and its folders are the app's, and go with it.
 				const stopped = await terminals.stopKept();
 				if (stopped.outcome === "failed") return { outcome: "failed", message: `The sessions kept running in the background did not end, so nothing was removed: ${stopped.message}` };
@@ -1322,17 +1322,17 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				return appUpdates.current();
 			},
 			// Restarts only when asked, and while sessions run only once the person agreed (see ./app-updates.ts).
-			installAppUpdate: request => appUpdates.install(request),
+			installAppUpdate: ([request]) => appUpdates.install(request),
 			phoneBridgeStatus: async () => phoneStatus(),
-			setPhoneBridge: async ({ enabled }) => setPhoneBridgeNow(enabled),
-			setPhoneNotify: async ({ trigger, enabled }) => setPhoneNotifyNow(trigger, enabled),
-			testPhoneNotify: ({ id }) => phonePush.test(id),
+			setPhoneBridge: async ([{ enabled }]) => setPhoneBridgeNow(enabled),
+			setPhoneNotify: async ([{ trigger, enabled }]) => setPhoneNotifyNow(trigger, enabled),
+			testPhoneNotify: ([{ id }]) => phonePush.test(id),
 			newPhoneOffer: async () => {
 				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
 				return phoneBridge.newOffer();
 			},
 			listPhones: async () => phonesNow(),
-			revokePhone: async ({ id }) => {
+			revokePhone: async ([{ id }]) => {
 				// Its files not sent go in both cases: the bridge, when it runs, does it too.
 				phoneUploads.forget(id);
 				if (phoneBridge) phoneBridge.revoke(id);
@@ -1340,7 +1340,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				return phonesNow();
 			},
 			// Writes only the session's input, as one bracketed paste (see ./terminals.ts).
-			pasteTerminal: async ({ id, text }) => terminals.paste(id, text),
+			pasteTerminal: async ([id, text]) => terminals.paste(id, text),
 		},
 		messages: {
 			writeTerminal: ({ id, data }) => terminals.write(id, data),
