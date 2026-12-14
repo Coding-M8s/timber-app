@@ -1210,6 +1210,51 @@ describe.skipIf(process.platform === "win32")("a Claude Code the app started tha
 		moved({ 100: SECOND }, { now: () => (clock += 200) }).save();
 		expect(await conversations()).toEqual([FIRST]);
 	});
+
+	// The paths issue 884 lists, after /clear moved the session to SECOND. The session's process is Claude Code itself, also through a wrapper that `exec`s it, so its file is the one looked up.
+	describe("after /clear, the conversation it went to is kept (issue 884)", () => {
+		const KEPT = "6f1c2a3e-1111-4222-8333-444455556666";
+		const FOLDER = "/home/a/.claude-personal";
+		/** A launch that opens the file the last quit saved, with a shell first and the agent in FIRST second, as the window takes it, and starts both again in their places. */
+		async function launchedAgain() {
+			live = [session("0", "w1"), claude("1", "w1", { pid: 100 })];
+			moved({ 100: FIRST }).save();
+			const next = moved({ 100: SECOND });
+			await next.load();
+			expect(next.take()?.worktrees.w1!.sessions[1]).toEqual({ kind: "agent", agent: "Claude Code", conversation: FIRST });
+			live = [session("0", "w1", { restored: { worktree: "w1", index: 0 } }), claude("1", "w1", { pid: 100, restored: { worktree: "w1", index: 1 } })];
+			return next;
+		}
+
+		test("one that came back after a restart is saved at quit in the conversation it went to, in its place, once", async () => {
+			(await launchedAgain()).save();
+			expect(await conversations()).toEqual(["shell", SECOND]);
+		});
+
+		test("one that came back after a restart, put to sleep and then quit, is saved asleep in the conversation it went to", async () => {
+			const next = await launchedAgain();
+			expect(next.sleep(["1"])).toMatchObject([{ id: "1", outcome: "asleep", saved: { conversation: SECOND } }]);
+			live = [live[0]!];
+			next.save();
+			expect((await reopened())?.worktrees.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "agent", agent: "Claude Code", conversation: SECOND, asleep: true }]);
+		});
+
+		test("from a row with its own config folder, it is looked for in that folder only", async () => {
+			const asked: string[] = [];
+			live = [claude("1", "w1", { pid: 100, agent: "Claude Personal", conversationFolder: FOLDER })];
+			moved({}, { byProcess: (_store, _process, folder) => (asked.push(folder), SECOND), exists: (_store, _id, folder) => (asked.push(folder), true) }).save();
+			expect((await reopened())?.worktrees.w1!.sessions).toEqual([{ kind: "agent", agent: "Claude Personal", conversation: SECOND }]);
+			expect(new Set(asked)).toEqual(new Set([FOLDER]));
+		});
+
+		test("kept by the host, the next launch takes it over in the conversation it went to, not the one the host started it in", async () => {
+			live = [claude("1", "w1", { pid: 100, kept: KEPT })];
+			moved({ 100: SECOND }).save();
+			const next = layout();
+			await next.load();
+			expect(next.adopted({ id: KEPT, worktree: "w1", kind: "agent", conversation: FIRST })).toEqual({ restored: { worktree: "w1", index: 0 }, agent: "Claude Code", conversation: SECOND, name: null });
+		});
+	});
 });
 
 describe("sessions the host kept, taken over at launch", () => {

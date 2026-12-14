@@ -15639,3 +15639,56 @@ Not tried on a real phone: no push was sent to a phone's push service, so
 the Done and bell notifications, their tags on Android and iPhone, and the
 replacement behavior of the new topic were not seen, only decrypted in tests.
 Settings, Phone was not looked at in the running app.
+
+## After /clear, a Claude Code session comes back empty (issue 884)
+
+Run on 2026-12-14, Linux x64 (Pop!_OS), with Bun 1.4.5 and Claude Code
+2.1.346, on the reporter's machine: a "Claude Personal" row whose command
+is `claude-personal`, a `sh` script that runs
+`CLAUDE_CONFIG_DIR=$HOME/.claude-personal exec claude "$@"`, with Config
+folder `~/.claude-personal` and kept sessions off.
+
+- Cause, from the files. Each conversation Claude Code starts with `/clear`
+  has, as its third record, one of type `derived-from` that names the one
+  it left (`"via": "clear"`). Under
+  `~/.claude-personal/projects/<timber-app>/`, five such conversations
+  start from the same id, the one the session first had: on 2026-12-08,
+  2026-12-10, 2026-12-11 twice, and 2026-12-14. So after each restart the
+  app went back to that first conversation, and the person ran `/clear` at
+  once (one
+  record is a mistyped `/cler`, 3 s before the next chain starts), which
+  showed an empty conversation, at the point right after `/clear`.
+  `sessions.json` still named that first id, not the one it went to, as
+  the issue supposed. Local `main`'s reflog shows the
+  app that ran from 2026-12-11 19:18 to 2026-12-14 10:48 was built from
+  a1df9e0d, and the one before from 798470ad, and neither holds the issue
+  761 change (e45ce880). The chip slept between launches, so each save
+  carried the id saved before. The build installed at 10:49, from d44682aa,
+  holds it.
+- With the code of this branch, a script over the real `createSessionLayout`,
+  `readForeground`, `conversationOfProcess`, and `conversationExists`, wired
+  as src/bun/index.ts wires them, saved the live Claude Code process the
+  new build started (`claude --resume <first id>`, through the wrapper, then
+  `/clear`) in the conversation it went to. Its `sessions/<pid>.json` has
+  fields the 761 check did not see (`formerNames`, with the id it left,
+  `sessionSince`, `status`); the top-level `sessionId` is the one read.
+- `claude-personal --resume <the id it went to> --fork-session -p ...` saw
+  the 7 messages sent after `/clear`, so going back to it brings them back.
+- `claude-personal --resume <id>` in a terminal, with a copy of only the
+  first 13 records of a cleared conversation (its `derived-from`, hooks, and
+  `/clear` records, no message), opened it: the banner, `/clear`, and an
+  empty prompt, with no "No conversation found". The copy was deleted after.
+- Quit, closing the window, and restarting into an update all save through
+  `sessionLayout.save()` before any session ends; a reload of the window
+  does not end sessions. Putting a session to sleep reads its conversation
+  the same way.
+- `bun run test tests/session-layout.test.ts tests/agent-conversations.test.ts`:
+  175 passed, 0 failed. The four new tests of a chip that came back and
+  then ran `/clear` (quit, asleep then quit, a row with its own folder, and
+  kept by the host) failed with the follow of issue 761 taken out of
+  `movedTo`, and pass with it.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: "No issues
+  found". `bunx --no-install fallow audit --base origin/main`: "No issues in
+  4 changed files".
+- Not run: quitting and reopening the desktop app itself (this check ran in
+  a session of that app), macOS, Windows, and the full suite (CI runs it).

@@ -547,6 +547,15 @@ describe("the Claude Code conversation of a running process", () => {
 		for (const pid of [0, -1, 1.5, Number.NaN]) expect(claudeConversationOfProcess({ ...process, pid }, root)).toBeNull();
 	});
 
+	test("after /clear it gives the conversation the process is in, not the one it left (issue 884)", () => {
+		// The shape Claude Code 2.1.346 writes: the conversation it left is named again in `formerNames`.
+		write({
+			...exact, sessionId: TWO, startedAt: 1_797_263_453_133, version: "2.1.346", peerProtocol: 1, entrypoint: "cli", status: "idle",
+			sessionSince: 1_797_263_455_995, nameSource: "auto", formerNames: [{ name: "Private", until: 1_797_263_524_196, sessionId: ONE }],
+		});
+		expect(claudeConversationOfProcess(process, root)).toBe(TWO);
+	});
+
 	test("only the process's own file is read, never another's", () => {
 		write({ ...exact, pid: 1, sessionId: TWO }, 1);
 		expect(claudeConversationOfProcess(process, root)).toBeNull();
