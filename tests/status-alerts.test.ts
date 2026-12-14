@@ -36,6 +36,17 @@ describe("which statuses are told about", () => {
 			.toEqual([show("Codex crashed", "In feat-github-issue-lookup: Crashed, exit 1")]);
 	});
 
+	test("a failed setup that went on as a shell is told as crashed, and one that succeeded is not (issue 885)", () => {
+		const setup = (more: Partial<TerminalSession> = {}) => change({ kind: "timber", name: "Setup", shell: "/usr/local/bin/timber", command: "timber open --setup", ...more });
+		const shell = (exitCode: number) => setup({ kind: "terminal", shell: "/bin/zsh", command: "/bin/zsh", endedSetup: { command: "timber open --setup", exitCode, signal: null } });
+		const failing = createStatusAlerts(0);
+		failing.changed(setup(), away, all, 0);
+		expect(failing.changed(shell(1), away, all, 0)).toEqual([show("Setup crashed", "In feat-github-issue-lookup: Crashed, exit 1")]);
+		const passing = createStatusAlerts(0);
+		passing.changed(setup(), away, all, 0);
+		expect(passing.changed(shell(0), away, all, 0)).toEqual([]);
+	});
+
 	test("none for the worktree on screen in a focused window, but one when the window is hidden or not focused", () => {
 		expect(onScreen(session(), here)).toBe(true);
 		expect(onScreen(session(), { ...here, focused: false })).toBe(false);

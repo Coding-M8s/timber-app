@@ -15692,3 +15692,37 @@ folder `~/.claude-personal` and kept sessions off.
   4 changed files".
 - Not run: quitting and reopening the desktop app itself (this check ran in
   a session of that app), macOS, Windows, and the full suite (CI runs it).
+
+## A Setup session goes on as a shell after setup ends (issue 885)
+
+Run on 2026-12-14, Linux x64. The full suite was not run.
+
+- `bun run test` on the 28 test files that cover the change passed, and so
+  did `bun run typecheck`, `bun run check:fallow:quick`, and `bunx
+  --no-install fallow audit --base origin/main`.
+- tests/worktree-setup-session.test.ts (real pseudo terminals and a stand-in
+  Timber): once setup exits with 3, the same session is a shell named Setup
+  in the worktree's folder, with setup's output and then "Setup exited with
+  code 3. This is now a shell in ..." above; `pwd` typed there answers the
+  worktree's folder; the shell exiting later stays exited with no second
+  shell and keeps `endedSetup`; setup closed while it runs is gone with no
+  shell. With the installed Timber, a passing and a failing `post_create`
+  keep exit codes 0 and 1 in `endedSetup`.
+- tests/terminals.test.ts: setup's shell counts as a running terminal saved
+  with no name, so a restart brings it back as a Terminal; resolving a
+  paused rebase still ends and stays; when the shell cannot start, setup
+  ends as before.
+- tests/setup-wait.test.ts (store over the mock engine): with
+  `wait_for_setup`, the agent starts after setup exits 0 and is held back
+  after exit 1, whose shell keeps a crashed mark; repositories are read again
+  once when setup goes on as a shell, not on a later rename of that shell;
+  setup that went on as a shell before the answer of its start arrived stays
+  a shell, and the waiting agent still starts (this test fails without the
+  fix in `keepOpened`).
+- tests/mock-terminals.test.ts, tests/phone-action-plan.test.ts,
+  tests/agent-status.test.tsx, tests/terminal-format.test.ts, and
+  tests/status-alerts.test.ts: the mock engine acts it out the same way, the
+  phone's wait hears `endedSetup`, and a failed setup's shell shows a crashed
+  mark, "Crashed. Exited with code 1", and one "Setup crashed" alert, while
+  a successful one shows none.
+- Not tried in the desktop window or `bun run dev:web` by hand.

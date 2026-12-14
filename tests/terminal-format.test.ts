@@ -6,7 +6,7 @@ import type { EndedAgent, TerminalSession } from "../src/shared/terminal";
 const key = (pressed: string, mods: Partial<ChordKeys> = {}): ChordKeys => ({ type: "keydown", key: pressed, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...mods });
 const status = (state: "idle" | "working" | "done" | "blocked" | "error", more: Partial<NonNullable<TerminalSession["status"]>> = {}) =>
 	({ state, kind: null, progress: null, app: null, title: null, message: null, ...more });
-const agent = (change: Partial<Pick<TerminalSession, "state" | "status" | "children" | "endedAgent">> = {}) =>
+const agent = (change: Partial<Pick<TerminalSession, "state" | "status" | "children" | "endedAgent" | "endedSetup">> = {}) =>
 	({ kind: "agent" as const, state: { kind: "running" } as TerminalSession["state"], status: null as TerminalSession["status"], children: [], ...change });
 const ended = (exitCode: number | null): EndedAgent => ({ name: "Codex", agent: "Codex", program: "codex", resumable: "codex", conversation: null, command: "codex", exitCode, signal: null }) as EndedAgent;
 const exited = (exitCode: number): TerminalSession["state"] => ({ kind: "exited", exitCode, signal: null });
@@ -63,6 +63,7 @@ describe("markedStateWords", () => {
 	test("a crash names how it ended, the session's or its agent's", () => {
 		expect(markedStateWords(agent({ state: exited(3) }))).toBe("Crashed. Exited with code 3");
 		expect(markedStateWords({ ...agent({ endedAgent: ended(3) }), kind: "terminal" })).toBe("Crashed. Exited with code 3");
+		expect(markedStateWords({ ...agent({ endedSetup: { command: "timber open --setup", exitCode: 1, signal: null } }), kind: "terminal" })).toBe("Crashed. Exited with code 1");
 	});
 
 	test("another status is said as the session's state", () => {

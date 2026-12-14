@@ -23,7 +23,7 @@ import type { TerminalSession } from "../shared/terminal";
  */
 export type TurnStarts = Readonly<Record<string, readonly string[] | null>>;
 
-type Session = Pick<TerminalSession, "kind" | "worktree" | "state" | "status"> & Partial<Pick<TerminalSession, "endedAgent">>;
+type Session = Pick<TerminalSession, "kind" | "worktree" | "state" | "status"> & Partial<Pick<TerminalSession, "endedAgent" | "endedSetup">>;
 
 /**
  * Whether an agent session is in a turn: its program's own status (the root

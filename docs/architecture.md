@@ -6272,7 +6272,7 @@ Open always pass `--no-editor` to Timber (see
   leaves the person's shell in the same session, in the worktree, after a dim
   line such as "nvim exited with code 0. This is now a shell in ...", as an
   agent that ends does, but with no mark of how it ended (`endedAgent` is for
-  agents only). An editor session is not saved at quit or started again
+  agents only, and `endedSetup` for a worktree's setup). An editor session is not saved at quit or started again
   after a restart; the shell it became is saved as any shell.
 - **Answers.** Opened (with the new session, for a terminal editor), not
   configured, not listed, not
@@ -8328,6 +8328,17 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   (`timberWorktreeSetup`), started after the New worktree dialog opened the
   worktree, so setup never holds the window (see
   [creating and opening worktrees](#creating-and-opening-worktrees)).
+  When setup ends by itself, the session goes on as the person's shell in
+  the worktree's folder, as an agent's does (below, issue 885). It keeps its
+  id and the name "Setup", becomes `kind: "terminal"`, and carries
+  `endedSetup`: setup's Timber command, exit code, and signal. Main process
+  and mock tell setup apart from resolving a rebase, the other `timber`
+  session, by its launch name (`runsSetup`); resolving still ends and
+  stays. Setup never runs in the session host, so neither does the shell
+  after it. `shownStatus` and `hasStatusMark` read `endedSetup` as
+  `endedAgent` (`endedProgram` in `src/shared/session-status.ts`): exit 0
+  leaves a plain terminal, and any other end a crashed mark and alert while
+  the shell runs.
 - **The contract.** `openTerminal`, `listTerminals`, `readTerminal`,
   `renameTerminal`, `writeTerminal`, `pasteTerminal` (see
   [review notes](#review-notes)), `runChop` (see [chops](#chops)), `resizeTerminal`, `drawnTerminal`,
@@ -8582,7 +8593,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   folder, started with the session's own environment and last pane size. It
   keeps its id. Its name becomes a numbered terminal name (`terminalBase`,
   fixed when the session opened, numbered by `defaultSessionName`) unless the
-  person renamed it, and the chip shows `>_` and no exit mark (`chipBrand`,
+  person renamed it (a setup session keeps "Setup"), and the chip shows `>_` and no exit mark (`chipBrand`,
   `shortExit`); rows and alerts still name the agent (`statusName`). What the agent printed stays in the scrollback,
   followed by a reset of the terminal modes the agent may have left on and a
   one-line note. The session becomes a terminal: one change tells the window
@@ -8593,7 +8604,9 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   dropped as not sent, and its Enter never reaches the shell. A shell that
   exits later stays exited, with no second shell. Sessions closed from the
   app, killed on quit, or ended by removing the worktree end as before. A
-  Timber setup session and a terminal never fall back. Workflow agents and
+  worktree's setup falls back too, with `endedSetup` in place of
+  `endedAgent` (issue 885); resolving a paused rebase and a terminal never
+  fall back. Workflow agents and
   arena attempts do. If the shell cannot start, the session ends as an
   agent's did before.
 - **Worktrees that go.** After a list read, the store ends every session of
@@ -11976,7 +11989,10 @@ and closed:
   agent table when it has one, which replaces `[agent]` whole, otherwise
   `[agent]`; a table switched off waits for nothing. When the agent waits,
   `openTerminal` answers the setup session's id, and the store keeps the
-  agent in `setupEndings` until `terminalChanged` hears that session end:
+  agent in `setupEndings` until `terminalChanged` hears that session end,
+  also when it went on as a shell (`setupExitOf` in
+  `src/mainview/setup-format.ts` reads `endedSetup` first, so the shell's own
+  later exit never counts; the phone's `watchSession` reads it the same way):
   exit code 0 starts the agent; another code, a close, a signal, or a setup
   session that did not start leaves it unstarted, with a toast
   (`describeAgentHeldBack` in `src/mainview/setup-format.ts`), except in a
@@ -11990,8 +12006,9 @@ and closed:
   handoff from the app's own terminals goes through the same
   `startSessionsIn`. Bots start their sessions on a path of their own and
   do not wait. A session that ended before the answer of its start
-  arrived stays ended in the store (`keepOpened`), so the wait cannot miss
-  it.
+  arrived stays ended in the store (`keepOpened`), and so does setup that
+  went on as a shell meanwhile (`endedSetup`, issue 885), so the wait cannot
+  miss it.
 - **The footer says it.** The dialogs' controller reads the same settings
   when it reads the workflows (`readWorkflows`), into
   `AppState.setupWaits`, and `followUps` words the agent's line from it

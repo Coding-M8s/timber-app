@@ -5,7 +5,7 @@
  */
 import { AGENTS, type AgentId, executableName } from "./agent-registry";
 import type { ChildStatus, StatusKind, StatusRecords } from "./program-status";
-import type { TerminalSession } from "./terminal";
+import { type EndedAgent, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "./terminal";
 
 /**
  * A session's status as shown. The process exit is the source of truth:
@@ -25,14 +25,15 @@ export type ShownStatus =
 
 export type ShownStatusKind = ShownStatus["kind"];
 
-export function shownStatus(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "endedAgent">>): ShownStatus {
-	const { state, status, endedAgent } = session;
+export function shownStatus(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "endedAgent" | "endedSetup">>): ShownStatus {
+	const { state, status } = session;
 	if (state.kind === "exited") {
 		return state.exitCode === 0 ? { kind: "stopped" } : { kind: "crashed", exitCode: state.exitCode, signal: state.signal };
 	}
 	if (status === null) {
-		// An agent that ended and left a shell: how it ended is shown until a program in the shell reports something.
-		if (endedAgent !== undefined) return endedAgent.exitCode === 0 ? { kind: "stopped" } : { kind: "crashed", exitCode: endedAgent.exitCode, signal: endedAgent.signal };
+		// An agent or setup that ended and left a shell: how it ended is shown until a program in the shell reports something.
+		const ended = endedProgram(session);
+		if (ended !== undefined) return ended.exitCode === 0 ? { kind: "stopped" } : { kind: "crashed", exitCode: ended.exitCode, signal: ended.signal };
 		return { kind: "unknown" };
 	}
 	switch (status.state) {
@@ -45,21 +46,28 @@ export function shownStatus(session: Pick<TerminalSession, "state" | "status"> &
 	}
 }
 
+/** How the program a running shell took over from ended: an agent's (`endedAgent`), or a worktree's setup (`endedSetup`, issue 885). */
+export function endedProgram(session: Partial<Pick<TerminalSession, "endedAgent" | "endedSetup">>): Pick<EndedAgent, "exitCode" | "signal"> | undefined {
+	return session.endedAgent ?? session.endedSetup;
+}
+
 /**
  * Whether a session gets a status mark of its own on the sidebar row and its
- * chip: every agent session, a running shell left behind by an agent that
- * crashed (ended with a code other than 0, or by a signal), and any other
- * running session whose program reported a status. A plain shell with no
- * status stays a count, as does a shell an agent left with exit 0, and a
- * shell that exits, so its exit is never told as an agent's crash.
+ * chip: every agent session, a running shell left behind by an agent or a
+ * worktree's setup that crashed (ended with a code other than 0, or by a
+ * signal), and any other running session whose program reported a status. A
+ * plain shell with no status stays a count, as does a shell an agent or
+ * setup left with exit 0, and a shell that exits, so its exit is never told
+ * as an agent's crash.
  */
-export function hasStatusMark(session: Pick<TerminalSession, "kind" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>): boolean {
+export function hasStatusMark(session: Pick<TerminalSession, "kind" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent" | "endedSetup">>): boolean {
 	return session.kind === "agent" || (session.state.kind === "running" && (crashedAgent(session) || session.status !== null || notableChildren(session).length > 0));
 }
 
-/** Whether a session is a shell left behind by an agent that did not end with exit code 0. */
-function crashedAgent(session: Partial<Pick<TerminalSession, "endedAgent">>): boolean {
-	return session.endedAgent !== undefined && session.endedAgent.exitCode !== 0;
+/** Whether a session is a shell left behind by an agent or setup that did not end with exit code 0. */
+function crashedAgent(session: Partial<Pick<TerminalSession, "endedAgent" | "endedSetup">>): boolean {
+	const ended = endedProgram(session);
+	return ended !== undefined && ended.exitCode !== 0;
 }
 
 /** A child record's status as shown. A child has no process of its own, so it is what it reported. */
@@ -135,7 +143,7 @@ export function describeNotableChildren(session: Pick<TerminalSession, "state"> 
 }
 
 /** Whether the root says Done or Idle while children still run, so "done" does not hide work going on. */
-export function stillWorking(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>): boolean {
+export function stillWorking(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent" | "endedSetup">>): boolean {
 	const kind = shownStatus(session).kind;
 	return (kind === "done" || kind === "idle") && runningChildren(session).length > 0;
 }
@@ -160,7 +168,7 @@ export function childBadge(session: Pick<TerminalSession, "state"> & Partial<Pic
  * ./status-notices.ts), so they can name another task than this one; the
  * status is the same.
  */
-export function alertStatus(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>): { status: ShownStatus; child: ChildStatus | null } {
+export function alertStatus(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent" | "endedSetup">>): { status: ShownStatus; child: ChildStatus | null } {
 	const root = shownStatus(session);
 	if (session.state.kind !== "running" || root.kind === "needs-you") return { status: root, child: null };
 	const children = session.children ?? [];
@@ -365,7 +373,7 @@ export function sessionInitials(names: readonly string[]): string[] {
  * such as "Done, seen, tasks still running". No count, so it can be a live
  * region that does not speak on every change.
  */
-export function describeSessionState(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>, seen = false): string {
+export function describeSessionState(session: Pick<TerminalSession, "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent" | "endedSetup">>, seen = false): string {
 	const shown = describeShownStatus(shownStatus(session));
 	const words = seen ? `${shown}, seen` : shown;
 	return stillWorking(session) ? `${words}, tasks still running` : words;
@@ -375,10 +383,12 @@ export function describeSessionState(session: Pick<TerminalSession, "state" | "s
  * What words about a session's status call it. A shell an agent left behind
  * (`endedAgent`) is a numbered terminal on its chip, but the agent's crash or
  * stop is still the agent's, so it is named by the agent while the shell has no
- * status of its own.
+ * status of its own. A shell setup left behind (`endedSetup`) is named Setup,
+ * also once the person renamed its chip.
  */
-export function statusName(session: Pick<TerminalSession, "name" | "state" | "status"> & Partial<Pick<TerminalSession, "endedAgent">>): string {
-	return session.state.kind === "running" && session.status === null && session.endedAgent !== undefined ? session.endedAgent.name : session.name;
+export function statusName(session: Pick<TerminalSession, "name" | "state" | "status"> & Partial<Pick<TerminalSession, "endedAgent" | "endedSetup">>): string {
+	if (session.state.kind !== "running" || session.status !== null) return session.name;
+	return session.endedAgent?.name ?? (session.endedSetup !== undefined ? WORKTREE_SETUP_SESSION_NAME : session.name);
 }
 
 /**
@@ -387,7 +397,7 @@ export function statusName(session: Pick<TerminalSession, "name" | "state" | "st
  * seen" once the person has seen it. `children` takes the place of the
  * words for its children, as the sidebar row's own (issue 559).
  */
-export function describeSessionStatus(session: Pick<TerminalSession, "name" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>, seen = false, children = describeNotableChildren(session)): string {
+export function describeSessionStatus(session: Pick<TerminalSession, "name" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent" | "endedSetup">>, seen = false, children = describeNotableChildren(session)): string {
 	const words = describeSessionState(session, seen);
 	const full = session.state.kind === "running" ? session.status?.message ?? null : null;
 	const message = full === null ? null : shortMessage(full);

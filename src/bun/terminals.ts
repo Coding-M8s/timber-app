@@ -735,13 +735,20 @@ export function sessionEnvironment(
  *   --no-editor --no-agent -- <path>` for the worktree, in its folder
  *   (`worktreeSetupArguments` in ../shared/worktree-commands.ts), so setup
  *   scripts run where they can be watched and nothing waits for them. What
- *   they print is never read.
+ *   they print is never read. When setup ends by itself, the session goes on
+ *   as the person's shell in the worktree's folder, as an ended agent's
+ *   does (below, issue 885): what setup printed stays above, with a note of
+ *   how it ended, the chip keeps the name "Setup" until a restart brings it
+ *   back as a Terminal, and how setup ended stays on the session as
+ *   `endedSetup`, so an agent that waits for setup still hears it. Setup
+ *   never runs in the session host, so neither does the shell after it.
+ *   Resolving a paused rebase, the other Timber command, stays ended.
  * - Only a worktree Timber lists, in a repository in the app's list, with its
  *   folder there, gets one. Each request starts another, beside the ones the
  *   worktree has, named after the shell or the agent ("Terminal",
  *   "Terminal 2", "Codex", ...), or, as Settings says, after the worktree's
  *   branch or its issue key ("feature-login", "Codex: GH-122"). A setup
- *   session is always "Setup". The name is set once, when the session opens.
+ *   session is always "Setup", numbered beside another ("Setup 2"). The name is set once, when the session opens.
  * - A session opened again after a restart may bring the name the person
  *   gave it, and an agent the id of its own conversation. An agent of the
  *   registry with a `resume` goes back to it with its own words (Claude
@@ -759,8 +766,7 @@ export function sessionEnvironment(
  * - When the shell ends by itself, what it left running is hung up on, as a
  *   terminal does when it closes. The session stays, with how it ended,
  *   until it is closed.
- * - When an agent's process ends by itself (not a Timber setup command, and
- *   not closed from the app), the same session goes on as the person's shell
+ * - When an agent's process ends by itself (not closed from the app), the same session goes on as the person's shell
  *   in the worktree's folder, so the chip stays usable. It keeps its id, and
  *   its name unless the person left it a default, which becomes a terminal's, and what the agent printed stays above, followed by a note. It
  *   becomes a terminal session: it counts as one, and a restart opens it as a
@@ -1360,14 +1366,20 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/**
-	 * An agent or a terminal editor goes on as the person's shell. Everything
-	 * else, a shell and a Timber command, stays ended, as does any kept session
-	 * while they are being stopped: the host is going away.
+	 * An agent, a terminal editor, or a worktree's setup goes on as the
+	 * person's shell. Everything else, a shell and another Timber command such
+	 * as resolving a rebase, stays ended, as does any kept session while they
+	 * are being stopped: the host is going away. Setup never runs in the host.
 	 */
 	async function goesOnAsShell(live: Live, child: PseudoTerminal, keptChild: KeptTerminal | null, end: { exitCode: number | null; signal: string | null }, notSent: { prompt?: PromptDelivery }): Promise<boolean> {
-		if (live.session.kind !== "agent" && live.session.kind !== "editor") return false;
+		if (live.session.kind !== "agent" && live.session.kind !== "editor" && !runsSetup(live)) return false;
 		if (keptChild === null) return continueAsShell(live, child, end, notSent);
 		return !stoppingKept && await continueKeptAsShell(live, keptChild, end, notSent);
+	}
+
+	/** Whether a session runs a worktree's setup: a Timber command started under setup's name, which `timberRunOf` gives it. */
+	function runsSetup(live: Live): boolean {
+		return live.session.kind === "timber" && live.launchName === WORKTREE_SETUP_SESSION_NAME;
 	}
 
 	/**
@@ -1415,11 +1427,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/**
-	 * Put the person's shell in place of an agent or a terminal editor that
-	 * ended by itself, in the same session. Nothing waits between the start
-	 * and the swap. Returns false, and changes nothing, when the shell cannot
-	 * start. Only an agent leaves `endedAgent` behind: an editor that quit is
-	 * not a crash or a stop to mark, so its shell is a plain one.
+	 * Put the person's shell in place of an agent, a terminal editor, or a
+	 * worktree's setup that ended by itself, in the same session. Nothing
+	 * waits between the start and the swap. Returns false, and changes
+	 * nothing, when the shell cannot start. An agent leaves `endedAgent`
+	 * behind and setup `endedSetup`: an editor that quit is not a crash or a
+	 * stop to mark, so its shell is a plain one.
 	 */
 	function continueAsShell(live: Live, old: PseudoTerminal, end: { exitCode: number | null; signal: string | null }, notSent: { prompt?: PromptDelivery }): boolean {
 		const shell = shellOf();
@@ -1492,9 +1505,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// The note goes after what the agent printed and is kept with it, so drawing the session again shows it too.
 		live.pending += agentEndedNote(live.launchName, endedAgent, live.session.path);
 		flush(live);
-		// The agent's own program goes with it: rows keep its mark through `endedAgent`.
+		// The agent's own program goes with it: rows keep its mark through `endedAgent`, and setup's end stays in `endedSetup`.
 		const { program: _agentProgram, ...shellSession } = live.session;
-		const mark = live.session.kind === "agent" ? { endedAgent } : {};
+		const mark = live.session.kind === "agent" ? { endedAgent } : runsSetup(live) ? { endedSetup: { command: live.session.command, exitCode: end.exitCode, signal: end.signal } } : {};
 		// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it. The name was taken by no other session.
 		const name = live.session.kind === "agent" && !live.renamed
 			? defaultSessionName(live.terminalBase, inWorktree(live.session.worktree).filter(other => other !== live).map(other => other.session.name))

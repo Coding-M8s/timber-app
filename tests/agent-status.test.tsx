@@ -123,6 +123,30 @@ describe("a session's status as shown", () => {
 		expect(describeTerminalState(ended(3))).toBe("Crashed. Exited with code 3");
 	});
 
+	test("a shell left by a worktree's setup shows how setup ended, as one left by an agent, under its own name (issue 885)", () => {
+		const ended = (exitCode: number | null, signal: string | null = null) => session({ kind: "terminal", name: "Setup", shell: "/bin/zsh", endedSetup: { command: "timber open --setup", exitCode, signal } });
+		expect(shownStatus(ended(0))).toEqual({ kind: "stopped" });
+		expect(shownStatus(ended(1))).toEqual({ kind: "crashed", exitCode: 1, signal: null });
+		expect(shownStatus(ended(null, "SIGTERM"))).toEqual({ kind: "crashed", exitCode: null, signal: "SIGTERM" });
+		expect(shownStatus({ ...ended(1), status: status("working") })).toEqual({ kind: "working", progress: null });
+		// A success leaves a plain terminal; a failure keeps a crashed mark while the shell runs, and not once it exits.
+		expect(hasStatusMark(ended(0))).toBe(false);
+		expect(hasStatusMark(ended(1))).toBe(true);
+		expect(hasStatusMark({ ...ended(1), state: { kind: "exited", exitCode: 0, signal: null } })).toBe(false);
+		// No agent's icon or name: it never was an agent.
+		expect(agentBrand(ended(1))).toBeNull();
+		expect(chipBrand(ended(1))).toBeNull();
+		expect(describeSessionChip(ended(0), false)).toBe("Terminal, zsh. Setup ended. Exited with code 0. Now a shell");
+		expect(describeSessionChip(ended(1), false)).toBe("Terminal, zsh. Setup ended. Exited with code 1. Now a shell");
+		// A renamed chip still says it was setup that ended, as an agent's shell names the agent.
+		expect(describeSessionChip({ ...ended(1), name: "mine" }, false)).toBe("Terminal, zsh. Setup ended. Exited with code 1. Now a shell");
+		expect(describeSessionStatus({ ...ended(1), name: "mine" })).toStartWith("Setup: Crashed");
+		expect(describeSessionStatus({ ...ended(1), name: "mine", status: status("working") })).toStartWith("mine: ");
+		expect(describeSessionStatus(ended(1))).toStartWith("Setup: Crashed");
+		expect(describeTerminalState(ended(0))).toBe("Running");
+		expect(describeTerminalState(ended(1))).toBe("Crashed. Exited with code 1");
+	});
+
 	test("on the row, a shell left by a clean agent end counts with the running sessions, and one left by a crash keeps its mark", () => {
 		const left = (id: string, exitCode: number) => session({ id, kind: "terminal", name: "Codex", shell: "/bin/zsh", endedAgent: { name: "Codex", agent: "Codex", program: "codex", resumable: "codex", conversation: null, command: "codex", exitCode, signal: null } });
 		const clean = describeRowSessions([left("a", 0)]);

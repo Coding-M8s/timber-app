@@ -1,4 +1,5 @@
 import { requestedWorkflowAgentLabel } from "./agent-format";
+import type { TerminalSession } from "../shared/terminal";
 import type { SessionAgent } from "./store/state";
 
 /**
@@ -24,6 +25,18 @@ export function setupWaitReason(ended: number | null | undefined): string | null
 	if (ended === undefined) return "setup did not start";
 	if (ended === null) return "setup was closed or stopped before it finished";
 	return `setup ended with exit code ${ended}`;
+}
+
+/**
+ * How a setup session stands, as `setupWaitReason` reads it: its exit code
+ * once setup ended, null when a signal stopped it, and undefined while setup
+ * runs. Setup that went on as a shell (`endedSetup`, issue 885) ended, and
+ * how it did wins over how that shell later exits. A session that is gone
+ * is each caller's to read.
+ */
+export function setupExitOf(session: Pick<TerminalSession, "state"> & Partial<Pick<TerminalSession, "endedSetup">>): number | null | undefined {
+	if (session.endedSetup !== undefined) return session.endedSetup.exitCode;
+	return session.state.kind === "exited" ? session.state.exitCode : undefined;
 }
 
 /** The toast while an agent waits for setup, so a setup that takes long, or waits for input, does not leave the person guessing. */

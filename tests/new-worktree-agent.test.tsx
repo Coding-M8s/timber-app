@@ -583,8 +583,9 @@ describe("creating a worktree with an agent picked", () => {
 		await settle();
 		answer();
 		await settle();
-		expect(sessions().slice(before).map(session => [session.kind, session.name])).toEqual([["terminal", expect.any(String)], ["timber", "Setup"], ["agent", "Codex"]]);
-		expect(sessions().at(-2)!.command).toEndWith(`timber open --setup --workflow review --no-editor --no-agent -- ${worktree.path}`);
+		// Setup ended by itself meanwhile and went on as a shell (issue 885), which the late answer of its start does not undo.
+		expect(sessions().slice(before).map(session => [session.kind, session.name, session.endedSetup?.exitCode])).toEqual([["terminal", expect.any(String), undefined], ["terminal", "Setup", 0], ["agent", "Codex", undefined]]);
+		expect(sessions().at(-2)!.endedSetup!.command).toEndWith(`timber open --setup --workflow review --no-editor --no-agent -- ${worktree.path}`);
 	});
 
 	test("None starts only setup", async () => {
@@ -593,7 +594,8 @@ describe("creating a worktree with an agent picked", () => {
 		model.edit({ name: "feat/login" });
 		expect(await submit()).toBe(true);
 		expect(selected()?.branch).toBe("feat/login");
-		expect(sessions().map(session => [session.kind, session.name])).toEqual([["timber", "Setup"]]);
+		// Setup ended by itself and went on as a shell in the same chip (issue 885).
+		expect(sessions().map(session => [session.kind, session.name, session.endedSetup?.exitCode])).toEqual([["terminal", "Setup", 0]]);
 	});
 
 	test("a refused name starts nothing", async () => {
@@ -610,9 +612,10 @@ describe("creating a worktree with an agent picked", () => {
 		model.edit({ name: "feat/login" });
 		expect(await submit()).toBe(true);
 		await settle();
-		expect(sessions().map(session => [session.name, session.state])).toEqual([
-			["Setup", { kind: "exited", exitCode: 1, signal: null }],
-			["Claude Code", { kind: "running" }],
+		// Setup went on as a shell, and keeps how it failed (issue 885).
+		expect(sessions().map(session => [session.name, session.kind, session.state.kind, session.endedSetup?.exitCode])).toEqual([
+			["Setup", "terminal", "running", 1],
+			["Claude Code", "agent", "running", undefined],
 		]);
 	});
 

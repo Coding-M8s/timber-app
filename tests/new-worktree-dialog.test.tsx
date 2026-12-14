@@ -17,6 +17,7 @@ import { createSubmission } from "../src/mainview/store/submission";
 import type { NewWorktreeRequest, OpenWorktreeRequest } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import { newWorktreeArguments } from "../src/shared/worktree-commands";
+import { until } from "./support/runtime";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -310,7 +311,10 @@ describe("created, then Timber stopped before setup", () => {
 		expect(branches().filter(branch => branch === "feat/login").length).toBe(1);
 		const selected = selectedWorktree(store.getState())!.worktree;
 		expect(selected.path).toBe(NEW_PATH);
-		expect(store.getState().terminals[0]).toMatchObject({ kind: "timber", name: "Setup", worktree: selected.id });
+		// Setup runs, or already went on as a shell in its chip (issue 885).
+		const setup = store.getState().terminals[0]!;
+		expect(setup).toMatchObject({ name: "Setup", worktree: selected.id });
+		expect(setup.endedSetup?.command ?? setup.command).toContain("open --setup");
 	});
 
 	test("there is a plain way back to the form, which runs nothing", async () => {
@@ -336,8 +340,9 @@ describe("setup after a worktree was created", () => {
 		await settle();
 		expect(store.getState().dialog).toBeNull();
 		expect(toasts()).toEqual(["Created worktree feat/login"]);
-		const setup = store.getState().terminals.find(session => session.name === "Setup");
-		expect(setup?.state).toEqual({ kind: "exited", exitCode: 1, signal: null });
+		// Setup's chip went on as a shell that keeps how setup failed (issue 885).
+		expect(await until(() => store.getState().terminals.find(session => session.name === "Setup")?.endedSetup !== undefined)).toBe(true);
+		expect(store.getState().terminals.find(session => session.name === "Setup")).toMatchObject({ kind: "terminal", state: { kind: "running" }, endedSetup: { exitCode: 1 } });
 		expect(selectedWorktree(store.getState())?.worktree.path).toBe(NEW_PATH);
 	});
 });

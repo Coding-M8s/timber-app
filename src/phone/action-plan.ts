@@ -12,7 +12,7 @@ import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } f
 import { worktreeLabel } from "../mainview/format";
 import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
 import { REBASE_DIRTY_NOTE, REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, REBASE_REWRITES, describeConflictsAdvice, describeConflictsTitle, hasLocalChanges, presentRebase } from "../mainview/rebase-format";
-import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle, setupWaitReason } from "../mainview/setup-format";
+import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle, setupExitOf, setupWaitReason } from "../mainview/setup-format";
 import { fitsOneMessage } from "./commit-plan";
 
 /**
@@ -99,7 +99,8 @@ export async function openSetup(engine: Pick<PhoneEngine, "openTerminal">, repos
 
 /**
  * Hears how a session ends: `ended` gets its exit code, or null when a signal
- * stopped it or it was closed (gone from the list), once. The listener is
+ * stopped it or it was closed (gone from the list), once. Setup that went on
+ * as a shell ended with its own code (`setupExitOf`, issue 885). The listener is
  * attached first, then the session's state is read again, from the snapshot
  * it was opened with and from the desktop's list, so a session that ended
  * before the listener was attached still ends the wait. Returns a function
@@ -119,18 +120,17 @@ export function watchSession(engine: Pick<PhoneEngine, "onTerminalChanged" | "li
 	};
 	const stop = engine.onTerminalChanged(change => {
 		if (change.id !== session.id) return;
-		if (change.session === null) finish(null);
-		else if (change.session.state.kind === "exited") finish(change.session.state.exitCode);
+		settled(exitOf(change.session ?? undefined));
 	});
-	if (session.state.kind === "exited") finish(session.state.exitCode);
+	const now = setupExitOf(session);
+	if (now !== undefined) finish(now);
 	else void engine.listTerminals().then(listed => settled(exitOf(listed.find(each => each.id === session.id))), () => undefined);
 	return stop;
 }
 
-/** How a session in the desktop's list stands: null for one gone (closed), the exit code for one that ended, and undefined while it runs. */
+/** How a session in the desktop's list stands: null for one gone (closed), the exit code for one that ended, also setup that went on as a shell, and undefined while it runs. */
 function exitOf(session: TerminalSession | undefined): number | null | undefined {
-	if (session === undefined) return null;
-	return session.state.kind === "exited" ? session.state.exitCode : undefined;
+	return session === undefined ? null : setupExitOf(session);
 }
 
 /** An agent that waits for the setup session of its new worktree, to start once setup succeeds. */

@@ -98,6 +98,14 @@ export interface TerminalSession {
 	 */
 	endedAgent?: EndedAgent;
 	/**
+	 * Set when a worktree's setup (`timber open --setup`) ended by itself and
+	 * the session went on as the person's shell in the same chip (issue 885).
+	 * It says how setup ended, so an agent that waits for setup (issue 527)
+	 * still hears it, and a failed setup keeps its mark. It stays when the
+	 * shell later exits. Left out for every other session.
+	 */
+	endedSetup?: EndedSetup;
+	/**
 	 * The agent the person typed into a Terminal chip, as the main process
 	 * last read it from the terminal's foreground (Linux only). Set only on a
 	 * running `kind: "terminal"` session; left out otherwise.
@@ -148,6 +156,9 @@ export interface EndedAgent {
 	exitCode: number | null;
 	signal: string | null;
 }
+
+/** How a worktree's setup ended, and the Timber command it ran, as its session keeps them once the session went on as a shell. */
+export type EndedSetup = Pick<EndedAgent, "command" | "exitCode" | "signal">;
 
 /**
  * How a prompt chop's text, or a review, stands in the agent session started

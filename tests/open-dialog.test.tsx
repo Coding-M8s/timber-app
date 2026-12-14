@@ -15,6 +15,7 @@ import { createSubmission } from "../src/mainview/store/submission";
 import type { BranchSuggestion, OpenWorktreeRequest, WorktreeCommandResult } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import { baseLeftOutNote, openWorktreeArguments } from "../src/shared/worktree-commands";
+import { until } from "./support/runtime";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -433,7 +434,9 @@ describe("a failure in the dialog", () => {
 		await settle();
 		expect(timberRows()).toBe(5);
 		expect(toasts()).toEqual(["Created worktree chore/update-deps"]);
-		expect(store.getState().terminals.find(session => session.name === "Setup")?.state).toEqual({ kind: "exited", exitCode: 1, signal: null });
+		// Setup's chip went on as a shell that keeps how setup failed (issue 885).
+		expect(await until(() => store.getState().terminals.find(session => session.name === "Setup")?.endedSetup !== undefined)).toBe(true);
+		expect(store.getState().terminals.find(session => session.name === "Setup")).toMatchObject({ kind: "terminal", state: { kind: "running" }, endedSetup: { exitCode: 1 } });
 	});
 
 	test("a run that leaves no result is a failure that says what happened is unknown, and the list is read again", async () => {
