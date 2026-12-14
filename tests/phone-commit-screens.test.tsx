@@ -102,7 +102,7 @@ describe("the Changes tab and the worktree", () => {
 
 	test("the worktree opens on its sessions", () => {
 		const markup = renderToStaticMarkup(
-			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} />,
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
 		);
 		expect(markup).toContain('data-screen="worktree"');
 		expect(markup).toContain("No sessions are open in this worktree.");
@@ -111,7 +111,7 @@ describe("the Changes tab and the worktree", () => {
 	test("the Pull request tab is the fourth, and the line under the header, with a pull request, is on every tab (issue 819)", () => {
 		const list: PullRequestList = { ok: true, host: "github", worktrees: [{ path: worktree.path, branch: worktree.branch, outcome: "found", pullRequest: { number: 42, url: "https://github.com/a/b/pull/42", title: "Add it", state: "open", baseBranch: "main", checks: { summary: "passing", passing: 1, failing: 0, pending: 0, runs: [] }, review: "approved", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null } }] };
 		const draw = (extra: { pullRequests?: PullRequestList; initialTab?: "pull-request" }) => renderToStaticMarkup(
-			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} {...extra} />,
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} {...extra} />,
 		);
 		const sessions = draw({ pullRequests: list });
 		expect(sessions).toContain('data-action="open-pull-request"');
@@ -137,7 +137,7 @@ describe("the Changes tab and the worktree", () => {
 		};
 		const open = (initialSession: string | undefined, sessions: TerminalSession[]) =>
 			renderToStaticMarkup(
-				<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={sessions} openSession={initialSession} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} />,
+				<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={sessions} openSession={initialSession} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
 			);
 		// The Terminal screen asks the browser for its reduced-motion setting while it draws.
 		const target = globalThis as { matchMedia?: unknown };
@@ -158,7 +158,7 @@ describe("the Changes tab and the worktree", () => {
 
 	test("a session asked to open that is not in the list shows the worktree's sessions (the Terminal screen itself draws in the browser tests)", () => {
 		const markup = renderToStaticMarkup(
-			<WorktreeScreen engine={engine} openSession="gone" repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} />,
+			<WorktreeScreen engine={engine} openSession="gone" repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
 		);
 		expect(markup).toContain('data-screen="worktree"');
 	});

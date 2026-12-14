@@ -15,15 +15,16 @@ import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead, useReadAgain } from "../use-read";
-import { ActionsPanel } from "./ActionsPanel";
+import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommitScreen } from "./CommitScreen";
 import { DiffScreen } from "./DiffScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesPanel } from "./FilesPanel";
+import { StartSession } from "./StartSession";
 import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
-import { Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
+import { BranchButton, Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
 	engine: PhoneEngine;
@@ -42,27 +43,25 @@ export interface WorktreeScreenProps {
 	onBack: () => void;
 	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */
 	onReload: () => void;
-	/** A session the Actions tab started, to put in the page's list. The screen opens its terminal. */
+	/** A session the Start a session rows or a sheet started, to put in the page's list. The screen opens its terminal. */
 	onSession: (session: TerminalSession) => void;
-	/** Open the New worktree screen for this repository. */
-	onNewWorktree: () => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
 	pullRequests?: PullRequestList | undefined;
 	/** The tab to open on, when a row's pull request was pressed. Without it, Sessions. */
 	initialTab?: "pull-request" | undefined;
 }
 
-type Tab = "sessions" | "changes" | "files" | "actions" | "pull-request";
+type Tab = "sessions" | "changes" | "files" | "pull-request";
 
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
  * read-only diff of each file, and Commit with Pull and Push (issue 454), and Files, a read-only tree with a search by
- * name and a preview of each file (issue 822), and Actions: New worktree, a shell, Run setup,
- * Rebase, and Open pull request (issue 455). A session
+ * name and a preview of each file (issue 822). The Sessions tab ends with Open a shell and Run setup, and the header's
+ * Branch button opens Rebase and Open pull request (issue 807), over the Terminal screen too. A session
  * closed on the desktop while open here goes back to the list with a note.
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onNewWorktree, pullRequests, initialTab } = props;
+	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, pullRequests, initialTab } = props;
 	const [tab, setTab] = useState<Tab>(initialTab ?? "sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
 	const onChanges = tab === "changes";
@@ -72,17 +71,23 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const started = startedBy(onSession, open);
 	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges });
-	if (over !== null) return over;
+	const branch = useBranchSheet();
 
-	const panels = tabPanels({ engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onNewWorktree, onReload, pullRequests, pull });
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch: branch.open });
+	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onReload, pullRequests, pull }) : null;
+	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
-		<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
-			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
-			<PullLine worktree={worktree} list={pullRequests} sessions={sessions} onOpen={() => setTab("pull-request")} />
-			<Tabs tab={tab} onTab={setTab} />
-			{panels[tab]}
-		</main>
+		<>
+			{over ?? (
+				<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
+					<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} onBranch={branch.open} />
+					<PullLine worktree={worktree} list={pullRequests} sessions={sessions} onOpen={() => setTab("pull-request")} />
+					<Tabs tab={tab} onTab={setTab} />
+					{panels?.[tab]}
+				</main>
+			)}
+			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={started} onReload={onReload} />
+		</>
 	);
 }
 
@@ -98,17 +103,15 @@ function tabPanels(view: {
 	files: ReturnType<typeof useFiles>;
 	commit: ReturnType<typeof useCommit>;
 	started: (session: TerminalSession) => void;
-	onNewWorktree: () => void;
 	onReload: () => void;
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
 }): Record<Tab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onNewWorktree, onReload, pullRequests, pull } = view;
+	const { engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onReload, pullRequests, pull } = view;
 	return {
-		sessions: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />,
+		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} onSession={started} onReload={onReload} />,
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
 		files: <FilesPanel files={files} />,
-		actions: <ActionsPanel engine={engine} repository={repository} worktree={worktree} onSession={started} onNewWorktree={onNewWorktree} onReload={onReload} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 	};
 }
@@ -137,10 +140,12 @@ function screenOver(view: {
 	commit: ReturnType<typeof useCommit>;
 	/** Whether the Changes tab is open, the only one the Commit screen shows over. */
 	onChanges: boolean;
+	/** Open the Branch sheet, from the Terminal screen's header. */
+	onBranch: () => void;
 }): ReactNode {
-	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges } = view;
+	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch } = view;
 	if (shownSession !== null) {
-		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={device} onBack={close} />;
+		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={device} onBack={close} onBranch={onBranch} />;
 	}
 	if (onChanges && commit.shown !== null) {
 		const changed = () => {
@@ -283,7 +288,6 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
 			<button type="button" role="tab" className="tab" aria-selected={tab === "sessions"} onClick={() => onTab("sessions")}>Sessions</button>
 			<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
 			<button type="button" role="tab" className="tab" aria-selected={tab === "files"} onClick={() => onTab("files")}>Files</button>
-			<button type="button" role="tab" className="tab" aria-selected={tab === "actions"} onClick={() => onTab("actions")}>Actions</button>
 			<button type="button" role="tab" className="tab" data-tab="pull-request" aria-selected={tab === "pull-request"} onClick={() => onTab("pull-request")}>{TAB_LABELS["pull-request"]}</button>
 		</div>
 	);
@@ -311,7 +315,7 @@ function useOpenSession(sessions: readonly TerminalSession[], initial: string | 
 	return { shownSession, closedNote, open, close };
 }
 
-function WorktreeHeader({ repository, worktree, status, onBack }: { repository: Repository; worktree: Worktree; status: Status; onBack: () => void }) {
+function WorktreeHeader({ repository, worktree, status, onBack, onBranch }: { repository: Repository; worktree: Worktree; status: Status; onBack: () => void; onBranch: () => void }) {
 	return (
 		<header className="header worktree-header">
 			<button type="button" className="back" aria-label="Back to Workspace" onClick={onBack}>
@@ -321,12 +325,13 @@ function WorktreeHeader({ repository, worktree, status, onBack }: { repository: 
 				<h1>{worktreeName(worktree)}</h1>
 				<span className="row-detail">{repository.name}<Marks marks={syncMarkList(worktree)} /></span>
 			</div>
+			<BranchButton onOpen={onBranch} />
 			<ConnectionStatus status={status} />
 		</header>
 	);
 }
 
-function SessionsPanel({ sessions, closedNote, onOpen }: { sessions: readonly TerminalSession[]; closedNote: boolean; onOpen: (id: string) => void }) {
+function SessionsPanel({ engine, repository, worktree, sessions, closedNote, onOpen, onSession, onReload }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; sessions: readonly TerminalSession[]; closedNote: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession) => void; onReload: () => void }) {
 	const list = useRef<HTMLDivElement>(null);
 	useKeepPlace(list);
 	return (
@@ -335,6 +340,7 @@ function SessionsPanel({ sessions, closedNote, onOpen }: { sessions: readonly Te
 			{sessions.length === 0
 				? <p className="empty">No sessions are open in this worktree.</p>
 				: sessions.map(session => <SessionRow key={session.id} session={session} onOpen={() => onOpen(session.id)} />)}
+			<StartSession engine={engine} repository={repository} worktree={worktree} onSession={onSession} onReload={onReload} />
 		</div>
 	);
 }

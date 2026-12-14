@@ -353,27 +353,34 @@ async function agentWaits(engine: Pick<PhoneEngine, "readSetupWait">, repository
 	}
 }
 
-/** The Actions tab's rows for a worktree, in order. */
-export interface ActionRow {
-	id: "new-worktree" | "shell" | "setup" | "rebase" | "pull-request";
+/** A row of the Start a session list or the Branch sheet (issue 807). */
+export interface ActionRow<Id extends string> {
+	id: Id;
 	label: string;
 	/** Why the row does nothing, or null. */
 	blocker: string | null;
 }
+
+export type StartRow = ActionRow<"shell" | "setup">;
+export type BranchRow = ActionRow<"rebase" | "pull-request">;
 
 /** The label of the Rebase row: onto the worktree's saved base when there is one. */
 export function rebaseLabel(worktree: Worktree): string {
 	return worktree.base?.kind === "assigned" ? `Rebase onto ${shortBase(worktree.base.ref)}` : "Rebase…";
 }
 
-/** The Actions tab's rows. Rows that need the folder are off with the desktop's reason when it is missing. */
-export function actionRows(worktree: Worktree): ActionRow[] {
-	const folder = worktree.pathExists ? null : REBASE_FOLDER_MISSING;
+/** The Start a session rows at the end of the Sessions tab. Rows that need the folder are off with the desktop's reason when it is missing. */
+export function startRows(worktree: Worktree): StartRow[] {
 	return [
-		{ id: "new-worktree", label: "New worktree…", blocker: null },
 		{ id: "shell", label: "Open a shell", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
 		{ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING },
-		{ id: "rebase", label: rebaseLabel(worktree), blocker: folder },
+	];
+}
+
+/** The Branch sheet's rows: change the branch by rebasing it, or by opening its pull request. */
+export function branchSheetRows(worktree: Worktree): BranchRow[] {
+	return [
+		{ id: "rebase", label: rebaseLabel(worktree), blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING },
 		{ id: "pull-request", label: "Open pull request…", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
 	];
 }

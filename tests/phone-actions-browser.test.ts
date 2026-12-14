@@ -7,13 +7,16 @@ import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/b
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { setupCommandFor } from "../src/phone/action-plan";
+import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 
 /*
- * The Actions tab, New worktree, and the Rebase, Run setup, and pull request sheets of issue 455 in the phone page's
- * demo (the mock engine, on sample data), in headless Chrome at a phone's size. The page is built as it ships. The
- * bridge only serves it: the demo opens no socket.
+ * New worktree, and the Rebase, Run setup, and pull request sheets of issue 455, and where the actions live since
+ * issue 807: Start a session at the end of the Sessions tab, and the Branch sheet behind the Branch button of the
+ * Worktree and Terminal headers, which the phone's back gesture closes. In the phone page's demo (the mock engine, on
+ * sample data), in headless Chrome at a phone's size. The page is built as it ships. The bridge only serves it: the
+ * demo opens no socket.
  */
 
 setDefaultTimeout(60_000);
@@ -59,15 +62,38 @@ async function openWorkspace(): Promise<PhonePage> {
 	return page;
 }
 
-/** The page, in the demo, on a worktree's Actions tab. */
-async function openActions(branch: string): Promise<PhonePage> {
+/** The page, in the demo, on a worktree's Sessions tab. */
+async function openSessions(branch: string): Promise<PhonePage> {
 	const page = await openWorkspace();
 	await page.tap(`button[data-path="${worktreeAt(branch).path}"]`);
 	await screen("worktree");
-	await page.tap(".tab:nth-child(4)");
-	await page.until(`document.querySelector("[data-panel=actions]")`, "the Actions tab showed");
+	await page.until(`document.querySelector("[data-action-row=setup]")`, "the Start a session rows showed");
 	return page;
 }
+
+/** The page, in the demo, on a new worktree's form, opened with the + on the repository's header. */
+async function openNewWorktree(): Promise<PhonePage> {
+	const page = await openWorkspace();
+	await page.tap(`[data-new-worktree="${timber.path}"]`);
+	await screen("new-worktree");
+	return page;
+}
+
+const BRANCH = "feat/github-issue-lookup";
+const sheetOpen = (name: string) => phone!.until(`document.querySelector("[data-sheet=${name}]")`, `the ${name} sheet opened`);
+const noSheet = () => phone!.until(`!document.querySelector("[data-sheet]")`, "the sheet closed");
+/** Opens the Branch sheet with the Branch button of the screen shown. */
+async function openBranch(page: PhonePage, shown: "worktree" | "terminal"): Promise<void> {
+	await page.tap(`[data-screen=${shown}] .branch-button`);
+	await sheetOpen("branch");
+}
+/** Run, once the sheet has been up long enough for it to answer (a press in the first moments is ignored, see `runTooSoon`). */
+async function tapRun(page: PhonePage): Promise<void> {
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=run]");
+}
+const historyLength = () => phone!.evaluate<number>(`history.length`);
+const goBack = () => phone!.evaluate(`history.back()`);
 
 const screen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 const text = (selector: string) => phone!.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`);
@@ -76,21 +102,103 @@ const style = (selector: string) => phone!.evaluate<Record<string, string>>(`(()
 	return { height: computed.height, radius: computed.borderTopLeftRadius, size: computed.fontSize, weight: computed.fontWeight, family: computed.fontFamily, border: computed.borderTopWidth, minHeight: computed.minHeight };
 })()`);
 
-test.skipIf(browserPath === null)("Actions lists its rows, each tall enough to tap, and Open a shell goes to a terminal", async () => {
-	const page = await openActions("feat/github-issue-lookup");
-	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-action-row]")].map(row => row.querySelector(".row-name").textContent)`)).toEqual([
-		"New worktree…", "Open a shell", "Run setup", "Rebase onto origin/main", "Open pull request…",
-	]);
+test.skipIf(browserPath === null)("the worktree has four tabs, and the Sessions tab ends with Start a session: a heading and two rows, each tall enough to tap, and Open a shell goes to a terminal", async () => {
+	const page = await openSessions(BRANCH);
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => tab.textContent)`)).toEqual(["Sessions", "Changes", "Files", "Pull request"]);
+	expect(await phone!.evaluate(`document.querySelector("[data-action-row=new-worktree]")`)).toBeNull();
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-action-row]")].map(row => row.querySelector(".row-name").textContent)`)).toEqual(["Open a shell", "Run setup"]);
+	// The last three things of the list: the heading, then the two rows, after the sessions.
+	expect(await phone!.evaluate(`(() => {
+		const list = [...document.querySelector("[data-screen=worktree] .scroller").children];
+		const last = list.slice(-3);
+		const sessions = list.filter(child => child.hasAttribute("data-session"));
+		return [last.map(child => child.className.split(" ")[0]), last[0].textContent, sessions.length > 0 && list.indexOf(last[0]) > list.indexOf(sessions.at(-1))];
+	})()`)).toEqual([["group-name", "row", "row"], "Start a session", true]);
+	for (const row of ["shell", "setup"]) {
+		expect(await phone!.evaluate(`document.querySelector("[data-action-row=${row}]").getBoundingClientRect().height >= 44`)).toBe(true);
+	}
 	expect(await style("[data-action-row=shell]")).toMatchObject({ minHeight: "56px" });
-	expect(await phone!.evaluate(`document.querySelector("[data-action-row=shell]").getBoundingClientRect().height >= 44`)).toBe(true);
 	await page.tap("[data-action-row=shell]");
 	await screen("terminal");
 });
 
+test.skipIf(browserPath === null)("the Branch button on the Worktree header opens the Branch sheet with exactly Rebase and Open pull request, and Cancel and a tap on the backdrop close it", async () => {
+	const page = await openSessions(BRANCH);
+	// The button keeps its line: the plain icon buttons have none.
+	expect(await style(".branch-button")).toMatchObject({ height: "36px", border: "1px" });
+	await openBranch(page, "worktree");
+	expect(await text(".sheet-title")).toBe("Branch");
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet=branch] .sheet").getAttribute("aria-label")`)).toBe("Branch");
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-sheet=branch] [data-action-row]")].map(row => [row.dataset.actionRow, row.querySelector(".row-name").textContent, row.getBoundingClientRect().height >= 44])`)).toEqual([
+		["rebase", "Rebase onto origin/main", true], ["pull-request", "Open pull request…", true],
+	]);
+	await page.tap("[data-sheet=branch] [data-action=cancel]");
+	await noSheet();
+	await openBranch(page, "worktree");
+	// The backdrop above the sheet.
+	await page.tap("[data-sheet=branch]");
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+});
+
+test.skipIf(browserPath === null)("Rebase from the Branch sheet shows its command, runs, and says how it ended", async () => {
+	const page = await openSessions(BRANCH);
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=rebase]");
+	await sheetOpen("rebase");
+	// The Rebase sheet replaces the Branch sheet; a tap on its backdrop does not close it.
+	expect(await phone!.evaluate(`document.querySelectorAll("[data-sheet]").length`)).toBe(1);
+	expect(await text(".sheet-title")).toMatch(/^Rebase .* onto origin\/main$/);
+	expect(await text("[data-commands=sheet]")).toBe(`timber rebase --result-file <temporary file> -- ${worktreeAt(BRANCH).path}`);
+	expect(await style(".sheet")).toMatchObject({ radius: "16px" });
+	await phone!.evaluate(`document.querySelector("[data-sheet=rebase]").click()`);
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet=rebase]") !== null`)).toBe(true);
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome]")`, "the rebase ended");
+	await page.tap("[data-action=cancel]");
+	await noSheet();
+});
+
+test.skipIf(browserPath === null)("Open pull request from the Branch sheet starts with the last commit's subject, shows the command, and links the new pull request in a new tab", async () => {
+	const page = await openSessions(BRANCH);
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=pull-request]");
+	await sheetOpen("pull-request");
+	await page.until(`document.querySelector("#pr-title").value !== ""`, "the title was filled");
+	expect(await phone!.evaluate(`document.querySelector("#pr-title").value`)).toBe("Work on feat/github-issue-lookup");
+	expect(await text("[data-commands=sheet]")).toContain("--title 'Work on feat/github-issue-lookup'");
+	await page.tap("[data-switch=draft] input");
+	await page.until(`document.querySelector("[data-commands=sheet]").textContent.includes("--draft")`, "Draft showed in the command");
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-link=pull-request]")`, "the pull request linked");
+	expect(await phone!.evaluate(`document.querySelector("[data-link=pull-request]").target`)).toBe("_blank");
+	expect(await phone!.evaluate(`document.querySelector("[data-link=pull-request]").rel`)).toBe("noopener noreferrer");
+});
+
+test.skipIf(browserPath === null)("the Branch sheet opens over the Terminal screen too: Rebase runs there, the sheet closes, and the terminal is still shown", async () => {
+	const page = await openSessions(BRANCH);
+	await page.tap("[data-action-row=shell]");
+	await screen("terminal");
+	const session = await phone!.evaluate<string>(`document.querySelector("[data-screen=terminal]").dataset.session`);
+	await openBranch(page, "terminal");
+	// The sheet lies over what the terminal draws on top of itself: the selection handles at z-index 3, and the pane's scrollbar, which Chrome draws over everything unless the pane is a layer of its own.
+	expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-pane")).isolation`)).toBe("isolate");
+	expect(await phone!.evaluate(`Number(getComputedStyle(document.querySelector("[data-sheet=branch]")).zIndex)`)).toBeGreaterThan(3);
+	// The sheet is over the screen, not inside its header.
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet=branch]").closest("header") === null`)).toBe(true);
+	await page.tap("[data-action-row=rebase]");
+	await sheetOpen("rebase");
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome]")`, "the rebase ended");
+	await page.tap("[data-action=cancel]");
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=terminal]")?.dataset.session`)).toBe(session);
+	// Stop and Aa are still there, and the Branch button comes last, after Stop.
+	expect(await phone!.evaluate(`[...document.querySelector("[data-screen=terminal] header").children].slice(-3).map(child => child.className.split(" ")[0])`)).toEqual(["text-size-open", "stop", "icon-button"]);
+});
+
 test.skipIf(browserPath === null)("New worktree shows its command as you type, then creates the worktree with its tag, and Workspace shows it", async () => {
-	const page = await openActions("feat/github-issue-lookup");
-	await page.tap("[data-action-row=new-worktree]");
-	await screen("new-worktree");
+	const page = await openNewWorktree();
 	// The header names the repository: there is no heading repeating it in the form.
 	expect(await phone!.evaluate(`document.querySelector(".commit-title") === null && document.querySelector("[data-screen=new-worktree] header").textContent.includes("timber")`)).toBe(true);
 	expect(await style("[data-field=name] input")).toMatchObject({ height: "44px", radius: "10px" });
@@ -122,9 +230,7 @@ test.skipIf(browserPath === null)("New worktree shows its command as you type, t
 });
 
 test.skipIf(browserPath === null)("Cancel and Create sit side by side in a bar at the bottom, at least 44px high and inside the 390 by 844 screen, while the form scrolls above", async () => {
-	const page = await openActions("feat/github-issue-lookup");
-	await page.tap("[data-action-row=new-worktree]");
-	await screen("new-worktree");
+	const page = await openNewWorktree();
 	const boxes = () => phone!.evaluate<Array<{ top: number; bottom: number; left: number; right: number; height: number }>>(`["[data-action=cancel]", "[data-action=create]"].map(selector => { const box = document.querySelector(selector).getBoundingClientRect(); return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height }; })`);
 	const check = async () => {
 		const [cancel, create] = await boxes();
@@ -228,18 +334,8 @@ test.skipIf(browserPath === null)("in the demo a repository folds by tapping its
 	expect(await page.evaluate(`localStorage.getItem("timber-phone-folded")`)).toBeNull();
 });
 
-test.skipIf(browserPath === null)("Back from New worktree opened on a worktree's Actions tab returns to that worktree", async () => {
-	const page = await openActions("feat/github-issue-lookup");
-	await page.tap("[data-action-row=new-worktree]");
-	await screen("new-worktree");
-	await page.tap("button[aria-label=Back]");
-	await screen("worktree");
-});
-
 test.skipIf(browserPath === null)("Create worktree with a shell opens the setup terminal and the shell in the new worktree", async () => {
-	const page = await openActions("feat/github-issue-lookup");
-	await page.tap("[data-action-row=new-worktree]");
-	await screen("new-worktree");
+	const page = await openNewWorktree();
 	await page.tap("[data-field=name] input");
 	await page.type("add a shell");
 	await page.tap("[data-start=shell]");
@@ -251,39 +347,177 @@ test.skipIf(browserPath === null)("Create worktree with a shell opens the setup 
 	await page.until(`document.querySelectorAll("[data-session]").length >= 2`, "the setup session and the shell showed");
 });
 
-test.skipIf(browserPath === null)("Rebase shows its command, runs, and says how it ended", async () => {
-	const page = await openActions("feat/github-issue-lookup");
-	await page.tap("[data-action-row=rebase]");
-	await page.until(`document.querySelector("[data-sheet=rebase]")`, "the sheet opened");
-	expect(await text(".sheet-title")).toMatch(/^Rebase .* onto origin\/main$/);
-	expect(await text("[data-commands=sheet]")).toBe(`timber rebase --result-file <temporary file> -- ${worktreeAt("feat/github-issue-lookup").path}`);
-	expect(await style(".sheet")).toMatchObject({ radius: "16px" });
-	await page.tap("[data-action=run]");
-	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome]")`, "the rebase ended");
-	await page.tap("[data-action=cancel]");
-	await page.until(`!document.querySelector("[data-sheet=rebase]")`, "the sheet closed");
-});
-
-test.skipIf(browserPath === null)("Open pull request starts with the last commit's subject, shows the command, and links the new pull request in a new tab", async () => {
-	const page = await openActions("feat/github-issue-lookup");
-	await page.tap("[data-action-row=pull-request]");
-	await page.until(`document.querySelector("[data-sheet=pull-request]")`, "the sheet opened");
-	await page.until(`document.querySelector("#pr-title").value !== ""`, "the title was filled");
-	expect(await phone!.evaluate(`document.querySelector("#pr-title").value`)).toBe("Work on feat/github-issue-lookup");
-	expect(await text("[data-commands=sheet]")).toContain("--title 'Work on feat/github-issue-lookup'");
-	await page.tap("[data-switch=draft] input");
-	await page.until(`document.querySelector("[data-commands=sheet]").textContent.includes("--draft")`, "Draft showed in the command");
-	await page.tap("[data-action=run]");
-	await page.until(`document.querySelector("[data-link=pull-request]")`, "the pull request linked");
-	expect(await phone!.evaluate(`document.querySelector("[data-link=pull-request]").target`)).toBe("_blank");
-	expect(await phone!.evaluate(`document.querySelector("[data-link=pull-request]").rel`)).toBe("noopener noreferrer");
-});
-
-test.skipIf(browserPath === null)("Run setup shows its command and starts setup in a terminal", async () => {
-	const page = await openActions("feat/github-issue-lookup");
+test.skipIf(browserPath === null)("Run setup shows its command and starts setup in a terminal, and Back from the terminal leaves no sheet", async () => {
+	const page = await openSessions(BRANCH);
 	await page.tap("[data-action-row=setup]");
-	await page.until(`document.querySelector("[data-sheet=setup]")`, "the sheet opened");
-	expect(await text("[data-commands=sheet]")).toBe(setupCommandFor(worktreeAt("feat/github-issue-lookup").path));
-	await page.tap("[data-action=run]");
+	await sheetOpen("setup");
+	expect(await text("[data-commands=sheet]")).toBe(setupCommandFor(worktreeAt(BRANCH).path));
+	await tapRun(page);
 	await screen("terminal");
+	await page.tap("button[aria-label^='Back to']");
+	await screen("worktree");
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet]")`)).toBeNull();
+});
+
+test.skipIf(browserPath === null)("the phone's back gesture closes the Branch, Rebase and Setup sheets and the page stays on its screen", async () => {
+	const page = await openSessions(BRANCH);
+	const before = await historyLength();
+	await openBranch(page, "worktree");
+	expect(await historyLength()).toBe(before + 1);
+	await goBack();
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+
+	// Branch, then Rebase in its place: one entry for both, and back closes the Rebase sheet.
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=rebase]");
+	await sheetOpen("rebase");
+	expect(await historyLength()).toBe(before + 1);
+	await goBack();
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+
+	await page.tap("[data-action-row=setup]");
+	await sheetOpen("setup");
+	await goBack();
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+	expect(await historyLength()).toBe(before + 1);
+});
+
+test.skipIf(browserPath === null)("a sheet closed with Cancel and opened again at once stays open, back still closes it, and history does not grow", async () => {
+	const page = await openSessions(BRANCH);
+	const before = await historyLength();
+	await openBranch(page, "worktree");
+	// Both clicks in one call: the second sheet opens before the first one's entry has gone from history.
+	await phone!.evaluate(`(() => { document.querySelector("[data-sheet=branch] [data-action=cancel]").click(); document.querySelector("[data-screen=worktree] .branch-button").click(); })()`);
+	await Bun.sleep(400);
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet=branch]") !== null`)).toBe(true);
+	await goBack();
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+	// Open and close several times, by Cancel and by back: the same one entry is used.
+	for (let round = 0; round < 3; round += 1) {
+		await openBranch(page, "worktree");
+		await page.tap("[data-sheet=branch] [data-action=cancel]");
+		await noSheet();
+		await Bun.sleep(200);
+		await openBranch(page, "worktree");
+		await goBack();
+		await noSheet();
+	}
+	expect(await historyLength()).toBe(before + 1);
+});
+
+/** Whether the Branch button of the header on screen is inside it, clear of its neighbours, at least 36px, and the page does not scroll sideways. */
+const BUTTON_FITS = (shown: string) => `(() => {
+	const header = document.querySelector("[data-screen=${shown}] header");
+	const box = element => element.getBoundingClientRect();
+	const button = box(header.querySelector(".branch-button"));
+	const others = [...header.children].filter(child => !child.classList.contains("branch-button") && box(child).width > 0).map(box);
+	const clear = others.every(other => button.right <= other.left + 0.5 || button.left >= other.right - 0.5 || button.bottom <= other.top + 0.5 || button.top >= other.bottom - 0.5);
+	return {
+		inside: button.left >= 0 && button.right <= innerWidth && button.top >= 0 && button.bottom <= innerHeight,
+		clear, size: [button.width, button.height], title: box(header.querySelector(".worktree-title")).width,
+		sideways: document.documentElement.scrollWidth - innerWidth,
+	};
+})()`;
+
+test.skipIf(browserPath === null)("at 390 and 320 wide the Branch button of both headers is inside the screen, clear of its neighbours, at least 36px, and the page does not scroll sideways", async () => {
+	const page = await openSessions(BRANCH);
+	for (const small of [false, true]) {
+		await page.turn("upright", small);
+		const width = await phone!.evaluate<number>(`innerWidth`);
+		expect(width).toBe(small ? 320 : 390);
+		for (const shown of ["worktree", "terminal"]) {
+			if (shown === "terminal" && await phone!.evaluate(`document.querySelector("[data-screen=terminal]") === null`)) {
+				await page.tap("[data-action-row=shell]");
+				await screen("terminal");
+			}
+			const fit = await phone!.evaluate<{ inside: boolean; clear: boolean; size: number[]; title: number; sideways: number }>(BUTTON_FITS(shown));
+			expect(fit.inside).toBe(true);
+			expect(fit.clear).toBe(true);
+			expect(fit.size[0]).toBeGreaterThanOrEqual(36);
+			expect(fit.size[1]).toBeGreaterThanOrEqual(36);
+			expect(fit.title).toBeGreaterThanOrEqual(40);
+			expect(fit.sideways).toBeLessThanOrEqual(0);
+		}
+		await page.tap("button[aria-label^='Back to']");
+		await screen("worktree");
+	}
+});
+
+test.skipIf(browserPath === null)("a double tap on Open pull request does not run it: Run ignores a press just after its sheet drew, and works later", async () => {
+	const page = await openSessions(BRANCH);
+	const centre = (selector: string) => phone!.evaluate<{ top: number; bottom: number; x: number }>(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { top: box.top, bottom: box.bottom, x: box.left + box.width / 2 }; })()`);
+	// Where the pull request sheet puts Run, and where the Branch sheet puts its row: a point in both is where a second tap lands.
+	await openBranch(page, "worktree");
+	const row = await centre("[data-action-row=pull-request]");
+	await page.tap("[data-action-row=pull-request]");
+	await sheetOpen("pull-request");
+	const run = await centre("[data-action=run]");
+	await page.tap("[data-sheet=pull-request] [data-action=cancel]");
+	await noSheet();
+	const top = Math.max(row.top, run.top);
+	const bottom = Math.min(row.bottom, run.bottom);
+	expect(bottom - top).toBeGreaterThan(8);
+	const point = { x: row.x, y: (top + bottom) / 2 };
+
+	await Bun.sleep(300);
+	await openBranch(page, "worktree");
+	await page.finger.down(point);
+	await page.finger.up();
+	await Bun.sleep(120);
+	await page.finger.down(point);
+	await page.finger.up();
+	await sheetOpen("pull-request");
+	await Bun.sleep(300);
+	expect(await phone!.evaluate(`[document.querySelector("[data-sheet=pull-request]") !== null, document.querySelector("[data-outcome]"), document.querySelector("[data-action=run]").textContent]`)).toEqual([true, null, "Run"]);
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-link=pull-request]")`, "Run worked once the sheet had been up a while");
+});
+
+/** Holds the demo's rebase open until `release` is called: its answer is a promise that waits. */
+const HOLD_REBASE = `(() => {
+	const real = structuredClone;
+	window.structuredClone = value => {
+		if (window.holdRebase && value && typeof value === "object" && typeof value.outcome === "string") {
+			return new Promise(done => { window.releaseRebase = () => done(real(value)); });
+		}
+		return real(value);
+	};
+	window.holdRebase = true;
+})()`;
+
+test.skipIf(browserPath === null)("back is refused while an action runs: the sheet stays, says Running…, history is as it was, and back closes it once the action ended", async () => {
+	const page = await openSessions(BRANCH);
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=rebase]");
+	await sheetOpen("rebase");
+	await phone!.evaluate(HOLD_REBASE);
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-action=run]")?.textContent === "Running…"`, "the rebase ran");
+	const length = await historyLength();
+	await goBack();
+	await Bun.sleep(400);
+	expect(await phone!.evaluate(`[document.querySelector("[data-sheet=rebase]") !== null, document.querySelector("[data-action=run]").textContent, document.querySelector("[data-action=cancel]").disabled]`)).toEqual([true, "Running…", true]);
+	expect(await historyLength()).toBe(length);
+	await phone!.evaluate(`window.holdRebase = false; window.releaseRebase()`);
+	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome]")`, "the rebase ended");
+	await goBack();
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+});
+
+test.skipIf(browserPath === null)("opening the Branch sheet on the Terminal screen takes the focus off the terminal's field", async () => {
+	const page = await openSessions(BRANCH);
+	await page.tap("[data-action-row=shell]");
+	await screen("terminal");
+	await page.until(`!document.querySelector("#terminal-field").disabled`, "the terminal took input");
+	await page.tap("#terminal-field");
+	expect(await phone!.evaluate(`document.activeElement.id`)).toBe("terminal-field");
+	// A click from the page, which does not move the focus by itself.
+	await phone!.evaluate(`document.querySelector("[data-screen=terminal] .branch-button").click()`);
+	await sheetOpen("branch");
+	expect(await phone!.evaluate(`document.activeElement.id`)).not.toBe("terminal-field");
 });

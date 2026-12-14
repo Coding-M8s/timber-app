@@ -10,11 +10,12 @@ import { openWorktreeArguments } from "../src/shared/worktree-commands";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import { setupCommand as desktopSetupCommand } from "../src/mainview/components/worktree-modes/agent-choice";
 import { pullRequestCommandFor } from "../src/mainview/pull-request-create-format";
+import { RUN_GUARD_MS, runTooSoon } from "../src/phone/run-guard";
+import { RUN_SETUP_FOLDER_MISSING, describeAgentHeldBack } from "../src/mainview/setup-format";
 import { REBASE_DIRTY_NOTE, REBASE_FOLDER_MISSING, REBASE_REWRITES } from "../src/mainview/rebase-format";
-import { describeAgentHeldBack } from "../src/mainview/setup-format";
 import {
-	PULL_REQUEST_TOO_LARGE, actionRows, hasName, defaultStart, keptStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
-	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
+	PULL_REQUEST_TOO_LARGE, branchSheetRows, hasName, defaultStart, keptStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
+	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
 } from "../src/phone/action-plan";
 
 const repository = sampleRepositories[0]!;
@@ -383,20 +384,29 @@ describe("watching a session and following setup", () => {
 	});
 });
 
-describe("the Actions tab", () => {
-	test("the rows, with Rebase naming the saved base, and the folder's reasons when it is missing", () => {
-		expect(actionRows(assigned).map(row => [row.label, row.blocker])).toEqual([
-			["New worktree…", null], ["Open a shell", null], ["Run setup", null], ["Rebase onto origin/main", null], ["Open pull request…", null],
-		]);
+describe("the Start a session rows and the Branch sheet's rows (issue 807)", () => {
+	test("Start a session has Open a shell and Run setup, and Branch has Rebase, naming the saved base, and Open pull request", () => {
+		expect(startRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["shell", "Open a shell", null], ["setup", "Run setup", null]]);
+		expect(branchSheetRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["rebase", "Rebase onto origin/main", null], ["pull-request", "Open pull request…", null]]);
 		expect(rebaseLabel({ ...assigned, base: { kind: "unassigned" } })).toBe("Rebase…");
-		const gone = actionRows({ ...assigned, pathExists: false });
-		expect(gone.map(row => row.blocker !== null)).toEqual([false, true, true, true, true]);
-		expect(gone[3]!.blocker).toBe(REBASE_FOLDER_MISSING);
+	});
+
+	test("every row is off with the desktop's reason when the folder is missing", () => {
+		const gone = { ...assigned, pathExists: false };
+		expect(startRows(gone).map(row => row.blocker)).toEqual(["The worktree's folder is missing.", RUN_SETUP_FOLDER_MISSING]);
+		expect(branchSheetRows(gone).map(row => row.blocker)).toEqual([REBASE_FOLDER_MISSING, "The worktree's folder is missing."]);
 	});
 
 	test("Run setup shows its command and is off without the folder", () => {
 		expect(setupSheet(assigned)).toMatchObject({ command: setupCommandFor(assigned.path), blocker: null });
 		expect(setupSheet({ ...assigned, pathExists: false }).blocker).not.toBeNull();
+	});
+});
+
+describe("Run just after a sheet drew (issue 807)", () => {
+	test("a press in the first RUN_GUARD_MS is too soon, and one at or after it is not", () => {
+		expect(RUN_GUARD_MS).toBe(400);
+		expect([runTooSoon(1000, 1000), runTooSoon(1000, 1000 + RUN_GUARD_MS - 1), runTooSoon(1000, 1000 + RUN_GUARD_MS), runTooSoon(1000, 5000)]).toEqual([true, true, false, false]);
 	});
 });
 

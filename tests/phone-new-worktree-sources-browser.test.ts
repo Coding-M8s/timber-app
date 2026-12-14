@@ -26,7 +26,7 @@ import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, listedWorktrees, make
  * New worktree from an issue or an existing branch (issue 821), end to end: the phone page as it ships, the real
  * bridge on 127.0.0.1, and the installed Timber on a real temporary repository with a bare "origin" that holds a
  * branch the repository has no local branch for. The trackers and the issue lists are stand-ins, since a test has no
- * network. Both ways in are used: the + on the repository's header, and the Actions row of its worktree.
+ * network. The way in is the + on the repository's header.
  */
 
 setDefaultTimeout(Math.max(REAL_TIMBER_TIMEOUT_MS, 90_000));
@@ -194,17 +194,13 @@ describe.skipIf(browserPath === null || realTimber === null)("New worktree from 
 		phone = null;
 	});
 
-	test("from the Actions row, tapping an issue fills Name and sends exactly the name-only new worktree request", async () => {
+	test("from the +, tapping an issue fills Name and sends exactly the name-only new worktree request", async () => {
 		created.length = 0;
 		listAsked.length = 0;
 		await openWorkspace();
-		await phone!.tap(`button[data-path=${JSON.stringify(repository)}]`);
-		await screen("worktree");
-		await phone!.tap(".tab:nth-child(4)");
-		await phone!.until(`document.querySelector("[data-panel=actions]")`, "the Actions tab showed");
 		const gate = Promise.withResolvers<void>();
 		listGate = gate.promise;
-		await phone!.tap("[data-action-row=new-worktree]");
+		await phone!.tap(`[data-new-worktree=${JSON.stringify(repository)}]`);
 		await screen("new-worktree");
 		await phone!.until(`document.querySelector(".suggestion-hint").textContent !== ""`, "the page said the issues are being read");
 		expect(await exists("[data-issue], .suggestion-list")).toBe(false);

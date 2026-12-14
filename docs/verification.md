@@ -16154,3 +16154,77 @@ On 2026-12-14, on Linux x64 (kernel 7.2.15) with Bun 1.4.5 and TypeScript 7:
 - `bun run check:fallow:quick` and `bunx --no-install fallow audit --base
   origin/main`: no issues.
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs it).
+
+## Phone: the actions leave the worktree's tabs (issue 807)
+
+- Before the change, on Linux (Fedora 44) with headless Chrome: `bun run test`
+  on tests/phone-actions-browser.test.ts, phone-action-plan.test.ts,
+  phone-action-screens.test.tsx, phone-commit-screens.test.tsx,
+  phone-field-size-browser.test.ts,
+  phone-new-worktree-sources-browser.test.ts,
+  phone-new-worktree-browser.test.ts, phone-sideways-browser.test.ts,
+  phone-pull-request-browser.test.ts, phone-page-browser.test.ts,
+  phone-terminal-browser.test.ts, phone-terminal-links-browser.test.ts,
+  phone-appearance.test.ts, and phone-app-parts.test.ts: 190 pass, 0 fail (the
+  worktree had no `node_modules`, so `bun install --frozen-lockfile
+  --ignore-scripts` ran first).
+- tests/phone-actions-browser.test.ts (the demo, headless Chrome at 390 by 844
+  and 320 by 568): the worktree has four tabs (Sessions, Changes, Files, Pull
+  request); the Sessions tab ends with the "Start a session" heading and two
+  rows, each 44px or more, after the sessions, and Open a shell opens the
+  terminal; the Branch button on the Worktree header opens a sheet with exactly
+  Rebase onto origin/main and Open pull request, which Cancel and a tap on the
+  backdrop close, while a tap on the Rebase sheet's backdrop does not; Rebase
+  and the pull request run from it; the same from the Terminal screen, which is
+  still there after the sheet closes; Run setup, then the terminal, then Back
+  leaves no sheet; `history.back()` closes the Branch, Rebase, and Setup
+  sheets and the page stays on its screen; Cancel and a Branch tap in one call
+  leave the sheet open, and back closes it; after several open and close
+  rounds `history.length` is one more than before the first sheet; at 390 and
+  320px wide the Branch button of both headers is inside the screen, clear of
+  its neighbours, 36px or more, with the title 40px or more wide and no
+  sideways scroll. New worktree is reached by the + in every test that used the
+  Actions row, and the test for Back returning to a worktree is gone.
+- tests/phone-sideways-browser.test.ts, phone-field-size-browser.test.ts,
+  phone-pull-request-browser.test.ts, phone-page-browser.test.ts,
+  phone-new-worktree-sources-browser.test.ts: tab positions and the way into
+  New worktree and the sheets updated; the sideways `fits` checks now cover
+  the Start a session rows, the Branch sheet, and the Rebase sheet.
+- Unit and static: `startRows` and `branchSheetRows` (the folder-missing
+  reasons included) in tests/phone-action-plan.test.ts; `StartSession`,
+  `ActionRows`, `BranchButton`, `BranchIcon`, `BranchSheet`, and the shell
+  button's off state and "No shell opened" alert in
+  tests/phone-action-screens.test.tsx; `keyboardMark` in
+  tests/phone-sideways.test.ts.
+- Added after review, in tests/phone-actions-browser.test.ts: two taps 120ms
+  apart on Open pull request, at a point where the Branch sheet's row and the
+  pull request sheet's Run overlap, leave the pull request sheet open with no
+  outcome and Run not running (with the guard set to 0 the test fails), and a
+  Run after the guard works; the demo's rebase held open (its answer is a
+  promise the test releases) shows Running… and a refused `history.back()`
+  leaves the sheet, Cancel off and `history.length` unchanged, and back closes
+  the sheet once the rebase ended; opening the Branch sheet on the Terminal
+  screen moves the focus off `#terminal-field`. Run in a sheet ignores a press
+  in the first 400ms (`runTooSoon`, in tests/phone-action-plan.test.ts), and
+  every Run tap in that file waits past it through `tapRun`. Screenshots
+  showed two faults, both fixed: the Branch button had no border, since
+  `.icon-button` sets `border: none` (the rule is `.icon-button.branch-button`
+  now), and the terminal pane's scrollbar drew over a sheet (the pane is
+  `isolation: isolate` and sheets have `z-index: 4`). A shell that arrives
+  after its Rebase sheet was cancelled no longer closes the sheet shown now;
+  it has no browser test, since the demo cannot hold a shell open after a
+  conflict. A `#` popstate (a pairing link opened in the same tab) is not
+  taken for a back gesture; no test.
+- After the review fixes: the 15 files above plus tests/phone-terminal-select-browser.test.ts,
+  tests/phone-screens-browser.test.ts, and tests/phone-commit-browser.test.ts,
+  `bun run test`: 244 pass, 0 fail (18 files). `bun run typecheck` passed. `bun
+  run check:fallow:quick` found no issues. `bunx --no-install fallow audit
+  --base origin/main` found no introduced issues in 31 changed files. Earlier
+  Fallow runs found `branchRows` exported by both action-plan.ts and
+  start-from.ts (the function is `branchSheetRows` now) and a cognitive
+  complexity of 16 in `TerminalScreen`, from one more prop, which
+  `keyboardMark` in src/phone/keyboard.ts took back out. The full suite was
+  not run.
+- Not run: a real phone. Headless Chrome does not send the phone's back
+  gesture, so the tests call `history.back()`, which fires the same
+  `popstate`, and the keyboard going away on opening the sheet was not seen.
