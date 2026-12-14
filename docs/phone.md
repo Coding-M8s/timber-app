@@ -643,7 +643,9 @@ No command text is written in `src/phone/`. The pure plan is
   setup that ended in between still starts the agent (exit 0) or holds it
   back. The page follows the setup session in the desktop's terminal
   changes on the engine it has then. Setup that exits with code 0 opens the
-  agent and clears the line. Any other end shows `describeAgentHeldBack`. If
+  agent and clears the line. Setup that ended and went on as a shell in its
+  chip (issue 885) counts by how setup ended (`endedSetup`), never by the
+  shell's own later exit. Any other end shows `describeAgentHeldBack`. If
   the engine is closed, replaced, or lost (or revoked), or the demo is left, the wait is dropped
   and the line says the agent did not start because the connection to the
   desktop closed, and to start it from the desktop. Every ending stops the

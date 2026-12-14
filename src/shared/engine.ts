@@ -1596,7 +1596,9 @@ export interface Engine {
 	 * `timberWorktreeSetup`, the worktree's setup scripts run with
 	 * `timber open --setup` instead (`worktreeSetupArguments` in
 	 * ./worktree-commands.ts), with the Timber that was found, and nothing
-	 * starts while Timber is not ready. With
+	 * starts while Timber is not ready. When setup ends by itself, the
+	 * session goes on as the person's shell in the worktree, with how setup
+	 * ended in `endedSetup` (issue 885). With
 	 * `arenaAttempt`, the attempt's agent starts with exactly the program,
 	 * folder, and environment `timber __app-arena launch` gives for it, in
 	 * the attempt's own worktree, and nothing starts for a manual attempt.

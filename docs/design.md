@@ -2179,7 +2179,8 @@ logins. The app never reads a tracker login and never signs in.
   arena attempts follow the same rule, so unlike before they are now saved
   at quit and come back as terminals in their worktrees, and an attempt
   whose chip is a shell counts as still running in the Compare dialog. Closing the chip, removing the worktree, and quitting end it as
-  before, and a Timber setup session still ends and stays. A shell that
+  before. A worktree's setup does the same (issue 885, below), and resolving
+  a paused rebase still ends and stays. A shell that
   exits later stays exited. What the agent ended with (its name, exit,
   command, and conversation) is kept on the session, for offering Resume
   later.
@@ -3199,7 +3200,22 @@ logins. The app never reads a tracker login and never signs in.
   above). The dialog closes as
   soon as the worktree exists: setup scripts run afterwards in a "Setup"
   terminal in the worktree, where they can be watched, and never hold the
-  window. `timber new` or `timber open` typed in one of the app's terminals
+  window. When setup ends by itself, the Setup chip does not go dead: the
+  same session goes on as the person's shell in the worktree's folder, as
+  an ended agent's does, so they can type at once (issue 885). What setup
+  printed stays above, followed by a dim line such as "Setup exited with
+  code 1. This is now a shell in <path>." The chip becomes a terminal and
+  keeps the name "Setup"; its tooltip says "Setup ended. Exited with code 1.
+  Now a shell". A setup that succeeded leaves a plain terminal. One that
+  failed keeps a crashed mark on its chip and row while the shell runs, and
+  raises a "Setup crashed" alert as a crashed agent does, which an exited
+  Setup chip did not do before. How setup ended stays on the session, so
+  an agent that waits for setup still starts after success and is held back
+  after failure. It counts as a terminal for the running counts and the
+  quit warning, and after a restart it comes back as a Terminal. Closing
+  the chip, removing the worktree, or quitting while setup runs ends it as
+  before, with no shell, and if the shell cannot start, the session ends as
+  before. `timber new` or `timber open` typed in one of the app's terminals
   does the same with a Timber that leaves setup to the app: the new
   worktree gets a "Setup" session first, with the workflow typed, then the
   agent or a shell, and the terminal it was typed in is free at once.
@@ -4584,7 +4600,7 @@ setup in <worktree>": one note that it runs the worktree's setup scripts
 again in a terminal of its own and that scripts not safe to run twice may
 fail, and the `timber open --setup` command in the footer. It has no
 Workflow field: it runs the repository's setup scripts with no workflow. "Run setup" starts the Setup terminal and closes the dialog; no
-agent starts. It is off with "Timber is removing this worktree." or "The
+agent starts. That Setup terminal, too, goes on as a shell once setup ends. It is off with "Timber is removing this worktree." or "The
 worktree's folder is missing.", and a primary checkout has none. The
 "Wait for setup scripts first" box under Coding assistant in Settings,
 Repository and Machine says: "In a new

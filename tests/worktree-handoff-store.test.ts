@@ -3,13 +3,15 @@ import { createMockEngine } from "../src/mainview/engine/mock";
 import { HANDOFF_NO_AGENT } from "../src/mainview/handoff-format";
 import { selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
-import type { OpenTerminalRequest } from "../src/shared/terminal";
+import type { OpenTerminalRequest, TerminalSession } from "../src/shared/terminal";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 
 const settle = async () => {
 	for (let round = 0; round < 8; round += 1) await Bun.sleep(0);
 };
 const TIMBER = "/work/timber";
+/** A session's kind, with setup that ended and went on as a shell in its chip (issue 885) told apart. */
+const kindOf = (session: TerminalSession) => session.endedSetup !== undefined ? "ended setup" : session.kind;
 
 /** The store on the mock engine, with a terminal already open in another worktree: the one `timber new` is typed in. */
 async function started() {
@@ -112,7 +114,7 @@ describe("timber new typed in an app terminal", () => {
 		expect(store.getState().tab).toBe("workspace");
 		expect(asked.map(request => [request.worktree, request.timberWorktreeSetup, request.agent])).toEqual([[handoff.worktree, {}, undefined], [handoff.worktree, undefined, "Claude Code"]]);
 		const opened = store.getState().terminals.filter(session => session.worktree === selected.id);
-		expect(opened.map(session => [session.kind, session.name])).toEqual([["timber", "Setup"], ["agent", "Claude Code"]]);
+		expect(opened.map(session => [kindOf(session), session.name])).toEqual([["ended setup", "Setup"], ["agent", "Claude Code"]]);
 		expect(store.getState().shownSessions[selected.id]).toBe(opened[1]!.id);
 		expect(takeTerminalFocus(selected.id)).toBe(true);
 		expect(store.getState().toasts).toEqual([]);
@@ -131,7 +133,7 @@ describe("timber new typed in an app terminal", () => {
 		const selected = selectedWorktree(store.getState())!.worktree;
 		expect(asked.map(request => [request.worktree, request.timberWorktreeSetup, request.agent])).toEqual([[handoff.worktree, { workflow: "review" }, undefined], [handoff.worktree, undefined, undefined]]);
 		const opened = store.getState().terminals.filter(session => session.worktree === selected.id);
-		expect(opened.map(session => [session.kind, session.name])).toEqual([["timber", "Setup"], ["terminal", opened[1]!.name]]);
+		expect(opened.map(session => [kindOf(session), session.name])).toEqual([["ended setup", "Setup"], ["terminal", opened[1]!.name]]);
 		expect(store.getState().shownSessions[selected.id]).toBe(opened[1]!.id);
 		expect(store.getState().toasts).toEqual([]);
 	});
@@ -142,7 +144,7 @@ describe("timber new typed in an app terminal", () => {
 		engine.typeTimberNew(TIMBER, "feat/setup-no-agent", true, { workflow: null });
 		await settle();
 		const selected = selectedWorktree(store.getState())!.worktree;
-		expect(store.getState().terminals.filter(session => session.worktree === selected.id).map(session => session.kind)).toEqual(["timber", "terminal"]);
+		expect(store.getState().terminals.filter(session => session.worktree === selected.id).map(kindOf)).toEqual(["ended setup", "terminal"]);
 		expect(store.getState().toasts.map(toast => toast.text)).toEqual([HANDOFF_NO_AGENT["none-saved"]]);
 	});
 

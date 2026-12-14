@@ -13,7 +13,7 @@ import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type QuitRequest, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
+	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
 	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
@@ -203,7 +203,7 @@ interface Acted {
 	pasted: string[];
 	/** The agent's name in Settings, or null. */
 	agent: string | null;
-	/** What the session was launched as: the agent's name, the workflow's, or the attempt's label. */
+	/** What the session was launched as: the agent's name, the workflow's, the attempt's label, or "Setup" for a worktree's setup. */
 	launchName: string;
 	resumable: ResumableAgent | null;
 	conversation: string | null;
@@ -585,7 +585,7 @@ export function actedOf(
 	return {
 		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", size: { cols: request.cols, rows: request.rows }, lent: null, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
-		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : "", resumable: started.resumable, conversation: started.conversation,
+		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : "", resumable: started.resumable, conversation: started.conversation,
 		renamed: parts.savedName !== null, terminalBase, restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
 		attempt: attempt != null && session.kind === "agent",
@@ -735,30 +735,9 @@ export function createMockTerminals(
 		const unsent = acted.waiting;
 		acted.waiting = null;
 		const dropped = unsent === null ? {} : { prompt: { state: "not-sent" as const, message: promptEndedMessage(acted.session.name, unsent.review ? "review" : "prompt"), ...(unsent.review ? { what: "review" as const } : {}) } };
-		// An agent or a terminal editor goes on as the person's shell in the same session, as the main process has it do.
-		if (acted.session.kind === "agent" || acted.session.kind === "editor") {
-			const endedAgent: EndedAgent = {
-				name: acted.launchName, agent: acted.agent, program: acted.session.program ?? null, resumable: acted.resumable, conversation: acted.conversation,
-				command: acted.session.command, exitCode, signal: null,
-			};
-			acted.records = createStatusRecords();
-			acted.scanner = createStatusScanner();
-			acted.agent = null;
-			acted.workflow = null;
-			acted.resumable = null;
-			acted.conversation = null;
-			acted.line = "";
-			const shell = "/bin/mock-shell";
-			print(acted, agentEndedNote(acted.launchName, endedAgent, acted.session.path));
-			const { program: _agentProgram, ...shellSession } = acted.session;
-			// Only an agent leaves its mark on the shell; an editor that quit leaves a plain shell.
-			const mark = acted.session.kind === "agent" ? { endedAgent } : {};
-			// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it.
-			const taken = [...sessions.values()].filter(other => other !== acted && other.session.worktree === acted.session.worktree).map(other => other.session.name);
-			const name = acted.session.kind === "agent" && !acted.renamed ? defaultSessionName(acted.terminalBase, taken) : acted.session.name;
-			acted.session = withWorkingSince(null, { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped }, Date.now());
-			announce({ id: acted.session.id, session: acted.session });
-			print(acted, prompt(acted));
+		// An agent, a terminal editor, or a worktree's setup goes on as the person's shell in the same session, as the main process has it do.
+		if (acted.session.kind === "agent" || acted.session.kind === "editor" || runsSetup(acted)) {
+			goOnAsShell(acted, exitCode, dropped);
 			return;
 		}
 		// What nobody runs cannot be lent columns.
@@ -766,6 +745,37 @@ export function createMockTerminals(
 		const { typed: _typedMark, phoneColumns: _lent, ...ending } = acted.session;
 		acted.session = withWorkingSince(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
+	}
+
+	/** Whether a session runs a worktree's setup, told as the main process tells it (`runsSetup` in src/bun/terminals.ts). */
+	function runsSetup(acted: Acted): boolean {
+		return acted.session.kind === "timber" && acted.launchName === WORKTREE_SETUP_SESSION_NAME;
+	}
+
+	/** Put the pretend shell in place of the program that ended, with a note, as `swapToShell` in the main process does. */
+	function goOnAsShell(acted: Acted, exitCode: number, dropped: { prompt?: PromptDelivery }): void {
+		const endedAgent: EndedAgent = {
+			name: acted.launchName, agent: acted.agent, program: acted.session.program ?? null, resumable: acted.resumable, conversation: acted.conversation,
+			command: acted.session.command, exitCode, signal: null,
+		};
+		// Only an agent leaves its mark on the shell, and setup how it ended; an editor that quit leaves a plain shell.
+		const mark = acted.session.kind === "agent" ? { endedAgent } : runsSetup(acted) ? { endedSetup: { command: acted.session.command, exitCode, signal: null } } : {};
+		acted.records = createStatusRecords();
+		acted.scanner = createStatusScanner();
+		acted.agent = null;
+		acted.workflow = null;
+		acted.resumable = null;
+		acted.conversation = null;
+		acted.line = "";
+		const shell = "/bin/mock-shell";
+		print(acted, agentEndedNote(acted.launchName, endedAgent, acted.session.path));
+		const { program: _agentProgram, ...shellSession } = acted.session;
+		// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it.
+		const taken = [...sessions.values()].filter(other => other !== acted && other.session.worktree === acted.session.worktree).map(other => other.session.name);
+		const name = acted.session.kind === "agent" && !acted.renamed ? defaultSessionName(acted.terminalBase, taken) : acted.session.name;
+		acted.session = withWorkingSince(null, { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped }, Date.now());
+		announce({ id: acted.session.id, session: acted.session });
+		print(acted, prompt(acted));
 	}
 
 	/**

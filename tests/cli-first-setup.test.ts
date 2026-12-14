@@ -134,9 +134,10 @@ describe.skipIf(realTimber === null)("a repository set up with the installed Tim
 			const result = await sessions.open({ repository: primary, worktree, cols: 100, rows: 30, timberWorktreeSetup: { workflow: "review" } });
 			if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
 			expect(result.session.path).toBe(worktree);
-			const exited = () => changes.find(change => change.id === result.session.id && change.session?.state.kind === "exited")?.session ?? null;
-			expect(await until(() => exited() !== null, 20000)).toBe(true);
-			expect(exited()!.state).toEqual({ kind: "exited", exitCode: 0, signal: null });
+			// Setup ends by itself, and the session goes on as a shell that keeps how it ended (issue 885).
+			const ended = () => changes.find(change => change.id === result.session.id && change.session?.endedSetup !== undefined)?.session ?? null;
+			expect(await until(() => ended() !== null, 20000)).toBe(true);
+			expect(ended()!.endedSetup).toMatchObject({ exitCode: 0, signal: null });
 			expect(readFileSync(join(worktree, "hook-ran"), "utf8").trim()).toBe(worktree);
 			expect(readFileSync(join(worktree, "review-ran"), "utf8").trim()).toBe(worktree);
 			// Setup touched only the linked worktree's own files: the primary checkout, its refs, and its index are as they were.

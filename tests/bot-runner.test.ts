@@ -633,7 +633,8 @@ describe("the runner in the store, over the mock engine", () => {
 		clock.advance(0);
 		await until(() => linksOf(engine).some(link => link.started), "the agent started");
 		await until(() => sessionsIn(store, linksOf(engine)[0]!.worktree).length === 2, "both sessions are listed");
-		expect(sessionsIn(store, linksOf(engine)[0]!.worktree).map(session => session.kind)).toEqual(["timber", "agent"]);
+		// Setup ran first, and went on as a shell once it ended (issue 885).
+		expect(sessionsIn(store, linksOf(engine)[0]!.worktree).map(session => session.endedSetup !== undefined ? "setup" : session.kind)).toEqual(["setup", "agent"]);
 		stop();
 	});
 

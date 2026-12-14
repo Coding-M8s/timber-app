@@ -14,6 +14,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import { createSubmission } from "../src/mainview/store/submission";
 import type { NewWorktreeRequest, OpenWorktreeRequest } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
+import type { TerminalSession } from "../src/shared/terminal";
 import { newWorktreeArguments } from "../src/shared/worktree-commands";
 
 const settle = () => Bun.sleep(0);
@@ -199,11 +200,14 @@ describe("the command in the footer", () => {
 	});
 });
 
+/** What a session ran: setup's Timber command also once it went on as a shell (issue 885), or the session's command. */
+const ranCommand = (session: TerminalSession) => session.endedSetup?.command ?? session.command;
+
 /** The commands of the sessions started in the app, in the order they started. */
 async function sessionCommands(store: ReturnType<typeof createAppStore>): Promise<string[]> {
 	// The sessions start one after the other, without the dialog waiting for them.
 	await Bun.sleep(10);
-	return store.getState().terminals.map(session => session.command);
+	return store.getState().terminals.map(ranCommand);
 }
 
 describe("the Setup session passes the workflow again, because Timber does not remember it", () => {
@@ -531,7 +535,7 @@ describe("a workflow that sets the agent", () => {
 		model.edit({ name: "feat/login", workflow: "review" });
 		expect(await submit()).toBe(true);
 		await sessionCommands(store);
-		expect(store.getState().terminals.map(session => [session.name, session.command])).toEqual([
+		expect(store.getState().terminals.map(session => [session.name, ranCommand(session)])).toEqual([
 			["Setup", expect.stringContaining("timber open --setup --workflow review")],
 			["review", "/usr/local/bin/codex --fresh"],
 		]);
@@ -579,7 +583,7 @@ describe("a workflow that sets the agent", () => {
 		model.edit({ name: "feat/login", workflow: "explore" });
 		expect(await submit()).toBe(true);
 		await sessionCommands(store);
-		expect(store.getState().terminals.map(session => [session.name, session.command])).toEqual([
+		expect(store.getState().terminals.map(session => [session.name, ranCommand(session)])).toEqual([
 			["Setup", expect.stringContaining("timber open --setup --workflow explore")],
 			["explore", "/usr/local/bin/claude --resume"],
 		]);
@@ -590,7 +594,7 @@ describe("a workflow that sets the agent", () => {
 		model.edit({ name: "feat/login", workflow: "explore" });
 		expect(await submit()).toBe(true);
 		await sessionCommands(store);
-		expect(store.getState().terminals.map(session => [session.name, session.command])).toEqual([
+		expect(store.getState().terminals.map(session => [session.name, ranCommand(session)])).toEqual([
 			["Setup", expect.stringContaining("timber open --setup --workflow explore")],
 			["Codex", "/usr/local/bin/codex"],
 		]);
@@ -612,9 +616,10 @@ describe("a workflow that sets the agent", () => {
 		model.edit({ name: "feat/login", workflow: "review" });
 		expect(await submit()).toBe(true);
 		await sessionCommands(store);
-		expect(store.getState().terminals.map(session => [session.name, session.state])).toEqual([
-			["Setup", { kind: "exited", exitCode: 1, signal: null }],
-			["review", { kind: "running" }],
+		// Setup went on as a shell, and keeps how it failed (issue 885).
+		expect(store.getState().terminals.map(session => [session.name, session.kind, session.state.kind, session.endedSetup?.exitCode])).toEqual([
+			["Setup", "terminal", "running", 1],
+			["review", "agent", "running", undefined],
 		]);
 	});
 

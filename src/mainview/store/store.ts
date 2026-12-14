@@ -112,7 +112,7 @@ import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import { requestedWorkflowAgentLabel } from "../agent-format";
-import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackground, sessionAgentLabel, setupWaitReason } from "../setup-format";
+import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackground, sessionAgentLabel, setupExitOf, setupWaitReason } from "../setup-format";
 import { describeArenaAgentsNotStarted } from "../arena-format";
 import { type SetupWait, agentStartsByItself, readEffectiveWith, setupWaitOf, waitsForSetup } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
@@ -1603,6 +1603,16 @@ const OFF_WHILE_REMOVING: ReadonlySet<DialogRequest["kind"]> = new Set(["adopt-w
 
 function offWhileRemoving(request: DialogRequest): request is Extract<DialogRequest, { kind: "adopt-worktree" | "done-worktree" | "rebase-worktree" | "set-base" | "sync-action" }> {
 	return OFF_WHILE_REMOVING.has(request.kind);
+}
+
+/**
+ * Whether a change heard before the sessions were listed stops a Timber
+ * session, `session` as last known: it ended or was closed, or setup went on
+ * as a shell (`endedSetup`, issue 885).
+ */
+function stopsTimberSession(session: TerminalSession | undefined, change: TerminalChange): boolean {
+	if (change.session?.endedSetup !== undefined) return true;
+	return session?.kind === "timber" && (change.session === null || change.session.state.kind !== "running");
 }
 
 export function createAppStore(engine: Engine, schedule: Schedule = scheduleWithTimer): AppStore {
@@ -5752,8 +5762,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return false;
 		}
 		// A session that already ended while this answer was on its way stays ended, so an agent waiting for setup hears it.
+		// Setup that went on as a shell meanwhile (issue 885) is newer than this answer, which still says setup runs.
 		const known = state.terminals.find(candidate => candidate.id === session.id);
-		const kept = known?.state.kind === "exited" ? { ...session, state: known.state } : session;
+		const kept = known?.endedSetup !== undefined ? known : known?.state.kind === "exited" ? { ...session, state: known.state } : session;
 		update({
 			terminals: withTerminal(state.terminals, session.id, kept),
 			// What it printed while this answer was on its way counts as seen.
@@ -6432,7 +6443,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function setupEnded(id: string): Promise<number | null | undefined> {
 		const session = state.terminals.find(candidate => candidate.id === id);
 		if (session === undefined) return Promise.resolve(undefined);
-		if (session.state.kind === "exited") return Promise.resolve(session.state.exitCode);
+		const exit = setupExitOf(session);
+		if (exit !== undefined) return Promise.resolve(exit);
 		return new Promise(resolve => {
 			const waiting = setupEndings.get(id) ?? [];
 			setupEndings.set(id, [...waiting, resolve]);
@@ -6441,14 +6453,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/**
 	 * Whether this change stops a Timber session, such as setup or resolving a rebase, given the
-	 * sessions known before it: the session ended, or it was closed while it
-	 * ran. What it did shows only in the repositories, never in how it ended.
+	 * sessions known before it: the session ended, went on as a shell (issue 885), or was closed while it
+	 * ran. What it did shows only in the repositories, never in how it ended. Judged by the session
+	 * before the change, so later changes of the shell setup left do not count again.
 	 */
 	function timberSessionStopped(known: readonly TerminalSession[], change: TerminalChange): boolean {
 		const before = known.find(session => session.id === change.id);
-		const session = change.session ?? before;
+		// Setup heard first as the shell it went on as, before the answer of its start arrived.
+		if (before === undefined && change.session?.endedSetup !== undefined) return true;
+		const session = before ?? change.session;
 		if (session?.kind !== "timber" || before?.state.kind === "exited") return false;
-		return change.session === null || change.session.state.kind !== "running";
+		return change.session === null || change.session.state.kind !== "running" || change.session.kind !== "timber";
 	}
 
 	async function closeTerminal(id: string): Promise<void> {
@@ -6662,9 +6677,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** An agent waiting for this setup session hears how it ended: its exit code, or null when it was closed or a signal stopped it. */
 	function settleSetupEnding(change: TerminalChange): void {
 		const waiting = setupEndings.get(change.id);
-		if (waiting === undefined || change.session?.state.kind === "running") return;
+		// Setup that went on as a shell ended too (`endedSetup`, issue 885).
+		const exit = change.session === null ? null : setupExitOf(change.session);
+		if (waiting === undefined || exit === undefined) return;
 		setupEndings.delete(change.id);
-		const exit = change.session?.state.kind === "exited" ? change.session.state.exitCode : null;
 		for (const resolve of waiting) resolve(exit);
 	}
 
@@ -6732,7 +6748,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		for (const change of changes) {
 			// The list may already hold the session as it ended, so any ending heard meanwhile counts.
 			const session = change.session ?? terminals.find(candidate => candidate.id === change.id);
-			stopped ||= session?.kind === "timber" && (change.session === null || change.session.state.kind !== "running");
+			stopped ||= stopsTimberSession(session, change);
 			terminals = withTerminal(terminals, change.id, change.session);
 		}
 		update({ terminals, unseenSessions: state.unseenSessions.filter(id => terminals.some(session => session.id === id)) });

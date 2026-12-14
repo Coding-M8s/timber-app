@@ -11,6 +11,7 @@ import { type SavedTyped, parseSavedSessions } from "../src/shared/saved-session
 import { typedAgent } from "../src/shared/typed-agent";
 import type { ConversationStore } from "../src/shared/agent-registry";
 import { type AgentLaunch, OTHER_TERMINAL_VARIABLES, PART_LIMIT, type TerminalDependencies, type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
+import { startPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE } from "../src/shared/agent-review-setting";
 import type { AgentSetting } from "../src/shared/agent";
 import type { Repository } from "../src/shared/model";
@@ -1643,19 +1644,53 @@ sleep 5
 				expect(await until(() => !alive(pid))).toBe(true);
 			});
 
-			test("never happens to a Timber command, which stays exited", async () => {
+			/** A pretend Timber that prints and exits with 2, whatever it is asked to run. */
+			function failingTimber(): NonNullable<TerminalDependencies["timber"]> {
 				const bin = join(root, "setup bin");
 				mkdirSync(bin, { recursive: true });
 				const timber = join(bin, "timber");
 				writeFileSync(timber, "#!/bin/sh\necho setup-out\nexit 2\n");
 				chmodSync(timber, 0o755);
-				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber, version: "0.1.1" }) });
+				return async () => ({ state: "ready", source: "path", path: timber, version: "0.5.0" });
+			}
+
+			test("happens to a worktree's setup too, which keeps its name and how it ended, not an agent's mark (issue 885)", async () => {
+				startWithAgents({ timber: failingTimber() });
 				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberWorktreeSetup: {} });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(await until(() => sessions.list()[0]?.endedSetup !== undefined)).toBe(true);
+				expect(sessions.list()[0]).toMatchObject({ id: result.session.id, kind: "terminal", name: "Setup", state: { kind: "running" }, endedSetup: { command: result.session.command, exitCode: 2, signal: null } });
+				expect(sessions.list()[0]!.endedAgent).toBeUndefined();
+				// It counts as a running terminal, and is saved as one with no name of its own, so a restart brings it back as a Terminal.
+				expect(sessions.running()).toEqual([expect.objectContaining({ id: result.session.id, kind: "terminal", name: null })]);
+			});
+
+			test("never happens to another Timber command, such as resolving a rebase, which stays exited", async () => {
+				startWithAgents({ timber: failingTimber(), rebasePaused: async () => true });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} });
 				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
 				expect(await until(() => sessions.list()[0]?.state.kind === "exited")).toBe(true);
 				await Bun.sleep(300);
 				expect(sessions.list()[0]).toMatchObject({ kind: "timber", state: { kind: "exited", exitCode: 2 } });
-				expect(sessions.list()[0]!.endedAgent).toBeUndefined();
+				expect(sessions.list()[0]!.endedSetup).toBeUndefined();
+			});
+
+			test("leaves setup ended as before when the shell cannot start", async () => {
+				const real = startPseudoTerminal(process.platform)!;
+				let starts = 0;
+				startWithAgents({
+					timber: failingTimber(),
+					startTerminal: options => {
+						starts += 1;
+						if (starts > 1) throw new Error("No shell here");
+						return real(options);
+					},
+				});
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberWorktreeSetup: {} });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(await until(() => sessions.list()[0]?.state.kind === "exited")).toBe(true);
+				expect(sessions.list()[0]).toMatchObject({ kind: "timber", name: "Setup", state: { kind: "exited", exitCode: 2 } });
+				expect(sessions.list()[0]!.endedSetup).toBeUndefined();
 			});
 		});
 

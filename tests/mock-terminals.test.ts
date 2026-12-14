@@ -403,3 +403,48 @@ describe("actedOf", () => {
 		expect(actedOf(session, base, parts({ chop: command }), none, null, "Terminal")).toMatchObject({ launchName: "", waiting: null });
 	});
 });
+
+describe("a worktree's setup that ends by itself goes on as a shell (issue 885)", () => {
+	const ready = () => ({ state: "ready" as const, source: "path" as const, path: "/usr/local/bin/timber", version: "0.5.0" });
+	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, ready);
+	const listed = async (mock: ReturnType<typeof terminals>, id: string) => (await mock.listTerminals()).find(session => session.id === id);
+
+	for (const exitCode of [0, 1]) {
+		test(`with exit code ${exitCode}: the same chip, named Setup, is a shell in the worktree with setup's output above`, async () => {
+			const mock = terminals();
+			mock.endWorktreeSetups(exitCode);
+			const result = await mock.openTerminal(asked({ timberWorktreeSetup: {} }));
+			if (result.outcome !== "opened") throw new Error("not opened");
+			const { id, command: setupCommand } = result.session;
+			expect(result.session.kind).toBe("timber");
+			await Bun.sleep(20);
+			expect(await listed(mock, id)).toMatchObject({ kind: "terminal", name: "Setup", path: worktree.path, shell: "/bin/mock-shell", state: { kind: "running" }, endedSetup: { command: setupCommand, exitCode, signal: null } });
+			expect((await listed(mock, id))!.endedAgent).toBeUndefined();
+			const printed = (await mock.readTerminal(id))!.data;
+			expect(printed.indexOf("A pretend setup")).toBeLessThan(printed.indexOf(`Setup exited with code ${exitCode}. This is now a shell in ${worktree.path}.`));
+			// A shell that exits later stays exited, with no second shell, and keeps how setup ended.
+			mock.endTerminal(id, 4);
+			await Bun.sleep(20);
+			expect(await listed(mock, id)).toMatchObject({ kind: "terminal", state: { kind: "exited", exitCode: 4 }, endedSetup: { exitCode } });
+		});
+	}
+
+	test("setup closed while it runs is gone, with no shell after it", async () => {
+		const mock = terminals();
+		mock.endWorktreeSetups(null);
+		const result = await mock.openTerminal(asked({ timberWorktreeSetup: {} }));
+		if (result.outcome !== "opened") throw new Error("not opened");
+		await mock.closeTerminal(result.session.id);
+		await Bun.sleep(20);
+		expect(await listed(mock, result.session.id)).toBeUndefined();
+	});
+
+	test("resolving a paused rebase, the other Timber command, stays ended", async () => {
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, ready, undefined, undefined, undefined, { rebasePaused: () => true });
+		const result = await mock.openTerminal(asked({ timberRebaseResolve: {} }));
+		if (result.outcome !== "opened") throw new Error("not opened");
+		mock.endTerminal(result.session.id, 2);
+		await Bun.sleep(20);
+		expect(await listed(mock, result.session.id)).toMatchObject({ kind: "timber", state: { kind: "exited", exitCode: 2 } });
+	});
+});

@@ -1,6 +1,6 @@
-import { type AgentBrand, type ShownStatus, agentBrand, describeNotableChildren, describeSessionState, describeSessionStatus, hasStatusMark, statusName, sessionInitials, shortMessage, shownStatus, urgencyRank } from "../shared/session-status";
+import { type AgentBrand, type ShownStatus, agentBrand, describeNotableChildren, describeSessionState, describeSessionStatus, endedProgram, hasStatusMark, statusName, sessionInitials, shortMessage, shownStatus, urgencyRank } from "../shared/session-status";
 import { agentById } from "../shared/agent-registry";
-import { type EndedAgent, type TerminalSession, describeAgentExit, describeTerminalExit, sessionKindName } from "../shared/terminal";
+import { type EndedSetup, type TerminalSession, WORKTREE_SETUP_SESSION_NAME, describeAgentExit, describeTerminalExit, sessionKindName } from "../shared/terminal";
 import { type SeenStatuses, isSeen } from "./seen-status";
 import { type RowReview, type RowSubagents, describeReview, describeSubagents } from "./row-activity-format";
 import { type Chord, type ChordKeys, DEFAULT_SHORTCUTS, matchesChord } from "../shared/shortcuts";
@@ -181,7 +181,7 @@ export function shortExit(state: TerminalSession["state"]): string | null {
  * on the person. A session with a status mark says its status, such as
  * "Needs you: approval"; another says whether it runs or how it ended.
  */
-export function describeTerminalState(session: Pick<TerminalSession, "state"> & Partial<Pick<TerminalSession, "kind" | "status" | "children" | "prompt" | "endedAgent">>): string {
+export function describeTerminalState(session: Pick<TerminalSession, "state"> & Partial<Pick<TerminalSession, "kind" | "status" | "children" | "prompt" | "endedAgent" | "endedSetup">>): string {
 	const waiting = pendingPromptWords(session);
 	if (waiting !== null) return waiting;
 	if (session.kind !== undefined && session.status !== undefined) {
@@ -192,8 +192,8 @@ export function describeTerminalState(session: Pick<TerminalSession, "state"> & 
 }
 
 /** A session as the status helpers read it: its children always listed, and how its agent ended only when it did. */
-function statusSession(session: Pick<TerminalSession, "kind" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>): Pick<TerminalSession, "kind" | "state" | "status" | "children"> & Partial<Pick<TerminalSession, "endedAgent">> {
-	return { kind: session.kind, state: session.state, status: session.status, children: session.children ?? [], ...(session.endedAgent ? { endedAgent: session.endedAgent } : {}) };
+function statusSession(session: Pick<TerminalSession, "kind" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent" | "endedSetup">>): Pick<TerminalSession, "kind" | "state" | "status" | "children"> & Partial<Pick<TerminalSession, "endedAgent" | "endedSetup">> {
+	return { kind: session.kind, state: session.state, status: session.status, children: session.children ?? [], ...(session.endedAgent ? { endedAgent: session.endedAgent } : {}), ...(session.endedSetup ? { endedSetup: session.endedSetup } : {}) };
 }
 
 /** What a running agent still waiting to be ready for its prompt chop or review says, or null when it is not waiting. */
@@ -209,7 +209,8 @@ export function markedStateWords(full: ReturnType<typeof statusSession>): string
 	const status = shownStatus(full);
 	// How it ended is said in the same words as for any session, so a crash names its code.
 	if (status.kind === "crashed" && full.state.kind === "exited") return `Crashed. ${describeTerminalExit(full.state)}`;
-	if (status.kind === "crashed" && full.endedAgent !== undefined) return `Crashed. ${describeAgentExit(full.endedAgent)}`;
+	const ended = endedProgram(full);
+	if (status.kind === "crashed" && ended !== undefined) return `Crashed. ${describeAgentExit(ended)}`;
 	// No count here: this is a live region, and a count would be spoken at every change of the children.
 	return describeSessionState(full);
 }
@@ -236,20 +237,20 @@ export function sessionKindMark(kind: TerminalSession["kind"]): string {
  * it ended, whether the person has seen its status, and whether it printed
  * since it was last on screen. The same words are the chip's tooltip.
  */
-export function describeSessionChip(session: Pick<TerminalSession, "kind" | "name" | "state" | "shell"> & Partial<Pick<TerminalSession, "status" | "children" | "endedAgent" | "typed">>, unseen: boolean, seen = false): string {
+export function describeSessionChip(session: Pick<TerminalSession, "kind" | "name" | "state" | "shell"> & Partial<Pick<TerminalSession, "status" | "children" | "endedAgent" | "endedSetup" | "typed">>, unseen: boolean, seen = false): string {
 	const running = typedAgentName(session);
 	const parts = [`${sessionKindName(session.kind)}, ${shellName(session.shell)}${running === null ? "" : `, running ${running}`}`];
 	const status = session.status === undefined ? null : statusSession({ ...session, status: session.status });
-	const ended = session.state.kind === "running" ? session.endedAgent : undefined;
-	// A shell that took over from an agent says so, in the words the agent's end has everywhere else.
-	if (ended !== undefined) parts.push(`${ended.name} ended`, describeAgentExit(ended), "Now a shell");
+	const ended = session.state.kind === "running" ? endedProgram(session) : undefined;
+	// A shell that took over from an agent or setup says so, in the words the agent's end has everywhere else.
+	if (ended !== undefined) parts.push(`${session.endedAgent?.name ?? WORKTREE_SETUP_SESSION_NAME} ended`, describeAgentExit(ended), "Now a shell");
 	parts.push(...chipStatusParts(session.state, status, ended, seen));
 	if (unseen) parts.push("New output since you last looked");
 	return parts.join(". ");
 }
 
 /** The chip's words for its status, after its kind and how its agent ended: what a running session reports, or how an ended one ended. */
-export function chipStatusParts(state: TerminalSession["state"], status: ReturnType<typeof statusSession> | null, ended: EndedAgent | undefined, seen: boolean): string[] {
+export function chipStatusParts(state: TerminalSession["state"], status: ReturnType<typeof statusSession> | null, ended: Pick<EndedSetup, "exitCode" | "signal"> | undefined, seen: boolean): string[] {
 	if (status !== null && hasStatusMark(status) && state.kind === "running") return runningStatusParts(status, ended, seen);
 	if (status !== null && hasStatusMark(status) && shownStatus(status).kind === "crashed" && state.kind === "exited") {
 		return [seen ? `Crashed, seen. ${describeTerminalExit(state)}` : `Crashed. ${describeTerminalExit(state)}`];
@@ -258,7 +259,7 @@ export function chipStatusParts(state: TerminalSession["state"], status: ReturnT
 }
 
 /** What a running session with a status mark reports: its status, what the program said, and its children that need saying. */
-function runningStatusParts(status: ReturnType<typeof statusSession>, ended: EndedAgent | undefined, seen: boolean): string[] {
+function runningStatusParts(status: ReturnType<typeof statusSession>, ended: Pick<EndedSetup, "exitCode" | "signal"> | undefined, seen: boolean): string[] {
 	const parts: string[] = [];
 	// A running agent that never reported says nothing more, as before the protocol. The end of an agent was said just above.
 	const shown = shownStatus(status);

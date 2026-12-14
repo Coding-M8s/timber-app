@@ -309,6 +309,24 @@ describe("watching a session and following setup", () => {
 		expect(listeners.size).toBe(0);
 	});
 
+	test("setup that went on as a shell ends the wait with its own code, and the shell's later changes do not (issue 885)", async () => {
+		const shell = (exitCode: number) => ({ ...session("setup"), kind: "terminal", endedSetup: { command: "timber open --setup", exitCode, signal: null } } as TerminalSession);
+		const passed = await waitingFor();
+		passed.emit({ id: "setup", session: shell(0) });
+		await Bun.sleep(5);
+		expect(passed.calls.at(-1)).toBe("agent:Codex");
+		expect(passed.listeners.size).toBe(0);
+		const failed = await waitingFor();
+		failed.emit({ id: "setup", session: shell(1) });
+		expect(failed.lines.at(-1)).toEqual([describeAgentHeldBack("Codex", "new", "setup ended with exit code 1")]);
+		expect(failed.calls).not.toContain("agent:Codex");
+		// Setup that already went on as a shell when the watch starts answers at once.
+		const { engine } = fake(succeeded());
+		const ends: (number | null)[] = [];
+		watchSession(engine, shell(2), code => ends.push(code));
+		expect(ends).toEqual([2]);
+	});
+
 	test("setup exiting 1 or closed holds the agent back with the desktop's words", async () => {
 		for (const [end, reason] of [[1, "setup ended with exit code 1"], [null, "setup was closed or stopped before it finished"]] as const) {
 			const { calls, emit, lines, listeners } = await waitingFor();
