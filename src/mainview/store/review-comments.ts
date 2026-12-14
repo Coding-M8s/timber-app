@@ -1,6 +1,6 @@
 import type { Engine } from "../../shared/engine";
 import type { Worktree } from "../../shared/model";
-import { type PullRequestList, pullRequestOf } from "../../shared/pull-requests";
+import { type PullRequestList, knownWithoutPullRequest } from "../../shared/pull-requests";
 import type { CommentsRead } from "../review-comments-format";
 
 /*
@@ -17,18 +17,6 @@ export interface ReviewCommentsHost {
 	worktreeOf(repositoryPath: string, worktreeId: string): Worktree | null;
 	/** What to say when the engine did not answer about `what`. */
 	unheard(what: string, error: unknown): string;
-}
-
-/**
- * Whether the pull request list already says the worktree has no open pull
- * request, so there is nothing to read. Not known, or failed, is not a no:
- * Timber is asked then, and says itself.
- */
-export function knownWithoutPullRequest(list: PullRequestList | undefined, worktree: Pick<Worktree, "path">): boolean {
-	const entry = pullRequestOf(list, worktree.path);
-	if (entry === null) return false;
-	if (entry.outcome === "none") return true;
-	return entry.outcome === "found" && entry.pullRequest.state !== "open" && entry.pullRequest.state !== "draft";
 }
 
 /**

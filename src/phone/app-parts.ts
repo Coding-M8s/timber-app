@@ -210,10 +210,11 @@ export function settledRead(now: { id: string; done: boolean } | null, id: strin
 }
 
 /** The worktree screen's worktree and what keys its page, or null when the page is not on one or its worktree is not listed. */
-export function shownWorktree(repositories: readonly Repository[] | null, screen: { name: string; id?: string; session?: string | undefined }): { repository: Repository; worktree: Worktree; session: string | undefined; key: string } | null {
+export function shownWorktree(repositories: readonly Repository[] | null, screen: { name: string; id?: string; session?: string | undefined; tab?: "pull-request" | undefined }): { repository: Repository; worktree: Worktree; session: string | undefined; tab: "pull-request" | undefined; key: string } | null {
 	const found = screen.name === "worktree" ? findWorktree(repositories, screen.id ?? "") : null;
 	if (found === null) return null;
-	return { ...found, session: screen.session, key: `${found.worktree.id}\0${screen.session ?? ""}` };
+	// The tab is in the key, so a worktree opened on its pull request mounts afresh, with that tab chosen.
+	return { ...found, session: screen.session, tab: screen.tab, key: `${found.worktree.id}\0${screen.session ?? ""}\0${screen.tab ?? ""}` };
 }
 
 /** Whether the screen of this name has a header, whose surface the status bar's color follows. Welcome and Confirm have none. */

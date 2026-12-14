@@ -1,7 +1,13 @@
 import { type ReactNode, useCallback, useState } from "react";
 import { type LinkStep, linkStepFor } from "../../shared/desktop-address";
 import type { TappedLink } from "../terminal-select";
-import { openWebLink } from "./WorkspaceRows";
+import { webLink } from "../../shared/terminal";
+
+/** Open a web address in a new tab. The page cannot open anything else, and `javascript:` opens nothing. */
+function openWebLink(url: string): void {
+	const safe = webLink(url);
+	if (safe !== null) window.open(safe, "_blank", "noopener,noreferrer");
+}
 
 type AskedLink = Extract<LinkStep, { kind: "desktop" | "hidden" }>;
 

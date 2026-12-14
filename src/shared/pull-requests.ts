@@ -303,3 +303,15 @@ export function pullRequestOf(list: PullRequestList | undefined, path: string): 
 	if (!list?.ok) return null;
 	return list.worktrees.find(entry => entry.path === path) ?? null;
 }
+
+/**
+ * Whether the pull request list already says the worktree has no open pull
+ * request, so there is nothing to read. Not known, or failed, is not a no:
+ * Timber is asked then, and says itself.
+ */
+export function knownWithoutPullRequest(list: PullRequestList | undefined, worktree: { path: string }): boolean {
+	const entry = pullRequestOf(list, worktree.path);
+	if (entry === null) return false;
+	if (entry.outcome === "none") return true;
+	return entry.outcome === "found" && entry.pullRequest.state !== "open" && entry.pullRequest.state !== "draft";
+}

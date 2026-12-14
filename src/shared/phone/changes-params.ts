@@ -1,3 +1,9 @@
+import type { IssueDetailsRequest } from "../issue-details";
+import { isIssueKeyOf } from "../issue-statuses";
+import type { IssueRequest } from "../issues";
+import type { IssueTracker } from "../model";
+import type { PullRequestCommentsRequest } from "../pull-request-comments";
+import { ISSUE_TRACKERS } from "../timber-ls";
 import type { ChangeArea, Comparison, FileChangeTarget, FileChangesRequest, FileDiffRequest } from "../file-changes";
 
 /**
@@ -34,6 +40,31 @@ export function readChangesParams(params: unknown): FileChangesRequest {
 	const { compare } = params;
 	if (compare !== "base" && compare !== "uncommitted") throw new Error("A phone may only compare with the base or the last commit (compare: base or uncommitted).");
 	return { repository, worktree, compare };
+}
+
+/**
+ * A request that names a repository and one of its worktrees, as the pull request comments' and the linked issue's
+ * reads do: both text and not empty, and nothing else passed on. Throws when it is not exactly that.
+ */
+export function readWorktreeRequestParams(params: unknown): PullRequestCommentsRequest & IssueRequest {
+	if (!isRecord(params)) throw new Error("The request needs repository and worktree.");
+	const repository = text(params, "repository");
+	const worktree = text(params, "worktree");
+	if (repository === "") throw new Error("The request needs repository as text that is not empty.");
+	if (worktree === "") throw new Error("The request needs worktree as text that is not empty.");
+	return { repository, worktree };
+}
+
+/** The request for an issue's details: a repository, one of the three trackers, and a key of that tracker's shape. Throws when it is not exactly that. */
+export function readIssueDetailsParams(params: unknown): IssueDetailsRequest {
+	if (!isRecord(params)) throw new Error("The request needs repository, tracker, and key.");
+	const repository = text(params, "repository");
+	if (repository === "") throw new Error("The request needs repository as text that is not empty.");
+	const tracker = text(params, "tracker");
+	if (!(ISSUE_TRACKERS as readonly string[]).includes(tracker)) throw new Error("The request needs tracker as github, jira, or linear.");
+	const key = text(params, "key");
+	if (!isIssueKeyOf(tracker as IssueTracker, key)) throw new Error("The request needs key in the shape of that tracker's issue keys.");
+	return { repository, tracker: tracker as IssueTracker, key };
 }
 
 /** The request for the diff of one listed file. Throws when it is not exactly that. */

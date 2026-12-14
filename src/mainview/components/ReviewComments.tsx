@@ -5,7 +5,7 @@ import type { PullRequestComment } from "../../shared/pull-request-comments";
 import { notableLine } from "../../shared/review";
 import { describeCommentTime } from "../issue-details-format";
 import {
-	type CommentThread, NOT_ON_A_LINE, describeAuthor, describeBody, describeCommentsState, describeRefreshCommand, describeWrittenOn, notedLineOf, speakCommentCount, threadNoteText,
+	type CommentThread, NOT_ON_A_LINE, OUTDATED, RESOLVED, describeAuthor, describeBody, describeCommentsState, describeRefreshCommand, describeThreadLabel, describeWrittenOn, notedLineOf, speakCommentCount, threadNoteText,
 } from "../review-comments-format";
 import { useAppState, useStore } from "../store/react";
 
@@ -102,12 +102,12 @@ export function CommentThreadBox({ thread, noting, heading }: { thread: CommentT
 	const line = noting?.line;
 	const canNote = noting != null && line != null && notableLine(line);
 	return (
-		<div className="diff-note review-thread" aria-label={`Review comment from ${describeAuthor(root)}`}>
+		<div className="diff-note review-thread" aria-label={describeThreadLabel(thread)}>
 			<p className="review-thread-from">
 				Pull request comment
 				{heading !== undefined && <span className="review-thread-where"> · {heading}</span>}
-				{root.outdated && <span className="review-thread-flag"> · <span className="note-outdated">outdated</span></span>}
-				{root.resolved === true && <span className="review-thread-resolved"> · resolved</span>}
+				{root.outdated && <span className="review-thread-flag"> · <span className="note-outdated">{OUTDATED}</span></span>}
+				{root.resolved === true && <span className="review-thread-resolved"> · {RESOLVED}</span>}
 			</p>
 			<ul className="review-comments">
 				<CommentItem comment={root} now={now} />

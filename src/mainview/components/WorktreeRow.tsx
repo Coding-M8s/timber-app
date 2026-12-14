@@ -14,7 +14,7 @@ import { useTagStyle } from "../tag-style";
 import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag";
 import { AgentIcon } from "./AgentIcon";
 import { EditingMark, LensGlyph, ReviewMark, SubagentsMark } from "./ActivityMarks";
-import { describeOpenPullRequest } from "../pull-request-format";
+import { describeOpenPullRequest, pullRequestLabel } from "../pull-request-format";
 import { type RowLead, describeRowLead, markersBesideLead } from "../row-lead-format";
 import { type RowProgress, describeRowProgress, pullRequestStateWord } from "../row-progress-format";
 import { ProgressMark } from "./ProgressMark";
@@ -94,9 +94,11 @@ export function OutArrow() {
  * state's sentence as its tooltip. Another worktree's pull request leads its
  * second line instead (see RowLeadPart). The number is a real button because it sits on the row's second
  * line, outside the row's own button. Without a way to open it, the number
- * and word are one marker, as any other.
+ * and word are one marker, as any other. `inApp` is for the phone (issue
+ * 819): the button opens the pull request in the app, so it has no arrow, no
+ * tooltip, and no word about the browser.
  */
-export function PullRequestMarker({ marker, pull, host, progress, onOpen }: { marker: RowMarker; pull: PullRequest; host: PullRequestHost | undefined; progress: RowProgress | null; onOpen: ((url: string) => void) | undefined }) {
+export function PullRequestMarker({ marker, pull, host, progress, onOpen, inApp = false }: { marker: RowMarker; pull: PullRequest; host: PullRequestHost | undefined; progress: RowProgress | null; onOpen: ((url: string) => void) | undefined; inApp?: boolean }) {
 	const word = pullRequestStateWord(pull.state, progress);
 	if (onOpen === undefined) return <Marker marker={{ ...marker, text: word === null ? `#${pull.number}` : `#${pull.number} ${word}` }} />;
 	const open = describeOpenPullRequest(pull, host);
@@ -104,9 +106,9 @@ export function PullRequestMarker({ marker, pull, host, progress, onOpen }: { ma
 		<span className={`${markerClass[marker.kind]} row-pull`}>
 			<button
 				type="button"
-				className="row-pull-link"
-				aria-label={open}
-				title={`${open}.`}
+				className={inApp ? "row-pull-link in-app" : "row-pull-link"}
+				aria-label={inApp ? pullRequestLabel(pull.number) : open}
+				title={inApp ? undefined : `${open}.`}
 				onClick={event => {
 					// Opening it does not also select the worktree, as a click elsewhere on the line does.
 					event.stopPropagation();
@@ -114,7 +116,7 @@ export function PullRequestMarker({ marker, pull, host, progress, onOpen }: { ma
 				}}
 			>
 				#{pull.number}
-				<OutArrow />
+				{!inApp && <OutArrow />}
 			</button>
 			{word !== null && <span className="row-pull-state" title={marker.tooltip} aria-hidden="true">{word}</span>}
 		</span>
@@ -493,11 +495,11 @@ export function markersAt(look: Pick<RowLook, "shown" | "replaced">, place: RowM
 }
 
 /** The markers of a look at `place`, drawn: the primary checkout's pull request with its button when `onOpen` can open it. The phone's rows draw theirs with it too. */
-export function drawMarkers(look: RowLook, place: RowMarker["place"], host: PullRequestHost | undefined, onOpen: ((url: string) => void) | undefined, replaced: ReadonlySet<RowMarkerKind> = look.replaced) {
+export function drawMarkers(look: RowLook, place: RowMarker["place"], host: PullRequestHost | undefined, onOpen: ((url: string) => void) | undefined, replaced: ReadonlySet<RowMarkerKind> = look.replaced, inApp = false) {
 	const { pullMarker, progress } = look;
 	return markersAt(look, place, replaced).map(marker =>
 		marker.kind === "pull-request" && pullMarker !== null
-			? <PullRequestMarker key={marker.kind} marker={marker} pull={pullMarker} host={host} progress={progress} onOpen={onOpen} />
+			? <PullRequestMarker key={marker.kind} marker={marker} pull={pullMarker} host={host} progress={progress} onOpen={onOpen} inApp={inApp} />
 			: <Marker key={marker.kind} marker={marker} />);
 }
 

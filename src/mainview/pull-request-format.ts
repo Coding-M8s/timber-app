@@ -11,6 +11,9 @@ import type { RowMarker, RowMarkerKind } from "./format";
  * host said, they are GitHub's, as before Bitbucket.
  */
 
+/** What a pull request is called by its number, wherever the app names it without a title: `Pull request #42`. */
+export const pullRequestLabel = (number: number): string => `Pull request #${number}`;
+
 /** The host by name, for the person. */
 export const pullRequestHostName = (host: PullRequestHost | undefined): string => host === "bitbucket" ? "Bitbucket" : "GitHub";
 

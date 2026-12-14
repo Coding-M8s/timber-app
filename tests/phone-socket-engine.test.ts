@@ -51,6 +51,9 @@ const answers: Record<string, unknown> = {
 	commitStaged: { outcome: "committed", command: "git commit -F -", commit: "abc123", short: "abc" },
 	runSyncAction: { outcome: "done", action: "pull", moved: true, fetchFailure: null },
 	readPullRequests: { ok: true, worktrees: [] },
+	readPullRequestComments: { ok: true, outcome: "none", branch: "feat/login" },
+	readIssue: { ok: true, outcome: "none" },
+	readIssueDetails: { ok: false, unsupported: true, message: "none" },
 	fetchStatuses: [{ repository: "/work/sample", fetching: false, lastFetched: 5, failure: null }],
 	listRepositoryGroups: { groups: [], membership: {} },
 	fetchNow: { outcome: "not-listed", message: "none" },
@@ -225,6 +228,47 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.listRepositoryGroups()).toEqual({ groups: [], membership: {} });
 		expect(await engine.fetchNow("/work/sample")).toEqual({ outcome: "not-listed", message: "none" });
 		expect(asked).toEqual(["/work/sample", undefined, undefined, "/work/sample"]);
+		engine.close();
+	});
+
+	test("the pull request comments go over the socket with the repository and worktree asked", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		const request = { repository: "/work/sample", worktree: "/work/sample-feat" };
+		expect(await engine.readPullRequestComments(request)).toEqual({ ok: true, outcome: "none", branch: "feat/login" });
+		expect(asked).toEqual([request]);
+		engine.close();
+	});
+
+	test("the linked issue and its details go over the socket with what was asked", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		const worktree = { repository: "/work/sample", worktree: "/work/sample-feat" };
+		const issue = { repository: "/work/sample", tracker: "linear" as const, key: "ENG-7" };
+		expect(await engine.readIssue(worktree)).toEqual({ ok: true, outcome: "none" });
+		expect(await engine.readIssueDetails(issue)).toMatchObject({ ok: false, unsupported: true });
+		expect(asked).toEqual([worktree, issue]);
+		engine.close();
+	});
+
+	test("the issue reads wait for readTimeoutMs, past timeoutMs", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		expect(await engine.readIssue({ repository: "/work/sample", worktree: "/work/sample-feat" })).toMatchObject({ ok: true });
+		expect(await engine.readIssueDetails({ repository: "/work/sample", tracker: "github", key: "41" })).toMatchObject({ ok: false });
+		engine.close();
+	});
+
+	test("the pull request comments wait for readTimeoutMs, past timeoutMs", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		expect(await engine.readPullRequestComments({ repository: "/work/sample", worktree: "/work/sample-feat" })).toMatchObject({ ok: true });
 		engine.close();
 	});
 

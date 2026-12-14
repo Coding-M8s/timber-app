@@ -1,7 +1,7 @@
 import type { Engine } from "../engine";
 import type { RepositoryFetch } from "../git-fetch";
 import type { TerminalChange, TerminalOutput } from "../terminal";
-import { readChangesParams, readDiffParams } from "./changes-params";
+import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readHeadSubjectParams, readNewWorktreeParams, readOpenTerminalParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
@@ -52,6 +52,15 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * fetchStatuses, and listRepositoryGroups are the window's own reads, and
  * fetchNow is its own Fetch now. fetchNow writes: a fetch moves
  * remote-tracking refs.
+ *
+ * Issue 819 (the Pull request tab): readPullRequestComments is the
+ * window's own read of a worktree's pull request comments, for a repository
+ * and worktree that are listed (see ./changes-params.ts). It runs Timber over
+ * the network, so it is a read that may wait as long as a Changes read.
+ * readIssue (a worktree's linked issue, by the same request) and
+ * readIssueDetails (one issue's description and comments, by tracker and key)
+ * are the window's own reads too, for the same tab; a phone reads
+ * only an issue that a listed worktree links to (src/bun/phone-handlers.ts).
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -134,6 +143,10 @@ export const PHONE_METHODS = {
 	fetchStatuses: { kind: "engine", writes: false, params: none },
 	listRepositoryGroups: { kind: "engine", writes: false, params: none },
 	fetchNow: { kind: "engine", writes: true, params: path },
+	// Issue 819: the comments on a worktree's pull request, its linked issue, and that issue's description and comments.
+	readPullRequestComments: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	readIssue: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	readIssueDetails: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueDetailsParams, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, params: none },
 	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },

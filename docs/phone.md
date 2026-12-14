@@ -304,6 +304,20 @@ true`.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
+Issue 819 adds three reads for the Pull request tab: `readPullRequestComments`
+(`timber __app-pr comments`), `readIssue` (`timber __app-issue`), and
+`readIssueDetails` (`timber __app-issue <key> --details`). Each runs Timber over
+the network, so each may take up to 30 seconds and waits as long as a Changes
+read (`readTimeoutMs`), not as long as a write. The first two take exactly a
+repository and a worktree, both text and not empty (`readWorktreeRequestParams`);
+the third takes a repository, one of `github`, `jira`, or `linear`, and a key of
+that tracker's shape. Each is answered only for a repository in the app's list,
+which the desktop's own readers refuse for any other, and the comments are read
+for the branch the desktop's listing names for that worktree, never one the phone
+sends. The desktop's tracker login reaches far more issues than a phone needs,
+so `src/bun/phone-handlers.ts` narrows both issue reads: `readIssue` only for a
+worktree Timber lists, and `readIssueDetails` only for an issue one of the
+repository's listed worktrees links to. None of them writes anything.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -374,12 +388,13 @@ copied into `src/phone` (`tests/phone-rows.test.tsx` fails if one is defined
 there). A row is the output of the desktop's own `describeWorktreeRow`:
 
 - Under the name: the kind ("Primary checkout" or "Worktree"), or the pull
-  request or issue leading it ("PR #447" with an arrow, a link that opens in
-  a new tab through `webLink`, plain text when the address is not a web
-  link), the progress mark, and the markers (base counts, "checks pass",
-  "review required", "merged", "local only", "upstream gone"). The primary
-  checkout's pull request is the marker "#447 open", a button that opens it
-  the same way (an address that is not a web link opens nothing). The old
+  request or issue leading it, the progress mark, and the markers (base counts, "checks pass",
+  "review required", "merged", "local only", "upstream gone"). Since issue 819
+  the pull request ("PR #447") is a button that opens the worktree on its Pull
+  request tab, with no arrow and no link to the browser; the primary
+  checkout's pull request is the marker "#447 open", a button that does the
+  same. An issue ("Issue #41") is still a link that opens in a new tab through
+  `webLink`, plain text when the address is not a web link. The old
   row's tag name and branch line are gone, as on the desktop: the tag stays
   as the stripe at the row's left edge. Pull requests that
   cannot be read show the desktop's problem text on the repository's header
@@ -831,6 +846,60 @@ what the page holds.
   engine's sessions.
   The mock engine is loaded when the demo starts, so a phone that never taps
   Try the demo does not load it.
+
+## Issue 819: the pull request tab
+
+A worktree's pull request, and its linked issue, can be read on the phone, and
+only read: nothing on the tab replies, resolves, approves, merges, or comments.
+
+- **How to open it.** Tap "PR #42" (or "#42" on the primary checkout) on a
+  Workspace row: the Worktree screen opens with its fourth tab, "Pull request",
+  chosen, and Back goes to Workspace. Or, on any tab of the Worktree screen, tap
+  the line under the header: the pull request's number with its markers and a
+  chevron, or the quiet word ("PRs offline") when it could not be read. It
+  stays on every tab, so the tabs do not move, and chooses the Pull request
+  tab. A worktree with no pull request has no line, and its tab says "No pull
+  request yet", in the desktop's words, as do the waiting and unreadable
+  states (`describePullRequestTab`). The four tabs scroll sideways on a phone
+  too narrow for them.
+- **What it shows.** The title, state, number, and base, and Open in browser;
+  then Checks (the failing first, then pending, passing, and skipped, each
+  with its result and, where it has an address, a link to the check),
+  Review (the decision and each reviewer), Comments (every comment, general
+  ones first, then each file's with its place, and whether it is outdated or
+  resolved), and Description; then the worktree's issue (its title, status, and
+  assignee, Open in browser, and its description) and its comments. Every
+  section folds: its heading is a button at least 44px high with the count
+  where there is one ("Checks · 4"). What is folded is kept while the worktree is
+  open, so changing tabs keeps it, and pressing a heading never moves what is above it.
+- **Hosts.** Pull requests come from GitHub and Bitbucket, in each one's
+  words, as Timber reads them. Issues come from GitHub, Jira, and Linear. A
+  GitHub issue whose address names another repository than the one Timber reads
+  shows no description or comments, only the sentence that says its details are
+  read for this repository's issues.
+- **Words** are the desktop's, from `src/mainview` (`pull-request-tab-format.ts`,
+  `review-comments-format.ts`, `issue-format.ts`, `issue-details-format.ts`);
+  `src/phone` has none of its own. Links open through `webLink` only, and a
+  check, reviewer, or pull request whose address is not a web link is drawn
+  without one. Everything from the host or tracker is plain text, never markup,
+  and Markdown is not rendered.
+- **When it is read.** The comments, the issue, and its details are read when
+  the tab opens and again when the phone is connected again, and are kept while
+  the worktree is open: opening the tab again reads them again, with the last
+  answer shown meanwhile. They are not read on every change of the workspace,
+  because each read runs Timber over the network. A folded section is still
+  read. A merged or closed pull request has no comments to ask for. A read that
+  failed says so under its heading, with Timber's words on a line of their own.
+  When the phone could not ask the desktop, the threads read before stay listed
+  under it; when Timber itself answers that it could not read them, they do not.
+- **The demo** answers all three reads from the mock engine's samples.
+
+### Not checked on a real phone
+
+The tab is checked in headless Chrome at 390 by 844 and 320 by 568, on the
+demo. Not checked on a real phone: touch scrolling inertia while folding,
+Safari's rubber-band at the ends, the sideways scrolling of the tabs, or a
+pull request with thousands of comments.
 
 ## Issue 450: watching and typing in terminals
 

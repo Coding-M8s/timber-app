@@ -3,7 +3,7 @@ import { FIELD_PARTS_NOT_ASKED, type IssueUpdateDetail, type IssueUpdateResult }
 import type { IssueDetails, IssueDetailsResult } from "../src/shared/issue-details";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import {
-	commentCommand, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments, describeTitleAction, detailChips, withSettableChips, detailsHere, escapeCloses,
+	commentCommand, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments, describeTitleAction, detailChips, withSettableChips, detailsHere, detailsAreOf, escapeCloses, ISSUE_COMMENTS_HEADING,
 } from "../src/mainview/issue-details-format";
 import { commentOutcome, openedPanel, showsIssue, showsListed, withDetails, withPosted, withPosting } from "../src/mainview/store/issue-details";
 
@@ -88,6 +88,29 @@ describe("detailsHere", () => {
 		expect(detailsHere("github", "https://github.com/example/timber/pull/41", "example/timber")).toBe(false);
 		expect(detailsHere("github", "https://github.com/example/timber/issues/41", null)).toBe(false);
 		expect(describeTitleAction(false)).toContain("browser");
+	});
+});
+
+describe("detailsAreOf (issue 819)", () => {
+	const github = { kind: "linked" as const, tracker: "github" as const, key: "41", url: "https://github.com/example/timber/issues/41" };
+	const jira = { kind: "linked" as const, tracker: "jira" as const, key: "TIM-90", url: "https://example.atlassian.net/browse/TIM-90" };
+
+	test("the same tracker and key, and on GitHub the same repository in both addresses", () => {
+		expect(detailsAreOf(github, { tracker: "github", key: "41", url: "https://github.com/Example/Timber/issues/41" })).toBe(true);
+		expect(detailsAreOf(github, { tracker: "github", key: "41", url: "https://github.com/other/timber/issues/41" })).toBe(false);
+		expect(detailsAreOf(github, { tracker: "github", key: "41", url: "https://example.com/41" })).toBe(false);
+		expect(detailsAreOf({ ...github, url: "https://example.com/41" }, { tracker: "github", key: "41", url: github.url })).toBe(false);
+		expect(detailsAreOf(github, { tracker: "github", key: "42", url: github.url })).toBe(false);
+		expect(detailsAreOf(github, { tracker: "jira", key: "41", url: github.url })).toBe(false);
+	});
+
+	test("Jira and Linear by tracker and key alone, and never for a link that is not linked", () => {
+		expect(detailsAreOf(jira, { tracker: "jira", key: "TIM-90", url: "https://elsewhere.atlassian.net/browse/TIM-90" })).toBe(true);
+		expect(detailsAreOf(jira, { tracker: "jira", key: "TIM-91", url: jira.url })).toBe(false);
+		expect(detailsAreOf(null, { tracker: "jira", key: "TIM-90", url: jira.url })).toBe(false);
+		expect(detailsAreOf({ kind: "none" }, { tracker: "jira", key: "TIM-90", url: jira.url })).toBe(false);
+		expect(detailsAreOf({ kind: "invalid", reason: "malformed" }, { tracker: "jira", key: "TIM-90", url: jira.url })).toBe(false);
+		expect(ISSUE_COMMENTS_HEADING).toBe("Issue comments");
 	});
 });
 

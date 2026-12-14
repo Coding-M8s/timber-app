@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readChangesParams, readDiffParams } from "../src/shared/phone/changes-params";
+import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "../src/shared/phone/changes-params";
 
 const list = { repository: "/r", worktree: "/r-worktrees/w", compare: "uncommitted" as const };
 const file = { area: "staged" as const, path: "src/a.txt", previousPath: null };
@@ -58,5 +58,41 @@ describe("the diff request", () => {
 		expect(() => readDiffParams({ ...list, file: "a.txt" })).toThrow("file");
 		expect(() => readDiffParams({ ...list, compare: "ref", file })).toThrow("base or uncommitted");
 		expect(() => readDiffParams(null)).toThrow();
+	});
+});
+
+describe("the worktree request, for the pull request comments and the linked issue", () => {
+	test("takes a repository and a worktree and returns only those two", () => {
+		expect(readWorktreeRequestParams({ repository: "/r", worktree: "/r-worktrees/w" })).toEqual({ repository: "/r", worktree: "/r-worktrees/w" });
+		expect(readWorktreeRequestParams({ repository: "/r", worktree: "/w", branch: "main", extra: 1 })).toEqual({ repository: "/r", worktree: "/w" });
+	});
+
+	test("refuses a shape that is not an object, a missing or non-text path, and an empty one, with a reason", () => {
+		for (const bad of [null, undefined, "x", 5, [], [{ repository: "/r", worktree: "/w" }]]) expect(() => readWorktreeRequestParams(bad)).toThrow();
+		expect(() => readWorktreeRequestParams({ worktree: "/w" })).toThrow("repository");
+		expect(() => readWorktreeRequestParams({ repository: "/r", worktree: 3 })).toThrow("worktree");
+		expect(() => readWorktreeRequestParams({ repository: "", worktree: "/w" })).toThrow("repository");
+		expect(() => readWorktreeRequestParams({ repository: "/r", worktree: "" })).toThrow("worktree");
+	});
+});
+
+describe("the issue details request", () => {
+	const issue = { repository: "/r", tracker: "jira" as const, key: "PROJ-12" };
+
+	test("takes a repository, a tracker, and a key of its shape, and passes on nothing else", () => {
+		expect(readIssueDetailsParams(issue)).toEqual(issue);
+		expect(readIssueDetailsParams({ repository: "/r", tracker: "github", key: "41", url: "https://x" })).toEqual({ repository: "/r", tracker: "github", key: "41" });
+		expect(readIssueDetailsParams({ repository: "/r", tracker: "linear", key: "ENG-7" })).toMatchObject({ tracker: "linear" });
+	});
+
+	test("refuses a shape that is not an object, an empty repository, another tracker, and a key of another shape", () => {
+		for (const bad of [null, undefined, "x", 5, [], [issue]]) expect(() => readIssueDetailsParams(bad)).toThrow();
+		expect(() => readIssueDetailsParams({ ...issue, repository: "" })).toThrow("repository");
+		expect(() => readIssueDetailsParams({ ...issue, repository: 1 })).toThrow("repository");
+		expect(() => readIssueDetailsParams({ ...issue, tracker: "gitlab" })).toThrow("tracker");
+		expect(() => readIssueDetailsParams({ ...issue, tracker: "Jira" })).toThrow("tracker");
+		expect(() => readIssueDetailsParams({ ...issue, key: "not a key" })).toThrow("key");
+		expect(() => readIssueDetailsParams({ ...issue, key: "41" })).toThrow("key");
+		expect(() => readIssueDetailsParams({ ...issue, key: 5 })).toThrow("key");
 	});
 });

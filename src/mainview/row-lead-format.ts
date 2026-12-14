@@ -1,5 +1,5 @@
 import type { Worktree } from "../shared/model";
-import type { PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
+import type { PullRequest, PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
 import { type RowMarker, describeWorktreeKind } from "./format";
 import { describeOpenIssue, issueKeyLabel } from "./issue-format";
 import { describeOpenPullRequest } from "./pull-request-format";
@@ -13,6 +13,11 @@ export type RowLead =
 	| { kind: "plain"; text: string }
 	| { kind: "pull-request" | "issue"; text: string; url: string; open: string };
 
+/** A pull request as a lead, "PR #447": the rows' and the line under the phone's Worktree header. */
+export function pullRequestLead(pull: PullRequest, host: PullRequestHost | undefined): RowLead {
+	return { kind: "pull-request", text: `PR #${pull.number}`, url: pull.url, open: describeOpenPullRequest(pull, host) };
+}
+
 /**
  * The lead for a row. The primary checkout always reads "Primary checkout",
  * its pull request staying among the flags. A pull request counts only when
@@ -22,10 +27,7 @@ export type RowLead =
 export function describeRowLead(worktree: Worktree, pullRequest: PullRequestEntry | null, host?: PullRequestHost): RowLead {
 	const plain: RowLead = { kind: "plain", text: describeWorktreeKind(worktree) };
 	if (worktree.primary) return plain;
-	if (pullRequest?.outcome === "found") {
-		const pull = pullRequest.pullRequest;
-		return { kind: "pull-request", text: `PR #${pull.number}`, url: pull.url, open: describeOpenPullRequest(pull, host) };
-	}
+	if (pullRequest?.outcome === "found") return pullRequestLead(pullRequest.pullRequest, host);
 	const link = worktree.issue;
 	if (link?.kind === "linked") {
 		return { kind: "issue", text: `Issue ${issueKeyLabel(link.tracker, link.key)}`, url: link.url, open: describeOpenIssue(link.tracker, link.key) };

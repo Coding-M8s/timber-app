@@ -1,5 +1,6 @@
 import type { Worktree } from "../../shared/model";
-import { type IssueDescription, TRACKER_NAMES, describeIssue } from "../issue-format";
+import { ISSUE_HEADING, type IssueDescription, TRACKER_NAMES, UNASSIGNED, describeIssue } from "../issue-format";
+import { OPEN_IN_BROWSER } from "../pull-request-tab-format";
 import type { AppState } from "../store/state";
 import { useStore } from "../store/react";
 
@@ -51,7 +52,7 @@ export function IssueSection({ issue }: { issue: IssueDescription }) {
 	const found = issue.issue;
 	return (
 		<section className="pull-tab-section issue-section" aria-labelledby="issue-heading">
-			<h3 className="pull-tab-section-title" id="issue-heading">Issue</h3>
+			<h3 className="pull-tab-section-title" id="issue-heading">{ISSUE_HEADING}</h3>
 			<div className="issue-section-body">
 				<div className="pull-tab-heading">
 					{found ? (
@@ -59,7 +60,7 @@ export function IssueSection({ issue }: { issue: IssueDescription }) {
 							<p className="pull-tab-line"><span className="pull-tab-strong">{found.title}</span></p>
 							<p className="pull-tab-meta">
 								<span>{TRACKER_NAMES[found.tracker]} {issue.text}</span>
-								<span>{found.assignee === null ? "Unassigned" : found.assignee}</span>
+								<span>{found.assignee === null ? UNASSIGNED : found.assignee}</span>
 							</p>
 						</>
 					) : (
@@ -73,7 +74,7 @@ export function IssueSection({ issue }: { issue: IssueDescription }) {
 				</div>
 				{url !== null && openTitle !== null && (
 					<button type="button" className="button" title={openTitle} onClick={() => void store.openLink(url)}>
-						Open in browser
+						{OPEN_IN_BROWSER}
 					</button>
 				)}
 			</div>

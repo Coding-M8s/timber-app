@@ -4271,7 +4271,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   runs, and never waits for setup: an agent that waits for it is started later
   by the page, and Workspace says so in `text2` above the list.
 - **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
-  in mono; the Sessions, Changes, and Actions tabs; the selected tab has a 2px `text` underline. Sessions has a 60px
+  in mono; under the header, when the worktree has a pull request or its
+  pull requests could not be read (issue 819), a line at least 44px high
+  with a 1px `line` above it: the progress mark, "PR #42" in 13px weight 500
+  `text`, its markers in 12px `text2`, and a `text3` chevron, or the quiet word
+  in `error` in place of the number and markers; it is on every tab and
+  chooses the Pull request tab; the Sessions, Changes, Actions, and Pull
+  request tabs (the row scrolls sideways when four do not fit); the selected tab has a 2px `text` underline. Sessions has a 60px
   row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
@@ -4282,6 +4288,24 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the
   text color); an agent the registry does not know has a generic agent icon
   in the outgoing color, and a shell the shell icon in `text2`.
+- **Pull request** (issue 819), the Worktree screen's fourth tab, read-only,
+  on a scrolling panel with 8px plus `--safe-bottom` below it: a block on the
+  surface with the title in 18px weight 600, the state (weight 500, `text`),
+  number, and base in 13px `text2`, and a "Open in browser" second button; then
+  each section under a heading that is a button of at least 44px (12px, weight
+  600, uppercase, `text3`, with its count, "Checks · 4", and a `text3` chevron
+  that turns down while it is open, with no motion for reduced motion). Checks,
+  Review, Comments, and Description are in that order, then the issue's own
+  "Issue" and "Issue comments · n" in the same style. A section's lines are on
+  the surface with 12px 20px padding and 13px `text2` (the first words of a
+  review in `text`, and in `error` when changes were requested or checks fail); a check or
+  reviewer is a row of at least 48px with its name in 14px, its result in
+  12px `text2` (`error` when failing), and a 10px `text3` arrow where it
+  opens in the browser. A comment thread has its place in mono, a line with
+  "Written on line 12 · outdated · resolved" that wraps in 12px `text2` ("outdated" in `modified`), then
+  each comment with its author in weight 600, its time in 12px `text2`, and its
+  text in 14px on `pre-wrap`, a reply set in with a 2px `line` rule. The issue's
+  title is 16px weight 600.
 - **Changes** (issue 453): "Changed · n" as a 12px, weight 600, uppercase
   label in `text3` with 0.04em letter spacing and padding 16px 20px 8px
   ("Changed · 5,000+" when the list is cut off, with "Only the first 5,000

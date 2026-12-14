@@ -712,14 +712,19 @@ button {
 
 .tabs {
 	display: flex;
+	flex: none;
 	gap: 4px;
 	padding: 0 16px;
+	/* Four tabs may not fit a narrow phone: the row scrolls sideways then, and the page does not. */
+	overflow-x: auto;
 	border-bottom: 1px solid var(--line);
 	background: var(--surface);
 }
 
 .tab {
+	flex: none;
 	min-height: 44px;
+	white-space: nowrap;
 	padding: 12px 10px;
 	border: none;
 	border-bottom: 2px solid transparent;
@@ -2076,6 +2081,226 @@ button {
 	color: var(--text-2);
 }
 
+/* The pull request (issue 819): the line under the worktree's header, the number on a row, and the tab's sections. */
+.pull-line {
+	flex: none;
+	min-height: 44px;
+	padding: 6px 20px;
+	gap: 8px;
+	border-top: 1px solid var(--line);
+	border-bottom: none;
+	font-size: 12px;
+}
+
+.pull-line .row-sub {
+	flex: none;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--text);
+}
+
+/* The number on a row is a button now: it opens the app's own screen, so it takes no padding or frame of its own. */
+.row-pull-link.in-app {
+	position: relative;
+	margin-right: 11px;
+	padding: 0;
+	border: none;
+	background: transparent;
+}
+
+/* Its touch area reaches beyond its text, as the arrow's did, but never over the row's name. */
+.row-pull-link.in-app::after {
+	content: "";
+	position: absolute;
+	inset: -18px -19px -14px -26px;
+}
+
+.scroller.pull-screen {
+	padding: 0 0 calc(8px + var(--safe-bottom));
+}
+
+.pull-screen h3 {
+	margin: 0;
+}
+
+.pull-screen .group-name {
+	padding: 0;
+}
+
+.pull-block,
+.pull-said,
+.pull-thread {
+	margin: 0;
+	padding: 12px 20px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.pull-title {
+	margin: 0;
+	font-size: 18px;
+	line-height: 1.3;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+/* Open in browser is a link here, drawn as the app's second button. */
+.pull-block .button-second {
+	text-decoration: none;
+}
+
+.pull-issue-title {
+	font-size: 16px;
+}
+
+.pull-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 10px;
+	margin: 4px 0 12px;
+	font-size: 13px;
+	color: var(--text-2);
+}
+
+.pull-state {
+	font-weight: 500;
+	color: var(--text);
+}
+
+.pull-line-text {
+	margin: 6px 0 0;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.pull-said {
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.pull-said b {
+	font-weight: 500;
+	color: var(--text);
+}
+
+.pull-screen .failing,
+.pull-said.failing b {
+	color: var(--error);
+}
+
+/* A section's heading is a button at least 44px high, with its chevron turned down while the section is open. */
+.pull-fold {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	min-height: 44px;
+	padding: 6px 20px;
+	border: none;
+	background: transparent;
+	letter-spacing: inherit;
+	text-align: left;
+	text-transform: inherit;
+}
+
+.pull-fold .chevron {
+	transition: transform 0.15s ease;
+}
+
+.pull-fold[aria-expanded="true"] .chevron {
+	transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pull-fold .chevron {
+		transition: none;
+	}
+}
+
+.pull-row {
+	min-height: 48px;
+	color: var(--text);
+	text-decoration: none;
+}
+
+.pull-name {
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+
+.pull-row > svg {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	color: var(--text-3);
+}
+
+.pull-no-link {
+	flex: none;
+	width: 10px;
+}
+
+.pull-where {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0 0 8px;
+}
+
+/* "Written on line 12 · outdated" must not be cut on a narrow phone, so the detail wraps here. */
+.pull-where .row-detail {
+	overflow: visible;
+	text-overflow: clip;
+	white-space: normal;
+}
+
+.pull-outdated {
+	color: var(--modified);
+}
+
+.pull-thread ul {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.pull-thread li + li {
+	padding-left: 12px;
+	border-left: 2px solid var(--line);
+}
+
+.pull-who {
+	margin: 0 0 2px;
+	font-size: 13px;
+}
+
+.pull-who b {
+	font-weight: 600;
+}
+
+.pull-text {
+	margin: 0;
+	font-size: 14px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.pull-text.deleted {
+	color: var(--text-3);
+}
+
+.pull-issue-text {
+	margin-top: 12px;
+}
+
 /*
  * The phone turned sideways (issue 862). min-width keeps an upright phone out
  * of it when the keyboard leaves the page wider than tall. Surfaces run to the
@@ -2154,6 +2379,18 @@ button {
 
 	.repository-head {
 		padding-right: calc(var(--safe-right) + 12px);
+	}
+
+	.pull-block,
+	.pull-said,
+	.pull-thread {
+		padding-left: calc(var(--safe-left) + 20px);
+		padding-right: calc(var(--safe-right) + 20px);
+	}
+
+	.pull-fold {
+		padding-left: calc(var(--safe-left) + 20px);
+		padding-right: calc(var(--safe-right) + 20px);
 	}
 
 	.repository-note,

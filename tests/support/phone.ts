@@ -10,7 +10,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "fetchStatuses" | "fetchNow"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -34,6 +34,9 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	createPullRequest: async () => ({ outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "not used", output: null } }),
 	listRepositoryGroups: async () => emptyGroups(),
 	readPullRequests: async () => ({ ok: false, message: "not used" }),
+	readPullRequestComments: async () => ({ ok: false, message: "not used" }),
+	readIssue: async () => ({ ok: false, message: "not used" }),
+	readIssueDetails: async () => ({ ok: false, unsupported: false, message: "not used" }),
 	fetchStatuses: async () => [],
 	fetchNow: async () => ({ outcome: "not-listed", message: "not used" }),
 };
@@ -73,6 +76,9 @@ export const noSyncSources = {
 	sidebarTags: { setWorktreeTag: async (request: unknown) => otherReads.setWorktreeTag(request as never) },
 	listRepositoryGroups: async () => emptyGroups(),
 	readPullRequests: otherReads.readPullRequests,
+	readPullRequestComments: otherReads.readPullRequestComments,
+	readIssue: otherReads.readIssue,
+	readIssueDetails: otherReads.readIssueDetails,
 	fetchStatuses: async () => [],
 	fetchNow: otherReads.fetchNow,
 };

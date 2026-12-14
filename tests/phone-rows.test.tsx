@@ -9,8 +9,8 @@ import { describeRepositoryHead } from "../src/mainview/repository-head-format";
 import { type RowLook, describeWorktreeRow, markersAt, withRowDefaults } from "../src/mainview/components/WorktreeRow";
 import { describeRepositoryPullRequestProblem, describeWorktreePullRequestProblem } from "../src/mainview/pull-request-format";
 import { pullRequestStateWord } from "../src/mainview/row-progress-format";
-import { WorkspaceList, type WorkspaceListProps, openWebLink } from "../src/phone/screens/WorkspaceRows";
-import { phoneRowLook } from "../src/phone/workspace-rows";
+import { WorkspaceList, type WorkspaceListProps } from "../src/phone/screens/WorkspaceRows";
+import { phoneRowLook, phonePullLine } from "../src/phone/workspace-rows";
 import type { Repository, Worktree } from "../src/shared/model";
 import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
 import { emptyGroups } from "../src/shared/repository-groups";
@@ -124,7 +124,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, groups: emptyGroups(),
-		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, ...over,
+		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
 	const rowMarkup = (markup: string, worktree: Worktree) => {
@@ -266,18 +266,35 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(markup.indexOf('data-group="g1"')).toBeLessThan(markup.indexOf(`data-repository="${loose.path}"`));
 	});
 
-	test("the primary checkout's pull request is a button that opens it, and an address that is not a web link opens nothing", () => {
+	test("the primary checkout's pull request is a button that opens it in the app, with no arrow, tooltip, or browser", () => {
 		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
 		const primary = rowMarkup(markup, worktreeOf("main"));
 		expect(primary).toContain('class="row-flag pr row-pull"');
-		expect(primary).toContain('class="row-pull-link"');
-		expect(primary).toContain("#12");
-		const opened: string[][] = [];
-		const spy = (...args: string[]) => void opened.push(args);
-		openWebLink("https://github.com/example/mine/pull/12", spy);
-		openWebLink("javascript:alert(1)", spy);
-		openWebLink("not a link", spy);
-		expect(opened).toEqual([["https://github.com/example/mine/pull/12", "_blank", "noopener,noreferrer"]]);
+		expect(primary).toContain('<button type="button" class="row-pull-link in-app" aria-label="Pull request #12">#12</button>');
+		// No arrow follows the number, and the address is not in the row at all.
+		expect(primary).not.toContain("#12<svg");
+		expect(primary).not.toContain("pull/12");
+	});
+
+	test("another worktree's pull request leads its line as an in-app button, and a tap on it opens only the pull request", () => {
+		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
+		const lead = rowMarkup(markup, worktreeOf("feature"));
+		expect(lead).toContain('<button type="button" class="row-sub row-pull-link row-lead-link in-app" aria-label="Pull request #447">PR #447</button>');
+		expect(lead).not.toContain("pull/447");
+		expect(lead).not.toContain("_blank");
+		// Pressing it calls onOpenPullRequest with the worktree's id and stops the click, so the line's own onClick does not open the worktree.
+		const calls: string[] = [];
+		const stopped: string[] = [];
+		const over = { onOpen: (id: string) => void calls.push(`worktree ${id}`), onOpenPullRequest: (id: string) => void calls.push(`pull ${id}`) };
+		const click = (label: string, className: string, id: string) => {
+			const button = findElement(WorkspaceList(props(over)), each => each["aria-label"] === label && String(each.className).includes(className));
+			expect(button).toBeDefined();
+			(button!.props.onClick as (event: { stopPropagation: () => void }) => void)({ stopPropagation: () => void stopped.push(id) });
+		};
+		click("Pull request #447", "row-lead-link", worktreeOf("feature").id);
+		click("Pull request #12", "row-pull-link", worktreeOf("main").id);
+		expect(calls).toEqual([`pull ${worktreeOf("feature").id}`, `pull ${worktreeOf("main").id}`]);
+		expect(stopped).toEqual([worktreeOf("feature").id, worktreeOf("main").id]);
 	});
 
 	test("what a touch screen cannot hover is written under the header: the failed fetch, the unreadable pull requests, a fetch that may still have run, and a fetch that runs", () => {
@@ -304,12 +321,33 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(off).toContain('title="Not connected to Timber, so nothing can be pushed."');
 	});
 
-	test("a link opens in a new tab only when it is a web link", () => {
-		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
-		expect(rowMarkup(markup, worktreeOf("feature"))).toContain('href="https://github.com/example/mine/pull/447" target="_blank" rel="noopener noreferrer"');
-		const odd: PullRequestList = { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: { ...pull(5), url: "javascript:alert(1)" } }] };
-		const unsafe = renderToStaticMarkup(<WorkspaceList {...props({ pullRequests: { [mine]: odd } })} />);
+	test("an issue lead is still a link that opens in a new tab, only when it is a web link", () => {
+		const linked = (url: string): Repository => ({ ...repository, worktrees: repository.worktrees.map(each => each.path === local ? { ...each, issue: { kind: "linked" as const, tracker: "github" as const, key: "41", url } } : each) });
+		const safe = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [linked("https://github.com/example/mine/issues/41")] })} />);
+		expect(rowMarkup(safe, worktreeOf("local"))).toContain('href="https://github.com/example/mine/issues/41" target="_blank" rel="noopener noreferrer"');
+		const unsafe = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [linked("javascript:alert(1)")] })} />);
 		expect(unsafe).not.toContain("javascript:");
+		// A pull request's address is never drawn: it opens in the app.
+		const odd: PullRequestList = { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: { ...pull(5), url: "javascript:alert(1)" } }] };
+		expect(renderToStaticMarkup(<WorkspaceList {...props({ pullRequests: { [mine]: odd } })} />)).not.toContain("javascript:");
+	});
+
+	test("the line under a worktree's header: found, primary, merged, a problem, and none", () => {
+		const row = (worktree: Worktree, list: PullRequestList | undefined) => phoneRowLook(worktree, list, []);
+		const found = phonePullLine(row(worktreeOf("feature"), props().pullRequests[mine]));
+		expect(found).toMatchObject({ text: "PR #447", problem: null });
+		expect(found!.markers.map(marker => marker.text)).toEqual(["checks pass", "review required"]);
+		expect(found!.label).toBe("Pull request #447, checks pass, review required");
+		// The primary checkout leads its row with its kind, and its line reads the same.
+		const primary = phonePullLine(row(worktreeOf("main"), props().pullRequests[mine]));
+		expect(primary).toMatchObject({ text: "PR #12" });
+		expect(primary!.markers.map(marker => marker.text)).toEqual(["merged"]);
+		expect(primary!.label).toBe("Pull request #12, merged");
+		const failed: PullRequestList = { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "failed", reason: "offline", diagnostic: "no route" }] };
+		const problem = phonePullLine(row(worktreeOf("feature"), failed));
+		expect(problem).toMatchObject({ text: null, markers: [], problem: "PRs offline", label: "Pull request, PRs offline" });
+		expect(phonePullLine(row(worktreeOf("feature"), { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "none" }] }))).toBeNull();
+		expect(phonePullLine(row(worktreeOf("feature"), undefined))).toBeNull();
 	});
 });
 

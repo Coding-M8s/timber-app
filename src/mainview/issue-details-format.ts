@@ -2,7 +2,7 @@ import { issueUpdateCommand } from "../shared/bots";
 import type { IssueDetails, IssueDetailsResult } from "../shared/issue-details";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueStatusCategory } from "../shared/issues";
-import type { IssueTracker } from "../shared/model";
+import type { IssueLink, IssueTracker } from "../shared/model";
 import { githubLink, sameRepository } from "./check-out-format";
 import { describeAgo } from "./fetch-format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
@@ -45,6 +45,23 @@ export function detailsHere(tracker: IssueTracker, url: string, githubRepository
 	if (tracker !== "github") return true;
 	const link = githubLink(url);
 	return githubRepository !== null && link !== null && link.kind === "issues" && sameRepository(link.repository, githubRepository);
+}
+
+/** The heading over an issue's comments where the pull request's own comments are shown too (issue 819). */
+export const ISSUE_COMMENTS_HEADING = "Issue comments";
+
+/**
+ * Whether details that were read are of the issue the worktree links to: the
+ * same tracker and key, and on GitHub the same repository in both addresses,
+ * since a GitHub number can belong to another repository than the one Timber
+ * reads. Anything else is shown as the browser's to open, never as this issue.
+ */
+export function detailsAreOf(link: IssueLink | null, details: Pick<IssueDetails, "tracker" | "key" | "url">): boolean {
+	if (link === null || link.kind !== "linked" || link.tracker !== details.tracker || link.key !== details.key) return false;
+	if (link.tracker !== "github") return true;
+	const mine = githubLink(link.url);
+	const theirs = githubLink(details.url);
+	return mine !== null && theirs !== null && sameRepository(mine.repository, theirs.repository);
 }
 
 /** A title's tooltip: what a click does. */

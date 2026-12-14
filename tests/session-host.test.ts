@@ -474,6 +474,8 @@ describe.skipIf(!linux)("the session host", () => {
 		await started(peer, one);
 		peer.end();
 		await until(() => peer.closed());
+		// This side is closed before the host has seen it: until then the host hands over to the app that is leaving.
+		await Bun.sleep(400);
 		const record = JSON.stringify({ schemaVersion: 1, command: "new", repository: { primaryWorktreeRoot: "/repo" }, worktree: { path: "/repo-w/feature", branch: "feature" }, agent: true });
 		writeFileSync(join(hello.handoffFolder!, "a.json"), record);
 		await until(() => !existsSync(join(hello.handoffFolder!, "a.json")));

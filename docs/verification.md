@@ -15486,3 +15486,25 @@ Chrome blocked would fail the test.
   fallow audit --base origin/main` passed. The full suite was not run.
 - Not run: a real iPhone or Android phone, so whether Safari opens a tab from a
   touchend, also in the home-screen app, is not known.
+
+## Phone: pull request status (issue 819)
+
+Headless Chrome on Linux (Fedora 44), the page as it ships, in the demo (the
+mock engine's samples).
+
+- tests/phone-pull-request-browser.test.ts: a row's "PR #42" opens the worktree
+  on its Pull request tab with the checks, the reviewers, every comment, and
+  the issue, and Back goes to Workspace; the line under the header opens the
+  tab; a folded section stays folded after changing tabs; at 320 by 568 nothing
+  overflows and the chosen tab is in view.
+- tests/phone-pull-request.test.tsx: GitHub and Bitbucket pull requests; none,
+  waiting, a failed list, and a failed entry in the desktop's words; GitHub,
+  Jira, and Linear issues, each read and failed.
+- tests/phone-handlers.test.ts: a phone cannot read an issue that no listed
+  worktree links to.
+- Not run, for a person: a real iPhone or Android phone, a paired phone with a
+  real GitHub or Bitbucket pull request, and a real Jira or Linear issue.
+- `bun run test` on the 34 test files this covers: 533 passed. `bun run
+  typecheck`, `bun run typecheck:desktop`, and `bun run check:fallow:quick`
+  passed, and `bunx --no-install fallow audit --base origin/main` with those
+  files' coverage found no new issues. The full suite was not run; CI runs it.

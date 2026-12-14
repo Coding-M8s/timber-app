@@ -7,6 +7,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
+import { pullRequestLabel } from "../../mainview/pull-request-format";
 import { describeRepositoryHead } from "../../mainview/repository-head-format";
 import { type ShownGroup, arrangeSidebar } from "../../mainview/sidebar-groups";
 import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
@@ -20,12 +21,6 @@ import { repositoryProblem, worktreeTag } from "../phone-format";
  * rows' controls beside the row's button, as the sidebar does, since a button
  * cannot hold another.
  */
-
-/** Open a pull request or issue in a new tab, when its address is a web link: the page cannot open anything else, and `javascript:` opens nothing. */
-export function openWebLink(url: string, open: (url: string, target: string, features: string) => unknown = (...args) => window.open(...args)): void {
-	const safe = webLink(url);
-	if (safe !== null) open(safe, "_blank", "noopener,noreferrer");
-}
 
 export interface WorkspaceListProps {
 	repositories: readonly Repository[];
@@ -45,6 +40,8 @@ export interface WorkspaceListProps {
 	now: number;
 	/** Open a worktree; with a session, its Terminal screen. */
 	onOpen: (worktreeId: string, sessionId?: string) => void;
+	/** Open a worktree's pull request in the app (issue 819): read-only, never in the browser. */
+	onOpenPullRequest: (worktreeId: string) => void;
 	onPush: (repository: Repository, worktree: Worktree) => void;
 	onFetch: (path: string) => void;
 	/** Open New worktree for the repository at this path. */
@@ -163,13 +160,28 @@ function RepositorySection({ repository, ...props }: WorkspaceListProps & { repo
 	);
 }
 
-/** The pull request or issue leading the second line, or the kind of checkout. A link opens in a new tab when it can be one. */
-function Lead({ look }: { look: PhoneRowLook["look"] }) {
-	const { lead } = look;
+/**
+ * The pull request or issue leading the second line, or the kind of checkout.
+ * The pull request is a button that opens it in the app (issue 819); an issue
+ * is a link that opens in a new tab when it can be one.
+ */
+function Lead({ row, onOpenPullRequest }: { row: PhoneRowLook; onOpenPullRequest: () => void }) {
+	const { lead } = row.look;
+	if (lead.kind === "pull-request" && row.entry?.outcome === "found") {
+		return (
+			<button type="button" className="row-sub row-pull-link row-lead-link in-app" aria-label={pullRequestLabel(row.entry.pullRequest.number)} onClick={event => {
+				// The line itself opens the worktree: the pull request opens only itself.
+				event.stopPropagation();
+				onOpenPullRequest();
+			}}>
+				{lead.text}
+			</button>
+		);
+	}
 	const href = lead.kind === "plain" ? null : webLink(lead.url);
 	if (lead.kind === "plain" || href === null) return <span className="row-sub">{lead.text}</span>;
 	return (
-		<a className={`row-sub ${lead.kind === "pull-request" ? "row-pull-link" : "row-issue-link"} row-lead-link`} href={href} target="_blank" rel="noopener noreferrer" aria-label={lead.open} title={`${lead.open}.`} onClick={event => event.stopPropagation()}>
+		<a className="row-sub row-issue-link row-lead-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={lead.open} title={`${lead.open}.`} onClick={event => event.stopPropagation()}>
 			{lead.text}
 			<OutArrow />
 		</a>
@@ -203,7 +215,7 @@ function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: W
 }
 
 function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & { repository: Repository; worktree: Worktree }) {
-	const { sessions, tags, sidebarTags, pullRequests, connected, onOpen, onPush } = props;
+	const { sessions, tags, sidebarTags, pullRequests, connected, onOpen, onOpenPullRequest, onPush } = props;
 	const row = phoneRowLook(worktree, pullRequests[repository.path], sessions);
 	const { look, push, replaced, problem } = row;
 	const tag = worktreeTag(tags, sidebarTags, repository, worktree);
@@ -215,17 +227,17 @@ function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & {
 				<span className="row-text">
 					<span className="row-line">
 						<span className="row-name">{look.name}</span>
-						{drawMarkers(look, "branch", row.host, openWebLink, replaced)}
+						{drawMarkers(look, "branch", row.host, undefined, replaced)}
 					</span>
 				</span>
 			</button>
 			<div className="row-line row-meta" onClick={open}>
 				{look.progress !== null && <ProgressMark progress={look.progress} />}
-				<Lead look={look} />
-				{drawMarkers(look, "review", row.host, openWebLink, replaced)}
-				<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} />
+				<Lead row={row} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
+				{drawMarkers(look, "review", row.host, undefined, replaced)}
+				<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
 				<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
-				{drawMarkers(look, "changes", row.host, openWebLink, replaced)}
+				{drawMarkers(look, "changes", row.host, undefined, replaced)}
 			</div>
 			{push !== null && (
 				<span className="row-sync">
@@ -244,9 +256,10 @@ function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & {
 }
 
 /** The markers on the second line, or why pull requests could not be read, in place of the pull request's. */
-function RowFlags({ row, problem, problemTooltip }: { row: PhoneRowLook; problem: string | null; problemTooltip: string | undefined }) {
+function RowFlags({ row, problem, problemTooltip, onOpenPullRequest }: { row: PhoneRowLook; problem: string | null; problemTooltip: string | undefined; onOpenPullRequest: () => void }) {
 	const { look, replaced, host } = row;
-	const flags = [...drawMarkers(look, "state", host, openWebLink, replaced), ...drawMarkers(look, "pull-request", host, openWebLink, replaced)];
+	// Only the primary checkout keeps its pull request among the flags; it opens in the app, as the line of another worktree does.
+	const flags = [...drawMarkers(look, "state", host, undefined, replaced), ...drawMarkers(look, "pull-request", host, onOpenPullRequest, replaced, true)];
 	if (flags.length === 0 && problem === null) return null;
 	return (
 		<span className="row-flags">

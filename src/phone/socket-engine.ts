@@ -324,6 +324,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		listRepositoryGroups: () => call("listRepositoryGroups") as ReturnType<PhoneEngine["listRepositoryGroups"]>,
 		// `timber __app-pr` may take as long as a Changes read.
 		readPullRequests: path => call("readPullRequests", path, readTimeoutMs) as ReturnType<PhoneEngine["readPullRequests"]>,
+		// Timber reads the comments over the network, as it reads the pull requests.
+		readPullRequestComments: request => call("readPullRequestComments", request, readTimeoutMs) as ReturnType<PhoneEngine["readPullRequestComments"]>,
+		readIssue: request => call("readIssue", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssue"]>,
+		readIssueDetails: request => call("readIssueDetails", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssueDetails"]>,
 		fetchStatuses: () => call("fetchStatuses") as ReturnType<PhoneEngine["fetchStatuses"]>,
 		// A fetch changes remote-tracking refs and may take as long as a Pull's: it is a write, so one with no answer says it may have run.
 		fetchNow: path => write("fetchNow", path) as ReturnType<PhoneEngine["fetchNow"]>,

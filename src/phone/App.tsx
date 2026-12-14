@@ -93,7 +93,7 @@ type Screen =
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
-	| { name: "worktree"; id: string; session?: string | undefined }
+	| { name: "worktree"; id: string; session?: string | undefined; tab?: "pull-request" | undefined }
 	/** New worktree in a repository, by path, opened from the worktree `from`, or from Workspace's header when there is none. */
 	| { name: "new-worktree"; repository: string; from?: string | undefined }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
@@ -568,7 +568,7 @@ function worktreeScreen({ phone, platform, appearance, reload }: ScreenView, scr
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} initialTab={found.tab} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -687,6 +687,11 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				phone.setupWaits.seen();
 				setReveal(null);
 				setScreen(session === undefined ? { name: "worktree", id } : { name: "worktree", id, session });
+			}}
+			onOpenPullRequest={id => {
+				phone.setupWaits.seen();
+				setReveal(null);
+				setScreen({ name: "worktree", id, tab: "pull-request" });
 			}}
 			onNewWorktree={path => {
 				phone.setupWaits.seen();
