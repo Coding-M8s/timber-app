@@ -95,6 +95,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the mouse
 			// Wheeled just before, so the engine would still tie the wheel to the sidebar.
 			if (sidebarAt > 0) {
 				await wheel(sidebar, 1, -50);
+				// The engine scrolls the sidebar itself, and may animate the step: let it end first.
+				await page.until(`(() => { const top = ${SIDEBAR}.scrollTop; window.sidebarStill = top === window.lastSidebarTop ? (window.sidebarStill ?? 0) + 1 : 0; window.lastSidebarTop = top; return window.sidebarStill >= 8; })()`, "the sidebar stopped moving");
 				await page.evaluate(`${SIDEBAR}.scrollTop = ${sidebarAt}`);
 			}
 			await openSettings();
@@ -223,9 +225,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the mouse
 		await page.click(".terminal-host .xterm-screen");
 		await page.until(`document.querySelector(".terminal-host")?.contains(document.activeElement)`, "the session had the keyboard");
 		await mark();
+		await page.evaluate(`void (window.wheelsCancelled = [], window.addEventListener("wheel", event => window.wheelsCancelled.push(event.defaultPrevented)))`);
 		await wheel(await middleOf(SIDEBAR), 2);
 		await page.until(`${SIDEBAR}.scrollTop > 0`, "the sidebar scrolled");
 		expect(await moved()).toEqual(["groups"]);
+		// The engine scrolled it, not the window: WebKitGTK can draw a list a script scrolled a row or more off from where the pointer acts (issue 902).
+		expect(await page.evaluate<boolean[]>("window.wheelsCancelled")).toEqual([false, false]);
 		await expectWindowStill();
 	}, 30_000);
 });

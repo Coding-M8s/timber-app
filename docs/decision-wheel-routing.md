@@ -1,7 +1,8 @@
 # Decision: the window picks the panel a wheel scrolls
 
-Status: accepted, 2026-12-14, for issue 889. Not yet checked in the desktop
-window on any platform.
+Status: accepted, 2026-12-14, for issue 889. Narrowed 2026-12-15 for issue
+902: the engine scrolls wherever it would pick the same panel (see "Left to
+the engine"). Not yet checked in the desktop window on any platform.
 
 ## The problem
 
@@ -66,6 +67,19 @@ opening always ends it.
 
 Left to the engine:
 
+- An event the engine scrolls as the window would (`engineScrolls`, issue
+  902): no dialog is open, and in each direction the wheel asks for, the
+  panel the window picks is the nearest one under the pointer that can
+  scroll, with more to show that way. Scrolling every panel with `scrollBy`
+  broke the sidebar in the Linux window: after a group was expanded,
+  WebKitGTK drew the list at its old place while the pointer acted on the
+  new one, so hover, tooltips and clicks landed 1 to 3 rows below the
+  pointer. With the router off in a test build, the rows lined up again.
+  The engine's own scrolling keeps what is drawn and what the pointer hits
+  in step. The window still scrolls while a dialog is open, over something
+  that cannot scroll (the panel in focus), for a turn another panel holds,
+  and at a panel's end, where it cancels the event so the wheel does not
+  pass on.
 - An event a part already cancelled. A terminal (xterm) scrolls its
   scrollback itself, or gives the wheel to the program that reads the
   mouse, and cancels the event when it did. One it left alone, at the end
@@ -86,8 +100,13 @@ the panel around it as well.
 
 - Every wheel event waits for the page's main thread, so a busy page (a
   terminal printing fast) scrolls a little later.
-- No smooth animation of a mouse wheel's steps, and no rubber band at a
+- Where the window scrolls (in a dialog, the panel in focus, a held turn),
+  no smooth animation of a mouse wheel's steps, and no rubber band at a
   panel's end on macOS: the panel moves at once by the wheel's pixels.
+- A turn the engine started with no dialog open is the engine's: if it
+  stops sending a turn's events as cancelable, a dialog that opens during
+  that turn cannot stop the panel behind it. Headless Chrome kept them
+  cancelable.
 
 ## What was not chosen
 

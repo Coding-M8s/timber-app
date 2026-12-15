@@ -9,6 +9,10 @@
  * 2. If nothing under the pointer can scroll, the panel in focus scrolls.
  * 3. While a dialog is open, only the dialog can scroll.
  * 4. A panel at its end keeps the wheel: it never passes it on to another.
+ *
+ * Where the engine would scroll the same panel, it is left to: in WebKitGTK
+ * a panel a script scrolled can stay drawn at its old place while the
+ * pointer acts on the new one, a row or more off (issue 902).
  */
 
 export type Axis = "x" | "y";
@@ -16,6 +20,8 @@ export type Axis = "x" | "y";
 /** The part of an element this needs, so it can be tested without a window. */
 export interface WheelBox {
 	readonly parentElement: WheelBox | null;
+	readonly scrollTop: number;
+	readonly scrollLeft: number;
 	readonly scrollHeight: number;
 	readonly scrollWidth: number;
 	readonly clientHeight: number;
@@ -159,6 +165,32 @@ function panelFor<Box extends WheelBox>(scene: WheelScene<Box>, start: Box | nul
 	return dialog === null ? null : scene.firstIn(dialog, box => scrolls(scene, box, axis));
 }
 
+/** Whether the panel has more to show past where it is, in the axis and the direction of `delta`. */
+function canMove(box: WheelBox, axis: Axis, delta: number): boolean {
+	const at = axis === "y" ? box.scrollTop : box.scrollLeft;
+	if (delta < 0) return at > 0;
+	return axis === "y" ? at + box.clientHeight + ROUNDING_PIXELS < box.scrollHeight : at + box.clientWidth + ROUNDING_PIXELS < box.scrollWidth;
+}
+
+/**
+ * Whether the engine scrolls this wheel event itself, as the window would
+ * (issue 902): no dialog is open, and in each direction the wheel asks for,
+ * the panel the window picks is the nearest one under the pointer that can
+ * scroll, and has more to show that way. Elsewhere the engine might pick
+ * another panel, pass the wheel on at a panel's end, or scroll behind a
+ * dialog, so the window scrolls.
+ */
+export function engineScrolls<Box extends WheelBox>(turn: WheelTurn<Box>, scene: WheelScene<Box>): boolean {
+	const { target } = turn;
+	if (scene.dialog !== null || target === null) return false;
+	const delta = asked(turn);
+	const axes = (["y", "x"] as const).filter(axis => delta[axis] !== 0);
+	return axes.length > 0 && axes.every(axis => {
+		const panel = panelFor(scene, target, axis);
+		return panel !== null && panel === panelFrom(scene, target, null, axis) && canMove(panel, axis, delta[axis]);
+	});
+}
+
 /** Add a scroll of `by` pixels in the axis, to the panel's entry when it has one. */
 function addScroll<Box extends WheelBox>(scrolled: WheelScroll<Box>[], panel: Box, axis: Axis, by: number): void {
 	const entry = scrolled.find(candidate => candidate.panel === panel);
@@ -288,11 +320,14 @@ export function routeWheels(window: Window): () => void {
 	const rests = new WeakMap<Element, { left: number; top: number }>();
 	const onWheel = (event: WheelEvent) => {
 		if (event.defaultPrevented || event.ctrlKey || !event.cancelable) return;
-		event.preventDefault();
 		const dialog = topDialog(document);
 		const target = isElement(event.target) ? event.target : null;
-		const scrolls = wheelScrolls<Element>({ ...wheelTurnOf(event), target }, liveScene(window, dialog, heldPanels(latch, dialog, event.timeStamp)));
+		const turn = { ...wheelTurnOf(event), target };
+		const scene = liveScene(window, dialog, heldPanels(latch, dialog, event.timeStamp));
+		const scrolls = wheelScrolls<Element>(turn, scene);
 		latch = latchOf(scrolls, dialog, event);
+		if (engineScrolls(turn, scene)) return;
+		event.preventDefault();
 		for (const { panel, left, top } of scrolls) scrollPanel(panel, left, top, rests);
 	};
 	const onMove = (event: MouseEvent) => {
