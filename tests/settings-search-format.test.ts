@@ -76,6 +76,12 @@ describe("the Settings search", () => {
 		expect(found.marks).toEqual([]);
 	});
 
+	test("finds the GPU compositing switch by its words and by GPU (issue 902)", () => {
+		const row = "setting: Composite with the graphics card (Appearance › Rendering › Compositing)";
+		expect(rows("composite")).toContain(row);
+		expect(rows("gpu")).toContain(row);
+	});
+
 	test("finds sections by the list's group, and About, which has none", () => {
 		expect(rows("activity")).toEqual(["section: Notifications (Activity)", "section: Fetching (Activity)", "section: Pull (Activity)"]);
 		expect(rows("about")).toEqual(["section: About ()"]);

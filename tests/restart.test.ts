@@ -70,9 +70,9 @@ describe("reading /proc", () => {
 });
 
 describe("which preferences wait for a restart", () => {
-	test("the DMA-BUF renderer is the one preference read only at start", () => {
+	test("the DMA-BUF renderer and GPU compositing are the preferences read only at start", () => {
 		const marked = Object.entries(PREFERENCE_PARTS).filter(([, part]) => "restart" in part && part.restart === true).map(([key]) => key);
-		expect(marked).toEqual(["dmabuf"]);
+		expect(marked).toEqual(["dmabuf", "compositing"]);
 	});
 
 	test("only a marked preference that differs from what the app started with needs a restart", () => {

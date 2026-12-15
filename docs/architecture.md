@@ -2899,8 +2899,9 @@ saving preferences fail (`null` again to undo).
 ### Settings that need a restart
 
 Most preferences apply as soon as they are saved. A few are read only when
-the app starts, today the DMA-BUF renderer (see
-[WebKitGTK's DMA-BUF renderer](#webkitgtks-dma-buf-renderer)). After saving
+the app starts, today the DMA-BUF renderer and GPU compositing (see
+[WebKitGTK's DMA-BUF renderer](#webkitgtks-dma-buf-renderer) and
+[WebKitGTK's GPU compositing](#webkitgtks-gpu-compositing)). After saving
 one of those, the section offers to restart the app.
 
 - **One place.** A preference that needs a restart has `restart: true` in
@@ -2923,8 +2924,11 @@ one of those, the section offers to restart the app.
   window lives to see is a failure that says to quit and start the app by
   hand. A section can leave the offer out where a restart would change
   nothing (`offerRestart`): Rendering does on a system without WebKitGTK
-  and while `WEBKIT_DISABLE_DMABUF_RENDERER` decides, since a restart keeps
-  the same environment.
+  and while both `WEBKIT_DISABLE_DMABUF_RENDERER` and
+  `WEBKIT_DISABLE_COMPOSITING_MODE` decide, since a restart keeps the same
+  environment. The offer is for the section, not each setting: with only
+  one variable set, saving just the setting it decides still offers a
+  restart that changes nothing.
 - **Restarting.** `Engine.restart` (`src/bun/restart.ts`) works as
   Electrobun's updater does, since Electrobun has no relaunch: it starts a
   small detached waiter first, then ends every terminal and quits through
@@ -12524,6 +12528,33 @@ on one with Intel and NVIDIA graphics, Off was choppy and DMA-BUF was smooth.
   After a change it offers to restart the app (see
   [settings that need a restart](#settings-that-need-a-restart)), and the
   hint asks for a restart until then.
+
+### WebKitGTK's GPU compositing
+
+Settings, Rendering has a second group, Compositing, with one switch:
+"Composite with the graphics card", on by default (preference
+`compositing`). Off sets `WEBKIT_DISABLE_COMPOSITING_MODE=1`, so WebKitGTK
+draws the page in one piece, without the layers that scroll on their own
+thread. It is a way out for issue 902: after a repository was expanded, the
+sidebar's picture lagged behind where its rows were, so a click, a hover
+mark, or a tooltip landed on a row other than the one drawn under the
+pointer. Whether it helps there is not measured yet (see
+docs/verification.md under issue 902). The cost is drawing without the
+graphics card, which may make scrolling and busy terminals slower, so it is
+not the default.
+
+- It is decided with the DMA-BUF renderer, by the same code and at the same
+  moment (`decideRendering` in `src/shared/rendering.ts`,
+  `setUpRendering` in `src/bun/webkit-rendering.ts`), and reaches the C
+  environment the same way.
+- A value of `WEBKIT_DISABLE_COMPOSITING_MODE` set before the app starts
+  wins over the switch. As WebKitGTK reads it, any value but "0" turns
+  compositing off.
+- `appInfo` reports it in `rendering.compositing`, and the switch's hint
+  says what this run uses and why.
+- What is known of the cause, and what is not, is in docs/verification.md
+  under issue 902. It was seen in WebKitGTK, not in Chrome, and nothing in
+  the app's own code moves rows after they are drawn.
 
 ### The GLXBadWindow line at start
 

@@ -45,7 +45,7 @@ describe("offering a restart after a save", () => {
 
 	test("Later shows nothing more, and the Rendering hint still asks for a restart", () => {
 		expect(view({ step: { kind: "later" } })).toBe("");
-		const status = { applies: true, dmabuf: true, decidedBy: "auto", choice: "auto" } as const;
+		const status = { applies: true, dmabuf: true, decidedBy: "auto", choice: "auto", compositing: { on: true, decidedBy: "choice", choice: true } } as const;
 		expect(describeRendering(status, "off")).toBe("Now: on, Auto kept WebKitGTK's default. Restart the app to use the saved choice.");
 	});
 
@@ -99,10 +99,13 @@ describe("offering a restart after a save", () => {
 	});
 
 	test("Rendering offers no restart where one would change nothing", () => {
-		expect(restartChangesRendering({ applies: true, dmabuf: true, decidedBy: "auto", choice: "auto" })).toBe(true);
-		expect(restartChangesRendering({ applies: true, dmabuf: false, decidedBy: "choice", choice: "off" })).toBe(true);
-		// The variable wins, and a restart keeps the same environment.
-		expect(restartChangesRendering({ applies: true, dmabuf: false, decidedBy: "variable", choice: "on" })).toBe(false);
+		expect(restartChangesRendering({ applies: true, dmabuf: true, decidedBy: "auto", choice: "auto", compositing: { on: true, decidedBy: "choice", choice: true } })).toBe(true);
+		expect(restartChangesRendering({ applies: true, dmabuf: false, decidedBy: "choice", choice: "off", compositing: { on: true, decidedBy: "choice", choice: true } })).toBe(true);
+		// The variables win, and a restart keeps the same environment.
+		expect(restartChangesRendering({ applies: true, dmabuf: false, decidedBy: "variable", choice: "on", compositing: { on: true, decidedBy: "variable", choice: true } })).toBe(false);
+		// One variable decides, but the other setting can still change.
+		expect(restartChangesRendering({ applies: true, dmabuf: false, decidedBy: "variable", choice: "on", compositing: { on: true, decidedBy: "choice", choice: true } })).toBe(true);
+		expect(restartChangesRendering({ applies: true, dmabuf: false, decidedBy: "choice", choice: "off", compositing: { on: true, decidedBy: "variable", choice: true } })).toBe(true);
 		// Not Linux: WebKitGTK is not used.
 		expect(restartChangesRendering({ applies: false })).toBe(false);
 	});

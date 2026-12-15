@@ -594,7 +594,7 @@ describe("settings dialog", () => {
 		expect(order).toEqual([...order].sort((one, other) => one - other));
 	});
 
-	test("Rendering has one sentence, then one Renderer group with the DMA-BUF renderer's choices and its status under them", async () => {
+	test("Rendering has one sentence, then a Renderer group with the DMA-BUF renderer's choices and its status under them, then a Compositing group", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings", section: "rendering" });
 		const markup = render(store);
@@ -603,9 +603,11 @@ describe("settings dialog", () => {
 		const description = /<p class="settings-section-text">([^<]*)<\/p>/.exec(section)?.[1] ?? "";
 		expect(description.match(/\.(\s|$)/g)).toHaveLength(1);
 		const groups = [...section.matchAll(/<div role="group" class="settings-group" aria-labelledby="([^"]+)" aria-describedby="([^"]+)"><div class="settings-group-head"><h4 id="\1" class="settings-group-title">([^<]+)<\/h4><p id="\2" class="settings-group-text">([^<]+)<\/p>/g)];
-		expect(groups.map(match => match[3])).toEqual(["Renderer"]);
+		expect(groups.map(match => match[3])).toEqual(["Renderer", "Compositing"]);
 		expect(groups[0]![4]).toBe("Try another choice when scrolling or typing feels choppy.");
-		expect(section.match(/class="settings-rows"/g)).toHaveLength(1);
+		expect(section.match(/class="settings-rows"/g)).toHaveLength(2);
+		// GPU compositing (issue 902): a switch, on by default, with what this run uses under it.
+		expect(section).toMatch(/<input type="checkbox" aria-describedby="([^"]+)" name="compositing" checked=""\/><span class="check-text">Composite with the graphics card<span class="check-hint">[^<]+<\/span><\/span><\/label><span id="\1" class="field-hint">Now: on, as chosen\. A change takes effect the next time the app starts\.<\/span>/);
 		// The label shows once, as the choice's legend, and the choice is the radio chips other sections use.
 		expect(section.match(/DMA-BUF renderer/g)).toHaveLength(1);
 		expect(section).toContain('<legend class="field-label">DMA-BUF renderer</legend>');
