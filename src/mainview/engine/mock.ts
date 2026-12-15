@@ -1764,7 +1764,7 @@ export function createMockEngine(
 		...issueDetails,
 		...backups,
 		// As a Linux machine where Auto left the renderer on.
-		appInfo: async () => ({ version: APP_VERSION, rendering: { applies: true, dmabuf: true, decidedBy: "auto", choice: "auto" } }),
+		appInfo: async () => ({ version: APP_VERSION, rendering: { applies: true, dmabuf: true, decidedBy: "auto", choice: "auto", compositing: { on: true, decidedBy: "choice", choice: true } } }),
 		timberStatus: look,
 		recheckTimber: look,
 		onTimberChanged(listener) {

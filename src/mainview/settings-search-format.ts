@@ -7,6 +7,7 @@ import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
 import type { SettingsSection } from "./store/state";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
+import { COMPOSITING_TEXT } from "./rendering-format";
 import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-format";
 
 /**
@@ -81,7 +82,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...inGroup("New sessions", ["Name new sessions after"]),
 		...inGroup("When Timber quits", ["Keep sessions running when Timber quits"]),
 	],
-	rendering: inGroup("Renderer", ["DMA-BUF renderer"]),
+	rendering: [...inGroup("Renderer", ["DMA-BUF renderer"]), { label: COMPOSITING_TEXT.group }, { label: COMPOSITING_TEXT.label, group: COMPOSITING_TEXT.group, keywords: ["GPU", "hardware acceleration"] }],
 	multiplexers: inGroup("Your multiplexers", []),
 	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }, { label: LINE_BLAME_TEXT.group }, { label: LINE_BLAME_TEXT.label, group: LINE_BLAME_TEXT.group, keywords: ["git blame", "author", "commit"] }],
 	agents: [

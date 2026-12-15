@@ -1,7 +1,7 @@
 import { FFIType, dlopen } from "bun:ffi";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { type DmabufChoice, type RenderingStatus, decideRendering } from "../shared/rendering";
+import { type RenderingChoices, type RenderingStatus, decideRendering } from "../shared/rendering";
 import { defaultPreferences } from "../shared/preferences";
 import { parseSettings } from "../shared/settings";
 import { messageOf } from "../shared/error-message";
@@ -28,15 +28,18 @@ export function readGraphicsVendors(drm = "/sys/class/drm"): string[] {
 }
 
 /**
- * The renderer choice in the settings file, read at once because WebKitGTK
- * reads its variable before anything else could. A missing or damaged file
- * gives the default; damage is reported by the usual settings reader later.
+ * The rendering choices in the settings file, read at once because WebKitGTK
+ * reads its variables before anything else could. A missing or damaged file,
+ * or a choice missing from it, gives the default; damage is reported by the
+ * usual settings reader later.
  */
-export function readSavedDmabufChoice(file: string): DmabufChoice {
+export function readSavedRendering(file: string): RenderingChoices {
+	const { dmabuf, compositing } = defaultPreferences();
 	try {
-		return parseSettings(readFileSync(file, "utf8"))?.preferences?.dmabuf ?? defaultPreferences().dmabuf;
+		const saved = parseSettings(readFileSync(file, "utf8"))?.preferences;
+		return { dmabuf: saved?.dmabuf ?? dmabuf, compositing: saved?.compositing ?? compositing };
 	} catch {
-		return defaultPreferences().dmabuf;
+		return { dmabuf, compositing };
 	}
 }
 
@@ -66,8 +69,8 @@ export function applyWebkitRendering(variables: Record<string, string>): void {
 /** Decide the renderer from the environment, the settings file, and the graphics found, and apply it. Never throws. */
 export function setUpRendering(settingsFile: string, environment = process.env, platform = process.platform): RenderingStatus {
 	try {
-		const choice = platform === "linux" ? readSavedDmabufChoice(settingsFile) : defaultPreferences().dmabuf;
-		const { status, variables } = decideRendering(platform, environment, choice, () => readGraphicsVendors());
+		const choices = platform === "linux" ? readSavedRendering(settingsFile) : defaultPreferences();
+		const { status, variables } = decideRendering(platform, environment, choices, () => readGraphicsVendors());
 		applyWebkitRendering(variables);
 		return status;
 	} catch (error) {

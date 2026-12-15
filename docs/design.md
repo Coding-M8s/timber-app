@@ -3873,7 +3873,9 @@ logins. The app never reads a tracker login and never signs in.
   Auto, On, and Off as radio chips, as other single choices in Settings,
   with what this run uses and why under them, which the choice is described
   by. The label shows once, as the choice's legend. Its description is one
-  sentence.
+  sentence. A second group, "Compositing" (issue 902), has one switch,
+  "Composite with the graphics card", on by default, with what turning it
+  off costs beside it and what this run uses and why under it.
   Settings, Chops (issue 595) has three groups: "Behaviour" (Use chops,
   then Play each chop's sound, in a panel of their own), "Your chops" (Add
   a chop, then "You have no chops of your own." when there are none, then
@@ -4106,10 +4108,10 @@ logins. The app never reads a tracker login and never signs in.
   it warns and never blocks. Save adds a new theme and uses it; Cancel
   leaves everything as it was.
 - **Restart:** a setting the app reads only when it starts, such as the
-  DMA-BUF renderer, offers "Restart now" and "Later" under its section once
-  saved. Later changes nothing. While terminals run, Restart now asks first
-  and says how many end, with focus on Cancel. A copy that cannot restart
-  itself says why.
+  DMA-BUF renderer or GPU compositing, offers "Restart now" and "Later"
+  under its section once saved. Later changes nothing. While terminals
+  run, Restart now asks first and says how many end, with focus on Cancel.
+  A copy that cannot restart itself says why.
 - **App updates:** once a newer release of the app is downloaded, a banner
   across the top says "Timber app 0.2.0 is downloaded. Restart the app to
   install it." with "Later" and "Restart to update". Later hides it until

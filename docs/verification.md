@@ -16295,3 +16295,68 @@ On 2026-12-14, on Linux x64 (kernel 7.3.3) with Bun 1.4.5, headless Chrome over 
   Internet), a real push through a push service, the real service worker
   setting the badge in a browser (the worker is run with fake globals), the
   desktop app, macOS, Windows, and the full suite.
+
+## Sidebar: the pointer acts on the row drawn under it (issue 902)
+
+Tried on Pop!_OS 24.04 (a Wayland session), 2026-12-15, with WebKitGTK
+2.52.6 (`libwebkit2gtk-4.1-0` 2.52.6-0ubuntu0.24.04.2), the engine the Linux
+app links. Not tried: the installed app or a dev build in its own window,
+the Wayland window itself, a GPU, macOS, Windows.
+
+- **Setup.** The real front end over the mock engine
+  (`tests/support/browser-sample-page.tsx`), served by a scratch server that
+  added a probe to the page (not committed), in WebKitGTK's MiniBrowser on
+  X11 inside Xephyr (software drawing, no DRI3), driven by real XTest pointer
+  and wheel input. The probe logged each event's target, `elementFromPoint`,
+  the deepest `:hover` element, and each repository header's box. A script
+  ran random wheel turns and header clicks (expand and collapse) and, after
+  each, compared the headers' boxes with the chevrons found in a screenshot.
+- **Seen.** Hit-testing always agreed with the layout: the event's target,
+  `elementFromPoint`, and `:hover` named the same row. The picture did not
+  always: a few times, after a repository was expanded or collapsed, part of
+  the list kept its old picture for more than 1.5 seconds, such as a
+  collapsed header (chevron pointing right) with its old rows still drawn
+  under it beside a gray band never drawn. A click there lands on the row in
+  the layout, not the one drawn, as in the report. Many smaller offsets the
+  script reported (16 pixels) were its own error: the box it read was older
+  than the screenshot, and a later screenshot matched the layout.
+- **Not the wheel router (issue 889).** With the router stopped (a capturing
+  wheel listener calling `stopImmediatePropagation`), the same seeds gave
+  the same mismatches. So the cause is not shared with issue 889.
+- **WebKitGTK's async overflow scrolling.** MiniBrowser with
+  `--features=-AsyncOverflowScrolling` showed fewer stale pictures (one seed,
+  50 steps: 9 mismatches with it on, 2 with it off), but the counts are
+  small and some are the script's own error. Not proven. This WebKitGTK no
+  longer reads `WEBKIT_DISABLE_ASYNC_SCROLLING`, and Electrobun gives the app
+  no way to turn that feature off; `WEBKIT_DISABLE_COMPOSITING_MODE` is
+  there, and turns off the composited layers async scrolling needs.
+- **The change.** A switch in Settings, Rendering, Compositing, on by
+  default, that sets `WEBKIT_DISABLE_COMPOSITING_MODE=1` at the next start
+  when off. Not checked in the desktop window: whether it ends the stale
+  pictures there, and what it costs terminals, is still to see.
+- **Commands.**
+  - `bun run test tests/sidebar-pointer-browser.test.ts`: headless Chrome,
+    3 pass. Expands and collapses a repository by clicking its header,
+    collapses the last repository with the list scrolled to its end (the list
+    is pulled back), and opens an agent list (its row appears and the row
+    after it moves down); after each, clicks every row in sight by its place
+    on the screen and checks it was selected and has the hover mark. Chrome
+    does not show the stale picture, so this checks the app's side only. Not
+    covered: right-click, drag, and the tooltip, which the browser draws.
+  - `bun run test tests/sidebar-pointer-browser.test.ts
+    tests/webkit-rendering.test.ts tests/restart-prompt.test.tsx
+    tests/restart.test.ts tests/preferences.test.ts tests/editor.test.ts
+    tests/open-in-editor.test.tsx tests/shell.test.ts tests/app-shell.test.tsx
+    tests/app-identity.test.tsx tests/store.test.ts
+    tests/settings-rendering-browser.test.ts
+    tests/settings-search-format.test.ts tests/settings-search-view.test.tsx
+    tests/settings-search-browser.test.ts tests/workflows-panel.test.tsx`:
+    384 pass, 0 fail.
+  - `bun run typecheck`: passed.
+  - `bun run check:fallow:quick`: "No issues found".
+  - `bunx --no-install fallow audit --base origin/main`: exit 0, "No
+    introduced issues in 21 changed files".
+- **Still open.** Whether the switch ends the stale pictures, and whether
+  the variable takes effect in Electrobun's window (it may set its own
+  hardware acceleration policy): one start of the desktop app with the
+  switch off, on Linux, would tell. Not done here.

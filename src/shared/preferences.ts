@@ -251,6 +251,13 @@ export interface Preferences {
 	 */
 	dmabuf: DmabufChoice;
 	/**
+	 * Whether WebKitGTK composites the window with the graphics card on Linux,
+	 * its default. Off sets WEBKIT_DISABLE_COMPOSITING_MODE (issue 902): a
+	 * way out where the sidebar's picture lags behind where its rows are. Read
+	 * once at start, so a change takes effect the next time the app starts.
+	 */
+	compositing: boolean;
+	/**
 	 * Whether terminal and agent sessions started from now on keep running in the
 	 * session host after the app quits (issue 171, docs/decision-kept-sessions.md).
 	 * Off by default. It applies to new sessions only, so it never asks for a restart.
@@ -553,6 +560,14 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: (one, other) => one === other,
 		write: value => value,
 		// WebKitGTK reads its variable once, before the window is made.
+		restart: true,
+	},
+	compositing: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+		// As for dmabuf: read once, before the window is made.
 		restart: true,
 	},
 	keepSessions: {
