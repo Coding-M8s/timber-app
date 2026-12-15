@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { heldPanels, type Latch, moveEndsTurn, routeWheels, type WheelBox, type WheelScene, type WheelTurn, wheelScrolls } from "../src/mainview/wheel-routing";
+import { engineScrolls, heldPanels, type Latch, moveEndsTurn, routeWheels, type WheelBox, type WheelScene, type WheelTurn, wheelScrolls } from "../src/mainview/wheel-routing";
 
 /**
  * Which panel one wheel event scrolls (issue 889), without a window: the one
@@ -15,6 +15,8 @@ interface Box extends WheelBox {
 	readonly classes: string[];
 	readonly rect: { left: number; top: number; right: number; bottom: number };
 	readonly children: Box[];
+	scrollTop: number;
+	scrollLeft: number;
 }
 
 interface BoxSpec {
@@ -39,6 +41,8 @@ function box(name: string, parent: Box | null, spec: BoxSpec = {}): Box {
 		classes: spec.classes ?? [],
 		rect: spec.rect ?? { left: 0, top: 0, right: 1000, bottom: 600 },
 		children: [],
+		scrollTop: 0,
+		scrollLeft: 0,
 		scrollHeight: spec.scrollsY ? 900 : 100 + (spec.over ?? 0),
 		clientHeight: 100,
 		scrollWidth: spec.scrollsX ? 900 : 100,
@@ -142,6 +146,44 @@ describe("with no dialog open", () => {
 	});
 });
 
+describe("left to the engine (issue 902)", () => {
+	/*
+	 * WebKitGTK can draw a panel a script scrolled at its old place while the
+	 * pointer acts on the new one, so the window steps in only where the
+	 * engine would pick another panel, or none.
+	 */
+	test("with no dialog open, the panel under the pointer that can move that way is the engine's to scroll, whatever has the keyboard", () => {
+		const page = window();
+		expect(engineScrolls(turn(page.row), scene())).toBe(true);
+		expect(engineScrolls(turn(page.row), scene({ focused: page.terminalInput }))).toBe(true);
+		page.sidebar.scrollTop = 400;
+		expect(engineScrolls(turn(page.row, { deltaY: -100 }), scene())).toBe(true);
+	});
+
+	test("a wheel in both directions is the engine's only when each panel can move its way", () => {
+		const page = window();
+		expect(engineScrolls(turn(page.codeLine, { deltaX: 20, deltaY: 50 }), scene())).toBe(true);
+		page.code.scrollLeft = 800;
+		expect(engineScrolls(turn(page.codeLine, { deltaX: 20, deltaY: 50 }), scene())).toBe(false);
+	});
+
+	test("a panel at its end keeps the wheel, so the window holds it there", () => {
+		const page = window();
+		expect(engineScrolls(turn(page.row, { deltaY: -100 }), scene())).toBe(false);
+		page.sidebar.scrollTop = 800;
+		expect(engineScrolls(turn(page.row), scene())).toBe(false);
+	});
+
+	test("the window scrolls while a dialog is open, over something that cannot scroll, over a terminal, and for a turn another panel holds", () => {
+		const page = window();
+		expect(engineScrolls(turn(page.navItem), scene({ dialog: page.settings, focused: page.navItem }))).toBe(false);
+		expect(engineScrolls(turn(page.header), scene({ focused: page.row }))).toBe(false);
+		expect(engineScrolls(turn(page.terminalInput), scene())).toBe(false);
+		expect(engineScrolls(turn(page.codeLine), scene({ latched: { x: null, y: page.sidebar } }))).toBe(false);
+		expect(engineScrolls(turn(null), scene())).toBe(false);
+	});
+});
+
 describe("with a dialog open", () => {
 	test("over the section list or the content, that one scrolls", () => {
 		const page = window();
@@ -242,7 +284,7 @@ describe("a turn of the wheel", () => {
 });
 
 describe("the window's wheel listener", () => {
-	/** An element as the listener reads it, that keeps whole pixels as WebKit does. */
+	/** An element as the listener reads it, that keeps whole pixels as WebKit does and stops at its ends. */
 	interface FakeElement {
 		parentElement: FakeElement | null;
 		isConnected: boolean;
@@ -276,7 +318,7 @@ describe("the window's wheel listener", () => {
 			querySelectorAll: () => [],
 			getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 600 }),
 			scrollBy: ({ top }) => {
-				made.scrollTop += Math.trunc(top);
+				made.scrollTop = Math.min(Math.max(made.scrollTop + Math.trunc(top), 0), made.scrollHeight - made.clientHeight);
 			},
 		};
 		return made;
@@ -294,22 +336,44 @@ describe("the window's wheel listener", () => {
 		return { window: fake as unknown as Window, listeners, body };
 	}
 
+	/** Give the keyboard to an element. */
+	function focus(window: Window, element: FakeElement) {
+		(window.document as unknown as { activeElement: FakeElement }).activeElement = element;
+	}
+
 	function wheelEvent(target: FakeElement, over: Record<string, unknown> = {}) {
 		const event = { target, clientX: 50, clientY: 300, deltaX: 0, deltaY: 100, deltaMode: 0, shiftKey: false, ctrlKey: false, cancelable: true, defaultPrevented: false, timeStamp: 1000, cancelled: false, ...over };
 		return Object.assign(event, { preventDefault: () => (event.cancelled = true) });
 	}
 
-	test("cancels the engine's scrolling and scrolls the panel under the pointer, until stopped", () => {
+	test("leaves the engine to scroll the panel under the pointer that can move, and holds one at its end, until stopped", () => {
 		const { window, listeners, body } = fakeWindow();
 		const sidebar = element(body, true);
 		const row = element(sidebar, false);
 		const stop = routeWheels(window);
-		const event = wheelEvent(row);
+		const free = wheelEvent(row);
+		listeners.get("wheel")!(free);
+		expect(free.cancelled).toBe(false);
+		expect(sidebar.scrollTop).toBe(0);
+		sidebar.scrollTop = 800;
+		const atEnd = wheelEvent(row, { timeStamp: 2000 });
+		listeners.get("wheel")!(atEnd);
+		expect(atEnd.cancelled).toBe(true);
+		expect(sidebar.scrollTop).toBe(800);
+		stop();
+		expect([...listeners.keys()]).toEqual([]);
+	});
+
+	test("cancels the engine's scrolling and scrolls the panel itself where the engine would pick another", () => {
+		const { window, listeners, body } = fakeWindow();
+		const sidebar = element(body, true);
+		const header = element(body, false);
+		routeWheels(window);
+		focus(window, sidebar);
+		const event = wheelEvent(header);
 		listeners.get("wheel")!(event);
 		expect(event.cancelled).toBe(true);
 		expect(sidebar.scrollTop).toBe(100);
-		stop();
-		expect([...listeners.keys()]).toEqual([]);
 	});
 
 	test("leaves alone an event a part cancelled, one with Ctrl, and one that cannot be cancelled", () => {
@@ -330,24 +394,32 @@ describe("the window's wheel listener", () => {
 		const inner = element(outer, true);
 		const innerChild = element(inner, false);
 		routeWheels(window);
+		// The engine scrolls the panel under the pointer.
 		listeners.get("wheel")!(wheelEvent(outer));
-		// The list inside came under the pointer as the panel scrolled.
-		listeners.get("wheel")!(wheelEvent(innerChild, { timeStamp: 1100 }));
-		expect([outer.scrollTop, inner.scrollTop]).toEqual([200, 0]);
+		// The list inside came under the pointer as the panel scrolled: the window keeps the wheel on the panel.
+		const held = wheelEvent(innerChild, { timeStamp: 1100 });
+		listeners.get("wheel")!(held);
+		expect(held.cancelled).toBe(true);
+		expect([outer.scrollTop, inner.scrollTop]).toEqual([100, 0]);
 		// A move the engine reports where the pointer stands keeps the turn; one elsewhere ends it.
 		listeners.get("mousemove")!({ clientX: 50, clientY: 300 });
 		listeners.get("wheel")!(wheelEvent(innerChild, { timeStamp: 1200 }));
-		expect([outer.scrollTop, inner.scrollTop]).toEqual([300, 0]);
+		expect([outer.scrollTop, inner.scrollTop]).toEqual([200, 0]);
 		listeners.get("mousemove")!({ clientX: 60, clientY: 300 });
-		listeners.get("wheel")!(wheelEvent(innerChild, { timeStamp: 1250, clientX: 60 }));
-		expect([outer.scrollTop, inner.scrollTop]).toEqual([300, 100]);
+		const fresh = wheelEvent(innerChild, { timeStamp: 1250, clientX: 60 });
+		listeners.get("wheel")!(fresh);
+		expect(fresh.cancelled).toBe(false);
+		expect([outer.scrollTop, inner.scrollTop]).toEqual([200, 0]);
 	});
 
 	test("adds up less than a pixel from a slow touchpad stroke, in an engine that keeps whole pixels", () => {
 		const { window, listeners, body } = fakeWindow();
 		const panel = element(body, true);
+		const header = element(body, false);
 		routeWheels(window);
-		for (let tick = 0; tick < 4; tick += 1) listeners.get("wheel")!(wheelEvent(panel, { deltaY: 0.4, timeStamp: 1000 + tick }));
+		// Over something that cannot scroll, the panel in focus scrolls: the window moves it.
+		focus(window, panel);
+		for (let tick = 0; tick < 4; tick += 1) listeners.get("wheel")!(wheelEvent(header, { deltaY: 0.4, timeStamp: 1000 + tick }));
 		expect(panel.scrollTop).toBe(1);
 	});
 });
