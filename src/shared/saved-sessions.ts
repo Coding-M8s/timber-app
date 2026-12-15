@@ -4,8 +4,8 @@ import { cleanSessionName } from "./terminal";
 
 /**
  * The sessions that ran when the app last quit, for opening them again on the
- * next launch. Pure: the main process writes the file once, at quit (see
- * src/bun/session-layout.ts), and the window shows each saved session as a
+ * next launch. Pure: the main process writes the file at quit, and while it
+ * runs as the sessions change, held back (see src/bun/session-layout.ts), and the window shows each saved session as a
  * sleeping chip, which starts through the ordinary `openTerminal` only when
  * it is shown (see src/mainview/store/restore.ts).
  *

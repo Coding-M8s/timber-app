@@ -35,6 +35,7 @@ export function createDesktopEngine(): Engine {
 	const terminalChanges = listeners<TerminalChange>();
 	const quitRequests = listeners<QuitRequest>();
 	const sleeps = listeners<SessionsSlept>();
+	const handedOver = listeners<void>();
 	const fetches = listeners<RepositoryFetch>();
 	const sidebarChanges = listeners<SidebarState>();
 	const pullRequestChanges = listeners<string>();
@@ -67,6 +68,7 @@ export function createDesktopEngine(): Engine {
 				terminalOutput: output => terminalOutput.call(output),
 				terminalChanged: change => terminalChanges.call(change),
 				sessionsSlept: slept => sleeps.call(slept),
+				savedSessionsHandedOver: () => handedOver.call(),
 				showSession: ({ id }) => shownSessions.call(id),
 				worktreeHandedOff: handoff => handoffs.call(handoff),
 				fetchChanged: status => fetches.call(status),
@@ -107,6 +109,7 @@ export function createDesktopEngine(): Engine {
 		onWorktreeFolderChanged: folderChanges.add,
 		onChopsChanged: chopChanges.add,
 		onSessionsSlept: sleeps.add,
+		onSavedSessionsHandedOver: handedOver.add,
 		drawnTerminal: (id, seq) => rpc.send.terminalDrawn({ id, seq }),
 		writeTerminal: (id, data) => rpc.send.writeTerminal({ id, data }),
 		resizeTerminal: (id, cols, rows) => rpc.send.resizeTerminal({ id, cols, rows }),

@@ -130,7 +130,7 @@ afterEach(() => {
 });
 
 function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
-	return createSessionLayout({ file: sessionsFilePath(join(root, "settings.json")), running: () => live, find: () => null, exists: () => true, warn: () => undefined, ...overrides });
+	return createSessionLayout({ file: sessionsFilePath(join(root, "settings.json")), running: () => live, find: () => null, exists: () => true, warn: () => undefined, heldBack: { timers: { set: () => 0, clear: () => undefined } }, ...overrides });
 }
 const session = (id: string, worktree: string, more: Partial<RunningSession> = {}): RunningSession => ({
 	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, label: null, workflow: null, ...more,

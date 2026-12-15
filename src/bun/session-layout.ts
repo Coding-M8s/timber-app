@@ -7,12 +7,14 @@ import { homedir } from "node:os";
 import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, rowAgent } from "../shared/agent";
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
-import { type RestoreTag, type SavedCarry, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
+import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
 import { type ConversationProcess, type ConversationSearch, conversationFolder } from "./agent-conversations";
+import { type HeldBackOptions, createHeldBack } from "./held-back";
+import type { SessionsOwner } from "./sessions-owner";
 import type { RunningSession } from "./terminals";
 
 /**
@@ -22,10 +24,20 @@ import type { RunningSession } from "./terminals";
  * - The file is read once at launch, and the window takes what it holds
  *   once. It shows each saved session as a sleeping chip, and starts one
  *   through the ordinary `openTerminal` only when it is shown.
- * - It is written once, at quit, synchronously, from the sessions that run
- *   right then: never while the app runs, so a crash brings back what the
- *   last clean quit saved. A session that was closed is left out, so it
- *   stays closed.
+ * - It is written at quit, synchronously, from the sessions that run right
+ *   then, and while the app runs as they change (`changed`, issue 903), held
+ *   back so it is written at most once every few seconds (see ./held-back.ts)
+ *   and only when its text changed. So a crash, a kill, or an installer that
+ *   replaced the app brings back what ran a few seconds before. The save
+ *   while running looks for conversations with a smaller budget; the one at
+ *   quit looks with the whole one. A session that was closed is left out, so
+ *   it stays closed.
+ * - Only one running copy of the app owns the file (see ./sessions-owner.ts):
+ *   another copy, such as the dev channel beside the installed app or a new
+ *   build an installer started beside the old one, is a guest. A guest opens
+ *   none of the saved sessions, writes nothing, and puts no session to sleep.
+ *   When the owner ends, the guest takes over: it reads the file the owner
+ *   left, carries it, and hands it to its window to show as sleeping chips.
  * - A saved session that was not opened again in this run is kept: a chip
  *   that never showed (it sleeps, and is no miss), one the window had not
  *   reached by quit or by a reload, one in a repository that
@@ -75,8 +87,8 @@ import type { RunningSession } from "./terminals";
  *   names the workflow. It is read the same way at quit, so a running one
  *   found in its conversation comes back after a restart as that typed
  *   agent, under its chip's name; one not found is left out, as before.
- *   Snoozed worktrees are kept with their sessions.
- *   As for the rest, the file is written only at quit.
+ *   Snoozed worktrees are kept with their sessions. A session put to sleep
+ *   is left out of a save until it closed, so it is never saved twice.
  */
 
 /** The key of `endedAgents`: the agent of the registry and the worktree's id. */
@@ -91,6 +103,8 @@ export function sessionsFilePath(settingsFile: string): string {
 
 /** The time the conversation checks at quit may take in all, in milliseconds. */
 const CONVERSATION_SEARCH_MILLISECONDS = 300;
+/** The time they may take in a save while the app runs: a search cut short keeps the id the session had, and the quit looks again. */
+const RUNNING_SEARCH_MILLISECONDS = 50;
 /** A file larger than this is not one the app wrote: 200 worktrees of 50 sessions are well under it. */
 export const SESSIONS_FILE_LIMIT = 4 * 1024 * 1024;
 /** How long after a typed agent's process started its conversation may begin, for the search at quit to take it. */
@@ -124,6 +138,12 @@ export interface SessionLayoutDependencies {
 	/** The app's environment and home folder, for where an agent started again keeps its conversations. */
 	environment?: Record<string, string | undefined>;
 	home?: string;
+	/** Which running copy of the app owns the file. Left out, this one always does. */
+	owner?: SessionsOwner;
+	/** The timing of the save while the app runs (see ./held-back.ts). */
+	heldBack?: Omit<HeldBackOptions, "write">;
+	/** Heard when this copy took the saved sessions over from the copy that owned them, so `take` has them for the window. */
+	handedOver?: () => void;
 }
 
 /** The variables a typed agent's environment is read for: where each agent of the registry keeps its conversations. */
@@ -153,8 +173,8 @@ export interface SessionLayout {
 	/**
 	 * A session the session host kept (issue 171) takes the place of a saved
 	 * one, once: the one saved with its id (`SavedSession.kept`), else, for an
-	 * agent, the one in the same worktree with the same conversation, as after
-	 * a crash left no ids. The saved session is then settled, so it is not
+	 * agent, the one in the same worktree with the same conversation, as when
+	 * a file from before the session started has no id for it. The saved session is then settled, so it is not
 	 * started again, and the session carries its tag. Null when none matches.
 	 */
 	adopted(session: { id: string; worktree: string; kind: "terminal" | "agent"; conversation: string | null }): AdoptedSession | null;
@@ -168,6 +188,10 @@ export interface SessionLayout {
 	attend(attention: Attention): void;
 	/** Write the file now, synchronously, from the sessions that run. Does nothing the second time, until `resume`. Never throws. */
 	save(): void;
+	/** Something the file holds may have changed: write it within a few seconds, held back (issue 903). Nothing after the save at quit, until `resume`. */
+	changed(): void;
+	/** Whether another running copy of the app owns the saved sessions, so this one is a guest (issue 903). */
+	elsewhere(): boolean;
 	/** Quitting did not happen after all: the next quit saves again. */
 	resume(): void;
 	/** Delete the file and its leftovers and save nothing from now on. For uninstalling with settings. */
@@ -258,6 +282,18 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	/** The session whose chip showed last, by worktree id. */
 	const shown: Record<string, string> = {};
 	let selected: string | null = null;
+	const { owner, handedOver = () => undefined } = dependencies;
+	/** Another running copy owns the file: this one restores, writes, and puts to sleep nothing until it takes over. */
+	let guest = false;
+	/** The owner ended while this guest was quitting: the takeover waits for `resume`. */
+	let tookOverQuitting = false;
+	/** `load` ran. */
+	let started = false;
+	/** The text last written, so a save that would write the same is skipped. */
+	let written: string | null = null;
+	/** Sessions put to sleep that still run until they close: they are in the carry already. */
+	const sleeping = new Set<string>();
+	const heldBack = createHeldBack({ ...dependencies.heldBack, write: () => saveWhileRunning() });
 
 	/** Where an agent keeps its conversations when the app starts it by its name, with the app's environment. */
 	function defaultFolder(agent: AgentId): string | null {
@@ -396,7 +432,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	/** Every session with the conversation it is in, read again from the agent's own files where that is exact. `fronted` gets the Terminal chips with a program in front. */
-	function withConversations(all: RunningSession[], fronted?: Set<string>, reading: Reading = READ_NONE): RunningSession[] {
+	function withConversations(all: RunningSession[], fronted?: Set<string>, reading: Reading = READ_NONE, budget = CONVERSATION_SEARCH_MILLISECONDS): RunningSession[] {
 		const typed = typedAgents(all, fronted, reading);
 		// A typed agent counts as a session of its agent, in its folder, so no other session takes its conversation; it is never searched for as a launched one.
 		const live = all.map(session => {
@@ -405,7 +441,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			// A session that ran a saved typed agent and cannot come back as one is a shell.
 			return session.typed !== null ? { ...session, kind: "terminal" as const, agent: null, typed: null, program: null, resumable: null, conversation: null } : session;
 		});
-		const deadline = now() + CONVERSATION_SEARCH_MILLISECONDS;
+		const deadline = now() + budget;
 		const found = new Map<string, string | null>();
 		checkGiven(live, deadline, found);
 		const launched = live.filter(session => !typed.has(session.id));
@@ -631,6 +667,13 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return { id, outcome: "asleep", tag, saved };
 	}
 
+	/** Sessions just put to sleep run until they close: they are left out of the saves meanwhile, as the carry has them. */
+	function slept(outcomes: SleepOutcome[]): SleepOutcome[] {
+		for (const outcome of outcomes) if (outcome.outcome === "asleep") sleeping.add(outcome.id);
+		changed();
+		return outcomes;
+	}
+
 	/** After `move`: a typed agent handed out, the chip that showed, and the selection go along. */
 	function movedAlong(from: string, to: string): void {
 		for (const key of [...typedTaken]) {
@@ -666,8 +709,9 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		}
 	}
 
-	function write(text: string): void {
-		mkdirSync(dirname(file), { recursive: true });
+	/** Write the file whole, or not at all. `folder`: make the settings folder when it is missing. */
+	function write(text: string, folder = true): void {
+		if (folder) mkdirSync(dirname(file), { recursive: true });
 		const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
 		try {
 			const descriptor = openSync(temporary, "wx");
@@ -678,40 +722,140 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 				closeSync(descriptor);
 			}
 			renameSync(temporary, file);
+			written = text;
 		} catch (error) {
 			rmSync(temporary, { force: true });
 			throw error;
 		}
 	}
 
+	/** What the file holds, or null when it holds no worktree or cannot be read. A newer file sets `newer`; a damaged one is moved aside. Never throws. */
+	async function readSaved(): Promise<SavedSessions | null> {
+		let text: string | null;
+		try {
+			text = await readLimited(file);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") warn(`Could not read ${file}, so no sessions open again: ${messageOf(error)}`);
+			return null;
+		}
+		const read = text === null ? { ok: false as const, reason: "damaged" as const } : parseSavedSessions(text);
+		if (read.ok) return Object.keys(read.saved.worktrees).length > 0 ? read.saved : null;
+		if (read.reason === "newer") {
+			newer = true;
+			warn(`${file} was written by a newer version of the app, so no sessions open again and it is left as it is.`);
+			return null;
+		}
+		const kept = `${file}.damaged`;
+		try {
+			await rename(file, kept);
+			warn(`${file} is damaged, so no sessions open again. It was moved to ${kept}.`);
+		} catch (error) {
+			warn(`${file} is damaged, so no sessions open again, and it could not be moved to ${kept}: ${messageOf(error)}`);
+		}
+		return null;
+	}
+
+	/** The file's text from the sessions that run now, but those put to sleep that have not closed yet: they are in the carry. */
+	function textNow(budget: number): string {
+		const all = running();
+		const ids = new Set(all.map(session => session.id));
+		for (const id of [...sleeping]) if (!ids.has(id)) sleeping.delete(id);
+		const live = underLabels(withConversations(all.filter(session => !sleeping.has(session.id)), undefined, QUIT_READING, budget));
+		return serializeSavedSessions(buildSavedSessions(live, shown, selected, carry));
+	}
+
+	/** Whether this copy may write the file now: never before it read the file, whose sessions it would drop. */
+	const writable = () => started && !saved && !newer && !discarded && !guest;
+
+	/** The held-back save while the app runs: only a text that changed is written. */
+	function saveWhileRunning(): void {
+		if (!writable()) return;
+		try {
+			const text = textNow(RUNNING_SEARCH_MILLISECONDS);
+			if (text !== written) write(text, false);
+		} catch (error) {
+			// The settings folder was removed while the app ran: the save at quit makes it again.
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+			warn(`Could not save which sessions are open to ${file}: ${messageOf(error)}`);
+		}
+	}
+
+	function changed(): void {
+		if (writable()) heldBack.changed();
+	}
+
+	/**
+	 * The copy that owned the file ended: this one owns it now. What that copy
+	 * left is carried, with what this one snoozed, and handed to the window,
+	 * but for a worktree with a session the host kept that this copy took over
+	 * already (issue 171): such a session is not carried twice, and its
+	 * worktree's other saved sessions wait for the next launch.
+	 */
+	async function takeOver(): Promise<void> {
+		if (discarded) return;
+		// Quitting: this copy's sessions are ending, so it stays a guest, unless the quit does not happen (`resume`).
+		if (saved) {
+			tookOverQuitting = true;
+			return;
+		}
+		const read = await readSaved();
+		guest = false;
+		if (newer) return;
+		const snoozed = carry.snoozed();
+		carry = createSavedCarry(read);
+		for (const worktree of snoozed) carry.snooze(worktree, true);
+		loaded = read === null ? null : handedOf(read);
+		changed();
+		if (loaded !== null) handedOver();
+	}
+
+	/** What the window is handed of the file a guest took over, settling each saved session a kept session this copy runs stands for. Null when nothing is left. */
+	function handedOf(read: SavedSessions): SavedSessions | null {
+		const kept = running().filter(session => session.kept !== undefined);
+		const keptIds = new Set(kept.map(session => session.kept));
+		// As `adopted` matches: by the host's id, else an agent in the same worktree and conversation.
+		const keptAgents = new Set(kept.flatMap(session => session.kind === "agent" && session.conversation !== null ? [JSON.stringify([session.worktree, session.conversation])] : []));
+		const standsFor = (worktree: string, session: SavedSession) => session.kept !== undefined ? keptIds.has(session.kept) : session.kind === "agent" && session.conversation !== undefined && keptAgents.has(JSON.stringify([worktree, session.conversation]));
+		const worktrees = Object.create(null) as SavedSessions["worktrees"];
+		for (const [worktree, entry] of Object.entries(read.worktrees)) {
+			const held = entry.sessions.flatMap((session, index) => standsFor(worktree, session) ? [index] : []);
+			for (const index of held) carry.settle({ worktree, index });
+			if (held.length === 0) worktrees[worktree] = entry;
+		}
+		if (Object.keys(worktrees).length === 0) return null;
+		return { ...(read.selected === undefined ? {} : { selected: read.selected }), worktrees };
+	}
+
+	/** `SessionLayout.sleep` for the copy that owns the file. */
+	function sleepOwned(ids: readonly string[], options: { snooze?: string; idle?: number; attempts?: boolean }): SleepOutcome[] {
+		const inspected = inspect(ids, options.attempts === true);
+		// The timer puts only agents to sleep, never a shell: one an agent was typed into counts only while it runs with its conversation.
+		if (options.idle !== undefined) for (const item of inspected) if (item.refusal === null && isShell(item.session)) item.refusal = SLEEP_REFUSALS.shell;
+		const refused = options.snooze === undefined ? null : refuseSnooze(options.snooze, inspected);
+		if (refused !== null) return refused;
+		const outcomes = inspected.map(item => sleepOne(item, options.idle));
+		if (options.snooze !== undefined && outcomes.every(outcome => outcome.outcome === "asleep")) carry.snooze(options.snooze, true);
+		return slept(outcomes);
+	}
+
+	/** A guest's answer to `sleep`: none is kept, as the copy that owns the file would not know it. */
+	const refusedAsGuest = (ids: readonly string[]): SleepOutcome[] => ids.map(id => ({ id, outcome: "kept", reason: SLEEP_REFUSALS.elsewhere }));
+
 	return {
 		async load() {
-			let text: string | null;
-			try {
-				text = await readLimited(file);
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "ENOENT") warn(`Could not read ${file}, so no sessions open again: ${messageOf(error)}`);
+			if (owner !== undefined && !(await owner.claim())) {
+				started = true;
+				guest = true;
+				warn(`Another running copy of the app owns ${file}, so this one opens none of the saved sessions and saves none until that copy quits.`);
+				owner.onOwned(() => void takeOver().catch(error => warn(`Could not take over the saved sessions: ${messageOf(error)}`)));
 				return;
 			}
-			const read = text === null ? { ok: false as const, reason: "damaged" as const } : parseSavedSessions(text);
-			if (read.ok) {
-				loaded = Object.keys(read.saved.worktrees).length > 0 ? read.saved : null;
-				carry = createSavedCarry(loaded);
-				return;
-			}
-			if (read.reason === "newer") {
-				newer = true;
-				warn(`${file} was written by a newer version of the app, so no sessions open again and it is left as it is.`);
-				return;
-			}
-			const kept = `${file}.damaged`;
-			try {
-				await rename(file, kept);
-				warn(`${file} is damaged, so no sessions open again. It was moved to ${kept}.`);
-			} catch (error) {
-				warn(`${file} is damaged, so no sessions open again, and it could not be moved to ${kept}: ${messageOf(error)}`);
-			}
+			loaded = await readSaved();
+			carry = createSavedCarry(loaded);
+			started = true;
 		},
+		changed,
+		elsewhere: () => guest,
 		take() {
 			const taken = loaded;
 			loaded = null;
@@ -734,6 +878,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			if (hit === undefined) return null;
 			const tag = { worktree, index: hit.index };
 			carry.settle(tag);
+			changed();
 			const saved = hit.session;
 			return { restored: tag, agent: saved.kind === "agent" ? saved.agent : null, conversation: saved.kind === "agent" ? saved.conversation ?? null : null, name: saved.name ?? null };
 		},
@@ -742,60 +887,69 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			// Its agent left Settings: it cannot come back. Any other failure may pass by the next launch.
 			if (outcome === "opened" || outcome === "not-configured") carry.settle(tag);
 			else carry.miss(tag);
+			changed();
 		},
 		forget(worktrees) {
-			if (Array.isArray(worktrees)) carry.forget(worktrees.filter((worktree): worktree is string => typeof worktree === "string"));
+			if (!Array.isArray(worktrees)) return;
+			carry.forget(worktrees.filter((worktree): worktree is string => typeof worktree === "string"));
+			changed();
 		},
 		drop(tag) {
-			if (isRestoreTag(tag)) carry.free(tag);
+			if (!isRestoreTag(tag)) return;
+			carry.free(tag);
+			changed();
 		},
 		attend(attention) {
 			if (attention.selected === null) return;
 			selected = attention.selected.id;
 			if (attention.session !== null) shown[attention.selected.id] = attention.session;
+			changed();
 		},
 		save() {
+			heldBack.cancel();
 			if (saved || newer || discarded) return;
 			saved = true;
+			// A guest writes nothing: the copy that owns the file saves it.
+			if (guest) return;
 			try {
-				const live = underLabels(withConversations(running(), undefined, QUIT_READING));
-				write(serializeSavedSessions(buildSavedSessions(live, shown, selected, carry)));
+				write(textNow(CONVERSATION_SEARCH_MILLISECONDS));
 			} catch (error) {
 				warn(`Could not save which sessions are open to ${file}: ${messageOf(error)}`);
 			}
 		},
 		resume() {
 			saved = false;
+			// A takeover that came while quitting runs now; otherwise the sessions the quit ended are written out.
+			if (tookOverQuitting) {
+				tookOverQuitting = false;
+				void takeOver().catch(error => warn(`Could not take over the saved sessions: ${messageOf(error)}`));
+			} else changed();
 		},
 		sleepable(ids) {
+			if (guest) return Object.fromEntries(ids.map(id => [id, SLEEP_REFUSALS.elsewhere]));
 			return Object.fromEntries(inspect(ids).map(({ id, refusal }) => [id, refusal]));
 		},
-		sleep(ids, options = {}) {
-			const inspected = inspect(ids, options.attempts === true);
-			// The timer puts only agents to sleep, never a shell: one an agent was typed into counts only while it runs with its conversation.
-			if (options.idle !== undefined) for (const item of inspected) if (item.refusal === null && isShell(item.session)) item.refusal = SLEEP_REFUSALS.shell;
-			const refused = options.snooze === undefined ? null : refuseSnooze(options.snooze, inspected);
-			if (refused !== null) return refused;
-			const outcomes = inspected.map(item => sleepOne(item, options.idle));
-			if (options.snooze !== undefined && outcomes.every(outcome => outcome.outcome === "asleep")) carry.snooze(options.snooze, true);
-			return outcomes;
-		},
+		sleep: (ids, options = {}) => guest ? refusedAsGuest(ids) : sleepOwned(ids, options),
 		snooze(worktree, on) {
 			carry.snooze(worktree, on);
+			changed();
 		},
 		move(from, to) {
 			if (!isFilledText(from) || !isFilledText(to) || !carry.move(from, to)) return false;
 			movedAlong(from, to);
+			changed();
 			return true;
 		},
 		discard() {
 			discarded = true;
+			heldBack.cancel();
 			const folder = dirname(file);
 			const name = basename(file);
 			let entries: string[];
 			try {
 				entries = readdirSync(folder);
 			} catch {
+				owner?.release();
 				return;
 			}
 			for (const entry of entries) {
@@ -807,6 +961,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 					warn(`Could not delete ${join(folder, entry)}: ${messageOf(error)}`);
 				}
 			}
+			// Only now, so a guest that takes over finds no file to read.
+			owner?.release();
 		},
 	};
 }

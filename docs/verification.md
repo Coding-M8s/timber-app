@@ -16360,3 +16360,45 @@ the Wayland window itself, a GPU, macOS, Windows.
   the variable takes effect in Electrobun's window (it may set its own
   hardware acceleration policy): one start of the desktop app with the
   switch off, on Linux, would tell. Not done here.
+
+## Sessions come back after a kill or an install over the running app (issue 903)
+
+- Reproduced before the change, with `HOME`, `XDG_DATA_HOME`,
+  `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` set to a scratch
+  folder and the stable installer built from main that day
+  (`build/stable-linux-x64/Timber/bin/launcher`), started with `setsid`:
+  the first run installed and started the app; `sessions.json` (seeded by
+  hand) kept its time while it ran. The second run, while the first app
+  ran, installed fresh and started a second app; the first kept running from
+  `app.previous`, deleted (`/proc/<pid>/exe`). `kill -TERM` on the old app:
+  it quit and wrote `sessions.json` (12:38:28); `kill -TERM` on the new one:
+  it quit and wrote it again (12:38:34). The window was not driven, so no
+  agent session was opened in that run.
+- `bun run test tests/session-layout-running.test.ts tests/held-back.test.ts
+  tests/sessions-owner.test.ts tests/session-layout.test.ts
+  tests/session-layout-split.test.ts tests/session-sleep.test.ts
+  tests/session-restore.test.tsx tests/shutdown.test.ts tests/quit-guard.test.ts
+  tests/saved-sessions-parse.test.ts tests/desktop-requests.test.ts
+  tests/terminals-kept.test.ts tests/terminals.test.ts`: 483 pass, 0 fail.
+  Among them, real files: a child `bun` process writes a session held back,
+  opens another, and is killed with SIGKILL before the second write; the next
+  load has the first and the session of the last clean quit, and no temporary
+  file. Real sockets on Linux: a second owner is a guest, and takes over when
+  the first lets go or its process is killed with SIGKILL.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run
+  check:fallow:quick`, and `bunx --no-install fallow audit --base origin/main`
+  (no introduced issues in 22 changed files) passed.
+- With this change, `bun run build` (passed, 39 s), then the same isolated
+  run with its installer: the first app wrote `sessions.json` while it ran,
+  four seconds after it started (the window forgot the seeded worktree, which
+  is in no repository), and listened on `@timber-app-sessions-<hash>` (`ss
+  -xlp`). The second run of the installer started a second app beside it,
+  which held a connection to that socket (`ss -xp`, ESTAB) and wrote
+  nothing. With the file replaced by hand to stand for what the old app
+  saved, `kill -KILL` on the old app: within a second the new one listened on
+  the socket and wrote the file, after its window had forgotten the handed
+  worktree as gone, which it does only after the handover. `kill -TERM` on
+  it ended it. The app's log does not reach the installer's output, so the
+  guest's warning was not seen.
+- Not tried: agent or terminal sessions opened through the window (it was
+  not driven), the toasts on screen, macOS, Windows, and the full suite.

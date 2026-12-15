@@ -54,6 +54,7 @@ export const SLEEP_REFUSALS = {
 	full: "Its worktree has too many sleeping sessions to keep another.",
 	shell: "Only an agent is put to sleep when idle.",
 	others: "Another session of this worktree cannot be put to sleep.",
+	elsewhere: "Another copy of Timber that is running keeps the saved sessions, so this one cannot keep a sleeping one until that copy quits.",
 } as const;
 
 /** Why a workflow's own agent cannot be put to sleep: it is not an agent Timber can bring back, or its conversation was not found (issue 640). */

@@ -28,6 +28,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
   `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
   Not search in files (Ctrl+Shift+F), nor the editor's own search.
+- **Guest copy.** A running copy of the app that started while another
+  copy owned the saved sessions (`sessions.json`), such as the dev channel
+  beside the installed app, or a new build an installer started beside the
+  old one. It opens no saved session, saves none, and puts no session to
+  sleep, until the owner quits; then it takes the saved sessions over and
+  shows them as sleeping chips. `createSessionsOwner` in
+  src/bun/sessions-owner.ts, `SessionLayout.elsewhere` in
+  src/bun/session-layout.ts.
 - **Icon badge.** The number on the phone's home-screen app icon: how many
   sessions are shown as Needs you (`waitingCount` in
   src/shared/session-status.ts), put there by a push and put right by the open

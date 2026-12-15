@@ -6,7 +6,9 @@
  * that returns a promise is started and not waited for. While the quit guard
  * says no (see ./quit-guard.ts), the quit is vetoed and nothing stops. When it
  * says yes, which sessions run is saved first, then every terminal is killed,
- * then everything else that would outlive the app or loses work at exit stops.
+ * then everything else that would outlive the app or loses work at exit stops. The save also
+ * ends the held-back saves while running (see ./session-layout.ts), so the
+ * sessions killed next never overwrite it.
  *
  * A quit that was allowed can still fail to happen, as when restarting into an
  * update cannot start its helper. Then the next quit runs every step again: the

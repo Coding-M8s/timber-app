@@ -95,6 +95,7 @@ import { claudeConfigFolder, conversationExists, conversationFinders, conversati
 import { createForegroundWatch, readForeground } from "./foreground";
 import { createTypedWatch } from "./typed-watch";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
+import { createSessionsOwner } from "./sessions-owner";
 import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
 import { createDesktopNotices } from "./desktop-notices";
 import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
@@ -238,11 +239,16 @@ const portAddresses = createPortAddresses(settings);
 const layout = createSavedLayout(settings);
 /*
  * The sessions that ran when the app last quit come back as sleeping chips (see ./session-layout.ts and docs/architecture.md, "After a
- * restart"). The file is read now, the window takes it once, and it is written only at quit. `terminals` is made
- * further down; the save only runs at quit.
+ * restart"). The file is read now and the window takes it once. It is written at quit, and while the app runs as sessions
+ * change, held back to once every few seconds (issue 903), so a kill or an install over the running app loses little.
+ * Only one running copy of the app owns it (see ./sessions-owner.ts); another is a guest until that copy quits, then
+ * takes the sessions over and hands them to its window. `terminals` is made further down; no save runs before it is.
  */
+const sessionsFile = sessionsFilePath(settingsFile);
 const sessionLayout = createSessionLayout({
-	file: sessionsFilePath(settingsFile),
+	file: sessionsFile,
+	owner: createSessionsOwner({ file: sessionsFile }),
+	handedOver: () => tell("the saved sessions handed over", () => rpc.send.savedSessionsHandedOver({})),
 	running: () => terminals.running(),
 	endedAgents: () => terminals.endedAgents(),
 	// Each session is checked in the folder its agent kept its conversations in when it started (see ./terminals.ts).
@@ -859,6 +865,8 @@ const terminals = createTerminalSessions({
 	onPart: part => tellPhoneTerminal("terminal output", bridge => bridge.output(part)),
 	onChange: change => {
 		tell("a terminal change", () => rpc.send.terminalChanged(change));
+		// A session started, ended, closed, or changed its status: the saved sessions are written again, held back.
+		sessionLayout.changed();
 		tellPhone("terminalChanged", change);
 		alerts.changed(change);
 		// A Done push never holds the program's own message; the desktop's notice above keeps it.
@@ -1264,6 +1272,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				showKeptSession();
 				return saved;
 			},
+			savedSessionsElsewhere: async () => sessionLayout.elsewhere(),
 			forgetSavedSessions: ([worktrees]) => sessionLayout.forget(worktrees),
 			// The person closed a sleeping chip: it is forgotten, so the save at quit does not carry it.
 			dropSavedSession: ([tag]) => sessionLayout.drop(tag),
