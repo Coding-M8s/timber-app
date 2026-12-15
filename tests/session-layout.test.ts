@@ -44,6 +44,8 @@ function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
 			return answer(options.cwd);
 		},
 		warn: message => warnings.push(message),
+		// The saves while the app runs are tested with their own timers (tests/session-layout-running.test.ts).
+		heldBack: { timers: { set: () => 0, clear: () => undefined } },
 		...overrides,
 	});
 }

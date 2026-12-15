@@ -81,6 +81,8 @@ export type AppRPC = {
 			terminalChanged: TerminalChange;
 			/** Sessions put to sleep, before they close (see `Engine.onSessionsSlept`). */
 			sessionsSlept: SessionsSlept;
+			/** This copy took the saved sessions over from the copy that owned them (see `Engine.onSavedSessionsHandedOver`). */
+			savedSessionsHandedOver: {};
 			/** The person clicked the desktop notification of a session: show it. */
 			showSession: { id: string };
 			/** `timber new` in a terminal handed over the worktree it created: open its session. */

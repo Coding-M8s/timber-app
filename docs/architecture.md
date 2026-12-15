@@ -8776,15 +8776,64 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   start until it is shown, and an agent then goes back into its own
   conversation (see
   [going back to a conversation](#going-back-to-a-conversation)).
-  - *When it is saved.* Once, at quit, through the quit guard, so also when
+  - *When it is saved.* At quit, through the quit guard, so also when
     the app restarts itself and when it is uninstalled without its
     settings: right after the person agreed, or when the window could not
     ask, and before any session ends; with nothing running, as the app
-    quits (the first step of `src/bun/shutdown.ts`). Never while the app runs: no
-    timer and no write on a change. A crash, SIGKILL, or a power cut loses
-    what changed since the last clean quit, and the older save opens
-    instead. The conversations themselves are the agents' own and are kept
-    by them.
+    quits (the first step of `src/bun/shutdown.ts`). And while the app runs
+    (issue 903), as what the file holds changes: a session starts, ends,
+    closes, or changes its status (the terminals' `onChange`, never their
+    output), the window reports another selected worktree or shown chip, or
+    a saved session is opened, missed, closed, forgotten, moved, slept, or
+    snoozed. Those writes are held back (`src/bun/held-back.ts`): the first
+    change after a quiet spell writes a second later, and two writes are at
+    least five seconds apart, so a burst of changes is one write. A write
+    whose text is the same as the last one is skipped. It looks for
+    conversations as the save at quit does, with 50 milliseconds in all
+    instead of 300: a search cut short keeps the id the session had, and the
+    quit looks again. Nothing is written before the file was read at launch,
+    and nothing after the save at quit, until a quit that did not happen
+    resumes, so sessions that end as the app quits never overwrite it. A
+    crash, SIGKILL, a power cut, or an installer run over the running app
+    loses at most what changed in the last few seconds. The conversations
+    themselves are the agents' own and are kept by them.
+  - *One copy owns it.* Copies of the app share `sessions.json`: the dev
+    channel and the installed app share the settings folder, and running a
+    new build's installer while the app runs starts the new build beside
+    the old one (see [installing the Linux build](#installing-the-linux-build)).
+    Only the copy that owns the file restores what it holds and writes it
+    (`src/bun/sessions-owner.ts`). The owner listens on a local socket named
+    after the file: in the abstract namespace on Linux, so it leaves no file
+    and the kernel frees it however the process ends; a named pipe on
+    Windows; a socket file beside `sessions.json` elsewhere, taken over when
+    nothing answers on it. Only Linux has been run. A copy that finds the
+    socket taken is a guest: it opens no saved session, writes nothing, and
+    puts no session to sleep (`SLEEP_REFUSALS.elsewhere`), and its window
+    says why in a toast (`Engine.savedSessionsElsewhere`). The guest stays
+    connected to the owner; when the owner quits, it saved first, and the
+    guest takes the socket, reads the file the owner left, carries it with
+    its own sessions, and tells its window (`onSavedSessionsHandedOver`),
+    which shows those sessions as sleeping chips without changing the
+    selection, with a toast; the selected worktree's shown chip starts if
+    the person chose none there, as at launch. An owner that ends while the
+    guest is quitting is not taken over, unless that quit does not happen. A worktree with a saved session that a kept
+    session the guest already took over from the host stands for (issue
+    171) is not handed to the window: that saved session is settled, and the
+    worktree's other saved sessions come back at the next launch. A copy
+    that cannot make the socket at all owns the file, as before. An app from
+    before issue 903 knows nothing of the socket, so installing over one of
+    those still opens its last clean quit's sessions.
+  - *Limits of one owner.* A guest that quits before the owner saves
+    nothing, so the sessions opened in it are not opened again; the toast
+    at its launch is the only word of it. The socket's name comes from the
+    file's path as written, not with links followed, and an abstract socket
+    belongs to its network namespace, so a copy that reaches the folder
+    through another path, or runs in a sandbox with its own namespace, owns
+    it too. Where the socket is a file, two copies that start in the same
+    instant beside one left by a killed owner can both take it. Each
+    held-back write reads every terminal's foreground processes from `/proc`
+    before it can tell that the text is the same, as the typed-agent watch
+    does.
   - *What is saved.* `sessions.json` beside `settings.json`, written to a
     temporary file, flushed, and renamed over the old one, all
     synchronously (`src/bun/session-layout.ts`, the shape in
@@ -9023,7 +9072,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     a repository that was read well with every worktree's folder there, or,
     with every repository read well, in none of them. A missing folder
     changes a worktree's id (`worktreeId`), so while one is missing nothing
-    of that repository is forgotten. Nothing is written until quit.
+    of that repository is forgotten. The next held-back write leaves them
+    out.
   - *Versions.* The file has `version: 1`. One that cannot be read is moved
     to `sessions.json.damaged`, with a warning in the log, and nothing
     opens. One of a later version is left as it is, nothing opens, and
@@ -9140,9 +9190,11 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   - *Saved.* `asleep`, `idle` (whole minutes, 1 to 1440, only with
     `asleep`), and a worktree's `snoozed` are written to `sessions.json` at
     quit with the rest, so both survive a restart; a file without them
-    reads as before. As with every save, it is written only at quit: a
-    crash loses the sleeps since the last clean quit, and those sessions
-    are gone with the app rather than kept as chips.
+    reads as before. A sleep is written within a few seconds, held back as
+    every change is (see *When it is saved* above), so a crash loses only
+    the sleeps of its last seconds. A session put to sleep is left out of
+    those writes until it closed, so it is never saved both running and
+    asleep.
   - *Limits.* A window that reloads while the app runs loses the chips put
     to sleep in this run, as it loses the saved chips; they come back after
     a restart. A session woken from a sleeping chip and then closed keeps
@@ -9305,7 +9357,7 @@ running when the app quits. The reasons and the options not chosen are in
   host queues `timber new` records for the next attach and forwards hook
   lines while an app is attached (see [status hooks](#status-hooks)).
 - **The saved layout.** `sessions.json` stores, for a kept session, `kept`:
-  its session id. A saved session that a kept session stands for is not
+  its session id, written while the app runs too, so a kill leaves the ids. A saved session that a kept session stands for is not
   started again and counts as opened (`src/bun/session-layout.ts`,
   `src/shared/saved-sessions.ts`).
 - **Preferences and restart.** `keepSessions` is not marked `restart: true`,
@@ -9323,7 +9375,8 @@ running when the app quits. The reasons and the options not chosen are in
   `bin/launcher` renames `app` to `app.previous`, deletes it, and installs fresh,
   without ending a running app; processes running from the old `app`, the host
   included, keep running; and the app it starts stays in the caller's process
-  session, so a launcher run from a kept shell needs `setsid`.
+  session, so a launcher run from a kept shell needs `setsid`. Both copies of the
+  app then run at once; see *One copy owns it* under "After a restart".
 - **Not built.** macOS and Windows (see [the decision record](decision-kept-sessions.md#platforms)).
 
 ## Rebasing a worktree
@@ -10629,10 +10682,10 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   for its process and `/proc`, so it works on Linux only. Where the row's
   command is a script that runs Claude Code as its child, or sets another
   config folder than the row's, the file is not found and the new
-  conversation is not followed. The move is read only at quit and when
-  the session is put to sleep, and `sessions.json` is written only at
-  quit: after a crash, a session comes back in the conversation it had at
-  the last quit, also one put to sleep since. A chip saved by a build
+  conversation is not followed. The move is read at quit, when the
+  session is put to sleep, and at each held-back write while the app runs
+  (issue 903), which a status change sets off: after a crash, a session
+  comes back in the conversation it had at the last write. A chip saved by a build
   before issue 761 comes back in the id from its start until it runs and
   a later quit saves it again. The move is not followed either when the
   time for the checks at quit is used up, or when Claude Code no longer
@@ -12359,6 +12412,21 @@ replaces `~/.local/share` below; the desktop shortcut stays in `~/Desktop`):
 Both entries point at the installed launcher. The build copies
 `icons/icon.png` to `app/Resources/appIcon.png`, and both entries name it by
 its absolute path as `Icon=`. Their `Comment=` is `app.description`.
+
+**Installing over a running app.** Tried on 2026-12-15 (issue 903), with
+`HOME` and the `XDG_*` folders pointed at a scratch folder and the stable
+build of that day: the first `bin/launcher` installed and started the app.
+Running it again while that app ran renamed `app` to `app.previous`, deleted
+it, installed fresh, and started the new build, while the old one kept
+running from the deleted folder (its `/proc/<pid>/exe` ended in
+`app.previous/bin/bun (deleted)`). Neither wrote `sessions.json` while it
+ran; on SIGTERM the old one wrote it, and the new one, quit later, wrote it
+again over that. So before issue 903 both opened the sessions of the last
+clean quit, and whichever quit last decided what the next launch opened.
+Now the old copy has saved what runs within a few seconds, the new one is a
+guest until the old one quits, and then it shows the old one's sessions
+(see *One copy owns it* under "After a restart"). Agent sessions were not
+opened in that run: the window was not driven.
 
 **The desktop shortcut.** Electrobun 2.0.6 has no setting to skip it, and
 neither does the configuration of 2.0.7-beta.24, the latest on 2026-11-16.

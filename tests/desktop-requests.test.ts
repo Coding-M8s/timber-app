@@ -9,7 +9,7 @@ type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 
 /** The `Engine` methods the desktop engine still writes out by hand: the subscriptions and the messages. */
 type KeptByHand =
 	| "onTimberChanged" | "onRepositoryChanged" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onSlackActivity" | "onSlackCall" | "onWorktreeFolderChanged"
-	| "onChopsChanged" | "onSessionsSlept" | "onTerminalOutput" | "onTerminalChanged" | "onShowSession" | "onReviewLinkArrived"
+	| "onChopsChanged" | "onSessionsSlept" | "onSavedSessionsHandedOver" | "onTerminalOutput" | "onTerminalChanged" | "onShowSession" | "onReviewLinkArrived"
 	| "onWorktreeHandedOff" | "onQuitRequested" | "onAppUpdateChanged" | "onPhonesChanged" | "onPhoneStatusChanged"
 	| "attend" | "windowReady" | "forcePushSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders"
 	| "reportUnsavedFiles" | "drawnTerminal" | "writeTerminal" | "resizeTerminal";

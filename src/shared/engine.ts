@@ -1543,15 +1543,29 @@ export interface Engine {
 	/**
 	 * The sessions that were open when the app last quit, by worktree, for
 	 * showing them again as sleeping chips. Answered once per run: null after
-	 * that, and when there are none. Each starts with `openTerminal` when its
+	 * that, and when there are none, but once more after
+	 * `onSavedSessionsHandedOver`. Each starts with `openTerminal` when its
 	 * chip is shown, which is where every check is made.
 	 */
 	takeSavedSessions(): Promise<SavedSessions | null>;
 	/**
+	 * Whether another running copy of the app owns the saved sessions (issue
+	 * 903), as the dev channel beside the installed app does, or the old
+	 * build an installer left running: then this copy opens none of them and
+	 * saves none until that copy quits, and the window says so.
+	 */
+	savedSessionsElsewhere(): Promise<boolean>;
+	/**
+	 * The copy that owned the saved sessions quit, and this one took them
+	 * over (issue 903): `takeSavedSessions` answers what that copy saved,
+	 * once, to show as sleeping chips without changing the selection.
+	 */
+	onSavedSessionsHandedOver(listener: () => void): () => void;
+	/**
 	 * The saved worktrees of `takeSavedSessions` that the window found gone
-	 * from the list, so the save at quit drops them. A saved session that was
-	 * not opened again in this run for any other reason is kept for the next
-	 * launch. Nothing is written until quit.
+	 * from the list, so the saves drop them. A saved session that was not
+	 * opened again in this run for any other reason is kept for the next
+	 * launch.
 	 */
 	forgetSavedSessions(worktrees: string[]): Promise<void>;
 	/**

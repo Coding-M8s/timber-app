@@ -139,7 +139,7 @@ import { subscribeLayouts } from "../tiling/layout-state";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
-import { goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
+import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
 import type { SavedSessions } from "../../shared/saved-sessions";
 import { type WorktreeFileResult, normalCompletePath } from "../../shared/worktree-files";
 import type { WorktreeFileCreateResult } from "../../shared/new-file";
@@ -5515,12 +5515,35 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		restoreAsked = true;
 		Promise.resolve().then(() => engine.takeSavedSessions()).then(saved => {
 			if (saved) restoreSaved(saved);
+			else void noteSavedElsewhere();
 		}, () => {
 			// Nothing to show again: the app starts as it always did.
 		});
 	}
 
-	function restoreSaved(saved: SavedSessions): void {
+	/** Another running copy of the app owns the saved sessions (issue 903): say why none came back, and when they will. */
+	async function noteSavedElsewhere(): Promise<void> {
+		try {
+			if (await engine.savedSessionsElsewhere()) showToast(SAVED_SESSIONS_ELSEWHERE);
+		} catch {
+			// Then nothing is said, as before.
+		}
+	}
+
+	/** The copy that owned the saved sessions quit and this one took them over: they show as sleeping chips, and the selection stays. */
+	function savedSessionsHandedOver(): void {
+		// Not asked yet: the first ask takes them, as at any launch.
+		if (!restoreAsked) return;
+		engine.takeSavedSessions().then(saved => {
+			if (!saved) return;
+			restoreSaved(saved, false);
+			showToast(SAVED_SESSIONS_HANDED_OVER);
+		}, () => {
+			// Then they wait in the file for the next launch.
+		});
+	}
+
+	function restoreSaved(saved: SavedSessions, selecting = true): void {
 		// The rest of what was saved and not shown now is kept for the next launch by the engine.
 		const gone = goneSavedWorktrees(saved, state.repositories);
 		if (gone.length > 0) engine.forgetSavedSessions(gone).catch(() => {
@@ -5537,7 +5560,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// A snoozed worktree's chips stay asleep, whichever shows (issue 533).
 		const snoozed = jobs.filter(job => saved.worktrees[job.worktreeId]?.snoozed === true && !state.snoozed.includes(job.worktreeId)).map(job => job.worktreeId);
 		update({ savedChips: [...state.savedChips, ...chips], shownSessions, snoozed: [...state.snoozed, ...snoozed] });
-		if (saved.selected !== undefined && selectionFor(state.repositories, saved.selected)) {
+		if (selecting && saved.selected !== undefined && selectionFor(state.repositories, saved.selected)) {
 			select(saved.selected);
 			wantTerminalFocus(saved.selected);
 		} else wakeShown(selectedId());
@@ -7060,6 +7083,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onTerminalOutput(terminalOutput),
 				engine.onQuitRequested(request => update({ quitRequest: request })),
 				engine.onSessionsSlept(sessionsSlept),
+				engine.onSavedSessionsHandedOver(savedSessionsHandedOver),
 				engine.onShowSession(id => revealSession(id)),
 				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
 				// What a Slack bot did goes in its log: who called it or was refused, and its replies. Never a message's text.

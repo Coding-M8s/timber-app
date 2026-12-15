@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type MockEngine, type MockEngineOptions, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
 import { sleepingChipName } from "../src/mainview/sleeping-chip";
-import { goneSavedWorktrees, restoreJobs } from "../src/mainview/store/restore";
+import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs } from "../src/mainview/store/restore";
 import { type Chip, chipsOf, runningSessionCount, sessionsOf, shownChip, shownSession } from "../src/mainview/store/state";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StoreProvider } from "../src/mainview/store/react";
@@ -831,5 +831,32 @@ describe("sessions the host kept", () => {
 		expect(shownSession(store.getState(), featureId)?.id).toBe(ids[1]);
 		expect(sleeping(store, featureId)).toEqual([]);
 		expect(opened).toEqual([]);
+	});
+});
+
+describe("saved sessions another running copy of the app owns (issue 903)", () => {
+	const theirs: SavedSessions = { selected: featureId, worktrees: { [featureId]: { shown: 0, sessions: [{ kind: "terminal", name: "theirs" }] } } };
+	const toastTexts = (store: Store) => store.getState().toasts.map(toast => toast.text);
+
+	test("a guest says why no session came back, and shows that copy's sessions asleep once it quits, keeping the selection", async () => {
+		const { engine, store } = run(memorySessionStorage(), sampleRepositories, {}, engine => engine.savedSessionsOwnedElsewhere(null));
+		await settle();
+		expect(toastTexts(store)).toContain(SAVED_SESSIONS_ELSEWHERE);
+		expect(sleeping(store, featureId)).toEqual([]);
+		store.select(primaryId);
+		await settle();
+		engine.savedSessionsOwnedElsewhere(theirs);
+		await until(() => sleeping(store, featureId).length === 1);
+		expect(chips(store, featureId)).toEqual([["sleeping", "theirs"]]);
+		expect(toastTexts(store)).toContain(SAVED_SESSIONS_HANDED_OVER);
+		// The person's selection stays, and nothing started.
+		expect(store.getState().selection?.worktree).toBe(primaryId);
+		expect(sessionsOf(store.getState(), featureId)).toEqual([]);
+	});
+
+	test("the copy that owns them says nothing", async () => {
+		const { store } = run(memorySessionStorage());
+		await settle();
+		expect(toastTexts(store)).not.toContain(SAVED_SESSIONS_ELSEWHERE);
 	});
 });

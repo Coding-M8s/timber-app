@@ -10,6 +10,11 @@ import type { OpenTerminalRequest } from "../../shared/terminal";
  * wakes (see ./store.ts), and every check is made where the session opens.
  */
 
+/** Said when another running copy of the app owns the saved sessions (issue 903), so none came back here. */
+export const SAVED_SESSIONS_ELSEWHERE = "Another copy of Timber is running and keeps the saved sessions. They come back here when it quits.";
+/** Said when that copy quit and its saved sessions came here as sleeping chips. */
+export const SAVED_SESSIONS_HANDED_OVER = "The other copy of Timber quit. Its sessions are here, asleep.";
+
 /** The saved sessions of one worktree, and where they open. */
 export interface RestoreJob {
 	/** The path of the repository's primary checkout. */

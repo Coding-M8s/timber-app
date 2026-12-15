@@ -37,6 +37,7 @@ export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "moveSavedSessions" | "onSessionsSlept"
+	| "savedSessionsElsewhere" | "onSavedSessionsHandedOver"
 >;
 
 
@@ -115,6 +116,12 @@ export interface TerminalControls {
 	endWorktreeSetups(exitCode: number | null): void;
 	/** Act out the save at quit without quitting. */
 	saveSessionsNow(): void;
+	/**
+	 * Act out another running copy of the app owning the saved sessions
+	 * (issue 903): with `saved`, that copy quit and this one took them over,
+	 * so `takeSavedSessions` answers them once more and the window is told.
+	 */
+	savedSessionsOwnedElsewhere(saved: SavedSessions | null): void;
 	/** Leave this session out of every save at quit, as for the browser build's sample agents (./mock-sample-agents.ts). */
 	leaveOutOfSave(id: string): void;
 	/** Act out these conversations as gone from the agent's own storage. */
@@ -609,6 +616,9 @@ export function createMockTerminals(
 	const changes = new Set<(change: TerminalChange) => void>();
 	const quitListeners = new Set<(request: QuitRequest) => void>();
 	const sleepListeners = new Set<(slept: SessionsSlept) => void>();
+	const handOverListeners = new Set<() => void>();
+	/** Another copy owns the saved sessions (`savedSessionsOwnedElsewhere`). */
+	let elsewhere = false;
 	let failing: Exclude<OpenTerminalResult, { outcome: "opened" }> | null = null;
 	let missing: readonly string[] = [];
 	let confirmed = false;
@@ -1047,6 +1057,20 @@ export function createMockTerminals(
 			const taken = saved;
 			saved = null;
 			return taken === null ? null : structuredClone(taken);
+		},
+		savedSessionsElsewhere: async () => elsewhere,
+		onSavedSessionsHandedOver(listener) {
+			handOverListeners.add(listener);
+			return () => void handOverListeners.delete(listener);
+		},
+		savedSessionsOwnedElsewhere(next) {
+			if (next === null) {
+				elsewhere = true;
+				return;
+			}
+			elsewhere = false;
+			saved = structuredClone(next);
+			for (const listener of [...handOverListeners]) listener();
 		},
 		attendSessions(attention) {
 			if (attention.selected === null) return;
