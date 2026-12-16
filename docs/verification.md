@@ -16460,3 +16460,24 @@ Run on Linux x64 (Pop!_OS 24.04) with Bun 1.4.5 and the bundled Timber 0.5.0:
   skip, 0 fail.
 - Not tried: kept sessions (off by default) through a restart, macOS,
   Windows, and the full suite.
+
+## "Delete my review on Done" on Bitbucket (issue 944)
+
+Run on Linux x64 with Bun 1.4.5, against the mock engine only:
+
+- `bun run test tests/done-review.test.tsx tests/pull-requests-parse.test.ts`:
+  pass. The Bitbucket sample repository `/work/billing` has the viewer's
+  pull request (`feat/invoices`), someone else's (`fix/unreadable`), and one
+  whose author is not known (`release/2.4`). At "When the PR merged" and at
+  "Always", `doneReviewChoice`, the dialog's first options, the preview
+  command, and the mock's rule for the review on `timber done`
+  (`doneReviewCleanup`) agree: the viewer's merged pull
+  request deletes the review at both, one not merged only at "Always", and
+  the other two never, merged or not.
+- The 29 test files that use the sample pull requests or the Bitbucket
+  sample repository: 800 pass, 0 fail.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` passed.
+- Not tried: a real Bitbucket repository. The Timber that reports
+  `viewerIsAuthor` there (Coding-M8s/timber#321) is not released yet; with
+  Timber 0.5.2 or older, Done keeps the review on Bitbucket, as before.

@@ -257,7 +257,8 @@ describe("the issue on screen", () => {
 		const { store } = await startedStore(createMockEngine(browserSampleRepositories));
 		const header = headerOf(selecting(store, "/work/billing-worktrees/fix-unreadable"));
 		expect(header).toContain(`<span class="saved-base-warning" title="Timber found a saved issue link for this worktree but cannot use it: it is not in the form Timber expects. The issue is not known, and the app does not guess one.">${ISSUE_UNKNOWN}</span>`);
-		expect(header).not.toContain("issue-link");
+		// The worktree's pull request has its own link in the header; no issue link beside it.
+		expect((header.match(/class="issue-link[^"]*"/g) ?? []).filter(name => !name.includes("pull-"))).toEqual([]);
 	});
 
 	test("a worktree without a link shows no issue", async () => {

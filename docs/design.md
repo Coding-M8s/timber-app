@@ -3477,7 +3477,8 @@ logins. The app never reads a tracker login and never signs in.
   `--keep-review`. "Keep the local branch" turns it off and disables it
   ("Keeping the local branch keeps its review too."), since Timber deletes
   a review only with its branch. Anyone else, an author that is not known
-  (Bitbucket, an older Timber, a lookup that failed or has not answered),
+  (an older Timber, a Bitbucket token that cannot read the signed-in
+  account, a lookup that failed or has not answered),
   or no pull request gets no switch, always `--keep-review`, and one quiet
   line: "The review stays on the remote for its author." A detached
   worktree has no branch, so no review: it gets neither, and still passes

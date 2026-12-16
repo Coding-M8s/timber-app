@@ -101,9 +101,13 @@ export interface PullRequest {
 	/** The body as written, made safe to show as plain text: line breaks and tabs kept, other control characters replaced. Never trusted markup. May be empty. */
 	description: string;
 	/**
-	 * Whether the signed-in GitHub login opened it: GitHub's `viewerDidAuthor`,
-	 * from Timber 0.5.0. Null when it is not known: on Bitbucket, which does
-	 * not report it, and from an older Timber. Only `true` lets the app offer
+	 * Whether the signed-in login opened it: on GitHub, GitHub's
+	 * `viewerDidAuthor`, from Timber 0.5.0; on Bitbucket, Timber compares the
+	 * signed-in account with the author's, from the first Timber after 0.5.2
+	 * (Coding-M8s/timber#321), which gives false when the author's account is
+	 * gone. Null when it is not known: from an older Timber,
+	 * or when Timber cannot read the Bitbucket account (a token without the
+	 * read:user:bitbucket scope, or no answer). Only `true` lets the app offer
 	 * to delete the branch's review (issue 688).
 	 */
 	viewerIsAuthor: boolean | null;

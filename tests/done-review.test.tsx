@@ -5,14 +5,15 @@ import { type DoneReviewSwitch, doneReviewStart, withReviewSwitch } from "../src
 import {
 	DONE_REMOTE_NOTE, DONE_REVIEW_KEEP_BRANCH_HINT, DONE_REVIEW_STAYS, DONE_REVIEW_SWITCH_LABEL, describeRemoteEffect, describeReviewOutcome, withReviewOutcome,
 } from "../src/mainview/done-format";
-import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { createMockEngine, doneReviewCleanup, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
+import { sampleAnswer } from "../src/mainview/engine/mock-pull-requests";
 import { createAppStore } from "../src/mainview/store/store";
 import type { DoneSessionState } from "../src/mainview/store/done-session";
 import type { SyncState, Worktree } from "../src/shared/model";
 import type { PullRequest, PullRequestEntry, PullRequestList, PullRequestState } from "../src/shared/pull-requests";
 import { defaultPreferences } from "../src/shared/preferences";
 import { withReviewDeleteChoice } from "../src/shared/review-delete-setting";
-import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DonePreview, describeDonePreview, readDonePreview } from "../src/shared/timber-done";
+import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DonePreview, describeDonePreview, doneReviewChoice, readDonePreview } from "../src/shared/timber-done";
 import { recordedDone } from "./support/timber";
 
 /** The Done dialog and the branch's review (issue 688). */
@@ -205,5 +206,73 @@ describe("the outcome after Done", () => {
 		expect(failed).toMatchObject({ outcome: "failed", review: { kind: "failed", ref: "refs/timber/reviews/spike/new-idea" } });
 		const status = store.getState().removals.find(removal => removal.worktree.path === spike)?.status;
 		expect(status?.kind === "failed" && status.failure.diagnostic).toStartWith("Couldn't delete the review: refs/timber/reviews/spike/new-idea. ");
+	});
+});
+
+describe("on Bitbucket, where Timber says who opened the pull request too (issue 944)", () => {
+	const BILLING = sampleStatesRepository.path;
+	const answer = sampleAnswer(sampleStatesRepository);
+	const entryOf = (branch: string, state?: PullRequestState): Extract<PullRequestEntry, { outcome: "found" }> => {
+		const entry = answer.ok ? answer.worktrees.find(candidate => candidate.branch === branch) : undefined;
+		if (entry?.outcome !== "found") throw new Error(`no sample pull request for ${branch}`);
+		return state === undefined ? entry : { ...entry, pullRequest: { ...entry.pullRequest, state } };
+	};
+	const startOf = (entry: PullRequestEntry, always: boolean) => {
+		const preferences = defaultPreferences();
+		const state = {
+			pullRequests: { [BILLING]: answer.ok ? { ...answer, worktrees: [entry] } : answer } as Record<string, PullRequestList>,
+			preferences: { ...preferences, reviewDelete: always ? withReviewDeleteChoice(preferences.reviewDelete, BILLING, "always") : preferences.reviewDelete },
+		};
+		return doneReviewStart(state, BILLING, entry.path);
+	};
+	const remoteOutcome = (entry: PullRequestEntry, options: DoneOptions) => doneReviewCleanup(entry.branch ?? "", options, entry).remote.outcome;
+
+	test("the sample repository is on Bitbucket, with one pull request by the viewer, one by someone else, and one whose author is not known", () => {
+		expect(answer.ok && answer.host).toBe("bitbucket");
+		expect(entryOf("feat/invoices").pullRequest.viewerIsAuthor).toBe(true);
+		expect(entryOf("fix/unreadable").pullRequest.viewerIsAuthor).toBe(false);
+		expect(entryOf("release/2.4").pullRequest.viewerIsAuthor).toBeNull();
+	});
+
+	test("the viewer's merged pull request: the switch starts on at either setting, and Done deletes the review", () => {
+		const entry = entryOf("feat/invoices", "merged");
+		for (const always of [false, true]) {
+			expect(doneReviewChoice(entry, always)).toEqual({ offered: true, merged: true, on: true });
+			const { reviewSwitch, options } = startOf(entry, always);
+			expect(reviewSwitch).toEqual({ on: true, merged: true });
+			expect(describeDonePreview(entry.path, options)).toBe(`timber __ide-done preview -- ${entry.path}`);
+			expect(remoteOutcome(entry, options)).toBe("deleted-merged-author");
+		}
+	});
+
+	test("the viewer's pull request not merged: the switch starts off and keeps the review, and on at \"Always\", which deletes it", () => {
+		const entry = entryOf("feat/invoices");
+		expect(entry.pullRequest.state).toBe("draft");
+		expect(doneReviewChoice(entry, false)).toEqual({ offered: true, merged: false, on: false });
+		const whenMerged = startOf(entry, false);
+		expect(whenMerged.reviewSwitch).toEqual({ on: false, merged: false });
+		expect(describeDonePreview(entry.path, whenMerged.options)).toBe(`timber __ide-done preview --keep-review -- ${entry.path}`);
+		expect(remoteOutcome(entry, whenMerged.options)).toBe("kept");
+		expect(doneReviewChoice(entry, true)).toEqual({ offered: true, merged: false, on: true });
+		const always = startOf(entry, true);
+		expect(always.reviewSwitch).toEqual({ on: true, merged: false });
+		expect(describeDonePreview(entry.path, always.options)).toBe(`timber __ide-done preview --delete-review -- ${entry.path}`);
+		expect(remoteOutcome(entry, always.options)).toBe("deleted-requested");
+	});
+
+	test("someone else's pull request, or one whose author is not known, merged or not: no switch at either setting, and the review stays", () => {
+		for (const branch of ["fix/unreadable", "release/2.4"]) {
+			for (const state of [undefined, "merged"] as const) {
+				const entry = entryOf(branch, state);
+				for (const always of [false, true]) {
+					expect(doneReviewChoice(entry, always)).toEqual({ offered: false });
+					const { reviewSwitch, options } = startOf(entry, always);
+					expect(reviewSwitch).toBeNull();
+					expect(options).toEqual(DEFAULT_DONE_OPTIONS);
+					expect(describeDonePreview(entry.path, options)).toBe(`timber __ide-done preview --keep-review -- ${entry.path}`);
+					expect(remoteOutcome(entry, options)).toBe("kept");
+				}
+			}
+		}
 	});
 });

@@ -15,7 +15,9 @@ import { type PullRequestEntry, type PullRequestList, descriptionText, pullReque
  * `not-github` has Timber 0.1.4's wording and `pullRequestRepository`, and
  * `bitbucket-sign-in-needed` was recorded from Timber 0.1.4 with no
  * Bitbucket login. `bitbucket-found` is written by hand to Timber 0.1.4's
- * contract for Bitbucket Cloud: display names, a bot, and no team.
+ * contract for Bitbucket Cloud: display names, a bot, and no team, with
+ * `viewerIsAuthor` as the first Timber after 0.5.2 gives it there
+ * (Coding-M8s/timber#321).
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-app-pr", name), "utf8");
 
@@ -248,11 +250,19 @@ describe("readPullRequestList", () => {
 				],
 				reviewersComplete: true,
 				description: "Closes **TIM-80**.\n\n* Reads the saved login",
-				// Bitbucket does not say who is signed in.
-				viewerIsAuthor: null,
+				// Timber compared the signed-in Bitbucket account with the author's.
+				viewerIsAuthor: true,
 			},
 		});
-		expect(entries[2]).toMatchObject({ outcome: "found", pullRequest: { number: 3, state: "closed", checks: { summary: "none", runs: [] }, review: "none", reviewers: [] } });
+		expect(entries[2]).toMatchObject({ outcome: "found", pullRequest: { number: 3, state: "closed", checks: { summary: "none", runs: [] }, review: "none", reviewers: [], viewerIsAuthor: false } });
+	});
+
+	test("a Bitbucket pull request's author is not known without viewerIsAuthor: from an older Timber, or when Timber cannot read the account", () => {
+		const record = JSON.parse(fixture("bitbucket-found.json"));
+		delete record.worktrees[1].pullRequest.viewerIsAuthor;
+		record.worktrees[2].pullRequest.viewerIsAuthor = null;
+		const pulls = ok(readPullRequestList(JSON.stringify(record), "", 0)).flatMap(entry => entry.outcome === "found" ? [entry.pullRequest] : []);
+		expect(pulls.map(pull => [pull.number, pull.viewerIsAuthor])).toEqual([[7, null], [3, null]]);
 	});
 
 	test("a missing Bitbucket login fails every branch with sign-in-needed and Timber's diagnostic", () => {
