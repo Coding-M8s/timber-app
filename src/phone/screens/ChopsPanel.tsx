@@ -8,7 +8,7 @@ import { useBackCloses } from "../use-back-closes";
 import type { Chops } from "../use-chops";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
-import { ChopSheet } from "./ChopSheet";
+import { ChopSheet, type ChopSheetProps } from "./ChopSheet";
 import { Chevron, PullStrip } from "./parts";
 
 export interface ChopsPanelProps {
@@ -29,40 +29,49 @@ export function ChopsPanel({ engine, repository, worktree, sessions, chops, onSe
 	useLayoutEffect(() => {
 		if (scroller.current) scroller.current.scrollTop = chops.scrollTop.current;
 	}, [chops.scrollTop, chops.kind]);
-	const [chosen, setChosen] = useState<ListedChop | null>(null);
-	const running = useRef(false);
-	useBackCloses(chosen !== null, () => {
-		if (running.current) return false;
-		setChosen(null);
-		return true;
-	});
+	const { chosen, setChosen, close, onRunning } = useChosenChop();
+	const started = (session: TerminalSession) => {
+		close();
+		onSession(session);
+	};
 	const { result, problem, reading } = chops.read;
-	const view = result === null ? null : chopsView(result, chops.kind);
 	// The sheet is beside the list, not in it: a finger moving on the sheet never pulls the list down.
 	return (
 		<>
 			<div ref={scroller} className="scroller" data-panel="chops" role="region" aria-label="Chops" onScroll={event => { chops.scrollTop.current = event.currentTarget.scrollTop; }} {...touch}>
 				<PullStrip refreshing={reading} pull={pull} />
 				{problem !== null && <p className="repository-problem" role="alert">{problem}</p>}
-				{view !== null && <ChopsList view={view} chops={chops} onChoose={setChosen} />}
+				{result !== null && <ChopsList view={chopsView(result, chops.kind)} chops={chops} onChoose={setChosen} />}
 			</div>
-			{chosen !== null && result !== null && (
-				<ChopSheet
-					engine={engine} repository={repository.path} worktree={worktree} sessions={sessions} chop={chosen}
-					path={result.list.outcome === "listed" ? result.list.path : ""} options={result.options}
-					onCancel={() => setChosen(null)} onRunning={now => { running.current = now; }} onChanged={chops.refresh}
-					onStarted={session => {
-						setChosen(null);
-						onSession(session);
-					}}
-				/>
-			)}
+			<ChosenChopSheet chosen={chosen} result={result} engine={engine} repository={repository.path} worktree={worktree} sessions={sessions} onCancel={close} onRunning={onRunning} onChanged={chops.refresh} onStarted={started} />
 		</>
 	);
 }
 
+/** The chop whose sheet is open, which the back gesture closes unless the chop is being started. */
+function useChosenChop() {
+	const [chosen, setChosen] = useState<ListedChop | null>(null);
+	const running = useRef(false);
+	const close = () => setChosen(null);
+	useBackCloses(chosen !== null, () => {
+		if (running.current) return false;
+		close();
+		return true;
+	});
+	const onRunning = (now: boolean) => {
+		running.current = now;
+	};
+	return { chosen, setChosen, close, onRunning };
+}
+
+/** The sheet of the chop chosen, or nothing. */
+function ChosenChopSheet({ chosen, result, ...sheet }: Omit<ChopSheetProps, "chop" | "path" | "options"> & { chosen: ListedChop | null; result: Chops["read"]["result"] }) {
+	if (chosen === null || result === null) return null;
+	return <ChopSheet {...sheet} chop={chosen} path={result.list.outcome === "listed" ? result.list.path : ""} options={result.options} />;
+}
+
 function ChopsList({ view, chops, onChoose }: { view: ChopsView; chops: Chops; onChoose: (chop: ListedChop) => void }) {
-	if (view.shows === "note") return view.problem ? <p className="repository-problem" role="alert">{view.text}</p> : <p className="empty">{view.text}</p>;
+	if (view.shows === "note") return <ChopsNote problem={view.problem} text={view.text} />;
 	return (
 		<>
 			<div className="compare">
@@ -82,6 +91,11 @@ function ChopsList({ view, chops, onChoose }: { view: ChopsView; chops: Chops; o
 			))}
 		</>
 	);
+}
+
+/** In place of the list: why there is none, in red when something went wrong. */
+function ChopsNote({ problem, text }: { problem: boolean; text: string }) {
+	return problem ? <p className="repository-problem" role="alert">{text}</p> : <p className="empty">{text}</p>;
 }
 
 function ChopRowButton({ row, onChoose }: { row: ChopRow; onChoose: (chop: ListedChop) => void }) {

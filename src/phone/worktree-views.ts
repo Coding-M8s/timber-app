@@ -8,12 +8,15 @@ import type { ActionRow } from "./action-plan";
  * panel in `tabPanels` (./screens/WorktreeScreen.tsx): nothing else of the
  * navigation changes.
  */
-const ON_PHONE = ["files", "changes", "chops"] as const satisfies readonly SidePanelView[];
+const ON_PHONE = ["files", "changes", "chops", "workflows"] as const satisfies readonly SidePanelView[];
 
 export type PhoneView = typeof ON_PHONE[number];
 
 /** What the Worktree screen shows under its tabs: one of the four tabs, or a view opened with More. */
 export type WorktreeTab = "sessions" | "pull-request" | PhoneView;
+
+/** A tab the Worktree screen can be opened on: from a row's pull request, and on the way back from New worktree (issue 918). */
+export type OpeningTab = Extract<WorktreeTab, "pull-request" | "workflows">;
 
 /** The views with a tab of their own, always one tap away. Every other view is reached with More. */
 const WITH_TAB: readonly PhoneView[] = ["changes", "files"];

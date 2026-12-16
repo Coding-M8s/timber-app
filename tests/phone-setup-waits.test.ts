@@ -4,7 +4,7 @@ import { type NewWorktreeRun, type WaitingAgent, waitDropped, waitingNotice } fr
 import { createSetupWaits } from "../src/phone/setup-waits";
 
 const waitingFor = (worktree: string): WaitingAgent => ({
-	agent: "Codex", repository: "/r", worktree, label: worktree.slice(1), setup: { id: `setup-${worktree}`, state: { kind: "running" } } as unknown as TerminalSession,
+	agent: "Codex", start: { agent: "Codex" }, repository: "/r", worktree, label: worktree.slice(1), setup: { id: `setup-${worktree}`, state: { kind: "running" } } as unknown as TerminalSession,
 });
 const ran = (notes: string[], waiting: WaitingAgent | null = null): NewWorktreeRun => ({ problem: null, changed: true, notes, waiting, made: null });
 
@@ -43,6 +43,20 @@ describe("the waits of agents for setup", () => {
 		await Bun.sleep(5);
 		expect(opened).toEqual(["Codex@/a"]);
 		expect(shown.at(-1)).toEqual([waitingNotice(waitingFor("/b"))]);
+	});
+
+	test("a second start on the same worktree waits for its own setup and leaves the first one's wait alone (issue 918)", async () => {
+		const { engine, opened, end } = fake();
+		const shown: string[][] = [];
+		const waits = createSetupWaits(lines => shown.push(lines));
+		const second: WaitingAgent = { ...waitingFor("/a"), agent: "Claude", start: { agent: "Claude" }, setup: waitingFor("/b").setup };
+		waits.run(engine, () => engine, ran([], waitingFor("/a")));
+		waits.run(engine, () => engine, ran([], second));
+		expect(shown.at(-1)).toEqual([waitingNotice(waitingFor("/a")), waitingNotice(second)]);
+		end("/a", 0);
+		expect(opened).toEqual(["Codex@/a"]);
+		end("/b", 0);
+		expect(opened).toEqual(["Codex@/a", "Claude@/a"]);
 	});
 
 	test("dropAll ends every wait with its line and no agent, and leaves no listener", () => {

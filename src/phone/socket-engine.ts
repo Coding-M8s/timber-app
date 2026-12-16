@@ -395,6 +395,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		listStartableAgents: () => call("listStartableAgents") as ReturnType<PhoneEngine["listStartableAgents"]>,
 		listSessionStarts: () => call("listSessionStarts") as ReturnType<PhoneEngine["listSessionStarts"]>,
 		readSetupWait: repository => call("readSetupWait", repository) as ReturnType<PhoneEngine["readSetupWait"]>,
+		// Issue 918. Timber reads the settings, and may wait for the last look at the repository.
+		listWorkflows: repository => call("listWorkflows", repository, readTimeoutMs) as ReturnType<PhoneEngine["listWorkflows"]>,
 		readHeadSubject: request => call("readHeadSubject", request, readTimeoutMs) as ReturnType<PhoneEngine["readHeadSubject"]>,
 		newWorktree: request => write("newWorktree", request) as ReturnType<PhoneEngine["newWorktree"]>,
 		// Issue 821. Timber asks the tracker for the issues, so they wait as long as the Changes reads do.

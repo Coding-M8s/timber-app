@@ -16,6 +16,7 @@ describe("the phone's handlers", () => {
 	const actionsAsked: Array<[string, unknown]> = [];
 	const fetchAsked: string[] = [];
 	const pullsAsked: string[] = [];
+	const workflowsAsked: Array<[string, string]> = [];
 	const commentsAsked: unknown[] = [];
 	const issuesAsked: unknown[] = [];
 	const sourcesAsked: Array<[string, unknown]> = [];
@@ -57,6 +58,7 @@ describe("the phone's handlers", () => {
 		listStartableAgents: async () => ["Claude"],
 		listSessionStarts: async () => ({ agents: [{ name: "Claude", program: "claude" }], multiplexers: ["tmux"] }),
 		readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
+		listWorkflows: async path => (workflowsAsked.push(["list", path]), { ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args: ["--x"] } }] }),
 		worktrees: {
 			create: async request => (actionsAsked.push(["new", request]), { outcome: "cancelled" }),
 			open: async request => (actionsAsked.push(["open-worktree", request]), { outcome: "cancelled" }),
@@ -141,6 +143,13 @@ describe("the phone's handlers", () => {
 		expect(await handlers.runSyncAction(sync)).toMatchObject({ outcome: "done", action: "pull" });
 		expect(writesAsked).toEqual([["stage", index], ["unstage", index], ["commit", commit], ["sync", sync]]);
 		expect(await handlers.readPullSetting(undefined)).toEqual({ ask: false, skip: [] });
+	});
+
+	test("workflows are read only for a repository in the app's list (issue 918)", async () => {
+		expect(await handlers.listWorkflows(listed.path)).toEqual({ ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args: ["--x"] } }] });
+		const refused = "/home/someone/secret is not a repository in this app's list.";
+		expect(await handlers.listWorkflows("/home/someone/secret")).toEqual({ ok: false, message: refused });
+		expect(workflowsAsked).toEqual([["list", listed.path]]);
 	});
 
 	test("the Actions run the window's own functions with the request as checked", async () => {

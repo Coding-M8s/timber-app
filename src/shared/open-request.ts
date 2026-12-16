@@ -10,6 +10,7 @@
  */
 import { type AgentSetting, findAgent } from "./agent";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "./arenas";
+import { describeCommandLine } from "./command-line";
 import type { TimberStatus } from "./model";
 import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem, sessionKindName, typedCommandProblem } from "./terminal";
 import { type WorkflowAgent, type WorkflowList, isWorkflowName } from "./workflows";
@@ -43,11 +44,15 @@ export function reviewChopOf<Chop>(request: OpenTerminalRequest, chop: Chop | un
 	return { ok: true, chop: { kind: "prompt", text: request.review, review: true } };
 }
 
+/** What a request says was shown of a workflow: left out, or a command line or null for none, and then with no override. */
+const shownReadable = (shown: unknown, override: unknown): boolean => shown === undefined || (override === undefined && (shown === null || typeof shown === "string"));
+
 /**
  * Only names are read from a request for a workflow's agent, the workflow's
  * and the pick's: the command comes from Timber. An override is only ever
  * `true`, and only with a picked agent's name. A prompt goes only with an
- * override, and is text that is not blank.
+ * override, and is text that is not blank. What was shown goes only without
+ * one, since an override does not read the workflow.
  */
 export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
 	const workflowAgent = request.workflowAgent;
@@ -58,6 +63,7 @@ export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
 		&& (workflowAgent.agent === undefined || typeof workflowAgent.agent === "string")
 		&& (override === undefined || (override === true && typeof workflowAgent.agent === "string" && workflowAgent.agent !== ""))
 		&& (workflowAgent.prompt === undefined || (override === true && typeof workflowAgent.prompt === "string" && workflowAgent.prompt.trim() !== ""))
+		&& shownReadable(workflowAgent.shown, override)
 		&& request.agent === undefined && !startsTimber(request) && request.arenaAttempt === undefined;
 }
 
@@ -281,15 +287,20 @@ export function overridesWorkflow(workflowAgent: { agent?: string; override?: tr
 	return workflowAgent.override === true && typeof workflowAgent.agent === "string";
 }
 
+/** Whether a workflow still sets the agent command a person was shown, or still none. */
+const stillShown = (agent: WorkflowAgent, shown: string | null): boolean => shown === (agent.kind === "command" ? describeCommandLine([agent.command, ...agent.args]) : null);
+
 /**
  * What a workflow's agent request starts, from Timber's list now, never from
  * what the window saw: the command the workflow sets, else the agent the
  * person picked (`picked`), which the caller finds in Settings, or why
  * nothing starts. An override starts the picked agent whatever the
- * workflow sets; its caller does not read the list, and passes null.
+ * workflow sets; its caller does not read the list, and passes null. A
+ * request that says what was `shown` starts nothing once the workflow sets
+ * something else, or when the list cannot say.
  */
 export function workflowAgentOf(
-	request: { repository: string; workflowAgent: { workflow: string; agent?: string; override?: true } },
+	request: { repository: string; workflowAgent: { workflow: string; agent?: string; override?: true; shown?: string | null } },
 	list: WorkflowList | null,
 ): { ok: true; command: Extract<WorkflowAgent, { kind: "command" }>; picked: null } | { ok: true; command: null; picked: string } | OpenRefusal {
 	if (overridesWorkflow(request.workflowAgent)) return { ok: true, command: null, picked: request.workflowAgent.agent };
@@ -297,10 +308,12 @@ export function workflowAgentOf(
 	if (list === null) return failed(`The ${name} workflow was not read. Nothing was started.`);
 	const notConfigured = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "not-configured", message } });
 	const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
-	if (workflow?.agent.kind === "command") return { ok: true, command: workflow.agent, picked: null };
 	if (workflow?.agent.kind === "none") return notConfigured(`The ${name} workflow now starts no agent (agent = false). Nothing was started.`);
+	if (request.workflowAgent.shown !== undefined && workflow !== undefined && !stillShown(workflow.agent, request.workflowAgent.shown)) return notConfigured(`The agent of the ${name} workflow changed after it was shown. Nothing was started.`);
+	if (workflow?.agent.kind === "command") return { ok: true, command: workflow.agent, picked: null };
 	// Timber does not say the workflow sets an agent: the one the person picked starts, as the dialog showed it.
-	if (request.workflowAgent.agent !== undefined) return { ok: true, command: null, picked: request.workflowAgent.agent };
+	const unknown = workflow === undefined && request.workflowAgent.shown !== undefined;
+	if (request.workflowAgent.agent !== undefined && !unknown) return { ok: true, command: null, picked: request.workflowAgent.agent };
 	if (!list.ok) return failed(`Could not read the agent of the ${name} workflow: ${list.message} Nothing was started.`);
 	if (workflow === undefined) return notConfigured(`Timber lists no workflow called "${name}" for ${request.repository} now. Nothing was started.`);
 	return notConfigured(`The ${name} workflow no longer sets an agent. Nothing was started. Start one from the "+" menu.`);

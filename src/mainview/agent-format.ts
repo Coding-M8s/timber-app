@@ -10,6 +10,7 @@ import { type AgentSignIn, SIGN_IN_MILLISECONDS, type SignInState, signInOf } fr
 import { generateOf } from "../shared/generate-text";
 import { describeCommandLine } from "../shared/command-line";
 import { cleanSessionName } from "../shared/terminal";
+import { workflowAgentLabel } from "../shared/workflows";
 import type { TerminalProblem } from "./store/state";
 
 /**
@@ -75,11 +76,6 @@ export function sessionMenuChoice(items: readonly SessionMenuItem[], index: numb
 	}
 	if (index < items.length + chops.length) return { kind: "chop", name: chops[index - items.length]!.name };
 	return index === items.length + chops.length ? { kind: "set-up" } : { kind: "set-up", section: "multiplexers" };
-}
-
-/** What a workflow's agent is called while it starts, or when it did not, before Timber has said what it runs. */
-export function workflowAgentLabel(workflow: string): string {
-	return `the ${workflow} workflow's agent`;
 }
 
 /** What a request for a workflow's agent starts is called: the picked agent for an override (issue 769), else the workflow's agent. */

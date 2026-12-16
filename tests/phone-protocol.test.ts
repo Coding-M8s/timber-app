@@ -50,6 +50,7 @@ describe("the allowlist", () => {
 			"listStartableAgents",
 			"listTags",
 			"listTerminals",
+			"listWorkflows",
 			"listWorktreeFiles",
 			"listWorktreeFolder",
 			"loadRepository",

@@ -2091,6 +2091,16 @@ sleep 5
 				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: null, agent: "Claude Leaves", resumable: "claude", conversation: GIVEN });
 			});
 
+			test("a start that says what was shown starts only while the workflow still sets that (issue 918)", async () => {
+				sessions = startWithAgents({ workflows: listing({ kind: "command", command: "claude", args: ["/loop-review"] }) });
+				const changed = { outcome: "not-configured", message: "The agent of the loop-review workflow changed after it was shown. Nothing was started." } as const;
+				for (const workflowAgent of [{ workflow: "loop-review", shown: "claude /other" }, { workflow: "loop-review", agent: "Claude Code", shown: null }]) {
+					expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent })).toEqual(changed);
+				}
+				expect(sessions.list()).toEqual([]);
+				expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review", shown: "claude /loop-review" } })).toMatchObject({ outcome: "opened", session: { name: "loop-review" } });
+			});
+
 			test("an override starts the picked agent from Settings and never reads the workflow (issue 769)", async () => {
 				let reads = 0;
 				sessions = startWithAgents({ workflows: async () => (reads += 1, { ok: true, workflows: [{ name: "loop-review", description: null, agent: { kind: "command", command: "claude", args: ["/loop-review"] } }] }) });

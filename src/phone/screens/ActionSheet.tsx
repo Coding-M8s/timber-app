@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import type { ActionOutcome } from "../action-plan";
 import { toneClass } from "../commit-plan";
 import { runTooSoon } from "../run-guard";
+import type { RunStep } from "../workflow-plan";
 
 /** Whether a shell is being opened from a sheet, and why none opened. */
 export interface ShellState {
@@ -17,8 +18,8 @@ export interface ActionSheetProps {
 	notes: readonly string[];
 	/** The sheet's own fields, above the command. */
 	fields?: ReactNode;
-	/** The command as the desktop shows it. */
-	command: string;
+	/** The command as the desktop shows it, or each step of an action that runs more than one. */
+	command: string | readonly RunStep[];
 	/** What the command is called, when it is not "Runs on the desktop". */
 	commandLabel?: string | undefined;
 	/** Why Run is off, or null. */
@@ -40,8 +41,8 @@ export interface ActionSheetProps {
 	shell?: ShellState | undefined;
 }
 
-/** A bottom sheet over the Worktree and Terminal screens: what the action would run on the desktop, and Run. One for Rebase, Run setup, Open pull request, and a chop. */
-export function ActionSheet({ name, title, notes, fields, command, commandLabel = "Runs on the desktop", blocker, outcome, running, runLabel = "Run", runningLabel = "Running…", danger = false, onRun, onCancel, onShell, shell }: ActionSheetProps) {
+/** A bottom sheet over the Worktree and Terminal screens: what the action would run on the desktop, and Run. One for Rebase, Run setup, Open pull request, a chop, and a workflow. */
+export function ActionSheet({ name, title, notes, fields, command, commandLabel = "Runs on the desktop", blocker, outcome, running, runLabel, runningLabel, danger, onRun, onCancel, onShell, shell }: ActionSheetProps) {
 	const finished = outcome?.tone === "done";
 	// When the sheet first drew, so a Run pressed by a tap meant for the row under it does nothing.
 	const [drawnAt] = useState(() => performance.now());
@@ -55,18 +56,51 @@ export function ActionSheet({ name, title, notes, fields, command, commandLabel 
 				{notes.map((note, index) => <p key={index} className="sheet-note">{note}</p>)}
 				{fields}
 				<div className="commit-label">{commandLabel}</div>
-				<pre className="commands" data-commands="sheet">{command}</pre>
+				<SheetCommand command={command} />
 				{blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
 				{outcome !== null && <ActionOutcomeView outcome={outcome} onShell={onShell} shell={shell} />}
-				{!finished && <RunButton label={runLabel} runningLabel={runningLabel} danger={danger} running={running} blocked={blocker !== null} onRun={run} />}
-				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onCancel}>{finished ? "Close" : "Cancel"}</button>
+				<SheetButtons finished={finished} label={runLabel} runningLabel={runningLabel} danger={danger} running={running} blocked={blocker !== null} onRun={run} onCancel={onCancel} />
 			</div>
 		</div>
 	);
 }
 
-function RunButton({ label, runningLabel, danger, running, blocked, onRun }: { label: string; runningLabel: string; danger: boolean; running: boolean; blocked: boolean; onRun: () => void }) {
+interface RunButtonProps {
+	label: string | undefined;
+	runningLabel: string | undefined;
+	danger: boolean | undefined;
+	running: boolean;
+	blocked: boolean;
+	onRun: () => void;
+}
+
+/** Run, until the action is done, and Cancel, which is Close then. */
+function SheetButtons({ finished, onCancel, ...button }: RunButtonProps & { finished: boolean; onCancel: () => void }) {
+	return (
+		<>
+			{!finished && <RunButton {...button} />}
+			<button type="button" className="button-second" data-action="cancel" disabled={button.running} onClick={onCancel}>{finished ? "Close" : "Cancel"}</button>
+		</>
+	);
+}
+
+function RunButton({ label = "Run", runningLabel = "Running…", danger = false, running, blocked, onRun }: RunButtonProps) {
 	return <button type="button" className={danger ? "button-main danger" : "button-main"} data-action="run" disabled={running || blocked} onClick={onRun}>{running ? runningLabel : label}</button>;
+}
+
+/** The command, or each step of more than one. */
+function SheetCommand({ command }: { command: string | readonly RunStep[] }) {
+	return typeof command === "string" ? <pre className="commands" data-commands="sheet">{command}</pre> : <RunSteps steps={command} />;
+}
+
+/** What Run does, step by step: a note, and the command under it when the phone knows it. */
+function RunSteps({ steps }: { steps: readonly RunStep[] }) {
+	return steps.map((step, index) => (
+		<div key={index} className="sheet-step" data-step={index}>
+			<p className="sheet-note">{step.note}</p>
+			{step.command !== null && <pre className="commands" data-commands="sheet">{step.command}</pre>}
+		</div>
+	));
 }
 
 /** How an action ended: a heading, Timber's words, the conflicted files, a pull request's link, and a button for a shell. */

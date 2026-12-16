@@ -1,6 +1,6 @@
 import type { BranchSuggestion, IssueTracker } from "../shared/model";
 import { issueSelector } from "../shared/issue-trackers";
-import { type NewWorktreeInput, type StartChoice, hasName, newWorktreeCommand, openBranchCommand } from "./action-plan";
+import { type NewWorktreeInput, type StartChoice, type WorkflowStart, hasName, newWorktreeCommand, openBranchCommand } from "./action-plan";
 import type { StartFrom } from "./start-from";
 
 /**
@@ -34,14 +34,15 @@ export function targetOf(picks: Picks): NewTarget | null {
 }
 
 /** What the runner is asked for: the target, with the tag, the start, and whether to run setup. While nothing is picked, an empty name. */
-export function newWorktreeInput(repository: string, target: NewTarget | null, choices: { tag: string; start: StartChoice; setup: boolean }): NewWorktreeInput {
-	return { repository, name: target?.name ?? "", ...(target?.branch === undefined ? {} : { branch: target.branch }), ...choices };
+export function newWorktreeInput(repository: string, target: NewTarget | null, choices: { tag: string; start: StartChoice | WorkflowStart; setup: boolean; workflow?: string | undefined }): NewWorktreeInput {
+	const { workflow, ...rest } = choices;
+	return { repository, name: target?.name ?? "", ...(target?.branch === undefined ? {} : { branch: target.branch }), ...(workflow === undefined ? {} : { workflow }), ...rest };
 }
 
 /** The command the target runs, as the desktop shows it, or null while there is no branch. A name shows its command even while empty. */
-export function targetCommand(repository: string, picks: Picks): string | null {
-	if (picks.from === "branch") return picks.branch === null ? null : openBranchCommand(repository, picks.branch.selector);
-	return newWorktreeCommand(repository, sentName(picks));
+export function targetCommand(repository: string, picks: Picks, workflow?: string): string | null {
+	if (picks.from === "branch") return picks.branch === null ? null : openBranchCommand(repository, picks.branch.selector, workflow);
+	return newWorktreeCommand(repository, sentName(picks), workflow);
 }
 
 /** The Create button's words: Open worktree for a branch, as on the desktop. */

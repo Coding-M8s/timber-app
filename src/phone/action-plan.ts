@@ -9,6 +9,7 @@ import type { SessionStarts } from "../shared/session-starts";
 import { RESULT_FILE_PLACEHOLDER, WORKTREE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
 import { type CreatePullRequestRequest, initialPullRequestBase, prResultArguments } from "../shared/timber-pr";
 import { type RebaseRequest, rebaseResultArguments, shortBase } from "../shared/timber-rebase";
+import { workflowAgentLabel } from "../shared/workflows";
 import { WORK_TAG_ID, describeTagsProblem } from "../shared/worktree-tags";
 import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } from "../shared/worktree-commands";
 import { worktreeLabel } from "../mainview/format";
@@ -30,6 +31,16 @@ import { fitsOneMessage } from "./commit-plan";
 /** What starts in the new worktree: a saved agent by name, a shell, or nothing. */
 export type StartChoice = { kind: "agent"; name: string } | { kind: "shell" } | { kind: "none" };
 
+/** A named workflow's own agent (issue 918): its command as the desktop's dialogs show it. The desktop reads it again from Timber when it starts. */
+export interface WorkflowStart {
+	kind: "workflow";
+	workflow: string;
+	command: string;
+}
+
+/** The part of a request that names a workflow: left out for none. */
+const workflowPart = (workflow: string | undefined): { workflow?: string } => workflow === undefined ? {} : { workflow };
+
 /** The Start chips: each startable agent, then Shell and None. */
 export function startChoices(agents: readonly string[]): StartChoice[] {
 	return [...agents.map((name): StartChoice => ({ kind: "agent", name })), { kind: "shell" }, { kind: "none" }];
@@ -43,32 +54,32 @@ export const keptStart = (chosen: StartChoice | null, agents: readonly string[])
 	chosen !== null && startChoices(agents).some(choice => startKey(choice) === startKey(chosen)) ? chosen : null;
 
 /** A chip's key, for choosing and for the page's own markers. */
-export const startKey = (choice: StartChoice): string => choice.kind === "agent" ? `agent:${choice.name}` : choice.kind;
+export const startKey = (choice: StartChoice | WorkflowStart): string => choice.kind === "agent" ? `agent:${choice.name}` : choice.kind;
 
 /** A chip's label. */
 export const startLabel = (choice: StartChoice): string => choice.kind === "agent" ? choice.name : choice.kind === "shell" ? "Shell" : "None";
 
-/** The request the Name field makes: the name without the spaces around it, and Timber's configured base. */
-export function phoneWorktreeRequest(repository: string, name: string): NewWorktreeRequest {
-	return { repository, name: name.trim(), base: null };
+/** The request the Name field makes: the name without the spaces around it, Timber's configured base, and the workflow picked, if any. */
+export function phoneWorktreeRequest(repository: string, name: string, workflow?: string): NewWorktreeRequest {
+	return { repository, name: name.trim(), base: null, ...workflowPart(workflow) };
 }
 
 /** The `timber new` command for what is typed, as the desktop shows it. */
-export function newWorktreeCommand(repository: string, name: string): string {
-	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name), RESULT_FILE_PLACEHOLDER));
+export function newWorktreeCommand(repository: string, name: string, workflow?: string): string {
+	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name, workflow), RESULT_FILE_PLACEHOLDER));
 }
 
-/** The request an existing branch makes: the branch as listed, with no base, issue, or workflow. */
-export const phoneOpenRequest = (repository: string, selector: string): OpenWorktreeRequest => ({ repository, selector });
+/** The request an existing branch makes: the branch as listed and the workflow picked, if any, with no base or issue. */
+export const phoneOpenRequest = (repository: string, selector: string, workflow?: string): OpenWorktreeRequest => ({ repository, selector, ...workflowPart(workflow) });
 
 /** The `timber open` command for a listed branch, as the desktop's Existing branch mode shows it. */
-export function openBranchCommand(repository: string, selector: string): string {
-	return describeTimberCommand(openWorktreeArguments(phoneOpenRequest(repository, selector), RESULT_FILE_PLACEHOLDER));
+export function openBranchCommand(repository: string, selector: string, workflow?: string): string {
+	return describeTimberCommand(openWorktreeArguments(phoneOpenRequest(repository, selector, workflow), RESULT_FILE_PLACEHOLDER));
 }
 
-/** Setup's command: `timber open --setup` for the worktree, or a placeholder while it is not made yet. With no workflow, as a phone never sends one. */
-export function setupCommandFor(worktree: string | null): string {
-	return describeTimberCommand(worktreeSetupArguments(worktree ?? WORKTREE_PLACEHOLDER));
+/** Setup's command: `timber open --setup` for the worktree, or a placeholder while it is not made yet, with the workflow picked, if any. */
+export function setupCommandFor(worktree: string | null, workflow?: string): string {
+	return describeTimberCommand(worktreeSetupArguments(worktree ?? WORKTREE_PLACEHOLDER, workflow));
 }
 
 /** Above the setup command on the New worktree screen. */
@@ -77,11 +88,11 @@ export const SETUP_NOTE = "Then, if Timber left setup scripts to run, runs them 
 /** False while there is no name. Timber judges everything else about it. */
 export const hasName = (name: string): boolean => name.trim() !== "";
 
-/** What the screen says starts after the worktree, from the chip, as a note with no command: the desktop reads the agent's command itself. */
-export function startNote(choice: StartChoice, setup: boolean): string | null {
+/** What the screen says starts after the worktree, from the chip or the workflow. A saved agent has no command here: the desktop reads it itself. A workflow's own agent has its command shown under the note. */
+export function startNote(choice: StartChoice | WorkflowStart, setup: boolean): string | null {
 	if (choice.kind === "none") return null;
-	const what = choice.kind === "agent" ? choice.name : "a shell";
-	return setup && choice.kind === "agent" ? `Then starts ${what} in the new worktree, once setup succeeds if Timber's agent settings say wait_for_setup.` : `Then starts ${what} in the new worktree.`;
+	const what = choice.kind === "agent" ? choice.name : choice.kind === "workflow" ? workflowAgentLabel(choice.workflow) : "a shell";
+	return setup && choice.kind !== "shell" ? `Then starts ${what} in the new worktree, once setup succeeds if Timber's agent settings say wait_for_setup.` : `Then starts ${what} in the new worktree.`;
 }
 
 /** Where the phone's terminals start: the size it always asks for. */
@@ -89,9 +100,6 @@ const where = (repository: string, worktree: string) => ({ repository, worktree,
 
 /** A shell, or why none opened. */
 export type ShellResult = { outcome: "opened"; session: TerminalSession } | { outcome: "not-opened"; message: string };
-
-/** Starts the named saved agent in a worktree (issue 813), as the desktop's + does: its saved command, at the phone's size. */
-const openAgent = (engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, name: string): Promise<ShellResult> => openTerminalIn(engine, repository, worktree, { kind: "agent", name });
 
 /**
  * What a new session starts with (issue 950): the person's shell, a saved agent or multiplexer by name, or a command
@@ -102,7 +110,7 @@ export type SessionStart = { kind: "shell" } | { kind: "agent"; name: string } |
 const SHELL: SessionStart = { kind: "shell" };
 
 /** The part of the request that says what starts: nothing for the shell. */
-function startFields(start: SessionStart): Pick<OpenTerminalRequest, "agent" | "multiplexer" | "command"> {
+function startFields(start: SessionStart): StartRequest {
 	if (start.kind === "agent") return { agent: start.name };
 	if (start.kind === "multiplexer") return { multiplexer: start.name };
 	if (start.kind === "command") return { command: start.text };
@@ -118,15 +126,15 @@ function notStarted(start: SessionStart): string {
 
 /** What a press in the start sheet came to: the session, or why there is none, in words for the person. */
 export async function startSession(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, start: SessionStart): Promise<{ session: TerminalSession } | { problem: string }> {
-	const opened = await openTerminalIn(engine, repository, worktree, start);
+	const opened = await openTerminalIn(engine, repository, worktree, startFields(start));
 	if (opened.outcome === "opened") return { session: opened.session };
 	return { problem: `${notStarted(start)}: ${opened.message}` };
 }
 
-/** Starts setup (`timber open --setup`, no workflow) in a terminal in the worktree, as `startSession` does a shell. */
-export async function openSetup(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string): Promise<ShellResult> {
+/** Starts setup (`timber open --setup`, with the workflow's scripts when one is named) in a terminal in the worktree, as `startSession` does a shell. */
+export async function openSetup(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, workflow?: string): Promise<ShellResult> {
 	try {
-		const result = await engine.openTerminal({ ...where(repository, worktree), timberWorktreeSetup: {} });
+		const result = await engine.openTerminal({ ...where(repository, worktree), timberWorktreeSetup: workflowPart(workflow) });
 		return result.outcome === "opened" ? { outcome: "opened", session: result.session } : { outcome: "not-opened", message: result.message };
 	} catch (error) {
 		return { outcome: "not-opened", message: messageOf(error) };
@@ -171,7 +179,10 @@ function exitOf(session: TerminalSession | undefined): number | null | undefined
 
 /** An agent that waits for the setup session of its new worktree, to start once setup succeeds. */
 export interface WaitingAgent {
+	/** What to call it in words: a saved agent's name, or a workflow's agent. */
 	agent: string;
+	/** What the desktop is asked to start, once setup succeeds. */
+	start: StartRequest;
 	repository: string;
 	/** The worktree's path. */
 	worktree: string;
@@ -185,9 +196,12 @@ export function waitingNotice(waiting: WaitingAgent): string {
 	return `${describeAgentWaiting(waiting.agent, waiting.label)} This happens only while this page stays open and connected.`;
 }
 
+/** A name at the start of a sentence: a workflow's agent is named in a phrase, and a saved agent's name is kept as typed. */
+const sentenceStart = (name: string): string => name.replace(/^the /, "The ");
+
 /** What Workspace says when the wait was dropped because the connection to the desktop closed. */
 export const waitDropped = (waiting: WaitingAgent): string =>
-	`${waiting.agent} did not start in ${waiting.label}: the connection to the desktop closed while it waited for setup. Start it from the desktop.`;
+	`${sentenceStart(waiting.agent)} did not start in ${waiting.label}: the connection to the desktop closed while it waited for setup. Start it from the desktop.`;
 
 /**
  * Keeps an agent's wait for setup in the background: `say` gets the notice
@@ -205,7 +219,7 @@ export function followSetup(engine: Pick<PhoneEngine, "onTerminalChanged" | "lis
 		over = true;
 		const reason = setupWaitReason(code);
 		if (reason !== null) return say([describeAgentHeldBack(waiting.agent, waiting.label, reason)], false);
-		void openAgent(engine, waiting.repository, waiting.worktree, waiting.agent).then(opened => say(opened.outcome === "opened" ? [] : [`${waiting.agent} did not start in ${waiting.label}: ${opened.message}`], false));
+		void openTerminalIn(engine, waiting.repository, waiting.worktree, waiting.start).then(opened => say(opened.outcome === "opened" ? [] : [`${sentenceStart(waiting.agent)} did not start in ${waiting.label}: ${opened.message}`], false));
 	});
 	return () => {
 		stop();
@@ -244,8 +258,10 @@ export interface NewWorktreeInput {
 	repository: string;
 	name: string;
 	branch?: string;
+	/** The named workflow picked (issue 918). Left out for none. */
+	workflow?: string;
 	tag: string;
-	start: StartChoice;
+	start: StartChoice | WorkflowStart;
 	setup: boolean;
 }
 
@@ -307,7 +323,7 @@ export async function runNewWorktree(engine: Engine455, input: NewWorktreeInput,
 	say("creating");
 	try {
 		const opens = input.branch !== undefined;
-		const result = await (opens ? engine.openWorktree(phoneOpenRequest(input.repository, input.branch!)) : engine.newWorktree(phoneWorktreeRequest(input.repository, input.name)));
+		const result = await (opens ? engine.openWorktree(phoneOpenRequest(input.repository, input.branch!, input.workflow)) : engine.newWorktree(phoneWorktreeRequest(input.repository, input.name, input.workflow)));
 		if (result.outcome === "cancelled") return { problem: `timber ${opens ? "open" : "new"} was cancelled before anything was changed.`, changed: false, notes: [], waiting: null, made: null };
 		if (result.outcome === "failed") return afterFailedNew(engine, input, result, say);
 		return await afterNew(engine, input, result, say);
@@ -349,37 +365,49 @@ const noteOf = (note: string | null): string[] => note === null ? [] : [note];
 /** Starts setup in the worktree: its session, or a note for why it did not start. */
 async function startSetup(engine: Engine455, input: NewWorktreeInput, made: ReportedWorktree, say: (step: NewWorktreeProgress) => void): Promise<{ session: TerminalSession | null; note: string | null }> {
 	say("setup");
-	const opened = await openSetup(engine, input.repository, made.path);
+	const opened = await openSetup(engine, input.repository, made.path, input.workflow);
 	return opened.outcome === "opened" ? { session: opened.session, note: null } : { session: null, note: `Setup did not start: ${opened.message}` };
 }
 
 /** Starts the chosen agent or shell. A note when it did not start. An agent that waits for setup is handed back to wait, not started. */
 async function startAfter(engine: Engine455, input: NewWorktreeInput, made: ReportedWorktree, setup: TerminalSession | null, say: (step: NewWorktreeProgress) => void): Promise<{ note: string | null; waiting: WaitingAgent | null }> {
-	const { start } = input;
-	if (start.kind === "agent" && setup !== null && await agentWaits(engine, input.repository)) {
-		return { note: null, waiting: { agent: start.name, repository: input.repository, worktree: made.path, label: made.branch ?? made.path, setup } };
+	const { name, start } = startOf(input.start, input.workflow);
+	if (start !== null && setup !== null && await agentWaits(engine, input.repository, input.workflow)) {
+		return { note: null, waiting: { agent: name, start, repository: input.repository, worktree: made.path, label: made.branch ?? made.path, setup } };
 	}
 	say("starting");
-	const name = start.kind === "agent" ? start.name : "The shell";
-	const opened = await openTerminalIn(engine, input.repository, made.path, start.kind === "agent" ? { kind: "agent", name: start.name } : SHELL);
-	return { note: opened.outcome === "opened" ? null : `${name} did not start: ${opened.message}`, waiting: null };
+	const opened = await openTerminalIn(engine, input.repository, made.path, start ?? {});
+	return { note: opened.outcome === "opened" ? null : `${sentenceStart(name)} did not start: ${opened.message}`, waiting: null };
 }
 
-/** Opens a shell, a saved agent or multiplexer, or a typed command, in a worktree. An error, such as no answer, is a message in its own words. */
-async function openTerminalIn(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, start: SessionStart): Promise<ShellResult> {
+/** What a request asks the desktop to start in place of a shell: a saved agent or multiplexer, a typed command, or a workflow's agent. */
+export type StartRequest = Pick<OpenTerminalRequest, "agent" | "multiplexer" | "command" | "workflowAgent">;
+
+/**
+ * What a choice starts, and what to call it. With a workflow the request says what the person was shown of it, its
+ * command or that it sets none, so the desktop starts nothing once it sets something else. Null for a shell.
+ */
+export function startOf(choice: StartChoice | WorkflowStart, workflow?: string): { name: string; start: StartRequest | null } {
+	if (choice.kind === "workflow") return { name: workflowAgentLabel(choice.workflow), start: { workflowAgent: { workflow: choice.workflow, shown: choice.command } } };
+	if (choice.kind !== "agent") return { name: "The shell", start: null };
+	return { name: choice.name, start: workflow === undefined ? { agent: choice.name } : { workflowAgent: { workflow, agent: choice.name, shown: null } } };
+}
+
+/** Opens a shell, or what `start` names, in a worktree. An error, such as no answer, is a message in its own words. */
+export async function openTerminalIn(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, start: StartRequest): Promise<ShellResult> {
 	try {
-		const result = await engine.openTerminal({ ...where(repository, worktree), ...startFields(start) });
+		const result = await engine.openTerminal({ ...where(repository, worktree), ...start });
 		return result.outcome === "opened" ? { outcome: "opened", session: result.session } : { outcome: "not-opened", message: result.message };
 	} catch (error) {
 		return { outcome: "not-opened", message: messageOf(error) };
 	}
 }
 
-/** Whether Timber's settings for the repository make an agent wait for setup. Unreadable settings say no, as the desktop does. */
-async function agentWaits(engine: Pick<PhoneEngine, "readSetupWait">, repository: string): Promise<boolean> {
+/** Whether Timber's settings for the repository make an agent wait for setup, by the workflow's own rule when one is named. Unreadable settings say no, as the desktop does. */
+export async function agentWaits(engine: Pick<PhoneEngine, "readSetupWait">, repository: string, workflow?: string): Promise<boolean> {
 	try {
 		const rule = await engine.readSetupWait(repository);
-		return rule !== null && waitsForSetup(rule);
+		return rule !== null && waitsForSetup(rule, workflow ?? null);
 	} catch {
 		return false;
 	}

@@ -23,7 +23,7 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
+export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -196,5 +196,7 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		listChops: request => sources.chops.list(request),
 		readChopOptions: async repository => await sources.includes(repository) ? sources.readChopOptions(repository) : null,
 		runChop: request => runChopInUse(sources, request),
+		// Issue 918. Only a repository in the app's list reaches Timber.
+		listWorkflows: async repository => await sources.includes(repository) ? sources.listWorkflows(repository) : { ok: false, message: notListed(repository) },
 	};
 }

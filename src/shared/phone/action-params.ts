@@ -8,6 +8,7 @@ import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../m
 import { type OpenTerminalRequest, COMMAND_TEXT_LIMIT, typedCommandProblem } from "../terminal";
 import type { RebaseRequest } from "../timber-rebase";
 import type { SetWorktreeTagRequest } from "../worktree-tags";
+import { isWorkflowName } from "../workflows";
 
 /**
  * Reads what a phone sent for the calls of issue 455: startable agents, the
@@ -26,6 +27,8 @@ import type { SetWorktreeTagRequest } from "../worktree-tags";
 export const MAX_NAME_LENGTH = 1000;
 /** The longest a pull request's description may be. Well inside one bridge message. */
 export const MAX_BODY_LENGTH = 16000;
+/** The longest command line a phone may say it showed. */
+export const MAX_COMMAND_LENGTH = 16000;
 /** The longest path a phone may name. */
 export const MAX_PATH_LENGTH = 4096;
 
@@ -68,13 +71,21 @@ export function readHeadSubjectParams(params: unknown): HeadSubjectRequest {
 	return { repository: path(record, "repository"), worktree: path(record, "worktree") };
 }
 
-/** A new worktree from a name, on Timber's base, with no workflow, branch, assignment, or closed issue. Throws when it is not exactly that. */
+/** The named workflow a request may carry, left out for none. Timber's own rule for names, so it never reads as an option. */
+function workflowOf(record: Record<string, unknown>): { workflow?: string } {
+	if (!Object.hasOwn(record, "workflow")) return {};
+	const { workflow } = record;
+	if (!isWorkflowName(workflow) || workflow.length > MAX_NAME_LENGTH) throw new Error("The request needs workflow as the name of a workflow.");
+	return { workflow };
+}
+
+/** A new worktree from a name, on Timber's base, with a workflow or none, and no branch, assignment, or closed issue. Throws when it is not exactly that. */
 export function readNewWorktreeParams(params: unknown): NewWorktreeRequest {
 	const record = asRecord(params, "a new worktree");
-	only(record, ["repository", "name", "base"], "a new worktree");
+	only(record, ["repository", "name", "base", "workflow"], "a new worktree");
 	if (record.base !== null) throw new Error("A phone starts a new worktree from Timber's base (base: null).");
 	const name = limited(record, "name", MAX_NAME_LENGTH);
-	return { repository: path(record, "repository"), name, base: null };
+	return { repository: path(record, "repository"), name, base: null, ...workflowOf(record) };
 }
 
 /** The tracker a phone names: one the app knows. */
@@ -105,11 +116,11 @@ export function readIssueSearchParams(params: unknown): IssueSearchRequest {
 	return { repository: path(record, "repository"), tracker: trackerOf(record), text };
 }
 
-/** Opening an existing branch: the repository and the branch as listed, with no base, issue, or workflow. Throws when it is not exactly that. */
+/** Opening an existing branch: the repository and the branch as listed, with a workflow or none, and no base or issue. Throws when it is not exactly that. */
 export function readOpenWorktreeParams(params: unknown): OpenWorktreeRequest {
 	const record = asRecord(params, "an open worktree");
-	only(record, ["repository", "selector"], "an open worktree");
-	return { repository: path(record, "repository"), selector: limited(record, "selector", MAX_NAME_LENGTH) };
+	only(record, ["repository", "selector", "workflow"], "an open worktree");
+	return { repository: path(record, "repository"), selector: limited(record, "selector", MAX_NAME_LENGTH), ...workflowOf(record) };
 }
 
 /** A tag for a worktree. Throws when it is not exactly that. */
@@ -120,14 +131,15 @@ export function readWorktreeTagParams(params: unknown): SetWorktreeTagRequest {
 }
 
 /** What a phone may start in place of a plain shell: at most one of these, each read by its own rule. */
-const STARTS = ["agent", "multiplexer", "timberWorktreeSetup", "command"] as const;
+const STARTS = ["agent", "multiplexer", "timberWorktreeSetup", "workflowAgent", "command"] as const;
 
 /**
  * A shell, one saved agent, one saved multiplexer (issue 950), the
- * worktree's setup scripts, or a typed command (issue 950), at the size a
- * phone starts a terminal. Never more than one of them, and never an arena
- * attempt, a workflow's agent, a workflow for setup, a resumed or restored
- * session, a name, or a review. A typed command is one line with no tab, at
+ * worktree's setup scripts (with a workflow's or without), a workflow's agent
+ * (issue 918), or a typed command (issue 950), at the size a phone starts a
+ * terminal. Never more than one of them, and never an arena attempt, an agent
+ * in place of a workflow's, a prompt for one, a resumed or restored session,
+ * a name, or a review. A typed command is one line with no tab, at
  * most COMMAND_TEXT_LIMIT characters, as the main process checks it again.
  */
 export function readOpenTerminalParams(params: unknown): OpenTerminalRequest {
@@ -136,20 +148,38 @@ export function readOpenTerminalParams(params: unknown): OpenTerminalRequest {
 	if (record.cols !== PHONE_COLS || record.rows !== PHONE_ROWS) throw new Error(`A phone starts a terminal at ${PHONE_COLS} by ${PHONE_ROWS}.`);
 	const request: OpenTerminalRequest = { repository: path(record, "repository"), worktree: path(record, "worktree"), cols: PHONE_COLS, rows: PHONE_ROWS };
 	const asked = STARTS.filter(key => Object.hasOwn(record, key));
-	if (asked.length > 1) throw new Error("A phone starts one of an agent, a multiplexer, setup, or a command, not more.");
+	if (asked.length > 1) throw new Error("A phone starts one of an agent, a multiplexer, setup, a workflow's agent, or a command, not more.");
 	if (asked[0] === "agent") request.agent = limited(record, "agent", MAX_NAME_LENGTH);
 	if (asked[0] === "multiplexer") request.multiplexer = limited(record, "multiplexer", MAX_NAME_LENGTH);
-	if (asked[0] === "timberWorktreeSetup") {
-		const setup = record.timberWorktreeSetup;
-		if (!isRecord(setup) || Object.keys(setup).length !== 0) throw new Error("A phone runs setup with no workflow (timberWorktreeSetup: {}).");
-		request.timberWorktreeSetup = {};
-	}
+	if (asked[0] === "timberWorktreeSetup") request.timberWorktreeSetup = setupOf(record.timberWorktreeSetup);
+	if (asked[0] === "workflowAgent") request.workflowAgent = workflowAgentOf(record.workflowAgent);
 	if (asked[0] === "command") {
 		const problem = typedCommandProblem(record.command);
 		if (problem !== null) throw new Error(`The request needs command as one line of text, at most ${COMMAND_TEXT_LIMIT} characters: ${problem}`);
 		request.command = record.command as string;
 	}
 	return request;
+}
+
+/** Setup with a workflow's scripts after the ordinary ones, or with none. */
+function setupOf(value: unknown): { workflow?: string } {
+	const setup = asRecord(value, "setup");
+	only(setup, ["workflow"], "setup");
+	return workflowOf(setup);
+}
+
+/**
+ * A workflow's agent, with what the phone showed of it (`shown`): its command line, or null for a workflow that sets
+ * none, and only then the saved agent to start.
+ */
+function workflowAgentOf(value: unknown): { workflow: string; agent?: string; shown: string | null } {
+	const start = asRecord(value, "a workflow's agent");
+	only(start, ["workflow", "agent", "shown"], "a workflow's agent");
+	const { workflow } = workflowOf(start);
+	if (workflow === undefined) throw new Error("The request needs workflow as the name of a workflow.");
+	if (start.shown === null) return { workflow, agent: limited(start, "agent", MAX_NAME_LENGTH), shown: null };
+	if (Object.hasOwn(start, "agent")) throw new Error("A phone names an agent only for a workflow shown to set none (shown: null).");
+	return { workflow, shown: limited(start, "shown", MAX_COMMAND_LENGTH) };
 }
 
 /** A rebase onto the worktree's saved base. Throws when it is not exactly that. */

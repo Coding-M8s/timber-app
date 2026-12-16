@@ -2642,6 +2642,45 @@ button.status {
 	color: var(--text-3);
 }
 
+/* Workflows (issue 918): the name, what it is for, what it starts, and its two buttons. */
+.workflow-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.workflow-item {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 14px 16px;
+	border-bottom: 1px solid var(--line);
+}
+
+.workflow-description {
+	font-size: 13px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	color: var(--text-3);
+}
+
+.workflow-actions {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+	margin-top: 8px;
+}
+
+.workflows-problem {
+	padding: 0 16px 16px;
+}
+
+.sheet-step {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
 /* The Branch sheet's rows run to the sheet's edges, like the list they are. */
 .sheet-rows {
 	display: flex;
@@ -3653,8 +3692,9 @@ select.field-input {
 		padding-left: calc(var(--safe-left) + 16px);
 	}
 
-	.tabs-more {
-		padding-right: calc(var(--safe-right) + 16px);
+	/* The row keeps clear of the notch, so the whole of More can be tapped. */
+	.tabs-row {
+		padding-right: var(--safe-right);
 	}
 
 	/* Rows and lines of text: the surface to the edge, the words inside it. */

@@ -2100,6 +2100,24 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		expect(ran).toHaveLength(1);
 	});
 
+	test("a removed phone is refused the workflows and a start of one, even behind a removal, and no start comes without what was shown (issue 918)", async () => {
+		const opened: unknown[] = [];
+		const started = start({ handlers: { ...handlers, listWorkflows: async () => ({ ok: true, workflows: [] }), openTerminal: async request => (opened.push(request), { outcome: "failed", message: "none" }) } });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const run = { repository: "/work/sample", worktree: "/work/sample", cols: 80, rows: 24, workflowAgent: { workflow: "review", shown: "claude" } };
+		expect(await client.ask("listWorkflows", "/work/sample")).toMatchObject({ result: { ok: true } });
+		expect(await client.ask("listWorkflows", { repository: "/work/sample" })).toMatchObject({ error: expect.stringContaining("path") });
+		expect(await client.ask("openTerminal", run)).toMatchObject({ result: { outcome: "failed" } });
+		expect(await client.ask("openTerminal", { ...run, workflowAgent: { workflow: "review" } })).toMatchObject({ error: expect.stringContaining("shown") });
+		expect(opened).toEqual([run]);
+		started.pairing.revoke(held.deviceId);
+		for (const [method, params] of [["listWorkflows", "/work/sample"], ["openTerminal", run]] as const) {
+			expect(await client.ask(method, params)).toMatchObject({ error: expect.stringContaining("not connected") });
+		}
+		expect(opened).toHaveLength(1);
+	});
+
 	test("a sidebar change, pull requests, agents, and push go sealed to every paired phone", async () => {
 		const started = start();
 		const one = await connect(started.socketUrl, scan(started));

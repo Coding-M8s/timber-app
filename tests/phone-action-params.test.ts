@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { COMMAND_TEXT_LIMIT } from "../src/shared/terminal";
-import { MAX_BODY_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
+import { MAX_BODY_LENGTH, MAX_COMMAND_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
 import { SEARCH_TEXT_LIMIT } from "../src/shared/issue-search";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 
@@ -31,7 +31,7 @@ describe("what a phone may send for the Actions", () => {
 
 	test("a new worktree takes a name on Timber's base and nothing else", () => {
 		expect(readNewWorktreeParams({ repository: "/r", name: "  my idea ", base: null })).toEqual({ repository: "/r", name: "  my idea ", base: null });
-		for (const extra of ["workflow", "branch", "assign", "allowClosed"]) expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: null, [extra]: "x" })).toContain(extra);
+		for (const extra of ["branch", "assign", "allowClosed"]) expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: null, [extra]: "x" })).toContain(extra);
 		expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: "main" })).toContain("base");
 		expect(reason(readNewWorktreeParams, { repository: "/r", name: "n" })).toContain("base");
 		expect(reason(readNewWorktreeParams, { repository: "/r", name: "   ", base: null })).toContain("name");
@@ -48,7 +48,7 @@ describe("what a phone may send for the Actions", () => {
 		expect(reason(readWorktreeTagParams, { ...place, tag: 3 })).toContain("tag");
 	});
 
-	test("a terminal is a shell, one saved agent, or setup with no workflow, at 80 by 24", () => {
+	test("a terminal is a shell, one saved agent, or setup, at 80 by 24", () => {
 		expect(readOpenTerminalParams(shell)).toEqual(shell);
 		expect(readOpenTerminalParams({ ...shell, agent: "Claude" })).toEqual({ ...shell, agent: "Claude" });
 		expect(readOpenTerminalParams({ ...shell, timberWorktreeSetup: {} })).toEqual({ ...shell, timberWorktreeSetup: {} });
@@ -62,7 +62,6 @@ describe("what a phone may send for the Actions", () => {
 	test("a terminal refuses every other field of the window's OpenTerminalRequest, and an agent with setup", () => {
 		const others: Record<string, unknown> = {
 			arenaAttempt: { arena: "a", attempt: "b" },
-			workflowAgent: { workflow: "w" },
 			resume: "00000000-0000-4000-8000-000000000000",
 			name: "Mine",
 			restore: { worktree: "w", index: 0 },
@@ -70,7 +69,6 @@ describe("what a phone may send for the Actions", () => {
 			future: true,
 		};
 		for (const [key, value] of Object.entries(others)) expect(reason(readOpenTerminalParams, { ...shell, [key]: value })).toContain(key);
-		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: { workflow: "w" } })).toContain("workflow");
 		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: null })).toContain("setup");
 		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: [] })).toContain("setup");
 		expect(reason(readOpenTerminalParams, { ...shell, agent: "Claude", timberWorktreeSetup: {} })).toContain("not more");
@@ -89,6 +87,43 @@ describe("what a phone may send for the Actions", () => {
 		for (const both of [{ agent: "Claude", command: "ls" }, { multiplexer: "tmux", command: "ls" }, { agent: "Claude", multiplexer: "tmux" }, { timberWorktreeSetup: {}, command: "ls" }]) {
 			expect(reason(readOpenTerminalParams, { ...shell, ...both })).toContain("not more");
 		}
+	});
+
+	const badNames = ["", " ", "Review", "-x", "--agent", "a b", "x;y", "../x", 4, null, undefined, ["review"], "x".repeat(MAX_NAME_LENGTH + 1)];
+
+	test("a workflow is a name in Timber's form wherever a request takes one, and never an option (issue 918)", () => {
+		expect(readNewWorktreeParams({ repository: "/r", name: "n", base: null, workflow: "review" })).toEqual({ repository: "/r", name: "n", base: null, workflow: "review" });
+		expect(readOpenWorktreeParams({ repository: "/r", selector: "foo", workflow: "review" })).toEqual({ repository: "/r", selector: "foo", workflow: "review" });
+		expect(readOpenTerminalParams({ ...shell, timberWorktreeSetup: { workflow: "review" } })).toEqual({ ...shell, timberWorktreeSetup: { workflow: "review" } });
+		for (const workflow of badNames) {
+			expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: null, workflow })).toContain("workflow");
+			expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "foo", workflow })).toContain("workflow");
+			expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: { workflow } })).toContain("workflow");
+			expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow } })).toContain("workflow");
+		}
+		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: { workflow: "review", force: true } })).toContain("force");
+	});
+
+	test("a workflow's agent is the workflow and the agent for one that sets none, never another agent in its place or a prompt (issue 918)", () => {
+		for (const workflowAgent of [{ workflow: "review", shown: "claude --x" }, { workflow: "review", agent: "Claude", shown: null }]) expect(readOpenTerminalParams({ ...shell, workflowAgent })).toEqual({ ...shell, workflowAgent });
+		for (const [key, value] of [["override", true], ["prompt", "rm -rf"], ["command", "sh"]] as const) expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review", agent: "Claude", shown: null, [key]: value } })).toContain(key);
+		for (const value of [null, [], "review", {}]) expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: value })).toContain("workflow");
+		expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review", agent: "", shown: null } })).toContain("agent");
+		expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review" }, agent: "Claude" })).toContain("not more");
+		expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review" }, timberWorktreeSetup: {} })).toContain("not more");
+	});
+
+	test("a workflow's agent says what the phone showed: a command, or null with the agent to start (issue 918)", () => {
+		for (const shown of [undefined, "", " ", 3, ["claude"], "x".repeat(MAX_COMMAND_LENGTH + 1)]) expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review", shown } })).toContain("shown");
+		expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review" } })).toContain("shown");
+		expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review", shown: null } })).toContain("agent");
+		expect(reason(readOpenTerminalParams, { ...shell, workflowAgent: { workflow: "review", agent: "Claude", shown: "claude" } })).toContain("agent");
+	});
+
+	test("listWorkflows is a read of one repository's path (issue 918)", () => {
+		expect(PHONE_METHODS.listWorkflows).toMatchObject({ kind: "engine", writes: false });
+		expect(PHONE_METHODS.listWorkflows.params("/r")).toEqual({ ok: true, value: "/r" });
+		for (const bad of [undefined, null, "", 4, ["/r"], { repository: "/r" }, "x".repeat(MAX_PATH_LENGTH + 1)]) expect(PHONE_METHODS.listWorkflows.params(bad)).toMatchObject({ ok: false, reason: expect.stringContaining("path") });
 	});
 
 	test("a rebase is onto the saved base only", () => {
@@ -158,7 +193,7 @@ describe("what a phone may send for the Actions", () => {
 
 	test("opening a branch takes a repository and a selector and nothing else", () => {
 		expect(readOpenWorktreeParams({ repository: "/r", selector: "origin/foo" })).toEqual({ repository: "/r", selector: "origin/foo" });
-		for (const extra of ["base", "issue", "workflow", "assign"]) expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "foo", [extra]: "x" })).toContain(extra);
+		for (const extra of ["base", "issue", "assign"]) expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "foo", [extra]: "x" })).toContain(extra);
 		expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "" })).toContain("selector");
 		expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "  " })).toContain("selector");
 		expect(reason(readOpenWorktreeParams, { repository: "/r", selector: "x".repeat(MAX_NAME_LENGTH + 1) })).toContain("selector");
@@ -174,6 +209,6 @@ describe("what a phone may send for the Actions", () => {
 		expect(PHONE_METHODS.listIssues.params({ repository: "/r", tracker: "github", list: "open", label: "bug" })).toMatchObject({ ok: false, reason: expect.stringContaining("label") });
 		expect(PHONE_METHODS.openWorktree.params({ repository: "/r", selector: "foo", base: "main" })).toMatchObject({ ok: false, reason: expect.stringContaining("base") });
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "github:42", base: null } });
-		for (const extra of ["workflow", "branch", "assign", "allowClosed", "issue"]) expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null, [extra]: "x" })).toMatchObject({ ok: false });
+		for (const extra of ["branch", "assign", "allowClosed", "issue"]) expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null, [extra]: "x" })).toMatchObject({ ok: false });
 	});
 });
