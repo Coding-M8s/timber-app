@@ -16420,3 +16420,43 @@ Run on Linux x64 with Bun 1.4.5:
 - `bunx --no-install fallow audit --base origin/main`: exit 0, no introduced
   issues; the warnings are inherited.
 - Not tried: the window, the browser build, and the full suite.
+
+## The desktop test: the built app quit and started again (issue 926)
+
+Run on Linux x64 (Pop!_OS 24.04) with Bun 1.4.5 and the bundled Timber 0.5.0:
+
+- `bun run test:desktop` under Xvfb 21.1.12 (`DISPLAY` set, as xvfb-run was
+  not installed): built the development build (4.5 s, with a warm toolchain
+  and Vite cache), then `tests/desktop-restart.test.ts`: 1 pass, 0 fail, in
+  5.0 s. The app showed the temporary repository's row (`main Primary
+  checkout`), opened a shell through Open terminal, answered `tty` with
+  `/dev/pts/7`, quit, and on the second launch had the shell back as a new
+  session started from the saved one, with its chip shown, which answered
+  `tty` again. No process from the sandbox was left afterwards.
+- With the app running in a sandbox, `processesOf` found its 5 processes
+  (by their TMPDIR, as the launcher starts the app in its own folder), and
+  `removeSandbox` left none.
+- `bun run test tests/test-control.test.ts tests/desktop-restart.test.ts`:
+  16 pass, 1 skip (the desktop test, with no launcher named), 0 fail. Among
+  them: stable, canary, an unreadable channel, and other names start no
+  control even with `TIMBER_APP_TEST_CONTROL` set, and no socket is made.
+- `bun run test tests/test-run.test.ts`: 22 pass, 0 fail.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run
+  check:fallow:quick`, and `bunx --no-install fallow audit --base
+  origin/main` (no issues in 13 changed files) passed.
+- In CI, the `desktop` job on `ubuntu-24.04` (run 49888619477, pull request
+  938) passed in 46 s in all, apt install and toolchain download included:
+  `bun run test:desktop` printed "build 6.8 s, tests 10.9 s", and
+  `tests/desktop-restart.test.ts` passed (1 pass, 7.69 s). In the same run,
+  `tests/release-workflow.test.ts` failed on every shard that ran it, as it
+  pinned `check`'s needs without `desktop`; it now checks the desktop job too.
+  The fallow job then failed on the CRAP of `waitFor` and `quit` in
+  `tests/support/desktop-app.ts` (cyclomatic 5, untested in the shards'
+  coverage): both now wait through one `pollUntil`, and
+  `tests/desktop-app-support.test.ts` covers it and the sandbox's cleanup (a
+  process started outside the sandbox with its TMPDIR is found and killed).
+  `bun run test tests/desktop-app-support.test.ts tests/test-control.test.ts
+  tests/release-workflow.test.ts tests/desktop-restart.test.ts`: 36 pass, 1
+  skip, 0 fail.
+- Not tried: kept sessions (off by default) through a restart, macOS,
+  Windows, and the full suite.

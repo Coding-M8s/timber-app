@@ -101,6 +101,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   hollow dot, and Start brings it back in the same conversation. A worktree
   is snoozed: its sessions stay asleep until Wake. src/shared/sleep.ts,
   src/bun/session-sleep.ts.
+- **Test control channel.** The desktop test's way into the running app:
+  an HTTP server on a Unix socket that answers what the window shows, runs
+  one of a fixed list of clicks in it, types into a session, and quits. Only
+  in a development build started with TIMBER_APP_TEST_CONTROL; never in a
+  stable or canary build. `startTestControlFor` in src/bun/test-control.ts;
+  the launcher in tests/support/desktop-app.ts.
 - **Unheard.** An engine call that failed or never answered, so the app
   learned nothing from it, and keeps what it showed. `unheard` in
   src/mainview/store/store.ts; `unheardRead` in

@@ -145,6 +145,7 @@ import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
 import { createReviewLinkInbox } from "./review-link-inbox";
 import { listRemotes } from "./remotes";
+import { TEST_CONTROL_VARIABLE, startTestControlFor } from "./test-control";
 
 // A handoff folder inherited from the terminal the app was started in belongs to another run: no command the app runs gets it.
 forgetInheritedHandoff(process.env);
@@ -156,9 +157,12 @@ Electrobun.events.on("open-url", event => void reviewLinks.receive((event as { d
 
 const DEV_SERVER_URL = "http://localhost:5173";
 
-/** In development, prefer the Vite server so interface edits apply without a relaunch. */
+/**
+ * In development, prefer the Vite server so interface edits apply without a relaunch. Not under the desktop test
+ * (./test-control.ts), which tests the interface it was built with, not one a Vite server elsewhere serves.
+ */
 async function mainViewUrl(): Promise<string> {
-	if (await Updater.localInfo.channel() === "dev") {
+	if (await Updater.localInfo.channel() === "dev" && !process.env[TEST_CONTROL_VARIABLE]) {
 		try {
 			await fetch(DEV_SERVER_URL, { method: "HEAD" });
 			return DEV_SERVER_URL;
@@ -1703,4 +1707,18 @@ applyZoom(startingPreferences.zoom);
 // Closing the last window quits the app, so it asks the same question first.
 mainWindow.on("will-close", event => {
 	if (!quitGuard.mayQuit()) (event as QuitEvent).response = { allow: false };
+});
+
+/*
+ * The desktop test's control channel (issue 926, ./test-control.ts): only in a development build started with
+ * TIMBER_APP_TEST_CONTROL set. The channel is read again here with no fallback, so a build whose channel cannot be
+ * read never starts it.
+ */
+startTestControlFor(await Updater.localInfo.channel().catch(() => null), process.env, {
+	runInPage: script => (rpc.request as unknown as { evaluateJavascriptWithResponse: (params: { script: string }, options: { maxRequestTime: number }) => Promise<unknown> })
+		.evaluateJavascriptWithResponse({ script }, { maxRequestTime: 2000 }),
+	sessions: () => terminals.list(),
+	read: id => terminals.read(id),
+	write: (id, data) => terminals.write(id, data),
+	quit: options => quitGuard.confirm(options.stopKept ? { stopKept: true } : undefined),
 });

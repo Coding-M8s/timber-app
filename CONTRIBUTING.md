@@ -87,6 +87,7 @@ a hook was added gets it once rebased onto `main`.
 bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
 bun run test:serial                   # one process, for debugging
+bun run test:desktop                  # the built app, quit and started again (Linux)
 ```
 
 `bun run test` is `bun test --parallel=4 --timeout=30000 --timings
@@ -110,7 +111,9 @@ files. Bun ignores a `timeout` key in `bunfig.toml`, so the flag is in
 `package.json`. A file that calls `setDefaultTimeout` sets its own.
 
 CI runs the Linux tests as five shards (`bun run test --shard=N/5`) on
-separate runners, with the build in a job of its own. `tests/timings.json`
+separate runners, with the build in a job of its own, and the desktop test
+(`bun run test:desktop`, [the desktop test](docs/architecture.md#the-desktop-test))
+in another, which builds the app and needs WebKitGTK and xvfb. `tests/timings.json`
 holds each file's duration as measured in CI, so Bun balances the shards by
 time and starts the slowest files first. `scripts/test.ts` gives Bun a copy
 of it in the run's folder: a test file it does not list gets the median of

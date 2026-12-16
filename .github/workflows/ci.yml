@@ -74,6 +74,35 @@ jobs:
       - run: bun run typecheck
       - run: bun run build:web
 
+  # The built app, started under xvfb, quit, and started again (issue 926;
+  # docs/architecture.md, "The desktop test"). It builds a development build,
+  # the only kind with the test control channel, with the pinned Timber, and
+  # needs WebKitGTK, the tray library, and Mesa's software GL driver (which
+  # xvfb only recommends) at run time. Required, so a failed
+  # download of the Electrobun toolchain or of Timber fails the run too; the
+  # toolchain is cached as in typecheck-desktop.
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.hutch/npm
+            ~/.hutch/releases
+            ~/.hutch/toolchains
+          key: hutch-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      - name: Install WebKitGTK and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgl1-mesa-dri xvfb
+      - run: bun run test:desktop
+
   # Fallow: unused files, exports, and dependencies, import cycles, and the
   # complexity and CRAP of every function (package.json, check:fallow), on a
   # pull request and on a push to main. A pull request is also audited against
@@ -108,10 +137,10 @@ jobs:
         run: bun run check:fallow --coverage coverage/coverage-final.json
 
   # The main ruleset requires a status named "check". It passes only when
-  # every shard, the build, and Fallow passed; a failed, cancelled, or skipped
-  # one fails it.
+  # every shard, the build, Fallow, and the desktop test passed; a failed,
+  # cancelled, or skipped one fails it.
   check:
-    needs: [test, build, fallow]
+    needs: [test, build, fallow, desktop]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
