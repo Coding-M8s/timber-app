@@ -194,7 +194,7 @@ describe.skipIf(windows)("reading changes from real repositories", () => {
 
 		const conflict = await changes().read({ repository: primary, compare: "uncommitted", worktree: conflicted });
 		expect(conflict.outcome === "read" && asEntries(conflict.files)).toEqual(statusEntries(conflicted));
-		expect(conflict.outcome === "read" && conflict.files).toEqual([{ area: "conflicted", kind: "conflicted", path: "conflict.txt", previousPath: null, added: null, removed: null, version: expect.any(String) }]);
+		expect(conflict.outcome === "read" && conflict.files).toEqual([{ area: "conflicted", kind: "conflicted", path: "conflict.txt", previousPath: null, added: null, removed: null, version: expect.any(String), conflict: { ours: true, theirs: true, submodule: false } }]);
 
 		// Every diff too, and then nothing at all may have changed.
 		for (const file of read.files) await diff(linked, file.area, file.path, file.previousPath);

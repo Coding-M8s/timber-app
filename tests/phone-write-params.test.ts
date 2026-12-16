@@ -3,7 +3,7 @@ import { COMMIT_ARGUMENTS } from "../src/shared/commit-staged";
 import type { FileChangeTarget } from "../src/shared/file-changes";
 import type { IndexWriteRequest } from "../src/shared/index-writes";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
-import { readCommitParams, readIndexWriteParams, readSyncParams } from "../src/shared/phone/write-params";
+import { readCommitParams, readFinishParams, readIndexWriteParams, readResolveParams, readSyncParams } from "../src/shared/phone/write-params";
 import { NO_UPSTREAM, type SyncActionRequest } from "../src/shared/sync-actions";
 
 const file: FileChangeTarget = { area: "unstaged", path: "src/a.ts", previousPath: null };
@@ -59,6 +59,20 @@ describe("what a phone may send for a write", () => {
 		expect(reason(readCommitParams, { ...commit, message: undefined })).toContain("message");
 		expect(reason(readCommitParams, { ...commit, repository: 3 })).toContain("repository");
 		expect(reason(readCommitParams, [])).toContain("repository");
+	});
+
+	test("a conflict and a Continue or Abort are taken as sent, and any other shape is refused (issue 817)", () => {
+		const place = { repository: "/r", worktree: "/w" };
+		const resolve = { ...place, path: "a.txt", side: "theirs", version: "v1", shown: [["rm", "--", "a.txt"]] };
+		const finish = { ...place, operation: "cherry-pick", action: "continue", shown: ["cherry-pick", "--continue"] };
+		expect(readResolveParams({ ...resolve, more: 1 })).toEqual(resolve as never);
+		expect(readFinishParams({ ...finish, more: 1 })).toEqual(finish as never);
+		expect(reason(readResolveParams, { ...resolve, side: "base" })).toContain("ours or theirs");
+		for (const shown of [undefined, [], "rm", [[]], ["rm"], [["rm", 3]]]) expect(reason(readResolveParams, { ...resolve, shown })).toContain("shown");
+		for (const key of ["repository", "worktree", "path", "version"]) expect(reason(readResolveParams, { ...resolve, [key]: 3 })).toContain(key);
+		expect(reason(readFinishParams, { ...finish, operation: "bisect" })).toContain("operation");
+		expect(reason(readFinishParams, { ...finish, action: "skip" })).toContain("continue or abort");
+		expect(reason(readFinishParams, { ...finish, shown: [] })).toContain("shown");
 	});
 
 	test("pull and push take a target of an upstream or no upstream", () => {

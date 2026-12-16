@@ -135,11 +135,11 @@ import { arenasWithColors, createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
-import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor } from "./phone-pairing";
+import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "./phone-pairing";
 import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMessage } from "./phone-push";
 import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
-import { type PairedPhone, type PhoneBridgeStatus, type PhoneTrigger } from "../shared/phone/settings";
+import { type PairedPhone, type PhoneBridgeStatus, type PhonePermission, type PhoneTrigger } from "../shared/phone/settings";
 import type { PhoneBroadcast, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
 import { createWatching } from "./watching";
@@ -1267,6 +1267,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			stageFiles: ([request]) => core.stageFiles(request),
 			unstageFiles: ([request]) => core.unstageFiles(request),
 			discardFiles: ([request]) => fileChanges.discard(request),
+			resolveConflict: ([request]) => core.resolveConflict(request),
+			finishOperation: ([request]) => core.finishOperation(request),
 			commitStaged: ([request]) => fileChanges.commit(request),
 			// Runs the agent picked in the saved Settings, never one the window names. It holds file contents: never log it (see ./generate-text.ts).
 			generateText: ([request]) => textGenerator.generate(request),
@@ -1368,6 +1370,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			phoneBridgeStatus: async () => phoneStatus(),
 			setPhoneBridge: async ([{ enabled }]) => setPhoneBridgeNow(enabled),
 			setPhoneNotify: async ([{ trigger, enabled }]) => setPhoneNotifyNow(trigger, enabled),
+			setPhonePermission: async ([{ permission, enabled }]) => setPhonePermissionNow(permission, enabled),
 			testPhoneNotify: ([{ id }]) => phonePush.test(id),
 			newPhoneOffer: async () => {
 				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
@@ -1589,6 +1592,13 @@ function setPhoneNotifyNow(trigger: PhoneTrigger, enabled: boolean): PhoneBridge
 	// What `readPush` answers as `enabled`, for a screen of a phone that shows it.
 	tellPhone("pushChanged", { enabled: phonesNotified(phonePairing) });
 	phoneAlerts.review();
+	tellPhoneStatus();
+	return phoneStatus();
+}
+
+function setPhonePermissionNow(permission: PhonePermission, enabled: boolean): PhoneBridgeStatus {
+	if (!setPermissionFor(phonePairing, permission, enabled)) return phoneStatus();
+	tellPhone("permissionsChanged", phonePairing.permissions());
 	tellPhoneStatus();
 	return phoneStatus();
 }

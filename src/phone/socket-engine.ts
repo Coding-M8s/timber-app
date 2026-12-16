@@ -116,7 +116,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
 		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(), noticeCleared: new Set(),
-		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), pushChanged: new Set(), worktreeEdited: new Set(),
+		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), pushChanged: new Set(), permissionsChanged: new Set(), worktreeEdited: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -369,6 +369,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		stageFiles: request => write("stageFiles", request) as ReturnType<PhoneEngine["stageFiles"]>,
 		unstageFiles: request => write("unstageFiles", request) as ReturnType<PhoneEngine["unstageFiles"]>,
 		commitStaged: request => write("commitStaged", request) as ReturnType<PhoneEngine["commitStaged"]>,
+		resolveConflict: request => write("resolveConflict", request) as ReturnType<PhoneEngine["resolveConflict"]>,
+		finishOperation: request => write("finishOperation", request) as ReturnType<PhoneEngine["finishOperation"]>,
+		readPermissions: () => call("readPermissions") as ReturnType<PhoneEngine["readPermissions"]>,
+		onPermissionsChanged: listener => listen("permissionsChanged", listener),
 		runSyncAction: request => write("runSyncAction", request) as ReturnType<PhoneEngine["runSyncAction"]>,
 		listStartableAgents: () => call("listStartableAgents") as ReturnType<PhoneEngine["listStartableAgents"]>,
 		readSetupWait: repository => call("readSetupWait", repository) as ReturnType<PhoneEngine["readSetupWait"]>,
@@ -462,6 +466,10 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 	pushChanged: data => {
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;
+	},
+	permissionsChanged: data => {
+		const conflicts = (data as { conflicts?: unknown } | null)?.conflicts;
+		return typeof conflicts === "boolean" ? { conflicts } : null;
 	},
 	worktreeEdited: data => {
 		const place = data as { repository?: unknown; worktree?: unknown } | null;

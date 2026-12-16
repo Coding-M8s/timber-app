@@ -221,7 +221,9 @@ process's engine. Each suite makes its own scene, since some cases write.
   worktree list of each checkout as they were (`sceneFingerprint`).
 - **Covered so far.** Repository and worktree reads (`listRepositories`,
   `loadRepository`, `listBranches`), the Changes view's list and its index
-  writes (`readFileChanges`, `stageFiles`, `unstageFiles`), and a shell
+  writes (`readFileChanges`, `stageFiles`, `unstageFiles`), a merge conflict
+  resolved, continued, and aborted (`resolveConflict`, `finishOperation`), on
+  a scene whose linked worktree is in a merge that stopped, and a shell
   session's records (`openTerminal`, `listTerminals`, `readTerminal`,
   `renameTerminal`, `closeTerminal`).
 - **Where they run.** In CI, on whichever shard gets each file. The main
@@ -12514,8 +12516,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   "engine" methods, or with one of them that has no handler, and answers any
   other method with an error, leaving the socket open. A writing method
   (`writeTerminal`, issue 450; `stageFiles`, `unstageFiles`, `commitStaged`,
-  and `runSyncAction`, issue 454; `startUpload`, `uploadPart`, `dropUpload`,
-  and `sendUploads`, issue 866) needs no check of its own: a request is read
+  and `runSyncAction`, issue 454; `startUpload`, `uploadPart`, `dropUpload`, and
+  `sendUploads`, issue 866; and `resolveConflict` and `finishOperation`, issue
+  817) needs no check that the phone is paired: a request is read
   only from a frame the paired socket's channel opened, so one in clear
   closes the socket first (4426 before pairing, 4400 after). `closeTerminal`
   (issue 813) takes only a session's id and runs the window's own close.
@@ -12679,6 +12682,32 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   Unstaged row is ticked, since `git add` stages it whole, and turns Commit
   off with `TOO_LARGE` when a request would not fit in one message
   (`fitsOneMessage`, from `MAX_MESSAGE_BYTES`).
+- **Merge conflicts (issue 817).** `Engine.resolveConflict` keeps one side of
+  a conflicted file, and `Engine.finishOperation` continues or aborts the
+  merge, rebase, cherry-pick, or revert in progress. Only the phone's Changes
+  tab calls them. `src/shared/conflicts.ts` holds the commands and the
+  decisions (`planResolve`, `planFinish`, `settleFinish`), which the main
+  process, the mock engine, and the phone's sheets
+  (`src/phone/conflict-plan.ts`) share. A conflicted `FileChange` carries
+  `conflict`: which sides have the file, from the stages' modes in `git
+  status`, and whether it is a submodule. Both run through
+  `src/bun/git-writes.ts`. Keeping a side is two commands in one turn of the
+  repository: `GitWritePlan.then` holds the second, run only when the first
+  worked, and `planResolve` checks every command against what was shown. If
+  the second fails, that side is on disk and the file is still in conflict, so
+  it can be asked again from the list as it is then.
+  Continue and Abort run as a commit does (`runAs: "terminal"`, up to ten
+  minutes), with `GIT_EDITOR=:` through `GitWrite.environment`. How they ended
+  is read from Git afterwards, since a rebase that stops at a later commit
+  fails as a hook does. A Git that failed is never told as finished, even when
+  it left no operation in progress.
+- **Phone permissions (issue 817).** A method in `PHONE_METHODS` may name a
+  `permission` (`PHONE_PERMISSIONS` in `src/shared/phone/settings.ts`). The
+  bridge asks the pairing store for it at each request and answers
+  `PERMISSION_REFUSED` without calling the handler while it is off. They are
+  kept in `phone.json`, not in the preferences, and set with
+  `Engine.setPhonePermission`. `readPermissions` and the broadcast
+  `permissionsChanged` tell the page what to offer.
 - **Actions (issue 455, placed by issue 807).** The page shows them as "Open a
   shell", "Run setup", and "Start <name>" for each saved agent (issue 813;
   `useAgents` reads the names, `openAgent` sends the same `openTerminal` with

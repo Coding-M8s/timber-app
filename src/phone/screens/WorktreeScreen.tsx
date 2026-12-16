@@ -17,14 +17,18 @@ import { fileSteps } from "../file-order";
 import type { RecentFilesView } from "../recent-files";
 import { useFileChange } from "../use-file-change";
 import { useFileIcons } from "../use-file-icons";
+import { finishSheet, resolveSheet } from "../conflict-plan";
+import { useConflicts } from "../use-conflicts";
 import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead, useReadAgain } from "../use-read";
+import { ActionSheet } from "./ActionSheet";
 import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
 import { CloseSheet } from "./CloseSheet";
 import { CommitScreen } from "./CommitScreen";
+import type { ConflictActions } from "./ConflictParts";
 import { DiffScreen } from "./DiffScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesPanel } from "./FilesPanel";
@@ -77,6 +81,10 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick);
 	const { commit } = changes;
+	const conflicts = useConflicts(engine, status, () => {
+		changes.load();
+		onReload();
+	});
 	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick, recentFiles);
 	const icons = useFileIcons(tab === "files", appearance);
 	const fileChange = useFileChange(engine, repository.path, worktree.path, files.opened?.path ?? null, reloadTick);
@@ -92,7 +100,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const branch = useBranchSheet();
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch: branch.open, fileChange, diffOf, setDiffOf });
-	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, files, icons, commit, started, onReload, pullRequests, pull }) : null;
+	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, onReload, pullRequests, pull }) : null;
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -105,7 +113,20 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 				</main>
 			)}
 			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={started} onReload={onReload} />
+			<ConflictSheetView conflicts={conflicts} />
 		</>
+	);
+}
+
+/** The sheet of a conflict action: a side to keep, Continue, or Abort, with the commands the desktop would run. */
+function ConflictSheetView({ conflicts }: { conflicts: ReturnType<typeof useConflicts> }) {
+	const { sheet, running, outcome, run, close } = conflicts;
+	if (sheet === null) return null;
+	return (
+		<ActionSheet
+			key={`${sheet.name} ${sheet.title}`} name={sheet.name} title={sheet.title} notes={sheet.notes} command={sheet.commands.join("\n")}
+			blocker={sheet.blocker} outcome={outcome} running={running} runLabel={sheet.label} danger={sheet.danger} onRun={run} onCancel={close}
+		/>
 	);
 }
 
@@ -119,6 +140,7 @@ function tabPanels(view: {
 	connected: boolean;
 	open: (id: string) => void;
 	changes: ReturnType<typeof useChanges>;
+	conflicts: ReturnType<typeof useConflicts>;
 	files: ReturnType<typeof useFiles>;
 	icons: ReturnType<typeof useFileIcons>;
 	commit: ReturnType<typeof useCommit>;
@@ -127,10 +149,17 @@ function tabPanels(view: {
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
 }): Record<Tab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, files, icons, commit, started, onReload, pullRequests, pull } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, onReload, pullRequests, pull } = view;
+	const place = { repository: repository.path, worktree: worktree.path };
+	const conflictActions = {
+		allowed: conflicts.allowed,
+		note: conflicts.note,
+		onSide: (...[operation, file, side]: Parameters<ConflictActions["onSide"]>) => conflicts.open(resolveSheet(place, operation, file, side)),
+		onFinish: (...[operation, action]: Parameters<ConflictActions["onFinish"]>) => conflicts.open(finishSheet(place, operation, action)),
+	};
 	return {
 		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} />,
-		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
+		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} conflicts={conflictActions} />,
 		files: <FilesPanel files={files} icons={icons} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 	};

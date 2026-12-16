@@ -6,6 +6,7 @@ import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitR
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../../shared/index-writes";
 import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite } from "../../shared/change-writes";
+import { type FinishOperationRequest, type FinishOperationResult, type ResolveConflictRequest, type ResolveConflictResult, finishArguments, planFinish, planResolve } from "../../shared/conflicts";
 import type { Worktree } from "../../shared/model";
 import { fileContentOf } from "../../shared/worktree-files";
 
@@ -88,7 +89,7 @@ export function sampleNewFilePatch(path: string, lines: readonly string[] = ["ex
 }
 
 const tracked = (area: FileChange["area"], kind: FileChange["kind"], path: string, patch: string, previousPath: string | null = null): MockFileChange =>
-	({ change: { area, kind, path, previousPath, added: null, removed: null, version: "" }, patch });
+	({ change: { area, kind, path, previousPath, added: null, removed: null, version: "", ...(kind === "conflicted" ? { conflict: { ours: true, theirs: true, submodule: false } } : {}) }, patch });
 
 /** A new, empty file Git does not track yet, as the Files panel's New file makes. */
 export const emptyUntracked = (path: string): MockFileChange =>
@@ -119,24 +120,27 @@ function mockVersion(patch: string): string {
 /** A pretend change as the engine answers it: with its counts and version from its patch. */
 const answered = (file: MockFileChange): FileChange => ({ ...structuredClone(file.change), ...mockLineCounts(file.change, file.patch), version: mockVersion(file.patch) });
 
+/** A file both sides changed, as Git's combined diff of a conflict. */
+export const conflictedSample = (path: string): MockFileChange => tracked("conflicted", "conflicted", path, [
+	`diff --cc ${path}`,
+	"index 223b783,f70f10e..0000000",
+	`--- a/${path}`,
+	`+++ b/${path}`,
+	"@@@ -1,1 -1,1 +1,5 @@@",
+	"++<<<<<<< HEAD",
+	" +export const vat = 0.21;",
+	"++=======",
+	"+ export const vat = 0.23;",
+	"++>>>>>>> origin/main",
+	"",
+].join("\n"));
+
 /** The gallery's committed changes and its conflict. */
 function galleryBaseAndConflict(): MockFileChange[] {
 	return [
 		tracked("base", "modified", "src/tax/report.ts", samplePatch("src/tax/report.ts")),
 		tracked("base", "added", "docs/tax.md", sampleNewFilePatch("docs/tax.md", ["# Tax rules", "", "Rates come from the finance team."])),
-		tracked("conflicted", "conflicted", "src/tax/rates.ts", [
-			"diff --cc src/tax/rates.ts",
-			"index 223b783,f70f10e..0000000",
-			"--- a/src/tax/rates.ts",
-			"+++ b/src/tax/rates.ts",
-			"@@@ -1,1 -1,1 +1,5 @@@",
-			"++<<<<<<< HEAD",
-			" +export const vat = 0.21;",
-			"++=======",
-			"+ export const vat = 0.23;",
-			"++>>>>>>> origin/main",
-			"",
-		].join("\n")),
+		conflictedSample("src/tax/rates.ts"),
 	];
 }
 
@@ -477,4 +481,34 @@ export function answerMockCommit(all: readonly MockFileChange[], request: Commit
 	if (!sameArguments(COMMIT_ARGUMENTS, request.shown)) return { result: { outcome: "refused", message: shownChangedMessage(COMMIT_COMMAND_LINE, NOT_COMMITTED) }, files: null };
 	const files = all.filter(file => !staged.includes(file));
 	return { result: { outcome: "committed", command: COMMIT_COMMAND_LINE, commit: hash, short: hash.slice(0, 7) }, files };
+}
+
+/**
+ * Answer a conflict resolved with one side from the pretend files, with the
+ * main process's decision (`planResolve`): the file moves to Staged, as a
+ * deletion when that side deleted it. Gives the files after it, or null when
+ * nothing changed.
+ */
+export function answerMockResolve(all: readonly MockFileChange[], request: ResolveConflictRequest): { result: ResolveConflictResult; files: MockFileChange[] | null } {
+	const found = all.find(file => file.change.area === "conflicted" && file.change.path === request?.path);
+	const plan = planResolve(request, found === undefined ? undefined : answered(found));
+	if (!plan.ok || found === undefined) return { result: { outcome: "refused", message: plan.ok ? "" : plan.message }, files: null };
+	const { conflict, ...change } = found.change;
+	const kind = conflict?.[request.side] ? "modified" : "deleted";
+	const resolved: MockFileChange = { change: { ...change, area: "staged", kind }, patch: samplePatch(change.path) };
+	return { result: { outcome: "written", command: describeGitCommand(plan.commands.at(-1)!) }, files: [...all.filter(file => file !== found), resolved] };
+}
+
+/**
+ * Answer Continue or Abort from the pretend files, with the main process's
+ * decision (`planFinish`). Either ends the pretend operation: continued, what
+ * was staged is committed, and aborted, it is gone with the conflicts.
+ */
+export function answerMockFinish(all: readonly MockFileChange[], request: FinishOperationRequest, operation: GitOperation | null): { result: FinishOperationResult; files: MockFileChange[] | null } {
+	const conflicts = all.filter(file => file.change.area === "conflicted").length;
+	const plan = planFinish(request, { operation, conflicts, truncated: false });
+	if (!plan.ok) return { result: { outcome: "refused", message: plan.message }, files: null };
+	const line = describeGitCommand(plan.command);
+	if (!sameArguments(finishArguments(request.operation, request.action), request.shown)) return { result: { outcome: "refused", message: shownChangedMessage(line, "Nothing was run.") }, files: null };
+	return { result: { outcome: "finished", command: line }, files: all.filter(file => file.change.area !== "staged" && file.change.area !== "conflicted") };
 }

@@ -2,6 +2,18 @@
 export const PHONE_TRIGGERS = ["needs-you", "done", "bell"] as const;
 export type PhoneTrigger = typeof PHONE_TRIGGERS[number];
 
+/** What a paired phone may do only once Settings, Phone allows it: resolve merge conflicts, with Continue and Abort (issue 817). */
+export const PHONE_PERMISSIONS = ["conflicts"] as const;
+export type PhonePermission = typeof PHONE_PERMISSIONS[number];
+
+/** Each permission, and whether it is allowed. */
+export type PhonePermissions = Record<PhonePermission, boolean>;
+
+/** Why a call that needs a permission is refused while it is off, which the page shows too. */
+export const PERMISSION_REFUSED: Record<PhonePermission, string> = {
+	conflicts: "Resolving merge conflicts from phones is off. Turn it on in Settings, Phone, on the desktop.",
+};
+
 /** What the desktop says about its phone bridge, for Settings, Phone. */
 export interface PhoneBridgeStatus {
 	enabled: boolean;
@@ -22,6 +34,8 @@ export interface PhoneBridgeStatus {
 	notifyDone: boolean;
 	/** Whether phones are pushed when a terminal rings its bell (issue 825). */
 	notifyBell: boolean;
+	/** What phones may do beyond the rest (issue 817). Each is off until chosen. */
+	permissions: PhonePermissions;
 }
 
 /** The one-time pairing link, shown as a QR code. */

@@ -356,7 +356,7 @@ describe.skipIf(windows)("comparing a worktree with its base, in real repositori
 		const ask = reader(ORIGIN_MAIN, () => conflicted);
 		const answer = await ask.read({ repository: primary, worktree: conflicted, compare: "base" });
 		expect(answer).toMatchObject({ outcome: "read", compared: "base" });
-		expect(answer.outcome === "read" && answer.files.filter(file => file.path === "gone.txt")).toEqual([{ area: "conflicted", kind: "conflicted", path: "gone.txt", previousPath: null, added: null, removed: null, version: expect.any(String) }]);
+		expect(answer.outcome === "read" && answer.files.filter(file => file.path === "gone.txt")).toEqual([{ area: "conflicted", kind: "conflicted", path: "gone.txt", previousPath: null, added: null, removed: null, version: expect.any(String), conflict: { ours: true, theirs: true, submodule: false } }]);
 		const diff = await ask.diff({ repository: primary, worktree: conflicted, compare: "base", file: { area: "conflicted", path: "gone.txt", previousPath: null } });
 		const texts = diff.outcome === "read" && diff.diff.kind === "text" ? diff.diff.sections[0]!.hunks[0]!.lines.map(line => `${line.kind} ${line.text}`) : [];
 		expect(texts.some(text => text.startsWith("added <<<<<<<"))).toBe(true);

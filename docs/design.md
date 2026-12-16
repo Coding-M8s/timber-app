@@ -814,6 +814,10 @@ change them here first when they change.
   Timber page, opened from the HTTPS address and added to the home screen."
   A paired phone with notifications on shows "Notifications on" after its
   state, and a "Send test" button, which sends one test notification.
+- Under the notification switches, "Let phones resolve merge conflicts" is a
+  checkbox (issue 817), off by default and disabled while Let phones connect
+  is off, with one line: "A paired phone can keep one side of a conflicted
+  file, then continue or abort the merge or rebase."
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository, group, or arena header) has no tooltip while the menu is open, and
@@ -4525,6 +4529,15 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   under it, in `text3` mono 12px, what is compared (`origin/main @ a1b2c3d`,
   or "Last commit"), and, when Base cannot be used, the reason in 13px `text2`
   (`role="status"`). "Commit…" is not drawn for Base.
+- **Merge conflicts** (issue 817): under the group's label, what Ours and
+  Theirs are in 13px `text2`, and under each conflicted row two 44px buttons,
+  Ours and Theirs, side by side. While a merge or rebase is in progress, a box
+  over the list with a 1px `line` border, 12px radius, and 12px padding says
+  where it stands in 13px `text2`, and once no file is in conflict has
+  Continue and Abort, Abort in `error`. Each opens the bottom sheet the other
+  actions use; its button says "Keep ours", "Keep theirs", "Continue", or
+  "Abort rebase", the last filled in `error`. When the desktop does not allow
+  it, the reason takes the place of the buttons.
 - **Commit** (issue 454): the title "Commit to <worktree>" at 18px, weight
   600. Its rows are in a `bgRaised` box with 12px radius and padding 4px 14px,
   one per entry of the Changes list, each at least 44px tall with a 1px `line`

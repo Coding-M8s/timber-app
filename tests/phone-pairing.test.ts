@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
-import { MAX_CODE_TRIES, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor } from "../src/bun/phone-pairing";
+import { MAX_CODE_TRIES, OFFER_LIFE_MS, createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "../src/bun/phone-pairing";
 import { codeToken } from "../src/shared/phone/offer";
 import type { PushSubscriptionData } from "../src/shared/phone/push";
 import { b64url } from "../src/shared/phone/secure-channel";
@@ -277,6 +277,24 @@ describe("notifications in the phone file (issue 460)", () => {
 		delete stored.notifyBell;
 		write(stored);
 		expect([open().problem(), open().notifyDone(), open().notifyBell()]).toEqual([null, false, false]);
+	});
+
+	test("no permission is given by default, one is kept once set, and a file from before it or a malformed one gives none (issue 817)", () => {
+		const first = open();
+		expect(first.permissions()).toEqual({ conflicts: false });
+		expect(setPermissionFor(first, "conflicts", true)).toBe(true);
+		expect(open().permissions()).toEqual({ conflicts: true });
+		const stored = JSON.parse(readFileSync(file, "utf8"));
+		write({ ...stored, permissions: undefined });
+		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false }]);
+		for (const bad of [{ conflicts: "yes" }, [], "all", null]) {
+			write({ ...stored, permissions: bad });
+			expect(open().problem()).not.toBeNull();
+			expect(open().permissions()).toEqual({ conflicts: false });
+			expect(setPermissionFor(open(), "conflicts", true)).toBe(false);
+		}
+		expect(() => setPermissionFor(first, "toString" as never, true)).toThrow("not something phones can be allowed");
+		expect(() => setPermissionFor(first, "conflicts", "yes" as never)).toThrow("not something phones can be allowed");
 	});
 
 	test("setNotifyFor sets one trigger's switch and no other, and an unknown trigger throws and changes nothing (issue 825)", () => {

@@ -8,7 +8,7 @@ import { type OfferData, codeOfToken, makeCode } from "../shared/phone/offer";
 import { readJson } from "../shared/phone/protocol";
 import { type PushSubscriptionData, readPushSubscription } from "../shared/phone/push";
 import { b64, b64url, fromB64, fromB64url } from "../shared/phone/secure-channel";
-import type { PairedPhone, PhoneTrigger } from "../shared/phone/settings";
+import { PHONE_PERMISSIONS, type PairedPhone, type PhonePermission, type PhonePermissions, type PhoneTrigger } from "../shared/phone/settings";
 import { readPrivateFile } from "./private-file";
 import { type VapidKeys, makeVapidKeys, scalar32, validVapidKeys } from "./web-push";
 
@@ -60,6 +60,8 @@ interface StoredFile {
 	notifyDone?: boolean;
 	/** Whether to push a phone when a terminal rings its bell (issue 825). Absent in a file from before it, which reads as off. */
 	notifyBell?: boolean;
+	/** What phones may do once chosen (issue 817). Absent in a file from before it; a permission that is absent reads as off. */
+	permissions?: Partial<PhonePermissions>;
 	/** The desktop's VAPID keys, made the first time they are needed. Absent in a file from before issue 460. */
 	vapid?: VapidKeys | null;
 }
@@ -121,6 +123,9 @@ export interface PhonePairing {
 	/** Whether the desktop pushes phones when a terminal rings its bell (issue 825). Off until chosen. */
 	notifyBell(): boolean;
 	setNotifyBell(notify: boolean): void;
+	/** What paired phones may do beyond the rest (issue 817). Each is off until chosen. */
+	permissions(): PhonePermissions;
+	setPermission(permission: PhonePermission, enabled: boolean): void;
 	/** The desktop's VAPID keys, made and saved the first time they are asked for. */
 	vapidKeys(): VapidKeys;
 	/** Keep a subscription for a device, or with null drop it. The same endpoint is dropped from every other device. The one already kept writes nothing. False when there is no such device. */
@@ -149,6 +154,17 @@ export function setNotifyFor(pairing: Pick<PhonePairing, "problem" | "setNotify"
 	if (!Object.hasOwn(setters, trigger)) throw new Error("That is not a trigger phones are notified for.");
 	if (pairing.problem() !== null) return false;
 	setters[trigger](enabled);
+	return true;
+}
+
+/**
+ * Set one permission and no other. Throws, changing nothing, for one that does not exist. Answers false, changing
+ * nothing, while phone.json cannot be used.
+ */
+export function setPermissionFor(pairing: Pick<PhonePairing, "problem" | "setPermission">, permission: PhonePermission, enabled: boolean): boolean {
+	if (!PHONE_PERMISSIONS.includes(permission) || typeof enabled !== "boolean") throw new Error("That is not something phones can be allowed.");
+	if (pairing.problem() !== null) return false;
+	pairing.setPermission(permission, enabled);
 	return true;
 }
 
@@ -223,6 +239,14 @@ function readAll<T>(items: unknown[], read: (item: unknown) => T | null): T[] | 
 /** A switch in the file: true, false, or absent. */
 const isOptionalBoolean = (value: unknown) => value === undefined || typeof value === "boolean";
 
+/** The stored permissions, each off unless it is there as true, or undefined when one is malformed. */
+function storedPermissions(value: unknown): PhonePermissions | undefined {
+	if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) return undefined;
+	const stored = (value ?? {}) as Record<string, unknown>;
+	if (!PHONE_PERMISSIONS.every(name => isOptionalBoolean(stored[name]))) return undefined;
+	return { conflicts: stored.conflicts === true };
+}
+
 /** The file read as data, or the reason it cannot be used. */
 function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; reason: string } {
 	const bad = { ok: false as const, reason: "phone.json is not one this version of Timber can read." };
@@ -238,7 +262,9 @@ function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; 
 	if (![notify, notifyDone, notifyBell].every(isOptionalBoolean)) return bad;
 	const vapid = storedVapid(value.vapid);
 	if (vapid === undefined) return bad;
-	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed, notify: notify === true, notifyDone: notifyDone === true, notifyBell: notifyBell === true, vapid } };
+	const permissions = storedPermissions(value.permissions);
+	if (permissions === undefined) return bad;
+	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed, notify: notify === true, notifyDone: notifyDone === true, notifyBell: notifyBell === true, permissions, vapid } };
 }
 
 export interface PhonePairingOptions {
@@ -251,7 +277,7 @@ export interface PhonePairingOptions {
 export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	const { file, now = Date.now } = options;
 	const desktopName = (options.desktopName ?? hostname()).slice(0, 32);
-	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, vapid: null };
+	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, notifyDone: false, notifyBell: false, permissions: {}, vapid: null };
 	let problem: string | null = null;
 	let offer: PendingOffer | null = null;
 	let misses = 0;
@@ -403,6 +429,12 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		setNotifyBell(notify) {
 			if (data.notifyBell === notify) return;
 			data.notifyBell = notify;
+			save();
+		},
+		permissions: () => ({ conflicts: data.permissions?.conflicts === true }),
+		setPermission(permission, enabled) {
+			if ((data.permissions?.[permission] === true) === enabled) return;
+			data.permissions = { ...data.permissions, [permission]: enabled };
 			save();
 		},
 		vapidKeys() {

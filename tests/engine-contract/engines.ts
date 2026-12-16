@@ -12,7 +12,7 @@ import { findTimber } from "../../src/bun/timber";
 import { createMockEngine } from "../../src/mainview/engine/mock";
 import type { Repository, Worktree } from "../../src/shared/model";
 import { isolatedEnvironment } from "../support/timber";
-import { SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
+import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
 /**
  * The requests the contract suites ask. A new request of the `Engine`
@@ -37,12 +37,15 @@ export interface SceneEngine {
 	readOnly<Answer>(read: () => Promise<Answer>): Promise<Answer>;
 }
 
-/** A scene of its own and an engine over it, for the `describe` this is called in: made before its tests, ended and removed after them. */
-export function onScene(factory: EngineFactory): SceneEngine {
+/**
+ * A scene of its own and an engine over it, for the `describe` this is called in: made before its tests, ended and removed
+ * after them. With `merging`, the linked worktree is in a merge stopped on a conflict (`MERGING`).
+ */
+export function onScene(factory: EngineFactory, { merging = false } = {}): SceneEngine {
 	let scene: Scene | undefined;
 	let running: RunningEngine | undefined;
 	beforeAll(async () => {
-		scene = makeScene();
+		scene = makeScene(merging);
 		running = await factory(scene);
 	});
 	afterAll(async () => {
@@ -70,7 +73,9 @@ function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (t
 	const path = primary ? scene.primary : scene.linked;
 	return {
 		id: `contract:${path}`, path, canonicalPath: path, branch, head: null, primary, detached: false,
-		locked: false, prunable: false, pathExists: true, changes: { kind: "known", modified: [...modified], untracked: [...untracked] },
+		locked: false, prunable: false, pathExists: true, changes: scene.merging
+			? { kind: "known", modified: primary ? [] : [MERGING.conflicted], untracked: [] }
+			: { kind: "known", modified: [...modified], untracked: [...untracked] },
 		base: null, issue: null, sync: null, baseCounts: null,
 	};
 }
@@ -84,6 +89,11 @@ export const mockEngine: EngineFactory = async scene => {
 	const worktreeBranches = new Set<string>(SCENE.worktrees.map(worktree => worktree.branch));
 	const spare = SCENE.branches.filter(branch => !worktreeBranches.has(branch)).map(selector => ({ selector, kind: "local" as const }));
 	const engine = createMockEngine([repository], undefined, { spareBranches: { [scene.primary]: spare } });
+	if (scene.merging) {
+		const conflict = { ours: true, theirs: true, submodule: false };
+		engine.setFileChanges(scene.linked, [{ change: { area: "conflicted", kind: "conflicted", path: MERGING.conflicted, previousPath: null, added: null, removed: null, version: "", conflict }, patch: "" }]);
+		engine.setOperation(scene.linked, MERGING.operation);
+	}
 	return {
 		engine,
 		async close() {

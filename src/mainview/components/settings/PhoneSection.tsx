@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { describePhoneState, qrPath } from "../../phone-settings-format";
 import { useStore } from "../../store/react";
-import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhoneTrigger } from "../../../shared/phone/settings";
+import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "../../../shared/phone/settings";
 
 export interface PhoneSectionViewProps {
 	status: PhoneBridgeStatus;
@@ -23,6 +23,8 @@ export interface PhoneSectionViewProps {
 	onRevoke: (id: string) => void;
 	/** Notify phones for one trigger (an agent needs the person, an agent finishes, a terminal rings its bell), or stop. */
 	onNotify: (trigger: PhoneTrigger, enabled: boolean) => void;
+	/** Let phones do something they may not do until it is chosen, or stop. */
+	onPermission: (permission: PhonePermission, enabled: boolean) => void;
 	/** Send a test notification to a phone that has them on. */
 	onTest: (id: string) => void;
 }
@@ -89,6 +91,20 @@ function NotifyRow({ status, onNotify }: Pick<PhoneSectionViewProps, "status" | 
 		<div className="phone-switch">
 			{NOTIFY_ROWS.map(row => <NotifyCheck key={row.trigger} status={status} onNotify={onNotify} row={row} />)}
 			<p className="phone-copy">A phone turns notifications on in its own Timber page, opened from the HTTPS address and added to the home screen.</p>
+		</div>
+	);
+}
+
+/** What phones may do once it is allowed here: each its own switch, which needs Let phones connect. */
+function PermissionRow({ status, onPermission }: Pick<PhoneSectionViewProps, "status" | "onPermission">) {
+	const conflictsId = useId();
+	return (
+		<div className="phone-switch">
+			<label className="phone-switch-label" htmlFor={conflictsId}>
+				<input id={conflictsId} type="checkbox" className="phone-checkbox" checked={status.permissions.conflicts} disabled={!status.enabled} onChange={event => onPermission("conflicts", event.currentTarget.checked)} />
+				<span>Let phones resolve merge conflicts</span>
+			</label>
+			<p className="phone-copy">A paired phone can keep one side of a conflicted file, then continue or abort the merge or rebase.</p>
 		</div>
 	);
 }
@@ -168,7 +184,7 @@ function PairedPhones({ phones, now, onRevoke, onTest }: Pick<PhoneSectionViewPr
 }
 
 /** Settings, Phone as drawn from its data, so it can be tested without a window. Nothing here is saved with a Save: each action takes effect at once. */
-export function PhoneSectionView({ status, offer, phones, now, problem, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onTest }: PhoneSectionViewProps) {
+export function PhoneSectionView({ status, offer, phones, now, problem, note = null, useWifi = false, onSwitchLink, onToggle, onCopyLink, onNewCode, onRevoke, onNotify, onPermission, onTest }: PhoneSectionViewProps) {
 	const titleId = useId();
 	return (
 		<section className="settings-section phone-section" aria-labelledby={titleId}>
@@ -178,6 +194,7 @@ export function PhoneSectionView({ status, offer, phones, now, problem, note = n
 			</header>
 			<SwitchRow status={status} onToggle={onToggle} />
 			<NotifyRow status={status} onNotify={onNotify} />
+			<PermissionRow status={status} onPermission={onPermission} />
 			<Problems status={status} problem={problem} note={note} />
 			{status.running && <PairPanel status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />}
 			<PairedPhones phones={phones} now={now} onRevoke={onRevoke} onTest={onTest} />
@@ -185,7 +202,7 @@ export function PhoneSectionView({ status, offer, phones, now, problem, note = n
 	);
 }
 
-const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false };
+const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false } };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -299,6 +316,8 @@ function usePhoneActions(store: AppStore, data: ReturnType<typeof usePhoneData>,
 			const field = NOTIFY_ROWS.find(row => row.trigger === trigger)!.field;
 			return change("Could not change phone notifications", { ...status, [field]: enabled }, () => store.setPhoneNotify({ trigger, enabled }));
 		},
+		onPermission: (permission: PhonePermission, enabled: boolean) =>
+			change("Could not change what phones may do", { ...status, permissions: { ...status.permissions, [permission]: enabled } }, () => store.setPhonePermission({ permission, enabled })),
 		onTest: (id: string) =>
 			act("Could not send the test", async () => {
 				await store.testPhoneNotify({ id });
@@ -357,6 +376,7 @@ export function PhoneSection() {
 			onSwitchLink={() => data.setUseWifi(wifi => !wifi)}
 			onToggle={actions.onToggle}
 			onNotify={actions.onNotify}
+			onPermission={actions.onPermission}
 			onTest={actions.onTest}
 			onCopyLink={actions.onCopyLink}
 			onNewCode={actions.onNewCode}

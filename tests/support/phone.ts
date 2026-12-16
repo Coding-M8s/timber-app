@@ -10,7 +10,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -29,6 +29,8 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	stageFiles: async () => ({ outcome: "refused", message: "not used" }),
 	unstageFiles: async () => ({ outcome: "refused", message: "not used" }),
 	commitStaged: async () => ({ outcome: "refused", message: "not used" }),
+	resolveConflict: async () => ({ outcome: "refused", message: "not used" }),
+	finishOperation: async () => ({ outcome: "refused", message: "not used" }),
 	runSyncAction: async () => ({ outcome: "failed", action: "pull", ran: false, failure: { command: null, diagnostic: "not used", output: null } }),
 	listStartableAgents: async () => [],
 	readSetupWait: async () => null,
@@ -54,13 +56,15 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 };
 
 /** A stand-in for the window's Changes reads, for a test that never opens the Changes tab. */
-export const noFileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit"> = {
+export const noFileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation"> = {
 	read: async () => ({ outcome: "failed", message: "not used" }),
 	diff: async () => ({ outcome: "failed", message: "not used" }),
 	readChangedFile: async () => ({ outcome: "failed", message: "not used" }),
 	stage: async () => ({ outcome: "refused", message: "not used" }),
 	unstage: async () => ({ outcome: "refused", message: "not used" }),
 	commit: async () => ({ outcome: "refused", message: "not used" }),
+	resolveConflict: async () => ({ outcome: "refused", message: "not used" }),
+	finishOperation: async () => ({ outcome: "refused", message: "not used" }),
 };
 
 /** A stand-in for the terminal sessions, for a test that never opens a terminal: none to read, and typing goes nowhere. */

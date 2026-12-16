@@ -1,6 +1,6 @@
 import type { Engine } from "../../shared/engine";
 import { formatCode, makeCode, offerLink } from "../../shared/phone/offer";
-import type { PairedPhone, PhoneBridgeStatus, PhoneTrigger } from "../../shared/phone/settings";
+import type { PairedPhone, PhoneBridgeStatus, PhonePermissions, PhoneTrigger } from "../../shared/phone/settings";
 
 export interface PhoneControls {
 	/** Pair a phone with this name, as if its offer was scanned. Answers its id. Connected at first. */
@@ -20,7 +20,7 @@ const FINGERPRINT = "7K3Q · M9XD · 2RT8";
 const OFFER_LIFE_MS = 10 * 60 * 1000;
 
 /** The phone bridge as the mock acts it out: an in-memory switch, fake offers, and phones that pair and go by hand. Nothing listens. */
-export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> & PhoneControls {
+export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> & PhoneControls {
 	let enabled = false;
 	let problem: string | null = null;
 	let failure: string | null = null;
@@ -29,6 +29,7 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 	let secureAddress: string | null = null;
 	let secureProblem: string | null = null;
 	const notifies: Record<PhoneTrigger, boolean> = { "needs-you": false, "done": false, "bell": false };
+	const permissions: PhonePermissions = { conflicts: false };
 	const listeners = new Set<(phones: PairedPhone[]) => void>();
 	const statusListeners = new Set<(status: PhoneBridgeStatus) => void>();
 
@@ -37,7 +38,7 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 		return {
 			enabled, running, address: running ? ADDRESS : null, problem, fingerprint: running ? FINGERPRINT : null,
 			secureAddress: running ? secureAddress : null, secureProblem: running ? secureProblem : null,
-			notify: notifies["needs-you"], notifyDone: notifies.done, notifyBell: notifies.bell,
+			notify: notifies["needs-you"], notifyDone: notifies.done, notifyBell: notifies.bell, permissions: { ...permissions },
 		};
 	};
 	const tell = () => {
@@ -61,6 +62,10 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 		},
 		async setPhoneNotify({ trigger, enabled: wanted }) {
 			notifies[trigger] = wanted;
+			return status();
+		},
+		async setPhonePermission({ permission, enabled: wanted }) {
+			permissions[permission] = wanted;
 			return status();
 		},
 		async testPhoneNotify({ id }) {

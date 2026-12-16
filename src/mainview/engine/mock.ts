@@ -8,6 +8,7 @@ import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundC
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import type { Engine } from "../../shared/engine";
 import type { IndexWriteRequest, IndexWriteResult } from "../../shared/index-writes";
+import { type FinishOperationRequest, type FinishOperationResult, NOT_RESOLVED, type ResolveConflictRequest, type ResolveConflictResult } from "../../shared/conflicts";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED } from "../../shared/commit-staged";
 import { INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, writeRequestReadable } from "../../shared/change-writes";
@@ -53,7 +54,7 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockIndexWrite, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
+import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
@@ -1366,6 +1367,32 @@ export function createMockEngine(
 		writeChanges(request, NOT_WRITTEN[action], (files, asked, hasCommit) => answerMockIndexWrite(files, action, asked, hasCommit));
 	/** Discard on the pretend files, as the main process would. */
 	const discardFiles = (request: DiscardRequest): Promise<DiscardResult> => writeChanges(request, NOT_DISCARDED, answerMockDiscard);
+	/** The pretend files a conflict write names, or the refusal of a worktree that is not listed, ended by what was not done. */
+	const listedForConflicts = (request: { repository: string; worktree: string }, ending: string): { ok: true; worktree: Worktree } | { ok: false; message: string } => {
+		const listed = listedForChanges(request?.repository, request?.worktree);
+		return listed.ok ? listed : { ok: false, message: listed.message.replace("No changes were read.", ending) };
+	};
+	const resolveConflict = async (request: ResolveConflictRequest): Promise<ResolveConflictResult> => {
+		const listed = listedForConflicts(request, NOT_RESOLVED);
+		if (!listed.ok) return { outcome: "refused", message: listed.message };
+		const { path } = listed.worktree;
+		const { result, files } = answerMockResolve(filesOf(listed.worktree), structuredClone(request));
+		if (files === null || result.outcome !== "written") return result;
+		if (indexWriteFailure !== null) return { outcome: "failed", command: result.command, message: indexWriteFailure };
+		fileChangeLists.set(path, files);
+		return result;
+	};
+	const finishOperation = async (request: FinishOperationRequest): Promise<FinishOperationResult> => {
+		const listed = listedForConflicts(request, "Nothing was run.");
+		if (!listed.ok) return { outcome: "refused", message: listed.message };
+		const { path } = listed.worktree;
+		const { result, files } = answerMockFinish(filesOf(listed.worktree), structuredClone(request), operations.get(path) ?? null);
+		if (files === null || result.outcome !== "finished") return result;
+		if (commitFailure !== null) return { outcome: "failed", command: result.command, message: commitFailure };
+		operations.delete(path);
+		fileChangeLists.set(path, files);
+		return result;
+	};
 	const mockGenerate = createMockGenerate();
 	let commitFailure: string | null = null;
 	let commitDelay = 0;
@@ -2104,6 +2131,8 @@ export function createMockEngine(
 		stageFiles: request => writeIndex("stage", request),
 		unstageFiles: request => writeIndex("unstage", request),
 		discardFiles,
+		resolveConflict,
+		finishOperation,
 		failIndexWrites(message) {
 			indexWriteFailure = message;
 		},

@@ -27,7 +27,7 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	/** The window's own `loadRepository`. */
 	loadRepository(path: string): Promise<Repository | null>;
 	/** The window's own Changes reads, including the text of a changed file, and index writes, and its commit. */
-	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit">;
+	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation">;
 	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
 	terminals: Pick<TerminalSessions, "read" | "write" | "open" | "close">;
 	/** The window's own Pull and Push. */
@@ -142,6 +142,9 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		unstageFiles: request => sources.fileChanges.unstage(request),
 		commitStaged: request => sources.fileChanges.commit(request),
 		runSyncAction: request => sources.runSyncAction(request),
+		// Issue 817. The bridge asks the permission first; the main process refuses a conflict that changed, one still left, and another operation.
+		resolveConflict: request => sources.fileChanges.resolveConflict(request),
+		finishOperation: request => sources.fileChanges.finishOperation(request),
 		// Issue 455. The bridge checked each shape (src/shared/phone/action-params.ts). The window's own functions check the listing, except the tag, which only changes the app's settings: it is set only in a repository in the list, and answers `unknown` otherwise, as the window's does.
 		listStartableAgents: () => sources.listStartableAgents(),
 		readSetupWait: repository => sources.readSetupWait(repository),
