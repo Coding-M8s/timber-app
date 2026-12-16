@@ -147,6 +147,17 @@ export interface SpotKeeper {
 /** A spot that is kept nowhere. */
 export const unkeptSpot: SpotKeeper = { get: () => null, set: () => undefined };
 
+/** A spot kept only while the screen that made it is open, for a list that does not show again when the app opens: the commit history (issue 818). */
+export function memorySpot(): SpotKeeper {
+	let spot: Spot | null = null;
+	return {
+		get: () => spot,
+		set(next) {
+			spot = next;
+		},
+	};
+}
+
 /** One worktree's place, held by its screen while it is open. */
 export interface PlaceKeeper {
 	now(): WorktreePlace;

@@ -17,6 +17,7 @@ describe("the phone's handlers", () => {
 	const changesAsked: unknown[] = [];
 	const terminalsRead: string[] = [];
 	const typed: [string, string][] = [];
+	const commitsAsked: unknown[] = [];
 	const writesAsked: Array<[string, unknown]> = [];
 	const actionsAsked: Array<[string, unknown]> = [];
 	const fetchAsked: string[] = [];
@@ -52,6 +53,11 @@ describe("the phone's handlers", () => {
 			resolveConflict: async request => (writesAsked.push(["resolveConflict", request]), { outcome: "written", command: "git add" }),
 			finishOperation: async request => (writesAsked.push(["finishOperation", request]), { outcome: "finished", command: "git rebase --continue" }),
 			discard: async request => (writesAsked.push(["discard", request]), { outcome: "refused", message: "none" }),
+		},
+		commitHistory: {
+			read: async request => (commitsAsked.push(request), { outcome: "empty" }),
+			files: async request => (commitsAsked.push(request), { outcome: "read", message: "One", files: [], more: false }),
+			fileDiff: async request => (commitsAsked.push(request), { outcome: "failed", message: "none" }),
 		},
 		terminals: {
 			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3, cols: 80, rows: 24 } : null),
@@ -167,6 +173,16 @@ describe("the phone's handlers", () => {
 		expect(await handlers.readFileDiff({ ...list, file })).toEqual({ outcome: "failed", message: "none" });
 		expect(await handlers.readChangedFile({ ...list, file })).toEqual({ outcome: "unavailable", message: "none" });
 		expect(changesAsked).toEqual([list, { ...list, file }, { ...list, file }]);
+	});
+	test("the commit history reads run the main process's own with the request as checked", async () => {
+		const place = { repository: "/work/sample", worktree: "/work/sample" };
+		const commit = "a".repeat(40);
+		const file = { kind: "modified" as const, path: "a.txt", previousPath: null };
+		const page = { ...place, scope: "branch" as const, ref: null, tips: null, skip: 0 };
+		expect(await handlers.readCommitHistory(page)).toEqual({ outcome: "empty" });
+		expect(await handlers.readCommitFiles({ ...place, commit })).toEqual({ outcome: "read", message: "One", files: [], more: false });
+		expect(await handlers.readCommitFileDiff({ ...place, commit, file })).toEqual({ outcome: "failed", message: "none" });
+		expect(commitsAsked).toEqual([page, { ...place, commit }, { ...place, commit, file }]);
 	});
 	test("read a terminal and type into it through the sessions' own read and write, the write before anything is awaited", async () => {
 		expect(await handlers.readTerminal("s1")).toEqual({ data: "hello", seq: 3, cols: 80, rows: 24 });

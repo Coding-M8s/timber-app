@@ -12998,6 +12998,17 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   CodeMirror. What each screen shows from a read (`changesView`, `diffView`)
   is worked out in `src/phone/phone-format.ts`, which unit tests run, since
   Fallow counts code that runs only in Chrome as untested.
+- **Commit history (issue 818).** A phone calls the commit graph's own reads,
+  `readCommitHistory`, `readCommitFiles`, and `readCommitFileDiff` (see "Commit
+  graph" above), with the params of `src/shared/phone/history-params.ts`,
+  which take the worktree's own branch only. They run on a second
+  `createCommitHistory` in `src/bun/index.ts` (`phoneCommitHistory`), since a
+  page read stops the one still running for the same worktree, and a phone
+  must not stop the window's graph. The phone keeps the list in
+  `useCommitHistory` (`src/phone/use-commit-history.ts`), whose rules are the
+  pure functions of `src/phone/commit-list.ts`, and draws it with
+  `CommitsScreen` and `CommitFilesScreen`, which opens `DiffScreen` with the
+  commit's read as `fixed`. See [docs/phone.md](phone.md#issue-818-browsing-commits).
 - **The file browser (issue 822).** `listWorktreeFolder`,
   `listWorktreeFiles`, `readWorktreeFile`, `readImageFile`, and
   `readShowIgnoredFiles` are reads. Their `params` are the readers of

@@ -646,6 +646,11 @@ const lineBlame = createLineBlame({
 const commitHistory = createCommitHistory({
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 });
+// The phones' own commit history (issue 818), the same finders. A page read stops the one still running for the same worktree, so a
+// phone sharing the window's instance would stop the window's graph: phones get their own, as for the text search.
+const phoneCommitHistory = createCommitHistory({
+	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+});
 const trialSections = createTrialSections({
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 });
@@ -1630,6 +1635,7 @@ function startPhoneBridgeNow(): void {
 			folders: worktreeFolders,
 			fileList: worktreeFileList,
 			textSearch: phoneTextSearch,
+			commitHistory: phoneCommitHistory,
 			listRepositoryGroups: () => repositories.listGroups(),
 			reorderRepositories: order => repositories.reorder(order),
 			reorderWorktrees: (repository, order) => repositories.reorderWorktrees(repository, order),

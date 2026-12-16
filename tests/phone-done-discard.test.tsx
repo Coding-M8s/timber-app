@@ -349,7 +349,7 @@ describe("the Discard sheet and the Discard buttons draw", () => {
 		const conflicts = { allowed: null, note: null, onSide: ignore, onFinish: ignore };
 		const access = (allowed: boolean | null) => ({ engine, place: { repository: "/r", worktree: "/r/w" }, drafts: createFileDrafts(memoryDrafts()), allowed, onDiscarded: ignore });
 		const draw = (allowed: boolean | null, shown: "uncommitted" | "base" = "uncommitted") => renderToStaticMarkup(
-			<ChangesPanel read={read as never} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} spot={{ get: () => null, set: () => undefined }} compare={{ shown, unavailable: null, onChoose: ignore }} conflicts={conflicts} discard={access(allowed)} />,
+			<ChangesPanel read={read as never} onRefresh={ignore} onOpen={ignore} onCommit={ignore} onHistory={ignore} note={null} spot={{ get: () => null, set: () => undefined }} compare={{ shown, unavailable: null, onChoose: ignore }} conflicts={conflicts} discard={access(allowed)} />,
 		);
 		const allowed = draw(true);
 		expect([...allowed.matchAll(/data-discard="(\w+)"/g)].map(match => match[1])).toEqual(["staged", "unstaged", "untracked"]);

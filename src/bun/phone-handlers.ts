@@ -6,6 +6,7 @@ import type { BranchSuggestion, OpenWorktreeRequest, RemoveRepositoryResult, Rep
 import type { RunChopRequest, RunChopResult } from "../shared/chops";
 import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
+import type { CommitHistory } from "./commit-history";
 import type { FileChanges } from "./file-changes";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
 import { PERMISSION_REFUSED } from "../shared/phone/settings";
@@ -42,6 +43,11 @@ export interface PhoneHandlerSources extends Omit<PhoneRemovalSources, "discard"
 	loadRepository(path: string): Promise<Repository | null>;
 	/** The window's own Changes reads, including the text of a changed file, and index writes, and its commit. */
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
+	/**
+	 * The commit history of issue 818. It must be an instance of its own, not the window's: a page read of a worktree stops
+	 * the one still running for it, so a phone sharing the window's would stop the window's graph.
+	 */
+	commitHistory: CommitHistory;
 	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
 	terminals: Pick<TerminalSessions, "read" | "write" | "open" | "close">;
 	/** The window's own Pull and Push. */
@@ -215,6 +221,10 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		readFileChanges: request => sources.fileChanges.read(request),
 		readFileDiff: request => sources.fileChanges.diff(request),
 		readChangedFile: request => sources.fileChanges.readChangedFile(request),
+		// Issue 818. The bridge checked each shape (src/shared/phone/history-params.ts); the main process checks it again and refuses a worktree that is not listed.
+		readCommitHistory: request => sources.commitHistory.read(request),
+		readCommitFiles: request => sources.commitHistory.files(request),
+		readCommitFileDiff: request => sources.commitHistory.fileDiff(request),
 		readTerminal: async id => sources.terminals.read(id),
 		// Written before anything is awaited, so two writes in one tick reach the session in order. A session that is
 		// not running takes nothing, as from the window (see ./terminals.ts).

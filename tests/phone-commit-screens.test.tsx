@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { unkeptPlace } from "../src/phone/places";
 import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
 import type { PullRequestList } from "../src/shared/pull-requests";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -77,7 +78,7 @@ describe("the Commit screen as it first draws", () => {
 
 describe("the Changes tab and the worktree", () => {
 	const panel = (props: Partial<Parameters<typeof ChangesPanel>[0]>) =>
-		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} spot={{ get: () => null, set: () => undefined }} compare={{ shown: "uncommitted", unavailable: null, onChoose: ignore }} conflicts={{ allowed: true, note: null, onSide: ignore, onFinish: ignore }} discard={{ engine: { discardFiles: async () => ({ outcome: "refused", message: "none" }) }, place: { repository: "/r", worktree: "/w" }, drafts, allowed: null, onDiscarded: ignore }} {...props} />);
+		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} onHistory={ignore} note={null} spot={{ get: () => null, set: () => undefined }} compare={{ shown: "uncommitted", unavailable: null, onChoose: ignore }} conflicts={{ allowed: true, note: null, onSide: ignore, onFinish: ignore }} discard={{ engine: { discardFiles: async () => ({ outcome: "refused", message: "none" }) }, place: { repository: "/r", worktree: "/w" }, drafts, allowed: null, onDiscarded: ignore }} {...props} />);
 
 	test("each conflict offers Ours and Theirs, and Continue and Abort only once none is left; not allowed, neither shows and it says where to allow them (issue 817)", () => {
 		const conflict: FileChange = { ...file("conflicted", "c.ts"), kind: "conflicted", conflict: { ours: true, theirs: true, submodule: false } };
@@ -165,6 +166,18 @@ describe("the Changes tab and the worktree", () => {
 		expect(none).not.toContain("open-pull-request");
 		expect(none).toContain("No pull request yet");
 		expect(draw({})).not.toContain("open-pull-request");
+	});
+
+	test("opened again on the Changes tab, it shows the diff that was open, or the list with its way into the commit history (issue 818)", () => {
+		const draw = (showing: "diff" | null) => {
+			const place = unkeptPlace();
+			place.change({ tab: "changes", showing, diff: { area: "unstaged", path: "src/a.ts", previousPath: null } });
+			return renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWaiting={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} place={place} restored />);
+		};
+		expect(draw("diff")).toContain('data-screen="diff"');
+		expect(draw("diff")).toContain("src/a.ts");
+		expect(draw(null)).toContain('data-action="open-history"');
+		expect(draw(null)).not.toContain('data-screen="commits"');
 	});
 
 	test("with an initial session, as a tapped notification asks, it opens that session's Terminal screen", () => {

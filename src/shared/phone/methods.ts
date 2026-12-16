@@ -3,6 +3,7 @@ import type { RepositoryFetch } from "../git-fetch";
 import type { SidebarState } from "../sidebar-state";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
+import { readCommitFileDiffParams, readCommitFilesParams, readCommitHistoryParams } from "./history-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readInspectArenaParams, readPickArenaParams } from "./arena-params";
@@ -102,6 +103,13 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * readTextSearchParams (./files-params.ts). It reads only, and runs on its own
  * search instance so a phone never stops the window's search
  * (src/bun/phone-handlers.ts).
+ *
+ * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
+ * readCommitFileDiff are the window's own reads (issue 836), taken only in the
+ * shapes of ./history-params.ts: the history of a listed worktree's HEAD, and
+ * a commit by its full hash, never a ref, a range, or a revision expression.
+ * They run on an instance of their own, so a phone never stops the window's
+ * graph, and write nothing.
  *
  * Issue 823 (editing): readFileStamp says whether an open file changed, for a
  * listed worktree only. startFileSave, fileSavePart, and finishFileSave save
@@ -244,6 +252,10 @@ export const PHONE_METHODS = {
 	readFileChanges: { kind: "engine", writes: false, params: (params: unknown) => checked(readChangesParams, params) },
 	readFileDiff: { kind: "engine", writes: false, params: (params: unknown) => checked(readDiffParams, params) },
 	readChangedFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readDiffParams, params) },
+	// Issue 818: the commits of a worktree's branch, the files of one, and one file's diff in it (./history-params.ts).
+	readCommitHistory: { kind: "engine", writes: false, params: (params: unknown) => checked(readCommitHistoryParams, params) },
+	readCommitFiles: { kind: "engine", writes: false, params: (params: unknown) => checked(readCommitFilesParams, params) },
+	readCommitFileDiff: { kind: "engine", writes: false, params: (params: unknown) => checked(readCommitFileDiffParams, params) },
 	// Issue 450: a session's scrollback, typing into it, and following its output.
 	readTerminal: { kind: "engine", writes: false, params: sessionId },
 	writeTerminal: { kind: "engine", writes: true, params: typed },

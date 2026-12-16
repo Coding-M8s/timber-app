@@ -12,7 +12,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "previewDone" | "applyDone" | "discardFiles" | "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "readBotOverview" | "setBotEnabled" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "listArenas" | "inspectArena" | "listSleepingAgents" | "pickArena"> = {
+export const otherReads: Pick<PhoneHandlers, "previewDone" | "applyDone" | "discardFiles" | "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "readBotOverview" | "setBotEnabled" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "listArenas" | "inspectArena" | "listSleepingAgents" | "pickArena"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -29,6 +29,9 @@ export const otherReads: Pick<PhoneHandlers, "previewDone" | "applyDone" | "disc
 	readWorktreeFile: async () => ({ outcome: "failed", message: "not used" }),
 	readImageFile: async () => ({ outcome: "failed", message: "not used" }),
 	searchWorktreeText: async () => ({ outcome: "failed", message: "not used" }),
+	readCommitHistory: async () => ({ outcome: "failed", message: "not used" }),
+	readCommitFiles: async () => ({ outcome: "failed", message: "not used" }),
+	readCommitFileDiff: async () => ({ outcome: "failed", message: "not used" }),
 	stageFiles: async () => ({ outcome: "refused", message: "not used" }),
 	unstageFiles: async () => ({ outcome: "refused", message: "not used" }),
 	commitStaged: async () => ({ outcome: "refused", message: "not used" }),
@@ -106,7 +109,7 @@ export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open" | "cl
 
 /**
  * Stand-ins for the window's Pull, Push, Pull setting, new worktree, rebase, pull request, head subject, tag,
- * startable agents, setup wait, pull requests, groups, fetching, adding and removing repositories, and the file browser (Show ignored files, files, folders, the file list, and the text search), for a test that never uses them.
+ * startable agents, setup wait, pull requests, groups, fetching, adding and removing repositories, the commit history, and the file browser (Show ignored files, files, folders, the file list, and the text search), for a test that never uses them.
  */
 export const noSyncSources = {
 	readShowIgnoredFiles: async () => false,
@@ -115,6 +118,7 @@ export const noSyncSources = {
 	folders: { list: async (request: unknown) => otherReads.listWorktreeFolder(request as never) },
 	fileList: { list: async (request: unknown) => otherReads.listWorktreeFiles(request as never) },
 	textSearch: { search: async (request: unknown) => otherReads.searchWorktreeText(request as never) },
+	commitHistory: { read: otherReads.readCommitHistory, files: otherReads.readCommitFiles, fileDiff: otherReads.readCommitFileDiff },
 	done: { preview: otherReads.previewDone, apply: otherReads.applyDone },
 	// Issue 458: phones may not, the window has no unsaved text, and nothing is told.
 	mayRemove: () => false,
