@@ -14,13 +14,16 @@ export interface Picks {
 	name: string;
 	/** The tracker the Tracker field prefixes an issue-shaped name for, or null for Default (see `chosenTracker`). */
 	tracker: IssueTracker | null;
+	/** Start from, as typed: empty for Timber's configured base (issue 820). */
+	base: string;
 	/** The listed branch the field names, or null. */
 	branch: BranchSuggestion | null;
 }
 
-/** What Create sends: the name for `timber new`, or a listed branch for `timber open`. Null while nothing is picked. */
+/** What Create sends: the name for `timber new`, with a base when Start from holds one, or a listed branch for `timber open`. Null while nothing is picked. */
 export interface NewTarget {
 	name: string;
+	base?: string;
 	branch?: string;
 }
 
@@ -29,20 +32,20 @@ export const sentName = (picks: Picks): string => issueSelector(picks.tracker, p
 
 /** The target of the mode chosen, or null while there is none: no name, or no branch listed. */
 export function targetOf(picks: Picks): NewTarget | null {
-	if (picks.from === "name") return hasName(picks.name) ? { name: sentName(picks) } : null;
+	if (picks.from === "name") return hasName(picks.name) ? { name: sentName(picks), ...(picks.base.trim() === "" ? {} : { base: picks.base.trim() }) } : null;
 	return picks.branch === null ? null : { name: "", branch: picks.branch.selector };
 }
 
 /** What the runner is asked for: the target, with the tag, the start, and whether to run setup. While nothing is picked, an empty name. */
 export function newWorktreeInput(repository: string, target: NewTarget | null, choices: { tag: string; start: StartChoice | WorkflowStart; setup: boolean; workflow?: string | undefined }): NewWorktreeInput {
 	const { workflow, ...rest } = choices;
-	return { repository, name: target?.name ?? "", ...(target?.branch === undefined ? {} : { branch: target.branch }), ...(workflow === undefined ? {} : { workflow }), ...rest };
+	return { repository, name: target?.name ?? "", ...(target?.base === undefined ? {} : { base: target.base }), ...(target?.branch === undefined ? {} : { branch: target.branch }), ...(workflow === undefined ? {} : { workflow }), ...rest };
 }
 
 /** The command the target runs, as the desktop shows it, or null while there is no branch. A name shows its command even while empty. */
 export function targetCommand(repository: string, picks: Picks, workflow?: string): string | null {
 	if (picks.from === "branch") return picks.branch === null ? null : openBranchCommand(repository, picks.branch.selector, workflow);
-	return newWorktreeCommand(repository, sentName(picks), workflow);
+	return newWorktreeCommand(repository, sentName(picks), workflow, picks.base);
 }
 
 /** The Create button's words: Open worktree for a branch, as on the desktop. */

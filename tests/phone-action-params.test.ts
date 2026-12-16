@@ -29,10 +29,12 @@ describe("what a phone may send for the Actions", () => {
 		expect(reason(readRepositoryParam, "x".repeat(MAX_PATH_LENGTH + 1))).toContain(String(MAX_PATH_LENGTH));
 	});
 
-	test("a new worktree takes a name on Timber's base and nothing else", () => {
+	test("a new worktree takes a name on Timber's base, or the base named, and nothing else", () => {
 		expect(readNewWorktreeParams({ repository: "/r", name: "  my idea ", base: null })).toEqual({ repository: "/r", name: "  my idea ", base: null });
 		for (const extra of ["branch", "assign", "allowClosed"]) expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: null, [extra]: "x" })).toContain(extra);
-		expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: "main" })).toContain("base");
+		// Issue 820: any base the window's Start from can send, as typed. Timber judges it.
+		for (const base of ["main", "origin/main", "refs/heads/feat", "a".repeat(40)]) expect(readNewWorktreeParams({ repository: "/r", name: "n", base })).toEqual({ repository: "/r", name: "n", base });
+		for (const base of ["", "  ", 4, ["main"], "x".repeat(MAX_NAME_LENGTH + 1)]) expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base })).toContain("base");
 		expect(reason(readNewWorktreeParams, { repository: "/r", name: "n" })).toContain("base");
 		expect(reason(readNewWorktreeParams, { repository: "/r", name: "   ", base: null })).toContain("name");
 		expect(reason(readNewWorktreeParams, { repository: "/r", name: "x".repeat(MAX_NAME_LENGTH + 1), base: null })).toContain("name");
@@ -126,9 +128,11 @@ describe("what a phone may send for the Actions", () => {
 		for (const bad of [undefined, null, "", 4, ["/r"], { repository: "/r" }, "x".repeat(MAX_PATH_LENGTH + 1)]) expect(PHONE_METHODS.listWorkflows.params(bad)).toMatchObject({ ok: false, reason: expect.stringContaining("path") });
 	});
 
-	test("a rebase is onto the saved base only", () => {
+	test("a rebase is onto Timber's choice or the base named, and nothing else (issue 820)", () => {
 		expect(readRebaseParams({ ...place, onto: null })).toEqual({ ...place, onto: null });
-		expect(reason(readRebaseParams, { ...place, onto: "main" })).toContain("onto");
+		for (const onto of ["main", "origin/main", "refs/heads/feat", "a".repeat(40)]) expect(readRebaseParams({ ...place, onto })).toEqual({ ...place, onto });
+		for (const onto of ["", "  ", 4, ["main"], "x".repeat(MAX_NAME_LENGTH + 1)]) expect(reason(readRebaseParams, { ...place, onto })).toContain("onto");
+		for (const extra of ["resolve", "note", "force"]) expect(PHONE_METHODS.rebaseWorktree.params({ ...place, onto: "main", [extra]: true })).toMatchObject({ ok: false, reason: expect.stringContaining(extra) });
 		expect(reason(readRebaseParams, place)).toContain("onto");
 		expect(reason(readRebaseParams, { ...place, onto: null, extra: 1 })).toContain("extra");
 	});

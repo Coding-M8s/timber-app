@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useRef } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
-import { branchSheetRows } from "../action-plan";
+import { type BranchRow, branchSheetRows } from "../action-plan";
 import { useSheets } from "../use-sheets";
 import { useShell } from "../use-shell";
 import { PullRequestSheet, RebaseSheet } from "./ActionSheets";
@@ -29,12 +29,14 @@ export interface BranchSheetProps {
 	branch: ReturnType<typeof useBranchSheet>;
 	/** A session started from a sheet: the page puts it in its list and opens its terminal. */
 	onSession: (session: TerminalSession) => void;
+	/** Go to New worktree, to start a new branch from this worktree's (issue 820). */
+	onNewBranch: () => void;
 	/** Read the repository again after an action. */
 	onReload: () => void;
 }
 
-/** The Branch sheet, with Rebase and Open pull request in it, or the sheet of the one chosen, which replaces it. */
-export function BranchSheet({ engine, repository, worktree, branch, onSession, onReload }: BranchSheetProps) {
+/** The Branch sheet, with Rebase, New branch, and Open pull request in it, or the sheet of the one chosen, which replaces it. New branch closes it and goes to its own screen. */
+export function BranchSheet({ engine, repository, worktree, branch, onSession, onNewBranch, onReload }: BranchSheetProps) {
 	const { sheet, close, choose, running } = branch;
 	if (sheet === null) return null;
 	const sheetProps = { engine, repository, worktree, onChanged: onReload, onCancel: close, onRunning: (now: boolean) => { running.current = now; } };
@@ -43,12 +45,17 @@ export function BranchSheet({ engine, repository, worktree, branch, onSession, o
 	const tapped = (event: MouseEvent) => {
 		if (event.target === event.currentTarget) close();
 	};
+	const chosen = (id: BranchRow["id"]) => {
+		if (id !== "new-branch") return choose(id);
+		close();
+		onNewBranch();
+	};
 	return (
 		<div className="sheet-backdrop" data-sheet="branch" onClick={tapped}>
 			<div className="sheet" role="dialog" aria-label="Branch">
 				<h2 className="sheet-title">Branch</h2>
 				<div className="sheet-rows">
-					<ActionRows rows={branchSheetRows(worktree, repository.remotes)} busy={false} onChoose={choose} />
+					<ActionRows rows={branchSheetRows(worktree)} busy={false} onChoose={chosen} />
 				</div>
 				<button type="button" className="button-second" data-action="cancel" onClick={close}>Cancel</button>
 			</div>

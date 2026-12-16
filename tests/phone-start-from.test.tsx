@@ -4,18 +4,19 @@ import type { BranchSuggestion } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import { openWorktreeArguments } from "../src/shared/worktree-commands";
 import { SHOWN_BRANCHES, matchBranches } from "../src/mainview/components/BranchField";
-import { type NewBranchFields, shownCommand } from "../src/mainview/components/worktree-modes/new-branch-model";
+import { type NewBranchFields, newWorktreeRequest, shownCommand } from "../src/mainview/components/worktree-modes/new-branch-model";
 import { pickedName } from "../src/mainview/components/worktree-modes/issue-suggestions";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { BranchPicker } from "../src/phone/screens/BranchPicker";
 import { REMOTE_BRANCH_NOTE, START_MODES, branchNote, branchRows } from "../src/phone/start-from";
+import { phoneWorktreeRequest } from "../src/phone/action-plan";
 import { type Picks, createLabel, newWorktreeInput, sentName, targetCommand, targetOf } from "../src/phone/start-target";
 
 const repository = sampleRepositories[0]!.path;
 const ignore = () => {};
 const escaped = (text: string) => text.replaceAll("'", "&#x27;");
 
-const picks = (change: Partial<Picks> = {}): Picks => ({ from: "name", name: "", tracker: null, branch: null, ...change });
+const picks = (change: Partial<Picks> = {}): Picks => ({ from: "name", name: "", tracker: null, base: "", branch: null, ...change });
 const branch = (selector: string, kind: BranchSuggestion["kind"] = "local"): BranchSuggestion => ({ selector, kind });
 
 describe("the branches listed", () => {
@@ -80,6 +81,20 @@ describe("what Create sends, and the command it shows", () => {
 		expect(sentName(picks({ name: "42", tracker: "github" }))).toBe("github:42");
 		expect(sentName(picks({ name: " eng-42 ", tracker: "jira" }))).toBe("jira:eng-42");
 		expect(sentName(picks({ name: "fix it", tracker: "github" }))).toBe("fix it");
+	});
+
+	test("Start from is passed as the desktop passes it, left out when blank, and the request is the command shown (issue 820)", () => {
+		const choices = { tag: "work", start: { kind: "none" } as const, setup: false };
+		for (const base of ["", "  ", "refs/heads/feat", " origin/main "]) {
+			const picked = picks({ name: "fix it", base });
+			const fields: NewBranchFields = { name: "fix it", base, workflow: null, tracker: null };
+			expect(targetCommand(repository, picked)).toBe(shownCommand(repository, { fields, step: { kind: "form" } }));
+			const input = newWorktreeInput(repository, targetOf(picked), choices);
+			expect(phoneWorktreeRequest(repository, input.name, input.workflow, input.base)).toEqual(newWorktreeRequest(repository, fields));
+		}
+		// An existing branch takes no base.
+		expect(targetOf(picks({ from: "branch", branch: branch("feat"), base: "main" }))).toEqual({ name: "", branch: "feat" });
+		expect(targetCommand(repository, picks({ from: "branch", branch: branch("feat"), base: "main" }))).not.toContain("--base");
 	});
 
 	test("a branch is opened with the desktop's timber open, never timber new, local or remote", () => {

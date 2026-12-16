@@ -439,6 +439,59 @@ describe.skipIf(windows || realTimber === null)("the phone makes a worktree and 
 		// A repository outside the list is never tagged, and nothing is written for it.
 		expect(await send(handlers, "setWorktreeTag", { repository: join(folder, "elsewhere"), worktree: made.worktree.path, tag: REVIEW_TAG_ID })).toEqual({ outcome: "unknown" });
 		// A request that reaches past the phone's shape is refused before the table is called.
-		expect(send(handlers, "newWorktree", { repository: primary, name: "x", base: "main" })).rejects.toThrow("refuse");
+		expect(send(handlers, "newWorktree", { repository: primary, name: "x", base: null, branch: "main" })).rejects.toThrow("refuse");
+	}, REAL_TIMBER_TIMEOUT_MS);
+
+	test("a new branch starts from another worktree's branch, a rebase moves it onto the base picked, and one that conflicts is left paused with its files (issue 820)", async () => {
+		const primary = makeRepository(folder, "shop");
+		const scratch = join(folder, "temporary");
+		mkdirSync(scratch);
+		const listed = () => listedWorktrees(primary).map(path => ({ path }));
+		const worktrees = createWorktreeCommands({
+			timber: async () => ready(realTimber!),
+			findRepository: async path => path === primary ? { path: primary, available: true, failure: null, worktrees: listed() } as never : null,
+			isListed: async path => path === primary,
+			environment: isolatedEnvironment(folder),
+			temporaryRoot: scratch,
+		});
+		const handlers = phoneHandlers({ ...noSyncSources, includes: async (path: string) => path === primary, fileChanges: noFileChanges, terminals: noTerminals, worktrees } as never);
+		const commit = (where: string, text: string, message: string) => {
+			writeFileSync(join(where, "shared.txt"), text);
+			git(where, "add", "shared.txt");
+			git(where, "commit", "-m", message);
+		};
+		const create = async (name: string, base: string | null) => {
+			const made = await send(handlers, "newWorktree", { repository: primary, name, base }) as Awaited<ReturnType<typeof worktrees.create>>;
+			if (made.outcome !== "succeeded") throw new Error(`Timber did not create it: ${JSON.stringify(made)}`);
+			return made.worktree.path;
+		};
+		const main = git(primary, "branch", "--show-current").trim();
+		// Timber runs Git with an isolated environment, and a rebase makes commits, so the repository names who makes them.
+		git(primary, "config", "user.name", "Test");
+		git(primary, "config", "user.email", "test@example.com");
+		git(primary, "branch", "parent");
+		const parent = join(folder, "parent");
+		git(primary, "worktree", "add", parent, "parent");
+		commit(parent, "parent\n", "parent");
+		const child = await create("child", "refs/heads/parent");
+		expect(git(child, "rev-parse", "HEAD")).toBe(git(parent, "rev-parse", "HEAD"));
+		expect(git(child, "branch", "--show-current").trim()).toBe("child");
+
+		// The primary checkout moves on in another file, and the child is rebased onto it.
+		writeFileSync(join(primary, "other.txt"), "other\n");
+		git(primary, "add", "other.txt");
+		git(primary, "commit", "-m", "other");
+		const onto = `refs/heads/${main}`;
+		expect(await send(handlers, "rebaseWorktree", { repository: primary, worktree: child, onto })).toMatchObject({ outcome: "rebased", base: onto, baseSaved: true });
+		expect(git(child, "merge-base", "HEAD", main).trim()).toBe(git(primary, "rev-parse", "HEAD").trim());
+
+		// Then in the same file: Git pauses, and nothing is aborted or continued.
+		commit(primary, "main\n", "conflict");
+		expect(await send(handlers, "rebaseWorktree", { repository: primary, worktree: child, onto })).toMatchObject({ outcome: "conflicts", base: onto, conflicts: ["shared.txt"] });
+		expect(git(child, "status", "--porcelain")).toContain("AA shared.txt");
+		// A base Timber cannot find is refused in its own words, and makes nothing.
+		const before = listedWorktrees(primary);
+		expect(await send(handlers, "newWorktree", { repository: primary, name: "lost", base: "refs/heads/nope" })).toMatchObject({ outcome: "failed", created: false, failure: { diagnostic: expect.stringContaining("refs/heads/nope") } });
+		expect(listedWorktrees(primary)).toEqual(before);
 	}, REAL_TIMBER_TIMEOUT_MS);
 });

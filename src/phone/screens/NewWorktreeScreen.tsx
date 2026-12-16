@@ -27,6 +27,8 @@ export interface NewWorktreeScreenProps {
 	status: Status;
 	/** The Name to start with: an issue's selector, from Start work on the issues screen (issue 919). */
 	startName?: string | undefined;
+	/** What Start from holds at first: the branch of the worktree the screen was opened from (issue 820). Left out for Timber's configured base. */
+	startBase?: string | undefined;
 	onBack: () => void;
 	/** The worktree is made (or may be): read the repository again. */
 	onChanged: () => void;
@@ -125,6 +127,32 @@ function SourceField({ sources, disabled, problem }: { sources: StartFromSources
 	return <BranchPicker text={sources.branchText} listed={sources.listed} open={sources.listOpen} picked={picks.branch} disabled={disabled} problem={problem} onText={sources.setBranchText} onPick={sources.pickBranch} onFocus={() => picks.branch === null && sources.openList()} />;
 }
 
+/** Said under Start from while it holds the branch the screen was opened from. */
+const FROM_COMMITS_NOTE = "Starts from the last commit there. Changes that are not committed stay in that worktree.";
+
+/** Start from, as in the desktop's New branch mode: a branch to start from instead of Timber's configured base. Timber judges it. */
+function StartFromField({ base, startBase, disabled, onChange }: { base: string; startBase: string; disabled: boolean; onChange: (base: string) => void }) {
+	return (
+		<label className="field" data-field="base">
+			<span className="field-label">Start from</span>
+			<input id="start-from" className="field-input" name="base" value={base} placeholder="Timber's configured base" disabled={disabled} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => onChange(event.target.value)} />
+			<span className="field-hint">{startBase !== "" && base === startBase ? FROM_COMMITS_NOTE : "Optional. A branch to start from instead."}</span>
+		</label>
+	);
+}
+
+/** The fields of New branch under its Name: Tracker, and Start from (issue 820). Nothing in the other mode. */
+function NameFields({ sources, startBase = "", disabled }: { sources: StartFromSources; startBase: string | undefined; disabled: boolean }) {
+	const { picks } = sources;
+	if (picks.from !== "name") return null;
+	return (
+		<>
+			<TrackerField options={sources.trackers} chosen={picks.tracker} disabled={disabled} onPick={sources.setTracker} />
+			<StartFromField base={picks.base} startBase={startBase} disabled={disabled} onChange={sources.setBase} />
+		</>
+	);
+}
+
 /** The bar at the bottom: Cancel, and Create worktree with its step while it runs. */
 function FormFoot({ label, running, ready, onCancel, onCreate }: { label: string; running: boolean; ready: boolean; onCancel: () => void; onCreate: () => void }) {
 	return (
@@ -135,8 +163,8 @@ function FormFoot({ label, running, ready, onCancel, onCreate }: { label: string
 	);
 }
 
-/** New worktree in one repository: the mode (New branch or Existing branch) and its field, Tag, Tracker, Workflow, Start, Run setup scripts, the command it will run on the desktop, and Cancel and Create worktree in a bar at the bottom. */
-export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflow, tags, status, startName, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
+/** New worktree in one repository: the mode (New branch or Existing branch) and its field, Tag, Tracker, Start from, Workflow, Start, Run setup scripts, the command it will run on the desktop, and Cancel and Create worktree in a bar at the bottom. */
+export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflow, tags, status, startName, startBase, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
 	const { agents } = useAgents(engine);
 	const [tag, setTag] = useState(WORK_TAG_ID);
 	const workflows = useWorkflowPick(engine, repository.path, initialWorkflow);
@@ -144,7 +172,7 @@ export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflo
 	const starts = useStartChoice(agents, workflows.picked);
 	const { start } = starts;
 	const [setup, setSetup] = useState(true);
-	const sources = useStartFrom(engine, repository.path, startName);
+	const sources = useStartFrom(engine, repository.path, startName, startBase);
 	const { picks } = sources;
 	const target = targetOf(picks);
 	const { step, ended, create } = useCreate(engine, picks.from, newWorktreeInput(repository.path, target, { tag, start, setup, workflow }), onChanged, onDone);
@@ -166,7 +194,7 @@ export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflo
 				<ModeSwitch labels={START_MODES.map(each => each.label)} selected={START_MODES.findIndex(each => each.id === picks.from)} disabled={running} onSelect={index => sources.setFrom(START_MODES[index]!.id)} />
 				<SourceField sources={sources} disabled={running} problem={ended?.problem ?? null} />
 				<TagChips tags={tags} chosen={tag} disabled={running} onChoose={setTag} />
-				{picks.from === "name" && <TrackerField options={sources.trackers} chosen={picks.tracker} disabled={running} onPick={sources.setTracker} />}
+				<NameFields sources={sources} startBase={startBase} disabled={running} />
 				<WorkflowFields workflows={workflows} starts={starts} disabled={running} />
 				<SetupSwitch checked={setup} disabled={running} onChange={setSetup} />
 				<Commands command={targetCommand(repository.path, picks, workflow)} from={picks.from} start={start} setup={setup} workflow={workflow} />

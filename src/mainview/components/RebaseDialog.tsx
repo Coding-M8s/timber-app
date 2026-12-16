@@ -4,11 +4,10 @@ import type { TimberSettingsReadResult } from "../../shared/timber-config";
 import { type BaseEntry, type BaseSuggestion, baseArgument, initialOnto, savedBaseArgument } from "../../shared/rebase-command";
 import { rebaseResultArguments } from "../../shared/timber-rebase";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
-import { describeInvalidBase } from "../base-format";
 import { worktreeLabel } from "../format";
 import {
 	type RebaseConflicts, type RebaseFailureKind, type RebasePlan, REBASE_MORE, REBASE_MORE_TITLE, type ResolveChoice, type SendReason,
-	describeDirty, describeOnto, describeRewrites, ontoBases, presentRebase, rebasePlan, resolveChoice, handoffSettingsRequest, sendSettingsRequest,
+	describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan, resolveChoice, handoffSettingsRequest, sendSettingsRequest,
 } from "../rebase-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type DialogRequest, type RebaseWorktreeRequest, timberReady } from "../store/state";
@@ -118,15 +117,14 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
 function rebaseFields({ worktree, bases, remotes, onto, onOnto, submission }: Pick<RebaseDialogViewProps, "bases" | "remotes" | "onto" | "onOnto" | "submission"> & { worktree: Worktree }) {
 	const dirty = describeDirty(worktree);
 	const { base } = worktree;
+	const unusable = describeUnusableBase(base);
 	const listed = ontoBases(worktree, bases);
 	const plan = rebasePlan(worktree, onto);
 	const about = describeOnto(base, onto, listed, remotes);
 	return (
 		<>
 			{dirty !== null && <p className="dialog-note rebase-warning" role="note">{dirty}</p>}
-			{base?.kind === "invalid" && (
-				<p className="dialog-note saved-base-warning" role="note">{describeInvalidBase(base.reason)} Timber decides whether a base given here can replace it.</p>
-			)}
+			{unusable !== null && <p className="dialog-note saved-base-warning" role="note">{unusable}</p>}
 			<RebasePlanView label={worktreeLabel(worktree)} plan={plan} />
 			<BaseField label="Onto" entry={onto} onEntry={onOnto} bases={listed} disabled={submission.running} browse={{ savedBase: savedBaseArgument(base) }} />
 			{about !== null && <p className="dialog-note">{about}</p>}

@@ -241,6 +241,7 @@ export function BranchField<T extends ListedBranch>({ label, value, onChange, on
 					aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
 					autoComplete="off"
 					autoCapitalize="off"
+					autoCorrect="off"
 					spellCheck={false}
 					autoFocus={autoFocus !== false}
 					value={value}

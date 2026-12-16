@@ -80,13 +80,20 @@ function workflowOf(record: Record<string, unknown>): { workflow?: string } {
 	return { workflow };
 }
 
-/** A new worktree from a name, on Timber's base, with a workflow or none, and no branch, assignment, or closed issue. Throws when it is not exactly that. */
+/**
+ * A base in the form the window sends it: null for Timber's own choice, or any text that is not blank (issue 820). It is
+ * not held to the listed branches, since the window takes a typed ref or a full commit hash too, and Timber judges it.
+ */
+function baseOf(record: Record<string, unknown>, key: string): string | null {
+	return record[key] === null ? null : limited(record, key, MAX_NAME_LENGTH);
+}
+
+/** A new worktree from a name, on Timber's base or the one named, with a workflow or none, and no branch, assignment, or closed issue. Throws when it is not exactly that. */
 export function readNewWorktreeParams(params: unknown): NewWorktreeRequest {
 	const record = asRecord(params, "a new worktree");
 	only(record, ["repository", "name", "base", "workflow"], "a new worktree");
-	if (record.base !== null) throw new Error("A phone starts a new worktree from Timber's base (base: null).");
 	const name = limited(record, "name", MAX_NAME_LENGTH);
-	return { repository: path(record, "repository"), name, base: null, ...workflowOf(record) };
+	return { repository: path(record, "repository"), name, base: baseOf(record, "base"), ...workflowOf(record) };
 }
 
 /** The tracker a phone names: one the app knows. */
@@ -245,12 +252,11 @@ function workflowAgentOf(value: unknown): { workflow: string; agent?: string; sh
 	return { workflow, shown: limited(start, "shown", MAX_COMMAND_LENGTH) };
 }
 
-/** A rebase onto the worktree's saved base. Throws when it is not exactly that. */
+/** A rebase onto the base named, or onto Timber's choice (null). Throws when it is not exactly that. */
 export function readRebaseParams(params: unknown): RebaseRequest {
 	const record = asRecord(params, "a rebase");
 	only(record, ["repository", "worktree", "onto"], "a rebase");
-	if (record.onto !== null) throw new Error("A phone rebases onto the worktree's saved base (onto: null).");
-	return { repository: path(record, "repository"), worktree: path(record, "worktree"), onto: null };
+	return { repository: path(record, "repository"), worktree: path(record, "worktree"), onto: baseOf(record, "onto") };
 }
 
 /** A pull request with no reviewers. Throws when it is not exactly that. */

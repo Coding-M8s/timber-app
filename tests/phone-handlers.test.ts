@@ -179,6 +179,10 @@ describe("the phone's handlers", () => {
 		expect(await handlers.createPullRequest(pr)).toMatchObject({ outcome: "failed" });
 		expect(actionsAsked.map(([name]) => name)).toEqual(["wait", "subject", "new", "open", "rebase", "pr"]);
 		expect(actionsAsked[5]).toEqual(["pr", pr]);
+		// Issue 820: the base named goes on as it is.
+		await handlers.rebaseWorktree({ ...place, onto: "refs/heads/main" });
+		await handlers.newWorktree({ repository: listed.path, name: "idea", base: "refs/heads/feat" });
+		expect(actionsAsked.slice(6)).toEqual([["rebase", { ...place, onto: "refs/heads/main" }], ["new", { repository: listed.path, name: "idea", base: "refs/heads/feat" }]]);
 	});
 
 	test("closeTerminal runs the sessions' own close with the id (issue 813)", async () => {

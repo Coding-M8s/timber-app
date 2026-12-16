@@ -7,6 +7,7 @@ import { RESOLVE_NOTE_LIMIT, type RebaseResult, rebaseResolveArguments, resolveN
 import { describeTimberCommand } from "../shared/timber-result";
 import { PASTE_TEXT_LIMIT } from "../shared/terminal";
 import { isCommitHash, shortCommit } from "../shared/file-changes";
+import { describeInvalidBase } from "./base-format";
 import type { SubmissionOutcome } from "./store/submission";
 import { describeHandoff, handoffMismatch } from "./timber-settings-format";
 import type { DialogRequest, RebaseWorktreeRequest } from "./store/state";
@@ -27,10 +28,6 @@ export const REBASE_MORE = [
 /** Timber's own warning, before anything runs. */
 export const REBASE_REWRITES = "Rebasing rewrites the branch's commits, including ones already pushed.";
 
-/** The phone's words when the list knows of files that Timber refuses to rebase with; the dialog counts them (`describeDirty`). Neither blocks: Timber decides. */
-export const REBASE_DIRTY_NOTE =
-	"The list shows modified or untracked files here. Timber refuses to rebase a worktree that has any, until they are committed or moved away.";
-
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /**
@@ -44,6 +41,11 @@ export function describeDirty(worktree: Worktree): string | null {
 	const { modified, untracked } = changes;
 	const files = [modified.length > 0 ? counted(modified.length, "modified file") : null, untracked.length > 0 ? counted(untracked.length, "untracked file") : null];
 	return `${files.filter(part => part !== null).join(" and ")} here. Timber refuses to rebase until they are committed or moved away.`;
+}
+
+/** The warning when the saved base cannot be used, or null: why, and that Timber decides whether one given here can replace it. */
+export function describeUnusableBase(base: SavedBase | null): string | null {
+	return base?.kind === "invalid" ? `${describeInvalidBase(base.reason)} Timber decides whether a base given here can replace it.` : null;
 }
 
 /** What a rebase onto the typed base would do, for the picture and the sentence at the top of the dialog. */
@@ -386,6 +388,9 @@ export function describeConflictCount(count: number): string {
 export function describeConflictsAdvice(base: string | null, remotes?: readonly string[]): string {
 	return `Git paused the rebase onto ${shortBase(base, remotes)}, and it was left exactly as Git left it: the app ran no Git command.`;
 }
+
+/** What to do next about the conflicts, as the dialog's "Resolve it yourself" says it, for the phone, which draws no code in a sentence. */
+export const RESOLVE_YOURSELF_STEPS = "Fix and stage the files, then run git rebase --continue. To go back to before the rebase, run git rebase --abort.";
 
 /** Why a rebase that ran left the dialog open, to choose the words above its failure. */
 export type RebaseFailureKind = "refused" | "failed" | "not-run";

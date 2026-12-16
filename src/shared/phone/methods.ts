@@ -80,6 +80,10 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * no base or issue. An issue worktree is the existing newWorktree request with the
  * name `github:42`; it assigns and moves nothing, as the dialog does not.
  *
+ * Issue 820: rebaseWorktree takes any base the window's Onto field can send,
+ * and newWorktree any the window's Start from can: text that is not blank, or
+ * null for Timber's choice. No method is new.
+ *
  * Issue 822 (the file browser): listWorktreeFolder, listWorktreeFiles,
  * readWorktreeFile, and readImageFile are the window's own reads, taken only in
  * the shapes of ./files-params.ts: always a worktree and a path inside it, so a

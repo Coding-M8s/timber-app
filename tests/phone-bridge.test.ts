@@ -970,6 +970,29 @@ describe("removing a phone", () => {
 		expect(reached).toEqual([]);
 	});
 
+	test("a removed phone's rebase onto a base and new branch from one are refused, and no handler hears of them (issue 820)", async () => {
+		const asked: unknown[] = [];
+		const refused = { outcome: "failed", ran: false, failure: { command: null, diagnostic: "none", output: null } } as const;
+		const started = start({ handlers: {
+			...handlers,
+			rebaseWorktree: async request => (asked.push(request), refused),
+			newWorktree: async request => (asked.push(request), { outcome: "cancelled" }),
+		} });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const rebase = { repository: "/r", worktree: "/r-feat", onto: "refs/heads/main" };
+		const branch = { repository: "/r", name: "idea", base: "refs/heads/feat" };
+		expect(await client.ask("rebaseWorktree", rebase)).toMatchObject({ result: refused });
+		expect(await client.ask("newWorktree", branch)).toMatchObject({ result: { outcome: "cancelled" } });
+		expect(asked).toEqual([rebase, branch]);
+		expect(started.bridge.revoke(held.deviceId)).toBe(true);
+		// Its socket is closing: what it still sends is never answered, and a new connection is refused as removed.
+		await expect(client.ask("rebaseWorktree", rebase)).rejects.toThrow("No answer to rebaseWorktree");
+		await expect(client.ask("newWorktree", branch)).rejects.toThrow("No answer to newWorktree");
+		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
+		expect(asked).toEqual([rebase, branch]);
+	});
+
 	test("an id that is no device changes nothing", () => {
 		expect(start().bridge.revoke("nobody")).toBe(false);
 	});
