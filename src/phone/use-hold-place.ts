@@ -106,15 +106,19 @@ function holdNow(box: HTMLElement, places: Places): Held | null {
 }
 
 /** How far the list must scroll to put `held` back, after an update. */
-function shiftNow(box: HTMLElement, held: Held | null, places: Places): number {
+export function shiftNow(box: HTMLElement, held: Held | null, places: Places): number {
 	if (held === null) return 0;
 	const viewTop = box.getBoundingClientRect().top;
 	if (held.kind === "field") return held.element.isConnected ? held.element.getBoundingClientRect().top - viewTop - held.offset : 0;
 	return shiftOfRow(held, viewTop, placedRows(box, places, held.key));
 }
 
-/** Holds the place of `scroller`'s list through the updates of the component that calls this. */
-export function useHoldPlace(scroller: RefObject<HTMLElement | null>, places: Places = LIST_PLACES): void {
+/**
+ * Holds the place of `scroller`'s list through the updates of the component that calls this. Answers `note`, to call
+ * after the component scrolls the list itself: the scroll event comes a frame later, and an update before it would put
+ * the list back where it was.
+ */
+export function useHoldPlace(scroller: RefObject<HTMLElement | null>, places: Places = LIST_PLACES): () => void {
 	const held = useRef<Held | null>(null);
 	/** What was not paid while a finger was down. */
 	const owed = useRef(0);
@@ -158,4 +162,7 @@ export function useHoldPlace(scroller: RefObject<HTMLElement | null>, places: Pl
 			box.removeEventListener("touchcancel", up);
 		};
 	}, [scroller, places]);
+	return () => {
+		if (scroller.current !== null) held.current = holdNow(scroller.current, places);
+	};
 }

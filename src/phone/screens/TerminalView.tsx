@@ -1,5 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import type { Theme } from "../../shared/theme";
 import { TERMINAL_MINIMUM_CONTRAST } from "../../mainview/terminal-colors";
 import { phoneTerminalColors } from "../appearance";
@@ -8,6 +8,7 @@ import { fittingColumns } from "../sideways";
 import { createHold } from "../terminal-hold";
 import { GLIDE_MS, type TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
+import { type Spot, type SpotKeeper, unkeptSpot } from "../places";
 import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, settledTop } from "../terminal-place";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
 import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
@@ -57,23 +58,52 @@ export interface TerminalViewProps {
 	onLink(link: TappedLink): void;
 	/** Output that waited during a selection was too much to keep: follow the session again for a fresh snapshot. */
 	onMissed(): void;
+	/** Where the person left the pane when not at the last lines (issue 911): put back once the first output is drawn. */
+	spot?: SpotKeeper | undefined;
 }
 
-export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, onLink, onMissed }: TerminalViewProps) {
+/** Where the terminal's place is kept, and how it is written now, which the terminal fills in once it is made. */
+function useKeptSpot(spot: SpotKeeper | undefined) {
+	const keeper = useRef(spot ?? unkeptSpot);
+	const keepSpot = useRef(() => {});
+	// As the screen goes, while the pane is still on the page: once it is off, its scrollTop is 0. An effect's own cleanup is too late.
+	useLayoutEffect(() => () => keepSpot.current(), []);
+	// xterm's own scrollback says nothing when it is scrolled, so its line is noted as the page goes out of sight too.
+	useEffect(() => {
+		const hidden = () => void (document.visibilityState === "hidden" && keepSpot.current());
+		document.addEventListener("visibilitychange", hidden);
+		return () => document.removeEventListener("visibilitychange", hidden);
+	}, []);
+	return { keeper, keepSpot };
+}
+
+/** A theme or a text size chosen while the terminal shows. */
+function useNewLooks(terminal: RefObject<Terminal | null>, sizing: RefObject<TextSizing | null>, theme: TerminalViewProps["theme"], textSize: TextSizeChoice) {
+	// xterm redraws in the new colors at once, keeping the screen and the scrollback.
+	useEffect(() => {
+		if (terminal.current !== null) terminal.current.options.theme = phoneTerminalColors(theme);
+	}, [theme]);
+
+	// A new choice, once xterm is there: the first one is applied as xterm opens.
+	useEffect(() => {
+		sizing.current?.apply(textSize);
+	}, [textSize]);
+}
+
+export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, onLink, onMissed, spot }: TerminalViewProps) {
 	const pane = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
 	const terminal = useRef<Terminal | null>(null);
 	const ready = useRef(onReady);
 	ready.current = onReady;
-	const selected = useRef({ onSelect, onLink, onMissed });
-	selected.current = { onSelect, onLink, onMissed };
+	const selected = useRef({ onSelect, onLink, onMissed, onTextSize });
+	selected.current = { onSelect, onLink, onMissed, onTextSize };
 	const colors = useRef(theme);
 	colors.current = theme;
 	const choice = useRef(textSize);
 	choice.current = textSize;
-	const reportSize = useRef(onTextSize);
-	reportSize.current = onTextSize;
 	const sizing = useRef<TextSizing | null>(null);
+	const { keeper, keepSpot } = useKeptSpot(spot);
 
 	useEffect(() => {
 		let gone = false;
@@ -139,7 +169,32 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				scrolledAt = performance.now();
 				const { bottom, below } = measure();
 				place = afterScroll(scroller, bottom, below);
+				keepSpot.current();
 			});
+			/** The scrollback line at the top when scrolled up in it, or null at its end. */
+			const lineNow = () => {
+				const { viewportY, baseY } = shown.buffer.active;
+				return viewportY < baseY ? viewportY : null;
+			};
+			const spotNow = (): Spot | null => {
+				const line = lineNow();
+				return place.following && line === null ? null : { top: scroller.scrollTop, ...(line === null ? {} : { line }) };
+			};
+			/** A place to put back once the next output is drawn: the remembered one, or the one a redraw is about to lose. */
+			let owed = keeper.current.get();
+			keepSpot.current = () => {
+				if (owed === null && !selecting) keeper.current.set(spotNow());
+			};
+			const drawn = () => {
+				const to = owed;
+				owed = null;
+				if (to !== null) {
+					if (to.line !== undefined) shown.scrollToLine(to.line);
+					place = { following: false, top: to.top };
+					settle();
+				}
+				follow();
+			};
 			// New output moves only a pane that follows: one scrolled up may still be gliding, and a set would stop it.
 			const follow = () => {
 				if (place.following) settle();
@@ -160,7 +215,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 				},
 				hush,
 				settle,
-				report: px => reportSize.current(px),
+				report: px => selected.current.onTextSize(px),
 			});
 			sizing.current = text;
 			const fitting = () => choice.current.kind === "fit";
@@ -193,8 +248,12 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 			stopFonts = () => document.fonts?.removeEventListener("loadingdone", fontsLoaded);
 			const hold = createHold({
 				// A full reset (RIS) written in the same stream, so a write still queued in xterm is drawn before it, not after.
-				clear: () => shown.write("\x1bc"),
-				write: data => shown.write(data, follow),
+				clear() {
+					// After a reconnect the same output is drawn again: a place up in the scrollback is put back after it.
+					if (lineNow() !== null) owed ??= spotNow();
+					shown.write("\x1bc");
+				},
+				write: data => shown.write(data, drawn),
 				resize(cols, rows) {
 					shown.resize(cols, rows);
 					if (fitting()) text.refit();
@@ -254,15 +313,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, o
 		};
 	}, []);
 
-	// xterm redraws in the new colors at once, keeping the screen and the scrollback.
-	useEffect(() => {
-		if (terminal.current !== null) terminal.current.options.theme = phoneTerminalColors(theme);
-	}, [theme]);
-
-	// A new choice, once xterm is there: the first one is applied as xterm opens.
-	useEffect(() => {
-		sizing.current?.apply(textSize);
-	}, [textSize]);
+	useNewLooks(terminal, sizing, theme, textSize);
 
 	return (
 		<div className="terminal-pane" ref={pane}>

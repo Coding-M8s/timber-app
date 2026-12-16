@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type FileChange, type FileChangeTarget, type FileChangesRequest, type FileDiff, type FileDiffResult, unchangedReadable } from "../../shared/file-changes";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { fileNeighbors } from "../diff-neighbors";
 import { steadyResult } from "../diff-same";
 import { type DiffView, diffView } from "../phone-format";
+import type { SpotKeeper } from "../places";
 import { useRead, useReadAgain } from "../use-read";
 import { useUnchangedLines } from "../use-unchanged-lines";
 import { DiffNav } from "./DiffNav";
@@ -27,6 +28,11 @@ export interface DiffScreenProps {
 	backLabel?: string | undefined;
 	/** The file is no longer changed: the list is read again. */
 	onGone: () => void;
+	/**
+	 * Where the person left off in it (issue 911): where it is scrolled to, and whether the app came back to it, so that
+	 * when it is gone by now `onGone` runs at once and nothing is said. Absent means not kept, as for a file's own diff.
+	 */
+	kept?: { spot: SpotKeeper; restored: boolean } | undefined;
 	status: Status;
 	/** Goes up whenever the app reads the workspace again, as after a reconnect. The diff is read again with it. */
 	reloadTick: number;
@@ -54,18 +60,34 @@ function useDiffRead(engine: PhoneEngine, request: FileChangesRequest, target: F
 	return { read, load, result: steady.current };
 }
 
-/** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, listed, onBack, onStep, backLabel = "Back to Changes", onGone, status, reloadTick }: DiffScreenProps) {
-	const { read, load, result } = useDiffRead(engine, request, target, reloadTick);
+/** Whether a diff the app came back to turned out, at its first answer, not to be there any more: no longer changed, or in a worktree no longer listed. A read that failed says so, as always. */
+function useGone(restored: boolean, answer: FileDiffResult | null): boolean {
+	const [unproven, setUnproven] = useState(restored);
+	const gone = unproven && answer !== null && (answer.outcome === "not-listed" || (answer.outcome === "read" && answer.diff.kind === "unchanged"));
+	useEffect(() => {
+		if (answer !== null && !gone) setUnproven(false);
+	}, [answer, gone]);
+	return gone;
+}
 
-	const view = diffView(result, read.problem, target);
-	const { gone } = view;
+/** What the diff shows, and, once the file is no longer changed, `onGone`: at once and unsaid for one the app came back to, else after the line that says so was up a moment. */
+function useShownDiff(result: FileDiffResult | null, problem: string | null, target: FileChangeTarget, restored: boolean, onGone: () => void): DiffView {
+	const lost = useGone(restored, result);
+	const view = diffView(lost ? null : result, problem, target);
+	const gone = lost || view.gone;
 	useEffect(() => {
 		if (!gone) return;
+		if (lost) return onGone();
 		const timer = setTimeout(onGone, NO_LONGER_CHANGED_MS);
 		return () => clearTimeout(timer);
-	}, [gone, onGone]);
+	}, [gone, lost, onGone]);
+	return view;
+}
 
+/** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
+export function DiffScreen({ engine, request, target, listed, onBack, onStep, backLabel = "Back to Changes", onGone, kept, status, reloadTick }: DiffScreenProps) {
+	const { read, load, result } = useDiffRead(engine, request, target, reloadTick);
+	const view = useShownDiff(result, read.problem, target, kept?.restored === true, onGone);
 	const { diff, foldable } = foldingOf(result, listed);
 	const unchanged = useUnchangedLines({ engine, request, target, result, diff, reread: load });
 	const neighbors = onStep === undefined ? null : fileNeighbors(listed, target);
@@ -85,7 +107,7 @@ export function DiffScreen({ engine, request, target, listed, onBack, onStep, ba
 			</header>
 			{view.kept !== null && <p className="repository-problem" role="alert">{view.kept}</p>}
 			{unchanged.problem !== null && <p className="repository-problem diff-fold-problem" role="alert" data-problem="unchanged">{unchanged.problem}</p>}
-			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} /> : <DiffNotice view={view} />}
+			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} spot={kept?.spot} /> : <DiffNotice view={view} />}
 		</main>
 	);
 }

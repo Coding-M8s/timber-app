@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import nacl from "tweetnacl";
-import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop } from "../src/phone/saved-desktop";
+import { anotherDesktop, engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop } from "../src/phone/saved-desktop";
 
 const offer = { publicKey: nacl.box.keyPair().publicKey, desktopName: "work-laptop", deviceId: "dev", token: "tok" };
 
@@ -15,6 +15,16 @@ describe("the saved desktop", () => {
 
 	test("each pairing makes its own phone key", () => {
 		expect(newSavedDesktop("http://a:1", offer).phoneSecretKey).not.toBe(newSavedDesktop("http://a:1", offer).phoneSecretKey);
+	});
+
+	test("only a desktop of another key takes the place of the one saved, whose worktrees are not its own (issue 911)", () => {
+		const origin = "http://a:1";
+		const kept = newSavedDesktop(origin, offer);
+		expect(anotherDesktop(null, kept)).toBe(false);
+		expect(anotherDesktop(kept, kept)).toBe(false);
+		// Paired again with a new code: a new device id, the same desktop.
+		expect(anotherDesktop(kept, newSavedDesktop(origin, { ...offer, deviceId: "new" }))).toBe(false);
+		expect(anotherDesktop(kept, newSavedDesktop(origin, { ...offer, deviceId: "new", publicKey: nacl.box.keyPair().publicKey }))).toBe(true);
 	});
 
 	test("anything missing, cut short, or not one the page made is null", () => {

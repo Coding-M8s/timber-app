@@ -10,7 +10,9 @@ import type { SidebarTags, Tag } from "../../shared/worktree-tags";
 import { toneClass, syncButtons } from "../commit-plan";
 import type { FetchAnswer } from "../workspace-reads";
 import { type AgentsSummary, agentsSummary, statusClass, waitingBanner, worktreeName } from "../phone-format";
-import { useHoldPlace } from "../use-hold-place";
+import type { SpotKeeper } from "../places";
+import { useSpot } from "../use-spot";
+import { LIST_PLACES, useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
 import { useSyncActions } from "../use-sync-actions";
@@ -39,8 +41,8 @@ export interface WorkspaceScreenProps {
 	notice: readonly string[];
 	refreshing: boolean;
 	onRefresh: () => void;
-	/** Open a worktree; with a session's id, its Terminal screen. */
-	onOpen: (worktreeId: string, sessionId?: string) => void;
+	/** Open a worktree where the person left off in it; with a session's id, its Terminal screen; with null, its list of sessions. */
+	onOpen: (worktreeId: string, sessionId?: string | null) => void;
 	/** Open a worktree's pull request in the app (issue 819). */
 	onOpenPullRequest: (worktreeId: string) => void;
 	/** Fetch now for a repository. Answers when the desktop has. */
@@ -60,6 +62,8 @@ export interface WorkspaceScreenProps {
 	onSynced: (path: string) => void;
 	/** Open the Settings screen: Notify this phone, dictation, and Disconnect. */
 	onSettings: () => void;
+	/** Where the list is scrolled to (issue 911). Absent means not kept, as in the demo. */
+	spot?: SpotKeeper | undefined;
 	/** The theme chosen with the sun button, which steps through System, Light, and Dark. */
 	appearance: PhoneAppearance;
 	onChangeAppearance: () => void;
@@ -75,7 +79,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance, home = null } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, spot, appearance, onChangeAppearance, home = null } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -91,7 +95,8 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch } = usePull(scroller, onRefresh);
 	// A tag, a group, or a repository told by the desktop changes the rows above the view: the row at the top stays there.
-	useHoldPlace(scroller);
+	useSpot(scroller, spot ?? null, repositories !== null, LIST_PLACES);
+	const note = useHoldPlace(scroller);
 	useKeepPlace(scroller);
 	const banner = waitingBanner(waitingOrder, sessions, repositories);
 	const summary = agentsSummary(sessions, repositories, banner);
@@ -102,6 +107,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 		const row = findWorktreeRow(scroller.current, reveal);
 		if (row === null) return;
 		row.scrollIntoView({ block: "nearest" });
+		note();
 		onRevealed();
 	}, [reveal, repositories]);
 
@@ -199,10 +205,10 @@ function HomeScreenHint({ hint, onClose, onReload }: HomeView) {
 }
 
 /** The session that has waited longest for you, and how many more wait. Open goes to its worktree. */
-function NeedsYouBanner({ banner, onOpen }: { banner: ReturnType<typeof waitingBanner>; onOpen: (worktreeId: string) => void }) {
+function NeedsYouBanner({ banner, onOpen }: { banner: ReturnType<typeof waitingBanner>; onOpen: (worktreeId: string, sessionId: null) => void }) {
 	if (banner === null) return null;
 	return (
-		<button type="button" className="needs-you" data-session={banner.session.id} onClick={() => onOpen(banner.worktree.id)}>
+		<button type="button" className="needs-you" data-session={banner.session.id} onClick={() => onOpen(banner.worktree.id, null)}>
 			<span className="needs-you-dot" aria-hidden="true" />
 			<span className="needs-you-text">
 				<strong>{banner.session.name}</strong> in {worktreeName(banner.worktree)} needs you

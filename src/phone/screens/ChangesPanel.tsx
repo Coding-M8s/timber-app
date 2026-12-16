@@ -1,13 +1,15 @@
-import { Fragment, useLayoutEffect, useRef } from "react";
+import { Fragment, useRef } from "react";
 import type { GitOperation } from "../../shared/commit-staged";
 import type { FileChange, FileChangeTarget, FileChangesResult } from "../../shared/file-changes";
 import { AREA_TITLES, KIND_LETTERS, fileKey, groupFileChanges, kindTone } from "../../mainview/changes-format";
 import { commitRows } from "../commit-plan";
 import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, areaLabel } from "../phone-format";
 import type { Read } from "../use-read";
-import { useHoldPlace } from "../use-hold-place";
+import type { SpotKeeper } from "../places";
+import { LIST_PLACES, useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
+import { useSpot } from "../use-spot";
 import { emptyChangesText } from "../changes-compare";
 import { ChangesCompare, type ChangesCompareProps } from "./ChangesCompare";
 import { type ConflictActions, ConflictStatus, SideButtons, SidesNote } from "./ConflictParts";
@@ -29,7 +31,7 @@ export interface ChangesPanelProps {
 	/** What the last commit said, shown above the list until the person leaves. */
 	note: string | null;
 	/** Where the list is scrolled to, kept as it scrolls and put back when it shows again after a diff. */
-	scrollTop: { current: number };
+	spot: SpotKeeper;
 	/** The "Compare with" control (issue 816). Commit shows only for Uncommitted: a commit is made from there. */
 	compare: Omit<ChangesCompareProps, "result">;
 	/** Choosing a side of a conflict, and Continue and Abort (issue 817). */
@@ -40,20 +42,18 @@ export interface ChangesPanelProps {
 const listedIn = ({ result }: Read<FileChangesResult>) => (result?.outcome === "read" ? result : null);
 
 /** The changed files of a worktree, grouped as on the desktop, one row each. */
-export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTop, compare, conflicts }: ChangesPanelProps) {
+export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, spot, compare, conflicts }: ChangesPanelProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(scroller, onRefresh);
-	useKeepPlace(scroller);
 	const view = changesView(read);
 	const listed = listedIn(read);
 	// The list is on screen again, as after a diff: back to where it was.
-	useLayoutEffect(() => {
-		if (scroller.current) scroller.current.scrollTop = scrollTop.current;
-	}, [scrollTop]);
+	useSpot(scroller, spot, view.files !== null, LIST_PLACES);
+	useKeepPlace(scroller);
 	// An edit that adds a row above the view leaves the row at the top where it was.
 	useHoldPlace(scroller);
 	return (
-		<div ref={scroller} className="scroller" role="tabpanel" data-panel="changes" onScroll={event => { scrollTop.current = event.currentTarget.scrollTop; }} {...touch}>
+		<div ref={scroller} className="scroller" role="tabpanel" data-panel="changes" {...touch}>
 			<PullStrip refreshing={view.refreshing} pull={pull} />
 			<ChangesCompare {...compare} result={read.result} />
 			{view.problem !== null && <p className="repository-problem" role="alert">{view.problem}</p>}

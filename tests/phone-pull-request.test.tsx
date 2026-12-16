@@ -51,7 +51,7 @@ const NO_DETAILS = settled<IssueDetailsResult>(null);
 
 interface Shown { list: PullRequestList | undefined; issue?: IssueLink | null; comments?: Read<PullRequestComments>; lookup?: Read<IssueLookup>; details?: Read<IssueDetailsResult>; folded?: PullSection[]; branch?: string | null }
 const render = (shown: Shown) => {
-	const pullTab: PullTab = { comments: shown.comments ?? settled<PullRequestComments>(null, null, true), issue: shown.lookup ?? NO_ISSUE, details: shown.details ?? NO_DETAILS, folded: new Set(shown.folded ?? []), toggle: () => undefined };
+	const pullTab: PullTab = { comments: shown.comments ?? settled<PullRequestComments>(null, null, true), issue: shown.lookup ?? NO_ISSUE, details: shown.details ?? NO_DETAILS, folded: new Set(shown.folded ?? []), toggle: () => undefined, settled: true, spot: { get: () => null, set: () => undefined } };
 	return renderToStaticMarkup(<PullRequestPanel worktree={worktree(shown.issue ?? null, shown.branch === undefined ? BRANCH : shown.branch)} list={shown.list} pull={pullTab} />);
 };
 const names = (markup: string) => [...markup.matchAll(/<span class="pull-name">([^<]*)/g)].map(each => each[1]!.trim());

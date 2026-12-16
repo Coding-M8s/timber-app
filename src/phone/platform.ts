@@ -4,6 +4,7 @@ import { type BrowserClipboard, browserClipboard } from "./clipboard";
 import type { DraftStorage } from "./file-drafts";
 import { dictationAvailable, transcriptsOf } from "./dictation";
 import { type BrowserBadge, browserBadge } from "./badge";
+import type { SpotKeeper } from "./places";
 import { PUSH_BLOCKED, type PushAvailability, closeNotices, pushAvailabilityOf, takesClears } from "./push-state";
 import { type SecretSlot, secretSlot } from "./secret-slot";
 
@@ -42,6 +43,12 @@ export interface PhonePlatform {
 	};
 	/** The files opened lately in each worktree, as `src/phone/recent-files.ts` writes them, or null when none is kept (issue 915). */
 	recentFiles: {
+		get(): string | null;
+		set(value: string): void;
+		clear(): void;
+	};
+	/** Where the person left off, as `src/phone/places.ts` writes it, or null when nothing is kept (issue 911). */
+	places: {
 		get(): string | null;
 		set(value: string): void;
 		clear(): void;
@@ -93,11 +100,13 @@ export interface DictationListener {
 	failed(code: string): void;
 }
 
-/** What the Terminal screen takes of the phone: the microphone, the clipboard, and where its text size is kept (issue 811). Any may be absent. */
+/** What the Terminal screen takes of the phone: the microphone, the clipboard, and where its text size (issue 811) and its place are kept. Any may be absent. */
 export interface TerminalDevice {
 	dictation?: BrowserDictation | undefined;
 	clipboard?: BrowserClipboard | undefined;
 	textSize?: TextSizeStore | undefined;
+	/** Where the session shown was scrolled to, when not at its last lines (issue 911). Absent means not kept. */
+	spot?: SpotKeeper | undefined;
 }
 
 export interface BrowserDictation {
@@ -162,6 +171,7 @@ const RECENT_FILES_KEY = "timber-phone-recent-files";
 const CONNECTION_LOG_KEY = "timber-phone-connection-log";
 /** Each draft is under this and its own name. */
 const DRAFT_PREFIX = "timber-phone-draft:";
+const PLACES_KEY = "timber-phone-places";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
@@ -193,6 +203,7 @@ export function browserPlatform(): PhonePlatform {
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		connectionLog: kept(storage, CONNECTION_LOG_KEY),
 		drafts: browserDrafts(storage),
+		places: keptAndCleared(storage, PLACES_KEY),
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),
 		notify(title, body) {

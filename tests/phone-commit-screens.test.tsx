@@ -76,7 +76,7 @@ describe("the Commit screen as it first draws", () => {
 
 describe("the Changes tab and the worktree", () => {
 	const panel = (props: Partial<Parameters<typeof ChangesPanel>[0]>) =>
-		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} scrollTop={{ current: 0 }} compare={{ shown: "uncommitted", unavailable: null, onChoose: ignore }} conflicts={{ allowed: true, note: null, onSide: ignore, onFinish: ignore }} {...props} />);
+		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} spot={{ get: () => null, set: () => undefined }} compare={{ shown: "uncommitted", unavailable: null, onChoose: ignore }} conflicts={{ allowed: true, note: null, onSide: ignore, onFinish: ignore }} {...props} />);
 
 	test("each conflict offers Ours and Theirs, and Continue and Abort only once none is left; not allowed, neither shows and it says where to allow them (issue 817)", () => {
 		const conflict: FileChange = { ...file("conflicted", "c.ts"), kind: "conflicted", conflict: { ours: true, theirs: true, submodule: false } };

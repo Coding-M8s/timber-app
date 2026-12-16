@@ -4699,7 +4699,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   under it in 13px `text2`. "Move to" opens a bottom sheet with a row per status,
   off with its reason in `text2`; a choice shows the command and Run, as the
   other action sheets do. How a move went is under the title.
-- **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
+- **Worktree**: opens on the tab, session, file, or diff last shown in that
+  worktree, where it was scrolled to (issue 911), with no word or mark that
+  says so; a worktree new to the phone opens on Sessions. A back chevron, the worktree's name, and "repository · ↑n"
   in mono; under the header, when the worktree has a pull request or its
   pull requests could not be read (issue 819), a line at least 44px high
   with a 1px `line` above it: the progress mark, "PR #42" in 13px weight 500

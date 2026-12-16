@@ -15,8 +15,12 @@ export type PhoneView = typeof ON_PHONE[number];
 /** What the Worktree screen shows under its tabs: one of the four tabs, or a view opened with More. */
 export type WorktreeTab = "sessions" | "pull-request" | PhoneView;
 
-/** A tab the Worktree screen can be opened on: from a row's pull request, and on the way back from New worktree (issue 918). */
-export type OpeningTab = Extract<WorktreeTab, "pull-request" | "workflows">;
+/**
+ * A tab the Worktree screen can be opened on by name: from a row's pull request, on the way back from New worktree
+ * (issue 918), and Sessions from the "needs you" banner and a row's counts of sessions (issue 911). Without one it
+ * opens where the person left off in it.
+ */
+export type OpeningTab = Extract<WorktreeTab, "sessions" | "pull-request" | "workflows">;
 
 /** The views with a tab of their own, always one tap away. Every other view is reached with More. */
 const WITH_TAB: readonly PhoneView[] = ["changes", "files"];

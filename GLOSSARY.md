@@ -96,6 +96,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   repositories do. Every read in progress is out of date when Timber is
   replaced. `latestRead` and `latestReads` in
   src/mainview/store/latest-read.ts.
+- **Left off, place.** Where the person was on the phone: the screen it was
+  on, and for each worktree its last tab, session, file, and diff and where
+  each was scrolled to (a **spot**). Kept on that phone only. `WorktreePlace`
+  and `Spot` in src/phone/places.ts.
 - **Lent columns.** The extra columns a phone turned sideways gives a
   session it shows, taken back when it turns upright or goes away. They only
   make the terminal wider, never narrower. `widenTerminal` in

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, openingScreen, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
@@ -241,19 +241,29 @@ describe("the tapped notification's effect", () => {
 	});
 
 	test("the worktree screen's worktree, its session, and its key", () => {
-		const shown = shownWorktree(repositories, { name: "worktree", id: "w2", session: "s1" });
+		const shown = shownWorktree(repositories, { name: "worktree", id: "w2", session: "s1" }, true);
 		expect(shown?.worktree.id).toBe("w2");
 		expect(shown?.session).toBe("s1");
 		expect(shown?.key).toBe("w2\0s1\0");
-		expect(shownWorktree(repositories, { name: "worktree", id: "w1" })?.key).toBe("w1\0\0");
+		expect(shownWorktree(repositories, { name: "worktree", id: "w1" }, true)?.key).toBe("w1\0\0");
 		// Opened on its pull request, the worktree mounts afresh, with that tab chosen.
-		const onPull = shownWorktree(repositories, { name: "worktree", id: "w1", tab: "pull-request" });
+		const onPull = shownWorktree(repositories, { name: "worktree", id: "w1", tab: "pull-request" }, true);
 		expect(onPull?.tab).toBe("pull-request");
 		expect(onPull?.key).toBe("w1\0\0pull-request");
-		expect(onPull?.key).not.toBe(shownWorktree(repositories, { name: "worktree", id: "w1" })?.key);
+		expect(onPull?.key).not.toBe(shownWorktree(repositories, { name: "worktree", id: "w1" }, true)?.key);
 		expect(shown?.tab).toBeUndefined();
-		expect(shownWorktree(repositories, { name: "worktree", id: "gone" })).toBeNull();
-		expect(shownWorktree(repositories, { name: "workspace" })).toBeNull();
+		expect(shownWorktree(repositories, { name: "worktree", id: "gone" }, true)).toBeNull();
+		expect(shownWorktree(repositories, { name: "workspace" }, true)).toBeNull();
+	});
+
+	test("a paired phone opens on the worktree it was on, which waits until a tapped notification was looked for (issue 911)", () => {
+		expect(openingScreen(null)).toEqual({ name: "workspace" });
+		const left = openingScreen("w1");
+		expect(left).toEqual({ name: "worktree", id: "w1", restored: true });
+		expect(shownWorktree(repositories, left, false)).toBeNull();
+		expect(shownWorktree(repositories, left, true)).toMatchObject({ restored: true, key: "w1\0\0" });
+		// One the person opened does not wait.
+		expect(shownWorktree(repositories, { name: "worktree", id: "w1" }, false)).toMatchObject({ restored: false });
 	});
 });
 

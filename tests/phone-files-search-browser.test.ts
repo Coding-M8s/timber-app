@@ -5,7 +5,7 @@ import { iconFor } from "../src/mainview/file-icons";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { browserPath, openPhonePage } from "./support/browser";
 import { disconnectFromSettings, onScreen, phone, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
-import { enterWorktree, lastBranch, makeWorktree, openFiles, openWorktree, pageHeights, saveBase, treePaths } from "./support/phone-files";
+import { lastBranch, makeWorktree, openFiles, openWorktree, pageHeights, saveBase, treePaths } from "./support/phone-files";
 import { fingerprint, git, realTimber } from "./support/timber";
 
 setUpPhonePage();
@@ -305,10 +305,14 @@ describe.skipIf(browserPath === null || realTimber === null)("finding a file on 
 		expect(await phone!.evaluate(`document.querySelector("${FIELD}").value`)).toBe("needle");
 		await phone!.tap(`button[aria-label="Back to Workspace"]`);
 		await onScreen("workspace");
-		await enterWorktree(worktree);
-		taps = 0;
-		await phone!.tap(FILES_TAB);
+		// Going into the worktree again brings back its last tab and file, and the search as it was left (issue 911): back to Files, and the search cleared, for the list a fresh search starts from.
+		await phone!.tap(`button[data-path=${JSON.stringify(worktree)}]`);
+		await onScreen("file");
+		await phone!.tap(`button[aria-label="Back to Files"]`);
+		await untilNames(["one/two/three/needle-file.ts"]);
+		await phone!.tap(`button[aria-label="Clear the search"]`);
 		await until(`document.querySelector("[data-panel=files] button[data-tree-path]")`, "the tree was read");
+		taps = 0;
 		await tap(FIELD);
 		await until(`document.querySelector("[data-list=matches] .list-heading")?.textContent === "Recently opened"`, "the recent files showed");
 		await untilNames(["one/two/three/needle-file.ts"]);

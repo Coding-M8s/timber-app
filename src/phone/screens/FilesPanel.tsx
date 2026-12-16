@@ -3,7 +3,7 @@ import { treeRows } from "../../mainview/file-tree";
 import { type OpenTarget, treeOrder } from "../file-order";
 import { rootLine, searchView } from "../files-format";
 import type { IconLookup } from "../use-file-icons";
-import type { Files, ListName } from "../use-files";
+import { type Files, type ListName, listOf } from "../use-files";
 import { BLOCK_PIXELS } from "../tree-blocks";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
@@ -11,12 +11,6 @@ import { type Viewport, useViewport } from "../use-viewport";
 import { FindChoice, type OpenFile, Names, TextResults } from "./FilesFind";
 import { Tree, TreeBar } from "./FilesTree";
 import { PullStrip } from "./parts";
-
-/** Which list the panel shows. */
-function listOf(files: Files): ListName {
-	if (!files.finding) return "tree";
-	return files.mode === "text" ? "text" : "names";
-}
 
 /**
  * The Files tab (issues 822 and 915): a field over a read-only tree of the worktree, as the desktop's Files view lists
@@ -38,11 +32,12 @@ export function FilesPanel({ files, icons }: { files: Files; icons: IconLookup }
 	// Which rows of the tree are near the screen; a scroll within the same blocks draws nothing again.
 	const { view, onScroll, measure } = useViewport(scroller, BLOCK_PIXELS, list);
 	// Back from a file, from another tab, or from another list: to where that list was, and the rows there drawn before the first paint. A changed query starts at the top.
+	// Again once the list has been read, since the app came back to it before it was (issue 911).
 	useLayoutEffect(() => {
 		if (scroller.current === null) return;
 		scroller.current.scrollTop = latest.current.places.current[list];
 		measure();
-	}, [list, files.search, files.wholeWord, measure]);
+	}, [list, files.search, files.wholeWord, files.ready, measure]);
 	const open = useCallback((target: OpenTarget, order: readonly OpenTarget[]) => latest.current.open({ ...target, order }), []);
 	const openFromTree = useCallback((path: string) => open({ path, line: null }, treeOrder(rowsNow.current)), [open]);
 	const toggle = useCallback((folder: string) => latest.current.toggle(folder), []);
