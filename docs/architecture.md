@@ -188,6 +188,56 @@ one its method's arguments, as an array in order, and its method's answer.
   that the bridge holds exactly the `Engine` requests and that only these
   are left out, and how the proxy sends.
 
+### Engine contract suites
+
+The browser tests run on the mock engine, so they prove the app only as far
+as the mock answers as the main process does. The suites in
+`tests/engine-contract/suites/` check that (issue 927). Each takes an engine
+factory and a scene, a temporary real repository made by
+`tests/engine-contract/scene.ts`: `sample` on `main`, its linked worktree
+`feat/x` with a modified and an untracked file, and a branch `spare` that no
+worktree has checked out. `mock.test.ts` runs every suite on the mock engine,
+given the scene as its pretend data, built from the scene's description and
+never from what the main process read. `bun.test.ts` runs them on the main
+process's engine. Each suite makes its own scene, since some cases write.
+
+- **The main process's engine.** `src/bun/index.ts` starts the window and
+  cannot be loaded in a test, so the requests it answers from its parts alone
+  are in `createEngineCore` (`src/bun/engine-core.ts`), which its handler
+  table calls. The test builds the same parts (the repository list over
+  recent listings with the installed Timber, the file changes with the Git
+  writes, the terminal sessions with a shell of its own) as `index.ts` builds
+  them; that building is written twice, and a comment on each side says so.
+  Left out of the building: the repository watch and the listing pace, so
+  the kept listing of issue 867 is not used, and what a Git write tells the
+  watch. Left out of the answers: the force-push marks, sidebar tags, and seen reviews that
+  `index.ts` adds to `listRepositories` and `loadRepository`, and the quit
+  save told what came of `openTerminal`.
+- **What is compared.** Only the parts both engines must agree on
+  (`tests/engine-contract/projections.ts`, which lists what it leaves out and
+  why), against what the scene says, never one engine's answer against the
+  other's.
+- **Read-only.** Every read is checked to leave the files, refs, index, and
+  worktree list of each checkout as they were (`sceneFingerprint`).
+- **Covered so far.** Repository and worktree reads (`listRepositories`,
+  `loadRepository`, `listBranches`), the Changes view's list and its index
+  writes (`readFileChanges`, `stageFiles`, `unstageFiles`), and a shell
+  session's records (`openTerminal`, `listTerminals`, `readTerminal`,
+  `renameTerminal`, `closeTerminal`).
+- **Where they run.** In CI, on whichever shard gets each file. The main
+  process's side needs the installed Timber, which the Windows job does not
+  have, so it is skipped wherever Timber is not found; off Windows a test
+  fails then, so the real side is never skipped quietly in CI. The terminal
+  suite runs a shell of its own, `/bin/sh`, so the main process's side of it
+  is skipped on Windows.
+
+A difference found is fixed in the same PR or filed, and the case stays on
+for the engine that passes, with the issue number at the case for the other.
+The first run found two: the mock offered only the branches of its
+worktrees, so it now takes `spareBranches`; and the main process read a
+repository not in the list for `loadRepository`, which now answers null, as
+the mock and `listBranches` did.
+
 ### Browser tests
 
 The files named `*-browser.test.ts` drive the interface in the installed

@@ -450,8 +450,8 @@ export const sampleSpareBranches: Record<string, BranchSuggestion[]> = {
 const byName = (one: BranchSuggestion, other: BranchSuggestion) => one.selector < other.selector ? -1 : one.selector > other.selector ? 1 : 0;
 
 /** The branches the pretend Git knows in a repository: local ones first, as the real list has them. */
-function branchesOf(repository: Repository): BranchSuggestion[] {
-	const spare = sampleSpareBranches[repository.path] ?? [];
+function branchesOf(repository: Repository, spareBranches: Readonly<Record<string, readonly BranchSuggestion[]>>): BranchSuggestion[] {
+	const spare = spareBranches[repository.path] ?? [];
 	const local = new Set(spare.filter(branch => branch.kind === "local").map(branch => branch.selector));
 	const remote = new Set(spare.filter(branch => branch.kind === "remote").map(branch => branch.selector));
 	for (const { branch, sync } of repository.worktrees) {
@@ -917,6 +917,12 @@ export interface MockEngineOptions {
 	 * start with no session.
 	 */
 	sampleAgents?: readonly MockSampleAgent[];
+	/**
+	 * Branches the pretend Git knows beside those of the worktrees, by
+	 * repository path, as a real repository has branches no worktree has
+	 * checked out. `sampleSpareBranches` by default.
+	 */
+	spareBranches?: Readonly<Record<string, readonly BranchSuggestion[]>>;
 }
 
 /** What the sidebar starts with: tags in the preferences, tags and colors, and groups with the repositories in them. */
@@ -1481,7 +1487,7 @@ export function createMockEngine(
 	const headSubjects = new Map<string, string | null>();
 	const branchLists = new Map<string, BranchSuggestion[] | null>();
 	const listedBranches = (repository: Repository) =>
-		branchLists.has(repository.path) ? branchLists.get(repository.path)! : branchesOf(repository);
+		branchLists.has(repository.path) ? branchLists.get(repository.path)! : branchesOf(repository, options.spareBranches ?? sampleSpareBranches);
 	const { commandMilliseconds = 0 } = options;
 	// As the main process does: only with a usable Timber, and only in a repository from the list.
 	const command = async (path: string, act: (repository: Repository) => { result: WorktreeCommandResult; created: Worktree | null; replaced?: Worktree }): Promise<WorktreeCommandResult> => {

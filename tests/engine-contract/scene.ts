@@ -1,0 +1,68 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fingerprint, git, makeRepository } from "../support/timber";
+
+/**
+ * What every engine contract suite runs on: one repository, `sample`, on
+ * `main` with one commit, its linked worktree `feat/x`, and a local branch
+ * `spare` that no worktree has checked out. In the linked worktree,
+ * `tracked.txt` is modified and `new.txt` is untracked. The primary checkout
+ * is clean.
+ *
+ * Both engines get the same scene: the Bun engine reads it from disk, and the
+ * mock engine is given it as its pretend data (./engines.ts), built from the
+ * description here and never from what the Bun engine read, so a suite checks
+ * the mock and does not copy it.
+ */
+export const SCENE = {
+	name: "sample",
+	branches: ["feat/x", "main", "spare"],
+	worktrees: [
+		{ branch: "main", primary: true, modified: [] as string[], untracked: [] as string[] },
+		{ branch: "feat/x", primary: false, modified: ["tracked.txt"], untracked: ["new.txt"] },
+	],
+} as const;
+
+export interface Scene {
+	/** The temporary folder that holds everything below. Removed by `removeScene`. */
+	root: string;
+	/** The primary checkout, as Git reports it (links resolved). */
+	primary: string;
+	/** The linked worktree `feat/x`. */
+	linked: string;
+	/** A folder outside the repositories for what an engine keeps of its own: settings, a home, terminals' files. */
+	app: string;
+	/** A Git repository that is not in the app's list. */
+	unlisted: string;
+}
+
+/** Make the scene in a new temporary folder. Each suite makes its own, so a write in one never reaches another. */
+export function makeScene(): Scene {
+	// Git reports real paths, so resolve the temporary folder once (it is a link on macOS).
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-contract-")));
+	const primary = makeRepository(root, SCENE.name);
+	const linked = join(root, `${SCENE.name}-worktrees`, "feat-x");
+	git(primary, "worktree", "add", "-b", "feat/x", linked);
+	git(primary, "branch", "spare");
+	writeFileSync(join(linked, "tracked.txt"), "two\n");
+	writeFileSync(join(linked, "new.txt"), "new\n");
+	const unlisted = makeRepository(root, "unlisted");
+	const app = join(root, "app");
+	mkdirSync(app);
+	return { root, primary, linked, app, unlisted };
+}
+
+export function removeScene(scene: Scene): void {
+	rmSync(scene.root, { recursive: true, force: true });
+}
+
+/**
+ * The files, refs, index, and worktree list of both checkouts. Equal before
+ * and after a read means it changed nothing in the repository. Taken of each
+ * checkout, since `fingerprint` asks Git about the folder it is given, and
+ * never of `app`, which an engine writes to.
+ */
+export function sceneFingerprint(scene: Scene): string {
+	return [fingerprint(scene.primary), fingerprint(scene.linked), fingerprint(scene.unlisted)].join("\n---\n");
+}

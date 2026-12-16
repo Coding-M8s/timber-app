@@ -298,7 +298,8 @@ export interface Engine {
 	setPortAddress(repository: string, template: string | null): Promise<PortAddressResult>;
 	/**
 	 * Read one repository again, named by the path of its primary checkout.
-	 * Null when Git could not read it there. As in `listRepositories`, a
+	 * Null when it is not in the list, and then it is not read, or when Git
+	 * could not read it there. As in `listRepositories`, a
 	 * repository whose worktrees Timber could not list has `failure` set.
 	 */
 	loadRepository(path: string): Promise<Repository | null>;
