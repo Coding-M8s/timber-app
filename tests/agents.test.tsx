@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	addAgentDraft, agentDraftsOf, agentsDraftModel, describeSessionProblemTitle, editAgentDraft, workflowAgentLabel, menuIndexAfterKey, presetsToAdd, removeAgentDraft,
+	addAgentDraft, agentDraftsOf, agentsDraftModel, describeSessionProblemTitle, editAgentDraft, menuIndexAfterKey, presetsToAdd, removeAgentDraft,
 	sessionMenuChoice, sessionMenuItems,
 } from "../src/mainview/agent-format";
+import { workflowAgentLabel } from "../src/shared/workflows";
 import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSection";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { sessionsOf } from "../src/mainview/store/state";

@@ -314,6 +314,8 @@ type into a shell; it is never an executable the main process starts itself.
 Issue 821 adds the reads `readIssueTrackers`, `listIssues`, `searchIssues`, and
 `listBranches`, and the write `openWorktree`, each in one exact shape (see
 "Issue 821" below).
+Issue 918 adds the read `listWorkflows`, for one repository, and lets
+`openTerminal` start a workflow's agent (see "Issue 918" below).
 Issue 460 adds `readPush`, which answers the desktop's VAPID public key,
 whether it notifies (Let phones connect is on with any of the three Notify
 phones settings, issue 825), and whether it holds this phone's subscription, and
@@ -463,6 +465,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
 | New worktree: the agents to pick from | `agentsChanged` | Read again. |
 | Chops, while that view is open: the list, its groups, and its order | `chopsChanged` for that repository, `chopOptionsChanged`, and `agentsChanged` | Read again quietly. A chop sheet that is open keeps the text it shows. |
+| Workflows, while that view is open: the list and the agent each starts | `agentsChanged`, `chopOptionsChanged`, and each reload of the workspace | Read again quietly. An edit of a workflow itself is not told, so it shows at the next read. A sheet that is open keeps the steps it shows. |
 | Settings: the "Notify this phone" switch | `pushChanged` | At once. |
 
 ### Not instant, on purpose
@@ -731,16 +734,19 @@ No command text is written in `src/phone/`. The pure plan is
 - **What a phone may send.** `src/shared/phone/action-params.ts` accepts
   exactly one shape for each call and refuses any other key with a reason,
   before the handler runs. `newWorktree` is the repository, a name of at most
-  1000 characters, and `base: null`: no workflow, branch, issue assignment, or
+  1000 characters, and `base: null`, with a `workflow` or none: no branch, issue assignment, or
   closed issue. From an issue (issue 821) the name is the issue's own, such as
   `github:42`; the request does not change. `openTerminal` is the repository and worktree at 80x24 with
   either nothing (a shell), `agent` (the name of an agent saved in Settings),
   `multiplexer` (the name of a saved multiplexer, issue 950), `command` (a
-  typed command of one line, issue 950), or `timberWorktreeSetup: {}` (setup
-  with no workflow). Every other key of the desktop's `OpenTerminalRequest`,
-  among them `arenaAttempt`, `workflowAgent`, `resume`, `restore`, `review`,
-  and a setup with a workflow, is refused, and so is more than one of
-  `agent`, `multiplexer`, `command`, and `timberWorktreeSetup`. `rebaseWorktree` is onto the saved base only
+  typed command of one line, issue 950), `timberWorktreeSetup` (setup, with a
+  `workflow` or none), or `workflowAgent` (a `workflow`, with `shown`, the
+  command the phone showed, or with `shown: null` and the saved `agent` to
+  start for one that sets none; issue 918). Every other key of the desktop's
+  `OpenTerminalRequest`, among them `arenaAttempt`, `resume`, `restore`, and
+  `review`, is refused, and so is more than one of `agent`, `multiplexer`,
+  `command`, `timberWorktreeSetup`, and `workflowAgent`, and `override` and
+  `prompt` in `workflowAgent`. `rebaseWorktree` is onto the saved base only
   (`onto: null`). `createPullRequest` has no reviewers, a title of at most
   1000 characters and a description of at most 16,000.
   `tests/phone-action-params.test.ts` goes through every other key.
@@ -774,8 +780,8 @@ No command text is written in `src/phone/`. The pure plan is
   (`followSetup` in `src/phone/action-plan.ts`). Workspace says, in the
   desktop's words (`describeAgentWaiting`), that the agent starts once setup
   succeeds, and that this happens only while the page stays open and
-  connected. Each worktree has its own wait, so a later New worktree never
-  ends another's, and their lines show together with the latest run's notes.
+  connected. Each setup has its own wait, so a later start never ends an
+  earlier one's, also on the same worktree (issue 918), and their lines show together with the latest run's notes.
   The wait also reads the desktop's list of sessions once it listens, so a
   setup that ended in between still starts the agent (exit 0) or holds it
   back. The page follows the setup session in the desktop's terminal
@@ -995,7 +1001,8 @@ wrap long titles and branch names rather than push the page sideways.
   `savedFilters`, `label`, `milestone`, and any other key. `searchIssues` is
   exactly the repository, a tracker, and text of 1 to 200 characters.
   `openWorktree` is exactly the repository and the selector (at most 1000
-  characters); it refuses `base`, `issue`, `workflow`, and any other key. They
+  characters), with a `workflow` or none (issue 918); it refuses `base`,
+  `issue`, and any other key. They
   are read in `src/shared/phone/action-params.ts`, with the refusals in
   `tests/phone-action-params.test.ts`. The issue reads and `listBranches` wait
   as long as the Changes reads do, since Timber asks the tracker.
@@ -2684,11 +2691,11 @@ The desktop's side panel opens Files, Changes, Chops, Bots, and Workflows. On
 the phone one button opens them all: **More**, at the end of the Worktree
 screen's tabs. It opens the Views sheet, with a row for each view the phone has,
 in the order and words of the desktop's side panel. Today these are Files,
-Changes, and Chops. Files and Changes keep their tabs, so they stay one tap
+Changes, Chops, and [Workflows](#issue-918-workflows). Files and Changes keep their tabs, so they stay one tap
 away. While a view without a tab shows, the button has that view's name and the
 underline of a chosen tab.
 
-**Adding a view**, such as Bots or Workflows, takes its name in `ON_PHONE` in
+**Adding a view**, such as Bots, takes its name in `ON_PHONE` in
 `src/phone/worktree-views.ts`, which gives it its row, and its panel in
 `tabPanels` in `src/phone/screens/WorktreeScreen.tsx`, which the type then asks
 for. Nothing else of the navigation changes.
@@ -3128,6 +3135,76 @@ is on.
 
 Not checked on a real phone: the sheets, the bar, and turning the switch off
 while a phone is connected. Editing a conflict by hand is not here (823).
+
+## Issue 918: workflows
+
+The Workflows view of a worktree lists its repository's named workflows as the
+desktop's side panel does: in Timber's order, each with its name, its
+description, and the agent it starts, in the same words
+(`describeWorkflowAgent`). A workflow that starts no agent says why there, such
+as "Starts no agent. None of the agents in Settings, Agents was found." Adding
+and editing workflows stays on the desktop.
+
+- **Start here** opens a sheet that starts the workflow on this worktree. It
+  shows each step and its command before Run: the setup scripts, `timber open
+  --setup --workflow <name>` for the worktree's path, and then the workflow's
+  agent. "Run setup scripts" is on at first, since a workflow is its scripts
+  and its agent, and the sheet says that scripts not safe to run twice may fail
+  or change files. With it off, only the agent starts. The agent waits for
+  setup when Timber's `wait_for_setup` says so for that workflow, as after New
+  worktree: only while the page stays open and connected, which the step says.
+  What came of the wait shows on Workspace, with the other waits, while the
+  setup's terminal opens. The session opens on
+  the phone, and the desktop has it at once, since it is the desktop's own.
+- **New worktree** opens the New worktree screen with the workflow picked. The
+  screen has the desktop's Workflow field, also without the view, and passes
+  the pick to `timber new` or `timber open`, to setup, and to the agent. A
+  workflow that sets an agent or turns it off says so in place of the Start
+  chips. One that sets none keeps the chips, on the repository's default agent.
+  When the list cannot be read, or no longer has the workflow picked, the
+  screen says so and Create worktree is off, so no worktree is made without it.
+- **What was shown is what runs.** The request for a workflow's agent carries
+  `shown`: the command line the phone showed, or null for a workflow that sets
+  no agent, and then the name of the agent to start. The desktop compares it with
+  the workflow as Timber gives it at the start (`workflowAgentOf` in
+  `src/shared/open-request.ts`). When they differ, or Timber cannot say, the
+  agent does not start. The desktop may then give the agent the id of a new
+  conversation, as it does for its own starts (`--session-id <uuid>`, issue
+  1043); the session's command shows it. This holds too for an agent that starts later, after
+  setup, and for one started from New worktree. The start sheet then reads the
+  workflow again, shows the new steps, and waits for another press, with setup
+  off when it has already started. The sheet keeps the steps it opened with: a
+  later read of the list never changes them.
+- **What the phone learns.** `listWorkflows` answers what the window gets,
+  the agent's command with its arguments included, since the sheet shows the
+  command before it runs, as the desktop's dialog does. The arguments can hold
+  tokens: the list names only the program, and nothing is logged or saved on
+  the phone. The agent for a workflow that sets none is `newAgent` of
+  `readChopOptions` (issue 916): the name of the repository's default agent, or
+  why there is none, never a command or a path. A saved agent is therefore named
+  without its command.
+- **What the desktop checks.** `listWorkflows` answers only for a repository in
+  the app's list. A workflow is sent by name, in Timber's own form
+  (`isWorkflowName`), so it never reads as an option, and the command that runs
+  is always the one the desktop reads from Timber, never the phone's. A removed
+  phone is refused the list and the start, also one that waited behind the
+  removal.
+- **Not on the phone.** The desktop's New worktree dialog can start another
+  agent in place of the workflow's (issue 769). The phone cannot.
+
+The list is read when the view opens, when the saved agents or the repository's
+default agent change on the desktop, with each reload of the workspace, and by
+pulling it down. A workflow edited on the desktop shows at the next read: the
+desktop hears of no change to a `.timber.toml`. The plan is
+`src/phone/workflow-plan.ts`, and the view
+`src/phone/screens/WorkflowsPanel.tsx`.
+
+The tests are `tests/phone-workflows-browser.test.ts` (the list, the commands, an
+agent that changed, the demo, New worktree and Back, 44px targets, upright and
+sideways), `tests/phone-workflows.test.tsx`, `tests/open-request.test.ts`,
+`tests/phone-action-params.test.ts`, `tests/phone-handlers.test.ts`, and
+`tests/phone-bridge.test.ts`. Checked in headless Chrome only, not on a real
+phone.
 
 ## Not yet
 

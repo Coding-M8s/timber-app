@@ -4,18 +4,25 @@ import type { PhoneEngine } from "../../shared/phone/methods";
 import { type Tag, WORK_TAG_ID, tagColorVariable } from "../../shared/worktree-tags";
 import { ModeSwitch } from "../../mainview/components/worktree-modes/ModeSwitch";
 import { NameField } from "../../mainview/components/worktree-modes/name-field";
+import { WorkflowField } from "../../mainview/components/worktree-modes/workflow-choice";
+import { describeWorkflowAgent } from "../../mainview/workflows-panel-format";
 import { TrackerField } from "../../mainview/components/worktree-modes/tracker-choice";
-import { type NewWorktreeInput, type NewWorktreeProgress, type NewWorktreeRun, type StartChoice, SETUP_NOTE, defaultStart, keptStart, runNewWorktree, setupCommandFor, startChoices, startKey, startLabel, startNote } from "../action-plan";
+import { type NewWorktreeInput, type NewWorktreeProgress, type NewWorktreeRun, type StartChoice, type WorkflowStart, SETUP_NOTE, defaultStart, keptStart, runNewWorktree, setupCommandFor, startChoices, startKey, startLabel, startNote } from "../action-plan";
 import { useAgents } from "../use-agents";
 import { START_MODES, type StartFrom } from "../start-from";
 import { createLabel, newWorktreeInput, targetCommand, targetOf } from "../start-target";
 import { type StartFromSources, useStartFrom } from "../use-start-from";
+import { useWorkflows } from "../use-workflows";
+import { type PickedWorkflow, pickProblem, pickedWorkflow, workflowOptions, workflowStart } from "../workflow-plan";
 import { BranchPicker } from "./BranchPicker";
 import { ConnectionStatus, Chevron, FormScroller, type Status } from "./parts";
+import { WorkflowsProblem } from "./WorkflowsPanel";
 
 export interface NewWorktreeScreenProps {
 	engine: PhoneEngine;
 	repository: Repository;
+	/** The workflow picked when the screen opens, as from a row of the Workflows view (issue 918). None without it. */
+	workflow?: string | undefined;
 	tags: readonly Tag[];
 	status: Status;
 	onBack: () => void;
@@ -32,10 +39,29 @@ const PROGRESS: Record<NewWorktreeProgress, string> = {
 	starting: "Starting…",
 };
 
-/** The start the person chose, kept while the agents allow it, and otherwise the default; with every choice to show. */
-function useStartChoice(agents: readonly string[]) {
+/**
+ * The start the person chose, kept while the agents allow it, and otherwise the default; with every choice to show.
+ * A workflow that sets an agent or turns it off decides, and then there is no choice (`choices` is null). With one that
+ * sets none, the default is the agent its row names: the repository's default agent, or none.
+ */
+function useStartChoice(agents: readonly string[], picked: PickedWorkflow | null): { start: StartChoice | WorkflowStart; choices: StartChoice[] | null; choose: (choice: StartChoice) => void } {
 	const [chosen, choose] = useState<StartChoice | null>(null);
-	return { start: keptStart(chosen, agents) ?? defaultStart(agents), choices: startChoices(agents), choose };
+	const own = picked === null ? defaultStart(agents) : workflowStart(picked.workflow, picked.fallback);
+	if (picked !== null && picked.workflow.agent.kind !== "not-set") return { start: own, choices: null, choose };
+	return { start: keptStart(chosen, agents) ?? own, choices: startChoices(agents), choose };
+}
+
+/**
+ * The Workflow field's pick, from `initial` on, and the list it is picked from: undefined while it is read. `ready` is
+ * false while a pick is made and the list is not there or does not have it, so no worktree is made without the workflow
+ * the person picked; `problem` says why.
+ */
+function useWorkflowPick(engine: PhoneEngine, repository: string, initial: string | undefined) {
+	const [pick, setPick] = useState<string | null>(initial ?? null);
+	const { read, refresh } = useWorkflows(engine, repository, true, 0);
+	const options = workflowOptions(read);
+	const picked = pickedWorkflow(read.result, pick);
+	return { options, picked, workflow: pick ?? undefined, ready: pick === null || picked !== null, problem: pickProblem(options, pick), refresh, setPick };
 }
 
 /** Create worktree: the step it is on while it runs, and how it ended when it stopped. Done goes on, with the notes. */
@@ -107,16 +133,19 @@ function FormFoot({ label, running, ready, onCancel, onCreate }: { label: string
 	);
 }
 
-/** New worktree in one repository: the mode (New branch or Existing branch) and its field, Tag, Tracker, Start, Run setup scripts, the command it will run on the desktop, and Cancel and Create worktree in a bar at the bottom. */
-export function NewWorktreeScreen({ engine, repository, tags, status, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
+/** New worktree in one repository: the mode (New branch or Existing branch) and its field, Tag, Tracker, Workflow, Start, Run setup scripts, the command it will run on the desktop, and Cancel and Create worktree in a bar at the bottom. */
+export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflow, tags, status, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
 	const { agents } = useAgents(engine);
 	const [tag, setTag] = useState(WORK_TAG_ID);
-	const { start, choices, choose } = useStartChoice(agents);
+	const workflows = useWorkflowPick(engine, repository.path, initialWorkflow);
+	const { workflow } = workflows;
+	const starts = useStartChoice(agents, workflows.picked);
+	const { start } = starts;
 	const [setup, setSetup] = useState(true);
 	const sources = useStartFrom(engine, repository.path);
 	const { picks } = sources;
 	const target = targetOf(picks);
-	const { step, ended, create } = useCreate(engine, picks.from, newWorktreeInput(repository.path, target, { tag, start, setup }), onChanged, onDone);
+	const { step, ended, create } = useCreate(engine, picks.from, newWorktreeInput(repository.path, target, { tag, start, setup, workflow }), onChanged, onDone);
 	const running = step !== null;
 
 	return (
@@ -136,12 +165,12 @@ export function NewWorktreeScreen({ engine, repository, tags, status, onBack, on
 				<SourceField sources={sources} disabled={running} problem={ended?.problem ?? null} />
 				<TagChips tags={tags} chosen={tag} disabled={running} onChoose={setTag} />
 				{picks.from === "name" && <TrackerField options={sources.trackers} chosen={picks.tracker} disabled={running} onPick={sources.setTracker} />}
-				<StartChips choices={choices} chosen={start} disabled={running} onChoose={choose} />
+				<WorkflowFields workflows={workflows} starts={starts} disabled={running} />
 				<SetupSwitch checked={setup} disabled={running} onChange={setSetup} />
-				<Commands command={targetCommand(repository.path, picks)} from={picks.from} start={start} setup={setup} />
+				<Commands command={targetCommand(repository.path, picks, workflow)} from={picks.from} start={start} setup={setup} workflow={workflow} />
 				<Notes ended={ended} />
 			</FormScroller>
-			<FormFoot label={step === null ? createLabel(picks.from) : PROGRESS[step]} running={running} ready={target !== null} onCancel={onBack} onCreate={() => void create()} />
+			<FormFoot label={step === null ? createLabel(picks.from) : PROGRESS[step]} running={running} ready={target !== null && workflows.ready} onCancel={onBack} onCreate={() => void create()} />
 		</main>
 	);
 }
@@ -176,13 +205,48 @@ function TagChips({ tags, chosen, disabled, onChoose }: { tags: readonly Tag[]; 
 	);
 }
 
-function StartChips({ choices, chosen, disabled, onChoose }: { choices: StartChoice[]; chosen: StartChoice; disabled: boolean; onChoose: (choice: StartChoice) => void }) {
+/** The Workflow field, when the repository has workflows, and Start under it: the chips, or what the workflow decides. */
+function WorkflowFields({ workflows, starts, disabled }: { workflows: ReturnType<typeof useWorkflowPick>; starts: ReturnType<typeof useStartChoice>; disabled: boolean }) {
+	const { picked } = workflows;
+	const { start, choices, choose } = starts;
+	return (
+		<>
+			<WorkflowPick workflows={workflows} disabled={disabled} />
+			{picked !== null && choices === null && <WorkflowAgentLine picked={picked} />}
+			{choices !== null && <StartChips choices={choices} chosen={startKey(start)} disabled={disabled} onChoose={choose} />}
+		</>
+	);
+}
+
+/** The desktop's Workflow field, and why the worktree cannot be made with the one picked, with Retry when the list could not be read. */
+export function WorkflowPick({ workflows, disabled }: { workflows: Pick<ReturnType<typeof useWorkflowPick>, "options" | "workflow" | "problem" | "refresh" | "setPick">; disabled: boolean }) {
+	const { options, workflow, problem, refresh, setPick } = workflows;
+	if (problem !== null && options?.ok === false) return <WorkflowsProblem message={problem} onRetry={refresh} />;
+	return (
+		<>
+			<WorkflowField options={options} chosen={workflow ?? null} disabled={disabled} onPick={setPick} />
+			{problem !== null && <p className="field-error" role="alert" data-problem="workflow">{problem}</p>}
+		</>
+	);
+}
+
+/** In place of the Start chips when the workflow sets its agent or turns it off: what starts, in the Workflows view's words. */
+function WorkflowAgentLine({ picked }: { picked: PickedWorkflow }) {
+	return (
+		<div className="field" data-field="start">
+			<div className="commit-label">Start</div>
+			<p className="sheet-note" data-note="workflow-agent">{describeWorkflowAgent(picked.workflow.agent, picked.fallback)}</p>
+		</div>
+	);
+}
+
+function StartChips({ choices, chosen, disabled, onChoose }: { choices: StartChoice[]; chosen: string; disabled: boolean; onChoose: (choice: StartChoice) => void }) {
 	return (
 		<div className="field" data-field="start">
 			<div className="commit-label">Start</div>
 			<div className="chips">
 				{choices.map(choice => (
-					<button key={startKey(choice)} type="button" className="chip chip-start" data-start={startKey(choice)} aria-pressed={startKey(choice) === startKey(chosen)} disabled={disabled} onClick={() => onChoose(choice)}>{startLabel(choice)}</button>
+					<button key={startKey(choice)} type="button" className="chip chip-start" data-start={startKey(choice)} aria-pressed={startKey(choice) === chosen} disabled={disabled} onClick={() => onChoose(choice)}>{startLabel(choice)}</button>
 				))}
 			</div>
 		</div>
@@ -190,7 +254,7 @@ function StartChips({ choices, chosen, disabled, onChoose }: { choices: StartCho
 }
 
 /** Runs on the desktop: `timber new` as sent, or `timber open` for the branch; then setup's command when Run setup scripts is on, then what starts. */
-function Commands({ command, from, start, setup }: { command: string | null; from: StartFrom; start: StartChoice; setup: boolean }) {
+function Commands({ command, from, start, setup, workflow }: { command: string | null; from: StartFrom; start: StartChoice | WorkflowStart; setup: boolean; workflow: string | undefined }) {
 	const started = startNote(start, setup);
 	return (
 		<>
@@ -199,10 +263,11 @@ function Commands({ command, from, start, setup }: { command: string | null; fro
 			{setup && (
 				<>
 					<p className="sheet-note">{SETUP_NOTE}</p>
-					<pre className="commands" data-commands="setup">{setupCommandFor(null)}</pre>
+					<pre className="commands" data-commands="setup">{setupCommandFor(null, workflow)}</pre>
 				</>
 			)}
 			{started !== null && <p className="sheet-note" data-note="start">{started}</p>}
+			{start.kind === "workflow" && <pre className="commands" data-commands="workflow-agent">{start.command}</pre>}
 		</>
 	);
 }

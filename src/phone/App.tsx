@@ -27,6 +27,7 @@ import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
 import type { Status } from "./screens/parts";
+import type { OpeningTab } from "./worktree-views";
 import { WelcomeScreen } from "./screens/WelcomeScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { WorkspaceScreen } from "./screens/WorkspaceScreen";
@@ -101,9 +102,9 @@ type Screen =
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
-	| { name: "worktree"; id: string; session?: string | undefined; tab?: "pull-request" | undefined }
-	/** New worktree in a repository, by path, opened from the + on its header on Workspace. */
-	| { name: "new-worktree"; repository: string }
+	| { name: "worktree"; id: string; session?: string | undefined; tab?: OpeningTab | undefined }
+	/** New worktree in a repository, by path, opened from the + on its header on Workspace. With `workflow`, opened from the Workflows view of the worktree `from`, by id: that workflow is picked, and Back goes there (issue 918). */
+	| { name: "new-worktree"; repository: string; workflow?: string; from?: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
 	| { name: "settings" };
 
@@ -707,8 +708,8 @@ function worktreeScreen({ phone, platform, appearance, reload }: ScreenView, scr
 	const found = shownWorktree(phone.workspace.repositories, screen);
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
-	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} />;
+	const { workspace, setScreen, setupWaits, reloadTick } = phone;
+	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id })} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -722,7 +723,7 @@ function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extr
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
 	const { setScreen, setReveal, setupWaits, workspace } = phone;
-	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen({ name: "workspace" })} onChanged={() => void reload(engine, repository.path)} onDone={run => {
+	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen(screen.from === undefined ? { name: "workspace" } : { name: "worktree", id: screen.from, tab: "workflows" })} onChanged={() => void reload(engine, repository.path)} onDone={run => {
 		// A folded repository opens for the new row, which is saved like a tap.
 		if (run.made !== null) changeFolds(phone, platform, paths => openFolded(paths, repository.path));
 		setReveal(run.made);

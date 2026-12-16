@@ -36,11 +36,13 @@ function useChopRun({ engine, repository, worktree, chop: listed, options, onRun
 		setRunning(now);
 		onRunning(now);
 	};
+	// The default agent as this sheet names it.
+	const agent = options?.newAgent.name ?? null;
 	const run = async (session: string | null) => {
 		if (busy.current) return;
 		mark(true);
 		setProblem(null);
-		const result = await runShownChop(engine, { repository, worktree: worktree.path }, shown.chop, session, options?.newAgent.name ?? null);
+		const result = await runShownChop(engine, { repository, worktree: worktree.path }, shown.chop, session, agent);
 		mark(false);
 		if (result.outcome === "started") return onStarted(result.session);
 		if (result.outcome === "changed") {

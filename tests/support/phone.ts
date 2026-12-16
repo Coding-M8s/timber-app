@@ -11,7 +11,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -37,6 +37,7 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	listStartableAgents: async () => [],
 	listSessionStarts: async () => ({ agents: [], multiplexers: [] }),
 	readSetupWait: async () => null,
+	listWorkflows: async () => ({ ok: false, message: "not used" }),
 	readHeadSubject: async () => null,
 	newWorktree: async () => ({ outcome: "cancelled" }),
 	setWorktreeTag: async () => ({ outcome: "unknown" }),
@@ -97,6 +98,7 @@ export const noSyncSources = {
 	listStartableAgents: async (): Promise<string[]> => [],
 	listSessionStarts: async (): Promise<SessionStarts> => ({ agents: [], multiplexers: [] }),
 	readSetupWait: async (_repository: string): Promise<null> => null,
+	listWorkflows: otherReads.listWorkflows,
 	readIssueTrackers: otherReads.readIssueTrackers,
 	listIssues: otherReads.listIssues,
 	searchIssues: otherReads.searchIssues,

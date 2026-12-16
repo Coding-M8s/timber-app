@@ -16,12 +16,13 @@ const blocked = { status: { state: "blocked" } } as unknown as Partial<TerminalS
 
 describe("the Views sheet (issue 916)", () => {
 	test("lists the side panel's views the phone has, in its order and words", () => {
-		expect(viewRows().map(row => [row.id, row.label])).toEqual([["files", "Files"], ["changes", "Changes"], ["chops", "Chops"]]);
+		expect(viewRows().map(row => [row.id, row.label])).toEqual([["files", "Files"], ["changes", "Changes"], ["chops", "Chops"], ["workflows", "Workflows"]]);
 	});
 
 	test("the button says More, and the name of a view that has no tab while it shows", () => {
 		for (const tab of ["sessions", "changes", "files", "pull-request"] as const) expect(moreButton(tab)).toEqual({ label: "More", shown: false });
 		expect(moreButton("chops")).toEqual({ label: "Chops", shown: true });
+		expect(moreButton("workflows")).toEqual({ label: "Workflows", shown: true });
 	});
 });
 

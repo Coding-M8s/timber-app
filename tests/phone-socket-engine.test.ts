@@ -488,9 +488,10 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.runChop(request)).toMatchObject({ outcome: "no-chop" });
 		expect(asked).toEqual([{ repository: "/r" }, "/r", request]);
 		engine.close();
-		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { writeTimeoutMs: 100 });
+		const slowDesktop = fakeDesktop("pair", desktop, true);
+		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
 		await slow.connect();
-		await expect(slow.runChop(request)).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.runChop(request));
 		slow.close();
 	});
 

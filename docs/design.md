@@ -4634,7 +4634,11 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   Start chips (44px, radius 10,
   `bgRaised` with a 1px `line`; every Tag chip has a 10px dot in its tag color, and the chosen one a 2px
   border in the same color, the chosen Start chip a 2px `text` border), the
-  Tracker field when two or more trackers are set up, a
+  Tracker field when two or more trackers are set up, the desktop's Workflow
+  field when the repository has workflows (issue 918; a workflow that sets its
+  agent or turns it off says so in `text2` in place of the Start chips; one
+  that is gone, or a list that could not be read, says so in `error`, the latter
+  with Retry, and Create worktree is off), a
   "Run setup scripts" switch, and "Runs on the desktop" with the `timber new`
   command and, with setup on, the setup command. Cancel and Create worktree
   (the main button, "Creating…" while it runs) sit side by side in a bar fixed
@@ -4644,6 +4648,15 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   "Creating…", "Setting the tag…", "Starting setup…", or "Starting…" while it
   runs, and never waits for setup: an agent that waits for it is started later
   by the page, and Workspace says so in `text2` above the list.
+- **Workflows** (issue 918): the repository's workflows in Timber's order, with
+  a 1px `line` between them: the name, the description and the agent it starts
+  in 13px `text3`, in the desktop panel's words, and two buttons side by side,
+  "Start here" and "New worktree" (44px, radius 12, `bgRaised`). Start here
+  opens a sheet, "Start <workflow> in <worktree>": the "Run setup scripts"
+  switch, then "Runs on the desktop" with each step's sentence and its command,
+  and Run. When the agent did not start, the sheet stays with the reason in `error`
+  and the steps as they are now. A list that could not be read gives Timber's reason in `error` with
+  Retry, and an empty one the desktop's words.
 - **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
   in mono; under the header, when the worktree has a pull request or its
   pull requests could not be read (issue 819), a line at least 44px high

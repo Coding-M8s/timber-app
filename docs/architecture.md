@@ -12770,6 +12770,14 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   compares. What the view shows is worked out in `src/phone/chops-view.ts` with
   the desktop panel's own rules. See
   [Issue 916](phone.md#issue-916-chops-and-the-other-views).
+- **Workflows on the phone (issue 918).** The Workflows view reads the window's
+  `listWorkflows`, and `newAgent` of `readChopOptions` for the agent of a
+  workflow that sets none. It starts one with the window's `openTerminal`:
+  `timberWorktreeSetup` with the workflow, then `workflowAgent` with `shown`,
+  which `workflowAgentOf` (`src/shared/open-request.ts`) compares with the
+  workflow as Timber gives it then, in the main process and the mock alike. The
+  window sends no `shown` and starts as before. See
+  [Issue 918](phone.md#issue-918-workflows).
 - **Push to phones (issue 460).** `phoneAlerts` in `src/bun/index.ts` is a
   second `createAlertRunner` (`src/shared/status-notices.ts`) for Needs you
   only, with no sound. It calls `src/bun/phone-push.ts`, which reads each
@@ -13074,8 +13082,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `onto`, `reviewers`, a terminal's size), and a key not named there is
   refused, so a field added to a request later is refused until it is read.
   `openTerminal` takes a shell, or one of `agent`, `multiplexer`, `command`
-  (a typed command, see "A typed command"), or `timberWorktreeSetup: {}`, and
-  never `arenaAttempt`, `workflowAgent`, or a workflow. `phoneHandlers` passes
+  (a typed command, see "A typed command"), `timberWorktreeSetup`, or
+  `workflowAgent` (issue 918), and never `arenaAttempt`. `phoneHandlers` passes
   each call to the window's own function, and refuses `setWorktreeTag` for a
   repository not listed. `listStartableAgents` and `readSetupWait` share one
   implementation with the window's handlers, and answer names and a boolean

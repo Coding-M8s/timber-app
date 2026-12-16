@@ -251,11 +251,15 @@ export interface OpenTerminalRequest {
 	 * and the workflow's agent is not read at all. With `prompt` too, only
 	 * with `override`, that text is sent to the picked agent once it is
 	 * ready, with Enter, as a prompt chop is: the workflow's prompt as the
-	 * person saw and edited it in the dialog. Not together with the
+	 * person saw and edited it in the dialog. With `shown`, which a phone
+	 * always sends and an override never does (issue 918), the agent starts
+	 * only while the workflow still sets what the person saw before they
+	 * pressed Run: its command as `describeCommandLine` writes it, or null
+	 * for a workflow that sets none. It is compared, never run. Not together with the
 	 * top-level `agent`, `timberWorktreeSetup`, or `arenaAttempt`, a chop,
 	 * or a review.
 	 */
-	workflowAgent?: { workflow: string; agent?: string; override?: true; prompt?: string };
+	workflowAgent?: { workflow: string; agent?: string; override?: true; prompt?: string; shown?: string | null };
 	/**
 	 * For an agent from Settings: the conversation to go back to, as saved
 	 * when the app last quit. Only a UUID is read. The main process resumes

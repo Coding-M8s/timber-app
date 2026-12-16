@@ -270,6 +270,25 @@ describe("workflowAgentOf", () => {
 		expect(workflowAgentOf(of(), { ok: true, workflows: [] })).toMatchObject({ ok: false, result: { outcome: "not-configured", message: `Timber lists no workflow called "review" for /repo now. Nothing was started.` } });
 		expect(workflowAgentOf(of(), listing({ kind: "not-set" }))).toMatchObject({ ok: false, result: { outcome: "not-configured" } });
 	});
+
+	test("with what was shown, the agent starts only while the workflow still sets that (issue 918)", () => {
+		const shown = (value: string | null, agent?: string) => ({ repository: "/repo", workflowAgent: { workflow: "review", ...(agent === undefined ? {} : { agent }), shown: value } });
+		const changed = { ok: false, result: { outcome: "not-configured", message: "The agent of the review workflow changed after it was shown. Nothing was started." } } as const;
+		expect(workflowAgentOf(shown("codex --yolo"), listing(command))).toEqual({ ok: true, command, picked: null });
+		expect(workflowAgentOf(shown("codex"), listing(command))).toEqual(changed);
+		expect(workflowAgentOf(shown("codex --yolo"), listing({ kind: "not-set" }))).toEqual(changed);
+		expect(workflowAgentOf(shown(null, "Claude"), listing({ kind: "not-set" }))).toEqual({ ok: true, command: null, picked: "Claude" });
+		expect(workflowAgentOf(shown(null, "Claude"), listing(command))).toEqual(changed);
+		// A list that cannot say what the workflow sets now starts nothing, the pick included.
+		expect(workflowAgentOf(shown(null, "Claude"), { ok: false, message: "boom." })).toMatchObject({ ok: false, result: { outcome: "failed" } });
+		expect(workflowAgentOf(shown(null, "Claude"), { ok: true, workflows: [] })).toMatchObject({ ok: false, result: { outcome: "not-configured" } });
+	});
+
+	test("what was shown is text or null, and never with an override", () => {
+		for (const shown of ["codex", null]) expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", shown } }))).toBe(true);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", shown: 3 as unknown as string } }))).toBe(false);
+		expect(workflowRequestReadable(request({ workflowAgent: { workflow: "review", agent: "Claude", override: true, shown: null } }))).toBe(false);
+	});
 });
 
 describe("requestedResolveOf and resolveCommandOf (issue 718)", () => {

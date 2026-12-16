@@ -217,6 +217,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   The Workflows view of the side panel lists the selected worktree's
   repository's workflows, to start a worktree with one, add one in the view,
   or edit one in Settings. src/mainview/components/WorkflowsPanel.tsx.
+  The phone's Workflows view lists the same ones, to start one on the worktree
+  shown or in a new one. src/phone/screens/WorkflowsPanel.tsx.
   Not the Workflow group of Settings, Shortcuts.
 - **Worktree.** A Git worktree as Timber lists it (`timber ls --json`), one
   row in the sidebar; the primary checkout is one too. It is known by its

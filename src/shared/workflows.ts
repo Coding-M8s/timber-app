@@ -32,6 +32,11 @@ export type WorkflowAgent =
 	| { kind: "none" }
 	| { kind: "not-set" };
 
+/** What a workflow's agent is called while it starts, or when it did not, before Timber has said what it runs. */
+export function workflowAgentLabel(workflow: string): string {
+	return `the ${workflow} workflow's agent`;
+}
+
 /** One named workflow, as it applies to the repository after Timber merged the machine defaults in. */
 export interface Workflow {
 	name: string;

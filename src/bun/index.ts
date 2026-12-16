@@ -1552,6 +1552,7 @@ function startPhoneBridgeNow(): void {
 			listTags: async () => (await preferences.load()).tags,
 			listStartableAgents: () => startableAgents(),
 			listSessionStarts: () => core.listSessionStarts(),
+			listWorkflows: path => workflows.list(path),
 			readSetupWait: path => readSetupWait(path),
 			worktrees: { ...worktrees, pullRequest: createdByPhone },
 			sidebarTags,

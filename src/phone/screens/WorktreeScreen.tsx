@@ -6,6 +6,7 @@ import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
 import { describeSessionState, describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
+import type { WaitingAgent } from "../action-plan";
 import type { ReadChanges } from "../commit-plan";
 import type { TerminalDevice } from "../platform";
 import { baseFellBack, compareView } from "../changes-compare";
@@ -26,7 +27,8 @@ import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead, useReadAgain } from "../use-read";
-import { type WorktreeTab, moreButton } from "../worktree-views";
+import { type Workflows, useWorkflows } from "../use-workflows";
+import { type OpeningTab, type PhoneView, type WorktreeTab, moreButton } from "../worktree-views";
 import { ActionSheet } from "./ActionSheet";
 import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
@@ -40,6 +42,7 @@ import { FilesPanel } from "./FilesPanel";
 import { StartSheets, useStartSheet } from "./StartSheet";
 import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
+import { WorkflowsPanel } from "./WorkflowsPanel";
 import { ViewsSheet } from "./ViewsSheet";
 import { BranchButton, Chevron, ClearIcon, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
@@ -66,8 +69,12 @@ export interface WorktreeScreenProps {
 	onSession: (session: TerminalSession) => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
 	pullRequests?: PullRequestList | undefined;
-	/** The tab to open on, when a row's pull request was pressed. Without it, Sessions. */
-	initialTab?: "pull-request" | undefined;
+	/** An agent that waits for setup started here (issue 918): the page keeps the wait. */
+	onWaiting: (waiting: WaitingAgent) => void;
+	/** Go to New worktree with this workflow picked. */
+	onNewWorktree: (workflow: string) => void;
+	/** The tab to open on, when a row's pull request was pressed or New worktree goes back to Workflows. Without it, Sessions. */
+	initialTab?: OpeningTab | undefined;
 	/** The files opened lately in each worktree, and a way to remember one (issue 915). Absent, none are kept. */
 	recentFiles?: RecentFilesView | undefined;
 }
@@ -81,7 +88,7 @@ export interface WorktreeScreenProps {
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, pullRequests, initialTab, recentFiles, drafts } = props;
+	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onWaiting, onNewWorktree, pullRequests, initialTab, recentFiles, drafts } = props;
 	const [tab, setTab] = useState<WorktreeTab>(initialTab ?? "sessions");
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(sessions, openSession, onSession);
 	const onChanges = tab === "changes";
@@ -93,25 +100,16 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	});
 	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick, recentFiles);
 	const icons = useFileIcons(tab === "files", appearance);
-	const fileChange = useFileChange(engine, repository.path, worktree.path, files.opened?.path ?? null, reloadTick);
-	const [diffOf, setDiffOf] = useState<string | null>(null);
-	// A diff opened from a file is forgotten with the file.
-	const fileOpen = files.opened !== null;
-	useEffect(() => {
-		if (!fileOpen) setDiffOf(null);
-	}, [fileOpen]);
+	const fileDiff = useFileDiff(engine, repository, worktree, files.opened, reloadTick);
 	const chops = useChops(engine, repository.path, tab === "chops", reloadTick);
+	const workflows = useWorkflows(engine, repository.path, tab === "workflows", reloadTick);
 	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
 
 	const branch = useBranchSheet();
-	const [viewsOpen, setViewsOpen] = useState(false);
-	useBackCloses(viewsOpen, () => {
-		setViewsOpen(false);
-		return true;
-	});
+	const views = useViewsSheet(setTab);
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, fileChange, diffOf, setDiffOf });
-	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops }) : null;
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, ...fileDiff });
+	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, workflows, onWaiting, onNewWorktree });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -119,12 +117,9 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 				<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
 					<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} onBranch={branch.open} />
 					<PullLine worktree={worktree} list={pullRequests} sessions={sessions} onOpen={() => setTab("pull-request")} />
-					<Tabs tab={tab} onTab={setTab} onMore={() => setViewsOpen(true)} />
-					{panels?.[tab]}
-					{viewsOpen && <ViewsSheet onClose={() => setViewsOpen(false)} onChoose={view => {
-						setViewsOpen(false);
-						setTab(view);
-					}} />}
+					<Tabs tab={tab} onTab={setTab} onMore={views.open} />
+					{panels()[tab]}
+					{views.sheet}
 				</main>
 			)}
 			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onReload={onReload} />
@@ -145,6 +140,32 @@ function ConflictSheetView({ conflicts }: { conflicts: ReturnType<typeof useConf
 	);
 }
 
+/** The open file's own change, and the path of the file whose diff is open over it (issue 915), if any, which is forgotten with the file. */
+function useFileDiff(engine: PhoneEngine, repository: Repository, worktree: Worktree, opened: ReturnType<typeof useFiles>["opened"], reloadTick: number) {
+	const fileChange = useFileChange(engine, repository.path, worktree.path, opened?.path ?? null, reloadTick);
+	const fileOpen = opened !== null;
+	const [diffOf, setDiffOf] = useState<string | null>(null);
+	useEffect(() => {
+		if (!fileOpen) setDiffOf(null);
+	}, [fileOpen]);
+	return { fileChange, diffOf, setDiffOf };
+}
+
+/** The Views sheet behind More (issue 916), which the back gesture closes: opening it, and what it draws. */
+function useViewsSheet(onChoose: (view: PhoneView) => void) {
+	const [shown, setShown] = useState(false);
+	const close = () => setShown(false);
+	useBackCloses(shown, () => {
+		close();
+		return true;
+	});
+	const choose = (view: PhoneView) => {
+		close();
+		onChoose(view);
+	};
+	return { open: () => setShown(true), sheet: shown ? <ViewsSheet onClose={close} onChoose={choose} /> : null };
+}
+
 /** Every tab's panel; only the chosen tab's is drawn. */
 function tabPanels(view: {
 	engine: PhoneEngine;
@@ -160,14 +181,17 @@ function tabPanels(view: {
 	icons: ReturnType<typeof useFileIcons>;
 	commit: ReturnType<typeof useCommit>;
 	started: (session: TerminalSession, fresh: boolean) => void;
-	/** For a session that opens without the focus on its field, such as a chop's. */
+	/** For a session that opens without the focus on its field, such as a chop's or a workflow's. */
 	opened: (session: TerminalSession) => void;
 	onReload: () => void;
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
 	chops: Chops;
+	workflows: Workflows;
+	onWaiting: (waiting: WaitingAgent) => void;
+	onNewWorktree: (workflow: string) => void;
 }): Record<WorktreeTab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, workflows, onWaiting, onNewWorktree } = view;
 	const place = { repository: repository.path, worktree: worktree.path };
 	const conflictActions = {
 		allowed: conflicts.allowed,
@@ -180,6 +204,7 @@ function tabPanels(view: {
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} conflicts={conflictActions} />,
 		files: <FilesPanel files={files} icons={icons} />,
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
+		workflows: <WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={opened} onWaiting={onWaiting} onNewWorktree={onNewWorktree} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 	};
 }

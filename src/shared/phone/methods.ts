@@ -50,9 +50,9 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * listStartableAgents, readSetupWait, readHeadSubject, newWorktree,
  * setWorktreeTag, openTerminal, rebaseWorktree, and createPullRequest are the
  * window's own calls, taken only in the shapes of ./action-params.ts: no
- * workflow, branch, or issue for a new worktree, no reviewers for a pull
- * request, and for a terminal only a shell, a saved agent, or setup with no
- * workflow. listStartableAgents and readSetupWait answer names and a rule
+ * branch or issue for a new worktree, no reviewers for a pull request, and
+ * for a terminal only a shell, a saved agent, setup, or a workflow's agent.
+ * listStartableAgents and readSetupWait answer names and a rule
  * only, never a command, a path, or a setting's value.
  *
  * Issue 950 (the start sheet): openTerminal also takes one saved multiplexer
@@ -72,8 +72,7 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * openWorktree are the window's own calls for its New worktree dialog, taken
  * only in the shapes of ./action-params.ts: the lists the dialog's suggestions
  * read (open, assigned, my-sprint) with no filter, one search text, a
- * repository's branches, and opening one branch with no base, issue, or
- * workflow. An issue worktree is the existing newWorktree request with the
+ * repository's branches, and opening one branch with no base or issue. An issue worktree is the existing newWorktree request with the
  * name `github:42`; it assigns and moves nothing, as the dialog does not.
  *
  * Issue 822 (the file browser): listWorktreeFolder, listWorktreeFiles,
@@ -114,6 +113,15 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * window's own writes, each with a `permission`: the bridge refuses it until
  * Settings, Phone allows it. readPermissions answers what is allowed, so the
  * page offers only that.
+ *
+ * Issue 918 (workflows): listWorkflows is the window's own read, for a
+ * repository in the list. A workflow's agent command is answered whole, since
+ * the phone shows it before it runs, and its arguments can hold tokens: it is
+ * never logged or kept. The agent for a workflow that sets none is
+ * readChopOptions' `newAgent` (issue 916).
+ * newWorktree, openWorktree, and openTerminal take a workflow by name; its
+ * agent's command always comes from Timber on the desktop, and starts only
+ * while it is the one the phone says it showed.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -238,6 +246,8 @@ export const PHONE_METHODS = {
 	readShowIgnoredFiles: { kind: "engine", writes: false, params: none },
 	// Issue 915: the text of the files, found by `git grep` in a listed worktree; the query is checked here (./files-params.ts).
 	searchWorktreeText: { kind: "engine", writes: false, params: (params: unknown) => checked(readTextSearchParams, params) },
+	// Issue 918: a repository's named workflows.
+	listWorkflows: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, params: none },
 	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },
