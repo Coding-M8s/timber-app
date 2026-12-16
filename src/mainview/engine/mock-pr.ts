@@ -146,7 +146,7 @@ export function actOutPullRequest(repository: Repository, worktree: Worktree, re
 		reviewers: [],
 		reviewersComplete: true,
 		description,
-		// The app opened it with the signed-in login.
+		// The app opened it with the signed-in login, which Timber reports on GitHub and on Bitbucket alike.
 		viewerIsAuthor: true,
 	});
 

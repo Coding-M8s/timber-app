@@ -98,9 +98,12 @@ export const samplePullRequests: Readonly<Record<string, PullRequest>> = {
 		reviewers: [reviewer("dana", "approved")],
 		description: "Sends `RateLimit-Remaining` and `RateLimit-Reset` on every answer.",
 	}),
-	// billing is on Bitbucket, beside its Jira issue (see samplePullRequestHosts).
+	// billing is on Bitbucket, beside its Jira issue (see samplePullRequestHosts). Timber
+	// says who opened each pull request there as on GitHub, from the first Timber after
+	// 0.5.2 (Coding-M8s/timber#321): this one is the signed-in account's own.
 	"feat/invoices": pullRequest(8, "billing", "Draft invoices", {
 		url: "https://bitbucket.org/example/billing/pull-requests/8",
+		viewerIsAuthor: true,
 		state: "draft",
 		summary: "pending",
 		reviewers: [bitbucketReviewer("Erin Example", "requested", "erin-example")],
@@ -110,7 +113,17 @@ export const samplePullRequests: Readonly<Record<string, PullRequest>> = {
 	// The head branches of pull requests the sample trackers link to issues (./mock-issue-lists.ts), once checked out from the board.
 	"feat/linked-issue-header": pullRequest(48, "timber", "Show the linked issue in the header", { description: "Closes #42." }),
 	"fix/explain-arena": pullRequest(50, "timber", "Explain why New arena is disabled", { state: "draft", summary: "pending" }),
-	"release/2.4": pullRequest(5, "billing", "Release 2.4", { url: "https://bitbucket.org/example/billing/pull-requests/5", state: "closed", summary: "none", runs: [], review: "none" }),
+	// Who opened it is not known, as from a Timber before Coding-M8s/timber#321 or one whose
+	// Bitbucket token cannot read the signed-in account (no read:user:bitbucket scope).
+	"release/2.4": pullRequest(5, "billing", "Release 2.4", { url: "https://bitbucket.org/example/billing/pull-requests/5", state: "closed", summary: "none", runs: [], review: "none", viewerIsAuthor: null }),
+	// Someone else's pull request on Bitbucket.
+	"fix/unreadable": pullRequest(9, "billing", "Read worktrees the app cannot open", {
+		url: "https://bitbucket.org/example/billing/pull-requests/9",
+		reviewers: [bitbucketReviewer("Erin Example", "approved", "erin-example")],
+		review: "approved",
+		runs: [build("test", "passing")],
+		viewerIsAuthor: false,
+	}),
 	// The storefront repository, after several pull requests merged (issue 162).
 	"feat/coupons": pullRequest(61, "storefront", "Apply coupons at checkout", { state: "merged", review: "approved" }),
 	"chore/ci-cache": pullRequest(62, "storefront", "Cache dependencies in CI", { state: "merged", review: "approved" }),
