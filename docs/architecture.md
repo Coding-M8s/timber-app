@@ -243,7 +243,12 @@ the mock and `listBranches` did.
 The files named `*-browser.test.ts` drive the interface in the installed
 Chrome or Chromium over its debugging protocol (`tests/support/browser.ts`),
 and are skipped where none is installed. `openSidebarPage` opens one of the
-pages in `tests/support/*-page.tsx`, the app over the mock engine.
+pages in `tests/support/*-page.tsx`, the app over the mock engine. Each
+starts the app with `mountTestApp` (`tests/support/mount-test-app.tsx`),
+which does what `src/mainview/main.tsx` does first: it puts the saved theme
+and terminal look on the page before the first draw. The app draws the theme
+again only when the choice changes, so a page without it has none of the
+theme's colors, and a dialog no background or border.
 
 Those pages are built once, not per test file. `testPages` in
 `tests/support/test-pages.ts` runs `vite build` with the repository's
@@ -273,6 +278,57 @@ a reload under 1. CI needs no extra step, as each shard builds once.
 Faster loads also load the lazy chunks, such as xterm.js, in milliseconds.
 A browser test that checks something right after an action must wait for
 what can still change, not rely on a slow load to check first.
+
+### Screenshot tests
+
+`tests/screens-*-browser.test.ts` take the main screens, every Settings
+section among them, and compare each with its kept image in `tests/screens`
+(issue 928), so a rule added to the stylesheet for one part cannot move
+another unseen. The desktop screens are `tests/support/sidebar-page.tsx`, the
+app over the mock engine's usual sample, at 1280 by 800. The phone's are its demo (`tests/support/phone-demo-page.tsx`,
+in the same build, with `__PHONE_DEMO__` defined) at 390 by 844, one pixel to
+a CSS pixel.
+
+The page is held still (`tests/support/still.ts`), so two runs in a row draw
+the same pixels: `Date` stops at a fixed instant after the mock's sample
+dates; `Math.random` and `crypto`'s random values come from one seeded
+sequence, so the mock's ids are the same each load; animations end at once
+and transitions are off; the caret is hidden; and the time zone (UTC),
+language (en-US), and `prefers-color-scheme` (light) are fixed. The desktop
+images are dark all the same, since the default theme is a fixed dark one;
+the phone's follow the system, so they are light. Timers and
+`performance.now()` keep running. Chrome hides scrollbars and draws text
+without hinting or colored edges. Before a screen is taken, the test waits for
+the fonts, the images, and two frames, and the screen is the first of two
+screenshots in a row, a tenth of a second apart, that are the same. A part the app does not draw itself
+and that differs by machine is covered with one gray: the desktop terminal,
+which xterm.js draws with WebGL.
+
+`expectScreen` (`tests/support/screens.ts`) compares the PNGs pixel by
+pixel (`tests/support/png.ts`, `tests/support/screen-compare.ts`): no
+channel of any pixel may move by more than 2 of 255, room for rounding only,
+so a hairline that moves or a color a little off shows. A screen that does not match writes
+`<name>.kept.png`, `<name>.now.png`, and `<name>.diff.png`, the kept image
+faded with every changed pixel in magenta, into `artifacts/screen-diffs`, and
+CI uploads that folder as `screen-diffs-<shard>` when the shard fails. A
+screen's images from an earlier run are removed at its first comparison in a
+run, not at a later one, so the second sidebar test, which shows that two
+runs in a row match, cannot wipe out the first one's failure. A screen with no kept image
+fails too and writes its `.now.png`. `bun run test:screens:update` runs the
+three files with `TIMBER_UPDATE_SCREENS=1`, which writes each kept image that
+no longer matches; it fails where the tests cannot run, rather than ending
+green with nothing written. `tests/screens.test.ts` checks that the folder
+holds one image for each name in `SCREEN_NAMES` and no other, and acts out
+`expectScreen`'s cases on temporary folders: a match, a change within the
+tolerance, a mismatch, a missing or unreadable kept image, and an update.
+
+The tests run on Linux with Chrome or Chromium, and are skipped elsewhere:
+another system draws text differently. Text is in the bundled Geist fonts, so
+a developer's Linux machine and CI's runner should draw the same, but CI is
+the reference. Its runner's Chrome is updated with the runner image, and a
+new Chrome can draw text a little differently and fail these tests with no
+change to the code; the failure names the Chrome that took the screen. Then
+copy the `.now.png` images from the artifact into `tests/screens`.
 
 ### The desktop test
 
@@ -329,7 +385,9 @@ the tray library, and xvfb installed by apt, and `check` requires it.
 
 ### What a test run leaves behind
 
-Nothing, when it runs through `bun run test` (issue 536). `scripts/test.ts`
+Nothing, when it runs through `bun run test` (issue 536), except the images
+of a failed screenshot test in `artifacts/screen-diffs`, which CI uploads
+(see [screenshot tests](#screenshot-tests)). `scripts/test.ts`
 runs `bun test` with a temporary folder of its own, named in TMPDIR, TEMP,
 and TMP, so every `tmpdir()` of the tests and every process they start puts
 its files there, and runs it in a process group of its own. When the run
@@ -12301,7 +12359,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   or Pair on Confirm leaves it, and Disconnect there clears it and leaves the
   saved desktop alone. The dev server (`bun run dev:phone`, port 5174) starts
   in the demo through `__PHONE_DEMO__`, set by `vite.phone.config.ts` only
-  for `serve`.
+  for `serve`, and by the browser tests' page build for its demo page
+  (see [screenshot tests](#screenshot-tests)).
 
 ## First-run setup
 

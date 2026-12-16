@@ -88,6 +88,7 @@ bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
 bun run test:serial                   # one process, for debugging
 bun run test:desktop                  # the built app, quit and started again (Linux)
+bun run test:screens:update           # write the screenshot tests' kept images (Linux)
 ```
 
 `bun run test` is `bun test --parallel=4 --timeout=30000 --timings
@@ -128,6 +129,15 @@ sources change; see [the architecture](docs/architecture.md#browser-tests).
 Delete that folder to build them again regardless. A browser a test file left
 open, such as after a failed test, is closed when the file ends
 (`tests/support/cleanup.ts`).
+
+The screenshot tests (`tests/screens-*-browser.test.ts`) compare the main
+screens with their kept images in `tests/screens`, on Linux only; see
+[the architecture](docs/architecture.md#screenshot-tests). When a change
+moves a screen on purpose, run `bun run test:screens:update` and look at
+the new images before committing them. When CI fails one, its
+`screen-diffs-<shard>` artifact holds the kept, current (`.now.png`), and
+difference images; a current image copied over the kept one is the update
+CI agrees with.
 
 When the shards drift apart, such as after many new files that run with the
 median, refresh every duration from a CI run on a pull request or on main.

@@ -1,11 +1,7 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { App } from "../../src/mainview/App";
 import { createMockEngine, sampleMergedAdminRepository, sampleMergedRepository, sampleRepositories, sampleUnavailableRepository } from "../../src/mainview/engine/mock";
-import { createAppStore } from "../../src/mainview/store/store";
 import { defaultPreferences } from "../../src/shared/preferences";
 import { emptySidebarTags } from "../../src/shared/worktree-tags";
-import "../../src/mainview/stylesheets";
+import { mountTestApp } from "./mount-test-app";
 
 /**
  * The app over the mock engine with two repositories of merged pull requests
@@ -27,11 +23,4 @@ const engine = createMockEngine([...sampleRepositories, sampleMergedRepository, 
 		},
 	},
 });
-const store = createAppStore(engine);
-store.start();
-Object.assign(window, { timberTestStore: store, timberTestEngine: engine });
-createRoot(document.getElementById("root")!).render(
-	<StrictMode>
-		<App store={store} />
-	</StrictMode>,
-);
+await mountTestApp(engine);

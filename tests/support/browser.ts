@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, normalize, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { openBrowsers } from "./open-browsers";
+import { STILL_FLAGS, holdStill } from "./still";
 import { testPages } from "./test-pages";
 
 /**
@@ -136,12 +137,12 @@ export type TestPageRoutes = Record<string, (body: unknown) => Promise<unknown>>
  * the app over the mock engine's usual sample (./sidebar-page.tsx), or
  * another page in this folder, with `routes` for it to call.
  */
-export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPageRoutes = {}): Promise<BrowserPage> {
+export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPageRoutes = {}, options: { still?: boolean } = {}): Promise<BrowserPage> {
 	if (browserPath === null) throw new Error("No browser is installed.");
 	const server = await servePage(page, routes);
 	const url = `http://127.0.0.1:${server.port}/timber-test.html`;
 
-	const { send, evaluate, accessibleName, until, navigate, close: closeBrowser } = await startBrowser().catch(async (error: unknown) => {
+	const { send, evaluate, accessibleName, until, navigate, close: closeBrowser } = await startBrowser(options.still ? STILL_FLAGS : []).catch(async (error: unknown) => {
 		await server.stop(true);
 		throw error;
 	});
@@ -174,6 +175,7 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 	try {
 		await send("Page.enable");
 		await send("Runtime.enable");
+		if (options.still) await holdStill(send);
 		await load();
 	} catch (error) {
 		await closeBrowser();
@@ -267,7 +269,8 @@ async function servePage(page: string, routes: TestPageRoutes): Promise<Bun.Serv
 	const { folder, assets } = await testPages();
 	const files = assets[page];
 	if (!files) throw new Error(`No test page is named ${page}.`);
-	const html = `<!doctype html><html><head><meta charset="utf-8"><title>Timber test</title>${
+	// The viewport line is the phone page's own (src/phone/index.html): without it, a phone lays the page out 980 pixels wide. A desktop browser ignores it.
+	const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Timber test</title>${
 		files.styles.map(style => `<link rel="stylesheet" href="${style}">`).join("")
 	}</head><body><div id="root"></div><script type="module" src="${files.script}"></script></body></html>`;
 	return Bun.serve({
@@ -615,6 +618,35 @@ const TAP_CLICK_WAIT = 1000;
 /** A phone's user agent: Safari on an iPhone. */
 export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
+interface PhoneOptions {
+	/** Script run before the page's own. */
+	before?: string;
+	/** More command line flags for Chrome. */
+	flags?: string[];
+	/** The phone's pixels to a CSS pixel: 3, as an iPhone has, unless given. */
+	scale?: number;
+	/** Hold the page still for a screenshot (./still.ts). */
+	still?: boolean;
+	/** Run after the browser is closed, such as stopping the server that served the page. */
+	onClose?: () => Promise<void>;
+}
+
+/**
+ * One of the test pages in this folder, built once for the run (./test-pages.ts), opened as a phone would
+ * open it (see `openPhonePage`), and its server stopped when it is closed: the phone page's demo
+ * (./phone-demo-page.tsx), for tests that need the phone's screens on sample data and no desktop.
+ */
+export async function openPhoneTestPage(page: string, options: Omit<PhoneOptions, "onClose"> = {}): Promise<PhonePage> {
+	const server = await servePage(page, {});
+	const stop = async () => {
+		await server.stop(true);
+	};
+	return openPhonePage(`http://127.0.0.1:${server.port}/timber-test.html`, { ...options, onClose: stop }).catch(async (error: unknown) => {
+		await stop();
+		throw error;
+	});
+}
+
 /**
  * Open `url` as a phone would (`flags` are more command line flags for Chrome,
  * such as `--ignore-certificate-errors` for a test's own certificate): 390 by 844, mobile, touch, a phone's user
@@ -622,11 +654,17 @@ export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Ma
  * Crypto.prototype before any script of the page runs, as on a phone's plain
  * http page. (A test's 127.0.0.1 counts as secure, so they are there otherwise.)
  */
-export async function openPhonePage(url: string, options: { before?: string; flags?: string[] } = {}): Promise<PhonePage> {
-	const { send, evaluate, until, navigate, close } = await startBrowser(options.flags);
+export async function openPhonePage(url: string, options: PhoneOptions = {}): Promise<PhonePage> {
+	const { send, evaluate, until, navigate, close: closeBrowser } = await startBrowser([...options.flags ?? [], ...options.still ? STILL_FLAGS : []]);
+	const close = async () => {
+		await closeBrowser();
+		await options.onClose?.();
+	};
+	const scale = options.scale ?? 3;
 	await send("Page.enable");
 	await send("Runtime.enable");
-	await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+	if (options.still) await holdStill(send);
+	await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: scale, mobile: true });
 	await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 	await send("Emulation.setUserAgentOverride", { userAgent: PHONE_USER_AGENT, platform: "iPhone" });
 	await send("Page.addScriptToEvaluateOnNewDocument", {
@@ -691,7 +729,7 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 			const [width, height] = sideways ? [long, short] : [short, long];
 			const notched = sideways ? { top: 0, left: 47, right: 47, bottom: 21 } : { top: 47, left: 0, right: 0, bottom: 34 };
 			await send("Emulation.setDeviceMetricsOverride", {
-				width, height, deviceScaleFactor: 3, mobile: true,
+				width, height, deviceScaleFactor: scale, mobile: true,
 				screenOrientation: sideways ? { type: "landscapePrimary", angle: 90 } : { type: "portraitPrimary", angle: 0 },
 			});
 			await send("Emulation.setSafeAreaInsetsOverride", { insets: small ? { top: 0, left: 0, right: 0, bottom: 0 } : notched });
@@ -752,7 +790,7 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 			await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
 		},
 		async resize(width) {
-			await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 3, mobile: true });
+			await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: scale, mobile: true });
 		},
 		close,
 	};
