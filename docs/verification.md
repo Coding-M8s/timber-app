@@ -16402,3 +16402,21 @@ the Wayland window itself, a GPU, macOS, Windows.
   guest's warning was not seen.
 - Not tried: agent or terminal sessions opened through the window (it was
   not driven), the toasts on screen, macOS, Windows, and the full suite.
+
+## An unanswered read is the read's own failure (issue 802)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun run test` on the 78 test files that name one of the 30 reads in
+  `UNANSWERED_READS`, with `tests/phone-demo-engine.test.ts` and
+  `tests/store.test.ts`: 1676 pass, 1 skip, 0 fail. Among them,
+  `tests/desktop-requests.test.ts` sends each failure shape (`ok: false`,
+  `outcome: "failed"`, `state: "failed"`) through a send that rejects, one
+  that throws at once, and one that runs out of time, and checks the words
+  against what the store said before; another request still throws. The mock
+  answers the same way for a method set on it later, and for a spread copy.
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, no introduced
+  issues; the warnings are inherited.
+- Not tried: the window, the browser build, and the full suite.

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { Engine } from "../src/shared/engine";
 import type { AppRPC, BunHandlers, EngineRequestName, WireArguments } from "../src/shared/rpc";
 import { engineRequests, type OwnParts, REQUEST_TIME_LIMITS, type SendRequest, withoutTrailingUndefined } from "../src/mainview/engine/desktop-requests";
+import { createMockEngine } from "../src/mainview/engine/mock";
+import { UNANSWERED_READS, withUnansweredReads } from "../src/mainview/engine/unanswered-reads";
 
 /** True only when the two types are the same. */
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -99,5 +101,65 @@ describe("the desktop engine's requests", () => {
 		expect(awaited).toBe(engine);
 		expect(engine.listTags).toBe(engine.listTags);
 		expect(calls).toEqual([]);
+	});
+});
+
+/** A send that never hears back: the bridge closed, or the time limit ran out. */
+const unanswered: SendRequest = async () => { throw new Error("bridge closed"); };
+
+describe("a read the engine does not hear back about", () => {
+	const engine = engineRequests(() => NONE, unanswered, {});
+
+	test("answers its own ok: false failure, in the store's words", async () => {
+		expect(await engine.listWorkflows("/repo")).toEqual({ ok: false, message: "The app did not hear back about the workflows: bridge closed" });
+		expect(await engine.listIssues({ repository: "/repo", list: "open", tracker: "github" })).toEqual({ ok: false, unsupported: false, message: "The app did not hear back about the issue list: bridge closed" });
+	});
+
+	test("answers its own outcome: \"failed\" failure, with the words its arguments give", async () => {
+		expect(await engine.slackMembers("/repo", "triage")).toEqual({ outcome: "failed", message: "The app did not hear the people of triage's Slack workspace: bridge closed. Try again." });
+		expect(await engine.readTimberSettings({ repository: "/repo", scope: "repository" })).toEqual({ outcome: "failed", failure: { command: null, diagnostic: "The app did not hear back: bridge closed", output: null } });
+	});
+
+	test("words a folder, or the worktree for its root, and a diff by its file", async () => {
+		const folder = { repository: "/repo", worktree: "/repo/feature", ignored: false };
+		expect(await engine.listWorktreeFolder({ ...folder, folder: "" })).toEqual({ outcome: "failed", message: "The app did not hear back about the files in /repo/feature: bridge closed" });
+		expect(await engine.listWorktreeFolder({ ...folder, folder: "src" })).toEqual({ outcome: "failed", message: "The app did not hear back about the files in src: bridge closed" });
+		const file = { path: "src/a.ts" } as Parameters<Engine["readFileDiff"]>[0]["file"];
+		expect(await engine.readFileDiff({ repository: "/repo", worktree: "/repo/feature", compare: "uncommitted", file })).toEqual({ outcome: "failed", message: "The app did not hear back about the changes of src/a.ts: bridge closed" });
+	});
+
+	test("answers its failure when the send throws before it returns a promise", async () => {
+		const broken = engineRequests(() => NONE, () => { throw new Error("no such request"); }, {});
+		expect(await broken.listChops({ repository: "/repo" })).toEqual({ outcome: "failed", message: "The app did not hear back about the chops: no such request" });
+	});
+
+	test("answers its own state: \"failed\" failure", async () => {
+		expect(await engine.listArenaModels({ repository: "/repo", tool: "codex" })).toEqual({ state: "failed", message: "The app did not hear the codex models: bridge closed" });
+		expect(await engine.listBots("/repo")).toEqual({ state: "failed", message: "The app did not hear back about the bots: bridge closed" });
+	});
+
+	test("that ran out of time answers the same way, and any other request still throws", async () => {
+		const timedOut = engineRequests(() => NONE, async () => { throw "Request timed out."; }, {});
+		expect(await timedOut.listArenaTools("/repo")).toEqual({ state: "failed", message: "The app did not hear the arena tools: Request timed out." });
+		await expect(engine.deleteReview({ repository: "/repo", branch: "b" } as Parameters<Engine["deleteReview"]>[0])).rejects.toThrow("bridge closed");
+		expect(UNANSWERED_READS).not.toHaveProperty("deleteReview");
+	});
+
+	test("is answered the same way by the mock, even for a method set on it later", async () => {
+		const mock = createMockEngine();
+		mock.listArenaTools = async () => { throw new Error("gone"); };
+		expect(await mock.listArenaTools("/repo")).toEqual({ state: "failed", message: "The app did not hear the arena tools: gone" });
+		mock.blameLine = () => { throw new Error("gone"); };
+		expect(await mock.blameLine({} as Parameters<Engine["blameLine"]>[0])).toEqual({ outcome: "unknown", message: "The app did not hear back about the line: gone." });
+		expect(mock.blameLine).toBe(mock.blameLine);
+		// The same function set on two reads answers each read's own failure, and a spread copy keeps them.
+		const fail = async () => { throw new Error("gone"); };
+		mock.listArenaTools = fail;
+		mock.listWorkflows = fail;
+		expect(await mock.listArenaTools("/repo")).toEqual({ state: "failed", message: "The app did not hear the arena tools: gone" });
+		expect(await { ...mock }.listWorkflows("/repo")).toEqual({ ok: false, message: "The app did not hear back about the workflows: gone" });
+		// A read that answers is passed on as it is.
+		const answering = withUnansweredReads(engineRequests(() => NONE, async () => ({ ok: true, presets: [] }), {}));
+		expect(await answering.listArenaPresets("/repo")).toEqual({ ok: true, presets: [] });
 	});
 });

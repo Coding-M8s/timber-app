@@ -345,3 +345,6 @@ export function intersectMySprint(sprint: IssueListResult, assigned: IssueListRe
 		.map(issue => ({ ...issue, assignedToMe: true }));
 	return { ok: true, outcome: "found", issues, truncated: sprint.truncated, sprint: sprint.sprint, partial: true };
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as issueListFailed };

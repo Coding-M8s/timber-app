@@ -76,19 +76,22 @@ import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhoneTrigger } from "./phone/settings";
 
-/**
- * Everything the interface may ask of the machine it runs on.
- *
- * The interface only ever talks to this contract. The desktop app answers it
- * from the Bun main process; the browser build answers it from sample data.
- * Grow it one capability at a time, and keep every method safe to call again.
- */
 /** A remote of a repository: its name, such as `origin`, and the URL fetches use, without credentials. */
 export interface RepositoryRemote {
 	name: string;
 	url: string;
 }
 
+/**
+ * Everything the interface may ask of the machine it runs on.
+ *
+ * The interface only ever talks to this contract. The desktop app answers it
+ * from the Bun main process; the browser build answers it from sample data.
+ * Grow it one capability at a time, and keep every method safe to call again.
+ * A read of `UNANSWERED_READS` (src/mainview/engine/unanswered-reads.ts)
+ * never throws from the desktop or the mock engine: an unanswered request is
+ * its failure.
+ */
 export interface Engine {
 	/** What the app says about itself: its version, for About, and how WebKitGTK draws in this run, for Settings. */
 	appInfo(): Promise<AppInfo>;

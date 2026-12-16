@@ -111,3 +111,6 @@ export function readEffectiveWorkflows(workflows: unknown): Workflow[] | string 
 	}
 	return listed;
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as workflowListFailed };

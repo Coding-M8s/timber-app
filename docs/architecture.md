@@ -155,6 +155,19 @@ one its method's arguments, as an array in order, and its method's answer.
   answers no parents when it fails or runs out of time. Only those parts
   are there to spread or list: `{ ...engine }` and `Object.keys` see no
   request.
+- **Unanswered reads.** A read or list that the window does not hear back
+  about, because the bridge failed or the time limit ran out, answers its
+  own failure instead of throwing (issue 802). `UNANSWERED_READS` in
+  `src/mainview/engine/unanswered-reads.ts` gives each such method's
+  failure, in the shape the method already has for one (`ok: false`,
+  `outcome: "failed"`, or `state: "failed"`) and in the words "The app did
+  not hear ...". `engineRequests` uses it for the desktop engine, and
+  `withUnansweredReads` wraps the mock engine the same way, a method set on
+  it later included. So the store calls these reads with no `catch`. Actions
+  are not in the table, and keep their catches in the store: what an
+  unanswered action did is unknown, so the store says so, rolls back, or
+  shows a toast. Neither are reads whose callers handle a missing answer
+  each in their own way, such as `readIssueStatuses` and `readWorktreeFile`.
 - **The main process.** The handler table in `src/bun/index.ts` stays
   explicit, since many handlers check or do more than pass a call on. Each
   takes the arguments array (`removeRepository: ([path]) => ...`).
