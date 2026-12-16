@@ -172,5 +172,6 @@ Details, the home-screen app, and what this exposes:
 - [Timber on a phone](docs/phone.md): the phone bridge, pairing, and what a phone may read and write
 - [Installing on Windows](docs/install-windows.md): from a release or from source, where it goes, and removing it
 - [Releasing](docs/releasing.md): one tag builds unsigned Linux and Windows installers into a draft release
+- [Bugs by cause](docs/bugs-by-cause.md): why each bug happened and which test would have caught it
 - [Development guidance](AGENTS.md)
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)

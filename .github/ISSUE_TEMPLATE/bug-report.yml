@@ -75,3 +75,22 @@ body:
       label: Sanitized output
       description: Relevant terminal output from the command that started the app.
       render: text
+
+  - type: textarea
+    id: cause
+    attributes:
+      label: Cause
+      description: >-
+        Leave empty when reporting. Filled in when the bug is closed: why it
+        happened, in a sentence or two. The bug also gets one `cause:` label;
+        see docs/bugs-by-cause.md.
+
+  - type: textarea
+    id: test-that-would-have-caught-it
+    attributes:
+      label: Test that would have caught it
+      description: >-
+        Leave empty when reporting. Filled in when the bug is closed: the
+        kind of test that would have caught it before release, and whether
+        the fix added it, or why no test could have. See "Closing a bug" in
+        CONTRIBUTING.md.
