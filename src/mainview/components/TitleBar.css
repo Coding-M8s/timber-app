@@ -1,0 +1,63 @@
+/* The title bar (TitleBar.tsx). */
+.titlebar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 14px;
+	border-bottom: 1px solid var(--line);
+}
+
+.titlebar-logo {
+	flex: none;
+	display: block;
+}
+
+.titlebar-repo {
+	font-weight: 600;
+}
+
+.titlebar-sep {
+	color: var(--text-3);
+}
+
+.titlebar-branch {
+	min-width: 0;
+	color: var(--text-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/*
+ * "2 need you, 1 done": each part in its state's color with its shape. "3 working" (issue 561) is the same pill, apart from it.
+ * Right after the branch or at the title bar's right (issues 783 and 887), they never shrink or wrap: the names are cut short instead.
+ */
+.titlebar-waiting,
+.titlebar-working {
+	flex: none;
+	white-space: nowrap;
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	padding: 3px 8px;
+	border: 1px solid var(--line);
+	color: var(--text-2);
+	border-radius: 999px;
+	background: none;
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.titlebar-waiting-part,
+.titlebar-working-part {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.titlebar-waiting:hover,
+.titlebar-working:hover {
+	background: var(--fill-hover);
+}

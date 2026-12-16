@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { tags } from "@lezer/highlight";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
@@ -18,6 +16,7 @@ import type { Comparison, FileChange, FileChangesResult, FileDiffResult } from "
 import type { Repository } from "../src/shared/model";
 import { defaultLayout } from "../src/shared/layout";
 import { diffShows, diffTabOf } from "./support/doc-tabs";
+import { desktopStyles } from "./support/desktop-styles";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -531,7 +530,7 @@ describe("refreshing the Changes tab", () => {
 	});
 
 	test("the spinner is the working ring, which stands still when less motion is asked for, and the dimmed list does not fade then", () => {
-		const styles = readFileSync(join(import.meta.dir, "..", "src/mainview/styles.css"), "utf8").replace(/\r\n/g, "\n");
+		const styles = desktopStyles();
 		const reduced = [...styles.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/g)];
 		const still = (pattern: RegExp) => reduced.find(match => pattern.test(match[1]!));
 		expect(still(/\.status-glyph\.status-working\s*\{\s*animation:\s*none;/)).toBeDefined();

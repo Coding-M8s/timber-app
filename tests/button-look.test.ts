@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { desktopStyles } from "./support/desktop-styles";
 
 /**
  * The shared button keeps its label on one line inside its outline (issue
@@ -8,10 +9,9 @@ import { join } from "node:path";
  * ./settings-buttons-browser.test.ts and the files beside it; these check the rules where there is none.
  */
 
-// A Windows checkout may end lines with CRLF; the lookups below expect LF.
-const styles = readFileSync(join(import.meta.dir, "..", "src/mainview/styles.css"), "utf8").replace(/\r\n/g, "\n");
+const styles = desktopStyles();
 
-/** The body of the rule with exactly this selector, which starts a line in styles.css and is not part of a list. */
+/** The body of the rule with exactly this selector, which starts a line in the desktop stylesheets and is not part of a list. */
 function rule(selector: string): string {
 	const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	return new RegExp(`(?:^|\\n)(?<!,\\n)${escaped} \\{([^}]*)\\}`).exec(styles)?.[1] ?? "";

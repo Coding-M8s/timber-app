@@ -1,0 +1,12 @@
+/* The window's frame (App.tsx), and what shows when the interface cannot start (main.tsx). */
+.fatal {
+	margin: 0;
+	padding: 24px;
+	color: var(--text-2);
+}
+
+.app {
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+}

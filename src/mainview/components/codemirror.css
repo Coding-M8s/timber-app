@@ -1,0 +1,72 @@
+/*
+ * The text editor's look (TextEditor.tsx) over CodeMirror's own styles, which
+ * CodeMirror puts on the page outside every layer. A rule in a layer would lose
+ * to them whatever its specificity, so styles.css imports this file without one.
+ */
+.text-editor-host .cm-editor {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 100%;
+	background: transparent;
+	color: var(--text);
+}
+
+/* No ring around the editor, for Edit and for Markdown's Source: the caret and its marked line show where typing goes. CodeMirror would draw its own dotted one. */
+.text-editor-host .cm-editor.cm-focused {
+	outline: none;
+}
+
+.text-editor-host .cm-scroller {
+	font-family: inherit;
+	line-height: 1.5;
+}
+
+.text-editor-host .cm-content {
+	padding: 8px 0 12px;
+	caret-color: var(--text);
+}
+
+.text-editor-host .cm-cursor {
+	border-left-color: var(--text);
+}
+
+.text-editor-host .cm-gutters {
+	border-right: 1px solid var(--line);
+	background: transparent;
+	color: var(--text-3);
+}
+
+.text-editor-host .cm-lineNumbers .cm-gutterElement {
+	padding: 0 1.5ch 0 1ch;
+}
+
+.text-editor-host .cm-activeLine,
+.text-editor-host .cm-activeLineGutter {
+	background: var(--fill-hover);
+}
+
+.text-editor-host .cm-selectionBackground,
+.text-editor-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+	background: var(--fill-selected);
+}
+
+/* Every match is marked; the one selected stands out, even while the search field has the keyboard. */
+.text-editor-host .cm-searchMatch {
+	background: var(--fill-strong);
+	outline: 1px solid var(--modified);
+}
+
+.text-editor-host .cm-searchMatch-selected {
+	background: var(--fill-selected);
+	outline: 2px solid var(--focus);
+}
+
+.text-editor-host .cm-panels {
+	background: var(--bg-main);
+	color: var(--text);
+	font-family: var(--font-ui);
+}
+
+.text-editor-host .cm-panels-top {
+	border-bottom: 1px solid var(--line);
+}

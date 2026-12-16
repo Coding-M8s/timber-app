@@ -12,6 +12,7 @@ import { SETTINGS_SECTION_LABELS, TIMBER_SETTINGS_SECTIONS } from "../src/mainvi
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { APP_DESCRIPTION, APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../src/shared/app-info";
+import { desktopStyles } from "./support/desktop-styles";
 
 const root = resolve(import.meta.dirname, "..");
 const at = (...parts: string[]) => resolve(root, ...parts);
@@ -96,7 +97,8 @@ describe("the app icons", () => {
 });
 
 describe("the bundled fonts", () => {
-	const styles = text("src/mainview/styles.css");
+	// Every file styles.css imports is a local one, inlined here, so an @import left over would be one from elsewhere.
+	const styles = desktopStyles();
 	const faces = [...styles.matchAll(/@font-face\s*\{[^}]*\}/g)].map(match => match[0]);
 
 	test("Geist and Geist Mono each come from a file in the repository", () => {
@@ -221,7 +223,7 @@ describe("About", () => {
 	});
 
 	test("has no subtitle of its own and no negative margin on its text", () => {
-		const styles = text("src/mainview/styles.css");
+		const styles = desktopStyles();
 		expect(styles).not.toContain("about-subtitle");
 		const rule = /\n\.about-text \{([^}]*)\}/.exec(styles)![1]!;
 		expect(rule).toContain("margin: 0;");

@@ -4,7 +4,7 @@
  * worktree is for on a sidebar row. Its words say it, so it is never told by
  * color alone. Not a button, but on the desktop a click on it shows the
  * worktree's Review tab (issue 745), as a click on an agent's mark shows its
- * session; on the phone it selects the row, as anywhere on the line. The desktop (src/mainview/stylesheets.ts) and the phone page
+ * session; on the phone it selects the row, as anywhere on the line. The desktop (src/mainview/styles.css) and the phone page
  * (src/phone/main.tsx) both load this file.
  */
 .row-new-review {

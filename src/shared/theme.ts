@@ -18,7 +18,8 @@ export type Appearance = typeof APPEARANCES[number];
 
 /**
  * The interface's colors, each with the CSS custom property the stylesheet
- * uses for it. Every color in `src/mainview/styles.css` is one of these.
+ * uses for it. Every color in the desktop's stylesheets (`src/mainview/styles.css`
+ * and the files it imports) is one of these.
  */
 export const UI_COLOR_PROPERTIES = {
 	/** Behind everything: the title bar and the sidebar. */
