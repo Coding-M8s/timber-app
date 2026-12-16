@@ -17,6 +17,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
+- **Contract suite.** A set of tests in tests/engine-contract/suites/ that
+  takes an engine factory and runs the same cases against the mock engine
+  and the main process's engine, on a temporary real repository (the
+  scene), so a test on the mock is known to hold for the app too. The main
+  process's side is `createEngineCore` in src/bun/engine-core.ts.
 - **Default agent.** The agent that starts when nothing picked or named one:
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and

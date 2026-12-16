@@ -113,6 +113,7 @@ import { applyWindowIcon, windowIconFile } from "./window-icon";
 import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
+import { createEngineCore } from "./engine-core";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -231,6 +232,8 @@ const watcher = createRepositoryWatcher({ onChange: heard });
 const configuredBase = createConfiguredBaseReader();
 // Whether background fetching is on, as last configured: the app's copies of reviews count only then.
 let backgroundFetching = false;
+// The listings, the repository list, the file changes and their writes, and the terminals below are built again by the
+// engine contract suites (tests/engine-contract/engines.ts): change both.
 const listings = createRecentListings(createRepositoryReader(() => timber.current(), process.env, configuredBase, undefined, () => backgroundFetching), { listing: pace.listing, watching: path => watcher.watching(path) });
 const repositories = createRepositoryList({ settingsFile, settings, pickFolder, reader: listings });
 const sidebarIcons = createSidebarIcons({ settings, pickFile });
@@ -478,7 +481,7 @@ function marked(repository: Repository, marks: ForcePushMarks[string] | undefine
 async function listMarkedRepositories(): Promise<Repository[]> {
 	const marks = fetcher.allMarks();
 	const tagMark = sidebarTags.mark();
-	const listed = await repositories.list();
+	const listed = await core.listRepositories();
 	// The tags of worktrees this listing no longer names go before it answers, so the window never shows one on a new worktree at the same path.
 	await sidebarTags.forgetRemoved(listed, tagMark);
 	return listed.map(repository => marked(repository, marks[repository.path]));
@@ -488,7 +491,7 @@ async function listMarkedRepositories(): Promise<Repository[]> {
 async function loadMarkedRepository(path: string): Promise<Repository | null> {
 	const marks = fetcher.marks(path);
 	const tagMark = sidebarTags.mark();
-	const repository = await repositories.reload(path);
+	const repository = await core.loadRepository(path);
 	if (repository) await sidebarTags.forgetRemoved([repository], tagMark);
 	return repository && marked(repository, marks);
 }
@@ -879,6 +882,8 @@ const terminals = createTerminalSessions({
 		if (notice !== null) void phonePush.notify(notice, "bell").catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
 	},
 });
+// The requests answered from these parts alone, as the engine contract suites check them (see ./engine-core.ts).
+const core = createEngineCore({ repositories, fileChanges, terminals });
 // An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
 // No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
 const typedWatch = createTypedWatch({
@@ -1050,7 +1055,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
 			loadRepository: ([path]) => loadMarkedRepository(path),
 			// Read-only, and still only for a repository the app lists.
-			listBranches: async ([repository]) => await repositories.includes(repository) ? readBranches(repository) : null,
+			listBranches: ([repository]) => core.listBranches(repository),
 			// What these answer holds what the command printed, which is private: never log it.
 			newWorktree: ([request]) => worktrees.create(request),
 			openWorktree: ([request]) => worktrees.open(request),
@@ -1231,13 +1236,13 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Removes a worktree. Only ever with a preview that `previewDone` handed out (see ./done.ts).
 			applyDone: ([request]) => done.apply(request),
 			// Read-only Git, only in a worktree Timber lists (see ./file-changes.ts). A diff holds file contents: never log it.
-			readFileChanges: ([request]) => fileChanges.read(request),
+			readFileChanges: ([request]) => core.readFileChanges(request),
 			readFileDiff: ([request]) => fileChanges.diff(request),
 			// The text of a file of that list, for the unchanged lines of its diff, never any other file (see ./changed-file.ts).
 			readChangedFile: ([request]) => fileChanges.readChangedFile(request),
 			// The app's own index writes, only with paths from the status read again (see ./file-changes.ts and ./git-writes.ts).
-			stageFiles: ([request]) => fileChanges.stage(request),
-			unstageFiles: ([request]) => fileChanges.unstage(request),
+			stageFiles: ([request]) => core.stageFiles(request),
+			unstageFiles: ([request]) => core.unstageFiles(request),
 			discardFiles: ([request]) => fileChanges.discard(request),
 			commitStaged: ([request]) => fileChanges.commit(request),
 			// Runs the agent picked in the saved Settings, never one the window names. It holds file contents: never log it (see ./generate-text.ts).
@@ -1263,7 +1268,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listChops: ([request]) => chops.list(request),
 			// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
 			runChop: ([request]) => chops.run(request),
-			listTerminals: () => terminals.list(),
+			listTerminals: () => core.listTerminals(),
 			// Answered once per run, so a reloaded window shows no sleeping chip twice. Each chip starts with openTerminal, when it is shown, which checks it.
 			takeSavedSessions: async () => {
 				// A host slow to say hello has the sessions already: they are taken over first, so no saved one starts a second time.
@@ -1289,7 +1294,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			async openTerminal([request]) {
 				// What came of opening a saved session again tells the quit save whether to keep the saved one.
 				try {
-					const result = await terminals.open(request);
+					const result = await core.openTerminal(request);
 					sessionLayout.restored(request.restore, result.outcome);
 					return result;
 				} catch (error) {
@@ -1297,9 +1302,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 					throw error;
 				}
 			},
-			readTerminal: ([id]) => terminals.read(id),
-			renameTerminal: ([id, name]) => terminals.rename(id, name),
-			closeTerminal: ([id]) => terminals.close(id),
+			readTerminal: ([id]) => core.readTerminal(id),
+			renameTerminal: ([id, name]) => core.renameTerminal(id, name),
+			closeTerminal: ([id]) => core.closeTerminal(id),
 			confirmQuit: async ([options]) => {
 				await quitGuard.confirm(options?.stopKept === true ? { stopKept: true } : undefined);
 			},

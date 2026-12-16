@@ -200,12 +200,13 @@ The machine, which stays in the main process whatever is decided:
 
 The time box left these open:
 
-- **A contract suite across both engines.** One table of scenarios (open an
-  agent, it ends and goes on as a shell, sleep refused, quit save, restore
-  miss), a thin driver for each engine, and assertions on the
-  `TerminalSession` records and results. It would catch drift without
-  moving code. Its cost, mainly a common driver over the mock's controls
-  and the tests' fake pseudo terminal, was not sized.
+- **A contract suite across both engines.** Started in issue 927:
+  tests/engine-contract/suites/terminals.ts opens, reads, renames, and
+  closes a shell on both engines and compares the `TerminalSession`
+  records. The scenarios named here (an agent that ends and goes on as a
+  shell, sleep refused, quit save, restore miss) are not in it yet: they
+  need a driver over the mock's controls and an agent both engines can
+  start.
 - Whether the session host (`session-host-alerts.ts`) should call the
   same shared decisions as the other two.
 - Whether the main process's timers (prompt, chop, flush, probe rate) are
