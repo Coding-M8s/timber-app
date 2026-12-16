@@ -35,6 +35,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 import { type HomeView, WorkspaceScreen } from "./screens/WorkspaceScreen";
 import { LEFT_NOTE, NOT_KEPT_NOTE, type Offered, appOpening, emptyWhy, refusedWhy } from "./home-screen";
 import { useHomeScreen } from "./use-home-screen";
+import { startBaseOf } from "./action-plan";
 import { createSetupWaits } from "./setup-waits";
 import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
 import { IssuesScreen } from "./screens/IssuesScreen";
@@ -112,8 +113,10 @@ type Screen =
 	 * New worktree in a repository, by path, opened from the + on its header on Workspace. With `workflow`, opened from
 	 * the Workflows view of the worktree `from`, by id: that workflow is picked, and Back goes there (issue 918).
 	 * `issue` is the selector of the issue Start work chose: Name starts with it, and Back goes to the issues (issue 919).
+	 * With `base`, opened from the Branch sheet of the worktree `from` to start a new branch from it: Start from holds
+	 * `base`, and Back goes to that worktree and the session `session` whose terminal was open (issue 820).
 	 */
-	| { name: "new-worktree"; repository: string; workflow?: string; from?: string; issue?: string | undefined }
+	| { name: "new-worktree"; repository: string; workflow?: string; from?: string; issue?: string | undefined; base?: string | undefined; session?: string | undefined }
 	/** A repository's issues (issue 919), by path, opened from its header on Workspace. */
 	| { name: "issues"; repository: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
@@ -882,7 +885,7 @@ function worktreeScreen({ phone, platform, appearance, reload, looked }: ScreenV
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, setupWaits, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session })} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -890,9 +893,12 @@ function applySession({ setWorkspace }: PhoneState, session: TerminalSession) {
 	setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, { id: session.id, session }) }));
 }
 
-/** Where Back from New worktree goes: the Workflows view it came from (issue 918), the issues Start work came from (issue 919), or Workspace. */
+/**
+ * Where Back from New worktree goes: the worktree whose Branch sheet it came from, on the session that was open (issue
+ * 820), the Workflows view it came from (issue 918), the issues Start work came from (issue 919), or Workspace.
+ */
 function newWorktreeBack(screen: Extract<Screen, { name: "new-worktree" }>): Screen {
-	if (screen.from !== undefined) return { name: "worktree", id: screen.from, tab: "workflows" };
+	if (screen.from !== undefined) return { name: "worktree", id: screen.from, ...(screen.base === undefined ? { tab: "workflows" } : { session: screen.session }) };
 	if (screen.issue !== undefined) return { name: "issues", repository: screen.repository };
 	return { name: "workspace" };
 }
@@ -903,7 +909,7 @@ function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extr
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
 	const { setScreen, setReveal, setupWaits, workspace } = phone;
-	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} startName={screen.issue} onBack={() => setScreen(newWorktreeBack(screen))} onChanged={() => void reload(engine, repository.path)} onDone={run => {
+	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} startName={screen.issue} startBase={screen.base} onBack={() => setScreen(newWorktreeBack(screen))} onChanged={() => void reload(engine, repository.path)} onDone={run => {
 		// A folded repository opens for the new row, which is saved like a tap.
 		if (run.made !== null) changeFolds(phone, platform, paths => openFolded(paths, repository.path));
 		setReveal(run.made);

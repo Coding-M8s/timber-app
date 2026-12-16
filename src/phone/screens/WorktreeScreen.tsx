@@ -70,6 +70,8 @@ export interface WorktreeScreenProps {
 	onReload: () => void;
 	/** A session the start sheet or another sheet started, to put in the page's list. The screen opens its terminal. */
 	onSession: (session: TerminalSession) => void;
+	/** Start a new branch from this worktree's, on the New worktree screen (issue 820). `session` is the one whose terminal was open, to come back to. */
+	onNewBranch: (session: string | undefined) => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
 	pullRequests?: PullRequestList | undefined;
 	/** An agent that waits for setup started here (issue 918): the page keeps the wait. */
@@ -90,12 +92,12 @@ export interface WorktreeScreenProps {
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
  * read-only diff of each file, and Commit with Pull and Push (issue 454), and Files, a tree with a search by
  * name and a preview of each file (issue 822), which can be edited and saved (issue 823). The Sessions tab's plus opens the start sheet (issue 950), and the header's
- * Branch button opens Rebase and Open pull request (issue 807), over the Terminal screen too. Each session has an x
+ * Branch button opens Rebase, New branch (issue 820), and Open pull request (issue 807), over the Terminal screen too. Each session has an x
  * that closes it, after a question when it runs (issue 813). A session closed while open here goes back to the list
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onWaiting, onNewWorktree, pullRequests, recentFiles, drafts } = props;
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onNewBranch, onWaiting, onNewWorktree, pullRequests, recentFiles, drafts } = props;
 	const { place, start } = useStart(props);
 	const [tab, setTab] = useState<WorktreeTab>(start.tab);
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(sessions, start.session, onSession, place);
@@ -132,7 +134,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 					{views.sheet}
 				</main>
 			)}
-			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onReload={onReload} />
+			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} />
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);

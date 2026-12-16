@@ -7,6 +7,7 @@ import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/b
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { setupCommandFor } from "../src/phone/action-plan";
+import { RESOLVE_YOURSELF_STEPS } from "../src/mainview/rebase-format";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
@@ -94,6 +95,8 @@ async function openNewWorktree(): Promise<PhonePage> {
 }
 
 const BRANCH = "feat/github-issue-lookup";
+/** A worktree with no changes, which the mock Timber rebases. */
+const CLEAN = "fix/macos-portability";
 const sheetOpen = (name: string) => phone!.until(`document.querySelector("[data-sheet=${name}]")`, `the ${name} sheet opened`);
 const noSheet = () => phone!.until(`!document.querySelector("[data-sheet]")`, "the sheet closed");
 /** Opens the Branch sheet with the Branch button of the screen shown. */
@@ -193,7 +196,7 @@ test.skipIf(browserPath === null)("with no session open the plus is large in the
 	await page.until(`document.querySelector("[data-sheet=start]")`, "the start sheet opened");
 });
 
-test.skipIf(browserPath === null)("the Branch button on the Worktree header opens the Branch sheet with exactly Rebase and Open pull request, and Cancel and a tap on the backdrop close it", async () => {
+test.skipIf(browserPath === null)("the Branch button on the Worktree header opens the Branch sheet with exactly Rebase, New branch and Open pull request, and Cancel and a tap on the backdrop close it", async () => {
 	const page = await openSessions(BRANCH);
 	// The button keeps its line: the plain icon buttons have none.
 	expect(await style(".branch-button")).toMatchObject({ height: "36px", border: "1px" });
@@ -201,7 +204,7 @@ test.skipIf(browserPath === null)("the Branch button on the Worktree header open
 	expect(await text(".sheet-title")).toBe("Branch");
 	expect(await phone!.evaluate(`document.querySelector("[data-sheet=branch] .sheet").getAttribute("aria-label")`)).toBe("Branch");
 	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-sheet=branch] [data-action-row]")].map(row => [row.dataset.actionRow, row.querySelector(".row-name").textContent, row.getBoundingClientRect().height >= 44])`)).toEqual([
-		["rebase", "Rebase onto origin/main", true], ["pull-request", "Open pull request…", true],
+		["rebase", "Rebase…", true], ["new-branch", "New branch from this one…", true], ["pull-request", "Open pull request…", true],
 	]);
 	await page.tap("[data-sheet=branch] [data-action=cancel]");
 	await noSheet();
@@ -219,8 +222,10 @@ test.skipIf(browserPath === null)("Rebase from the Branch sheet shows its comman
 	await sheetOpen("rebase");
 	// The Rebase sheet replaces the Branch sheet; a tap on its backdrop does not close it.
 	expect(await phone!.evaluate(`document.querySelectorAll("[data-sheet]").length`)).toBe(1);
-	expect(await text(".sheet-title")).toMatch(/^Rebase .* onto origin\/main$/);
-	expect(await text("[data-commands=sheet]")).toBe(`timber rebase --result-file <temporary file> -- ${worktreeAt(BRANCH).path}`);
+	expect(await text(".sheet-title")).toBe(`Rebase ${BRANCH}`);
+	// Onto starts as the saved base, which the command passes, as in the desktop's dialog (issue 820).
+	expect(await phone!.evaluate(`document.querySelector("[data-field=onto] input").value`)).toBe("origin/main");
+	expect(await text("[data-commands=sheet]")).toBe(`timber rebase --base origin/main --result-file <temporary file> -- ${worktreeAt(BRANCH).path}`);
 	expect(await style(".sheet")).toMatchObject({ radius: "16px" });
 	await phone!.evaluate(`document.querySelector("[data-sheet=rebase]").click()`);
 	expect(await phone!.evaluate(`document.querySelector("[data-sheet=rebase]") !== null`)).toBe(true);
@@ -228,6 +233,124 @@ test.skipIf(browserPath === null)("Rebase from the Branch sheet shows its comman
 	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome]")`, "the rebase ended");
 	await page.tap("[data-action=cancel]");
 	await noSheet();
+});
+
+/** The branches Onto lists, the one in the field marked. */
+const ontoRows = () => phone!.evaluate<string[]>(`[...document.querySelectorAll("[data-field=onto] .branch-name")].map(name => name.textContent)`);
+
+test.skipIf(browserPath === null)("Onto offers the saved base first, then the other branches but not its own, each 44px, narrows as it is typed, and a pick goes into the command (issue 820)", async () => {
+	const page = await openSessions(CLEAN);
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=rebase]");
+	await sheetOpen("rebase");
+	await page.until(`document.querySelector("[data-field=onto] .branch-option")`, "the branches showed");
+	const all = await ontoRows();
+	expect(all[0]).toBe("origin/main");
+	// A local branch is listed by its name (issue 855).
+	expect(all).toContain("main");
+	expect(all).not.toContain(CLEAN);
+	expect(await text("[data-field=onto] .branch-option.chosen .branch-kind")).toBe("saved base, remote");
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-field=onto] .branch-option")].every(row => row.getBoundingClientRect().height >= 44)`)).toBe(true);
+	// The list scrolls inside its box, and the sheet stays inside the screen without moving the page.
+	expect(await phone!.evaluate(`(() => { const box = document.querySelector(".sheet").getBoundingClientRect(); return [box.top >= 0, box.bottom <= innerHeight, document.documentElement.scrollHeight <= innerHeight, document.documentElement.scrollWidth <= innerWidth, document.querySelector("[data-field=onto] .branch-list").getBoundingClientRect().height <= 186]; })()`)).toEqual([true, true, true, true, true]);
+
+	await phone!.evaluate(`document.querySelector("[data-field=onto] input").select()`);
+	await page.tap("[data-field=onto] input");
+	await phone!.evaluate(`document.querySelector("[data-field=onto] input").select()`);
+	await page.type("refs/heads/ma");
+	// The list matches the full ref too, and still shows the name.
+	await page.until(`(() => { const names = [...document.querySelectorAll("[data-field=onto] .branch-name")].map(name => name.textContent); return names.length > 0 && names.every(name => name === "main"); })()`, "the list narrowed");
+	await page.tap("[data-field=onto] .branch-option");
+	await page.until(`document.querySelector("[data-commands=sheet]").textContent.includes("--base refs/heads/main ")`, "the command followed the pick");
+	// The field shows the name, marked local, and Timber gets the full ref, as in the desktop's dialog (issue 855).
+	expect(await phone!.evaluate(`[document.querySelector("[data-field=onto] input").value, document.querySelector("[data-field=onto] .branch-input-kind")?.textContent]`)).toEqual(["main", "local"]);
+	// A pick puts the keyboard away, so the command and Run are not under it.
+	expect(await phone!.evaluate(`document.activeElement.tagName`)).toBe("BODY");
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome=done]")`, "the rebase ended");
+	expect(await text("[data-outcome]")).toBe(`Rebased ${CLEAN} onto main`);
+	// Over: Onto is off, and there is no Run.
+	expect(await phone!.evaluate(`[document.querySelector("[data-field=onto]").disabled, document.querySelector("[data-action=run]"), document.querySelector("[data-sheet=rebase] .sheet-note")]`)).toEqual([true, null, null]);
+});
+
+test.skipIf(browserPath === null)("a refused rebase stays in the sheet with Run, and editing Onto takes the refusal away (issue 820)", async () => {
+	// This worktree has changes, so Timber refuses it.
+	const page = await openSessions(BRANCH);
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=rebase]");
+	await sheetOpen("rebase");
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome=refused]")`, "Timber refused");
+	expect(await text("[data-action=run]")).toBe("Run");
+	await page.tap("[data-field=onto] input");
+	await page.type("x");
+	await page.until(`!document.querySelector("[data-outcome]")`, "the refusal went");
+});
+
+/** Makes the demo's next rebase stop on conflicts: its answer is changed as the mock hands it out. */
+const REBASE_CONFLICTS = `(() => {
+	const real = structuredClone;
+	window.structuredClone = value => value && typeof value === "object" && value.outcome === "rebased"
+		? { outcome: "conflicts", base: value.base, baseCommit: null, originalTip: null, baseSaved: true, conflicts: ["src/app.ts"], failure: { command: null, diagnostic: "Timber left it paused.", output: null } }
+		: real(value);
+})()`;
+
+test.skipIf(browserPath === null)("a rebase that stops on conflicts shows only that: the files, what to do next, and a shell, with no Run (issue 820)", async () => {
+	const page = await openSessions(CLEAN);
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=rebase]");
+	await sheetOpen("rebase");
+	await phone!.evaluate(REBASE_CONFLICTS);
+	await tapRun(page);
+	await page.until(`document.querySelector("[data-sheet=rebase] [data-outcome=failed]")`, "the rebase stopped");
+	expect(await text("[data-outcome-title]")).toBe(`Rebase of ${CLEAN} stopped on conflicts`);
+	expect(await text("[data-conflicts]")).toBe("src/app.ts");
+	expect(await text("[data-outcome]")).toContain(RESOLVE_YOURSELF_STEPS);
+	expect(await phone!.evaluate(`["[data-action=run]", "[data-field=onto]", "[data-commands=sheet]"].map(part => document.querySelector(part))`)).toEqual([null, null, null]);
+	expect(await text("[data-sheet=rebase] [data-action=cancel]")).toBe("Close");
+	await page.tap("[data-action=open-shell]");
+	await screen("terminal");
+	await noSheet();
+});
+
+test.skipIf(browserPath === null)("New branch from this one opens New worktree starting from the worktree's branch, Cancel goes back to where it was opened, and Create makes it from there (issue 820)", async () => {
+	const page = await openSessions(BRANCH);
+	const before = await historyLength();
+	const openForm = async (shown: "worktree" | "terminal") => {
+		await openBranch(page, shown);
+		await page.tap("[data-action-row=new-branch]");
+		await screen("new-worktree");
+		await noSheet();
+		expect(await phone!.evaluate(`document.querySelector("[name=base]").value`)).toBe(`refs/heads/${BRANCH}`);
+	};
+	await openForm("worktree");
+	expect(await text("[data-field=base] .field-hint")).toContain("Changes that are not committed stay in that worktree.");
+	// No name yet: Create is off, as on the desktop.
+	expect(await phone!.evaluate(`document.querySelector("[data-action=create]").disabled`)).toBe(true);
+	await page.tap("[data-action=cancel]");
+	await screen("worktree");
+	// The sheet's own history entry went with it.
+	await Bun.sleep(200);
+	expect(await historyLength()).toBe(before + 1);
+
+	await openStart(page);
+	await page.tap("[data-action-row=shell]");
+	await screen("terminal");
+	const session = await phone!.evaluate<string>(`document.querySelector("[data-screen=terminal]").dataset.session`);
+	await openForm("terminal");
+	await page.tap("[data-action=cancel]");
+	await screen("terminal");
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=terminal]").dataset.session`)).toBe(session);
+
+	await openForm("terminal");
+	await page.tap("[data-field=name] input");
+	await page.type("feat/stacked");
+	await page.until(`document.querySelector("[data-commands=new]").textContent.includes("feat/stacked")`, "the command followed the name");
+	expect(await text("[data-commands=new]")).toBe(`timber new --base refs/heads/${BRANCH} --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/stacked`);
+	await page.tap("[data-start=none]");
+	await page.tap("[data-action=create]");
+	await screen("workspace");
+	await page.until(`document.querySelector("[data-worktree][data-path*='feat-stacked'], [data-worktree][data-path*='feat/stacked']")`, "the new branch's worktree showed");
 });
 
 test.skipIf(browserPath === null)("Open pull request from the Branch sheet starts with the last commit's subject, shows the command, and links the new pull request in a new tab", async () => {

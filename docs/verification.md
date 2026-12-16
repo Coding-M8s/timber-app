@@ -16733,3 +16733,36 @@ Xvfb 21.1.12, both unpacked from their packages with `apt-get download`
   connection log's removed-phone test now waits for "Live" after Workspace
   shows, since an iPhone tab loads once more after pairing; in CI it read the
   label before that. Not run: the full suite, a real iPhone.
+
+## Phone: rebase onto any base, and a new branch (issue 820)
+
+Run on Linux x64 with the installed Timber 0.5.2, on 2026-12-16:
+
+- `bun run test tests/phone-action-params.test.ts tests/phone-action-plan.test.ts
+  tests/phone-action-screens.test.tsx tests/phone-start-from.test.tsx
+  tests/phone-handlers.test.ts tests/phone-protocol.test.ts
+  tests/phone-writes.test.ts tests/phone-bridge.test.ts
+  tests/phone-commit-screens.test.tsx tests/rebase-dialog.test.tsx
+  tests/rebase-result.test.tsx`: 317 pass, 0 fail. Among them, on a real
+  temporary repository: a new branch starts from another worktree's branch, a
+  rebase moves it onto the base named, and one that conflicts is left paused
+  with its file listed.
+- `bun scripts/test.ts --timeout=60000 tests/phone-action-screens.test.tsx
+  tests/phone-actions-browser.test.ts
+  tests/phone-new-worktree-sources-browser.test.ts
+  tests/phone-field-size-browser.test.ts tests/phone-sideways-browser.test.ts
+  tests/rebase-dialog-browser.test.ts`, in headless Chrome: 64 pass, 0 fail.
+- By hand, in a temporary repository: `timber new --base` and `timber rebase
+  --base` followed by `--resolve`, `-x`, `--help`, or `--assign` read it as the
+  base and refused it, so a base that starts with a dash is never an option.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` (no introduced issues) passed.
+- After a rebase on 2026-12-19, with Onto moved to the desktop's `BaseField`
+  (issue 855): `bun run typecheck`, `bun run check:fallow:quick`, and the
+  Fallow audit passed, and `bun run test` one worker at a time on
+  phone-action-plan, phone-action-params, phone-action-screens,
+  phone-start-from, phone-commit-screens, phone-bridge, phone-handlers,
+  phone-writes, rebase-result, rebase-dialog, and, in headless Chrome,
+  phone-actions-browser, phone-field-size-browser, and
+  phone-sideways-browser: 0 fail.
+- Not tried: a real phone, macOS, Windows, and the full suite.

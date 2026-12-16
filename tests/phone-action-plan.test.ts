@@ -1,21 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import type { TerminalChange, TerminalSession } from "../src/shared/terminal";
-import type { Worktree, WorktreeCommandResult } from "../src/shared/model";
+import type { BranchSuggestion, Worktree, WorktreeCommandResult } from "../src/shared/model";
 import type { CreatePullRequestResult } from "../src/shared/timber-pr";
 import type { RebaseResult } from "../src/shared/timber-rebase";
 import { STARTS_BESIDE, type SetupWait } from "../src/shared/setup-wait";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { type NewBranchFields, shownCommand } from "../src/mainview/components/worktree-modes/new-branch-model";
+import { initialOnto, NO_BASE, rebaseBases, typedBase } from "../src/shared/rebase-command";
+import { rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
 import { openWorktreeArguments } from "../src/shared/worktree-commands";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import { setupCommand as desktopSetupCommand } from "../src/mainview/components/worktree-modes/agent-choice";
 import { pullRequestCommandFor } from "../src/mainview/pull-request-create-format";
 import { RUN_GUARD_MS, runTooSoon } from "../src/phone/run-guard";
 import { RUN_SETUP_FOLDER_MISSING, describeAgentHeldBack } from "../src/mainview/setup-format";
-import { REBASE_DIRTY_NOTE, REBASE_FOLDER_MISSING, REBASE_REWRITES } from "../src/mainview/rebase-format";
+import { REBASE_FOLDER_MISSING, REBASE_REWRITES, RESOLVE_YOURSELF_STEPS, describeDirty, ontoBases } from "../src/mainview/rebase-format";
 import {
 	PULL_REQUEST_TOO_LARGE, branchSheetRows, hasName, defaultStart, keptStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
-	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, startSession, startOfRow, setupRow, commandBlocker, NO_AGENT_FOUND, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
+	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseSheet, rebaseTitle, shownRebaseTitle, startBaseOf, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, startSession, startOfRow, setupRow, commandBlocker, NO_AGENT_FOUND, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
 } from "../src/phone/action-plan";
 
 const repository = sampleRepositories[0]!;
@@ -387,19 +389,27 @@ describe("watching a session and following setup", () => {
 describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 807)", () => {
 	const starts = { agents: [{ name: "Codex", program: "codex" as const }, { name: "Mine", program: null }], multiplexers: ["tmux"] };
 
-	test("the start sheet has Terminal, Run setup apart, and Branch has Rebase, naming the saved base, and Open pull request", () => {
+	test("the start sheet has Terminal, Run setup apart, and Branch has Rebase, New branch, and Open pull request", () => {
 		expect(startRows(assigned).map(row => [row.id, row.label, row.blocker, row.look])).toEqual([["shell", "Terminal", null, { kind: "shell" }]]);
 		expect(setupRow(assigned)).toEqual({ id: "setup", label: "Run setup", blocker: null });
-		expect(branchSheetRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["rebase", "Rebase onto origin/main", null], ["pull-request", "Open pull request…", null]]);
-		expect(rebaseLabel({ ...assigned, base: { kind: "unassigned" } })).toBe("Rebase…");
+		expect(branchSheetRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["rebase", "Rebase…", null], ["new-branch", "New branch from this one…", null], ["pull-request", "Open pull request…", null]]);
 	});
 
-	test("a local saved base is named by its branch, or by its full ref when the name could be read as a remote branch", () => {
+	test("a local saved base is named by its branch in Onto, or by its full ref when the name could be read as a remote branch, and Timber gets its full ref", () => {
 		const local = { ...assigned, base: { kind: "assigned" as const, ref: "refs/heads/main" } };
-		expect(rebaseLabel(local, ["origin"])).toBe("Rebase onto main");
-		expect(branchSheetRows(local, ["origin"])[0]!.label).toBe("Rebase onto main");
-		expect(rebaseLabel({ ...assigned, base: { kind: "assigned", ref: "refs/heads/origin/main" } }, ["origin"])).toBe("Rebase onto refs/heads/origin/main");
-		expect(rebaseSheet("/work/timber", local, ["origin"]).title).toMatch(/ onto main$/);
+		const sheet = rebaseSheet("/work/timber", local, initialOnto(local.base, ["origin"]), undefined, ["origin"]);
+		expect(initialOnto(local.base, ["origin"])).toEqual({ text: "main", local: "refs/heads/main" });
+		expect(sheet.request.onto).toBe("refs/heads/main");
+		expect(sheet.notes.join(" ")).toContain(" main");
+		expect(sheet.notes.join(" ")).not.toContain("refs/heads/main");
+		expect(initialOnto({ kind: "assigned", ref: "refs/heads/origin/main" }, ["origin"]).text).toBe("refs/heads/origin/main");
+	});
+
+	test("a new branch starts from the worktree's branch as a local ref, its commit on a detached HEAD, and Timber's base while it has no commit (issue 820)", () => {
+		const head = "a".repeat(40);
+		expect(startBaseOf({ branch: "feat/x", head })).toBe("refs/heads/feat/x");
+		expect(startBaseOf({ branch: null, head })).toBe(head);
+		expect(startBaseOf({ branch: "main", head: null })).toBe("");
 	});
 
 	test("each found agent follows Terminal with its icon, in the order given, then each saved multiplexer, as the desktop's + lists them", () => {
@@ -450,7 +460,7 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 		expect(setupRow(gone).blocker).toBe(RUN_SETUP_FOLDER_MISSING);
 		expect(commandBlocker(gone)).toBe("The worktree's folder is missing.");
 		expect(commandBlocker(assigned)).toBeNull();
-		expect(branchSheetRows(gone).map(row => row.blocker)).toEqual([REBASE_FOLDER_MISSING, "The worktree's folder is missing."]);
+		expect(branchSheetRows(gone).map(row => row.blocker)).toEqual([REBASE_FOLDER_MISSING, null, "The worktree's folder is missing."]);
 	});
 
 	test("Run setup shows its command and is off without the folder", () => {
@@ -467,15 +477,45 @@ describe("Run just after a sheet drew (issue 807)", () => {
 });
 
 describe("the Rebase sheet", () => {
-	test("names the base, warns of the rewrite, and the dirty note only with local changes", () => {
-		const clean = { ...assigned, changes: { kind: "known", modified: [], untracked: [] } } as unknown as Worktree;
+	const branches: BranchSuggestion[] = [{ kind: "local", selector: "main" }, { kind: "local", selector: assigned.branch! }, { kind: "remote", selector: "origin/main" }];
+	const clean = { ...assigned, changes: { kind: "known", modified: [], untracked: [] } } as unknown as Worktree;
+
+	test("Onto lists the desktop's bases, each in the form Timber takes, without the worktree's own branch (issue 820)", () => {
+		const desktop = ontoBases(clean, rebaseBases(branches));
+		expect(rebaseSheet(repository.path, clean, NO_BASE, branches).bases).toEqual(desktop);
+		expect(desktop!.map(each => each.selector)).toEqual(["refs/heads/main", "origin/main"]);
+		expect(rebaseSheet(repository.path, clean, NO_BASE, undefined).bases).toBeUndefined();
+		expect(rebaseSheet(repository.path, clean, NO_BASE, null).bases).toBeNull();
+	});
+
+	test("the command is the desktop dialog's for the same Onto, and the request is what it shows (issue 820)", () => {
+		for (const [typed, onto] of [["", null], ["  ", null], ["origin/main", "origin/main"], [" refs/heads/main ", "refs/heads/main"], ["a".repeat(40), "a".repeat(40)]] as const) {
+			const sheet = rebaseSheet(repository.path, clean, typedBase(typed), branches);
+			expect(sheet.command).toBe(rebaseResultCommandFor(clean.path, typedBase(typed)));
+			expect(sheet.request).toEqual({ repository: repository.path, worktree: clean.path, onto });
+		}
+	});
+
+	test("the title names the branch Run would rebase, and the one that was rebased while it runs and once it is over", () => {
+		const ended = (tone: "done" | "refused" | "failed", shell = false) => ({ tone, title: null, text: "", files: [], link: null, shell });
+		const shown = (running: boolean, outcome: Parameters<typeof shownRebaseTitle>[3]) => shownRebaseTitle("Rebase now", "Rebase at-run", running, outcome);
+		// Another branch can be checked out under the open sheet, before Run and after a run that can be tried again.
+		expect([shown(false, null), shown(false, ended("refused")), shown(false, ended("failed"))]).toEqual(["Rebase now", "Rebase now", "Rebase now"]);
+		// A paused rebase detaches HEAD, so the worktree no longer has the branch's name.
+		expect([shown(true, null), shown(false, ended("done")), shown(false, ended("failed", true))]).toEqual(["Rebase at-run", "Rebase at-run", "Rebase at-run"]);
+	});
+
+	test("the title names the worktree, the notes say what it does and warn, and the dirty note shows only with local changes", () => {
 		const dirty = { ...assigned, changes: { kind: "known", modified: ["a"], untracked: [] } } as unknown as Worktree;
-		expect(rebaseSheet(repository.path, clean)).toMatchObject({ title: expect.stringMatching(/^Rebase .* onto origin\/main$/), notes: [REBASE_REWRITES], blocker: null });
-		expect(rebaseSheet(repository.path, dirty).notes).toEqual([REBASE_REWRITES, REBASE_DIRTY_NOTE]);
-		expect(rebaseSheet(repository.path, { ...clean, base: { kind: "unassigned" } }).title).not.toContain(" onto ");
-		expect(rebaseSheet(repository.path, clean).request).toEqual({ repository: repository.path, worktree: clean.path, onto: null });
-		expect(rebaseSheet(repository.path, clean).command).toContain(`rebase --result-file <temporary file> -- ${clean.path}`);
-		expect(rebaseSheet(repository.path, { ...clean, pathExists: false }).blocker).toBe(REBASE_FOLDER_MISSING);
+		expect(rebaseTitle(clean)).toBe(`Rebase ${clean.branch}`);
+		// A local main picked from the list: shown as main, given to Timber as refs/heads/main (issue 855).
+		const sheet = rebaseSheet(repository.path, clean, { text: "main", local: "refs/heads/main" }, branches);
+		expect(sheet.request.onto).toBe("refs/heads/main");
+		expect(sheet).toMatchObject({ notes: ["Moves this branch's commits on top of main."], blocker: null });
+		expect(sheet.ontoNotes).toEqual(["Timber saves it as this worktree's base for next time.", REBASE_REWRITES]);
+		expect(rebaseSheet(repository.path, dirty, NO_BASE, branches).notes[0]).toBe(describeDirty(dirty)!);
+		expect(rebaseSheet(repository.path, { ...clean, base: { kind: "invalid", reason: "malformed" } } as Worktree, NO_BASE, branches).notes[0]).toContain("cannot use it");
+		expect(rebaseSheet(repository.path, { ...clean, pathExists: false }, NO_BASE, branches).blocker).toBe(REBASE_FOLDER_MISSING);
 	});
 
 	const run = (result: RebaseResult | Error) => runRebase({ rebaseWorktree: async () => { if (result instanceof Error) throw result; return result; } }, assigned, { repository: repository.path, worktree: assigned.path, onto: null });
@@ -489,6 +529,8 @@ describe("the Rebase sheet", () => {
 		const told = await run({ outcome: "conflicts", base: "refs/remotes/origin/main", baseCommit: null, originalTip: null, baseSaved: true, conflicts: ["a.ts", "b.ts"], failure });
 		expect(told).toMatchObject({ tone: "failed", files: ["a.ts", "b.ts"], shell: true, title: expect.stringContaining("stopped on conflicts") });
 		expect(told.text).toContain("origin/main");
+		// What to do next, in the words of the desktop's dialog (issue 820).
+		expect(told.text).toContain(RESOLVE_YOURSELF_STEPS);
 	});
 
 	test("a refusal, a failure, a run that never started, and no answer each say their own words", async () => {

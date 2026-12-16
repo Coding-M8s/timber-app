@@ -763,9 +763,9 @@ first.
 The phone can now start a shell, run setup, rebase, and open a pull request.
 Since issue 950 a shell, each saved agent, each saved multiplexer, a typed
 command, and Run setup are in the start sheet behind the Sessions tab's plus
-(see "Issue 950" below); since issue 807 there are "Rebase onto <base>" (the
-worktree's saved base, or "Rebase…" when none is saved) and "Open pull
-request…" in the Branch sheet; each is a row at least 44px high.
+(see "Issue 950" below); since issue 807 there are "Rebase…" and "Open pull
+request…" in the Branch sheet, with "New branch from this one…" since issue
+820; each is a row at least 44px high.
 Everything runs through Timber with the desktop's own handlers, and every
 action that runs a Timber command shows it first, from the shared builders
 (`describeTimberCommand` with `newWorktreeArguments`,
@@ -776,7 +776,7 @@ No command text is written in `src/phone/`. The pure plan is
 - **What a phone may send.** `src/shared/phone/action-params.ts` accepts
   exactly one shape for each call and refuses any other key with a reason,
   before the handler runs. `newWorktree` is the repository, a name of at most
-  1000 characters, and `base: null`, with a `workflow` or none: no branch, issue assignment, or
+  1000 characters, and a base (null for Timber's own; see "Issue 820"), with a `workflow` or none: no branch, issue assignment, or
   closed issue. From an issue (issue 821) the name is the issue's own, such as
   `github:42`; the request does not change. `openTerminal` is the repository and worktree at 80x24 with
   either nothing (a shell), `agent` (the name of an agent saved in Settings),
@@ -788,8 +788,8 @@ No command text is written in `src/phone/`. The pure plan is
   `OpenTerminalRequest`, among them `arenaAttempt`, `resume`, `restore`, and
   `review`, is refused, and so is more than one of `agent`, `multiplexer`,
   `command`, `timberWorktreeSetup`, and `workflowAgent`, and `override` and
-  `prompt` in `workflowAgent`. `rebaseWorktree` is onto the saved base only
-  (`onto: null`). `createPullRequest` has no reviewers, a title of at most
+  `prompt` in `workflowAgent`. `rebaseWorktree` is onto the base named, or
+  Timber's choice (`onto: null`). `createPullRequest` has no reviewers, a title of at most
   1000 characters and a description of at most 16,000.
   `tests/phone-action-params.test.ts` goes through every other key.
 - **What the phone learns.** `listStartableAgents` answers the names of the
@@ -843,11 +843,9 @@ No command text is written in `src/phone/`. The pure plan is
 - **Terminal** (once "Open a shell") opens a shell at 80x24 and goes to its terminal. **Run
   setup** shows its command and note, as the desktop's dialog does, and Run
   opens the setup terminal.
-- **Rebase** opens a sheet titled "Rebase <worktree> onto <base>" with the
-  general notes (the rewrite warning, and the one for local changes), the
-  command, and Run, then how it ended in the desktop's words. A rebase stopped
-  on a conflict says so, lists the files, and offers "Open a shell" to finish
-  it there.
+- **Rebase** opens a sheet titled "Rebase <worktree>" with Onto (see "Issue
+  820"), the command, and Run, then how it ended in the desktop's words. The
+  title follows the branch checked out there until Run is pressed.
 - **Open pull request** opens a sheet with Title (the last commit's subject
   from `readHeadSubject`, else the branch), Description, and a Draft switch,
   the saved base when it is a remote branch, the command, and Run. The new
@@ -1002,7 +1000,7 @@ wrap long titles and branch names rather than push the page sideways.
   keyboard. A pick fills Name with `github:42` (`jira:ENG-42`, `linear:ENG-42`)
   and puts the keyboard away. No card shows the issue and there is no "Change
   issue": the name is edited as any other. Create then sends the existing
-  `newWorktree` request with that name and `base: null`, so Timber names the
+  `newWorktree` request with that name, and `base: null` unless Start from holds a base, so Timber names the
   branch and the folder as it does for the desktop. The issue is not assigned
   or moved, as on the desktop's dialog: only the issues board's Start work
   assigns, and a phone's `newWorktree` still has no `assign`.
@@ -2341,8 +2339,9 @@ it does:
   Terminal screen.
 - **Change the branch is Branch.** The Worktree header, before the connection
   status, and the Terminal header, after Stop, have a Branch button. It opens
-  the Branch sheet, a bottom sheet with "Rebase onto <base>" and "Open pull
-  request…". Choosing a row replaces the Branch sheet with that action's own
+  the Branch sheet, a bottom sheet with "Rebase…", "New branch from this one…"
+  (issue 820, which goes to the New worktree screen), and "Open pull
+  request…". Choosing another row replaces the Branch sheet with that action's own
   sheet; Cancel there closes everything. A tap on the Branch sheet's dimmed
   backdrop closes it; the other sheets do not close that way. The Commit, Diff,
   and File screens have no Branch button. Opening the sheet takes the keyboard
@@ -2513,6 +2512,35 @@ rows and their size, a typed command, the large plus), `tests/phone-terminal-bro
 `tests/phone-demo-engine.test.ts`, `tests/open-request.test.ts`, and the
 contract suite `tests/engine-contract/suites/terminals.ts`, run against both
 engines.
+
+## Issue 820: rebase onto any base, and a new branch
+
+- **Onto.** The Rebase sheet has the desktop's own Onto field (`BaseField`),
+  starting as the saved base, with the same branches in the form Timber takes,
+  the saved base first, and not the worktree's own branch. A local branch shows
+  by its name, marked local, and Timber gets its full ref, as on the desktop
+  (issue 855). A typed ref or a
+  full commit hash is taken too, and an empty field leaves the base to Timber.
+  The words are the desktop dialog's. The command follows the field, and passes
+  the saved base as `--base`, as the desktop does. A tap on a branch puts the
+  keyboard away. The list is about four rows of 44px and scrolls in its box.
+- **Conflicts.** A rebase that stops on conflicts leaves only how it ended in
+  the sheet: the files, what to do next (fix and stage the files, then `git
+  rebase --continue`, or `git rebase --abort` to go back), "Open a shell", and
+  Close. Since issue 817 they can also be resolved on the Changes tab, when
+  Settings, Phone lets phones resolve merge conflicts.
+- **New branch from this one…** in the Branch sheet opens New worktree with
+  Start from filled with the worktree's branch (`refs/heads/<branch>`, or its
+  commit on a detached HEAD). The desktop makes a branch only with `timber
+  new`, in a worktree of its own, so the phone does too. Create needs a name,
+  and Timber judges the rest. Changes that are not committed stay behind, and
+  the form says so. Cancel goes back to the worktree, or to the terminal it was
+  opened over. Start from is the desktop's field, also there from the +, where
+  it starts empty; Existing branch has none.
+- **What a phone may send.** No method is new. `onto` and `base` are null or
+  text of 1 to 1000 characters that is not blank, not held to the listed
+  branches, as on the desktop; Timber judges it. A removed phone's requests
+  reach no handler (`tests/phone-bridge.test.ts`).
 
 ## Issue 822: the file browser
 

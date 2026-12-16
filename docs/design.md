@@ -4621,15 +4621,17 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 - **Actions** (issues 455 and 807): rows of at least 44px on the surface, each a label
   and a `text3` chevron. Terminal, each saved agent, each saved multiplexer, and
   Run setup are in the start sheet (see Start a session, issue 950); when the agents were
-  read and none was found, a quiet 13px `text2` note under the rows says why; "Rebase onto <base>"
-  (or "Rebase…") and "Open pull request…" are in the Branch sheet (see
+  read and none was found, a quiet 13px `text2` note under the rows says why; "Rebase…",
+  "New branch from this one…", and "Open pull request…" are in the Branch sheet (see
   Branch). A row whose folder is missing is off, with the desktop's reason
   under it, which wraps. A pressed row is filled with `bgApp`. Rebase, Run
   setup, and Open pull request open a bottom sheet (radius 16 on `bgRaised`):
   its title in 18px semibold, notes in `text2`, the command in mono on
   `bgPane` under "Runs on the desktop", then how it ended, Run in the `text`
-  fill, and Cancel (Close once it worked). A conflict lists its files in mono
-  and offers "Open a shell". A pull request's link is underlined `text` and
+  fill, and Cancel (Close once it worked). Rebase has the
+  Onto field with its branches in a 186px box of 44px rows (issue 820). A conflict
+  takes the place of the fields, the command, and Run: it lists its files in mono
+  and offers "Open a shell" and Close. A pull request's link is underlined `text` and
   opens in a new tab. An agent starts when its row is pressed, with no sheet of its own.
 - **Start a session** (issue 950): with sessions open, the Sessions tab starts
   with a "Sessions" group heading and, at its end, a plus of 44px by 44px in
@@ -4661,8 +4663,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   header before the connection status and in the Terminal header after Stop;
   while pressed it is filled with `line`. Sideways it is 44px square, like
   Stop. It opens a bottom sheet like the other sheets, titled "Branch", with
-  the rows "Rebase onto <base>" and "Open pull request…" running to the sheet's
-  edges between 1px `line` rules, then Cancel. A tap on the dimmed backdrop
+  the rows "Rebase…", "New branch from this one…" (issue 820), and "Open pull
+  request…" running to the sheet's edges between 1px `line` rules, then Cancel. A tap on the dimmed backdrop
   closes this sheet; choosing a row replaces it with that action's sheet. The
   phone's back gesture closes whichever sheet is open.
 - **New worktree** (issues 455 and 821): a back chevron and "New worktree"

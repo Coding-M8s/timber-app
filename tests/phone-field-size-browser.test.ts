@@ -26,6 +26,7 @@ const projectRoot = resolve(import.meta.dirname, "..");
  */
 const FIELDS = {
 	welcome: ["pairing-link"],
+	newBranch: ["start-from"],
 	existingBranch: ["branch-filter"],
 	files: ["file-search-field"],
 	commit: ["commit-message"],
@@ -148,7 +149,7 @@ test.skipIf(browserPath === null)("New worktree's fields are 16px in both modes"
 	await page.tap(`[data-new-worktree="${timber.path}"]`);
 	await screen("new-worktree");
 	await page.until(`document.querySelector("select[name=tracker]")`, "the trackers were read");
-	await expectFields(SHARED_FIELDS);
+	await expectFields([...SHARED_FIELDS, ...FIELDS.newBranch]);
 	await page.tap(".mode-option:nth-child(2)");
 	await page.until(`document.querySelector("#branch-filter")`, "Existing branch's field showed");
 	await expectFields(FIELDS.existingBranch);
@@ -192,6 +193,15 @@ test.skipIf(browserPath === null)("the pull request sheet's title and descriptio
 	await page.tap("[data-action-row=pull-request]");
 	await page.until(`document.querySelector("[data-sheet=pull-request]")`, "the sheet opened");
 	await expectFields(FIELDS.pullRequest);
+});
+
+test.skipIf(browserPath === null)("the Rebase sheet's Onto, the desktop's own field, is 16px", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 1);
+	await page.tap("[data-screen=worktree] .branch-button");
+	await page.until(`document.querySelector("[data-action-row=rebase]")`, "the Branch sheet showed");
+	await page.tap("[data-action-row=rebase]");
+	await page.until(`document.querySelector("[data-field=onto] input")`, "the sheet opened");
+	await expectFields(["field-input"]);
 });
 
 test.skipIf(browserPath === null)("the Terminal screen's field, xterm's own hidden textarea, and the box to copy by hand are 16px", async () => {

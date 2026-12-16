@@ -13094,8 +13094,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/phone/screens/StartSheet.tsx`, rows from `startRows` and `setupRow`):
   a typed command, Terminal, each found agent with its icon, each saved
   multiplexer (`useSessionStarts` reads them with `listSessionStarts`), and,
-  apart, Run setup; `startSession` sends one `openTerminal` for each. "Rebase"
-  and "Open pull request" are in the Branch sheet (`BranchSheet`, rows from
+  apart, Run setup; `startSession` sends one `openTerminal` for each. "Rebase",
+  "New branch from this one" (issue 820), and "Open pull request" are in the
+  Branch sheet (`BranchSheet`, rows from
   `branchSheetRows`), which the Worktree screen owns and draws over its own and
   the Terminal screen. Each group of sheets is one `useSheets`
   (`src/phone/use-sheets.ts`): one at a time, and `useBackCloses` lets the
@@ -13106,9 +13107,11 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `setHeaderColor` (issue 912, one record of the target and the color,
   `readHeaderColorParams`). Their `params` are
   the readers of `src/shared/phone/action-params.ts`, which accept exactly one
-  shape of each request: every field a phone never fills is fixed (`base`,
-  `onto`, `reviewers`, a terminal's size), and a key not named there is
-  refused, so a field added to a request later is refused until it is read.
+  shape of each request: every field a phone never fills is fixed
+  (`reviewers`, a terminal's size), and a key not named there is refused, so a
+  field added to a request later is refused until it is read. A new
+  worktree's `base` and a rebase's `onto` are null or any text that is not
+  blank, which Timber judges (issue 820).
   `openTerminal` takes a shell, or one of `agent`, `multiplexer`, `command`
   (a typed command, see "A typed command"), `timberWorktreeSetup`, or
   `workflowAgent` (issue 918), and never `arenaAttempt`. `phoneHandlers` passes

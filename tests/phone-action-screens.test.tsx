@@ -65,7 +65,7 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 		const markup = renderToStaticMarkup(<ActionRows rows={branchSheetRows({ ...worktree, pathExists: false })} busy={false} onChoose={ignore} />);
 		expect(markup).toContain("The worktree&#x27;s folder is missing, so a rebase cannot start there.");
 		expect(markup).toContain('class="row action-row"');
-		expect(markup).toContain("Rebase onto origin/main");
+		expect(markup).toContain("Rebase…");
 	});
 
 	test("the Branch button names itself and opens a dialog, and its icon is a branch", () => {
@@ -75,12 +75,12 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 		expect(renderToStaticMarkup(<BranchIcon />)).toContain('<circle cx="18" cy="6" r="3"></circle>');
 	});
 
-	test("the Branch sheet is drawn only while open, with Rebase and Open pull request and Cancel", () => {
+	test("the Branch sheet is drawn only while open, with Rebase, New branch, Open pull request and Cancel", () => {
 		const draw = (open: boolean, which: "branch" | "rebase" | "pull-request" = "branch") => {
 			function Host() {
 				const branch = useBranchSheet();
 				if (open && branch.sheet === null) branch.choose(which);
-				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onReload={ignore} />;
+				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onNewBranch={ignore} onReload={ignore} />;
 			}
 			return renderToStaticMarkup(<Host />);
 		};
@@ -89,6 +89,7 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 		expect(branch).toContain('data-sheet="branch"');
 		expect(branch).toContain('aria-label="Branch"');
 		expect(branch).toContain('data-action-row="rebase"');
+		expect(branch).toContain('data-action-row="new-branch"');
 		expect(branch).toContain('data-action-row="pull-request"');
 		expect(branch).toContain('data-action="cancel"');
 		expect(draw(true, "rebase")).toContain('data-sheet="rebase"');
@@ -97,11 +98,13 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 });
 
 describe("the sheets", () => {
-	test("Rebase shows its notes, the command, and Run", () => {
+	test("Rebase shows its notes, Onto with the saved base in it, the command, and Run", () => {
 		const markup = renderToStaticMarkup(<RebaseSheet engine={engine} repository={repository} worktree={worktree} onChanged={ignore} onCancel={ignore} onShell={ignore} />);
 		expect(markup).toContain('data-sheet="rebase"');
-		expect(markup).toContain("Rebasing rewrites the branch");
-		expect(markup).toContain("timber rebase");
+		expect(markup).toContain("Rebasing rewrites this branch");
+		expect(markup).toContain("timber rebase --base origin/main ");
+		expect(markup).toMatch(/<label class="field-label"[^>]*>Onto<\/label><div class="branch-input"><input[^>]*autoCorrect="off"[^>]*value="origin\/main"/);
+		expect(markup).toContain("Reading branches");
 		expect(markup).toContain('data-action="run"');
 	});
 
@@ -121,7 +124,16 @@ describe("the sheets", () => {
 		expect(sheet({ outcome: outcome({ tone: "done", text: "Rebased." }) })).not.toContain('data-action="run"');
 		expect(sheet({ outcome: outcome({ tone: "done", text: "Rebased." }) })).toContain(">Close<");
 		expect(sheet({ blocker: "Folder missing." })).toMatch(/data-action="run" disabled=""/);
-		expect(sheet({ running: true })).toContain("Running…");
+		expect(sheet({ running: true })).toMatch(/data-action="run" disabled="">Running…</);
+		expect(sheet({ outcome: outcome({ tone: "failed", text: "No." }) })).toContain('data-action="run"');
+	});
+
+	test("a rebase stopped on conflicts shows only how it ended: no notes, fields, command, or Run, and Close (issue 820)", () => {
+		const markup = renderToStaticMarkup(<ActionSheet name="rebase" title="T" notes={["A note."]} fields={<p>Onto</p>} command="timber rebase" blocker="Off." outcome={outcome({ tone: "failed", title: "Stopped", files: ["a.ts"], shell: true })} running={false} onRun={ignore} onCancel={ignore} onShell={ignore} />);
+		for (const gone of ["A note.", "Onto", "timber rebase", "Off.", 'data-action="run"']) expect(markup).not.toContain(gone);
+		expect(markup).toContain("Stopped");
+		expect(markup).toContain('data-action="open-shell"');
+		expect(markup).toContain(">Close<");
 	});
 
 	test("an outcome shows its heading, words, files, link, and a shell button for a conflict", () => {
@@ -168,6 +180,15 @@ describe("the New worktree screen", () => {
 		expect(markup).toContain('data-commands="new"');
 		expect(markup).toContain('data-commands="setup"');
 		expect(markup).toMatch(/data-action="create" disabled=""/);
+		expect(markup).toMatch(/<span class="field-label">Start from<\/span><input[^>]*placeholder="Timber&#x27;s configured base"[^>]*name="base" value=""/);
+		expect(markup).toContain("Optional. A branch to start from instead.");
+	});
+
+	test("opened from a worktree, Start from holds its branch, the command passes it, and uncommitted changes are said to stay (issue 820)", () => {
+		const markup = screen({ startBase: "refs/heads/feat/x" });
+		expect(markup).toMatch(/name="base"[^>]*value="refs\/heads\/feat\/x"/);
+		expect(markup).toContain("timber new --base refs/heads/feat/x ");
+		expect(markup).toContain("Changes that are not committed stay in that worktree.");
 	});
 });
 

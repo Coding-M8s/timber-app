@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import type { ActionOutcome } from "../action-plan";
+import { type ActionOutcome, isOver, leftToShell } from "../action-plan";
 import { toneClass } from "../commit-plan";
 import { runTooSoon } from "../run-guard";
 import type { RunStep } from "../workflow-plan";
@@ -43,7 +43,7 @@ export interface ActionSheetProps {
 
 /** A bottom sheet over the Worktree and Terminal screens: what the action would run on the desktop, and Run. One for Rebase, Run setup, Open pull request, a chop, and a workflow. */
 export function ActionSheet({ name, title, notes, fields, command, commandLabel = "Runs on the desktop", blocker, outcome, running, runLabel, runningLabel, danger, onRun, onCancel, onShell, shell }: ActionSheetProps) {
-	const finished = outcome?.tone === "done";
+	const left = leftToShell(outcome);
 	// When the sheet first drew, so a Run pressed by a tap meant for the row under it does nothing.
 	const [drawnAt] = useState(() => performance.now());
 	const run = () => {
@@ -53,13 +53,9 @@ export function ActionSheet({ name, title, notes, fields, command, commandLabel 
 		<div className="sheet-backdrop" data-sheet={name}>
 			<div className="sheet" role="dialog" aria-label={title}>
 				<h2 className="sheet-title">{title}</h2>
-				{notes.map((note, index) => <p key={index} className="sheet-note">{note}</p>)}
-				{fields}
-				<div className="commit-label">{commandLabel}</div>
-				<SheetCommand command={command} />
-				{blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
+				{!left && <WhatRuns notes={notes} fields={fields} command={command} commandLabel={commandLabel} blocker={blocker} />}
 				{outcome !== null && <ActionOutcomeView outcome={outcome} onShell={onShell} shell={shell} />}
-				<SheetButtons finished={finished} label={runLabel} runningLabel={runningLabel} danger={danger} running={running} blocked={blocker !== null} onRun={run} onCancel={onCancel} />
+				<SheetButtons finished={isOver(outcome)} label={runLabel} runningLabel={runningLabel} danger={danger} running={running} blocked={blocker !== null} onRun={run} onCancel={onCancel} />
 			</div>
 		</div>
 	);
@@ -86,6 +82,19 @@ function SheetButtons({ finished, onCancel, ...button }: RunButtonProps & { fini
 
 function RunButton({ label = "Run", runningLabel = "Running…", danger = false, running, blocked, onRun }: RunButtonProps) {
 	return <button type="button" className={danger ? "button-main danger" : "button-main"} data-action="run" disabled={running || blocked} onClick={onRun}>{running ? runningLabel : label}</button>;
+}
+
+/** What Run would do: the notes, the fields, the command, and why Run is off. */
+function WhatRuns({ notes, fields, command, commandLabel, blocker }: Pick<ActionSheetProps, "notes" | "fields" | "command" | "blocker"> & { commandLabel: string }) {
+	return (
+		<>
+			{notes.map((note, index) => <p key={index} className="sheet-note">{note}</p>)}
+			{fields}
+			<div className="commit-label">{commandLabel}</div>
+			<SheetCommand command={command} />
+			{blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
+		</>
+	);
 }
 
 /** The command, or each step of more than one. */

@@ -1,5 +1,5 @@
 import { messageOf } from "../shared/error-message";
-import type { CapturedOutput, NewWorktreeRequest, OpenWorktreeRequest, ReportedWorktree, TimberFailure, Worktree } from "../shared/model";
+import type { BranchSuggestion, CapturedOutput, NewWorktreeRequest, OpenWorktreeRequest, ReportedWorktree, TimberFailure, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
 import { waitsForSetup } from "../shared/setup-wait";
@@ -8,13 +8,14 @@ import type { AgentId } from "../shared/agent-registry";
 import type { SessionStarts } from "../shared/session-starts";
 import { RESULT_FILE_PLACEHOLDER, WORKTREE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
 import { type CreatePullRequestRequest, initialPullRequestBase, prResultArguments } from "../shared/timber-pr";
-import { type RebaseRequest, rebaseResultArguments, shortBase } from "../shared/timber-rebase";
+import { type BaseEntry, type BaseSuggestion, baseArgument, rebaseBases } from "../shared/rebase-command";
+import { type RebaseRequest, rebaseResultArguments } from "../shared/timber-rebase";
 import { workflowAgentLabel } from "../shared/workflows";
 import { WORK_TAG_ID, describeTagsProblem } from "../shared/worktree-tags";
 import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } from "../shared/worktree-commands";
 import { worktreeLabel } from "../mainview/format";
 import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
-import { REBASE_DIRTY_NOTE, REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, REBASE_REWRITES, describeConflictsAdvice, describeConflictsTitle, hasLocalChanges, presentRebase } from "../mainview/rebase-format";
+import { REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_YOURSELF_STEPS, describeConflictsAdvice, describeConflictsTitle, describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan } from "../mainview/rebase-format";
 import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle, setupExitOf, setupWaitReason } from "../mainview/setup-format";
 import { fitsOneMessage } from "./commit-plan";
 
@@ -59,14 +60,18 @@ export const startKey = (choice: StartChoice | WorkflowStart): string => choice.
 /** A chip's label. */
 export const startLabel = (choice: StartChoice): string => choice.kind === "agent" ? choice.name : choice.kind === "shell" ? "Shell" : "None";
 
-/** The request the Name field makes: the name without the spaces around it, Timber's configured base, and the workflow picked, if any. */
-export function phoneWorktreeRequest(repository: string, name: string, workflow?: string): NewWorktreeRequest {
-	return { repository, name: name.trim(), base: null, ...workflowPart(workflow) };
+/**
+ * The request the Name and Start from fields make: both without the spaces around them, and the workflow picked, if
+ * any. An empty Start from is Timber's configured base (issue 820).
+ */
+export function phoneWorktreeRequest(repository: string, name: string, workflow?: string, base = ""): NewWorktreeRequest {
+	const from = base.trim();
+	return { repository, name: name.trim(), base: from === "" ? null : from, ...workflowPart(workflow) };
 }
 
 /** The `timber new` command for what is typed, as the desktop shows it. */
-export function newWorktreeCommand(repository: string, name: string, workflow?: string): string {
-	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name, workflow), RESULT_FILE_PLACEHOLDER));
+export function newWorktreeCommand(repository: string, name: string, workflow?: string, base = ""): string {
+	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name, workflow, base), RESULT_FILE_PLACEHOLDER));
 }
 
 /** The request an existing branch makes: the branch as listed and the workflow picked, if any, with no base or issue. */
@@ -251,12 +256,14 @@ export function setupSheet(worktree: Worktree): SetupSheet {
 /**
  * What a new worktree asks of the runner: what was typed and chosen. `name` is
  * what `timber new` gets (typed text, or `github:42` for a picked issue).
- * `branch` is a listed branch to open with `timber open` instead; the name is
- * then not used.
+ * `base` is what Start from holds, left out for Timber's configured base.
+ * `branch` is a listed branch to open with `timber open` instead; the name
+ * and the base are then not used.
  */
 export interface NewWorktreeInput {
 	repository: string;
 	name: string;
+	base?: string;
 	branch?: string;
 	/** The named workflow picked (issue 918). Left out for none. */
 	workflow?: string;
@@ -323,7 +330,7 @@ export async function runNewWorktree(engine: Engine455, input: NewWorktreeInput,
 	say("creating");
 	try {
 		const opens = input.branch !== undefined;
-		const result = await (opens ? engine.openWorktree(phoneOpenRequest(input.repository, input.branch!, input.workflow)) : engine.newWorktree(phoneWorktreeRequest(input.repository, input.name, input.workflow)));
+		const result = await (opens ? engine.openWorktree(phoneOpenRequest(input.repository, input.branch!, input.workflow)) : engine.newWorktree(phoneWorktreeRequest(input.repository, input.name, input.workflow, input.base)));
 		if (result.outcome === "cancelled") return { problem: `timber ${opens ? "open" : "new"} was cancelled before anything was changed.`, changed: false, notes: [], waiting: null, made: null };
 		if (result.outcome === "failed") return afterFailedNew(engine, input, result, say);
 		return await afterNew(engine, input, result, say);
@@ -426,11 +433,15 @@ export type StartLook = { kind: "shell" } | { kind: "agent"; program: AgentId | 
 
 export type StartRow = ActionRow<"shell" | `agent:${string}` | `multiplexer:${string}`> & { look: StartLook };
 export type SetupRow = ActionRow<"setup">;
-export type BranchRow = ActionRow<"rebase" | "pull-request">;
+export type BranchRow = ActionRow<"rebase" | "new-branch" | "pull-request">;
 
-/** The label of the Rebase row: onto the worktree's saved base when there is one, named with the repository's `remotes`. */
-export function rebaseLabel(worktree: Worktree, remotes?: readonly string[]): string {
-	return worktree.base?.kind === "assigned" ? `Rebase onto ${shortBase(worktree.base.ref, remotes)}` : "Rebase…";
+/**
+ * Where a new branch made from a worktree starts (issue 820), in the form Timber takes for `--base`: its branch as a
+ * local ref, its commit on a detached HEAD, or nothing, which is Timber's configured base, while it has no commit.
+ */
+export function startBaseOf(worktree: Pick<Worktree, "branch" | "head">): string {
+	if (worktree.head === null) return "";
+	return worktree.branch === null ? worktree.head : `refs/heads/${worktree.branch}`;
 }
 
 /** Said in the start sheet when the desktop was read and none of its saved agents was found (issue 813). */
@@ -467,10 +478,15 @@ export function startOfRow(id: StartRow["id"]): SessionStart {
 /** The start sheet's Run setup row, kept apart from what starts a session: it runs a Timber command, shown before it runs. */
 export const setupRow = (worktree: Worktree): SetupRow => ({ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING });
 
-/** The Branch sheet's rows: change the branch by rebasing it, or by opening its pull request. */
-export function branchSheetRows(worktree: Worktree, remotes?: readonly string[]): BranchRow[] {
+/**
+ * The Branch sheet's rows: rebase the branch, start a new one from it, or open its pull request. Rebase is "Rebase…",
+ * as on the desktop, since Onto is chosen in its sheet (issue 820). A new branch gets its own worktree, so it needs
+ * nothing of this one's folder.
+ */
+export function branchSheetRows(worktree: Worktree): BranchRow[] {
 	return [
-		{ id: "rebase", label: rebaseLabel(worktree, remotes), blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING },
+		{ id: "rebase", label: "Rebase…", blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING },
+		{ id: "new-branch", label: "New branch from this one…", blocker: null },
 		{ id: "pull-request", label: "Open pull request…", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
 	];
 }
@@ -485,28 +501,54 @@ export interface ActionOutcome {
 	files: string[];
 	/** A pull request's link. */
 	link: { href: string; label: string } | null;
-	/** Offer to open a shell in the worktree to finish what the action left. */
+	/** Offer to open a shell in the worktree to finish what the action left. There is nothing to run again, so the sheet then shows only how it ended. */
 	shell: boolean;
 }
 
 const outcome = (tone: ActionOutcome["tone"], text: string, rest: Partial<ActionOutcome> = {}): ActionOutcome => ({ tone, title: null, text, files: [], link: null, shell: false, ...rest });
 
-/** A rebase's sheet: its title, notes, command, why Run is off, and the request. */
+/** Whether an action left something to finish in a shell, such as a rebase stopped on conflicts. Only how it ended shows then. */
+export const leftToShell = (ended: ActionOutcome | null): boolean => ended?.shell === true;
+
+/** Whether there is nothing to run again: the action worked, or left the rest to a shell. */
+export const isOver = (ended: ActionOutcome | null): boolean => leftToShell(ended) || ended?.tone === "done";
+
+/** A rebase's sheet for what Onto holds: its words, command, why Run is off, and the request. */
 export interface RebaseSheet {
-	title: string;
+	/** Above Onto: what Timber would refuse, a saved base it cannot use, and what the rebase would do. */
 	notes: string[];
+	/** The branches Onto lists. Undefined while they are read, null when they could not be. */
+	bases: readonly BaseSuggestion[] | null | undefined;
+	/** Under Onto: what is in it, and the warning that commits are rewritten. */
+	ontoNotes: string[];
 	command: string;
 	blocker: string | null;
 	request: RebaseRequest;
 }
 
-/** The Rebase sheet of a worktree, onto its saved base. */
-export function rebaseSheet(repository: string, worktree: Worktree, remotes?: readonly string[]): RebaseSheet {
-	const label = worktreeLabel(worktree);
-	const request: RebaseRequest = { repository, worktree: worktree.path, onto: null };
+/** The Rebase sheet's title. Onto is in the sheet, as in the desktop's dialog. */
+export const rebaseTitle = (worktree: Worktree): string => `Rebase ${worktreeLabel(worktree)}`;
+
+/**
+ * The title the Rebase sheet shows: `live`, the worktree as it is now, so that it names the branch Run would rebase even
+ * when another one is checked out under the open sheet. While the rebase runs, and once there is nothing to run again,
+ * it is `atRun`, the title when Run was pressed, since a paused rebase detaches HEAD.
+ */
+export const shownRebaseTitle = (live: string, atRun: string, running: boolean, ended: ActionOutcome | null): string => running || isOver(ended) ? atRun : live;
+
+/**
+ * The Rebase sheet of a worktree for what Onto holds, with the words and the choices of the desktop's dialog.
+ * `branches` is what `listBranches` answered, and `remotes` the repository's remote names, for naming bases.
+ */
+export function rebaseSheet(repository: string, worktree: Worktree, onto: BaseEntry, branches: readonly BranchSuggestion[] | null | undefined, remotes?: readonly string[]): RebaseSheet {
+	const { base } = worktree;
+	const request: RebaseRequest = { repository, worktree: worktree.path, onto: baseArgument(onto) };
+	const bases = ontoBases(worktree, branches && rebaseBases(branches, remotes));
+	const plan = rebasePlan(worktree, onto);
 	return {
-		title: worktree.base?.kind === "assigned" ? `Rebase ${label} onto ${shortBase(worktree.base.ref, remotes)}` : `Rebase ${label}`,
-		notes: [REBASE_REWRITES, ...(hasLocalChanges(worktree) ? [REBASE_DIRTY_NOTE] : [])],
+		notes: [describeDirty(worktree), describeUnusableBase(base), plan.sentence].filter(note => note !== null),
+		bases,
+		ontoNotes: [describeOnto(base, onto, bases, remotes), describeRewrites(worktree.sync, plan)].filter(note => note !== null),
 		command: describeTimberCommand(rebaseResultArguments(request, RESULT_FILE_PLACEHOLDER)),
 		blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING,
 		request,
@@ -522,7 +564,7 @@ export async function runRebase(engine: Pick<PhoneEngine, "rebaseWorktree">, wor
 		if (shown.outcome.ok) return outcome("done", shown.outcome.toast);
 		const said = failureText(shown.outcome.failure);
 		if (shown.conflicts !== null) {
-			return outcome("failed", [describeConflictsAdvice(shown.conflicts.base, remotes), said].filter(part => part !== "").join("\n"), { title: describeConflictsTitle(label), files: shown.conflicts.conflicts, shell: true });
+			return outcome("failed", [describeConflictsAdvice(shown.conflicts.base, remotes), RESOLVE_YOURSELF_STEPS, said].filter(part => part !== "").join("\n"), { title: describeConflictsTitle(label), files: shown.conflicts.conflicts, shell: true });
 		}
 		if (shown.failureKind === "refused") return outcome("refused", `${said}\n${REBASE_REFUSED_NOTE}`, { title: REBASE_REFUSED_TITLE });
 		if (shown.failureKind === "not-run") return outcome("failed", said, { title: REBASE_NOT_RUN_TITLE });

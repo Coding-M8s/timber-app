@@ -3030,6 +3030,86 @@ select.field-input {
 	color: var(--text-2);
 }
 
+/* A sheet's fields that are turned off together, such as Rebase's Onto with its notes. */
+.sheet-fields {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+/* The branches under Onto (issue 820): about four rows, scrolled inside the box, so the sheet does not move as the list narrows. */
+.branch-box {
+	height: 186px;
+	border: 1px solid var(--line-raised);
+	border-radius: 10px;
+	overflow: hidden;
+}
+
+.branch-list {
+	position: relative;
+	height: 100%;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.branch-option {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 8px;
+	border-radius: 7px;
+	font-family: var(--mono);
+	font-size: 13px;
+}
+
+.branch-option.active,
+.branch-option.chosen {
+	background: var(--fill-selected);
+}
+
+.branch-kind {
+	flex: none;
+	font-family: "Geist", system-ui, sans-serif;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.branch-note {
+	margin: 0;
+	padding: 8px 10px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+/* Onto and, when it holds a local branch shown by its name, the "local" marker inside its right end (issues 820 and 855). */
+.branch-input {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+}
+
+.branch-input-kind {
+	position: absolute;
+	top: 50%;
+	right: 12px;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+
+.field-input.branch-input-marked {
+	padding-right: 56px;
+}
+
 .sheet-input {
 	height: 44px;
 	padding: 0 12px;

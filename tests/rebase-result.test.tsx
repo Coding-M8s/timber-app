@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RebaseDialogView, type RebaseDialogViewProps, rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { MOCK_CONFLICTS, type RebaseEnding } from "../src/mainview/engine/mock-rebase";
-import { REBASE_MORE, describeConflictsAdvice, describeConflictsLead, presentRebase } from "../src/mainview/rebase-format";
+import { REBASE_MORE, RESOLVE_YOURSELF_STEPS, describeConflictsAdvice, describeConflictsLead, presentRebase } from "../src/mainview/rebase-format";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { TimberStatus, Worktree } from "../src/shared/model";
@@ -260,5 +260,7 @@ describe("the Rebase dialog's outcomes", () => {
 		expect(markup).toContain("Rebase of feat/conflict stopped on conflicts");
 		expect(markup).toContain("<code>git rebase --continue</code>");
 		expect(markup).toContain("<code>git rebase --abort</code>");
+		// The phone says the same, with no code drawn in it (issue 820).
+		expect(markup.replace(/<\/?code>/g, "")).toContain(RESOLVE_YOURSELF_STEPS);
 	});
 });

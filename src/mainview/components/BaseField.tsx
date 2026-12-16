@@ -11,6 +11,8 @@ interface BaseFieldProps {
 	disabled: boolean;
 	/** As `BranchField`'s: list every base until the person types, `savedBase` first. */
 	browse?: { savedBase: string };
+	/** As `BranchField`'s: false keeps the keyboard down when the field first shows, as the phone's Rebase sheet does (issue 820). */
+	autoFocus?: boolean;
 }
 
 /**
@@ -19,11 +21,11 @@ interface BaseFieldProps {
  * list holds a local branch's full ref and marks the field local; any edit
  * to the text drops it, so the text is what Timber gets (see `BaseEntry`).
  */
-export function BaseField({ label, entry, onEntry, bases, disabled, browse }: BaseFieldProps) {
+export function BaseField({ label, entry, onEntry, bases, disabled, browse, autoFocus }: BaseFieldProps) {
 	return (
 		<BranchField
 			label={label} value={entry.text} local={entry.local} branches={bases} disabled={disabled}
-			onChange={text => onEntry(typedBase(text))} onPick={branch => onEntry(pickedBase(branch))} {...browse ? { browse } : {}}
+			onChange={text => onEntry(typedBase(text))} onPick={branch => onEntry(pickedBase(branch))} {...browse ? { browse } : {}} {...autoFocus === undefined ? {} : { autoFocus }}
 		/>
 	);
 }
