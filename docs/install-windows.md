@@ -2,7 +2,7 @@
 
 How to get the Timber app onto a Windows x64 machine, where it ends up, and
 how to remove it. Windows 11 Home x64 (10.0.26200) is the only Windows this
-has been tried on; see [what has been verified](verification.md).
+has been tried on; see [what has been verified](verification/README.md).
 
 There are two ways in:
 

@@ -1,6 +1,9 @@
 # What has been verified
 
-Record commands and results here as they are run. Do not claim more.
+This record is closed: it keeps what was verified up to the change that
+closed it (issue 971). New records go in their own files in
+[docs/verification/](verification/README.md), one per issue. Entries of pull requests that were already open then may still
+merge here.
 
 Run on Linux x64 with Bun 1.4.2 and Git 2.43 while writing the scaffold:
 
