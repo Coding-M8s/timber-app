@@ -15,7 +15,7 @@ import { emptyChangesText } from "../changes-compare";
 import { ChangesCompare, type ChangesCompareProps } from "./ChangesCompare";
 import { type ConflictActions, ConflictStatus, SideButtons, SidesNote } from "./ConflictParts";
 import { DiscardSheet } from "./DiscardSheet";
-import { PullStrip } from "./parts";
+import { Chevron, PullStrip } from "./parts";
 
 /**
  * What the Changes tab has read: the desktop's last answer, if any, why the
@@ -30,6 +30,8 @@ export interface ChangesPanelProps {
 	onOpen: (file: FileChangeTarget) => void;
 	/** Opens the Commit screen. */
 	onCommit: () => void;
+	/** Opens the commit history (issue 818). */
+	onHistory: () => void;
 	/** What the last commit said, shown above the list until the person leaves. */
 	note: string | null;
 	/** Where the list is scrolled to, kept as it scrolls and put back when it shows again after a diff. */
@@ -49,7 +51,7 @@ const listedIn = ({ result }: Read<FileChangesResult>) => (result?.outcome === "
 const uncommittedIn = (read: Read<FileChangesResult>, { shown }: Pick<ChangesCompareProps, "shown">) => (shown === "uncommitted" ? listedIn(read) : null);
 
 /** The changed files of a worktree, grouped as on the desktop, one row each. */
-export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, spot, compare, conflicts, discard }: ChangesPanelProps) {
+export function ChangesPanel({ read, onRefresh, onOpen, onCommit, onHistory, note, spot, compare, conflicts, discard }: ChangesPanelProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(scroller, onRefresh);
 	const view = changesView(read);
@@ -64,6 +66,7 @@ export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, spot, co
 		<div ref={scroller} className="scroller" role="tabpanel" data-panel="changes" {...touch}>
 			<PullStrip refreshing={view.refreshing} pull={pull} />
 			<ChangesCompare {...compare} result={read.result} />
+			<HistoryRow onHistory={onHistory} />
 			<ReadNotes problem={view.problem} loading={view.loading} note={note} />
 			<ConflictStatus read={listed} conflicts={conflicts} />
 			{view.files !== null && <Files conflicts={conflicts} operation={listed?.operation ?? null} files={view.files} more={view.more} empty={emptyChangesText(read.result)} onOpen={onOpen} discard={discarding} />}
@@ -71,6 +74,18 @@ export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, spot, co
 		</div>
 	);
 	return <>{list}<OpenDiscard engine={discard.engine} discarding={discarding} /></>;
+}
+
+/** The row that opens the commit history, for both comparisons (issue 818). */
+function HistoryRow({ onHistory }: { onHistory: () => void }) {
+	return (
+		<button type="button" className="row history-row" data-action="open-history" onClick={onHistory}>
+			<span className="row-text">
+				<span className="row-name">Commit history</span>
+			</span>
+			<Chevron />
+		</button>
+	);
 }
 
 /** Above the list: why it was not read, that it is being read, and what the last commit said. */
@@ -138,7 +153,8 @@ function GroupHeader({ area, count, onDiscard }: { area: ChangeArea; count: numb
 	);
 }
 
-function FileRow({ file, onOpen }: { file: FileChange; onOpen: (file: FileChangeTarget) => void }) {
+/** One changed file, as a row that opens its diff. The Changes list and a commit's files use it alike. */
+export function FileRow({ file, onOpen }: { file: FileChange; onOpen: (file: FileChangeTarget) => void }) {
 	const { name, detail } = fileRowText(file);
 	return (
 		<button

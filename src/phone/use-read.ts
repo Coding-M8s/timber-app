@@ -8,6 +8,9 @@ export interface Read<T> {
 	reading: boolean;
 }
 
+/** Whether the latest read failed, or the desktop answered that it could not. */
+export const readFailed = (read: Read<{ outcome: string }>): boolean => read.problem !== null || (read.result !== null && read.result.outcome !== "read");
+
 /** What one read came to: its answer, or why there is none. */
 export type ReadOutcome<T> = { result: T; problem: null } | { problem: string };
 

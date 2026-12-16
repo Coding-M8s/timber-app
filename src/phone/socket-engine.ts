@@ -348,6 +348,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		readFileChanges: request => call("readFileChanges", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileChanges"]>,
 		readFileDiff: request => call("readFileDiff", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileDiff"]>,
 		readChangedFile: request => call("readChangedFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readChangedFile"]>,
+		// The commit history (issue 818): another phone's page of the same worktree stops this one, which answers "stopped".
+		readCommitHistory: request => call("readCommitHistory", request, readTimeoutMs) as ReturnType<PhoneEngine["readCommitHistory"]>,
+		readCommitFiles: request => call("readCommitFiles", request, readTimeoutMs) as ReturnType<PhoneEngine["readCommitFiles"]>,
+		readCommitFileDiff: request => call("readCommitFileDiff", request, readTimeoutMs) as ReturnType<PhoneEngine["readCommitFileDiff"]>,
 		readTerminal: id => call("readTerminal", id) as ReturnType<PhoneEngine["readTerminal"]>,
 		// Typing is never queued: while not connected it goes nowhere, and the Terminal screen turns its keys off.
 		writeTerminal: (id, data) => void call("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),

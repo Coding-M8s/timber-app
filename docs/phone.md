@@ -375,6 +375,9 @@ read in the shape of `readTextSearchParams` (repository, worktree, a `query`
 that `textQueryProblem` accepts, and an optional boolean `wholeWord`, a fresh
 object with those keys only), run on a search instance of the phone's own (see
 [Issue 915](#issue-915-finding-a-file)); the others are still not on it.
+Issue 818 adds the reads `readCommitHistory`, `readCommitFiles`, and
+`readCommitFileDiff`, for the commit history, taken only in the shapes of
+`src/shared/phone/history-params.ts` (see [Issue 818](#issue-818-browsing-commits)).
 Issue 823 adds `readFileStamp`, for a listed worktree only, and three calls the
 bridge answers itself to save a file: `startFileSave`, `fileSavePart`, and
 `finishFileSave`, which carry `permission: "edit"` (see
@@ -1092,6 +1095,78 @@ It writes nothing.
   94 to 154 ms. After: plain draw 209 to 250 ms, longest coloring task 125 to
   212 ms, colored 1.8 to 1.9 s after the tap, Back in 78 to 240 ms.
   `tests/phone-diff-browser.test.ts` prints these.
+
+## Issue 818: browsing commits
+
+The Changes tab has a "Commit history" row, under Compare with, for Base and
+Uncommitted alike. It opens a list of the worktree's commits, a commit opens the
+files it changed, and a file opens the Diff screen. Everything is read only. It
+has not been checked on a real phone: it is checked in headless Chrome at a
+phone's size, against the real handlers and a real temporary repository of 120
+commits (`tests/phone-history-browser.test.ts`).
+
+- **Three reads.** They are the window's own, of its commit graph (issue 836; see
+  [architecture.md](architecture.md)): `readCommitHistory`, a page of commits;
+  `readCommitFiles`, the files of one commit; and `readCommitFileDiff`, one
+  file's diff in it. Their `params` (`src/shared/phone/history-params.ts`) hold a
+  phone to less than the window may ask. A page is of the worktree's own branch
+  (`scope: "branch"`, `ref: null`), never of every branch or of another by name,
+  and starts from HEAD or from one full hash. A commit is a full hash of 40 or
+  64 lowercase hexadecimal characters, so a phone cannot name a ref, a range, or
+  an option for Git. A file is its kind and its path and previous path, each
+  relative and inside the worktree. Another field is refused.
+- **What a phone may read.** The main process checks each request again and
+  reads only in a worktree Timber lists, of a repository in the app's list. A
+  page given a hash, and a commit's files and diff, are read for any commit of
+  that repository whose full hash the phone names, also one that is not in the
+  worktree's branch, as for the window. Files and diffs come from the commit's
+  tree and its first parent's tree, never from the index or the files on disk,
+  and nothing is written. Git still reads attributes from the worktree, as for
+  every diff: a `.gitattributes` there that says `-diff` shows a file as binary.
+- **An instance of its own.** A page read stops the one still running for the
+  same worktree, so phones have their own `createCommitHistory` and never stop
+  the window's graph. Two phones can stop each other's: a page that was stopped
+  is asked once more, and then says "Another phone was reading this history. Try
+  again." One phone reads one page at a time (`historyReader` in
+  `src/phone/commit-list.ts`), so it never stops itself.
+- **The order.** Git's own, newest first, of every commit HEAD holds, as the
+  desktop's graph reads "This branch": a merge is one row, and the commits it
+  brought are listed too. A commit's files and diffs are against its first
+  parent, and a commit with no parent is compared with nothing. The date is when
+  the author made the commit, and the age is worked out on the phone by
+  `describeAge`, the same words as the editor's blame line. A subject or a name
+  over 500 characters is cut.
+- **Pages of 50** (`HISTORY_PAGE`). The first page answers the commit it started
+  from, and a later page goes on from that same commit, so a commit that lands
+  between two pages leaves no gap and no repeat. The phone asks for the next page
+  when an `IntersectionObserver` on the end of the list says it is within 400px
+  of the view, and watches again whenever the list changes or a page stops being
+  read. A page that fails keeps the list, says why, and shows "Try again", and is
+  not asked for again by itself. The list stops at 1,000 commits
+  (`HISTORY_LIMIT`), as the graph does, and says where the rest is.
+- **Reading the newest page again.** A pull, and quietly every reload of the
+  workspace, read the first page again and merge it (`mergeFirstPage`). While
+  HEAD is where it was, nothing changes. Commits made on top, one after the
+  other, go to the front, and the pages already loaded stay. After anything else
+  (a rebase, an amend, a merge, or more than a page of commits) the page takes
+  the list's place. A next page that was asked for the list before is not used
+  (`nextPageAnswered`). The list holds its place by the hash of the commit at
+  the top of the view (`COMMIT_PLACES`).
+- **Going back.** The history's state (the pages loaded, the place in the list)
+  lives while the history is on screen. Back from a commit, or from a file's diff
+  through the commit, returns to the same place with the pages kept. Back to
+  Changes drops it, and opening the history again reads it anew. A session
+  opened from elsewhere shows in its place, and closing it reads the history
+  anew, from the top; and the history is not shown over another tab. It is not
+  restored when the app opens again, which lands on the Changes tab.
+- **The Diff screen is the same one.** `DiffScreen` takes a commit's read as
+  `fixed`. Such a diff is not read again with edits, since it cannot change,
+  though a failed read is tried again with the workspace. Its unchanged lines
+  never open, since its answer names no file on disk. The commit's files carry the
+  area `base` on the phone, so Previous file and Next file go through them like
+  the Changes list's.
+- **Not here.** The graph's lanes and badges, "All", and the rest of a commit's
+  message are the desktop's only.
 
 ## Issue 821: new worktree from an issue or an existing branch
 
@@ -2836,6 +2911,7 @@ safety rule: it shows what the desktop answers, and Timber and Git decide.
   discard, without following a link, and refuses: "A folder now stands at notes, and
   putting notes back would remove it. Move or remove it first. Nothing was
   discarded." The desktop's own Discard refuses them too (`src/bun/put-back.ts`).
+  Something made there in the moment between that look and Git's start still goes.
   A refused discard keeps its sheet, with the reason, also when the list no longer
   has its files.
 - **Text that is not saved.** While the desktop's window has unsaved text
@@ -3349,7 +3425,7 @@ only.
   their own refs (`places` and `fileTop` in `src/phone/use-files.ts`), which
   read and write the worktree's place (`topsOf` and `topRef`).
 - **What is not, on purpose:** a commit message, the Commit and New worktree
-  screens, a file's Preview choices, the Issues screen and an issue opened
+  screens, the commit history and a commit opened from it (issue 818), a file's Preview choices, the Issues screen and an issue opened
   from it (issue 919), the Views sheet and the sheets of Chops and Workflows,
   where the Chops, Bots, and Workflows lists were scrolled to (they open at
   their top), a file's diff opened from its Diff button (the file shows), and a

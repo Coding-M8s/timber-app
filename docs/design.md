@@ -4398,8 +4398,8 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 822, 912, 914, and
-919, see [docs/phone.md](phone.md)) has thirteen screens, in Timber Light or Timber Dark
+The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 818, 822, 912,
+914, and 919, see [docs/phone.md](phone.md)) has fifteen screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -4920,7 +4920,34 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   1px `line` border and 10px radius, the chosen one on the surface in `text`;
   under it, in `text3` mono 12px, what is compared (`origin/main @ a1b2c3d`,
   or "Last commit"), and, when Base cannot be used, the reason in 13px `text2`
-  (`role="status"`). "Commit…" is not drawn for Base.
+  (`role="status"`). "Commit…" is not drawn for Base. Under that control,
+  for both comparisons (issue 818), a "Commit history" row, at least 44px
+  high, in the list's row style with a chevron, opens the commit history; it
+  is not a tab.
+- **Commit history** (issue 818, `data-screen="commits"`): a header like the
+  Diff's with a 44px back chevron ("Back to Changes"), "Commit history" at 18px,
+  and the worktree's name under it in 12px `text2`, and the connection on the
+  right. One row per commit, newest first, at least 56px: the subject at 15px,
+  weight 500, cut with an ellipsis ("(no message)" when empty); under it the
+  author and the age ("Ada, 3 days ago") at 12px `text2` and, at the right, the
+  short hash in mono 11px `text3`; the full date is the row's title. No lanes
+  and no badges, which the desktop's graph has. "Reading commits…" while it
+  loads, "No commits yet" for an empty history, and the message in `error`
+  when the read fails, as on the Changes tab. Pull down to read the newest
+  page again. The next page is asked for as the end comes near; "Reading older
+  commits…" shows at the end while it runs. A page that fails leaves the list
+  as it is and shows its reason in `error` with a "Try again" button (a 48px
+  second button), and is not asked for again until it is pressed. At 1,000
+  commits a note says that older history is in a terminal.
+- **Commit** files (issue 818, `data-screen="commit-files"`, since "commit" is
+  the Commit form): a header with a 44px back chevron ("Back to Commit
+  history"), the whole subject wrapped at 15px, weight 600, and under it, wrapped
+  too, the author, the full date, and the short hash in 12px `text2`. Under it
+  the files as the Changes list draws them, one row each, with "Changed · 3"
+  above and no group title, "No files changed" for an empty commit, and the
+  note that only the first 5,000 are listed when it is cut. A file opens the
+  Diff screen with "Back to files" and Previous file and Next file through the
+  commit's files. A commit's diff has no row for unchanged lines.
 - **Merge conflicts** (issue 817): under the group's label, what Ours and
   Theirs are in 13px `text2`, and under each conflicted row two 44px buttons,
   Ours and Theirs, side by side. While a merge or rebase is in progress, a box

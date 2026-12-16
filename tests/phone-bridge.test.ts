@@ -306,6 +306,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
+		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
 		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "closeTerminal", "commitStaged", "createPullRequest", "discardFiles", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
@@ -719,6 +720,34 @@ describe("the encrypted session", () => {
 		started.bridge.revoke(started.pairing.list()[0]!.id);
 		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
 		expect(calls).toHaveLength(2);
+	});
+
+	test("the commit history reads answer through the handlers, and a refused shape answers an error before a handler runs (issue 818)", async () => {
+		const seen: unknown[] = [];
+		const { client } = await paired({
+			handlers: {
+				...handlers,
+				readCommitHistory: async request => (seen.push(request), { outcome: "empty" }),
+				readCommitFiles: async request => (seen.push(request), { outcome: "read", message: "One", files: [], more: false }),
+				readCommitFileDiff: async request => (seen.push(request), { outcome: "read", file: null, diff: { kind: "binary" } }),
+			},
+		});
+		const place = { repository: "/r", worktree: "/w" };
+		const commit = "0123456789abcdef0123456789abcdef01234567";
+		const page = { ...place, scope: "branch", ref: null, tips: null, skip: 0 };
+		const file = { kind: "renamed", path: "a.txt", previousPath: "b.txt" };
+		expect(await client.ask("readCommitHistory", page)).toMatchObject({ result: { outcome: "empty" } });
+		expect(await client.ask("readCommitHistory", { ...page, tips: [commit], skip: 50 })).toMatchObject({ result: { outcome: "empty" } });
+		expect(await client.ask("readCommitFiles", { ...place, commit })).toMatchObject({ result: { message: "One" } });
+		expect(await client.ask("readCommitFileDiff", { ...place, commit, file })).toMatchObject({ result: { outcome: "read" } });
+		expect(seen).toEqual([page, { ...page, tips: [commit], skip: 50 }, { ...place, commit }, { ...place, commit, file }]);
+		seen.length = 0;
+		expect(await client.ask("readCommitHistory", { ...page, scope: "all" })).toMatchObject({ error: expect.stringContaining("own branch") });
+		expect(await client.ask("readCommitHistory", { ...page, tips: ["HEAD"], skip: 50 })).toMatchObject({ error: expect.any(String) });
+		expect(await client.ask("readCommitFiles", { ...place, commit: "--all" })).toMatchObject({ error: expect.stringContaining("full commit hash") });
+		expect(await client.ask("readCommitFileDiff", { ...place, commit, file: { ...file, path: "../x" } })).toMatchObject({ error: expect.any(String) });
+		expect(seen).toEqual([]);
+		expect(client.closed()).toBeNull();
 	});
 
 	test("a write asked twice at once calls its handler twice, and a write with bad params is an error that does not call it", async () => {

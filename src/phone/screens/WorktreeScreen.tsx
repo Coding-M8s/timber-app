@@ -39,6 +39,7 @@ import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
 import { ChopsPanel } from "./ChopsPanel";
 import { CloseSheet } from "./CloseSheet";
+import { CommitHistory } from "./CommitHistory";
 import { CommitScreen } from "./CommitScreen";
 import type { ConflictActions } from "./ConflictParts";
 import { DiffScreen } from "./DiffScreen";
@@ -250,7 +251,7 @@ function tabPanels(view: {
 	const discard = { engine, place, drafts, allowed: conflicts.permissions?.removal ?? null, onDiscarded: discarded };
 	return {
 		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} place={kept} />,
-		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} spot={changes.spot} compare={changes.compare} conflicts={conflictActions} discard={discard} />,
+		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} onHistory={changes.history.open} note={commit.note} spot={changes.spot} compare={changes.compare} conflicts={conflictActions} discard={discard} />,
 		files: <FilesPanel files={files} icons={icons} />,
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
 		bots: <BotsPanel bots={bots} sessions={sessions.filter(session => repository.worktrees.some(each => each.id === session.worktree))} onOpenSession={session => session.worktree === worktree.id ? open(session.id) : onOpenElsewhere(session)} />,
@@ -325,6 +326,19 @@ function screenOver(view: {
 		return <CommitScreen engine={engine} repository={repository} worktree={worktree} read={commit.shown} status={status} onBack={commit.cancel} onCommitted={commit.committed} onChanged={changed} />;
 	}
 	if (files.opened !== null) return fileOver({ engine, repository, worktree, status, reloadTick, device, drafts, files, fileChange, diffOf, setDiffOf, opened: files.opened });
+	return changesOver({ engine, repository, worktree, status, reloadTick, changes, place });
+}
+
+/** What the Changes tab puts over itself: the commit history (issue 818), or the diff of the file open on its list. */
+function changesOver(view: { engine: PhoneEngine; repository: Repository; worktree: Worktree; status: Status; reloadTick: number; changes: ReturnType<typeof useChanges>; place: PlaceKeeper }): ReactNode {
+	const { engine, repository, worktree, status, reloadTick, changes } = view;
+	if (!changes.history.shown) return diffOver(view);
+	return <CommitHistory engine={engine} repository={repository} worktree={worktree} status={status} reloadTick={reloadTick} onBack={changes.history.close} />;
+}
+
+/** The Diff screen of the file open on the Changes list, or null when none is. */
+function diffOver(view: { engine: PhoneEngine; status: Status; reloadTick: number; changes: ReturnType<typeof useChanges>; place: PlaceKeeper }): ReactNode {
+	const { engine, status, reloadTick, changes, place } = view;
 	const { request, opened, setOpened } = changes;
 	if (opened === null) return null;
 	const listed = changes.read.result?.outcome === "read" ? changes.read.result.files : null;
@@ -407,9 +421,19 @@ function useChanges(engine: PhoneEngine, repository: Repository, worktree: Workt
 	const compared = comparedIn(view.read.result, shown);
 	// The same request while the comparison is: an open diff is not read again because the list was.
 	const request = useMemo(() => requestOf(compared), [requestOf, compared]);
-	const commit = useCommit(uncommitted.result);
+	const { commit, history } = useOverChanges(uncommitted.result, onChanges);
 	// A diff shows only on the Changes tab.
-	return { request, read: view.read, uncommitted, load, opened: onChanges ? diff?.target ?? null : null, restored: diff?.restored ?? false, setOpened, spot, goneFromDiff, commit, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
+	return { request, read: view.read, uncommitted, load, opened: onChanges ? diff?.target ?? null : null, restored: diff?.restored ?? false, setOpened, spot, goneFromDiff, commit, history, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
+}
+
+/**
+ * What opens over the Changes tab besides a diff: the Commit screen, and the commit history (issue 818). Whether the
+ * history is open is not part of the worktree's place: the app opens again on the Changes tab.
+ */
+function useOverChanges(uncommitted: FileChangesResult | null, onChanges: boolean) {
+	const commit = useCommit(uncommitted);
+	const [open, setOpen] = useState(false);
+	return { commit, history: { shown: onChanges && open, open: () => setOpen(true), close: () => setOpen(false) } };
 }
 
 /** The two lists, Base and Uncommitted, which of them is shown, and its own reads: with the strip, and quiet. */

@@ -5,7 +5,7 @@ import { type FileNeighbors, fileNeighbors } from "../diff-neighbors";
 import { steadyResult } from "../diff-same";
 import { type DiffView, diffView } from "../phone-format";
 import type { SpotKeeper } from "../places";
-import { useRead, useReadAgain } from "../use-read";
+import { readFailed, useRead, useReadAgain } from "../use-read";
 import { useUnchangedLines } from "../use-unchanged-lines";
 import { DiffNav } from "./DiffNav";
 import { DiffPane } from "./DiffPane";
@@ -19,6 +19,12 @@ export interface DiffScreenProps {
 	/** The list's request: its `compare` is the comparison the list answered, so the diff is that comparison's. */
 	request: FileChangesRequest;
 	target: FileChangeTarget;
+	/**
+	 * The read of a diff that cannot change, a commit's (issue 818), in place of the desktop's read of the list's
+	 * comparison: the same function for as long as the diff is the same. It is read again only after a read that failed,
+	 * and its unchanged lines do not open, since its answer names no file on disk.
+	 */
+	fixed?: ((target: FileChangeTarget) => Promise<FileDiffResult>) | undefined;
 	/** The files on the list now, for Previous file and Next file and for telling whether the file's unchanged lines can be read. Null before the list is read. */
 	listed: readonly FileChange[] | null;
 	onBack: () => void;
@@ -48,16 +54,22 @@ function foldingOf(result: FileDiffResult | null, listed: readonly FileChange[] 
 	return { diff: result.diff, foldable: result.file !== null && listed !== null && unchangedReadable(result.file, listed) };
 }
 
-/** The diff, read when the screen opens and again, quietly, with the workspace and at each edit the desktop tells of, and its answer kept steady. */
-function useDiffRead(engine: PhoneEngine, request: FileChangesRequest, target: FileChangeTarget, reloadTick: number) {
-	const run = useCallback(() => engine.readFileDiff({ ...request, file: target }), [engine, request, target]);
+const NOTHING = () => undefined;
+
+/**
+ * The diff, read when the screen opens and again, quietly, with the workspace and at each edit the desktop tells of, and
+ * its answer kept steady. A `fixed` one is read again only with the workspace, after a read that failed.
+ */
+function useDiffRead({ engine, request, target, fixed, reloadTick }: Pick<DiffScreenProps, "engine" | "request" | "target" | "fixed" | "reloadTick">) {
+	const run = useCallback(() => fixed === undefined ? engine.readFileDiff({ ...request, file: target }) : fixed(target), [engine, request, target, fixed]);
 	const [read, load, loadQuiet] = useRead(run);
 	useEffect(load, [load]);
 	// The workspace was read again, as after a reconnect, or the desktop says this worktree's files were edited: no strip, no jump.
-	useReadAgain(reloadTick, loadQuiet);
-	useEffect(() => engine.onWorktreeEdited(edited => {
+	const live = fixed === undefined;
+	useReadAgain(reloadTick, live || readFailed(read) ? loadQuiet : NOTHING);
+	useEffect(() => live ? engine.onWorktreeEdited(edited => {
 		if (edited.repository === request.repository && edited.worktree === request.worktree) loadQuiet();
-	}), [engine, request.repository, request.worktree, loadQuiet]);
+	}) : undefined, [engine, live, request.repository, request.worktree, loadQuiet]);
 	// A diff read again with nothing changed stays the same object, so what is kept on it, and its colors, stay.
 	const steady = useRef(read.result);
 	steady.current = steadyResult(steady.current, read.result);
@@ -89,8 +101,8 @@ function useShownDiff(result: FileDiffResult | null, problem: string | null, tar
 }
 
 /** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, listed, onBack, onStep, backLabel = "Back to Changes", onGone, kept, status, reloadTick, switcher, neighbors }: DiffScreenProps) {
-	const { read, load, result } = useDiffRead(engine, request, target, reloadTick);
+export function DiffScreen({ engine, request, target, fixed, listed, onBack, onStep, backLabel = "Back to Changes", onGone, kept, status, reloadTick, switcher, neighbors }: DiffScreenProps) {
+	const { read, load, result } = useDiffRead({ engine, request, target, fixed, reloadTick });
 	const view = useShownDiff(result, read.problem, target, kept?.restored === true, onGone);
 	const { diff, foldable } = foldingOf(result, listed);
 	const unchanged = useUnchangedLines({ engine, request, target, result, diff, reread: load });
@@ -109,10 +121,19 @@ export function DiffScreen({ engine, request, target, listed, onBack, onStep, ba
 				{switcher}
 				<Steps listed={listed} target={target} neighbors={neighbors} onStep={onStep} />
 			</header>
-			{view.kept !== null && <p className="repository-problem" role="alert">{view.kept}</p>}
-			{unchanged.problem !== null && <p className="repository-problem diff-fold-problem" role="alert" data-problem="unchanged">{unchanged.problem}</p>}
+			<DiffProblems kept={view.kept} unchanged={unchanged.problem} />
 			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} spot={kept?.spot} /> : <DiffNotice view={view} />}
 		</main>
+	);
+}
+
+/** Above the lines: why the latest read failed while the diff before it shows, and why a row of unchanged lines opened nothing. */
+function DiffProblems({ kept, unchanged }: { kept: DiffView["kept"]; unchanged: string | null }) {
+	return (
+		<>
+			{kept !== null && <p className="repository-problem" role="alert">{kept}</p>}
+			{unchanged !== null && <p className="repository-problem diff-fold-problem" role="alert" data-problem="unchanged">{unchanged}</p>}
+		</>
 	);
 }
 

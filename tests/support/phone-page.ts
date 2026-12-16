@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type FileChanges, createFileChanges } from "../../src/bun/file-changes";
+import { createCommitHistory } from "../../src/bun/commit-history";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../../src/bun/phone-pairing";
 import { noSyncSources, noTerminals, otherReads } from "./phone";
@@ -160,6 +161,8 @@ export const realHandlers = () => phoneHandlers({
 	fileChanges,
 	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: noTerminals.open, close: id => terminals.close(id) },
 	...noSyncSources,
+	// The main process's own commit history reads, over the same repository list (issue 818).
+	commitHistory: createCommitHistory({ findRepository: path => repositories.findRecent(path) }),
 	// The main process's own file readers, over the same repository list (issue 822).
 	readShowIgnoredFiles: async () => showIgnoredFiles.value,
 	files: worktreeFiles,

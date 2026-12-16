@@ -28,7 +28,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   text calls it "Graph". "This branch" reads from the worktree's HEAD, "All"
   from every branch, and a branch chosen in the trial sections from that
   branch. Read-only. A click on one of a commit's files opens it in a
-  commit's diff tab (`CommitDiffTab` in src/mainview/store/state.ts).
+  commit's diff tab (`CommitDiffTab` in src/mainview/store/state.ts). The
+  phone shows the same commits as a plain list, "Commit history" (issue 818).
   `readCommitHistory` on the `Engine`; src/mainview/components/CommitGraph.tsx.
 - **Connection log.** The phone page's list of what happened to its
   connection to the desktop: each line a time, an event (connect, lost,

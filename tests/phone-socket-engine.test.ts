@@ -1,3 +1,4 @@
+import type { CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "../src/shared/commit-history";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -53,11 +54,14 @@ const repositories = [{ path: "/work/sample", name: "sample", worktrees: [] }];
 const sessions = [{ id: "s1", name: "Terminal 1" }];
 const listed: FileChangesResult = { outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "none" }, hasCommit: true, operation: null, detached: false };
 const diffed: FileDiffResult = { outcome: "read", file: null, diff: { kind: "binary" } };
+const historyRead: CommitHistoryResult = { outcome: "read", commits: [{ hash: "a".repeat(40), parents: [], author: "Ada", at: 1000, subject: "One", refs: [] }], more: true, tips: ["a".repeat(40)] };
+const commitFilesRead: CommitFilesResult = { outcome: "read", message: "One", files: [], more: false };
 const texted: ChangedFileTextResult = { outcome: "read", text: "one\ntwo\n" };
 /** What the fake desktop answers each method with. */
 const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed, readChangedFile: texted,
+	readCommitHistory: historyRead, readCommitFiles: commitFilesRead, readCommitFileDiff: diffed,
 	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null, answerShown: null, seeTerminal: null,
 	readPullSetting: { ask: true, skip: [] },
 	readShowIgnoredFiles: true,
@@ -285,6 +289,22 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.readFileDiff({ ...list, file })).toEqual(diffed);
 		expect(await engine.readChangedFile({ ...list, file })).toEqual(texted);
 		expect(asked).toEqual([list, { ...list, file }, { ...list, file }]);
+		engine.close();
+	});
+
+	test("the commit history reads go over the socket with their requests and return the handler's answers (issue 818)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		const place = { repository: "/r", worktree: "/w" };
+		const commit = "b".repeat(40);
+		const page: CommitHistoryRequest = { ...place, scope: "branch", ref: null, tips: [commit], skip: 50 };
+		const file = { kind: "modified", path: "a.txt", previousPath: null } as const;
+		expect(await engine.readCommitHistory(page)).toEqual(historyRead);
+		expect(await engine.readCommitFiles({ ...place, commit })).toEqual(commitFilesRead);
+		expect(await engine.readCommitFileDiff({ ...place, commit, file })).toEqual(diffed);
+		expect(asked).toEqual([page, { ...place, commit }, { ...place, commit, file }]);
 		engine.close();
 	});
 
@@ -609,6 +629,11 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await late(() => engine.readFileChanges(list))).toEqual(listed);
 		expect(await late(() => engine.readFileDiff({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } }))).toEqual(diffed);
 		expect(await late(() => engine.readChangedFile({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } }))).toEqual(texted);
+		const place = { repository: "/r", worktree: "/w" };
+		const commit = "b".repeat(40);
+		expect(await late(() => engine.readCommitHistory({ ...place, scope: "branch", ref: null, tips: null, skip: 0 }))).toEqual(historyRead);
+		expect(await late(() => engine.readCommitFiles({ ...place, commit }))).toEqual(commitFilesRead);
+		expect(await late(() => engine.readCommitFileDiff({ ...place, commit, file: { kind: "modified", path: "a.txt", previousPath: null } }))).toEqual(diffed);
 		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.listTerminals());
 		engine.close();
 	});
