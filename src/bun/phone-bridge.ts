@@ -394,6 +394,9 @@ interface SocketState {
 
 type Socket = ServerWebSocket<SocketState>;
 
+/** What a request from a phone that was removed, or whose connection was replaced, is told (issue 813). */
+const NOT_CONNECTED_AGAIN = "This phone is not connected. Connect again.";
+
 /** Why a request's params were refused: the reader's own reason, or a plain one. */
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
 
@@ -584,11 +587,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		settleLending([id]);
 	}
 
+	/** Whether this socket is still the phone's live one and the phone is still paired: false for a request queued behind a removal (issue 813). */
+	const stillConnected = (socket: Socket): boolean => connected.get(socket.data.deviceId) === socket && pairing.device(socket.data.deviceId) !== null;
+
 	/** The store for a phone's file calls, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
 	function uploadsFor(socket: Socket): PhoneUploadStore {
 		if (options.uploads === undefined) throw new Error("Attaching files is not available on this desktop.");
-		const id = socket.data.deviceId;
-		if (connected.get(id) !== socket || pairing.device(id) === null) throw new Error("This phone is not connected. Connect again to attach files.");
+		if (!stillConnected(socket)) throw new Error("This phone is not connected. Connect again to attach files.");
 		return options.uploads;
 	}
 
@@ -795,6 +800,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		// The bridge's own calls are answered at once, so a subscribe's answer goes out before any later part.
 		if (method === "watchWorktree") return watch(socket, params as WatchedWorktree | null, reply, request.id);
 		if (entry.kind === "socket") return answerSocket(socket, method as Exclude<PhoneSocketMethod, "watchWorktree">, params, reply, request.id);
+		// A request queued behind a removal reaches no handler, read or write (issue 813).
+		if (!stillConnected(socket)) return reply({ id: request.id, error: NOT_CONNECTED_AGAIN });
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });

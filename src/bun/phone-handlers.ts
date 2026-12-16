@@ -28,7 +28,7 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	/** The window's own Changes reads, including the text of a changed file, and index writes, and its commit. */
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit">;
 	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
-	terminals: Pick<TerminalSessions, "read" | "write" | "open">;
+	terminals: Pick<TerminalSessions, "read" | "write" | "open" | "close">;
 	/** The window's own Pull and Push. */
 	runSyncAction(request: SyncActionRequest): Promise<SyncActionResult>;
 	/** The saved Pull setting, as the window reads it. */
@@ -141,6 +141,8 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		newWorktree: request => sources.worktrees.create(request),
 		setWorktreeTag: async request => await sources.includes(request.repository) ? sources.sidebarTags.setWorktreeTag(request) : { outcome: "unknown" },
 		openTerminal: request => sources.terminals.open(request),
+		// Issue 813: the window's own close. An id that is gone is a no-op.
+		closeTerminal: id => sources.terminals.close(id),
 		rebaseWorktree: request => sources.worktrees.rebase(request),
 		createPullRequest: request => sources.worktrees.pullRequest(request),
 		// Issue 821. Only a repository in the app's list reaches a source, with the failure shape of each answer otherwise. The issue lists and tracker names carry no secret: Timber reads the tracker with its own login.

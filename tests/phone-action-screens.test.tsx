@@ -10,9 +10,12 @@ import { ActionOutcomeView, ActionSheet } from "../src/phone/screens/ActionSheet
 import { PullRequestSheet, RebaseSheet, SetupSheet } from "../src/phone/screens/ActionSheets";
 import { ActionRows } from "../src/phone/screens/ActionRows";
 import { BranchSheet, useBranchSheet } from "../src/phone/screens/BranchSheet";
+import { CloseSheet } from "../src/phone/screens/CloseSheet";
+import { SessionRow } from "../src/phone/screens/WorktreeScreen";
+import type { TerminalSession } from "../src/shared/terminal";
 import { StartSession } from "../src/phone/screens/StartSession";
 import { BranchButton, BranchIcon } from "../src/phone/screens/parts";
-import { branchSheetRows } from "../src/phone/action-plan";
+import { NO_AGENT_FOUND, branchSheetRows, startRows } from "../src/phone/action-plan";
 import { NewWorktreeScreen } from "../src/phone/screens/NewWorktreeScreen";
 import { WorkspaceScreen } from "../src/phone/screens/WorkspaceScreen";
 
@@ -156,5 +159,49 @@ describe("Workspace after a new worktree", () => {
 		);
 		expect(markup).toContain('data-note="new-worktree"');
 		expect(markup).toContain("Codex did not start.");
+	});
+});
+
+describe("start an agent and close a session (issue 813)", () => {
+	const running = { id: "s2", kind: "terminal", name: "Terminal 2", state: { kind: "running" }, status: null, shell: "/bin/zsh", command: "/bin/zsh" } as unknown as TerminalSession;
+
+	test("a row for each agent draws after the shell and setup, and the note is not drawn before the agents are read", () => {
+		const markup = renderToStaticMarkup(<ActionRows rows={startRows(worktree, ["Claude", "Codex"])} busy={false} onChoose={ignore} />);
+		const ids = [...markup.matchAll(/data-action-row="([^"]+)"/g)].map(found => found[1]);
+		expect(ids).toEqual(["shell", "setup", "agent:Claude", "agent:Codex"]);
+		expect(markup).toContain("Start Claude");
+		const start = renderToStaticMarkup(<StartSession engine={engine} repository={repository} worktree={worktree} onSession={ignore} onReload={ignore} />);
+		expect(start).not.toContain('data-note="no-agent"');
+		expect(NO_AGENT_FOUND).toContain("Settings, Agents");
+	});
+
+	test("the close sheet asks, and says Closing and waits while it runs, and shows why it failed", () => {
+		const idle = renderToStaticMarkup(<CloseSheet session={running} running={false} problem={null} onClose={ignore} onCancel={ignore} />);
+		expect(idle).toContain('data-sheet="close-session"');
+		expect(idle).toContain('role="dialog"');
+		expect(idle).toContain("Close Terminal 2?");
+		expect(idle).toContain("This ends the session and its processes on the desktop.");
+		expect(idle).toContain('data-action="close-session"');
+		expect(idle).toContain("Close session");
+		expect(idle).not.toContain("disabled");
+		expect(idle).not.toContain('role="alert"');
+		const busy = renderToStaticMarkup(<CloseSheet session={running} running problem={null} onClose={ignore} onCancel={ignore} />);
+		expect(busy).toContain("Closing…");
+		expect(busy.match(/disabled/g)).toHaveLength(2);
+		const failed = renderToStaticMarkup(<CloseSheet session={running} running={false} problem="Timber did not answer in time." onClose={ignore} onCancel={ignore} />);
+		expect(failed).toContain('role="alert"');
+		expect(failed).toContain("Timber did not answer in time.");
+	});
+
+	test("a session row is a wrapper with the row that opens it and an x that closes it, off while it closes", () => {
+		const markup = renderToStaticMarkup(<SessionRow session={running} closing={false} onOpen={ignore} onClose={ignore} />);
+		expect(markup).toStartWith('<div class="session-item">');
+		expect(markup).toContain('class="row session" data-session="s2"');
+		expect(markup).toContain('class="session-close" data-close-session="s2"');
+		expect(markup).toContain('aria-label="Close Terminal 2 and end its processes"');
+		expect(markup).not.toContain("disabled");
+		expect(renderToStaticMarkup(<SessionRow session={running} closing onOpen={ignore} onClose={ignore} />)).toContain("disabled");
+		const ended = { ...running, state: { kind: "exited", exitCode: 0, signal: null } } as TerminalSession;
+		expect(renderToStaticMarkup(<SessionRow session={ended} closing={false} onOpen={ignore} onClose={ignore} />)).toContain('aria-label="Dismiss Terminal 2"');
 	});
 });

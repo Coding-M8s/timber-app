@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
-import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
+import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
@@ -11,6 +11,7 @@ import { type TerminalSessions, createTerminalSessions } from "../src/bun/termin
 import type { Repository, Worktree } from "../src/shared/model";
 import type { TerminalOutput } from "../src/shared/terminal";
 import { SESSION_CLOSED_NOTE } from "../src/phone/phone-format";
+import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { noFileChanges, noSyncSources, otherReads } from "./support/phone";
 
@@ -117,15 +118,15 @@ const seen: string[] = [];
 beforeEach(() => void (seen.length = 0));
 
 let stores = 0;
-/** The bridge as the main process starts it, over the terminal sessions, on a port and pairing it may reuse. */
-function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
+/** The bridge as the main process starts it, over the terminal sessions, on a port and pairing it may reuse, with any handler a test replaces. */
+function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?: Partial<PhoneHandlers> } = {}) {
 	if (options.pairing === undefined) mkdirSync(join(root, `store-${stores += 1}`));
 	const pairing = options.pairing ?? createPhonePairing({ file: join(root, `store-${stores}`, "phone.json"), desktopName: "Test desktop" });
 	bridge = startPhoneBridge({
 		host: "127.0.0.1",
 		port: options.port ?? 0,
 		pageFolder,
-		handlers: phoneHandlers({
+		handlers: { ...phoneHandlers({
 			listRepositories: async () => [repository],
 			listTerminals: () => terminals.list(),
 			listSidebarTags: () => otherReads.listSidebarTags(undefined),
@@ -135,7 +136,7 @@ function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
 			fileChanges: noFileChanges,
 			terminals,
 			...noSyncSources,
-		}),
+		}), ...options.handlers },
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),
 			// As the main process wires it: the session's record carries the lent columns, and the phones hear the size.
@@ -380,6 +381,115 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		await onScreen("worktree");
 		// The note comes with the effect that sees the session gone, a render after the list shows.
 		await phone!.until(`document.querySelector(".note")?.textContent === ${JSON.stringify(SESSION_CLOSED_NOTE)}`, "the worktree said the session closed");
+	});
+
+	test("the x of an ended session dismisses it with no question, and the desktop's list loses it (issue 813)", async () => {
+		const shell = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 80, rows: 24 });
+		if (shell.outcome !== "opened") throw new Error("no shell");
+		const { link } = startBridge();
+		await openAgent(link);
+		await phone!.tap(`button[aria-label="Back to feat-x"]`);
+		await onScreen("worktree");
+		await phone!.tap(`[data-session="${shell.session.id}"]`);
+		await onScreen("terminal");
+		await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
+		standIns.at(-1)!.end(3);
+		await phone!.until(`document.querySelector(".terminal-notice")?.textContent === "The session ended. Exited with code 3."`, "the screen said the session ended");
+		await phone!.tap(`button[aria-label="Back to feat-x"]`);
+		await onScreen("worktree");
+		await phone!.until(`document.querySelector("[data-close-session='${shell.session.id}']")?.getAttribute("aria-label")?.startsWith("Dismiss")`, "the x says Dismiss");
+		await phone!.tap(`[data-close-session="${shell.session.id}"]`);
+		expect(await phone!.evaluate(`document.querySelector("[data-sheet]")`)).toBeNull();
+		await phone!.until(`!document.querySelector("[data-session='${shell.session.id}']")`, "the row went");
+		expect(terminals.list().some(each => each.id === shell.session.id)).toBe(false);
+	});
+
+	/** A shell of its own in feat-x, for a test that closes it. */
+	async function openShell(): Promise<string> {
+		const shell = await terminals.open({ repository: repository.path, worktree: repository.worktrees[1]!.path, cols: 80, rows: 24 });
+		if (shell.outcome !== "opened") throw new Error("no shell");
+		return shell.session.id;
+	}
+
+	/** Pairs, and stops on the Sessions tab of feat-x. */
+	async function openSessionsTab(link: string): Promise<void> {
+		await openAgent(link);
+		await phone!.tap(`button[aria-label="Back to feat-x"]`);
+		await onScreen("worktree");
+	}
+
+	/** Presses a running session's x, then Close session once the sheet takes it. */
+	async function askAndClose(id: string): Promise<void> {
+		await phone!.tap(`[data-close-session="${id}"]`);
+		await phone!.until(`document.querySelector("[data-sheet=close-session]")`, "the close sheet showed");
+		await Bun.sleep(RUN_GUARD_MS + 100);
+		await phone!.tap("[data-action=close-session]");
+	}
+
+	test("a close that fails says why: in the sheet, which stays, for a running session, and above the list for an ended one (issue 813)", async () => {
+		const id = await openShell();
+		const { link } = startBridge({ handlers: { closeTerminal: async () => { throw new Error("The close broke."); } } });
+		await openSessionsTab(link);
+		await askAndClose(id);
+		await phone!.until(`document.querySelector("[data-problem=close-session]")?.textContent.includes("The close broke.")`, "the sheet said why");
+		expect(await phone!.evaluate(`document.querySelector("[data-action=close-session]").disabled`)).toBe(false);
+		await phone!.tap("[data-sheet=close-session] [data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the sheet went");
+
+		standIns.at(-1)!.end(3);
+		await phone!.until(`document.querySelector("[data-close-session='${id}']")?.getAttribute("aria-label")?.startsWith("Dismiss")`, "the x says Dismiss");
+		await phone!.tap(`[data-close-session="${id}"]`);
+		await phone!.until(`document.querySelector("[data-problem=close]")?.textContent.includes("did not close: The close broke.")`, "the list said why");
+		expect(await phone!.evaluate(`document.querySelector("[data-session='${id}']") !== null`)).toBe(true);
+		await terminals.close(id);
+	});
+
+	test("while a close runs the back gesture keeps its sheet, and its late answer leaves the sheet of another session open (issue 813)", async () => {
+		const first = await openShell();
+		const second = await openShell();
+		const start = Promise.withResolvers<void>();
+		const answer = Promise.withResolvers<void>();
+		const answered = Promise.withResolvers<void>();
+		const { link } = startBridge({
+			handlers: {
+				closeTerminal: async id => {
+					await start.promise;
+					await terminals.close(id);
+					await answer.promise;
+					setTimeout(answered.resolve, 0);
+				},
+			},
+		});
+		await openSessionsTab(link);
+		await askAndClose(first);
+		await phone!.until(`document.querySelector("[data-action=close-session]")?.textContent === "Closing…"`, "the close runs");
+		await phone!.evaluate(`history.back()`);
+		await Bun.sleep(300);
+		expect(await phone!.evaluate(`document.querySelector("[data-sheet=close-session] [data-action=close-session]")?.disabled`)).toBe(true);
+
+		// The session leaves the list, and its sheet with it, before the close is answered.
+		start.resolve();
+		await phone!.until(`!document.querySelector("[data-sheet]") && !document.querySelector("[data-session='${first}']")`, "the first session and its sheet went");
+		await phone!.tap(`[data-close-session="${second}"]`);
+		await phone!.until(`document.querySelector("[data-sheet=close-session]")`, "the second session's sheet showed");
+		answer.resolve();
+		await answered.promise;
+		await Bun.sleep(300);
+		expect(await phone!.evaluate(`document.querySelector("[data-sheet=close-session] [data-action=close-session]")?.disabled`)).toBe(false);
+		await phone!.tap("[data-sheet=close-session] [data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the second sheet went");
+		expect(terminals.list().some(each => each.id === second)).toBe(true);
+		await terminals.close(second);
+	});
+
+	test("an agent that does not start says why above the rows (issue 813)", async () => {
+		const { link } = startBridge({
+			handlers: { listStartableAgents: async () => ["Prober"], openTerminal: async () => ({ outcome: "not-listed", message: "The worktree is gone." }) },
+		});
+		await openSessionsTab(link);
+		await phone!.until(`document.querySelector('[data-action-row="agent:Prober"]')`, "the agent's row showed");
+		await phone!.tap(`[data-action-row="agent:Prober"]`);
+		await phone!.until(`document.querySelector("[data-problem=start]")?.textContent === "Prober did not start: The worktree is gone."`, "the tab said why");
 	});
 
 	describe("the key row (issue 809)", () => {

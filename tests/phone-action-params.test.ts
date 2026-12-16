@@ -96,9 +96,14 @@ describe("what a phone may send for the Actions", () => {
 		expect(readPullRequestParams({ ...pr, body: "x".repeat(MAX_BODY_LENGTH) }).body).toHaveLength(MAX_BODY_LENGTH);
 	});
 
+	test("closeTerminal takes only a session's id (issue 813)", () => {
+		expect(PHONE_METHODS.closeTerminal.params("s1")).toEqual({ ok: true, value: "s1" });
+		for (const bad of [undefined, null, "", 3, {}, { id: "s1" }, ["s1"]]) expect(PHONE_METHODS.closeTerminal.params(bad)).toEqual({ ok: false });
+	});
+
 	test("the allowlist lists them as reads and writes, and its params keep the reasons", () => {
 		for (const method of ["listStartableAgents", "readSetupWait", "readHeadSubject"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: false });
-		for (const method of ["newWorktree", "setWorktreeTag", "openTerminal", "rebaseWorktree", "createPullRequest"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: true });
+		for (const method of ["newWorktree", "setWorktreeTag", "openTerminal", "closeTerminal", "rebaseWorktree", "createPullRequest"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: true });
 		expect(PHONE_METHODS.listStartableAgents.params()).toEqual({ ok: true, value: undefined });
 		expect(PHONE_METHODS.readSetupWait.params("/r")).toEqual({ ok: true, value: "/r" });
 		expect(PHONE_METHODS.readSetupWait.params("")).toMatchObject({ ok: false });

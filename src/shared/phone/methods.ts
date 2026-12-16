@@ -52,6 +52,11 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * workflow. listStartableAgents and readSetupWait answer names and a rule
  * only, never a command, a path, or a setting's value.
  *
+ * Issue 813: closeTerminal is the window's own close of a session, taking only
+ * a session's id (see ./action-params.ts for the other terminal calls). A
+ * session that is gone closes nothing. It writes, so it is answered only on an
+ * encrypted connection, and never for a phone that was removed.
+ *
  * Issue 821: readIssueTrackers, listIssues, searchIssues, listBranches, and
  * openWorktree are the window's own calls for its New worktree dialog, taken
  * only in the shapes of ./action-params.ts: the lists the dialog's suggestions
@@ -168,6 +173,8 @@ export const PHONE_METHODS = {
 	newWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readNewWorktreeParams, params) },
 	setWorktreeTag: { kind: "engine", writes: true, params: (params: unknown) => checked(readWorktreeTagParams, params) },
 	openTerminal: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenTerminalParams, params) },
+	// Issue 813: close a session, as the window's x does. An id that is gone closes nothing.
+	closeTerminal: { kind: "engine", writes: true, params: sessionId },
 	rebaseWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readRebaseParams, params) },
 	createPullRequest: { kind: "engine", writes: true, params: (params: unknown) => checked(readPullRequestParams, params) },
 	// Issue 821: a new worktree from an issue (the trackers and issues the window's New worktree dialog reads) or from an existing branch.

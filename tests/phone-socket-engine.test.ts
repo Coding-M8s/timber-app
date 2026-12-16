@@ -67,6 +67,7 @@ const answers: Record<string, unknown> = {
 	searchIssues: { ok: true, outcome: "found", issues: [], truncated: false },
 	listBranches: [{ selector: "origin/foo", kind: "remote" }],
 	openWorktree: { outcome: "cancelled" },
+	closeTerminal: null,
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
 	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
 	watchWorktree: null,
@@ -333,6 +334,20 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 		await expect(lost).rejects.toThrow(writeUnknown(NOT_CONNECTED));
 		await expect(engine.commitStaged(commit)).rejects.toThrow(new Error(NOT_CONNECTED));
+	});
+
+	test("closeTerminal sends the id, and waits for timeoutMs, not writeTimeoutMs, then says it may still have run (issue 813)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		asked.length = 0;
+		await engine.closeTerminal("s1");
+		expect(asked).toEqual(["s1"]);
+		engine.close();
+		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
+		await slow.connect();
+		await expect(slow.closeTerminal("s1")).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		slow.close();
 	});
 
 	test("the issue reads and the branch list, and opening a branch as a write that says it may still have run, each send what it carries (issue 821)", async () => {

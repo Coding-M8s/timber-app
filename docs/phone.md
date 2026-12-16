@@ -300,6 +300,8 @@ remote-tracking refs; on the page it waits as long as a write does. Issue 867 ad
 Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
 `readHeadSubject`, and the writes `newWorktree`, `setWorktreeTag`,
 `openTerminal`, `rebaseWorktree`, and `createPullRequest`.
+Issue 813 adds the write `closeTerminal`, which takes only a session's id (see
+"Issue 813" below).
 Issue 821 adds the reads `readIssueTrackers`, `listIssues`, `searchIssues`, and
 `listBranches`, and the write `openWorktree`, each in one exact shape (see
 "Issue 821" below).
@@ -680,7 +682,8 @@ first.
 ## Issue 455: new worktree, shell, setup, rebase and pull request
 
 The phone can now start a shell, run setup, rebase, and open a pull request.
-Since issue 807 these are "Open a shell" and "Run setup" under "Start a
+Since issue 807 these are "Open a shell" and "Run setup" (and, since issue 813,
+a row for each saved agent) under "Start a
 session" at the end of the Sessions tab, and "Rebase onto <base>" (the
 worktree's saved base, or "Rebase…" when none is saved) and "Open pull
 request…" in the Branch sheet; each is a row at least 44px high.
@@ -1237,8 +1240,8 @@ key row and a field for typing.
 - **Ended, closed, unsupported.** An ended or crashed session says how it
   ended ("The session ended. Exited with code 3." or "Stopped by SIGSEGV")
   and turns the keys, the field, and Stop off. A session closed on the
-  desktop sends the phone back to the Worktree screen with "The session was
-  closed on the desktop." Where terminals cannot run, subscribing answers the
+  desktop, or from another phone, sends the phone back to the Worktree screen
+  with "The session was closed." Where terminals cannot run, subscribing answers the
   desktop's reason and the screen shows it, although no session can be open
   there to tap.
 - **xterm is loaded with the screen.** A phone that never opens a terminal
@@ -1954,7 +1957,8 @@ it does:
 
 - **Start a session is Sessions.** The Sessions tab ends, after its sessions (or
   "No sessions are open in this worktree."), with a "Start a session" heading
-  and two rows, "Open a shell" and "Run setup". A session started here opens on
+  and rows for "Open a shell" and "Run setup" (issue 813 adds a row for each
+  saved agent after them). A session started here opens on
   the Terminal screen. When no shell opens, "No shell opened: <message>" shows
   above the rows.
 - **Change the branch is Branch.** The Worktree header, before the connection
@@ -1971,7 +1975,7 @@ it does:
 The Worktree screen owns the Branch sheet's state once and draws it over the
 Worktree screen and the Terminal screen alike (`useBranchSheet` and
 `BranchSheet` in `src/phone/screens/BranchSheet.tsx`), never inside a header,
-so it is still there if the session under it is closed on the desktop. A
+so it is still there if the session under it is closed. A
 session started from a sheet closes the sheet and opens on the Terminal screen.
 The Rebase conflict's "Open a shell" does too; when no shell opens, the Rebase
 sheet stays with its outcome and says "No shell opened: <message>" in it, and
@@ -1999,6 +2003,60 @@ The tests are `tests/phone-actions-browser.test.ts` (the tabs, the rows, the
 Branch button on both headers, the back gesture, and the button's fit at 390 and
 320px wide), `tests/phone-action-plan.test.ts` (`startRows` and `branchSheetRows`),
 and `tests/phone-action-screens.test.tsx`.
+
+## Issue 813: start or close an agent
+
+Finding. The desktop has no model or options picker when it starts a saved
+agent: the model and the options are part of each row's saved command in
+Settings, Agents. So the phone needs no field for them. It sends the same
+`openTerminal` it sends for a shell, with `agent` set to the name, and the
+desktop reads the saved command itself, as its + does. The request is exactly
+`{ repository, worktree, cols: 80, rows: 24, agent }`.
+
+- **Start an agent.** "Start a session" lists "Open a shell", "Run setup", then
+  "Start <name>" for each name `listStartableAgents` answers, in that order. The
+  agents are last because they are read after the tab has drawn, so no row moves
+  under a finger and a tap on "Run setup" never starts one. `listStartableAgents` answers names only, never a command. An agent
+  starts when its row is pressed, with no sheet and no wait for setup, as the
+  desktop's + does, and opens on the Terminal screen. One shell or agent starts
+  at a time. When none starts, "<name> did not start: <message>" shows above the
+  rows. The rows are off with "The worktree's folder is missing." when the
+  folder is gone. When the agents were read and none was found, a quiet note
+  under the rows says "None of the agents saved on the desktop in Settings, Agents was found, so
+  none can start here." It is not drawn while the agents are being read, or when
+  that read failed.
+- **Close a session.** Every session row has an x beside it, at least 44px by
+  44px, named as the desktop's close control is ("Close <name> and end its
+  processes", or "Dismiss <name>" for one that ended). On a running session it
+  asks first: a bottom sheet "Close <name>?" with one note, "Close session" and
+  Cancel. It is not an action sheet, since no Timber command runs, so no
+  command is shown. A press of "Close session" in the first 400ms after the
+  sheet drew is ignored (`runTooSoon`). While it runs the button reads
+  "Closing…" and both buttons are off, and the back gesture is refused. When it
+  fails, the sheet stays and says why. When it answers, or the session leaves
+  the list, the sheet goes. A tap on the dimmed backdrop cancels unless the
+  close is running. On a session that ended, the x closes it at once, as the
+  desktop's Dismiss does; a failure shows above the list.
+- **What a phone sends.** `closeTerminal` takes only a session's id, text and not
+  empty, and runs the same close as the window's x. An id that is gone is a no-op
+  and answers null. It is a write, so it is answered only on an encrypted
+  connection. On the page it waits 15 seconds (`timeoutMs`), not as long as
+  a Pull, since a close takes about 2 seconds; one with no answer says it may
+  still have run.
+- **A removed phone is refused both.** The bridge now checks, before it calls any
+  handler, read or write, that the socket is still the phone's live one and that
+  the phone is still paired. A request queued behind a removal is answered "This
+  phone is not connected. Connect again." and no handler runs, so a removed phone
+  can neither start an agent nor close a session. A call that was already running
+  when the phone was removed finishes. A removed phone's next hello is refused
+  as removed.
+
+The tests are `tests/phone-actions-browser.test.ts` (the agent rows, starting
+one, the x, the sheet, Cancel, the back gesture, and the x's size),
+`tests/phone-bridge.test.ts` (the refusals and the removed phone),
+`tests/phone-action-plan.test.ts`, `tests/phone-format.test.ts`,
+`tests/phone-action-screens.test.tsx`, `tests/phone-handlers.test.ts`, and
+`tests/phone-socket-engine.test.ts`.
 
 ## Issue 822: the file browser
 
