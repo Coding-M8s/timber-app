@@ -83,7 +83,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	return (
 		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={keyboardMark(keyboard)} style={{ height: `calc(100dvh - ${keyboard}px)` }}>
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} />
-			<TerminalView theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
+			<TerminalView spot={device?.spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
 				<KeyRow disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} focusField={more.focusField} />
 			</SelectionFoot>

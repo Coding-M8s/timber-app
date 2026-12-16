@@ -42,7 +42,7 @@ export async function openWorktree(worktree: string, options: Parameters<typeof 
 }
 
 /** From the Workspace list, into the worktree. */
-export async function enterWorktree(worktree: string): Promise<void> {
+async function enterWorktree(worktree: string): Promise<void> {
 	const row = `document.querySelector(${JSON.stringify(`button[data-path=${JSON.stringify(worktree)}]`)})`;
 	await phone!.until(`Boolean(${row})`, "the worktree showed");
 	await phone!.tap(`button[data-path=${JSON.stringify(worktree)}]`);

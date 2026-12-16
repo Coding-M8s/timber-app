@@ -173,7 +173,9 @@ describe.skipIf(browserPath === null || realTimber === null)("editing a file on 
 		// At once, with no pause: the page keeps it as it goes away.
 		await phone!.evaluate(`window.notReloaded = true; setTimeout(() => location.reload(), 0)`);
 		await phone!.until(`window.notReloaded === undefined`, "the page reloaded");
-		await openFile(worktree, "a.txt");
+		// The app comes back to the file it was on (issue 911), as it reads: never to the editor.
+		await onScreen("file");
+		await phone!.until(here("[data-file=text]"), "the file was read");
 		await phone!.until(here("[data-label=draft]"), "the draft was offered");
 		expect(await textOf("[data-label=draft] p")).toBe("This phone kept unsaved edits of this file from just now.");
 		expect(await phone!.evaluate(here(".file-edit"))).toBeNull();

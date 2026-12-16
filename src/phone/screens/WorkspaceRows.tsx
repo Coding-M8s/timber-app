@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PullRequestList } from "../../shared/pull-requests";
@@ -43,8 +43,8 @@ export interface WorkspaceListProps {
 	connected: boolean;
 	/** The moment the header's words count from. */
 	now: number;
-	/** Open a worktree; with a session, its Terminal screen. */
-	onOpen: (worktreeId: string, sessionId?: string) => void;
+	/** Open a worktree where the person left off in it; with a session, its Terminal screen; with null, its list of sessions. */
+	onOpen: (worktreeId: string, sessionId?: string | null) => void;
 	/** Open a worktree's pull request in the app (issue 819): read-only, never in the browser. */
 	onOpenPullRequest: (worktreeId: string) => void;
 	onPush: (repository: Repository, worktree: Worktree) => void;
@@ -290,10 +290,15 @@ function Lead({ row, onOpenPullRequest }: { row: PhoneRowLook; onOpenPullRequest
 	);
 }
 
-/** One mark per agent, each opening its session's Terminal screen; "+N" and the count of other sessions open the worktree. */
+/** One mark per agent, each opening its session's Terminal screen; "+N" and the count of other sessions open its list of sessions. */
 function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: Worktree; onOpen: WorkspaceListProps["onOpen"] }) {
 	const { running } = row.look;
 	if (running.marks.length === 0 && running.others === 0) return null;
+	const list = (event: MouseEvent) => {
+		// Else the tap would go on to the line, which opens the worktree where the person left off.
+		event.stopPropagation();
+		onOpen(worktree.id, null);
+	};
 	return (
 		<span className="row-sessions">
 			{running.shown.map(mark => (
@@ -305,9 +310,9 @@ function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: W
 					<AgentMarks mark={mark} />
 				</button>
 			))}
-			{running.hidden.count > 0 && <button type="button" className="row-agents-more" data-sessions-of={worktree.id} aria-label={running.hidden.words} title={running.hidden.words} onClick={() => onOpen(worktree.id)}>+{running.hidden.count}</button>}
+			{running.hidden.count > 0 && <button type="button" className="row-agents-more" data-sessions-of={worktree.id} aria-label={running.hidden.words} title={running.hidden.words} onClick={list}>+{running.hidden.count}</button>}
 			{running.others > 0 && (
-				<button type="button" className="row-shells" data-sessions-of={worktree.id} aria-label={running.othersWords} title={running.othersWords} onClick={() => onOpen(worktree.id)}>
+				<button type="button" className="row-shells" data-sessions-of={worktree.id} aria-label={running.othersWords} title={running.othersWords} onClick={list}>
 					<span className="row-sessions-dot" />
 					{running.others}
 				</button>

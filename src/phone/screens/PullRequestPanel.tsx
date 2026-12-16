@@ -17,6 +17,7 @@ import { type PullSection, describePullComments, headingWithCount } from "../pul
 import { type IssueView, describeIssueView } from "../pull-issue";
 import { phonePullLine, type PhonePullLine, phoneRowLook } from "../workspace-rows";
 import { useKeepPlace } from "../use-keep-place";
+import { useSpot } from "../use-spot";
 import type { PullTab } from "../use-pull-tab";
 import { Chevron } from "./parts";
 
@@ -64,6 +65,7 @@ export interface PullRequestPanelProps {
 /** The tab's panel. Its scroll place is kept through a turn, and through folding a section. */
 export function PullRequestPanel({ worktree, list, pull }: PullRequestPanelProps) {
 	const scroller = useRef<HTMLDivElement>(null);
+	useSpot(scroller, pull.spot, pull.settled);
 	useKeepPlace(scroller);
 	const pressed = useHeldHeading(scroller);
 	const view = describePullRequestTab(list, pullRequestOf(list, worktree.path), worktree.branch);

@@ -233,6 +233,8 @@ refusal that says `revoked`, so the phone shows that it was removed and
 forgets the saved desktop. A removed phone can pair again, but only with a
 new code, and it gets a new device id.
 
+Both also forget where the person left off on that phone (see
+[reopen where you left off](#issue-911-reopen-where-you-left-off)).
 The log says when the desktop refuses a phone it knows, with the name it
 paired with, the first 6 characters of its id, and why, never a token or a
 key: its key is not the one it paired with, its token is not, or it was
@@ -2831,6 +2833,90 @@ a prompt goes), `tests/phone-chop-params.test.ts`, `tests/chop-options.test.ts`,
 Checked in headless Chrome only. A person with a phone still has to check that
 More is easy to reach beside tabs that scroll sideways, and the back gesture on
 the Views and chop sheets.
+## Issue 911: reopen where you left off
+
+The phone remembers where the person was, as the desktop's workspace does, in
+the phone's own form: one screen at a time, no tabs. It is kept on that phone
+only.
+
+- **Opening the app again**, after a close, a reload, or the phone putting it
+  away, goes back to the worktree and the screen it was on: a session, a file,
+  a diff, or one of the Worktree screen's tabs or the views More opens (Chops
+  and Workflows), scrolled to where it was.
+  Workspace shows until the list has been read. After a reconnect the page
+  never left its screen, and an open file or terminal stays at its place though
+  it is read or drawn again.
+- **Going into a worktree again**, by a tap on its row, shows its last tab with
+  the session, file, or diff last open on that tab, also when Back had closed
+  it. A session that shows this way is seen, as one opened by a tap is (issue
+  815).
+- **What is remembered per worktree:** the tab or view, the last session,
+  file, and diff, what Changes is compared with, the Files tab's open folders
+  and its search (the text, whether it is open, by name or in the text, and
+  Whole word), the Pull request tab's folded sections, and where each list,
+  file, diff, and terminal was scrolled to. The Workspace list's own place is
+  remembered too. The Files tab and the File screen keep their places in
+  their own refs (`places` and `fileTop` in `src/phone/use-files.ts`), which
+  read and write the worktree's place (`topsOf` and `topRef`).
+- **What is not, on purpose:** a commit message, the Commit and New worktree
+  screens, a file's Preview choices, the Issues screen and an issue opened
+  from it (issue 919), the Views sheet and the sheets of Chops and Workflows,
+  where the Chops and Workflows lists were scrolled to (they open at their
+  top), a file's diff opened from its Diff button (the file shows), and a
+  file's Previous and Next, which come back once it is opened from a list
+  again, the start sheet, the conflict sheets, and the connection log. A
+  screen that is not remembered opens Workspace. A search left open comes back
+  open only when the worktree opens on its Files tab, so the desktop is not
+  asked to search a worktree's text until the tab shows.
+- **The editor is never reopened.** The app comes back to the File screen as
+  it reads, never to the editor, so nothing typed is put back over the file or
+  over a newer draft. An edit not saved yet is this phone's draft (issue 823),
+  which the File screen offers with Restore and Discard as always. While a
+  draft of the file is kept, a file that is gone does not fall back to the
+  list unsaid: the screen stays and offers the draft.
+- **Scroll places.** The Sessions, Changes, and Workspace lists and a diff are
+  put back by the row that was at their top, so rows that came or went above
+  it do not move them. The Files tab's lists and a file are put back by their
+  pixels, as those screens keep their places, once what they show has been
+  read. A terminal at its last lines keeps
+  following them. One scrolled up goes back to about the same lines: the place
+  is a line number of the scrollback, which shifts when the desktop has dropped
+  the oldest output or the columns changed. A session, file, or diff opened by
+  a tap on its own row starts as a new one does, not at its old place.
+- **What wins over it.** A tapped notification, a session's mark on Workspace,
+  and a row's pull request open what they name; the "needs you" banner and the
+  counts of more sessions open the Sessions tab. The page looks for a tapped
+  notification before it shows the remembered screen, so a remembered session
+  is not marked seen on the way. A pairing link goes to Confirm; cancelling it
+  goes back to the desktop (issue 860), on the screen it was on before the
+  link, or Workspace when there was none.
+- **What is gone falls back one step**, with no error: a session, a file, or a
+  diff to its tab, a folder to the ones that are left, and a worktree to
+  Workspace. A file or a diff the person tapped still says when it is missing.
+- **Where it is kept.** One JSON value in localStorage under
+  `timber-phone-places` (`src/phone/places.ts`, through
+  `PhonePlatform.places`), for the 50 worktrees used last. It holds ids, paths,
+  the Files search, and scroll places, never what a terminal, a file, or a diff
+  says, and it is never sent to the desktop. A change is written 250 ms later,
+  and at once when the page goes out of sight. A part that cannot be read is
+  left out. The worktrees are never pruned from a list read, since a list can
+  lack one for a moment.
+- **Disconnect and Revoke forget it**, with the saved desktop, and so does
+  pairing with another desktop, once it has connected (`anotherDesktop` in
+  `src/phone/saved-desktop.ts`). Pairing again with the same one keeps it, and
+  a pairing that fails or is cancelled changes nothing (issue 860).
+- **The demo** remembers nothing and writes nothing: each worktree opens on
+  Sessions.
+- **No setting.** It is where the person was, as the folds are, not a
+  preference.
+
+### Not checked on a real phone
+
+- That iOS runs the write when the home-screen app is swiped away: the page
+  writes on `visibilitychange` and `pagehide`.
+- The terminal's place after a real finger's scroll in its scrollback.
+- The terminal's scroll place on reopening: no browser test checks it (see
+  docs/verification/911-phone-reopen.md).
 
 ## Notifications (issue 460)
 

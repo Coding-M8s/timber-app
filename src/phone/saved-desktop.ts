@@ -64,3 +64,6 @@ export function newSavedDesktop(origin: string, offer: { publicKey: Uint8Array; 
 		phoneSecretKey: b64(nacl.box.keyPair().secretKey),
 	};
 }
+
+/** Whether a desktop that just paired takes the place of another one saved before it, whose worktrees are not its own (issue 911). Pairing the same desktop again is not another. */
+export const anotherDesktop = (saved: SavedDesktop | null, paired: SavedDesktop): boolean => saved !== null && saved.desktopKey !== paired.desktopKey;

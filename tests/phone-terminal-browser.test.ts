@@ -219,6 +219,12 @@ async function pairToWorkspace(link: string, options: OpenOptions = {}): Promise
 	await onScreen("workspace");
 }
 
+/** Reload the page, and wait until the old one is gone, so nothing seen after this is the old page's. */
+async function reloaded(): Promise<void> {
+	await phone!.evaluate(`window.beforeReload = true; setTimeout(() => location.reload(), 0)`);
+	await phone!.until(`window.beforeReload === undefined && document.querySelector("[data-screen]")`, "the page loaded again");
+}
+
 /** Open the Settings screen from Workspace's header. */
 async function openSettings(): Promise<void> {
 	await phone!.tap("[data-open=settings]");
@@ -1428,15 +1434,9 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.until(fitsPane, "the reopened session fit");
 			await openRow();
 			expect(await phone!.evaluate(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed")`)).toBe("true");
-			await phone!.evaluate(`location.reload()`);
-			await onScreen("workspace");
-			const row = `button[data-path="${repository.worktrees[1]!.path}"]`;
-			await phone!.until(`document.querySelector(${JSON.stringify(row)})`, "the worktrees showed");
-			await phone!.tap(row);
-			await onScreen("worktree");
-			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
-			await phone!.tap(`[data-session="${id}"]`);
-			await onScreen("terminal");
+			await reloaded();
+			// The page comes back to the session by itself (issue 911).
+			await phone!.until(`document.querySelector("[data-screen=terminal][data-session='${id}']")`, "the session showed again");
 			await phone!.until(fitsPane, "the reloaded page fit");
 			await openRow();
 			expect(await phone!.evaluate(`document.querySelector("[data-text-size=fit]").getAttribute("aria-pressed")`)).toBe("true");

@@ -24,6 +24,9 @@ import { finishSheet, resolveSheet } from "../conflict-plan";
 import { useConflicts } from "../use-conflicts";
 import type { FileDrafts } from "../file-drafts";
 import { useFiles } from "../use-files";
+import { type PlaceKeeper, type Start, type WorktreePlace, openedPart, spotKeeper, unkeptPlace, worktreeStart } from "../places";
+import { LIST_PLACES } from "../use-hold-place";
+import { useSpot } from "../use-spot";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead, useReadAgain } from "../use-read";
@@ -73,10 +76,14 @@ export interface WorktreeScreenProps {
 	onWaiting: (waiting: WaitingAgent) => void;
 	/** Go to New worktree with this workflow picked. */
 	onNewWorktree: (workflow: string) => void;
-	/** The tab to open on, when a row's pull request was pressed or New worktree goes back to Workflows. Without it, Sessions. */
+	/** The tab to open on, when a row's pull request or its sessions were pressed, or New worktree goes back to Workflows. Without it, the one last shown. */
 	initialTab?: OpeningTab | undefined;
 	/** The files opened lately in each worktree, and a way to remember one (issue 915). Absent, none are kept. */
 	recentFiles?: RecentFilesView | undefined;
+	/** Where the person left off in this worktree (issue 911, src/phone/places.ts), read once. Absent, as in the demo, means a blank one that is not kept. */
+	place?: PlaceKeeper | undefined;
+	/** The app came back to this screen by itself, so it shows exactly what it showed. */
+	restored?: boolean | undefined;
 }
 
 /**
@@ -88,28 +95,31 @@ export interface WorktreeScreenProps {
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onWaiting, onNewWorktree, pullRequests, initialTab, recentFiles, drafts } = props;
-	const [tab, setTab] = useState<WorktreeTab>(initialTab ?? "sessions");
-	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(sessions, openSession, onSession);
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onWaiting, onNewWorktree, pullRequests, recentFiles, drafts } = props;
+	const { place, start } = useStart(props);
+	const [tab, setTab] = useState<WorktreeTab>(start.tab);
+	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(sessions, start.session, onSession, place);
 	const onChanges = tab === "changes";
-	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick);
+	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick, place, start.diff);
 	const { commit } = changes;
 	const conflicts = useConflicts(engine, status, () => {
 		changes.load();
 		onReload();
 	});
-	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick, recentFiles);
+	const files = useFiles({ engine, repository: repository.path, worktree: worktree.path, active: tab === "files", reloadTick, recents: recentFiles, place, start: start.file });
 	const icons = useFileIcons(tab === "files", appearance);
 	const fileDiff = useFileDiff(engine, repository, worktree, files.opened, reloadTick);
 	const chops = useChops(engine, repository.path, tab === "chops", reloadTick);
 	const workflows = useWorkflows(engine, repository.path, tab === "workflows", reloadTick);
-	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
+	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status, place });
+	const showing = showingOf(shownSession !== null, files.opened !== null, changes.opened !== null);
+	useEffect(() => place.change({ tab, showing }), [place, tab, showing]);
 
 	const branch = useBranchSheet();
 	const views = useViewsSheet(setTab);
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, ...fileDiff });
-	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, workflows, onWaiting, onNewWorktree });
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
+	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, workflows, onWaiting, onNewWorktree, place });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -166,6 +176,20 @@ function useViewsSheet(onChoose: (view: PhoneView) => void) {
 	return { open: () => setShown(true), sheet: shown ? <ViewsSheet onClose={close} onChoose={choose} /> : null };
 }
 
+/** The worktree's place, and what the screen starts with. What was asked for by name is opened as by a tap. */
+function useStart({ place: kept, openSession, initialTab, restored, sessions, worktree }: WorktreeScreenProps): { place: PlaceKeeper; start: Start } {
+	const [made] = useState(() => {
+		const place = kept ?? unkeptPlace();
+		if (openSession !== undefined) place.change(openedPart(place.now(), { session: openSession }));
+		const listed = (id: string) => sessionsIn(sessions, worktree).some(session => session.id === id);
+		return { place, start: worktreeStart(place.now(), { restored, session: openSession, tab: initialTab }, listed) };
+	});
+	return made;
+}
+
+/** What is over the tabs: a session covers a file or a diff. */
+const showingOf = (session: boolean, file: boolean, diff: boolean): WorktreePlace["showing"] => session ? "session" : file ? "file" : diff ? "diff" : null;
+
 /** Every tab's panel; only the chosen tab's is drawn. */
 function tabPanels(view: {
 	engine: PhoneEngine;
@@ -190,8 +214,9 @@ function tabPanels(view: {
 	workflows: Workflows;
 	onWaiting: (waiting: WaitingAgent) => void;
 	onNewWorktree: (workflow: string) => void;
+	place: PlaceKeeper;
 }): Record<WorktreeTab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, workflows, onWaiting, onNewWorktree } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, workflows, onWaiting, onNewWorktree, place: kept } = view;
 	const place = { repository: repository.path, worktree: worktree.path };
 	const conflictActions = {
 		allowed: conflicts.allowed,
@@ -200,8 +225,8 @@ function tabPanels(view: {
 		onFinish: (...[operation, action]: Parameters<ConflictActions["onFinish"]>) => conflicts.open(finishSheet(place, operation, action)),
 	};
 	return {
-		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} />,
-		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} conflicts={conflictActions} />,
+		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} place={kept} />,
+		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} spot={changes.spot} compare={changes.compare} conflicts={conflictActions} />,
 		files: <FilesPanel files={files} icons={icons} />,
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
 		workflows: <WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={opened} onWaiting={onWaiting} onNewWorktree={onNewWorktree} />,
@@ -215,8 +240,8 @@ function tabPanels(view: {
  * for another sheet, such as a rebase's shell, whose session opens without the focus; `closeShown` goes back from a
  * terminal, which opened again later was not just started.
  */
-function useShownSession(sessions: readonly TerminalSession[], openSession: string | undefined, onSession: (session: TerminalSession) => void) {
-	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
+function useShownSession(sessions: readonly TerminalSession[], openSession: string | null, onSession: (session: TerminalSession) => void, place: PlaceKeeper) {
+	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession, place);
 	const [fresh, setFresh] = useState<string | null>(null);
 	const started = startedBy(onSession, open, setFresh);
 	const opened = (session: TerminalSession) => started(session, false);
@@ -261,10 +286,11 @@ function screenOver(view: {
 	fileChange: ReturnType<typeof useFileChange>;
 	diffOf: string | null;
 	setDiffOf: (path: string | null) => void;
+	place: PlaceKeeper;
 }): ReactNode {
-	const { engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close, changes, files, commit, onChanges, onBranch, fileChange, diffOf, setDiffOf } = view;
+	const { engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close, changes, files, commit, onChanges, onBranch, fileChange, diffOf, setDiffOf, place } = view;
 	if (shownSession !== null) {
-		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={device} focusField={fresh === shownSession.id} onBack={close} onBranch={onBranch} />;
+		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={{ ...device, spot: spotKeeper(place, "session", () => place.now().session === shownSession.id) }} focusField={fresh === shownSession.id} onBack={close} onBranch={onBranch} />;
 	}
 	if (onChanges && commit.shown !== null) {
 		const changed = () => {
@@ -277,7 +303,7 @@ function screenOver(view: {
 	const { request, opened, setOpened } = changes;
 	if (opened === null) return null;
 	const listed = changes.read.result?.outcome === "read" ? changes.read.result.files : null;
-	return <DiffScreen key={`${opened.area}\0${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={request} target={opened} listed={listed} onBack={() => setOpened(null)} onStep={setOpened} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
+	return <DiffScreen key={`${opened.area}\0${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={request} target={opened} listed={listed} onBack={() => setOpened(null)} onStep={setOpened} onGone={changes.goneFromDiff} kept={{ restored: changes.restored, spot: spotKeeper(place, "diff", () => sameDiff(place.now().diff, opened)) }} status={status} reloadTick={reloadTick} />;
 }
 
 /** The File screen, or the diff the Diff button opened over it (issue 915). */
@@ -304,8 +330,10 @@ function fileOver(view: {
 		};
 		return <DiffScreen key={`${offer.target.area}\0${offer.target.path}`} engine={engine} request={offer.list.request} target={offer.target} listed={offer.list.files} backLabel="Back to the file" onBack={() => setDiffOf(null)} onGone={gone} status={status} reloadTick={reloadTick} />;
 	}
-	return <FileScreen key={file.path} engine={engine} repository={repository.path} worktree={worktree.path} path={file.path} line={file.line} steps={fileSteps(file.order, file.path)} onStep={files.step} device={device} onDiff={offer === null ? undefined : () => setDiffOf(file.path)} changesRead={fileChange.settled} top={files.fileTop} onBack={files.close} status={status} reloadTick={reloadTick} drafts={drafts} onSaved={fileChange.again} />;
+	return <FileScreen key={file.path} engine={engine} repository={repository.path} worktree={worktree.path} path={file.path} line={file.line} steps={fileSteps(file.order, file.path)} onStep={files.step} device={device} onDiff={offer === null ? undefined : () => setDiffOf(file.path)} changesRead={fileChange.settled} top={files.fileTop} onBack={files.close} onGone={files.onGone} status={status} reloadTick={reloadTick} drafts={drafts} onSaved={fileChange.again} />;
 }
+
+const sameDiff = (one: FileChangeTarget | null, other: FileChangeTarget): boolean => one !== null && one.area === other.area && one.path === other.path;
 
 /** What a list was compared with: what its answer says, since Base can fall back, or what was asked for while there is none. */
 const comparedIn = (answer: FileChangesResult | null, asked: Comparison): Comparison => answer?.outcome === "read" ? answer.compared : asked;
@@ -320,10 +348,15 @@ const NOTHING = () => undefined;
  * and the phone is connected the desktop is asked to watch the worktree (issue 867); that is asked again on a new
  * connection, since the desktop forgets with the socket, and a watch that could not start still reads.
  */
-function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, status: Status, onChanges: boolean, reloadTick: number) {
-	const listTop = useRef(0);
-	const [opened, setOpened] = useState<FileChangeTarget | null>(null);
-	const [chosen, setChosen] = useState<Comparison>("uncommitted");
+function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, status: Status, onChanges: boolean, reloadTick: number, place: PlaceKeeper, start: FileChangeTarget | null) {
+	const [spot] = useState(() => spotKeeper(place, "changes"));
+	/** The diff that is open, and whether the app came back to it by itself: then, if it is gone, the list shows and nothing is said. */
+	const [diff, setDiff] = useState(start === null ? null : { target: start, restored: true });
+	const setOpened = useCallback((target: FileChangeTarget | null) => {
+		if (target !== null) place.change(openedPart(place.now(), { diff: target }));
+		setDiff(target === null ? null : { target, restored: false });
+	}, [place]);
+	const [chosen, setChosen] = useState<Comparison>(place.now().compare);
 	const requestOf = useCallback(
 		(compare: Comparison): FileChangesRequest => ({ repository: repository.path, worktree: worktree.path, compare }),
 		[repository.path, worktree.path],
@@ -334,22 +367,24 @@ function useChanges(engine: PhoneEngine, repository: Repository, worktree: Workt
 	const choose = useCallback((comparison: Comparison) => {
 		if (comparison === shown && comparison === chosen) return;
 		// The list starts at its top, and a diff of the other list is not this one's.
-		listTop.current = 0;
+		spot.set(null);
+		place.change({ compare: comparison, diff: null });
 		setOpened(null);
 		// Only a Base answer that fell back is read again here, so it is never taken for the new one; otherwise the effect reads it.
 		if (comparison === "base" && baseFellBack(base.result)) loadBase();
 		setChosen(comparison);
-	}, [shown, chosen, base.result, loadBase]);
+	}, [shown, chosen, base.result, loadBase, place, spot, setOpened]);
 	const goneFromDiff = useCallback(() => {
+		place.change({ diff: null });
 		setOpened(null);
 		load();
-	}, [load]);
+	}, [load, place, setOpened]);
 	const compared = comparedIn(view.read.result, shown);
 	// The same request while the comparison is: an open diff is not read again because the list was.
 	const request = useMemo(() => requestOf(compared), [requestOf, compared]);
 	const commit = useCommit(uncommitted.result);
 	// A diff shows only on the Changes tab.
-	return { request, read: view.read, uncommitted, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff, commit, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
+	return { request, read: view.read, uncommitted, load, opened: onChanges ? diff?.target ?? null : null, restored: diff?.restored ?? false, setOpened, spot, goneFromDiff, commit, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
 }
 
 /** The two lists, Base and Uncommitted, which of them is shown, and its own reads: with the strip, and quiet. */
@@ -446,8 +481,8 @@ function Tabs({ tab, onTab, onMore }: { tab: WorktreeTab; onTab: (tab: WorktreeT
  * The session open on the Terminal screen, if any, from the desktop's list as it is now. Once the open session is
  * gone from the list, closed on the desktop or from another phone, the screen goes back to the list and says so.
  */
-function useOpenSession(sessions: readonly TerminalSession[], initial: string | undefined) {
-	const [openId, setOpenId] = useState<string | null>(initial ?? null);
+function useOpenSession(sessions: readonly TerminalSession[], initial: string | null, place: PlaceKeeper) {
+	const [openId, setOpenId] = useState<string | null>(initial);
 	const [closedNote, setClosedNote] = useState(false);
 	const shownSession = openId === null ? null : sessions.find(session => session.id === openId) ?? null;
 	useEffect(() => {
@@ -457,9 +492,10 @@ function useOpenSession(sessions: readonly TerminalSession[], initial: string | 
 		}
 	}, [openId, shownSession]);
 	const open = useCallback((id: string) => {
+		place.change(openedPart(place.now(), { session: id }));
 		setClosedNote(false);
 		setOpenId(id);
-	}, []);
+	}, [place]);
 	const close = useCallback(() => setOpenId(null), []);
 	return { shownSession, closedNote, open, close };
 }
@@ -508,9 +544,16 @@ function StartButton({ large, connected, onOpen }: { large: boolean; connected: 
 	);
 }
 
-function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession, fresh: boolean) => void; onReload: () => void }) {
+/** The Sessions list's scroller, put back where the person left it (issue 911) and kept in place. */
+function useSessionsList(place: PlaceKeeper) {
 	const list = useRef<HTMLDivElement>(null);
+	useSpot(list, spotKeeper(place, "sessions"), true, LIST_PLACES);
 	useKeepPlace(list);
+	return list;
+}
+
+function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload, place }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; place: PlaceKeeper; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession, fresh: boolean) => void; onReload: () => void }) {
+	const list = useSessionsList(place);
 	const closing = useCloseSession(engine, sessions);
 	const { asking } = closing;
 	const start = useStartSheet();

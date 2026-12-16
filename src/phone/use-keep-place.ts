@@ -86,6 +86,8 @@ function keep(list: HTMLElement): () => void {
 	});
 	observer.observe(list);
 	list.addEventListener("scroll", scrolled, { passive: true });
+	// A list put back at a place before this (issue 911) is at that place, not at the top.
+	scrolled();
 	return () => {
 		observer.disconnect();
 		list.removeEventListener("scroll", scrolled);

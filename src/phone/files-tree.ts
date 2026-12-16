@@ -32,3 +32,9 @@ export function withAnswer(tree: WorktreeTree, folder: string, answer: WorktreeF
 	if (answer.outcome === "listed") return { ...tree, listings: { ...tree.listings, [folder]: { entries: answer.entries, more: answer.more, reading: false, failure: null } } };
 	return { ...tree, listings: { ...tree.listings, [folder]: { entries: before?.entries ?? null, more: before?.more ?? 0, reading: false, failure } } };
 }
+
+/** Whether every folder that shows has answered at least once, with its entries or why not. */
+export const foldersRead = (tree: WorktreeTree): boolean => shownFolders(tree).every(folder => {
+	const listing = tree.listings[folder];
+	return listing !== undefined && (listing.entries !== null || listing.failure !== null);
+});

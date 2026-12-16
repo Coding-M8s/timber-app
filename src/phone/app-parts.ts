@@ -241,12 +241,32 @@ export function settledRead(now: { id: string; done: boolean } | null, id: strin
 	return held ? { id, done: true } : null;
 }
 
-/** The worktree screen's worktree and what keys its page, or null when the page is not on one or its worktree is not listed. */
-export function shownWorktree(repositories: readonly Repository[] | null, screen: { name: string; id?: string; session?: string | undefined; tab?: OpeningTab | undefined }): { repository: Repository; worktree: Worktree; session: string | undefined; tab: OpeningTab | undefined; key: string } | null {
+/**
+ * The screen in place of one the app came back to by itself (issue 911), or null to leave it. Workspace once the list
+ * was read and has no such worktree, and also while a tapped notification waits and the list was not read yet, so the
+ * remembered session is never opened, and marked seen, before the tapped one.
+ */
+export function insteadOfRestored(screen: { name: string; id?: string; restored?: boolean | undefined }, repositories: readonly Repository[] | null, tapped: boolean): { name: "workspace" } | null {
+	if (screen.name !== "worktree" || screen.restored !== true) return null;
+	const keep = repositories === null ? !tapped : findWorktree(repositories, screen.id ?? "") !== null;
+	return keep ? null : { name: "workspace" };
+}
+
+/** The screen a paired phone opens on: the worktree it was on, else Workspace, which also shows until the list is read. */
+export const openingScreen = (left: string | null): { name: "workspace" } | { name: "worktree"; id: string; restored: true } =>
+	left === null ? { name: "workspace" } : { name: "worktree", id: left, restored: true };
+
+/**
+ * The worktree screen's worktree and what keys its page, or null when the page is not on one or its worktree is not
+ * listed. One the app came back to waits until the page has `looked` for a tapped notification, which may take its place.
+ */
+export function shownWorktree(repositories: readonly Repository[] | null, screen: { name: string; id?: string; session?: string | undefined; tab?: OpeningTab | undefined; restored?: boolean | undefined }, looked: boolean): { repository: Repository; worktree: Worktree; session: string | undefined; tab: OpeningTab | undefined; restored: boolean; key: string } | null {
+	const restored = screen.restored === true;
+	if (restored && !looked) return null;
 	const found = screen.name === "worktree" ? findWorktree(repositories, screen.id ?? "") : null;
 	if (found === null) return null;
-	// The tab is in the key, so a worktree opened on a tab, as on its pull request, mounts afresh, with that tab chosen.
-	return { ...found, session: screen.session, tab: screen.tab, key: `${found.worktree.id}\0${screen.session ?? ""}\0${screen.tab ?? ""}` };
+	// The tab is in the key, so a worktree opened on a tab, as on its pull request mounts afresh, with that tab chosen.
+	return { ...found, session: screen.session, tab: screen.tab, restored, key: `${found.worktree.id}\0${screen.session ?? ""}\0${screen.tab ?? ""}` };
 }
 
 /** Whether the screen of this name has a header, whose surface the status bar's color follows. Welcome and Confirm have none. */

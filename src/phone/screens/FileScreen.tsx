@@ -39,6 +39,8 @@ export interface FileScreenProps {
 	/** Where the pane was scrolled to, kept as it scrolls and put back when the screen is drawn again, as after the diff. Null: nothing kept yet, even for a place of 0. */
 	top?: MutableRefObject<number | null> | undefined;
 	onBack: () => void;
+	/** Given when the app came back to this file by itself (issue 911): when the file is gone by now, this runs and nothing is said. Never while this phone keeps an edit of it. */
+	onGone?: (() => void) | undefined;
 	status: Status;
 	/** Goes up whenever the app reads the workspace again, as after a reconnect. The file is read again with it. */
 	reloadTick: number;
@@ -108,11 +110,12 @@ function startOfRead(current: WorktreeFileResult | null): EditStart | null {
  * place live here, so they start again with the pane each time the editor closes.
  */
 function FileReader(props: FileReaderProps) {
-	const { place, file, allowed, drafts, path, line, steps = null, onStep, device, onDiff, changesRead, top, onBack, status, onEdit } = props;
-	const contents = useFileContents(file, top);
-	const [told, setTold] = useState(false);
+	const { place, file, allowed, drafts, path, line, steps = null, onStep, device, onDiff, changesRead, top, onBack, onGone, status, onEdit } = props;
 	const { current, disk, problem } = readState(file.read, file.saves.current);
 	const { draft, discard } = useDraft(drafts, place, current);
+	const gone = useGone(file.read.result?.result ?? null, onGone, draft !== null);
+	const contents = useFileContents(file, top, gone);
+	const [told, setTold] = useState(false);
 	const canEdit = editable(disk, problem);
 	const openEdit = () => {
 		if (allowed === false) return setTold(true);
@@ -130,13 +133,30 @@ function FileReader(props: FileReaderProps) {
 	);
 }
 
-/** The file's read as drawn, read again by a pull down, its pane, and where the pane was scrolled to before. */
-function useFileContents(file: OpenFile, top: MutableRefObject<number | null> | undefined) {
+/** The answers that say there is no such file now. A read that failed in another way says so, as always. */
+const isGone = (answer: WorktreeFileResult | null): boolean => answer !== null && ["missing", "not-a-file", "outside", "not-listed"].includes(answer.outcome);
+
+/**
+ * Whether a file the app came back to turned out to be gone at its first answer, which `onGone` is then told. Never
+ * while this phone keeps an edit of it (`drafted`): the edit is offered even then, so it is never dropped unsaid.
+ */
+function useGone(answer: WorktreeFileResult | null, onGone: (() => void) | undefined, drafted: boolean): boolean {
+	const [unproven, setUnproven] = useState(onGone !== undefined && !drafted);
+	const gone = unproven && onGone !== undefined && isGone(answer);
+	useEffect(() => {
+		if (gone) onGone?.();
+		else if (answer !== null) setUnproven(false);
+	}, [gone, answer]);
+	return gone;
+}
+
+/** The file's read as drawn, read again by a pull down, its pane, and where the pane was scrolled to before. A file that is `gone` shows as being read until it closes. */
+function useFileContents(file: OpenFile, top: MutableRefObject<number | null> | undefined, gone: boolean) {
 	const { read, load } = file;
 	const pane = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(pane, load);
 	useKeepPlace(pane);
-	const view = fileView(read.result?.result ?? null, read.problem);
+	const view = fileView(gone ? null : read.result?.result ?? null, read.problem);
 	const restoring = useRef(top?.current ?? null);
 	useKeptTop(pane, top, restoring, view.result !== null);
 	return { view, pane, pull, touch, reading: read.reading, restoring: restoring.current !== null };

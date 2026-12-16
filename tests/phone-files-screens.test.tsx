@@ -30,7 +30,7 @@ const listing = (entries: FolderEntry[] | null, more: Partial<FolderListing> = {
 const none: Files["text"] = { state: idleText(), again: ignore };
 const base = (): Files => ({
 	tree: { repository: "/r", worktree: "/w", expanded: [], listings: {} }, refreshing: false, search: "", list: unreadList(), finding: false, mode: "names", wholeWord: false, text: none,
-	recent: [], lastOpened: null, opened: null, places: { current: { tree: 0, names: 0, text: 0 } }, fileTop: { current: null },
+	recent: [], lastOpened: null, opened: null, onGone: undefined, ready: true, places: { current: { tree: 0, names: 0, text: 0 } }, fileTop: { current: null },
 	toggle: ignore, foldAll: ignore, setSearch: ignore, setFinding: ignore, setMode: ignore, setWholeWord: ignore, open: ignore, step: ignore, close: ignore, refresh: ignore,
 });
 const panel = (files: Partial<Files>, icons: IconLookup = NO_ICONS) => renderToStaticMarkup(<FilesPanel files={{ ...base(), ...files }} icons={icons} />);

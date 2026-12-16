@@ -5,6 +5,7 @@ import type { Repository, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { PullRequestComments } from "../shared/pull-request-comments";
 import type { PullRequestList } from "../shared/pull-requests";
+import { type PlaceKeeper, type SpotKeeper, spotKeeper } from "./places";
 import { type PullSection, noCommentsAnswer, plannedPullRead, toggledFold } from "./pull-comments";
 import type { Status } from "./screens/parts";
 import { type Read, useRead } from "./use-read";
@@ -16,6 +17,10 @@ export interface PullTab {
 	details: Read<IssueDetailsResult>;
 	folded: ReadonlySet<PullSection>;
 	toggle: (section: PullSection) => void;
+	/** Everything the tab asks for has answered, so its scroll place can be put back. */
+	settled: boolean;
+	/** Where the tab is scrolled to (issue 911). */
+	spot: SpotKeeper;
 }
 
 interface PullTabInput {
@@ -27,6 +32,19 @@ interface PullTabInput {
 	shown: boolean;
 	/** The connection: the desktop can be asked unless it is not connected. */
 	status: Status;
+	place: PlaceKeeper;
+}
+
+/** Whether a read has ended once, well or not. */
+const answered = (read: Read<unknown>): boolean => read.result !== null || read.problem !== null;
+
+/** What the tab keeps of the worktree's place (issue 911): the folded sections and the scroll place. */
+function useKeptTab(place: PlaceKeeper) {
+	const [folded, setFolded] = useState<ReadonlySet<PullSection>>(() => new Set(place.now().folded));
+	useEffect(() => place.change({ folded: [...folded] }), [place, folded]);
+	const toggle = useCallback((section: PullSection) => setFolded(before => toggledFold(before, section)), []);
+	const [spot] = useState(() => spotKeeper(place, "pull-request"));
+	return { folded, toggle, spot };
 }
 
 /**
@@ -35,9 +53,8 @@ interface PullTabInput {
  * is still read. Never on every change of the workspace (`reloadTick`): each read runs Timber over the network.
  * Opening the tab again reads again, and the last answer stays shown meanwhile (`useRead` keeps it).
  */
-export function usePullTab({ engine, repository, worktree, list, shown, status }: PullTabInput): PullTab {
-	const [folded, setFolded] = useState<ReadonlySet<PullSection>>(new Set());
-	const toggle = useCallback((section: PullSection) => setFolded(before => toggledFold(before, section)), []);
+export function usePullTab({ engine, repository, worktree, list, shown, status, place }: PullTabInput): PullTab {
+	const { folded, toggle, spot } = useKeptTab(place);
 	const connected = status !== "not-connected";
 	const plan = plannedPullRead(list, worktree);
 	const { path } = repository;
@@ -68,5 +85,7 @@ export function usePullTab({ engine, repository, worktree, list, shown, status }
 		loadIssue();
 		loadDetails();
 	}, [shown, connected, link === null, loadIssue, loadDetails]);
-	return { comments, issue, details, folded, toggle };
+	const asked = [...(plan === "skip" ? [] : [comments]), ...(link === null ? [] : [issue, details])];
+	const settled = list !== undefined && asked.every(answered);
+	return { comments, issue, details, folded, toggle, settled, spot };
 }

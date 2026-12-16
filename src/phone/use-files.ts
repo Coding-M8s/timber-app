@@ -6,8 +6,10 @@ import type { WorktreeFolderResult } from "../shared/worktree-folders";
 import { type WorktreeTree, shownFolders, withAllClosed, withFolder } from "../mainview/file-tree";
 import { type OpenTarget, type Opened } from "./file-order";
 import { type FileListRead, unreadList } from "./files-format";
-import { emptyTree, startReading, withAnswer } from "./files-tree";
+import { emptyTree, foldersRead, startReading, withAnswer } from "./files-tree";
+import { type PlaceKeeper, type WorktreePlace, openedPart, spotKeeper, topRef, topsOf } from "./places";
 import { type RecentFilesView, recentIn } from "./recent-files";
+import type { TextState } from "./text-search-state";
 import { type TextSearch, useTextSearch } from "./use-text-search";
 
 /** What the search by name and the search of the text list: the choice at the top of the search. */
@@ -34,7 +36,11 @@ export interface Files {
 	lastOpened: string | null;
 	/** The file open on the File screen, or null. Null while the tab is not the one shown. */
 	opened: Opened | null;
-	/** Where each list is scrolled to, kept as it scrolls and put back when it shows again. */
+	/** Given while the open file is one the app came back to (issue 911), not one tapped: the file is gone, so the list shows and it is forgotten. */
+	onGone: (() => void) | undefined;
+	/** What the list shown has been read, so its scroll place can be put back (issue 911). */
+	ready: boolean;
+	/** Where each list is scrolled to, kept as it scrolls and put back when it shows again, also after the app was closed (issue 911). */
 	places: MutableRefObject<Record<ListName, number>>;
 	/** Where the File screen was scrolled to, so Back from its Diff returns there. */
 	fileTop: MutableRefObject<number | null>;
@@ -81,17 +87,20 @@ const listFailed = (error: unknown): WorktreeFilesResult => ({ outcome: "failed"
  * dropped when it answers, and so is an answer for a folder closed meanwhile;
  * a failed read keeps the entries on screen.
  */
-function useFolders({ engine, repository, worktree, ignored }: Place) {
-	const [tree, setTree] = useState(() => emptyTree(repository, worktree));
+function useFolders({ engine, repository, worktree, ignored }: Place, keeper: PlaceKeeper) {
+	const [tree, setTree] = useState((): WorktreeTree => ({ ...emptyTree(repository, worktree), expanded: [...keeper.now().folders] }));
 	const latest = useRef(tree);
 	const reads = useRef(new Map<string, number>());
 	const alive = useAlive();
 	const [lastOpened, setLastOpened] = useState<string | null>(null);
 
 	const change = useCallback((next: (tree: WorktreeTree) => WorktreeTree) => {
+		const before = latest.current.expanded;
 		latest.current = next(latest.current);
 		setTree(latest.current);
-	}, []);
+		// The open folders are remembered (issue 911); a read changes none.
+		if (latest.current.expanded !== before) keeper.change({ folders: latest.current.expanded });
+	}, [keeper]);
 
 	const readFolder = useCallback(async (folder: string) => {
 		const mine = (reads.current.get(folder) ?? 0) + 1;
@@ -119,9 +128,10 @@ function useFolders({ engine, repository, worktree, ignored }: Place) {
 }
 
 /** The list of every file, for the search: read when the search is first entered, then with each refresh. A replaced read is dropped. */
-function useFileList({ engine, repository, worktree, ignored }: Place) {
+function useFileList({ engine, repository, worktree, ignored }: Place, finding: boolean) {
 	const [list, setList] = useState<FileListRead>(unreadList);
-	const wanted = useRef(false);
+	// A search left open (issue 911) needs the list at the first refresh.
+	const wanted = useRef(finding);
 	const reads = useRef(0);
 	const alive = useAlive();
 
@@ -182,45 +192,114 @@ function useRefresh(parts: {
 	}, [engine, ignored, readFolder, refreshList, shown, alive, textAgain, setRefreshing]);
 }
 
-/** The search's own state: its text, whether it is open, its choice, and Whole word. A changed query or Whole word starts the results at the top. */
-function useFindState(places: MutableRefObject<Record<ListName, number>>, enter: () => void) {
-	const [search, setSearchText] = useState("");
-	const [finding, setFindingState] = useState(false);
-	const [mode, setMode] = useState<FindMode>("names");
-	const [wholeWord, setWholeWordState] = useState(false);
+/**
+ * The search's own state: its text, whether it is open, its choice, and Whole word, from where the person left off and
+ * remembered as it changes (issue 911). A changed query or Whole word starts the results at the top.
+ */
+function useFindState(places: MutableRefObject<Record<ListName, number>>, enter: () => void, keeper: PlaceKeeper, reopened: boolean) {
+	const [search, setSearchText] = useState(() => keeper.now().search);
+	const [finding, setFindingState] = useState(reopened);
+	const [mode, setModeState] = useState<FindMode>(() => keeper.now().find.mode);
+	const [wholeWord, setWholeWordState] = useState(() => keeper.now().find.wholeWord);
+	const keep = useCallback((part: Partial<WorktreePlace["find"]>) => keeper.change({ find: { ...keeper.now().find, ...part } }), [keeper]);
 	const setSearch = useCallback((value: string) => {
 		places.current.names = 0;
 		places.current.text = 0;
 		setSearchText(value);
-	}, [places]);
+		keeper.change({ search: value });
+	}, [places, keeper]);
 	const setFinding = useCallback((now: boolean) => {
 		setFindingState(now);
+		keep({ finding: now });
 		if (now) enter();
-	}, [enter]);
+	}, [enter, keep]);
+	const setMode = useCallback((now: FindMode) => {
+		setModeState(now);
+		keep({ mode: now });
+	}, [keep]);
 	const setWholeWord = useCallback((now: boolean) => {
 		places.current.text = 0;
 		setWholeWordState(now);
-	}, [places]);
+		keep({ wholeWord: now });
+	}, [places, keep]);
 	return { search, finding, mode, wholeWord, setSearch, setFinding, setMode, setWholeWord };
 }
 
-/** The file open on the File screen, which every file opened is recorded for, and where its pane was scrolled to. */
-function useOpenedFile(recents: RecentFilesView | undefined, worktree: string) {
-	const [opened, setOpened] = useState<Opened | null>(null);
-	const fileTop = useRef<number | null>(null);
-	const recorded = useCallback((path: string) => recents?.record(worktree, path), [recents, worktree]);
+/**
+ * The file open on the File screen, which every file opened is recorded for, and where its pane was scrolled to. Both
+ * are remembered in the worktree's place (issue 911). `start` is the file the app came back to: it has no list to step
+ * through, and `restored` holds until another file is opened.
+ */
+function useOpenedFile(recents: RecentFilesView | undefined, worktree: string, keeper: PlaceKeeper, start: string | null) {
+	const [shown, setShown] = useState<{ file: Opened; restored: boolean } | null>(() => start === null ? null : { file: { path: start, line: null, order: [] }, restored: true });
+	const [fileTop] = useState(() => topRef(spotKeeper(keeper, "file")));
+	const recorded = useCallback((path: string) => {
+		recents?.record(worktree, path);
+		// A file opened by the person starts at its top, so its old place goes.
+		keeper.change(openedPart(keeper.now(), { file: path }));
+	}, [recents, worktree, keeper]);
 	const open = useCallback((next: Opened) => {
 		recorded(next.path);
-		fileTop.current = null;
-		setOpened(next);
+		setShown({ file: next, restored: false });
 	}, [recorded]);
 	const step = useCallback((target: OpenTarget) => {
 		recorded(target.path);
-		fileTop.current = null;
-		setOpened(before => before === null ? before : { ...before, ...target });
+		setShown(before => before === null ? before : { file: { ...before.file, ...target }, restored: false });
 	}, [recorded]);
-	const close = useCallback(() => setOpened(null), []);
-	return { opened, fileTop, open, step, close };
+	const close = useCallback(() => setShown(null), []);
+	const forget = useCallback(() => {
+		keeper.change({ file: null });
+		setShown(null);
+	}, [keeper]);
+	return { shown, fileTop, open, step, close, forget };
+}
+
+/** The file open over the tab, while it shows, and how to forget it while it is one the app came back to. */
+export function openedOf(shown: { file: Opened; restored: boolean } | null, forget: () => void): Pick<Files, "opened" | "onGone"> {
+	if (shown === null) return { opened: null, onGone: undefined };
+	return { opened: shown.file, onGone: shown.restored ? forget : undefined };
+}
+
+/** The Files tab's lists, by the spot each keeps in the worktree's place. */
+const LIST_SPOTS = { tree: "files", names: "file-names", text: "file-text" } as const;
+
+/** Whether what the list shown has been read: every open folder, the list of files, or an answer of the text search. */
+export function listReady(list: ListName, tree: WorktreeTree, files: FileListRead, text: TextState): boolean {
+	if (list === "tree") return foldersRead(tree);
+	if (list === "names") return files.files !== null || files.problem !== null;
+	return text.found !== null || text.problem !== null;
+}
+
+/** Which list the panel shows. */
+export function listOf(files: Pick<Files, "finding" | "mode">): ListName {
+	if (!files.finding) return "tree";
+	return files.mode === "text" ? "text" : "names";
+}
+
+/**
+ * The search and the list of files it reads, and each list's scroll place, from the worktree's place (issue 911). A
+ * search left open comes back open only on the Files tab, so nothing is searched on the desktop until it shows.
+ */
+function useFind(place: Place, keeper: PlaceKeeper, active: boolean) {
+	const [reopened] = useState(() => active && keeper.now().find.finding);
+	const { list, refreshList, enter } = useFileList(place, reopened);
+	const [places] = useState(() => ({ current: topsOf(keeper, LIST_SPOTS) }));
+	const find = useFindState(places, enter, keeper, reopened);
+	return { list, refreshList, places, find };
+}
+
+interface FilesInput {
+	engine: PhoneEngine;
+	repository: string;
+	worktree: string;
+	/** The tab is the one shown. */
+	active: boolean;
+	reloadTick: number;
+	recents?: RecentFilesView | undefined;
+	/** The worktree's remembered place (issue 911), which the tab starts from and keeps. */
+	place: PlaceKeeper;
+	/** The file the app came back to, open on the File screen, or null. */
+	start: string | null;
 }
 
 /**
@@ -231,15 +310,13 @@ function useOpenedFile(recents: RecentFilesView | undefined, worktree: string) {
  * folder and every open one, one after another (the bridge answers few reads
  * at once), each time it shows and each time the workspace is read again.
  */
-export function useFiles(engine: PhoneEngine, repository: string, worktree: string, active: boolean, reloadTick: number, recents?: RecentFilesView): Files {
+export function useFiles({ engine, repository, worktree, active, reloadTick, recents, place: keeper, start }: FilesInput): Files {
 	const ignored = useRef(false);
 	const place = { engine, repository, worktree, ignored };
-	const { tree, readFolder, toggle, foldAll, shown, lastOpened } = useFolders(place);
-	const { list, refreshList, enter } = useFileList(place);
+	const { tree, readFolder, toggle, foldAll, shown, lastOpened } = useFolders(place, keeper);
 	const [refreshing, setRefreshing] = useState(false);
-	const places = useRef<Record<ListName, number>>({ tree: 0, names: 0, text: 0 });
-	const find = useFindState(places, enter);
-	const file = useOpenedFile(recents, worktree);
+	const { list, refreshList, places, find } = useFind(place, keeper, active);
+	const { shown: file, forget, ...opened } = useOpenedFile(recents, worktree, keeper, start);
 	const alive = useAlive();
 	const text = useTextSearch({ engine, repository, worktree, query: find.search, wholeWord: find.wholeWord, enabled: find.finding && find.mode === "text" });
 	const textAgain = useRef(text.again);
@@ -252,7 +329,8 @@ export function useFiles(engine: PhoneEngine, repository: string, worktree: stri
 	}, [active, reloadTick, refresh]);
 
 	const recent = recents === undefined ? NO_RECENT : recentIn(recents.files, worktree);
-	return { tree, refreshing, list, text, recent, lastOpened, ...find, ...file, opened: active ? file.opened : null, places, toggle, foldAll, refresh: () => void refresh() };
+	const ready = listReady(listOf(find), tree, list, text.state);
+	return { tree, refreshing, list, text, recent, lastOpened, ...find, ...opened, ...openedOf(active ? file : null, forget), ready, places, toggle, foldAll, refresh: () => void refresh() };
 }
 
 const NO_RECENT: readonly string[] = [];
