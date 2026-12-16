@@ -1,5 +1,5 @@
 import {
-	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type ArenaRename, type AttemptComparison, type AttemptState, type OfferedArenaTool,
+	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type ArenaRename, type ArenaToolList, type AttemptComparison, type AttemptState, type OfferedArenaTool,
 	type ArenaInspection, type PickArenaResult, type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
 } from "../shared/arenas";
 import { AGENTS, type AgentId } from "../shared/agent-registry";
@@ -52,6 +52,23 @@ export const pickTakesArenaName = (inspection: ArenaInspection | null | undefine
 /** Whether Compare offers to start an attempt's agent: one Timber names, not running, for an attempt that kept its own name. */
 export const offersAttemptAgent = (attempt: { tool: string; branch: string }, arena: string, running: boolean) =>
 	attempt.tool !== "manual" && !running && !tookArenaName(attempt, arena);
+
+/**
+ * The name of an attempt's agent when Timber lists its tool as ending after
+ * its task (`interactive: false`, such as Amp), so Start agent runs the whole
+ * task again for one turn: the registry's name, else the tool's own word.
+ * Null for a tool that stays open, and while the tools are not read or could
+ * not be, as Compare then shows no warning (issue 774).
+ */
+export function oneTurnAgentOf(tool: string, tools: ArenaToolList | null): string | null {
+	if (tools?.state !== "listed") return null;
+	const entry = tools.tools.find(candidate => candidate.tool === tool);
+	if (entry === undefined || entry.interactive) return null;
+	return AGENTS.find(agent => agent.arenaTool === tool)?.name ?? tool;
+}
+
+/** What Compare asks before Start agent runs a one-turn agent's task again. */
+export const startAgainNote = (agent: string) => `${agent} runs the task again, for one turn, on this attempt's current work. Start it?`;
 
 /** The failure a pick shows, with Timber's reason when the winner did not take the arena's name. */
 export function pickFailure(result: Extract<PickArenaResult, { outcome: "failed" }>): TimberFailure {

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
 	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, offersAttemptAgent, pickFailure, pickTakesArenaName, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
-	arenaAgentsFollowUp, arenasUnavailable, describeArenaCreated, describePicked, groupNote, newArenaCommandFor, pickCommandFor, takesEffort, takesModel,
+	arenaAgentsFollowUp, arenasUnavailable, describeArenaCreated, describePicked, groupNote, newArenaCommandFor, oneTurnAgentOf, pickCommandFor, startAgainNote, takesEffort, takesModel,
 } from "../src/mainview/arena-format";
 import { ArenaCompareView, type ArenaCompareViewProps, type CompareRow } from "../src/mainview/components/ArenaCompareDialog";
 import { WorktreeDialogFrame, openingMode } from "../src/mainview/components/NewWorktreeDialog";
@@ -571,8 +571,8 @@ describe("comparing and keeping an attempt", () => {
 	const props = (change: Partial<ArenaCompareViewProps> = {}): ArenaCompareViewProps => ({
 		arena: "demo",
 		inspection: { state: "inspected", arena: "demo", base: { ref: "refs/heads/main", commit: "abcdef0123456789" }, winner: null, attempts: [attempt("codex-1"), attempt("claude-1")], takesName: false },
-		rows: [row("codex-1"), row("claude-1")], choosing: null, ending: [], keeping: [], submission: { running: false, failure: null },
-		onChoose() {}, onCompare() {}, onPick() {}, onOpenChanges() {}, onStartAgent() {}, onClose() {}, ...change,
+		rows: [row("codex-1"), row("claude-1")], choosing: null, starting: null, toolsRead: true, ending: [], keeping: [], submission: { running: false, failure: null },
+		onChoose() {}, onCompare() {}, onPick() {}, onOpenChanges() {}, onStartAgent() {}, onConfirmStart() {}, onCancelStart() {}, onClose() {}, ...change,
 	});
 
 	test("shows the read-only comparison command and one row per attempt, untracked files apart", () => {
@@ -590,6 +590,40 @@ describe("comparing and keeping an attempt", () => {
 		const markup = renderToStaticMarkup(<ArenaCompareView {...props({ rows: [row("codex-1", { asleep: true }), row("claude-1")] })} />);
 		expect(markup).toContain("Agent asleep");
 		expect(markup.match(/>Start agent</g)).toHaveLength(1);
+	});
+
+	test("a tool Timber lists as ending after its task is named, so Start agent asks first; any other tool, or tools not read, asks nothing (issue 774)", () => {
+		expect(oneTurnAgentOf("amp", sampleArenaTools)).toBe("Amp");
+		expect(oneTurnAgentOf("codex", sampleArenaTools)).toBeNull();
+		expect(oneTurnAgentOf("manual", sampleArenaTools)).toBeNull();
+		expect(oneTurnAgentOf("amp", { state: "older" })).toBeNull();
+		expect(oneTurnAgentOf("amp", { state: "failed", message: "no answer" })).toBeNull();
+		expect(oneTurnAgentOf("amp", null)).toBeNull();
+		expect(oneTurnAgentOf("amp", { state: "listed", tools: [{ tool: "amp", effort: false, interactive: true }] })).toBeNull();
+		// A tool the app has no agent for is still named, by Timber's word for it.
+		expect(oneTurnAgentOf("oneshot", { state: "listed", tools: [{ tool: "oneshot", effort: false, interactive: false }] })).toBe("oneshot");
+		expect(startAgainNote("Amp")).toBe("Amp runs the task again, for one turn, on this attempt's current work. Start it?");
+	});
+
+	test("starting an Amp attempt again asks first, with the launch command, and offers no other action meanwhile (issue 774)", () => {
+		const amp = row("amp-1", { attempt: attempt("amp-1", { tool: "amp", preset: "amp" }) });
+		const asking = renderToStaticMarkup(<ArenaCompareView {...props({ rows: [row("codex-1"), amp], starting: { label: "amp-1", agent: "Amp" } })} />);
+		expect(asking).toContain("Start Amp again in amp-1? (Beta)");
+		expect(asking).toContain('aria-label="Command that will run">timber __app-arena launch demo --attempt amp-1</pre>');
+		expect(asking).toContain("Amp runs the task again, for one turn, on this attempt&#x27;s current work. Start it?");
+		expect(asking).toMatch(/<button type="button" class="button danger" data-reserve="Running\nStart Amp">Start Amp<\/button>/);
+		expect(asking).toContain(">Back to the comparison<");
+		expect(asking).not.toContain(">Start agent<");
+		expect(asking).not.toContain(">Keep this one<");
+		// Not asking, the Amp row offers Start agent as any other.
+		expect(renderToStaticMarkup(<ArenaCompareView {...props({ rows: [row("codex-1"), amp] })} />).match(/>Start agent</g)).toHaveLength(2);
+		// Until Timber's tools are read, Start agent waits, as it may have to ask first.
+		const reading = renderToStaticMarkup(<ArenaCompareView {...props({ rows: [row("codex-1"), amp], toolsRead: false })} />);
+		expect(reading.match(/<button type="button" class="text-button" disabled="" title="Reading Timber&#x27;s tools first">Start agent<\/button>/g)).toHaveLength(2);
+		// Keep's question wins over a start's: the two never show together.
+		const both = renderToStaticMarkup(<ArenaCompareView {...props({ rows: [row("codex-1"), amp], choosing: "codex-1", starting: { label: "amp-1", agent: "Amp" } })} />);
+		expect(both).toContain("Keep codex-1 of arena demo? (Beta)");
+		expect(both).not.toContain("Start it?");
 	});
 
 	test("Keep this one shows the exact pick command and the sessions it ends and keeps before it runs, and running agents never block it", () => {

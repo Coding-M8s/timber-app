@@ -3124,8 +3124,9 @@ logins. The app never reads a tracker login and never signs in.
   sign-in.", as does a group of a saved preset of it. Its plan limits stay where Plan limits shows them. The form has
   no field for other `agy` flags: Timber starts `agy` with only the model,
   the effort, and the task.
-  Closing an Amp attempt's chip and choosing Start agent in Compare runs
-  the task again, unattended, on the work of the first turn. The chosen
+  Closing an Amp attempt's chip and choosing Start agent in Compare would
+  run the task again, unattended, on the work of the first turn, so Compare
+  asks first (see Compare below). The chosen
   tool's mark sits before its select, and a preset shows its tool's mark when that is one of these agents. Every tool
   takes a model. While the Model field has the keyboard, the models Timber
   knows for the group's tool (`timber __app-arena models <tool>`: Codex's
@@ -3195,7 +3196,18 @@ logins. The app never reads a tracker login and never signs in.
   attempt and shows its changes in the side panel; "Start agent" starts its agent when none
   runs. An attempt whose agent's chip sleeps, as after a restart, reads
   "Agent asleep" and counts as running, so Start agent is not offered and
-  the task does not run again beside it (issue 791).
+  the task does not run again beside it (issue 791). For an attempt whose
+  tool Timber lists as ending after its task (`interactive: false`, such as
+  Amp), Start agent asks first (issue 774): the dialog becomes "Start Amp
+  again in amp-1?", with the exact `timber __app-arena launch <arena>
+  --attempt <label>` in the footer, "Amp runs the task again, for one turn,
+  on this attempt's current work. Start it?", "Back to the comparison", and
+  "Start Amp", which only its own button runs, as Keep's question. Back
+  starts nothing. Compare reads Timber's tools once as it opens; until
+  they are read Start agent cannot be clicked, and when they could not be
+  read it starts at once, as for any other tool. The question goes
+  away by itself when a session opens in the attempt meanwhile. The
+  dashboard's Start agent does not ask yet.
   "Keep this one" compares again, then shows the exact `timber arena
   pick <arena> --winner <label>`, which attempts it removes, which of the
   app's sessions it ends first (every one in the other attempts, agents and

@@ -5406,7 +5406,16 @@ run from `src/bun/arenas.ts`.
   is offered too, as "Amp (one turn, no replies)",
   since its session goes on as a shell with its output: an agent that ends
   by itself always does, its mark kept through `endedAgent`, and Compare
-  then offers no Start agent, since the shell counts as running. An older
+  then offers no Start agent, since the shell counts as running. Once
+  that shell is closed, Compare (`ArenaCompareDialog`) asks before Start
+  agent runs such a tool's task again (issue 774): it reads
+  `listArenaTools` once as it opens, and Start agent cannot be clicked
+  until it answers; `oneTurnAgentOf` in `src/mainview/arena-format.ts` names the agent
+  when the list has the attempt's tool with `interactive: false`, and null
+  for any other tool and for a list that is older or could not be read, so
+  those start at once. The dialog holds one question at a time (`mode`,
+  keep or start), and drops the start question when its row no longer
+  passes `offersAttemptAgent`. An older
   Timber, and a list that could not be read, offer the three every Timber
   with arenas for apps runs, and the dialog says why for a failure. The
   Arena mode reads the tools and the presets together, once, when it first

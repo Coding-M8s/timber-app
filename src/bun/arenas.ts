@@ -1,6 +1,6 @@
 import {
 	ARENA_LIST_ARGUMENTS, ARENA_LIST_COMMAND, ARENA_GROUP_TOOLS, ARENA_PICK_HELP_ARGUMENTS, ARENA_PICK_HELP_COMMAND, ARENA_TOOLS_ARGUMENTS, ARENA_TOOLS_COMMAND, type ArenaInspection, type ArenaModelList, type ArenaLaunch, type ArenaList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult,
-	type PickArenaRequest, type PickArenaResult, TASK_FILE_PLACEHOLDER, arenaInspectArguments, arenaInspectCommand, arenaLaunchArguments, arenaModelsArguments, arenaModelsCommand, arenaNewArguments, arenaOf,
+	type PickArenaRequest, type PickArenaResult, TASK_FILE_PLACEHOLDER, arenaInspectArguments, arenaInspectCommand, arenaLaunchArguments, arenaLaunchCommand, arenaModelsArguments, arenaModelsCommand, arenaNewArguments, arenaOf,
 	arenaPickArguments, isArenaName, pickTakesName, isAttemptLabel, newArenaProblem, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult,
 	readPickArenaResult,
 } from "../shared/arenas";
@@ -251,7 +251,7 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 				timber, isListed, repository, couldNot: `ask Timber how to start ${attempt}`,
 				fail: message => ({ outcome: "failed", message: `${message} Nothing was started.` }),
 				run: async executable => {
-					const output = await record(executable, arenaLaunchArguments(arena, attempt), worktree, `timber __app-arena launch ${arena} --attempt ${attempt}`, "a launch record holds. Nothing was started.");
+					const output = await record(executable, arenaLaunchArguments(arena, attempt), worktree, arenaLaunchCommand(arena, attempt), "a launch record holds. Nothing was started.");
 					if (!output.ok) return { outcome: "failed", message: `${output.message} Nothing was started.` };
 					return readArenaLaunch(output.record, output.diagnostic, output.exitCode, arena, attempt);
 				},
