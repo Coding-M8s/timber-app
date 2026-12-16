@@ -147,12 +147,18 @@ function pixels(delta: number, deltaMode: number, page: number): number {
 	return delta;
 }
 
+/** Whether anything under `start`, inside the open dialog when one is open, takes the wheel on the other axis. */
+function hasOtherPanel<Box extends WheelBox>(scene: WheelScene<Box>, start: Box | null, axis: Axis): boolean {
+	return start !== null && panelFrom(scene, start, scene.dialog, axis === "y" ? "x" : "y") !== null;
+}
+
 /**
  * The panel that takes the wheel in one axis, or null for none: the one the
  * same turn scrolled a moment ago, if it is still in the dialog that is open;
- * else the panel under the pointer; else the panel in focus; else, in a
- * dialog, its first panel that can scroll, so the dimmed window around it
- * always scrolls the dialog.
+ * else the panel under the pointer; else, only when nothing under the pointer
+ * can scroll in either direction, the panel in focus; else, in a dialog, its
+ * first panel that can scroll, so the dimmed window around it always scrolls
+ * the dialog.
  */
 function panelFor<Box extends WheelBox>(scene: WheelScene<Box>, start: Box | null, axis: Axis): Box | null {
 	const { dialog } = scene;
@@ -160,9 +166,10 @@ function panelFor<Box extends WheelBox>(scene: WheelScene<Box>, start: Box | nul
 	const latched = scene.latched[axis];
 	if (inScope(latched)) return latched;
 	const walk = (from: Box | null) => (from === null ? null : panelFrom(scene, from, dialog, axis));
-	const found = walk(start) ?? walk(inScope(scene.focused) ? scene.focused : null);
+	const underOther = hasOtherPanel(scene, start, axis);
+	const found = walk(start) ?? (underOther ? null : walk(inScope(scene.focused) ? scene.focused : null));
 	if (found !== null) return found === "held" ? null : found;
-	return dialog === null ? null : scene.firstIn(dialog, box => scrolls(scene, box, axis));
+	return dialog === null || underOther ? null : scene.firstIn(dialog, box => scrolls(scene, box, axis));
 }
 
 /** Whether the panel has more to show past where it is, in the axis and the direction of `delta`. */
@@ -174,21 +181,27 @@ function canMove(box: WheelBox, axis: Axis, delta: number): boolean {
 
 /**
  * Whether the engine scrolls this wheel event itself, as the window would
- * (issue 902): no dialog is open, and in each direction the wheel asks for,
- * the panel the window picks is the nearest one under the pointer that can
- * scroll, and has more to show that way. Elsewhere the engine might pick
- * another panel, pass the wheel on at a panel's end, or scroll behind a
- * dialog, so the window scrolls.
+ * (issues 902, 948): no dialog is open, at least one direction moves a panel
+ * under the pointer, and in each direction the wheel asks for, either neither
+ * side has a scrolling panel or the panel the window picks is the nearest one
+ * under the pointer that can scroll and has more to show that way. Elsewhere
+ * the engine might pick another panel, pass the wheel on at a panel's end, or
+ * scroll behind a dialog, so the window handles the event.
  */
 export function engineScrolls<Box extends WheelBox>(turn: WheelTurn<Box>, scene: WheelScene<Box>): boolean {
 	const { target } = turn;
 	if (scene.dialog !== null || target === null) return false;
 	const delta = asked(turn);
-	const axes = (["y", "x"] as const).filter(axis => delta[axis] !== 0);
-	return axes.length > 0 && axes.every(axis => {
+	let moves = false;
+	for (const axis of ["y", "x"] as const) {
+		if (delta[axis] === 0) continue;
 		const panel = panelFor(scene, target, axis);
-		return panel !== null && panel === panelFrom(scene, target, null, axis) && canMove(panel, axis, delta[axis]);
-	});
+		const under = panelFrom(scene, target, null, axis);
+		if (panel === null && under === null) continue;
+		if (panel === null || panel !== under || !canMove(panel, axis, delta[axis])) return false;
+		moves = true;
+	}
+	return moves;
 }
 
 /** Add a scroll of `by` pixels in the axis, to the panel's entry when it has one. */
@@ -269,18 +282,37 @@ function latchOf(scrolls: WheelScroll<Element>[], dialog: Element | null, event:
 	return { x: panel(entry => entry.left !== 0), y: panel(entry => entry.top !== 0), dialog, at: event.timeStamp, pointer: { x: event.clientX, y: event.clientY } };
 }
 
+/** One axis's pixels to scroll, clearing any leftover subpixel fraction when that axis is at its end. */
+function axisStep(panel: Element, axis: Axis, delta: number, rest: number): { move: number; rest: number } {
+	if (delta === 0) return { move: 0, rest };
+	if (!canMove(panel, axis, delta)) return { move: 0, rest: 0 };
+	return { move: delta + rest, rest: 0 };
+}
+
+/** Subpixel fraction kept for the next event when an axis moved nothing for less than a pixel. */
+function keptRest(step: { move: number; rest: number }, moved: number): number {
+	if (step.move === 0) return step.rest;
+	return Math.abs(step.move) < 1 && moved === 0 ? step.move : 0;
+}
+
 /**
- * Scroll the panel by the wheel's pixels. An engine that keeps whole pixels
- * moves nothing for less than one, as a touchpad sends; such a part is kept
- * for the next event, so slow touchpad strokes add up.
+ * Scroll the panel by the wheel's pixels, skipping any axis already at its end
+ * so momentum past a boundary does not call `scrollBy` (issue 948). An engine
+ * that keeps whole pixels moves nothing for less than one, as a touchpad
+ * sends; such a part is kept for the next event, so slow touchpad strokes add
+ * up.
  */
 function scrollPanel(panel: Element, left: number, top: number, rests: WeakMap<Element, { left: number; top: number }>): void {
 	const rest = rests.get(panel) ?? { left: 0, top: 0 };
-	const wanted = { left: left + rest.left, top: top + rest.top };
+	const x = axisStep(panel, "x", left, rest.left);
+	const y = axisStep(panel, "y", top, rest.top);
+	if (x.move === 0 && y.move === 0) {
+		if (x.rest !== rest.left || y.rest !== rest.top) rests.set(panel, { left: x.rest, top: y.rest });
+		return;
+	}
 	const before = { left: panel.scrollLeft, top: panel.scrollTop };
-	panel.scrollBy({ left: wanted.left, top: wanted.top, behavior: "instant" });
-	const kept = (asked: number, moved: number) => (Math.abs(asked) < 1 && moved === 0 ? asked : 0);
-	rests.set(panel, { left: kept(wanted.left, panel.scrollLeft - before.left), top: kept(wanted.top, panel.scrollTop - before.top) });
+	panel.scrollBy({ left: x.move, top: y.move, behavior: "instant" });
+	rests.set(panel, { left: keptRest(x, panel.scrollLeft - before.left), top: keptRest(y, panel.scrollTop - before.top) });
 }
 
 /** The first element inside the dialog, in page order, that can scroll. */

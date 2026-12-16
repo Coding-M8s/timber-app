@@ -123,7 +123,7 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 				})}
 			</div>
 			{noteShown && <OtherNote key={saved.note ?? ""} context={context} finding={finding} note={saved.pick === "other" ? saved.note : null} onHint={setHint} />}
-			<p className="report-command" aria-live="polite">{hint ?? ""}</p>
+			<p className="report-command" aria-live="polite" title={hint ?? undefined}>{hint ?? ""}</p>
 			<PendingLine context={context} slug={finding.slug} />
 		</div>
 	);

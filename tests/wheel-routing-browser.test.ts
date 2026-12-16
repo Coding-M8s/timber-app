@@ -72,8 +72,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the mouse
 		return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
 	})()`);
 
-	async function wheel(at: { x: number; y: number }, ticks: number, deltaY = 100) {
-		for (let tick = 0; tick < ticks; tick += 1) await page.wheelAt(at, deltaY);
+	async function wheel(at: { x: number; y: number }, ticks: number, deltaY = 100, deltaX = 0) {
+		for (let tick = 0; tick < ticks; tick += 1) await page.wheelAt(at, deltaY, deltaX);
 	}
 
 	/** The page stays the window's height, whatever was wheeled (docs/decision-window-never-scrolls.md). */
@@ -225,12 +225,50 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the mouse
 		await page.click(".terminal-host .xterm-screen");
 		await page.until(`document.querySelector(".terminal-host")?.contains(document.activeElement)`, "the session had the keyboard");
 		await mark();
-		await page.evaluate(`void (window.wheelsCancelled = [], window.addEventListener("wheel", event => window.wheelsCancelled.push(event.defaultPrevented)))`);
-		await wheel(await middleOf(SIDEBAR), 2);
-		await page.until(`${SIDEBAR}.scrollTop > 0`, "the sidebar scrolled");
-		expect(await moved()).toEqual(["groups"]);
-		// The engine scrolled it, not the window: WebKitGTK can draw a list a script scrolled a row or more off from where the pointer acts (issue 902).
-		expect(await page.evaluate<boolean[]>("window.wheelsCancelled")).toEqual([false, false]);
+		await page.evaluate(`void (window.wheelsCancelled = [], window.recordWheel = event => window.wheelsCancelled.push(event.defaultPrevented), window.addEventListener("wheel", window.recordWheel))`);
+		try {
+			await wheel(await middleOf(SIDEBAR), 2);
+			await page.until(`${SIDEBAR}.scrollTop > 0`, "the sidebar scrolled");
+			expect(await moved()).toEqual(["groups"]);
+			// The engine scrolled it, not the window: WebKitGTK can draw a list a script scrolled a row or more off from where the pointer acts (issue 902).
+			expect(await page.evaluate<boolean[]>("window.wheelsCancelled")).toEqual([false, false]);
+		} finally {
+			await page.evaluate(`window.removeEventListener("wheel", window.recordWheel)`);
+		}
+		await expectWindowStill();
+	}, 30_000);
+
+	test("a touchpad wheel with sideways drift over the vertical-only sidebar stays with the engine, and stops without scrollBy at its end (issue 948)", async () => {
+		await page.evaluate(`${SIDEBAR}.scrollTop = 0`);
+		await page.evaluate(`(() => {
+			const sidebar = ${SIDEBAR};
+			window.wheelsCancelled = [];
+			window.scrollByCalls = 0;
+			window.origScrollBy = sidebar.scrollBy;
+			sidebar.scrollBy = (...args) => { window.scrollByCalls += 1; return window.origScrollBy.apply(sidebar, args); };
+			window.recordWheel = event => window.wheelsCancelled.push(event.defaultPrevented);
+			window.addEventListener("wheel", window.recordWheel);
+		})()`);
+		try {
+			const sidebar = await middleOf(SIDEBAR);
+			await mark();
+			await wheel(sidebar, 2, 100, 2);
+			await page.until(`${SIDEBAR}.scrollTop > 0`, "the sidebar scrolled");
+			expect(await moved()).toEqual(["groups"]);
+			expect(await page.evaluate<boolean[]>("window.wheelsCancelled")).toEqual([false, false]);
+			expect(await page.evaluate<number>("window.scrollByCalls")).toBe(0);
+
+			// Jump to the bottom and send 2D momentum past the end: cancelled to stop chaining, with no scrollBy.
+			await page.evaluate(`${SIDEBAR}.scrollTop = ${SIDEBAR}.scrollHeight; window.wheelsCancelled = [];`);
+			await wheel(sidebar, 2, 100, -2);
+			expect(await page.evaluate<boolean[]>("window.wheelsCancelled")).toEqual([true, true]);
+			expect(await page.evaluate<number>("window.scrollByCalls")).toBe(0);
+		} finally {
+			await page.evaluate(`(() => {
+				window.removeEventListener("wheel", window.recordWheel);
+				delete ${SIDEBAR}.scrollBy;
+			})()`);
+		}
 		await expectWindowStill();
 	}, 30_000);
 });

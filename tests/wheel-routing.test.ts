@@ -167,6 +167,28 @@ describe("left to the engine (issue 902)", () => {
 		expect(engineScrolls(turn(page.codeLine, { deltaX: 20, deltaY: 50 }), scene())).toBe(false);
 	});
 
+	test("a wheel with sideways drift over a vertical-only panel stays the engine's (issue 948)", () => {
+		const page = window();
+		expect(engineScrolls(turn(page.row, { deltaX: 2, deltaY: 50 }), scene())).toBe(true);
+		expect(engineScrolls(turn(page.row, { deltaX: -1, deltaY: 50 }), scene())).toBe(true);
+		// Pure sideways drift over a vertical-only panel moves nothing and stays held by the window.
+		expect(engineScrolls(turn(page.row, { deltaX: 10, deltaY: 0 }), scene())).toBe(false);
+		// Symmetric for a horizontal-only panel with vertical drift.
+		const root = box("root", null);
+		const wide = box("wide", root, { scrollsX: true });
+		expect(engineScrolls(turn(wide, { deltaX: 20, deltaY: 2 }), scene())).toBe(true);
+	});
+
+	test("sideways drift over a vertical-only panel does not fall back to a focused or dialog sideways panel (issue 948)", () => {
+		const page = window();
+		const focusedSideways = scene({ focused: page.codeLine });
+		expect(scrolled(turn(page.row, { deltaX: 2, deltaY: 50 }), focusedSideways)).toEqual([{ panel: "sidebar", left: 0, top: 50 }]);
+		expect(engineScrolls(turn(page.row, { deltaX: 2, deltaY: 50 }), focusedSideways)).toBe(true);
+		// Same inside a dialog: scrolling the vertical nav with sideways drift never scrolls a code block in the content.
+		expect(scrolled(turn(page.navItem, { deltaX: 2, deltaY: 50 }), scene({ dialog: page.settings, focused: page.codeLine }))).toEqual([{ panel: "nav", left: 0, top: 50 }]);
+		expect(scrolled(turn(page.navItem, { deltaX: 2, deltaY: 50 }), scene({ dialog: page.settings, focused: page.navItem }))).toEqual([{ panel: "nav", left: 0, top: 50 }]);
+	});
+
 	test("a panel at its end keeps the wheel, so the window holds it there", () => {
 		const page = window();
 		expect(engineScrolls(turn(page.row, { deltaY: -100 }), scene())).toBe(false);
@@ -294,7 +316,9 @@ describe("the window's wheel listener", () => {
 		scrollWidth: number;
 		clientHeight: number;
 		clientWidth: number;
+		overflowX: string;
 		overflowY: string;
+		scrollCalls: { left: number; top: number }[];
 		matches(selectors: string): boolean;
 		closest(selectors: string): FakeElement | null;
 		querySelectorAll(selectors: string): FakeElement[];
@@ -302,22 +326,26 @@ describe("the window's wheel listener", () => {
 		scrollBy(options: { left: number; top: number }): void;
 	}
 
-	function element(parent: FakeElement | null, scrolling: boolean): FakeElement {
+	function element(parent: FakeElement | null, scrolling: boolean, sideways = false): FakeElement {
 		const made: FakeElement = {
 			parentElement: parent,
 			isConnected: true,
 			scrollTop: 0,
 			scrollLeft: 0,
 			scrollHeight: scrolling ? 900 : 100,
-			scrollWidth: 100,
+			scrollWidth: sideways ? 900 : 100,
 			clientHeight: 100,
 			clientWidth: 100,
+			overflowX: sideways ? "auto" : "visible",
 			overflowY: scrolling ? "auto" : "visible",
+			scrollCalls: [],
 			matches: () => false,
 			closest: () => null,
 			querySelectorAll: () => [],
 			getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 600 }),
-			scrollBy: ({ top }) => {
+			scrollBy: ({ left, top }) => {
+				made.scrollCalls.push({ left, top });
+				made.scrollLeft = Math.min(Math.max(made.scrollLeft + Math.trunc(left), 0), made.scrollWidth - made.clientWidth);
 				made.scrollTop = Math.min(Math.max(made.scrollTop + Math.trunc(top), 0), made.scrollHeight - made.clientHeight);
 			},
 		};
@@ -329,7 +357,7 @@ describe("the window's wheel listener", () => {
 		const body = element(null, false);
 		const fake = {
 			document: { activeElement: body, body, querySelectorAll: () => [] },
-			getComputedStyle: (box: FakeElement) => ({ overflowY: box.overflowY, overflowX: "visible" }),
+			getComputedStyle: (box: FakeElement) => ({ overflowY: box.overflowY, overflowX: box.overflowX }),
 			addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
 			removeEventListener: (type: string) => listeners.delete(type),
 		};
@@ -421,5 +449,41 @@ describe("the window's wheel listener", () => {
 		focus(window, panel);
 		for (let tick = 0; tick < 4; tick += 1) listeners.get("wheel")!(wheelEvent(header, { deltaY: 0.4, timeStamp: 1000 + tick }));
 		expect(panel.scrollTop).toBe(1);
+	});
+
+	test("leaves 2D touchpad wheels over vertical-only panels to the engine, and cancels without scrollBy at a panel's ends (issue 948)", () => {
+		const { window, listeners, body } = fakeWindow();
+		const panel = element(body, true);
+		const inner = element(panel, true);
+		const row = element(panel, false);
+		routeWheels(window);
+		// Normal vertical swipe with sideways drift stays uncancelled and never calls scrollBy.
+		const swipe = wheelEvent(row, { deltaX: 2, deltaY: 50, timeStamp: 1000 });
+		listeners.get("wheel")!(swipe);
+		expect(swipe.cancelled).toBe(false);
+		expect(panel.scrollCalls).toEqual([]);
+		// Momentum at the top or bottom cancels to stop chaining, keeps the latch, and does not call scrollBy.
+		const atTop = wheelEvent(row, { deltaX: 1, deltaY: -40, timeStamp: 1050 });
+		listeners.get("wheel")!(atTop);
+		expect(atTop.cancelled).toBe(true);
+		expect(panel.scrollCalls).toEqual([]);
+		panel.scrollTop = 800;
+		const atBottom = wheelEvent(row, { deltaX: -1, deltaY: 40, timeStamp: 1100 });
+		listeners.get("wheel")!(atBottom);
+		expect(atBottom.cancelled).toBe(true);
+		expect(panel.scrollCalls).toEqual([]);
+		// Still latched to panel at its bottom, so an inner scroller under the pointer does not steal the momentum.
+		const overInner = wheelEvent(inner, { deltaX: 0, deltaY: 40, timeStamp: 1150 });
+		listeners.get("wheel")!(overInner);
+		expect(overInner.cancelled).toBe(true);
+		expect(panel.scrollCalls).toEqual([]);
+		expect(inner.scrollCalls).toEqual([]);
+		// When one axis is at its end on a two-axis panel and the other can move, scrollBy moves only the axis that can move.
+		const both = element(body, true, true);
+		both.scrollLeft = 800;
+		const corner = wheelEvent(both, { deltaX: 20, deltaY: 50, timeStamp: 2000 });
+		listeners.get("wheel")!(corner);
+		expect(corner.cancelled).toBe(true);
+		expect(both.scrollCalls).toEqual([{ left: 0, top: 50 }]);
 	});
 });

@@ -67,19 +67,22 @@ opening always ends it.
 
 Left to the engine:
 
-- An event the engine scrolls as the window would (`engineScrolls`, issue
-  902): no dialog is open, and in each direction the wheel asks for, the
-  panel the window picks is the nearest one under the pointer that can
-  scroll, with more to show that way. Scrolling every panel with `scrollBy`
-  broke the sidebar in the Linux window: after a group was expanded,
+- An event the engine scrolls as the window would (`engineScrolls`, issues
+  902 and 948): no dialog is open, at least one direction moves a panel
+  under the pointer, and in each direction the wheel asks for, either
+  neither the window nor the engine has a scrolling panel (as with small
+  sideways drift from a touchpad or Magic Mouse over a vertical-only panel)
+  or the panel the window picks is the nearest one under the pointer that
+  can scroll, with more to show that way. Scrolling every panel with
+  `scrollBy` broke the sidebar and Review tab in the Linux window:
   WebKitGTK drew the list at its old place while the pointer acted on the
-  new one, so hover, tooltips and clicks landed 1 to 3 rows below the
-  pointer. With the router off in a test build, the rows lined up again.
+  new one, so hover, tooltips and clicks landed offset from where elements
+  were drawn. With the router off in a test build, the rows lined up again.
   The engine's own scrolling keeps what is drawn and what the pointer hits
   in step. The window still scrolls while a dialog is open, over something
-  that cannot scroll (the panel in focus), for a turn another panel holds,
-  and at a panel's end, where it cancels the event so the wheel does not
-  pass on.
+  that cannot scroll (the panel in focus), and for a turn another panel
+  holds. At a panel's end, it cancels the event so the wheel does not pass
+  on, without calling `scrollBy` on an axis that cannot move.
 - An event a part already cancelled. A terminal (xterm) scrolls its
   scrollback itself, or gives the wheel to the program that reads the
   mouse, and cancels the event when it did. One it left alone, at the end
