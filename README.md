@@ -26,7 +26,7 @@ quick fixes; real work happens in your own editor.
 
 Comparing against the base is designed but not built. See the
 [architecture](docs/architecture.md), [design](docs/design.md), and
-[what has been verified](docs/verification.md).
+[what has been verified](docs/verification/README.md).
 
 ## Quick start
 
@@ -82,7 +82,7 @@ and Timber are needed too, but not to start the window.
 
 The window is always an X11 window, so a Wayland session needs XWayland; see
 [display server on Linux](docs/architecture.md#display-server-on-linux).
-See [what has been verified](docs/verification.md).
+See [what has been verified](docs/verification/README.md).
 
 The first run downloads the Electrobun toolchain into `~/.hutch/` and the
 SDK into the project's `.hutch/`. Use "Add
@@ -172,6 +172,7 @@ Details, the home-screen app, and what this exposes:
 - [Timber on a phone](docs/phone.md): the phone bridge, pairing, and what a phone may read and write
 - [Installing on Windows](docs/install-windows.md): from a release or from source, where it goes, and removing it
 - [Releasing](docs/releasing.md): one tag builds unsigned Linux and Windows installers into a draft release
+- [What has been verified](docs/verification/README.md): one record per issue of the commands run and what they showed
 - [Bugs by cause](docs/bugs-by-cause.md): why each bug happened and which test would have caught it
 - [Development guidance](AGENTS.md)
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)

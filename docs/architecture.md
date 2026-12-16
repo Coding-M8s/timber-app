@@ -10298,8 +10298,8 @@ after a restart, with letters for its mark. Each row has:
 5. Give it an `answer` only after running the installed version by hand in
    a scratch repository and asking it to read a file there, read one
    outside it, write a file, and run a command that writes, with the user's
-   own settings and hooks in place: only the first may work. Add the run
-   to docs/verification.md.
+   own settings and hooks in place: only the first may work. Record the run
+   in its issue's file in docs/verification/.
 6. Give it a `signIn.status` only after running the command signed in, signed
    out in an empty home folder (and without its keyring, for an agent that
    keeps its login there), and with settings it cannot read, and add it

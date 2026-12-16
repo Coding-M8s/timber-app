@@ -192,6 +192,10 @@ most bugs:
   `bun run check:attribution --message-file <path>`.
 - In the pull request, list the exact verification commands you ran and what
   they printed. Do not claim a platform works unless you tested it.
+- Add the same record to the repository as its own file,
+  `docs/verification/<issue>-<short-name>.md`; see
+  [what a record holds](docs/verification/README.md). Do not add to
+  `docs/verification.md`: it is closed to new records.
 - `bun run typecheck`, `bun run check:fallow:quick`, and the audit above must
   pass before you push; the pre-push hook runs them. CI runs `bun run test`
   and `bun run check:fallow` in full.

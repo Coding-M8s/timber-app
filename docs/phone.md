@@ -2589,7 +2589,7 @@ Done and discard (458). Watching and typing in terminals (450),
 committing (454), new worktrees and actions (455), new worktrees from an issue or a branch (821), Timber Light and agent
 marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in
-[what has been verified](verification.md) when it is done.
+[what has been verified](verification/README.md) when it is done.
 
 Not done for talking to agents by voice (461): a floating dictation control
 that stays on screen between screens, which needs a design mock first, and

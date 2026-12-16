@@ -36,7 +36,7 @@ apps update to it once it is published (see
    app built with the update address is meant to find it, download it, and
    offer "Restart to update". An update from one published release to the
    next has not been run yet; record the first one in
-   [verification](verification.md).
+   [verification](verification/README.md).
 
 ## What the workflow does
 
