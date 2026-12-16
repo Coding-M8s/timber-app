@@ -146,7 +146,7 @@ test("CI and the release test with the Timber the app bundles", () => {
 	}
 });
 
-test("CI runs the tests in five parallel shards with Timber installed, and check passes only when every shard, the build, and Fallow did", () => {
+test("CI runs the tests in five parallel shards with Timber installed, and check passes only when every shard, the build, Fallow, and the desktop test did", () => {
 	const ci = workflow("ci.yml");
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts.test).toBe("bun scripts/test.ts --parallel=4 --timeout=30000 --timings tests/timings.json");
@@ -173,11 +173,22 @@ test("CI runs the tests in five parallel shards with Timber installed, and check
 	// The main ruleset requires "check" and "typecheck-desktop" by name.
 	expect(ci.jobs["typecheck-desktop"]).toBeDefined();
 	const check = ci.jobs.check!;
-	expect(check.needs).toEqual(["test", "build", "fallow"]);
+	expect(check.needs).toEqual(["test", "build", "fallow", "desktop"]);
 	expect(check.if).toBe("always()");
 	expect(check.steps[0]!.env).toEqual({ RESULTS: "${{ join(needs.*.result, ' ') }}" });
 	expect(check.steps[0]!.run).toContain('test "$result" = success || { echo "A required CI job finished with: $result" >&2; exit 1; }');
 	expect(runs(ci.jobs["test-windows"]!)).toContain("bun run test");
+});
+
+test("CI's desktop job builds the app and starts it under xvfb on ubuntu-24.04, with WebKitGTK installed (issue 926)", () => {
+	const job = workflow("ci.yml").jobs.desktop!;
+	expect(job["runs-on"]).toBe("ubuntu-24.04");
+	const steps = runs(job);
+	expect(steps.at(-1)).toBe("bun run test:desktop");
+	const install = steps.find(run => run.includes("apt-get install"))!;
+	for (const name of ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "libgl1-mesa-dri", "xvfb"]) expect(install).toContain(name);
+	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
+	expect(scripts["test:desktop"]).toBe("bun scripts/test-desktop.ts");
 });
 
 test("CI's fallow job audits a pull request against main and checks the whole repository, health included, on a pull request and on a push, with the pinned Fallow", () => {

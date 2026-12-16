@@ -274,6 +274,59 @@ Faster loads also load the lazy chunks, such as xterm.js, in milliseconds.
 A browser test that checks something right after an action must wait for
 what can still change, not rely on a slow load to check first.
 
+### The desktop test
+
+Every other test runs the interface in a browser or a module on its own, so
+until issue 926 quitting the app and starting it again was only tried by
+hand, and the bugs on that path (issues 884, 903, 761, and 659) were found
+in the installed app. `bun run test:desktop` (`scripts/test-desktop.ts`)
+builds a development build (`electrobun build --env=dev`, with the pinned
+Timber) and runs `tests/desktop-restart.test.ts` against it under
+`xvfb-run`, or on the display in DISPLAY where xvfb is not installed. Linux
+only so far. The `desktop` CI job runs it on `ubuntu-24.04`, with WebKitGTK,
+the tray library, and xvfb installed by apt, and `check` requires it.
+
+- **The sandbox.** `tests/support/desktop-app.ts` starts the build's
+  launcher with HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_DATA_HOME,
+  XDG_STATE_HOME, XDG_RUNTIME_DIR (mode 0700), and TMPDIR all in one
+  temporary folder, and a temporary real repository saved in its settings
+  file, so nothing of the person's own is read or written. The app also
+  works there, so a run that is killed has its app found and stopped by
+  `scripts/test.ts` (see below). After the test, `removeSandbox` kills what
+  still runs from the folder, found as `scripts/test.ts` finds a run's
+  processes (the launcher starts the app in its own folder, so its TMPDIR
+  is what names it), and removes it. The tests are skipped without
+  TIMBER_APP_DESKTOP_LAUNCHER, which the script sets to the launcher, and
+  fail when it names a file that is not there, so a broken build never
+  passes as skipped.
+- **The control channel.** `src/bun/test-control.ts` is an HTTP server on a
+  Unix socket in the main process: `GET /state` answers what the window
+  shows (whether the page loaded, the sidebar's worktree rows, the selected
+  one, and the chips) and every session with the end of its output;
+  `POST /page` runs one of a fixed list of page actions (select the first
+  worktree, click Open terminal), never script the caller sends; `POST
+  /write` types into a session; `POST /quit` quits as the person's Quit
+  answer does (`quitGuard.confirm`), answering first. The window is read
+  with Electrobun's built-in `evaluateJavascriptWithResponse` request, so
+  the interface has no code for the test.
+- **Off in release builds.** `startTestControlFor` makes the whole decision:
+  it starts the server only in a build whose channel is `dev`, read with no
+  fallback, so a build whose channel cannot be read never starts it, and
+  only when TIMBER_APP_TEST_CONTROL names a socket in a folder of the
+  person's own that only they can open. Stable and canary builds never
+  start it; `tests/test-control.test.ts` says so. Whoever can reach the
+  socket can type commands into a session, which is why it is held to the
+  person's own private folder and to development builds. While the variable is set,
+  a development build also never loads the interface from a Vite server, so
+  the test runs the interface it was built with.
+- **What the test does.** It starts the app; waits for the page and the
+  repository's row; selects the worktree and clicks Open terminal; types
+  `tty` and waits for a `/dev/pts/` path; quits; starts the app again; and
+  waits for the shell to be back, a new session started from the saved one
+  (`restored`) whose chip shows and which answers `tty` again. That is the
+  default path, through `sessions.json`; kept sessions are off by default
+  and not covered yet.
+
 ### What a test run leaves behind
 
 Nothing, when it runs through `bun run test` (issue 536). `scripts/test.ts`

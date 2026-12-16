@@ -98,7 +98,7 @@ export function processesOf(run: string, proc = "/proc"): number[] {
 }
 
 /** Kill the processes of the run with this folder, a few rounds in case one started another meanwhile. */
-function killProcessesOf(run: string): void {
+export function killProcessesOf(run: string): void {
 	for (let round = 0; round < 3; round += 1) {
 		const left = processesOf(run);
 		if (left.length === 0) return;
