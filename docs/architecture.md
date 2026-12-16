@@ -65,6 +65,10 @@ there (`findListedWorktree` in `src/bun/listed-worktree.ts`, which reads the
 repository again and looks at the disk), and that a repository is in the
 list and Timber is ready (`src/mainview/engine/mock-timber-ready.ts`).
 
+Why the mock does not run the main process's whole session lifecycle over
+a fake pseudo terminal, and which session rules are still written twice,
+is in [decision 0002](decisions/0002-terminal-session-lifecycle.md).
+
 ### Desktop development commands
 
 Three commands run the desktop app from source. They differ in what is left
