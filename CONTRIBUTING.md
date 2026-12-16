@@ -161,6 +161,20 @@ every contributor. The ones that most often matter in review:
   fixtures, logs, and commits.
 - Keep `README.md` short. Put detail in a focused document under `docs/`.
 
+## Closing a bug
+
+Whoever closes a bug records why it happened, so
+[bugs by cause](docs/bugs-by-cause.md) shows which work would prevent the
+most bugs:
+
+- Fill in the bug's "Cause" and "Test that would have caught it" by editing
+  the issue. A bug filed without the template has no such headings: add them
+  at the end of its description.
+- "Test that would have caught it" names the kind of test, and says whether
+  the fix added it, or why no test could have.
+- Give it one `cause:` label. Their meanings are in
+  [bugs by cause](docs/bugs-by-cause.md#the-causes).
+
 ## Commits and pull requests
 
 - Do not add AI coauthor trailers or AI authorship signatures to commits or pull
