@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
-import { sampleRepositories } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { setupCommandFor } from "../src/phone/action-plan";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
@@ -102,20 +102,25 @@ const style = (selector: string) => phone!.evaluate<Record<string, string>>(`(()
 	return { height: computed.height, radius: computed.borderTopLeftRadius, size: computed.fontSize, weight: computed.fontWeight, family: computed.fontFamily, border: computed.borderTopWidth, minHeight: computed.minHeight };
 })()`);
 
-test.skipIf(browserPath === null)("the worktree has four tabs, and the Sessions tab ends with Start a session: a heading and two rows, each tall enough to tap, and Open a shell goes to a terminal", async () => {
+test.skipIf(browserPath === null)("the worktree has four tabs, and the Sessions tab ends with Start a session: a heading and a row for a shell, setup, and each saved agent, each tall enough to tap, and Open a shell goes to a terminal", async () => {
 	const page = await openSessions(BRANCH);
 	expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => tab.textContent)`)).toEqual(["Sessions", "Changes", "Files", "Pull request"]);
 	expect(await phone!.evaluate(`document.querySelector("[data-action-row=new-worktree]")`)).toBeNull();
-	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-action-row]")].map(row => row.querySelector(".row-name").textContent)`)).toEqual(["Open a shell", "Run setup"]);
-	// The last three things of the list: the heading, then the two rows, after the sessions.
+	// The saved agents the demo finds, in its order (issue 813).
+	const agents = await createMockEngine().listStartableAgents();
+	expect(agents.length).toBeGreaterThan(0);
+	await page.until(`document.querySelectorAll("[data-action-row]").length === ${agents.length + 2}`, "the agents' rows showed");
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-action-row]")].map(row => row.querySelector(".row-name").textContent)`)).toEqual(["Open a shell", "Run setup", ...agents.map(name => `Start ${name}`)]);
+	expect(await phone!.evaluate(`document.querySelector("[data-note=no-agent]")`)).toBeNull();
+	// The last things of the list: the heading, then the rows, after the sessions.
 	expect(await phone!.evaluate(`(() => {
 		const list = [...document.querySelector("[data-screen=worktree] .scroller").children];
-		const last = list.slice(-3);
-		const sessions = list.filter(child => child.hasAttribute("data-session"));
+		const last = list.slice(-${agents.length + 3});
+		const sessions = list.filter(child => child.classList.contains("session-item"));
 		return [last.map(child => child.className.split(" ")[0]), last[0].textContent, sessions.length > 0 && list.indexOf(last[0]) > list.indexOf(sessions.at(-1))];
-	})()`)).toEqual([["group-name", "row", "row"], "Start a session", true]);
-	for (const row of ["shell", "setup"]) {
-		expect(await phone!.evaluate(`document.querySelector("[data-action-row=${row}]").getBoundingClientRect().height >= 44`)).toBe(true);
+	})()`)).toEqual([["group-name", ...Array(agents.length + 2).fill("row")], "Start a session", true]);
+	for (const row of ["shell", ...agents.map(name => `agent:${name}`), "setup"]) {
+		expect(await phone!.evaluate(`document.querySelector(${JSON.stringify(`[data-action-row="${row}"]`)}).getBoundingClientRect().height >= 44`)).toBe(true);
 	}
 	expect(await style("[data-action-row=shell]")).toMatchObject({ minHeight: "56px" });
 	await page.tap("[data-action-row=shell]");
@@ -520,4 +525,68 @@ test.skipIf(browserPath === null)("opening the Branch sheet on the Terminal scre
 	await phone!.evaluate(`document.querySelector("[data-screen=terminal] .branch-button").click()`);
 	await sheetOpen("branch");
 	expect(await phone!.evaluate(`document.activeElement.id`)).not.toBe("terminal-field");
+});
+
+/** The ids of the session rows on the Sessions tab, in order. */
+const sessionIds = () => phone!.evaluate<string[]>(`[...document.querySelectorAll("[data-session]")].map(row => row.dataset.session)`);
+
+test.skipIf(browserPath === null)("a saved agent's row starts it at once and opens its terminal (issue 813)", async () => {
+	const page = await openSessions(BRANCH);
+	const [agent] = await createMockEngine().listStartableAgents();
+	await page.until(`document.querySelector(${JSON.stringify(`[data-action-row="agent:${agent}"]`)})`, "the agent's row showed");
+	const before = (await sessionIds()).length;
+	await page.tap(`[data-action-row="agent:${agent}"]`);
+	await screen("terminal");
+	await page.tap("[data-screen=terminal] .back");
+	await screen("worktree");
+	await page.until(`document.querySelectorAll("[data-session]").length === ${before + 1}`, "the agent's session joined the list");
+});
+
+test.skipIf(browserPath === null)("the x of a running session asks first: Cancel keeps it, Close session removes the row and the sheet, and the page never scrolls (issue 813)", async () => {
+	const page = await openSessions(BRANCH);
+	// A shell beside the sessions the demo has, so there is a running one to close and others to keep.
+	const had = (await sessionIds()).length;
+	await page.tap("[data-action-row=shell]");
+	await screen("terminal");
+	await page.tap("[data-screen=terminal] .back");
+	await screen("worktree");
+	await page.until(`document.querySelectorAll("[data-close-session]").length === ${had + 1}`, "every session has an x");
+	const kept = await sessionIds();
+	const second = kept.at(-1)!;
+	const box = await phone!.evaluate<{ width: number; height: number; right: number }>(`(() => { const box = document.querySelector("[data-close-session]").getBoundingClientRect(); return { width: box.width, height: box.height, right: box.right }; })()`);
+	expect(box.width).toBeGreaterThanOrEqual(44);
+	expect(box.height).toBeGreaterThanOrEqual(44);
+	expect(box.right).toBeLessThanOrEqual(390);
+	expect(await phone!.evaluate(`document.querySelector("[data-close-session]").getAttribute("aria-label").startsWith("Close ")`)).toBe(true);
+	expect(await phone!.evaluate(`document.documentElement.scrollHeight <= window.innerHeight`)).toBe(true);
+
+	await page.tap(`[data-close-session="${second}"]`);
+	await sheetOpen("close-session");
+	expect(await text("[data-sheet=close-session] .sheet-title")).toMatch(/^Close .+\?$/);
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet=close-session] .sheet").getAttribute("role")`)).toBe("dialog");
+	expect(await phone!.evaluate(`document.documentElement.scrollHeight <= window.innerHeight`)).toBe(true);
+	await page.tap("[data-sheet=close-session] [data-action=cancel]");
+	await noSheet();
+	expect(await sessionIds()).toEqual(kept);
+
+	await page.tap(`[data-close-session="${second}"]`);
+	await sheetOpen("close-session");
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=close-session]");
+	await noSheet();
+	await page.until(`document.querySelectorAll("[data-session]").length === ${had}`, "the closed session's row went");
+	expect(await sessionIds()).toEqual(kept.slice(0, -1));
+});
+
+test.skipIf(browserPath === null)("the back gesture closes the close sheet and keeps the session (issue 813)", async () => {
+	const page = await openSessions(BRANCH);
+	const kept = await sessionIds();
+	const before = await historyLength();
+	await page.tap(`[data-close-session="${kept[0]}"]`);
+	await sheetOpen("close-session");
+	expect(await historyLength()).toBe(before + 1);
+	await goBack();
+	await noSheet();
+	expect(await sessionIds()).toEqual(kept);
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
 });

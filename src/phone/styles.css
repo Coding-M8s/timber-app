@@ -774,6 +774,45 @@ button {
 	flex: none;
 }
 
+/*
+ * A session and its close button side by side (issue 813): the row opens it, the x beside it closes it. The hairline
+ * and the surface belong to the wrapper; the row's right padding is short, as the x is 44px and has its own.
+ */
+.session-item {
+	display: flex;
+	align-items: center;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+	padding-right: 8px;
+}
+
+.session-item .row {
+	flex: 1 1 0;
+	width: auto;
+	min-width: 0;
+	border-bottom: none;
+	padding-right: 4px;
+}
+
+.session-close {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-2);
+}
+
+.session-close:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
 /* Changes */
 
 .group-name {
@@ -1953,6 +1992,18 @@ button {
 	background: transparent;
 }
 
+/* Close session (issue 813): the second button's shape, outlined in the error colour as Stop is. */
+.button-second.button-danger {
+	border-color: var(--error);
+	font-weight: 500;
+	color: var(--error);
+}
+
+.button-second.button-danger:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
 /* Actions (issue 455): rows like the worktree's, chips, the switch, and what an action said. */
 
 .action-row:disabled {
@@ -2980,6 +3031,10 @@ select.field-input {
 	}
 
 	/* Rows and lines of text: the surface to the edge, the words inside it. */
+	.session-item {
+		padding-right: calc(var(--safe-right) + 8px);
+	}
+
 	.row,
 	.push-row {
 		padding-left: calc(var(--safe-left) + 20px);

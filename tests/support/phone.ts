@@ -10,7 +10,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -34,6 +34,7 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	readHeadSubject: async () => null,
 	newWorktree: async () => ({ outcome: "cancelled" }),
 	setWorktreeTag: async () => ({ outcome: "unknown" }),
+	closeTerminal: async () => undefined,
 	openTerminal: async () => ({ outcome: "not-listed", message: "not used" }),
 	rebaseWorktree: async () => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: "not used", output: null } }),
 	createPullRequest: async () => ({ outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "not used", output: null } }),
@@ -62,8 +63,9 @@ export const noFileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile
 };
 
 /** A stand-in for the terminal sessions, for a test that never opens a terminal: none to read, and typing goes nowhere. */
-export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open"> = {
+export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open" | "close"> = {
 	read: () => null,
+	close: async () => undefined,
 	write: () => undefined,
 	open: async () => ({ outcome: "not-listed", message: "not used" }),
 };

@@ -91,6 +91,16 @@ export type ShellResult = { outcome: "opened"; session: TerminalSession } | { ou
 /** Opens a shell in a worktree at the phone's size. An error, such as no answer, is a message in its own words. */
 export const openShell = (engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string): Promise<ShellResult> => openTerminalIn(engine, repository, worktree, null);
 
+/** Starts the named saved agent in a worktree (issue 813), as the desktop's + does: its saved command, at the phone's size. */
+export const openAgent = (engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, name: string): Promise<ShellResult> => openTerminalIn(engine, repository, worktree, name);
+
+/** What a press of Open a shell (`agent` null) or of an agent's row came to: the session, or why there is none, in words for the person. */
+export async function startSession(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, agent: string | null): Promise<{ session: TerminalSession } | { problem: string }> {
+	const opened = agent === null ? await openShell(engine, repository, worktree) : await openAgent(engine, repository, worktree, agent);
+	if (opened.outcome === "opened") return { session: opened.session };
+	return { problem: `${agent === null ? "No shell opened" : `${agent} did not start`}: ${opened.message}` };
+}
+
 /** Starts setup (`timber open --setup`, no workflow) in a terminal in the worktree, as `openShell` does a shell. */
 export async function openSetup(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string): Promise<ShellResult> {
 	try {
@@ -361,7 +371,7 @@ export interface ActionRow<Id extends string> {
 	blocker: string | null;
 }
 
-export type StartRow = ActionRow<"shell" | "setup">;
+export type StartRow = ActionRow<"shell" | "setup" | `agent:${string}`>;
 export type BranchRow = ActionRow<"rebase" | "pull-request">;
 
 /** The label of the Rebase row: onto the worktree's saved base when there is one. */
@@ -369,11 +379,20 @@ export function rebaseLabel(worktree: Worktree): string {
 	return worktree.base?.kind === "assigned" ? `Rebase onto ${shortBase(worktree.base.ref)}` : "Rebase…";
 }
 
-/** The Start a session rows at the end of the Sessions tab. Rows that need the folder are off with the desktop's reason when it is missing. */
-export function startRows(worktree: Worktree): StartRow[] {
+/** Said after the Start a session rows when the desktop was read and none of its saved agents was found (issue 813). */
+export const NO_AGENT_FOUND = "None of the agents saved on the desktop in Settings, Agents was found, so none can start here.";
+
+/**
+ * The Start a session rows at the end of the Sessions tab: Open a shell, Run setup, then Start <name> for each agent in
+ * the order the desktop gives them (issue 813). The agents are last because they are read after the tab has drawn: no
+ * row moves under a finger, so a tap meant for Run setup never starts an agent. Rows that need the folder are off with the desktop's reason when it is missing.
+ */
+export function startRows(worktree: Worktree, agents: readonly string[] = []): StartRow[] {
+	const missing = worktree.pathExists ? null : "The worktree's folder is missing.";
 	return [
-		{ id: "shell", label: "Open a shell", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
+		{ id: "shell", label: "Open a shell", blocker: missing },
 		{ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING },
+		...agents.map((name): StartRow => ({ id: `agent:${name}`, label: `Start ${name}`, blocker: missing })),
 	];
 }
 

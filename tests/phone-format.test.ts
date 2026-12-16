@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { FileChange, FileChangeTarget, FileChangesResult, FileDiff, FileDiffResult } from "../src/shared/file-changes";
 import type { Repository, SyncState, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { MORE_CHANGED_NOTE, terminalNotice, terminalSubtitle, terminalTakesInput, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, areaLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeTag } from "../src/phone/phone-format";
+import { MORE_CHANGED_NOTE, closeSessionNote, closeSessionTitle, closesAtOnce, terminalNotice, terminalSubtitle, terminalTakesInput, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, areaLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeTag } from "../src/phone/phone-format";
 import { withTerminalChange } from "../src/phone/workspace-reads";
 import { withWaitingOrder } from "../src/mainview/waiting";
 import type { ProgramStatus } from "../src/shared/program-status";
@@ -292,5 +292,22 @@ describe("the Terminal screen (issue 450)", () => {
 		expect(terminalTakesInput(running, { kind: "waiting" }, true)).toBe(false);
 		expect(terminalTakesInput(running, { kind: "gone" }, true)).toBe(false);
 		expect(terminalTakesInput(ended(1, null), { kind: "following" }, true)).toBe(false);
+	});
+});
+
+describe("closing a session (issue 813)", () => {
+	const running = { kind: "terminal", name: "Terminal 2", state: { kind: "running" } } as TerminalSession;
+
+	test("the sheet's title names the session, and its note says what closing does for each kind", () => {
+		expect(closeSessionTitle(running)).toBe("Close Terminal 2?");
+		expect(closeSessionNote(running)).toBe("This ends the session and its processes on the desktop.");
+		expect(closeSessionNote({ ...running, kind: "agent" })).toBe("This ends the session and its processes on the desktop.");
+		expect(closeSessionNote({ ...running, kind: "multiplexer" })).toBe("This closes it on the desktop. Its multiplexer sessions keep running.");
+		expect(closeSessionNote({ ...running, kind: "timber" })).toBe("This ends the session and its processes on the desktop. An agent that waits for it will not start.");
+	});
+
+	test("only a session that is not running closes at once", () => {
+		expect(closesAtOnce(running)).toBe(false);
+		expect(closesAtOnce({ state: { kind: "exited", exitCode: 0, signal: null } })).toBe(true);
 	});
 });

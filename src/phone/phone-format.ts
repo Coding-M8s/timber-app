@@ -257,5 +257,22 @@ export function terminalNotice(session: TerminalSession, follow: FollowState): s
 export const terminalTakesInput = (session: TerminalSession, follow: FollowState, live: boolean): boolean =>
 	live && session.state.kind === "running" && follow.kind === "following";
 
-/** What the Worktree screen says after the session that was open on the phone was closed on the desktop. */
-export const SESSION_CLOSED_NOTE = "The session was closed on the desktop.";
+/** What the Worktree screen says after the session that was open on the phone was closed, on the desktop or from another phone. */
+export const SESSION_CLOSED_NOTE = "The session was closed.";
+
+/** The close sheet's title (issue 813). */
+export const closeSessionTitle = (session: Pick<TerminalSession, "name">): string => `Close ${session.name}?`;
+
+/**
+ * The close sheet's one note: what closing does. A multiplexer's session is only hung up on. A Timber command's
+ * session may be setup, and a session's name can be changed, so setup is not told from a rebase's resolve session:
+ * both say that an agent waiting for it will not start.
+ */
+export function closeSessionNote(session: Pick<TerminalSession, "kind">): string {
+	if (session.kind === "multiplexer") return "This closes it on the desktop. Its multiplexer sessions keep running.";
+	const note = "This ends the session and its processes on the desktop.";
+	return session.kind === "timber" ? `${note} An agent that waits for it will not start.` : note;
+}
+
+/** Whether the x closes the session without asking: only a session that is not running, as the desktop's Dismiss does. */
+export const closesAtOnce = (session: Pick<TerminalSession, "state">): boolean => session.state.kind !== "running";

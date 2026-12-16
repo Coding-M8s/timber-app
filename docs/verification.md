@@ -16497,3 +16497,53 @@ Run on Linux x64 with Bun 1.4.5, against the mock engine and fake hosts only:
 - Mutation check: selecting a moved winner that was not selected fails
   `tests/arena-sessions.test.ts`.
 - Not tried: the desktop app, macOS, Windows, and the full suite.
+
+## Phone: start or close an agent (issue 813)
+
+- Before the change, on Linux (Fedora 44) with headless Chrome: `bun run test`
+  on tests/phone-action-params.test.ts, phone-action-plan.test.ts,
+  phone-action-screens.test.tsx, phone-protocol.test.ts,
+  phone-handlers.test.ts, phone-bridge.test.ts, and
+  phone-actions-browser.test.ts: 233 pass, 0 fail.
+- After it, `bun run test` on those files and phone-socket-engine.test.ts,
+  phone-format.test.ts, phone-demo-engine.test.ts, phone-page-browser.test.ts,
+  phone-screens-browser.test.ts, phone-sideways-browser.test.ts,
+  phone-terminal-browser.test.ts, phone-files-handlers.test.ts,
+  phone-writes.test.ts, and phone-new-worktree-browser.test.ts: 444 pass, 0 fail,
+  17 files.
+- tests/phone-actions-browser.test.ts (the demo, headless Chrome at 390 by
+  844): the Sessions tab ends with Open a shell, Run setup, and a Start row for
+  each agent `listStartableAgents` answers, each 44px or more; an agent's
+  row opens its terminal at once; the x of a running session is 44px or more
+  and opens a sheet, which Cancel and `history.back()` close with the session
+  kept, and Close session removes the row; the page does not scroll.
+- tests/phone-terminal-browser.test.ts (a real bridge, with stand-in
+  processes): the x of a session that ended closes it with no question, and the
+  desktop's list loses it; a close that fails says why in the sheet, which
+  stays, or above the list for an ended session; the back gesture is refused
+  while a close runs, and the late answer of one close leaves another session's
+  sheet open; an agent that does not start says why above the rows.
+- tests/phone-bridge.test.ts (a real socket): `closeTerminal` refuses anything
+  but a session's id; a phone removed while its socket is still open is refused
+  an agent, a close, and a read, and no handler runs; a phone removed through
+  the bridge is refused its next hello.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run
+  check:fallow:quick`, and `bunx --no-install fallow audit --base origin/main`
+  (no introduced issues in 33 changed files) passed.
+- CI's `fallow` job then failed on measured coverage: `close` in
+  use-close-session.ts and `start` in use-shell.ts ran only in Chrome. Their
+  logic moved into `createSessionCloser` and `startSession`, with unit tests in
+  tests/phone-close-session.test.ts and phone-action-plan.test.ts. After that
+  and a rebase, `bun run test` on those two, phone-action-screens.test.tsx,
+  phone-terminal-browser.test.ts, phone-actions-browser.test.ts,
+  phone-bridge.test.ts, phone-protocol.test.ts, phone-handlers.test.ts,
+  phone-socket-engine.test.ts, phone-page-browser.test.ts, and
+  tests/engine-contract/mock.test.ts and bun.test.ts: 375 pass, 0 fail.
+- Unrelated: tests/workspace-tab-keyboard-browser.test.ts failed twice in CI,
+  with the second pane's terminal focused twice. Its `splitPane` did not wait
+  for the new pane's own focus. With that focus delayed by hand by 200 ms the
+  test failed the same way; now it waits until the keyboard has settled, and
+  passes with delays of 120, 160, 200, 250, and 320 ms, and three times with
+  none (6 pass, 0 fail each).
+- Not tried: a real phone, a real agent started from the page, and the full
+  suite.

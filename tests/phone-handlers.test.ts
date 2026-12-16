@@ -40,6 +40,7 @@ describe("the phone's handlers", () => {
 			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3, cols: 80, rows: 24 } : null),
 			write: (id, data) => void typed.push([id, data]),
 			open: async request => (actionsAsked.push(["open", request]), { outcome: "not-listed", message: "none" }),
+			close: async id => void actionsAsked.push(["close", id]),
 		},
 		runSyncAction: async request => (writesAsked.push(["sync", request]), { outcome: "done", action: request.action, moved: true, fetchFailure: null }),
 		readPullSetting: async () => ({ ask: false, skip: [] }),
@@ -126,6 +127,12 @@ describe("the phone's handlers", () => {
 		expect(await handlers.createPullRequest(pr)).toMatchObject({ outcome: "failed" });
 		expect(actionsAsked.map(([name]) => name)).toEqual(["wait", "subject", "new", "open", "rebase", "pr"]);
 		expect(actionsAsked[5]).toEqual(["pr", pr]);
+	});
+
+	test("closeTerminal runs the sessions' own close with the id (issue 813)", async () => {
+		const before = actionsAsked.length;
+		expect(await handlers.closeTerminal("s1")).toBeUndefined();
+		expect(actionsAsked.slice(before)).toEqual([["close", "s1"]]);
 	});
 
 	test("a tag is set only in a repository in the app's list, and is `unknown` for any other, without asking", async () => {

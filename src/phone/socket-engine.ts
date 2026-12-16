@@ -377,6 +377,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		openWorktree: request => write("openWorktree", request) as ReturnType<PhoneEngine["openWorktree"]>,
 		setWorktreeTag: request => write("setWorktreeTag", request) as ReturnType<PhoneEngine["setWorktreeTag"]>,
 		openTerminal: request => write("openTerminal", request) as ReturnType<PhoneEngine["openTerminal"]>,
+		// Issue 813: a close takes about 2 seconds, so it waits a short while, not a Pull's; no answer says it may have run.
+		closeTerminal: id => write("closeTerminal", id, timeoutMs) as ReturnType<PhoneEngine["closeTerminal"]>,
 		rebaseWorktree: request => write("rebaseWorktree", request) as ReturnType<PhoneEngine["rebaseWorktree"]>,
 		createPullRequest: request => write("createPullRequest", request) as ReturnType<PhoneEngine["createPullRequest"]>,
 		listRepositoryGroups: () => call("listRepositoryGroups") as ReturnType<PhoneEngine["listRepositoryGroups"]>,

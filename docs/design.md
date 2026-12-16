@@ -4311,8 +4311,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   forgets the desktop and goes to Welcome, or leaves the demo. In the
   Workspace header the gear sits against the sun with no gap.
 - **Actions** (issues 455 and 807): rows of at least 44px on the surface, each a label
-  and a `text3` chevron. "Open a shell" and "Run setup" are the end of the
-  Sessions tab, under a "Start a session" group heading; "Rebase onto <base>"
+  and a `text3` chevron. "Open a shell", "Run setup", and a "Start <name>" row for each saved
+  agent (issue 813) are the end of the
+  Sessions tab, under a "Start a session" group heading; when the agents were
+  read and none was found, a quiet 13px `text2` note under the rows says why; "Rebase onto <base>"
   (or "Rebase…") and "Open pull request…" are in the Branch sheet (see
   Branch). A row whose folder is missing is off, with the desktop's reason
   under it, which wraps. A pressed row is filled with `bgApp`. Rebase, Run
@@ -4321,7 +4323,16 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   `bgPane` under "Runs on the desktop", then how it ended, Run in the `text`
   fill, and Cancel (Close once it worked). A conflict lists its files in mono
   and offers "Open a shell". A pull request's link is underlined `text` and
-  opens in a new tab.
+  opens in a new tab. An agent starts when its row is pressed, with no sheet.
+- **Close a session** (issue 813): an x of 44px by 44px in `text2`, with no
+  fill and radius 8, beside each session row's chevron on the Sessions tab, inside
+  the same 1px `line` rule as its row. On a running session it opens a bottom
+  sheet like the other sheets, titled "Close <name>?", with one note in `text2`,
+  then "Close session", outlined 1px in `error` with its label in `error`
+  (reading "Closing…" and dimmed while it runs), and Cancel. No command is
+  shown, since none runs. A failure shows in `error` in the sheet, which
+  stays. A tap on the backdrop cancels unless it is running. On an ended session
+  the x closes it with no question; a failure shows above the list in `error`.
 - **Branch** (issue 807): a 36px square button with a 1px `line` border on
   `bgRaised`, the branch icon (18px, stroke in `text`) inside, in the Worktree
   header before the connection status and in the Terminal header after Stop;
@@ -4361,10 +4372,12 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
   and a `text3` chevron on the right: tapping the row opens the session on
-  the Terminal screen (issue 450). After the rows, a "Start a session" group
-  heading and the rows "Open a shell" and "Run setup" (issue 807). After a session open on the phone is
-  closed on the desktop, the list says "The session was closed on the
-  desktop." above the rows. An agent's icon is its
+  the Terminal screen (issue 450). Each row has an x beside its chevron that
+  closes the session (issue 813). After the rows, a "Start a session" group
+  heading and the rows "Open a shell", "Run setup", and "Start <name>"
+  for each saved agent (issues 807 and 813). After a session open on the phone is
+  closed, on the desktop or from another phone, the list says "The session
+  was closed." above the rows. An agent's icon is its
   mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the
   text color); an agent the registry does not know has a generic agent icon
   in the outgoing color, and a shell the shell icon in `text2`.

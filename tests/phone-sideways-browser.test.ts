@@ -385,7 +385,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			await openWorktree(1);
 			await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
 			// The demo has two sessions: rows are copied in, so there is something to scroll.
-			await phone!.evaluate(`(() => { const row = document.querySelector("[data-screen=worktree] [data-session]"); for (let each = 0; each < 8; each += 1) row.parentElement.append(row.cloneNode(true)); })()`);
+			await phone!.evaluate(`(() => { const row = document.querySelector("[data-screen=worktree] .session-item"); for (let each = 0; each < 8; each += 1) row.parentElement.append(row.cloneNode(true)); })()`);
 			kept.sessions = await keepsPlace("sessions", "[data-screen=worktree] .scroller", "[data-session]");
 			await tap(".tab:nth-child(2)");
 			await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");

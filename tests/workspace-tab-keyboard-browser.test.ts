@@ -74,17 +74,31 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the keybo
 		expect(await page.evaluate<boolean>(ON_TAB("tab-workspace"))).toBe(true);
 	}, 30_000);
 
+	/** Note each time a terminal takes the keyboard, in window.terminalsFocused, once per page. */
+	const watchTerminalFocus = () => page.evaluate(`(() => {
+		window.terminalsFocused = [];
+		if (window.watchingTerminalFocus) return;
+		window.watchingTerminalFocus = true;
+		document.addEventListener("focusin", event => {
+			const id = event.target.closest?.(".terminal-screen")?.getAttribute("data-drop-session");
+			if (id) window.terminalsFocused.push(id);
+		});
+	})()`);
+
+	/** Wait until this session's terminal has the keyboard and no terminal has taken it for half a second. */
+	const keyboardSettled = async (expected: string) => {
+		for (let round = 0; round < 20; round += 1) {
+			await watchTerminalFocus();
+			await page.until(`${IN_TERMINAL} === ${JSON.stringify(expected)}`, `the terminal of ${expected} took the keyboard`);
+			await Bun.sleep(500);
+			if (await page.evaluate<boolean>(`window.terminalsFocused.length === 0 && (${IN_TERMINAL}) === ${JSON.stringify(expected)}`)) return;
+		}
+		throw new Error(`The keyboard never settled in the terminal of ${expected}`);
+	};
+
 	/** Do something, and check that only this session's terminal took the keyboard, not another pane's first. */
 	const onlyTerminalFocused = async (expected: string, act: () => Promise<unknown>) => {
-		await page.evaluate(`(() => {
-			window.terminalsFocused = [];
-			if (window.watchingTerminalFocus) return;
-			window.watchingTerminalFocus = true;
-			document.addEventListener("focusin", event => {
-				const id = event.target.closest?.(".terminal-screen")?.getAttribute("data-drop-session");
-				if (id) window.terminalsFocused.push(id);
-			});
-		})()`);
+		await watchTerminalFocus();
 		await act();
 		await page.until(`${IN_TERMINAL} === ${JSON.stringify(expected)}`, `the terminal of ${expected} took the keyboard`);
 		await Bun.sleep(200);
@@ -100,6 +114,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the keybo
 		const second = await page.evaluate<string>(`${STORE}.getState().terminals.at(-1).id`);
 		expect(second).not.toBe(session);
 		await page.until(`${STORE}.getState().shownSessions[${STORE}.getState().selection.worktree] === ${JSON.stringify(second)}`, "the new pane's session was the shown one");
+		// A new pane's terminal takes the keyboard by itself once it is drawn, which on a slow machine comes after its
+		// session is the shown one: what a test does next would be counted with it.
+		await keyboardSettled(second);
 		return second;
 	};
 

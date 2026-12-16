@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { otherReads } from "./support/phone";
 import type { Repository } from "../src/shared/model";
 import { REMOVED_REASON, STALE_REASON, USED_REASON } from "../src/phone/App";
+import { NO_AGENT_FOUND } from "../src/phone/action-plan";
 import { browserPath, openPhonePage } from "./support/browser";
 import { fingerprint, git, realTimber } from "./support/timber";
 import { EMPTY, confirmField, connectionShown, disconnectFromSettings, linked, onScreen, pairWith, phone, primary, reasonShown, repositories, root, savedDesktop, setUpPhonePage, shownRows, startBridge, terminals, usePhone } from "./support/phone-page";
@@ -116,7 +117,8 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", false], ["Files", false], ["Pull request", false]]);
 		// Each session row can be tapped and has a chevron (issue 450); the note that it could not is gone.
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-session]")].every(row => row.tagName === "BUTTON" && row.querySelector(".chevron"))`)).toBe(true);
-		expect(await phone!.evaluate(`document.querySelector(".note")`)).toBeNull();
+		// The desktop here has no saved agent, so the only note is the one that says none can start (issue 813).
+		expect(await phone!.evaluate(`[...document.querySelectorAll(".note")].map(note => [note.dataset.note, note.textContent])`)).toEqual([["no-agent", NO_AGENT_FOUND]]);
 
 		await phone!.tap(`button[aria-label="Back to Workspace"]`);
 		await onScreen("workspace");

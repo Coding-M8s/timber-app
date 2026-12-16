@@ -11,12 +11,15 @@ import type { TerminalDevice } from "../platform";
 import { baseFellBack, compareView } from "../changes-compare";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { TAB_LABELS } from "../../mainview/shell";
+import { closeTerminalLabel } from "../../mainview/terminal-format";
+import { useCloseSession } from "../use-close-session";
 import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead, useReadAgain } from "../use-read";
 import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
+import { CloseSheet } from "./CloseSheet";
 import { CommitScreen } from "./CommitScreen";
 import { DiffScreen } from "./DiffScreen";
 import { FileScreen } from "./FileScreen";
@@ -24,7 +27,7 @@ import { FilesPanel } from "./FilesPanel";
 import { StartSession } from "./StartSession";
 import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
-import { BranchButton, Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
+import { BranchButton, Chevron, ClearIcon, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
 	engine: PhoneEngine;
@@ -56,9 +59,10 @@ type Tab = "sessions" | "changes" | "files" | "pull-request";
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
  * read-only diff of each file, and Commit with Pull and Push (issue 454), and Files, a read-only tree with a search by
- * name and a preview of each file (issue 822). The Sessions tab ends with Open a shell and Run setup, and the header's
- * Branch button opens Rebase and Open pull request (issue 807), over the Terminal screen too. A session
- * closed on the desktop while open here goes back to the list with a note.
+ * name and a preview of each file (issue 822). The Sessions tab ends with Open a shell, Run setup, and the saved agents, and the header's
+ * Branch button opens Rebase and Open pull request (issue 807), over the Terminal screen too. Each session has an x
+ * that closes it, after a question when it runs (issue 813). A session closed while open here goes back to the list
+ * with a note.
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
 	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, pullRequests, initialTab } = props;
@@ -295,7 +299,7 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
 
 /**
  * The session open on the Terminal screen, if any, from the desktop's list as it is now. Once the open session is
- * gone from the list, closed on the desktop, the screen goes back to the list and says so.
+ * gone from the list, closed on the desktop or from another phone, the screen goes back to the list and says so.
  */
 function useOpenSession(sessions: readonly TerminalSession[], initial: string | undefined) {
 	const [openId, setOpenId] = useState<string | null>(initial ?? null);
@@ -334,30 +338,43 @@ function WorktreeHeader({ repository, worktree, status, onBack, onBranch }: { re
 function SessionsPanel({ engine, repository, worktree, sessions, closedNote, onOpen, onSession, onReload }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; sessions: readonly TerminalSession[]; closedNote: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession) => void; onReload: () => void }) {
 	const list = useRef<HTMLDivElement>(null);
 	useKeepPlace(list);
+	const closing = useCloseSession(engine, sessions);
+	const { asking } = closing;
 	return (
 		<div ref={list} className="scroller" role="tabpanel">
 			{closedNote && <p className="note" role="status">{SESSION_CLOSED_NOTE}</p>}
+			{closing.listProblem !== null && <p className="repository-problem" role="alert" data-problem="close">{closing.listProblem}</p>}
 			{sessions.length === 0
 				? <p className="empty">No sessions are open in this worktree.</p>
-				: sessions.map(session => <SessionRow key={session.id} session={session} onOpen={() => onOpen(session.id)} />)}
+				: sessions.map(session => <SessionRow key={session.id} session={session} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onClose={() => closing.press(session)} />)}
 			<StartSession engine={engine} repository={repository} worktree={worktree} onSession={onSession} onReload={onReload} />
+			{asking !== null && <CloseSheet session={asking} running={closing.closing.includes(asking.id)} problem={closing.sheetProblem} onClose={closing.confirm} onCancel={closing.cancel} />}
 		</div>
 	);
 }
 
-/** A session, with its status in the desktop's words and color, live; a session with no status mark, such as a plain shell, says what it is. */
-function SessionRow({ session, onOpen }: { session: TerminalSession; onOpen: () => void }) {
+/**
+ * A session, with its status in the desktop's words and color, live; a session with no status mark, such as a plain
+ * shell, says what it is. Beside the row that opens it, an x closes it (issue 813), off while that is running.
+ */
+export function SessionRow({ session, closing, onOpen, onClose }: { session: TerminalSession; closing: boolean; onOpen: () => void; onClose: () => void }) {
 	const status = sessionStatus(session);
+	const label = closeTerminalLabel(session);
 	return (
-		<button type="button" className="row session" data-session={session.id} onClick={onOpen}>
-			<SessionIcon session={session} />
-			<span className="row-text">
-				<span className="row-name">{session.name}</span>
-				{status === null
-					? <span className="row-detail">{sessionKindLabel(session)}</span>
-					: <span className={`row-detail ${statusClass(status.kind)}`} data-status={status.kind}>{describeShownStatus(status)}</span>}
-			</span>
-			<Chevron />
-		</button>
+		<div className="session-item">
+			<button type="button" className="row session" data-session={session.id} onClick={onOpen}>
+				<SessionIcon session={session} />
+				<span className="row-text">
+					<span className="row-name">{session.name}</span>
+					{status === null
+						? <span className="row-detail">{sessionKindLabel(session)}</span>
+						: <span className={`row-detail ${statusClass(status.kind)}`} data-status={status.kind}>{describeShownStatus(status)}</span>}
+				</span>
+				<Chevron />
+			</button>
+			<button type="button" className="session-close" data-close-session={session.id} aria-label={label} title={label} disabled={closing} onClick={onClose}>
+				<ClearIcon />
+			</button>
+		</div>
 	);
 }

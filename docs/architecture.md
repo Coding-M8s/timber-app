@@ -11952,7 +11952,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   and `runSyncAction`, issue 454; `startUpload`, `uploadPart`, `dropUpload`,
   and `sendUploads`, issue 866) needs no check of its own: a request is read
   only from a frame the paired socket's channel opened, so one in clear
-  closes the socket first (4426 before pairing, 4400 after). A write is
+  closes the socket first (4426 before pairing, 4400 after). `closeTerminal`
+  (issue 813) takes only a session's id and runs the window's own close.
+  Before any engine handler, read or write, runs, the bridge checks that the
+  socket is still the phone's live one and the phone is still paired, so a
+  request queued behind a removal gets "This phone is not connected. Connect
+  again." and no handler runs. A write is
   never shared with another call in flight, and never counted as a read. Reads asked again while the same read runs share
   it. The bridge counts the reads asked for and not
   answered yet, shared ones included, over every socket, since a read runs on
@@ -12107,7 +12112,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   off with `TOO_LARGE` when a request would not fit in one message
   (`fitsOneMessage`, from `MAX_MESSAGE_BYTES`).
 - **Actions (issue 455, placed by issue 807).** The page shows them as "Open a
-  shell" and "Run setup" at the end of the Sessions tab (`StartSession`, rows
+  shell", "Run setup", and "Start <name>" for each saved agent (issue 813;
+  `useAgents` reads the names, `openAgent` sends the same `openTerminal` with
+  `agent`) at the end of the Sessions tab (`StartSession`, rows
   from `startRows`) and "Rebase" and "Open pull request" in the Branch sheet
   (`BranchSheet`, rows from `branchSheetRows`), which the Worktree screen owns and
   draws over its own and the Terminal screen; `useBackCloses` lets the phone's
@@ -12131,7 +12138,11 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `followSetup` (`watchSession` on the terminal changes) on the engine then
   current: exit 0 opens the agent, any other end says why, and closing or
   replacing the engine, or leaving the demo, drops it with a notice. tests/phone-action-screens.test.tsx draws the screens with
-  `renderToStaticMarkup` so Fallow measures them.
+  `renderToStaticMarkup` so Fallow measures them. Each session row on the
+  Sessions tab has an x (issue 813): `useCloseSession` keeps its state in the
+  Sessions panel, asks first in `CloseSheet` for a running session, closes an
+  ended one at once, and calls `closeTerminal`. `createSessionCloser` in the same
+  file holds the rules, with no React, so its tests run without Chrome.
 - **Attachments (issue 866).** The files on the Terminal screen.
   `src/shared/phone/uploads.ts` holds the limits, the readers of the four
   upload calls, and `uploadProblem`, the one name and size check both ends

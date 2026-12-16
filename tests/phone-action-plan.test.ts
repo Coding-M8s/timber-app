@@ -15,7 +15,7 @@ import { RUN_SETUP_FOLDER_MISSING, describeAgentHeldBack } from "../src/mainview
 import { REBASE_DIRTY_NOTE, REBASE_FOLDER_MISSING, REBASE_REWRITES } from "../src/mainview/rebase-format";
 import {
 	PULL_REQUEST_TOO_LARGE, branchSheetRows, hasName, defaultStart, keptStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
-	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
+	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, startSession, openAgent, NO_AGENT_FOUND, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
 } from "../src/phone/action-plan";
 
 const repository = sampleRepositories[0]!;
@@ -389,6 +389,38 @@ describe("the Start a session rows and the Branch sheet's rows (issue 807)", () 
 		expect(startRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["shell", "Open a shell", null], ["setup", "Run setup", null]]);
 		expect(branchSheetRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["rebase", "Rebase onto origin/main", null], ["pull-request", "Open pull request…", null]]);
 		expect(rebaseLabel({ ...assigned, base: { kind: "unassigned" } })).toBe("Rebase…");
+	});
+
+	test("each saved agent has a Start row after Open a shell and Run setup, in the order given (issue 813)", () => {
+		expect(startRows(assigned, ["Codex", "Claude"]).map(row => [row.id, row.label, row.blocker])).toEqual([
+			["shell", "Open a shell", null], ["setup", "Run setup", null], ["agent:Codex", "Start Codex", null], ["agent:Claude", "Start Claude", null],
+		]);
+		expect(String(startRows(assigned, ["Codex"])[2]!.id)).toBe(startKey({ kind: "agent", name: "Codex" }));
+		expect(startRows(assigned, []).map(row => row.id)).toEqual(["shell", "setup"]);
+		const gone = startRows({ ...assigned, pathExists: false }, ["Codex"]);
+		expect(gone.map(row => row.blocker)).toEqual(["The worktree's folder is missing.", RUN_SETUP_FOLDER_MISSING, "The worktree's folder is missing."]);
+		expect(NO_AGENT_FOUND).toBe("None of the agents saved on the desktop in Settings, Agents was found, so none can start here.");
+	});
+
+	test("openAgent asks for the agent at the phone's size and nothing more, and says why when it did not start (issue 813)", async () => {
+		const { engine, calls } = fake(succeeded());
+		expect((await openAgent(engine, repository.path, made.path, "Codex")).outcome).toBe("opened");
+		expect(calls).toEqual(["agent:Codex"]);
+		const seen: unknown[] = [];
+		const asked = { openTerminal: async (request: unknown) => (seen.push(request), { outcome: "not-listed" as const, message: "Not listed." }) };
+		expect(await openAgent(asked as never, "/r", "/w", "Codex")).toEqual({ outcome: "not-opened", message: "Not listed." });
+		expect(seen).toEqual([{ repository: "/r", worktree: "/w", cols: 80, rows: 24, agent: "Codex" }]);
+		const broken = { openTerminal: async () => { throw new Error("No answer."); } };
+		expect(await openAgent(broken as never, "/r", "/w", "Codex")).toEqual({ outcome: "not-opened", message: "No answer." });
+	});
+
+	test("startSession answers the session, and otherwise says whether the shell or the agent did not start, and why (issue 813)", async () => {
+		const { engine } = fake(succeeded());
+		expect(await startSession(engine, repository.path, made.path, null)).toHaveProperty("session");
+		expect(await startSession(engine, repository.path, made.path, "Codex")).toHaveProperty("session");
+		const broken = { openTerminal: async () => { throw new Error("No answer."); } };
+		expect(await startSession(broken as never, "/r", "/w", null)).toEqual({ problem: "No shell opened: No answer." });
+		expect(await startSession(broken as never, "/r", "/w", "Codex")).toEqual({ problem: "Codex did not start: No answer." });
 	});
 
 	test("every row is off with the desktop's reason when the folder is missing", () => {

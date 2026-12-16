@@ -153,7 +153,7 @@ export const realHandlers = () => phoneHandlers({
 	includes: async path => (await repositories.list()).some(repository => repository.path === path),
 	loadRepository: async () => null,
 	fileChanges,
-	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: noTerminals.open },
+	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: noTerminals.open, close: id => terminals.close(id) },
 	...noSyncSources,
 	// The main process's own file readers, over the same repository list (issue 822).
 	readShowIgnoredFiles: async () => showIgnoredFiles.value,

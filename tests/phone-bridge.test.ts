@@ -251,7 +251,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "dropUpload", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -714,6 +714,45 @@ describe("saving pairing", () => {
 });
 
 describe("removing a phone", () => {
+	/** A table whose terminal handlers count their calls, for a phone that was removed (issue 813). */
+	function counting() {
+		const called: string[] = [];
+		const table: PhoneHandlers = {
+			...handlers,
+			listTerminals: async () => (called.push("listTerminals"), []),
+			openTerminal: async () => (called.push("openTerminal"), { outcome: "not-listed", message: "none" }),
+			closeTerminal: async id => void called.push(`closeTerminal ${id}`),
+		};
+		return { called, table };
+	}
+	const startAgent = { repository: "/work/sample", worktree: "/work/sample-worktrees/a", cols: 80, rows: 24, agent: "Claude" };
+
+	test("a phone removed behind the bridge's back is refused an agent, a close, and a read, and no handler runs (issue 813)", async () => {
+		const { called, table } = counting();
+		const started = start({ handlers: table });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		expect(await client.ask("closeTerminal", "s1")).toEqual({ id: 1, result: null });
+		called.length = 0;
+		// Removed behind the bridge's back, as a request queued behind a removal is.
+		started.pairing.revoke(held.deviceId);
+		const words = "This phone is not connected. Connect again.";
+		expect(await client.ask("openTerminal", startAgent)).toEqual({ id: 2, error: words });
+		expect(await client.ask("closeTerminal", "s1")).toEqual({ id: 3, error: words });
+		expect(await client.ask("listTerminals")).toEqual({ id: 4, error: words });
+		expect(called).toEqual([]);
+	});
+
+	test("closeTerminal takes only a session's id, and answers null for one", async () => {
+		const { called, table } = counting();
+		const started = start({ handlers: table });
+		const client = await connect(started.socketUrl, scan(started));
+		for (const bad of [undefined, null, "", 3, {}, ["s1"]]) expect(await client.ask("closeTerminal", bad)).toMatchObject({ error: expect.any(String) });
+		expect(called).toEqual([]);
+		expect(await client.ask("closeTerminal", "s1")).toMatchObject({ result: null });
+		expect(called).toEqual(["closeTerminal s1"]);
+	});
+
 	test("tells a connected one in an encrypted frame, closes it at once, and refuses its next hello as removed", async () => {
 		const started = start();
 		const held = scan(started);
