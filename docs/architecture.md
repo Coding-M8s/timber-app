@@ -5474,9 +5474,10 @@ run from `src/bun/arenas.ts`.
   Timber could not read is a failed entry beside the others. Another schema
   version, an attempt that cannot be read, or exit 1 with nothing failed is
   a failure with a message, never an empty list. Unknown fields are
-  ignored. The store reads arenas as it reads backups: when a repository is
-  first listed, on Refresh, right after a create or pick, and after a change
-  of the repository, at most once in `ARENA_READ_SPACING_MS`.
+  ignored. The arena sessions module (see "The arena sessions module")
+  reads arenas as the store reads backups: when a repository is first
+  listed, on Refresh, right after a create or pick, and after a change of
+  the repository, at most once in `ARENA_READ_SPACING_MS`.
 - **A Timber without arenas.** Released 0.1.3 has no `__app-arena`, and a
   build of Timber's main branch with it still calls itself 0.1.3. As for
   backups, the answer is `unsupported` only when Timber exited with 1,
@@ -5576,8 +5577,9 @@ run from `src/bun/arenas.ts`.
   whole path, as an agent session named after the label. Timber's folder
   must be the worktree asked for. A manual attempt starts nothing. After a
   create in which every attempt is ready, `newArena` answers at once and the
-  store starts one session per attempt with an agent in the background
-  (`startArenaAgents`), one after another; after a failure it starts none.
+  arena sessions module starts one session per attempt with an agent in
+  the background (`startArenaAgents`), one after another; after a failure
+  it starts none.
   Whether they start follows the repository's `[agent] enabled` (issue 781):
   `agentStartsByItself` (src/shared/setup-wait.ts) reads Timber's effective
   settings, read through `readEffectiveWith` beside `timber arena new` so
@@ -5682,8 +5684,8 @@ run from `src/bun/arenas.ts`.
   never renames or moves a worktree itself. With an older Timber, Keep runs
   the pick as before and says the winner keeps its attempt branch. Timber
   cannot see the app's sessions in the winner and moves its folder, so the
-  store first puts every one of them to sleep at once (`sleepSessions` with
-  `snooze` and `attempts`; none sleeps unless all can, else nothing runs and
+  arena sessions module first puts every one of them to sleep at once
+  (`sleepSessions` with `snooze` and `attempts`; none sleeps unless all can, else nothing runs and
   the dialog says which and why), and the main process runs the pick only
   when none of its sessions still runs in the winner and the help lists the
   option. After the pick the list and the arenas are read again, and the
@@ -7851,6 +7853,51 @@ and `follow` last.
   that leads out with and without unsaved edits, and the disk check (a
   file just read is not read again, a stamp heard while saving is not
   kept, another file shown while a check runs, a save that wrote nothing).
+
+### The arena sessions module
+
+`src/mainview/store/arena-sessions.ts` owns what the app does around
+Timber's arena commands (see "Arenas"): reading each repository's arenas,
+creating one and starting its attempts' agents, and keeping one attempt.
+The store composes it (`createArenaSessions`) and keeps its members
+(`newArena`, `pickArena`, `startAttemptAgent`, `showArena`) as one-line
+layers over it. The host gives it a `Pick` of the engine (`listArenas`,
+`newArena`, `pickArena`, `readTimberSettings`, `sleepSessions`,
+`moveSavedSessions`), a `Pick` of the state, what is on screen
+(`onScreen`), and the store's own steps it needs (`select`, `reloadOne`,
+`tagCreated`, `openTerminal`, `closeTerminal`, `terminalTurn`,
+`wakeWorktree`, `dropSleepingChips`, `keepAgentStarts`, and the like). The
+host calls them late, as the store defines some of them after the module.
+The arena presets, tools, models, and inspect reads have no rules of
+their own and stay one-line passes in the store.
+
+- **Reads.** `refresh(path)` reads a repository's arenas at once, as
+  Refresh and a create or pick do; `request(path)` is the spaced read a
+  change of the repository asks for; `catchUp()` forgets repositories no
+  longer listed and reads those with no answer yet. All three rest on
+  `repositoryReads` and `spacedAsks` in
+  `src/mainview/store/repository-reads.ts`, which the store's backup and
+  pull request reads use too. `forget()`, when another Timber is found,
+  drops every answer and raises the module's read generation, so an answer
+  from the Timber before is dropped and the arenas are read again.
+- **Create.** `newArena` reads whether the repository's agent starts by
+  itself beside the create, tags what Timber made, reads the list and the
+  arenas again, shows the first attempt, and starts each agent in its
+  turn in the background, passing over one started by hand meanwhile.
+- **Keep.** `pickArena` puts the winner's sessions to sleep before a pick
+  that gives it the arena's name, runs nothing when one cannot sleep, and
+  wakes them where Timber's list then says the winner is. While they move,
+  `isMoving(worktree)` is true, so the store's `endOrphanTerminals` keeps
+  their sleeping chips through a reload.
+- **Tests.** `tests/arena-sessions.test.ts` drives it with a fake engine,
+  plain state, and host functions that record their calls, with no store
+  and no component: agents started in turn and skipped, a pick while a
+  session cannot sleep, the winner counted as moving through the pick and
+  the move of its saved sessions, and an answer from a replaced Timber.
+  `tests/repository-reads.test.ts` covers the reads it rests on.
+  `tests/arenas-view.test.tsx` keeps the store-level wiring: a create and a
+  pick end to end on the mock engine, and the reads on start, after a
+  change, on Refresh, and from another Timber.
 
 ## The file explorer
 

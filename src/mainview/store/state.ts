@@ -1223,7 +1223,7 @@ export const initialState: AppState = {
 };
 
 /** Nothing that depends on Timber is offered until a usable one is found. */
-export function timberReady(state: AppState): boolean {
+export function timberReady(state: Pick<AppState, "timber">): boolean {
 	return state.timber?.known === true && state.timber.status.state === "ready";
 }
 

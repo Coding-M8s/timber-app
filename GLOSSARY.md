@@ -6,8 +6,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 
 - **Arena.** A beta feature that gives two or more agents the same task from
   the same commit, each in its own worktree, and keeps one. Timber owns its
-  rules. `Arena` in src/shared/arenas.ts; `listArenas` on the `Engine`.
-  See attempt, pick.
+  rules. `Arena` in src/shared/arenas.ts; `listArenas` on the `Engine`;
+  the window's side (reads, create, keep) in
+  src/mainview/store/arena-sessions.ts. See attempt, pick.
 - **Attempt.** One agent's worktree in an arena, named by a label such as
   `codex-1`. A sidebar row is matched to it by path, never by branch.
   `ArenaAttempt` and `AttemptState` in src/shared/arenas.ts.
