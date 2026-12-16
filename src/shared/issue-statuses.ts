@@ -145,3 +145,6 @@ export function readIssueStatusesRecord(stdout: string, stderr: string, exitCode
 	if (statuses === null) return unreadableDetails(Array.isArray(opened.issue.allowedStatuses) && opened.issue.allowedStatuses.length <= STATUS_COUNT_LIMIT ? "a status in it cannot be read" : "its statuses cannot be read");
 	return { ok: true, outcome: "found", statuses };
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as issueDetailsFailed };

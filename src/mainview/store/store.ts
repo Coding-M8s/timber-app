@@ -6,20 +6,17 @@ import type { AgentId } from "../../shared/agent-registry";
 import { type AgentUsage, type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
-import type { IssueSearchRequest, IssueSearchResult, SuggestedIssue } from "../../shared/issue-search";
-import type { IssueDetailsResult } from "../../shared/issue-details";
-import type { IssuePeopleResult } from "../../shared/issue-people";
-import type { MilestonesResult } from "../../shared/issue-milestones";
+import type { SuggestedIssue } from "../../shared/issue-search";
 import { type AssigneeChoice, describeAssigned } from "../issue-assign-format";
 import { type IssueFieldChange, describeFieldChanged, fieldUpdate } from "../issue-fields-format";
 import type { IssueCreateRequest, IssueCreateResult } from "../../shared/issue-create";
 import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
-import { type MoveSupportResult, moveUpdate, readMove } from "../../shared/issue-moves";
+import { moveUpdate, readMove } from "../../shared/issue-moves";
 import { MOVE_SUPPORT_KEY, moveStatusKey, needsOwnStatuses, withMoveEnded, withMoveStarted, movesOn, withMovesForgotten, withMoveRefused, withStatusesRead, withStatusesSeen } from "./issue-moves";
 import { describeMoved } from "../issue-move-format";
 import { issueKeyLabel } from "../issue-format";
 import { projectIssueKey } from "../issue-view-format";
-import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/issue-lists";
+import type { IssueList, IssueListResult } from "../../shared/issue-lists";
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { SavedFiltersResult } from "../../shared/saved-filters";
 import type { IssueTracker } from "../../shared/model";
@@ -47,7 +44,7 @@ import { describeSlackActivity, slackBotsOf } from "../slack-format";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
 import { type FolderListing, type WorktreeTree, parentFolders, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
 import { sameTreeMarks, treeMarks } from "../file-marks";
-import type { WorktreeFolderChange, WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
+import type { WorktreeFolderChange, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
 import type { LineBlameResult } from "../../shared/line-blame";
 import type { WorktreeTextSearchResult } from "../../shared/worktree-text-search";
@@ -56,7 +53,7 @@ import { shellFolderInWorktree, terminalPathTarget } from "../terminal-path-targ
 import type { WorktreeHandoff } from "../../shared/handoff";
 import { type FetchResult, type ForcePushSeen, type RepositoryFetch, fetchEnded } from "../../shared/git-fetch";
 import type { ReviewSeen } from "../../shared/review-rounds";
-import { type ChopList, type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
+import { type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
 import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
@@ -69,7 +66,7 @@ import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { IssueLookup } from "../../shared/issues";
 import type { BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
-import { type ArenaCreation, type ArenaInspection, type ArenaList, type ArenaModelList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
+import { type ArenaCreation, type ArenaList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
@@ -87,7 +84,7 @@ import type { ReportDecision } from "../../shared/review-artifact";
 import {
 	REVIEW_COPIED, describeReviewAgentStarted, describeReviewNotPasted, describeReviewSent, noNewReviewAgent, reviewAlreadyWaiting,
 } from "../review-format";
-import type { CredentialChanges, TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
+import type { CredentialChanges, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
 import type { DoneApplyRequest, DoneApplyResult, DonePreview, DonePreviewRequest, DonePreviewResult } from "../../shared/timber-done";
 import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
 import { type SyncActionRequest, type SyncActionResult, syncTargetOf } from "../../shared/sync-actions";
@@ -100,7 +97,6 @@ import type { SetBaseRequest, SetBaseResult } from "../../shared/timber-base";
 import type { ReviewersLookup } from "../../shared/reviewers";
 import { type CreatePullRequestResult, initialPullRequestBase, pullRequestBaseFromText, pullRequestReviewersFromText } from "../../shared/timber-pr";
 import { type PullRequestFields, defaultPullRequestTitle, type PullRequestCreationView, presentPullRequestCreation, pullRequestTitleWithKey, reviewerNamesOf, reviewersWorthReadingAgain, titleKeyOf } from "../pull-request-create-format";
-import type { WorkflowList } from "../../shared/workflows";
 import type { IssueTrackers } from "../../shared/issue-trackers";
 import { type SuggestionListRequest, createIssueSuggestionCache } from "./issue-suggestion-cache";
 import { type Draw, createTerminalFeed } from "../terminal-feed";
@@ -158,6 +154,7 @@ import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
+import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import { boardShown, onScreen, sessionShown, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -230,12 +227,21 @@ export interface StayOption {
 export type BotApproveResult = { ok: true; changed: boolean } | { ok: false; message: string };
 
 /**
+ * The engine's reads that the store passes on as they are: each answers its
+ * own failure when the engine does not answer (`UNANSWERED_READS` in
+ * ../engine/unanswered-reads.ts), so none throws.
+ */
+type PassedReads = "listWorkflows" | "searchIssues" | "listIssues" | "readTimberSettings" | "checkTimberConnection" | "listArenaPresets" | "listArenaTools" | "listArenaModels" | "inspectArena";
+
+/**
  * The single holder of what the interface shows: Timber's status, the
  * repositories and their worktrees, the selection, and operations in progress.
  * Components read it and call its actions. Nothing else keeps a copy.
- * The phone calls that only pass through (a failed one throws, with the reason) are the Engine's own, documented there.
+ * The phone calls and the reads that only pass through are the Engine's own, documented there.
+ * A failed phone call throws, with the reason.
  */
-export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> {
+
+export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -1059,12 +1065,6 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 */
 	listBranches(repository: string): Promise<BranchSuggestion[] | null>;
 	/**
-	 * The named workflows Timber offers for a repository, to pick from when
-	 * creating a worktree. Never throws: an engine that could not answer is a
-	 * failure with the reason.
-	 */
-	listWorkflows(repository: string): Promise<WorkflowList>;
-	/**
 	 * Read a repository's named workflows into `workflowLists`, for the
 	 * Workflows view. The latest read of each repository wins. Never throws.
 	 */
@@ -1077,16 +1077,6 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	keptSuggestionList(request: SuggestionListRequest): IssueListResult | undefined;
 	/** Read one list of the suggestions again, and keep it. An offline or failed read answers with the kept list, when there is one. Never throws. */
 	readSuggestionList(request: SuggestionListRequest): Promise<IssueListResult>;
-	/** Issues matching typed text, for suggestions in the New worktree dialog. Never throws: a failed request is a failure with a message. */
-	searchIssues(request: IssueSearchRequest): Promise<IssueSearchResult>;
-	/** One list of a tracker's issues, for the issues board and the New worktree dialog's opening list. Never throws: a failed request is a failure with a message. */
-	listIssues(request: IssueListRequest): Promise<IssueListResult>;
-	/**
-	 * Timber's settings for one scope, for the Settings dialog, read by
-	 * Timber. Read-only. Never throws: an engine that could not answer is a
-	 * failed read with the reason.
-	 */
-	readTimberSettings(request: TimberSettingsRequest): Promise<TimberSettingsReadResult>;
 	/**
 	 * Save one scope's settings through Timber. Runs once and is never retried.
 	 * Once saved, the repository, or with machine defaults every repository,
@@ -1095,8 +1085,6 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * what came of the save is unknown.
 	 */
 	saveTimberSettings(request: TimberSettingsSaveRequest): Promise<TimberSettingsSaveResult>;
-	/** Check a login through Timber, saving nothing. Never throws, as above. */
-	checkTimberConnection(request: TimberConnectionCheckRequest): Promise<TimberConnectionCheckResult>;
 	/**
 	 * Open a dialog over the window, in place of the one that is open. Pull,
 	 * where the Pull setting skips its dialog, runs at once instead (see
@@ -1268,18 +1256,10 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	restoreBackup(request: BackupRestoreRequest): Promise<BackupRestoreResult>;
 	/** Delete one backup, once. Its repository's backups are read again after every outcome. */
 	deleteBackup(request: BackupDeleteRequest): Promise<BackupDeleteResult>;
-	/** A repository's saved arena presets, by name and tool. Never throws. */
-	listArenaPresets(repository: string): Promise<ArenaPresetList>;
 	/** The reviews on a repository's review remote (`timber review list`), for Settings, Repository, Reviews. Never throws. */
 	listReviews(repository: string): Promise<ReviewList>;
 	/** Delete one branch's review for everyone, once (`timber review delete`). Never throws, and never retried. */
 	deleteReview(request: ReviewDeleteRequest): Promise<ReviewDeleteResult>;
-	/** The native arena tools of the Timber found. Never throws. */
-	listArenaTools(repository: string): Promise<ArenaToolList>;
-	/** The models Timber knows for one arena tool, to suggest. Never throws. */
-	listArenaModels(request: { repository: string; tool: string }): Promise<ArenaModelList>;
-	/** Compare an arena's attempts with Timber. Read-only. Never throws. */
-	inspectArena(request: { repository: string; arena: string }): Promise<ArenaInspection>;
 	/**
 	 * Create an arena, once. The repository and its arenas are read again
 	 * after every outcome. When every attempt is ready, the first attempt is
@@ -1545,10 +1525,6 @@ export interface WindowState {
 /** How long an answer that may read better later (offline, a failure) is kept before the tab reads again. */
 const READ_REVIEWERS_AGAIN_MS = 60_000;
 
-function messageOf(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 /** Words for an engine that did not answer: "The app did not hear <what>: <the error><then>". */
 /**
  * A removal's failure, led by the review when the remote would not delete it:
@@ -1559,8 +1535,9 @@ function failureWithReview(result: Extract<DoneApplyResult, { outcome: "failed" 
 	return review?.kind === "failed" ? { ...failure, diagnostic: `${describeReviewOutcome(review)}. ${failure.diagnostic}` } : failure;
 }
 
+/** Words for an action the engine did not answer, in the words of the reads that answer their own failure. */
 function notHeard(what: string, error: unknown, then = ""): string {
-	return `The app did not hear ${what}: ${messageOf(error)}${then}`;
+	return notHeardMessage(what, messageOf(error), then);
 }
 
 /** A failure for an engine that did not answer, so there is no command and no output to show. */
@@ -1767,8 +1744,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		readingIssues.add(worktree.id);
 		try {
 			return await engine.readIssue({ repository, worktree: worktree.path });
-		} catch (error) {
-			return { ok: false, message: notHeard("the answer", error) };
 		} finally {
 			readingIssues.delete(worktree.id);
 		}
@@ -1910,13 +1885,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 */
 	const suggestionCache = createIssueSuggestionCache({
 		async readIssueTrackers(repository) {
-			try {
-				return await engine.readIssueTrackers(repository);
-			} catch (error) {
-				return { ok: false, message: unheard("the issue trackers", error) };
-			}
+			return engine.readIssueTrackers(repository);
 		},
-		listIssues: request => listIssues(request),
+		listIssues: request => engine.listIssues(request),
 	});
 	const SUGGESTION_REFRESH_MS = 60_000;
 	const SUGGESTION_SETTLE_MS = 1000;
@@ -2007,12 +1978,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const read = (folderReads.get(key) ?? 0) + 1;
 		folderReads.set(key, read);
 		changeTree(worktreeId, { ...tree, listings: { ...tree.listings, [folder]: readingListing(tree.listings[folder]) } });
-		let answer: WorktreeFolderResult;
-		try {
-			answer = await engine.listWorktreeFolder({ repository: tree.repository, worktree: tree.worktree, folder, ignored: state.preferences.showIgnoredFiles });
-		} catch (error) {
-			answer = { outcome: "failed", message: unheard(`the files in ${folder === "" ? tree.worktree : folder}`, error) };
-		}
+		const answer = await engine.listWorktreeFolder({ repository: tree.repository, worktree: tree.worktree, folder, ignored: state.preferences.showIgnoredFiles });
 		const now = state.fileTree.trees[worktreeId];
 		// A newer read of it, another worktree at that identity, or the folder closed meanwhile: this answer is old.
 		if (folderReads.get(key) !== read || !now || now.worktree !== tree.worktree || !(folder in now.listings)) return;
@@ -2054,12 +2020,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function readMarksOnce(worktreeId: string): Promise<void> {
 		const tree = state.fileTree.trees[worktreeId];
 		if (!tree) return;
-		let answer: FileChangesResult;
-		try {
-			answer = await engine.readFileChanges({ repository: tree.repository, worktree: tree.worktree, compare: "uncommitted" });
-		} catch {
-			return;
-		}
+		const answer = await engine.readFileChanges({ repository: tree.repository, worktree: tree.worktree, compare: "uncommitted" });
 		const now = state.fileTree.trees[worktreeId];
 		if (answer.outcome !== "read" || !now || now.worktree !== tree.worktree || now.repository !== tree.repository) return;
 		const marks = treeMarks(answer.files, answer.more);
@@ -2318,15 +2279,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function repositoryReads<Answer>(answers: () => Readonly<Record<string, Answer>>, forget: (kept: Readonly<Record<string, Answer>>) => void) {
 		const reading = new Set<string>();
 		return {
-			/** Ask for the repository's answer, a failure when the engine did not answer, and hand it to `keep` unless the repository left the list. */
-			async read(path: string, ask: () => Promise<Answer>, failed: (message: string) => Answer, keep: (answer: Answer) => void): Promise<void> {
+			/** Ask for the repository's answer, and hand it to `keep` unless the repository left the list. */
+			async read(path: string, ask: () => Promise<Answer>, keep: (answer: Answer) => void): Promise<void> {
 				if (!timberReady(state) || !state.repositories.some(repository => repository.path === path && repository.available)) return;
 				let answer: Answer;
 				reading.add(path);
 				try {
 					answer = await ask();
-				} catch (error) {
-					answer = failed(notHeard("the answer", error));
 				} finally {
 					reading.delete(path);
 				}
@@ -2356,7 +2315,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * as the Timber notice already says why.
 	 */
 	const pullRequestReads = repositoryReads<PullRequestList>(() => state.pullRequests, pullRequests => update({ pullRequests }));
-	const refreshPullRequests = mergeOverlapping<string>(path => pullRequestReads.read(path, () => engine.readPullRequests(path), message => ({ ok: false, message }), answer => {
+	const refreshPullRequests = mergeOverlapping<string>(path => pullRequestReads.read(path, () => engine.readPullRequests(path), answer => {
 		// A form's note about what the last run reported lasts until this newer read, which shows the pull request or, still none, the form again.
 		const forms = Object.entries(state.pullRequestForms);
 		const settled = forms.map(([id, form]): [string, PullRequestForm] => form.repository === path && form.reported !== null && !form.running ? [id, { ...form, reported: null }] : [id, form]);
@@ -2411,7 +2370,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let backupGeneration = 0;
 	const refreshBackups = mergeOverlapping<string>(path => {
 		const generation = backupGeneration;
-		return backupReads.read(path, () => engine.readBackups(path), message => ({ state: "failed", message }), answer => {
+		return backupReads.read(path, () => engine.readBackups(path), answer => {
 			// Asked of a Timber that has since been replaced: ask the new one.
 			if (generation !== backupGeneration) return void refreshBackups(path);
 			update({ backups: { ...state.backups, [path]: answer } });
@@ -2462,7 +2421,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let arenaGeneration = 0;
 	const refreshArenas = mergeOverlapping<string>(path => {
 		const generation = arenaGeneration;
-		return arenaReads.read(path, () => engine.listArenas(path), message => ({ state: "failed", message }), answer => {
+		return arenaReads.read(path, () => engine.listArenas(path), answer => {
 			if (generation !== arenaGeneration) return void refreshArenas(path);
 			update({ arenas: { ...state.arenas, [path]: answer } });
 		});
@@ -3018,11 +2977,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		};
 		const readChangesOf = async (): Promise<FileDiffResult> => {
-			try {
-				return await engine.readFileDiff({ repository, worktree: worktreePath, compare: comparison, file });
-			} catch (error) {
-				return { outcome: "failed", message: unheard(`the changes of ${file.path}`, error) };
-			}
+			return engine.readFileDiff({ repository, worktree: worktreePath, compare: comparison, file });
 		};
 		const [answer, read] = await Promise.all([readChangesOf(), mayRead ? readText() : Promise.resolve(null)]);
 		return judgeDiff(answer, read, mayRead, listed);
@@ -3155,11 +3110,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const selection = selectionFor(state.repositories, worktreeId);
 		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not listed." };
-		try {
-			return await engine.listWorktreeFiles({ repository: selection.repository, worktree: worktree.path, ignored });
-		} catch (error) {
-			return { outcome: "failed", message: notHeard("back about the files", error, ". The files were not listed.") };
-		}
+		return engine.listWorktreeFiles({ repository: selection.repository, worktree: worktree.path, ignored });
 	}
 
 	/** The lines of a worktree's files that hold a text. Never throws. */
@@ -3167,11 +3118,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const selection = selectionFor(state.repositories, worktreeId);
 		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not searched." };
-		try {
-			return await engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query, ...(wholeWord ? { wholeWord } : {}) });
-		} catch (error) {
-			return { outcome: "failed", message: notHeard("back about the search", error, ". The files were not searched.") };
-		}
+		return engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query, ...(wholeWord ? { wholeWord } : {}) });
 	}
 
 	/** Who last changed a line of an open file. Never throws. */
@@ -3179,11 +3126,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const view = state.files[fileId];
 		const text = view === undefined || view.outside ? null : shownTextForGit(view, shown);
 		if (view === undefined || text === null) return { outcome: "unknown", message: "The file is not one of a worktree that shows as text." };
-		try {
-			return await engine.blameLine({ repository: view.repository, worktree: view.worktreePath, path: view.path, text, line });
-		} catch (error) {
-			return { outcome: "unknown", message: notHeard("back about the line", error, ".") };
-		}
+		return engine.blameLine({ repository: view.repository, worktree: view.worktreePath, path: view.path, text, line });
 	}
 
 	/** Counts terminal path clicks, so only the last one's lookup opens anything. */
@@ -3417,11 +3360,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const compare = chosenComparison(state.layout, worktreeId);
 		let answer!: FileChangesResult;
 		const ask = async () => {
-			try {
-				answer = await engine.readFileChanges({ repository: repositoryPath, worktree: worktreePath, compare });
-			} catch (error) {
-				answer = { outcome: "failed", message: unheard("the changed files", error) };
-			}
+			answer = await engine.readFileChanges({ repository: repositoryPath, worktree: worktreePath, compare });
 		};
 		if (quiet) await ask();
 		else await track({ kind: "read-changes", worktree: worktreeId }, ask);
@@ -3452,23 +3391,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function readChops(repositoryPath: string): Promise<void> {
 		const ticket = ++chopsTicket;
 		if (state.chops?.repository !== repositoryPath) update({ chops: { repository: repositoryPath, list: null } });
-		let answer: ChopList;
-		try {
-			answer = await engine.listChops({ repository: repositoryPath });
-		} catch (error) {
-			answer = { outcome: "failed", message: unheard("the chops", error) };
-		}
+		const answer = await engine.listChops({ repository: repositoryPath });
 		if (ticket !== chopsTicket || state.chops?.repository !== repositoryPath) return;
 		update({ chops: { repository: repositoryPath, list: answer } });
 	}
 
-	async function listWorkflows(repository: string): Promise<WorkflowList> {
-		try {
-			return await engine.listWorkflows(repository);
-		} catch (error) {
-			return { ok: false, message: unheard("the workflows", error) };
-		}
-	}
 	/** The latest read of each repository's workflows for the Workflows view, so an earlier answer never covers a later one. */
 	const workflowListTickets = new Map<string, number>();
 
@@ -3480,12 +3407,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const ticket = (botsTickets.get(repositoryPath) ?? 0) + 1;
 		botsTickets.set(repositoryPath, ticket);
 		const read = (async (): Promise<BotList> => {
-			let answer: BotList;
-			try {
-				answer = await engine.listBots(repositoryPath);
-			} catch (error) {
-				answer = { state: "failed", message: unheard("the bots", error) };
-			}
+			const answer = await engine.listBots(repositoryPath);
 			if (botsTickets.get(repositoryPath) !== ticket) return botsReads.get(repositoryPath)!;
 			update({ bots: { ...state.bots, [repositoryPath]: withBotList(state.bots[repositoryPath], answer) } });
 			// The worktrees bots took and the skip lists are read with every list, so badges and Retry stay current; so are the Slack states.
@@ -4772,14 +4694,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		wakeShown(selection.worktree);
 	}
 
-	async function listIssues(request: IssueListRequest): Promise<IssueListResult> {
-		try {
-			return await engine.listIssues(request);
-		} catch (error) {
-			return { ok: false, unsupported: false, message: unheard("the issue list", error) };
-		}
-	}
-
 	const boardOf = (repository: string): IssueBoard => state.issueBoards[repository] ?? emptyBoard();
 	const changeBoard = (repository: string, change: (board: IssueBoard) => IssueBoard) =>
 		update({ issueBoards: { ...state.issueBoards, [repository]: change(boardOf(repository)) } });
@@ -4846,7 +4760,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const key = boardKey(tracker, list, filters);
 		if (boardOf(repository).reading.includes(key)) return;
 		changeBoard(repository, board => withReading(board, key));
-		const result = await listIssues({ repository, list, tracker, ...narrowedBy(filters) });
+		const result = await engine.listIssues({ repository, list, tracker, ...narrowedBy(filters) });
 		// Kept under its own tracker, list, and filters, so an answer that comes late never shows on another list.
 		const before = boardNow(repository);
 		changeBoard(repository, board => withRead(board, key, { result, at: Date.now() }));
@@ -4874,7 +4788,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const read = labelRead(boardOf(repository), view, state.layout.quickFilters[repository] ?? noQuickFilters());
 		if (read === null || view.tracker === null || read.reading || (read.latest !== null && !again)) return;
 		changeBoard(repository, board => withReading(board, read.key));
-		const result = await listIssues({ repository, list: "open", tracker: view.tracker, label: read.label, ...narrowedBy(viewFilters(view)) });
+		const result = await engine.listIssues({ repository, list: "open", tracker: view.tracker, label: read.label, ...narrowedBy(viewFilters(view)) });
 		changeBoard(repository, board => withRead(board, read.key, { result, at: Date.now() }));
 	}
 
@@ -4926,12 +4840,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function filtersOnBoard(repository: string, tracker: IssueTracker, follow = true): Promise<void> {
 		if (tracker !== "jira" || boardOf(repository).reading.includes(FILTERS_KEY)) return;
 		changeBoard(repository, board => withReading(board, FILTERS_KEY));
-		let result: BoardFiltersResult;
-		try {
-			result = await engine.listBoardFilters({ repository, tracker });
-		} catch (error) {
-			result = { ok: false, unsupported: false, message: unheard("the custom filters", error) };
-		}
+		const result = await engine.listBoardFilters({ repository, tracker });
 		const before = boardNow(repository);
 		changeBoard(repository, board => withFilters(board, result));
 		const ticked = state.layout.issueFilters[repository] ?? [];
@@ -4967,12 +4876,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function savedFiltersOnBoard(repository: string, tracker: IssueTracker, boardRead: Promise<void>, follow = true): Promise<void> {
 		if (tracker !== "jira" || !(await savedFiltersWanted(repository, boardRead))) return;
 		changeBoard(repository, current => withReading(current, SAVED_FILTERS_KEY));
-		let result: SavedFiltersResult;
-		try {
-			result = await engine.listSavedFilters({ repository, tracker });
-		} catch (error) {
-			result = { ok: false, unsupported: false, message: unheard("the saved filters", error) };
-		}
+		const result = await engine.listSavedFilters({ repository, tracker });
 		const before = boardNow(repository);
 		changeBoard(repository, current => withSavedFilters(current, result));
 		const ticked = state.layout.savedIssueFilters[repository] ?? [];
@@ -5011,12 +4915,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function milestonesOnBoard(repository: string, tracker: IssueTracker, follow = true): Promise<void> {
 		if (boardOf(repository).reading.includes(milestonesKey(tracker))) return;
 		changeBoard(repository, board => withReading(board, milestonesKey(tracker)));
-		let result: MilestonesResult;
-		try {
-			result = await engine.listMilestones({ repository, tracker });
-		} catch (error) {
-			result = { ok: false, unsupported: false, message: unheard("the milestones", error) };
-		}
+		const result = await engine.listMilestones({ repository, tracker });
 		const before = boardNow(repository);
 		changeBoard(repository, board => withMilestones(board, tracker, result));
 		const gone = followPickedMilestone(repository, tracker);
@@ -5067,12 +4966,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function refreshBoard(repository: string): Promise<void> {
 		if (boardOf(repository).reading.includes("trackers")) return;
 		changeBoard(repository, board => withReading(board, "trackers"));
-		let trackers: IssueBoard["trackers"];
-		try {
-			trackers = await engine.readIssueTrackers(repository);
-		} catch (error) {
-			trackers = { ok: false, message: unheard("the issue trackers", error) };
-		}
+		const trackers = await engine.readIssueTrackers(repository);
 		// A read that failed keeps the trackers read before, so the last list stays on screen. The Project's statuses are read again with the next list.
 		changeBoard(repository, board => withMovesForgotten({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, statusesFresh: false, reading: board.reading.filter(key => key !== "trackers") }));
 		const { details, people } = boardOf(repository);
@@ -5086,12 +4980,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const board = boardOf(repository);
 		if (board.reading.includes(peopleKey(tracker)) || (!again && board.people[tracker] !== undefined)) return;
 		changeBoard(repository, current => withReading(current, peopleKey(tracker)));
-		let result: IssuePeopleResult;
-		try {
-			result = await engine.listIssuePeople({ repository, tracker });
-		} catch (error) {
-			result = { ok: false, unsupported: false, message: unheard("the people who can be assigned", error) };
-		}
+		const result = await engine.listIssuePeople({ repository, tracker });
 		changeBoard(repository, current => withPeople(current, tracker, result));
 	}
 
@@ -5149,12 +5038,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const { tracker, key } = target;
 		changeBoard(repository, board => ({ ...board, details: openedPanel(board.details, target) }));
 		const read = boardOf(repository).details!.read;
-		let result: IssueDetailsResult;
-		try {
-			result = await engine.readIssueDetails({ repository, tracker, key });
-		} catch (error) {
-			result = { ok: false, unsupported: false, message: unheard("the issue's details", error) };
-		}
+		const result = await engine.readIssueDetails({ repository, tracker, key });
 		changeBoard(repository, board => ({ ...board, details: withDetails(board.details, read, result) }));
 	}
 
@@ -5181,12 +5065,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const board = boardOf(repository);
 		if (board.moveSupport?.ok === true || board.reading.includes(MOVE_SUPPORT_KEY)) return;
 		changeBoard(repository, current => withReading(current, MOVE_SUPPORT_KEY));
-		let result: MoveSupportResult;
-		try {
-			result = await engine.readMoveSupport(repository, tracker);
-		} catch (error) {
-			result = { ok: false, message: unheard("which moves Timber makes", error) };
-		}
+		const result = await engine.readMoveSupport(repository, tracker);
 		changeBoard(repository, current => ({ ...current, moveSupport: result, reading: current.reading.filter(key => key !== MOVE_SUPPORT_KEY) }));
 	}
 
@@ -6092,11 +5971,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function listReviews(repository: string): Promise<ReviewList> {
-		try {
-			return await engine.listReviews({ repository });
-		} catch (error) {
-			return { ok: false, message: notHeard("the reviews", error) };
-		}
+		return engine.listReviews({ repository });
 	}
 
 	async function deleteReview(request: ReviewDeleteRequest): Promise<ReviewDeleteResult> {
@@ -6104,38 +5979,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return await engine.deleteReview(request);
 		} catch (error) {
 			return { ok: false, message: notHeard("how the deletion ended", error, ". What it did is unknown: list the reviews again to see.") };
-		}
-	}
-
-	async function listArenaPresets(repository: string): Promise<ArenaPresetList> {
-		try {
-			return await engine.listArenaPresets(repository);
-		} catch (error) {
-			return { ok: false, message: notHeard("the arena presets", error) };
-		}
-	}
-
-	async function listArenaTools(repository: string): Promise<ArenaToolList> {
-		try {
-			return await engine.listArenaTools(repository);
-		} catch (error) {
-			return { state: "failed", message: notHeard("the arena tools", error) };
-		}
-	}
-
-	async function listArenaModels(request: { repository: string; tool: string }): Promise<ArenaModelList> {
-		try {
-			return await engine.listArenaModels(request);
-		} catch (error) {
-			return { state: "failed", message: notHeard(`the ${request.tool} models`, error) };
-		}
-	}
-
-	async function inspectArena(request: { repository: string; arena: string }): Promise<ArenaInspection> {
-		try {
-			return await engine.inspectArena(request);
-		} catch (error) {
-			return { state: "failed", message: notHeard("the comparison", error) };
 		}
 	}
 
@@ -7290,25 +7133,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return null;
 			}
 		},
-		listWorkflows,
+		listWorkflows: repository => engine.listWorkflows(repository),
 		async readWorkflowList(repository) {
 			const ticket = (workflowListTickets.get(repository) ?? 0) + 1;
 			workflowListTickets.set(repository, ticket);
-			const list = await listWorkflows(repository);
+			const list = await engine.listWorkflows(repository);
 			if (workflowListTickets.get(repository) === ticket) update({ workflowLists: { ...state.workflowLists, [repository]: list } });
 		},
 		readIssueTrackers: repository => suggestionCache.readTrackers(repository),
 		keptIssueTrackers: repository => suggestionCache.keptTrackers(repository),
 		keptSuggestionList: request => suggestionCache.keptList(request),
 		readSuggestionList: request => suggestionCache.readList(request),
-		listIssues,
-		async searchIssues(request) {
-			try {
-				return await engine.searchIssues(request);
-			} catch (error) {
-				return { ok: false, unsupported: false, message: unheard("the issue search", error) };
-			}
-		},
+		listIssues: request => engine.listIssues(request),
+		searchIssues: request => engine.searchIssues(request),
 		toggleGroup(repository) {
 			changeLayout(toggleCollapsed(state.layout, repository));
 			void saveLayout("layout");
@@ -7545,11 +7382,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			await readBots(repository);
 		},
 		async readSlackMembers(repository, bot) {
-			try {
-				return await engine.slackMembers(repository, bot);
-			} catch (error) {
-				return { outcome: "failed", message: notHeard(`the people of ${bot}'s Slack workspace`, error, ". Try again.") };
-			}
+			return engine.slackMembers(repository, bot);
 		},
 		async addSlackCallers(repository, bot, members) {
 			let result: SlackAddCallersResult;
@@ -7627,13 +7460,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		reviewLineShown() {
 			if (state.lineInView) update({ lineInView: null });
 		},
-		async readTimberSettings(request) {
-			try {
-				return await engine.readTimberSettings(request);
-			} catch (error) {
-				return { outcome: "failed", failure: notHeardFailure("back", error) };
-			}
-		},
+		readTimberSettings: request => engine.readTimberSettings(request),
 		async saveTimberSettings(request) {
 			let result: TimberSettingsSaveResult;
 			try {
@@ -7644,13 +7471,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (result.outcome === "saved") await readAgainAfterTimberSave(request, result.credentials);
 			return result;
 		},
-		async checkTimberConnection(request) {
-			try {
-				return await engine.checkTimberConnection(request);
-			} catch (error) {
-				return { outcome: "failed", failure: notHeardFailure("back", error) };
-			}
-		},
+		checkTimberConnection: request => engine.checkTimberConnection(request),
 		closeDialog() {
 			// Send to agent and the Settings its link opened give the paused Rebase dialog back (issue 779).
 			if (state.dialog) update({ dialog: dialogBack(state.dialog) });
@@ -7701,10 +7522,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		createPullRequest,
 		dismissReviewerFailures,
 		restoreBackup,
-		listArenaPresets,
-		listArenaTools,
-		listArenaModels,
-		inspectArena,
+		listArenaPresets: repository => engine.listArenaPresets(repository),
+		listArenaTools: repository => engine.listArenaTools(repository),
+		listArenaModels: request => engine.listArenaModels(request),
+		inspectArena: request => engine.inspectArena(request),
 		newArena,
 		pickArena,
 		startAttemptAgent,

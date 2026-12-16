@@ -134,3 +134,6 @@ export function readFilterFailure({ reason, diagnostic }: Fields): { ok: true; o
 	if (typeof reason !== "string" || !(REASONS as readonly string[]).includes(reason) || typeof diagnostic !== "string") return null;
 	return { ok: true, outcome: "failed", reason: reason as IssueListFailureReason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as boardFiltersFailed };

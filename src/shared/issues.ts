@@ -132,3 +132,6 @@ function readFailedIssue(record: Fields, exitCode: number | null): IssueLookup {
 	if (issue !== null || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
 	return { ok: true, outcome: "failed", reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as issueLookupFailed };

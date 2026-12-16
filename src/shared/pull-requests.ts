@@ -315,3 +315,6 @@ export function knownWithoutPullRequest(list: PullRequestList | undefined, workt
 	if (entry.outcome === "none") return true;
 	return entry.outcome === "found" && entry.pullRequest.state !== "open" && entry.pullRequest.state !== "draft";
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as pullRequestListFailed };

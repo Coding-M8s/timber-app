@@ -116,3 +116,6 @@ function readFailed({ reason, diagnostic }: Fields): MilestonesResult {
 	if (typeof reason !== "string" || !(REASONS as readonly string[]).includes(reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
 	return { ok: true, outcome: "failed", reason: reason as IssueListFailureReason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as milestonesFailed };

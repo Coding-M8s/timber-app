@@ -75,7 +75,8 @@ describe("asking through the store, over the mock engine", () => {
 		const outside = await opened("/tmp/timber-notes/run.log", engine);
 		expect((await outside.store.blameLine(outside.id, "started\n", 1)).outcome).toBe("unknown");
 		expect(engine.lineBlames()).toEqual([]);
-		const failing: Engine = { ...createMockEngine(), blameLine: () => Promise.reject(new Error("gone")) };
+		const failing = createMockEngine();
+		failing.blameLine = () => Promise.reject(new Error("gone"));
 		const inside = await opened("report.txt", failing);
 		expect((await inside.store.blameLine(inside.id, "line 1: checked\n", 1)).outcome).toBe("unknown");
 		expect((await inside.store.blameLine("no such tab", "x", 1)).outcome).toBe("unknown");

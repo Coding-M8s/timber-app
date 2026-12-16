@@ -281,3 +281,6 @@ function readFailedSearch(record: Fields, issues: unknown[], exitCode: number | 
 	if (issues.length !== 0 || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
 	return { ok: true, outcome: "failed", reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as issueSearchFailed };

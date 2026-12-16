@@ -432,3 +432,6 @@ export function readBackupDeleteResult(run: TimberRun, id: string): BackupDelete
 			return unknown(run, name, "its result is not one this app knows");
 	}
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as backupListFailed };

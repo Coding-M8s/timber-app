@@ -104,3 +104,6 @@ function readFoundSavedFilters({ filters, issues, sprint, truncated, reason, dia
 	if (read === null) return unreadable("a filter in it cannot be read");
 	return { ok: true, outcome: "found", filters: read, truncated };
 }
+
+/** The failed answer that says `message`, for a read the app did not hear back about too. */
+export { failed as savedFiltersFailed };

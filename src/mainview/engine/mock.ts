@@ -96,6 +96,7 @@ import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTe
 import { type ChopsControls, createMockChops } from "./mock-chops";
 import { type PortControls, createMockPorts } from "./mock-ports";
 import { type PhoneControls, createMockPhone } from "./mock-phone";
+import { withUnansweredReads } from "./unanswered-reads";
 
 /** A 40 digit hex name for a pretend commit, the same for the same text. Works in the browser, which has no Bun. */
 function pretendHash(text: string): string {
@@ -2431,5 +2432,6 @@ export function createMockEngine(
 			else timberFailures.set(path, diagnostic);
 		},
 	};
-	return engine;
+	// As the desktop engine does, a read that throws answers its own failure (issue 802).
+	return withUnansweredReads(engine);
 }

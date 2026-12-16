@@ -1,5 +1,6 @@
 import type { Engine } from "../../shared/engine";
 import type { EngineRequestName } from "../../shared/rpc";
+import { answerUnheard, isUnansweredRead } from "./unanswered-reads";
 
 /**
  * How long the window waits for each request that may take longer than the
@@ -198,7 +199,9 @@ function requestName(key: string | symbol): key is EngineRequestName {
  * hand are there to spread or list: `{ ...engine }`, `Object.keys`, and `in`
  * see no request. A name that is no `Engine` method compiles only with a cast, and
  * the main process refuses it when called. Each request's function is made
- * once, so it stays the same between reads.
+ * once, so it stays the same between reads. A read of `UNANSWERED_READS`
+ * that is not answered, by a failure or the time limit, answers its own
+ * failure instead of throwing; every other request throws.
  */
 export function engineRequests(ownParts: (requests: EngineRequests) => OwnParts, send: SendRequest, limits: Partial<Record<EngineRequestName, number>> = REQUEST_TIME_LIMITS): Engine {
 	const made = new Map<EngineRequestName, (...args: unknown[]) => Promise<unknown>>();
@@ -206,7 +209,10 @@ export function engineRequests(ownParts: (requests: EngineRequests) => OwnParts,
 		const known = made.get(name);
 		if (known) return known;
 		const limit = Object.hasOwn(limits, name) ? limits[name] : undefined;
-		const call = (...args: unknown[]) => send(name, withoutTrailingUndefined(args), limit === undefined ? undefined : { maxRequestTime: limit });
+		const options = limit === undefined ? undefined : { maxRequestTime: limit };
+		const call = isUnansweredRead(name)
+			? (...args: unknown[]) => answerUnheard(name, args, () => send(name, withoutTrailingUndefined(args), options))
+			: (...args: unknown[]) => send(name, withoutTrailingUndefined(args), options);
 		made.set(name, call);
 		return call;
 	};

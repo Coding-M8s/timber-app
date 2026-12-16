@@ -453,13 +453,9 @@ describe("creating an arena from the app", () => {
 		expect(result).toMatchObject({ outcome: "failed", arena: null, failure: { diagnostic: expect.stringContaining("Gemini CLI effort is not supported in arena; use its native default.") } });
 	});
 
-	test("the store never throws for the tools: an engine that is not heard is a failure with a message", async () => {
-		const { store, engine } = await startedStore();
-		engine.listArenaTools = async () => { throw new Error("gone"); };
-		expect(await store.listArenaTools(TIMBER)).toMatchObject({ state: "failed", message: expect.stringContaining("the arena tools") });
-		// A repository whose Timber has no arenas for apps has no tools action either.
-		const other = await startedStore();
-		expect(await other.engine.listArenaTools(BILLING)).toEqual({ state: "older" });
+	test("a repository whose Timber has no arenas for apps has no tools action either", async () => {
+		const { engine } = await startedStore();
+		expect(await engine.listArenaTools(BILLING)).toEqual({ state: "older" });
 	});
 
 	test("a create that stopped starts no agent", async () => {

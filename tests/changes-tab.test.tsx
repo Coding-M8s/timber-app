@@ -137,17 +137,6 @@ describe("the store's Changes view", () => {
 		expect(store.getState().changes?.problem).toBeNull();
 	});
 
-	test("an engine that throws is a failed read with the reason, and never throws itself", async () => {
-		const base = createMockEngine();
-		const engine: Engine = {
-			...base,
-			readFileChanges: async () => { throw new Error("bridge closed"); },
-		};
-		const store = await started(engine);
-		await store.readChanges(TIMBER, FEATURE.id);
-		expect(store.getState().changes?.problem).toBe("The app did not hear back about the changed files: bridge closed");
-	});
-
 	test("drops answers that come after a newer read, or for a worktree that no longer shows", async () => {
 		const base = createMockEngine();
 		const pending: ((result: FileChangesResult) => void)[] = [];

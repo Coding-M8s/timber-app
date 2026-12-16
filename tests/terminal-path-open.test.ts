@@ -114,7 +114,8 @@ describe("a terminal path that is not at the top of the worktree", () => {
 
 	test("files that could not be listed open the path as written", async () => {
 		const engine = withTests();
-		const store = await started({ ...engine, listWorktreeFiles: async () => { throw new Error("gone"); } });
+		engine.listWorktreeFiles = async () => ({ outcome: "failed", message: "gone" });
+		const store = await started(engine);
 		await store.openTerminalPath(FEATURE.id, "RegisterTest.php", undefined, null);
 		await settle();
 		expect(opened(store)).toMatchObject({ path: "RegisterTest.php", result: { outcome: "missing" } });
