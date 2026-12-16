@@ -132,6 +132,10 @@ dialog, a session with scrollback, and the sidebar while a session has the
 keyboard, with the sidebar scrolled just before and not, and checks that
 only the right element moved and the window stayed still. Without the
 router only the Settings tests fail there: Chrome did not show the latching.
+The same file runs in WebKitGTK's MiniBrowser through WebKitWebDriver too
+([decision 0003](decisions/0003-webkit-browser-tests.md)), and passes. With
+the router off, the same Settings tests failed there and no others: WebKit
+under Xvfb, with WebDriver's wheel events, did not show the latching either.
 
 Still to do by hand, in the desktop window: the cases of the issue's table
 on Linux under Wayland and X11, with a mouse and a touchpad, and on macOS

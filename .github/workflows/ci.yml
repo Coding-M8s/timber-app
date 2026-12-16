@@ -113,6 +113,31 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgl1-mesa-dri xvfb
       - run: bun run test:desktop
 
+  # The browser tests of the wheel and of the window that never scrolls, listed
+  # in tests/support/webkit-tests.ts, on WebKitGTK,
+  # the engine the desktop app draws with on Linux, through WebKitWebDriver
+  # (issue 930; docs/decisions/0003-webkit-browser-tests.md). webkit2gtk-driver
+  # brings WebKitWebDriver; libwebkit2gtk-4.1-0 brings the MiniBrowser it
+  # starts. Under xvfb, one file at a time (scripts/test-webkit.ts).
+  # Timber is installed as for the shards, so a listed test of a real
+  # repository runs here too instead of being skipped.
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Install Timber
+        run: bun scripts/fetch-timber.ts --add-to-path
+      - name: Install WebKitGTK, WebKitWebDriver, and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 webkit2gtk-driver libgl1-mesa-dri xvfb
+      - run: bun run test:webkit
+
   # Fallow: unused files, exports, and dependencies, import cycles, and the
   # complexity and CRAP of every function (package.json, check:fallow), on a
   # pull request and on a push to main. A pull request is also audited against
@@ -147,10 +172,10 @@ jobs:
         run: bun run check:fallow --coverage coverage/coverage-final.json
 
   # The main ruleset requires a status named "check". It passes only when
-  # every shard, the build, Fallow, and the desktop test passed; a failed,
-  # cancelled, or skipped one fails it.
+  # every shard, the build, Fallow, the desktop test, and the WebKit browser
+  # tests passed; a failed, cancelled, or skipped one fails it.
   check:
-    needs: [test, build, fallow, desktop]
+    needs: [test, build, fallow, desktop, webkit]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -250,6 +250,21 @@ and terminal look on the page before the first draw. The app draws the theme
 again only when the choice changes, so a page without it has none of the
 theme's colors, and a dialog no background or border.
 
+The same tests can run in WebKitGTK, the engine the Linux window draws with
+([decision 0003](decisions/0003-webkit-browser-tests.md)). Every test of a
+page talks to one `BrowserDriver` (`tests/support/browser.ts`): the Chrome
+driver there, or the WebKit driver in `tests/support/webkit-driver.ts`, which
+starts WebKitWebDriver and its MiniBrowser and drives it over W3C WebDriver.
+`TIMBER_APP_TEST_BROWSER=webkit` picks WebKit, and fails instead of skipping
+when WebKitWebDriver (`WEBKIT_WEBDRIVER_BIN` names another) or MiniBrowser
+(`MINIBROWSER_BIN`) is missing. `bun run test:webkit` runs the files in
+`WEBKIT_TESTS` (`tests/support/webkit-tests.ts`), the tests of the wheel
+and of the window that never scrolls, that way under xvfb, one at a time,
+as the CI job `webkit` does; given files, it runs those.
+`NOT_ON_WEBKIT_YET` lists every other browser test with why. A new browser
+test goes on one of the two lists, or `tests/webkit-tests.test.ts` fails.
+The phone page's tests run on Chrome only.
+
 Those pages are built once, not per test file. `testPages` in
 `tests/support/test-pages.ts` runs `vite build` with the repository's
 `vite.config.ts` on every page, in React's development build so StrictMode
@@ -412,6 +427,10 @@ profile, since they write to it while they shut down, and removes the folder
 Chrome made for itself in the temporary folder, found through the profile's
 SingletonSocket link. A browser a test file left open, such as after a
 failed test, is closed after the file by the preload `tests/support/cleanup.ts`.
+The WebKit driver's `close()` ends its WebDriver session, which closes
+MiniBrowser, then ends WebKitWebDriver and removes the folder it gave
+MiniBrowser for its XDG data; both inherit the run's TMPDIR, so the run's
+end stops whatever a killed test left.
 
 Chrome puts a Unix socket in the temporary folder, and such a path may have
 at most 108 characters on Linux. Under `/tmp` it is about 80 with the run's
@@ -504,7 +523,9 @@ back to the estimate:
 
 - **Windows.** The `test-windows` job collects no coverage.
 - **Page code in headless Chrome.** The browser tests run the interface in
-  Chrome, and only the Bun side of those tests is measured.
+  Chrome, and only the Bun side of those tests is measured. The `webkit`
+  job's run on WebKit feeds no coverage; `tests/webkit-driver.test.ts`
+  covers the WebKit driver against a stand-in WebKitWebDriver.
 - **Code in another process.** A script or Timber stand-in that a test
   starts with `Bun.spawn` runs outside the measured process, so its lines
   count as not run, as for `scripts/check-commit-attribution.ts`.
