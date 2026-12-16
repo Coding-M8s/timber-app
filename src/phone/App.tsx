@@ -672,7 +672,7 @@ function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extr
 	}} />;
 }
 
-function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {
+function welcomeScreen({ phone, platform, openLink, startDemo }: ScreenView, reason: string | null) {
 	return (
 		<WelcomeScreen
 			reason={reason}
@@ -680,6 +680,7 @@ function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: strin
 			startingDemo={phone.startingDemo}
 			onDemo={() => void startDemo()}
 			onConnect={link => openLink(link, false)}
+			onScan={platform.scan}
 		/>
 	);
 }

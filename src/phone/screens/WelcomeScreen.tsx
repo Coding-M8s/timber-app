@@ -12,6 +12,8 @@ export interface WelcomeScreenProps {
 	onConnect: (link: string) => void;
 	/** Open the sample repositories, which need no desktop. */
 	onDemo: () => void;
+	/** Scan the pairing code with the camera, when the phone's app can. */
+	onScan?: (() => void) | undefined;
 }
 
 /**
@@ -19,7 +21,7 @@ export interface WelcomeScreenProps {
  * which pairs at once; the field takes the short code under the QR code, or the link, when
  * the camera is not at hand; the demo needs neither.
  */
-export function WelcomeScreen({ reason, busy, startingDemo, onConnect, onDemo }: WelcomeScreenProps) {
+export function WelcomeScreen({ reason, busy, startingDemo, onConnect, onDemo, onScan }: WelcomeScreenProps) {
 	const held = busy || startingDemo;
 	return (
 		<main className="screen welcome" data-screen="welcome">
@@ -28,6 +30,7 @@ export function WelcomeScreen({ reason, busy, startingDemo, onConnect, onDemo }:
 			<p className="welcome-lead">Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere.</p>
 			<div className="welcome-actions">
 				<p className="welcome-pair">To pair, open Settings, Phone on the desktop and scan its code with your phone's camera, or type the short code under it.</p>
+				{onScan !== undefined && <button type="button" className="button-main" disabled={held} onClick={onScan}>Scan QR code</button>}
 				<PairingField reason={reason} busy={busy} held={held} onConnect={onConnect} />
 				<button type="button" className="button-second" disabled={held} onClick={onDemo}>{startingDemo ? "Opening the demo…" : "Try the demo"}</button>
 				<p className="welcome-note">The demo runs on sample repositories. Nothing leaves the phone.</p>
