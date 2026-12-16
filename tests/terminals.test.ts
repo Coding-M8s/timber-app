@@ -366,6 +366,39 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 			expect(changes.at(-1)!.session!.workingSince).toBe(9000);
 		});
 
+		test("seeing a session marks its Done once, a new state clears it, and an unknown id or a state that cannot be seen is ignored (issue 815)", async () => {
+			start();
+			const { session } = await opened();
+			sessions.see("gone");
+			sessions.see(session.id);
+			expect(sessions.list().find(each => each.id === session.id)!.seen).toBeUndefined();
+			await run(session.id, "printf '\\033]7501;state=done\\007'; echo sent1", "sent1\r\n");
+			expect(await until(() => statusOf(session.id)?.state === "done")).toBe(true);
+			const before = changes.length;
+			// The kind it is told must be the one it shows: an older list's mark does not stick to a newer state.
+			sessions.see(session.id, "error");
+			expect(changes).toHaveLength(before);
+			sessions.see(session.id, "done");
+			expect(changes).toHaveLength(before + 1);
+			expect(changes.at(-1)!.session!.seen).toBe("done");
+			expect(sessions.list().find(each => each.id === session.id)!.seen).toBe("done");
+			// Announced once: seen again, with or without the kind, changes nothing.
+			sessions.see(session.id, "done");
+			sessions.see(session.id);
+			expect(changes).toHaveLength(before + 1);
+			// A new report in the same state stays seen; another state clears it in the change that says so.
+			await run(session.id, "printf '\\033]7501;state=done:msg=TmV3\\007'; echo sent2", "sent2\r\n");
+			expect(await until(() => statusOf(session.id)?.message === "New")).toBe(true);
+			expect(changes.at(-1)!.session!.seen).toBe("done");
+			await run(session.id, "printf '\\033]7501;state=working\\007'; echo sent3", "sent3\r\n");
+			expect(await until(() => statusOf(session.id)?.state === "working")).toBe(true);
+			expect(changes.at(-1)!.session!.seen).toBeUndefined();
+			// Working cannot be seen.
+			const working = changes.length;
+			sessions.see(session.id);
+			expect(changes).toHaveLength(working);
+		});
+
 		test("working ends with the process, in the same change that says it exited", async () => {
 			start();
 			const { session } = await opened();

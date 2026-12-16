@@ -17,7 +17,7 @@ import {
 	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
-import { recordsForWindow, withWorkingSince } from "../../shared/session-status";
+import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
 import { agentById } from "../../shared/agent-registry";
 import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
@@ -100,6 +100,12 @@ export interface TerminalControls {
 	 * It is printed as the sequence and read as the main process reads it.
 	 */
 	agentStatus(id: string, report: string): void;
+	/**
+	 * Act out the person seeing a session on the desktop or a phone (issue 815), as the main process's `see` does: the
+	 * record gets `seen` when it shows Done, Error, or crashed (and `kind` when given), and is announced once, only
+	 * when it differs. A session that is gone is ignored.
+	 */
+	see(id: string, kind?: ShownStatusKind): void;
 	/** Every text pasted into a session with `pasteTerminal`, or sent to it as a prompt, in order, exactly as given. */
 	pastedInto(id: string): string[];
 	/** Every prompt sent to a session, followed by Enter, in order, exactly as given. */
@@ -707,7 +713,7 @@ export function createMockTerminals(
 		}
 		if (statusChanged && acted.session.state.kind === "running") {
 			// Stamped as the main process does: when it became Working, kept while it works, which the spread carries.
-			acted.session = withWorkingSince(null, { ...acted.session, ...recordsForWindow(acted.records) }, Date.now());
+			acted.session = withRecordChange(null, { ...acted.session, ...recordsForWindow(acted.records) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 		}
 		const seq = acted.scrollback.append(data);
@@ -753,7 +759,7 @@ export function createMockTerminals(
 		// What nobody runs cannot be lent columns.
 		acted.lent = null;
 		const { typed: _typedMark, phoneColumns: _lent, ...ending } = acted.session;
-		acted.session = withWorkingSince(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped }, Date.now());
+		acted.session = withRecordChange(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 	}
 
@@ -783,7 +789,7 @@ export function createMockTerminals(
 		// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it.
 		const taken = [...sessions.values()].filter(other => other !== acted && other.session.worktree === acted.session.worktree).map(other => other.session.name);
 		const name = acted.session.kind === "agent" && !acted.renamed ? defaultSessionName(acted.terminalBase, taken) : acted.session.name;
-		acted.session = withWorkingSince(null, { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped }, Date.now());
+		acted.session = withRecordChange(null, { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 		print(acted, prompt(acted));
 	}
@@ -822,7 +828,7 @@ export function createMockTerminals(
 		if (name === "exit" || name === "/exit") {
 			acted.records.apply({ type: "prompt" });
 			const { typed: _left, ...shell } = acted.session;
-			acted.session = withWorkingSince(acted.session, { ...shell, ...recordsForWindow(acted.records) }, Date.now());
+			acted.session = withRecordChange(acted.session, { ...shell, ...recordsForWindow(acted.records) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 			print(acted, `\r\n${prompt(acted)}`);
 			return;
@@ -839,7 +845,7 @@ export function createMockTerminals(
 		if (typed === null) return false;
 		// What ran before ends, as the main process ends it when the mark comes (issue 693).
 		acted.records.apply({ type: "prompt" });
-		acted.session = withWorkingSince(acted.session, { ...acted.session, ...recordsForWindow(acted.records), typed }, Date.now());
+		acted.session = withRecordChange(acted.session, { ...acted.session, ...recordsForWindow(acted.records), typed }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 		print(acted, `\r\nA pretend ${agentById(typed.program).name} typed in the browser. Type exit to leave it.\r\n`);
 		return true;
@@ -1274,6 +1280,14 @@ export function createMockTerminals(
 		agentStatus(id, report) {
 			const acted = sessions.get(id);
 			if (acted && acted.session.state.kind === "running") print(acted, `\x1b]7501;${report}\x1b\\`);
+		},
+		see(id, kind) {
+			const acted = sessions.get(id);
+			if (!acted) return;
+			const next = withSeen(acted.session, kind);
+			if (next === acted.session) return;
+			acted.session = next;
+			announce({ id, session: acted.session });
 		},
 		probeAnswers: id => [...(sessions.get(id)?.answers ?? [])],
 	};

@@ -293,6 +293,21 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		}
 	});
 
+	test("Mark read sits between the row and the x sideways, and the x ends clear of the notch (issue 815)", async () => {
+		await openDemo();
+		const api = sampleRepositories.find(repository => repository.name === "api-server")!;
+		await tap(`button[data-path="${api.worktrees[0]!.path}"]`);
+		await screen("worktree");
+		await phone!.until(`document.querySelector("[data-mark-read]")`, "Mark read showed");
+		const ends = await phone!.evaluate<{ row: boolean; close: boolean; clear: number }>(`(() => {
+			const mark = document.querySelector("[data-mark-read]");
+			const box = mark.getBoundingClientRect();
+			const close = mark.parentElement.querySelector("[data-close-session]").getBoundingClientRect();
+			return { row: mark.previousElementSibling.getBoundingClientRect().right <= box.left, close: box.right <= close.left, clear: window.innerWidth - close.right };
+		})()`);
+		expect(ends).toEqual({ row: true, close: true, clear: 47 + 8 });
+	});
+
 	test("the diff shows more of a long line sideways, since its pane is wider", async () => {
 		await openDemo();
 		await phone!.turn("upright");

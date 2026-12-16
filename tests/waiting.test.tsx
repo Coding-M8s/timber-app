@@ -106,6 +106,23 @@ describe("the waiting order", () => {
 		expect(order(same, both, both)).toBe(same);
 	});
 
+	test("a session read elsewhere, such as on a phone, leaves the order and does not join it, unless it is on screen now (issue 815)", () => {
+		const a = session("a", { status: done });
+		const read = { ...a, seen: "done" as const };
+		const b = session("b", { status: done });
+		const order = (previous: readonly string[], before: TerminalSession[], now: TerminalSession[], shownBefore: string | null = null, shownNow: string | null = null) =>
+			withFinishedOrder(previous, { before, now, shownBefore, shownNow });
+		// It was read: out of the order.
+		expect(order(["a", "b"], [a, b], [read, b])).toEqual(["b"]);
+		// It finishes already read, as when the first list after a reload carries the mark: it does not join.
+		expect(order([], [], [read, b])).toEqual(["b"]);
+		// On screen, the rule is today's: it stays while shown, and joins nothing.
+		expect(order(["a", "b"], [a, b], [read, b], null, "a")).toEqual(["a", "b"]);
+		expect(order(["a", "b"], [read, b], [read, b], "a", "b")).toEqual(["b"]);
+		// A new Done after working has no mark, so it joins again.
+		expect(order(["b"], [{ ...a, status: working }, b], [a, b])).toEqual(["b", "a"]);
+	});
+
 	test("the sessions to visit: every Needs you one, then every finished one", () => {
 		const state = {
 			...initialState,

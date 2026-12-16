@@ -5,6 +5,7 @@ import type { TerminalSession } from "../shared/terminal";
 import { type RowLook, describeWorktreeRow, syncMarker, withRowDefaults } from "../mainview/components/WorktreeRow";
 import type { RowMarker, RowMarkerKind } from "../mainview/format";
 import { describePullRequestMarkers, describeWorktreePullRequestProblem, type PullRequestProblem, pullRequestLabel } from "../mainview/pull-request-format";
+import { seenIn } from "../mainview/seen-status";
 import { markersBesideLead, pullRequestLead } from "../mainview/row-lead-format";
 import { type RowProgress, pullRequestStateWord } from "../mainview/row-progress-format";
 import { TAB_LABELS } from "../mainview/shell";
@@ -18,7 +19,8 @@ import { sessionsIn } from "./phone-format";
  * marks. This only chooses its inputs, and the one control the phone offers,
  * Push; nothing of the sidebar's wording is written here. The inputs only the
  * desktop has stay as the row defaults them: snooze, removals, sleeping agents'
- * chips, port clashes, bots, arena labels, and what has been seen.
+ * chips, port clashes, bots, and arena labels. What has been seen comes from the
+ * sessions' own `seen` mark (`seenIn`), set on the desktop or a phone.
  */
 
 export interface PhoneRowLook {
@@ -41,7 +43,7 @@ export function phoneRowLook(worktree: Worktree, list: PullRequestList | undefin
 	const host = list?.ok ? list.host : undefined;
 	const mine = sessionsIn(sessions, worktree);
 	// The desktop's look, as its row asks for one with no sync controls; the push control comes from its own function.
-	const look = describeWorktreeRow(withRowDefaults({ worktree, selected: false, onSelect: () => undefined, pullRequest: entry, pullRequestHost: host, sessions: mine }));
+	const look = describeWorktreeRow(withRowDefaults({ worktree, selected: false, onSelect: () => undefined, pullRequest: entry, pullRequestHost: host, sessions: mine, seen: seenIn(mine) }));
 	const control = describeSyncControls(worktree).find(each => each.action === "push") ?? null;
 	const button = syncButtons(worktree).find(each => each.action === "push") ?? null;
 	const push = control !== null && button !== null ? { control, button } : null;

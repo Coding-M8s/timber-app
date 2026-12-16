@@ -318,6 +318,31 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		expect(new Set(seen)).toEqual(new Set([agentId]));
 	});
 
+	test("tells the desktop again when the session turns into a state that can be seen while the screen shows, and for no other change (issue 815)", async () => {
+		const first = startBridge();
+		await openAgent(first.link);
+		await phone!.until(`document.querySelector(".stop") && !document.querySelector(".stop").disabled`, "the session was followed");
+		expect(seen).toEqual([agentId]);
+		const report = async (pairs: string, told: number) => {
+			agent().print(`\x1b]7501;${pairs}\x07`);
+			for (let round = 0; round < 100 && seen.length < told; round += 1) await Bun.sleep(20);
+			// Give a send that should not happen time to arrive.
+			await Bun.sleep(150);
+			expect(seen).toHaveLength(told);
+		};
+		// Working cannot be seen: nothing is told, and nothing is told when the report only changes.
+		await report("state=working", 1);
+		await report("state=working:msg=VGhpbmtpbmc=", 1);
+		// Done can: told once, and not again for a new message in the same state.
+		await report("state=done", 2);
+		await report("state=done:msg=QWxsIHNldA==", 2);
+		// Leaving it tells nothing, and coming back to a state that can be seen tells again.
+		await report("state=working", 2);
+		await report("state=error", 3);
+		// Straight from one state that can be seen to another is a new state to see.
+		await report("state=done", 4);
+	});
+
 	test("after a reconnect the terminal shows one clean snapshot, with nothing repeated", async () => {
 		const first = startBridge();
 		await openAgent(first.link);

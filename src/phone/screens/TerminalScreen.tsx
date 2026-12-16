@@ -2,6 +2,7 @@ import { type FormEvent, type PointerEvent, type RefObject, useEffect, useMemo, 
 import { messageOf } from "../../shared/error-message";
 import type { Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
+import { type ShownStatusKind, canBeSeen, shownStatus } from "../../shared/session-status";
 import type { TerminalSession } from "../../shared/terminal";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
@@ -59,7 +60,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 	const stopListening = useRef<() => void>(() => undefined);
 	const selection = useTerminalSelection(device?.clipboard, stopListening);
 	const links = useTerminalLinks();
-	const follow = useFollow(engine, session.id, live, drawing, selection.missed);
+	const follow = useFollow(engine, session.id, live, drawing, selection.missed, seeableKind(session));
 	const takes = terminalTakesInput(session, follow, live);
 	const notice = terminalNotice(session, follow);
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
@@ -137,9 +138,9 @@ function TerminalNotices({ live, notice }: { live: boolean; notice: string | nul
  * makes a new engine): every part goes through one feed, so the screen shows one clean copy, never a part twice.
  * A session on screen is also a seen one (`useSeen`).
  */
-function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number): FollowState {
+function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: TerminalDrawing | null, refresh: number, seeable: ShownStatusKind | null): FollowState {
 	const [follow, setFollow] = useState<FollowState>({ kind: "waiting" });
-	useSeen(engine, id, live);
+	useSeen(engine, id, live, seeable);
 	const feed = useMemo(() => drawing === null ? null : createTerminalFeed(drawing), [drawing]);
 	useEffect(() => {
 		if (!live || feed === null || drawing === null) return;
@@ -178,11 +179,25 @@ function useFollow(engine: PhoneEngine, id: string, live: boolean, drawing: Term
 	return follow;
 }
 
+/** The state a session shows when it is one that can be seen (Done, Error, or crashed), or null. */
+function seeableKind(session: TerminalSession): ShownStatusKind | null {
+	const { kind } = shownStatus(session);
+	return canBeSeen(kind) ? kind : null;
+}
+
 /**
  * Tells the desktop this phone shows the session (issue 827), so its notification goes from every phone: on open, after
- * each reconnect (a new engine), and each time the page comes back to the front, never while the page is hidden.
+ * each reconnect (a new engine), and each time the page comes back to the front, never while the page is hidden. It
+ * also tells again when the session's state turns into another one that can be seen (`seeable`, issue 815) while the
+ * screen shows, since the desktop keeps a read mark only for Done, Error, and crashed; no other change tells again.
  */
-function useSeen(engine: PhoneEngine, id: string, live: boolean): void {
+function useSeen(engine: PhoneEngine, id: string, live: boolean, seeable: ShownStatusKind | null): void {
+	const wasSeeable = useRef(seeable);
+	useEffect(() => {
+		const before = wasSeeable.current;
+		wasSeeable.current = seeable;
+		if (live && seeable !== null && seeable !== before && document.visibilityState === "visible") engine.seeTerminal(id);
+	}, [seeable]);
 	useEffect(() => {
 		if (!live) return;
 		const see = () => {

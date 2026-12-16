@@ -549,6 +549,91 @@ button {
 	color: var(--behind);
 }
 
+/*
+ * The summary of the agents above the banner (issue 815): the counts, each in its status color (main.tsx loads
+ * status-colors.css after this file), and Mark all read at the line's end. The counts are a 44px button while the banner
+ * has a session to open, and plain text otherwise. The line wraps at 320px, the button then on a line of its own.
+ */
+.agents-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 8px;
+	margin: 8px 16px 0;
+	font-size: 14px;
+}
+
+.agents-counts {
+	flex: 1 1 auto;
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	min-width: 0;
+	min-height: 44px;
+	margin: 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+	text-align: left;
+	font: inherit;
+	color: var(--text-2);
+}
+
+.agents-counts .agents-comma {
+	color: var(--text-2);
+	white-space: pre;
+}
+
+.agents-counts .agents-count {
+	white-space: nowrap;
+}
+
+.agents-counts:active .agents-count {
+	text-decoration: underline;
+}
+
+.agents-mark-all {
+	flex: none;
+	min-height: 44px;
+	padding: 0 12px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-2);
+	font: inherit;
+	text-decoration: underline;
+}
+
+.agents-mark-all[aria-disabled="true"],
+.session-mark-read[aria-disabled="true"] {
+	opacity: 0.4;
+}
+
+.agents-mark-all:not([aria-disabled="true"]):active,
+.session-mark-read:not([aria-disabled="true"]):active {
+	background: var(--line);
+	color: var(--text);
+}
+
+/* Mark read on the Sessions tab, between a session's row and its x (issue 815). */
+.session-mark-read {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
+	padding: 0 10px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 13px;
+	text-decoration: underline;
+}
+
+/* A read Done, Error, or crash is quiet, as on the desktop. */
+.row-detail.seen-status {
+	color: var(--text-3);
+}
+
 /* Notify this phone (issue 460), the dictation rows, and Disconnect: a row on the surface, a switch or button at its end. */
 .push-row {
 	padding: 12px 20px;
@@ -3100,6 +3185,11 @@ select.field-input {
 
 	.needs-you {
 		width: calc(100% - 32px - var(--safe-left) - var(--safe-right));
+		margin-left: calc(var(--safe-left) + 16px);
+		margin-right: calc(var(--safe-right) + 16px);
+	}
+
+	.agents-summary {
 		margin-left: calc(var(--safe-left) + 16px);
 		margin-right: calc(var(--safe-right) + 16px);
 	}

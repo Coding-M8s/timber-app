@@ -43,7 +43,9 @@ export function isFinished(session: Pick<TerminalSession, "state" | "status">): 
  * was on screen before the change and is not now. It joins again only when
  * it finishes again. One that stops being done, closes, or exits leaves.
  * "On screen" is the session shown in the window, focused or not, as for
- * the unseen mark on a chip.
+ * the unseen mark on a chip. A session whose state was seen elsewhere
+ * (`TerminalSession.seen`) leaves the order, and does not join it, unless it
+ * is the one on screen now.
  * Answers the same array when nothing changed.
  */
 export function withFinishedOrder(
@@ -53,7 +55,8 @@ export function withFinishedOrder(
 	const { before, now, shownBefore, shownNow } = change;
 	// Most updates touch neither the sessions nor what is on screen.
 	if (before === now && shownBefore === shownNow) return order;
-	const finished = new Set(now.filter(isFinished).map(session => session.id));
+	// One read elsewhere, such as on a phone (`seen`, issue 815), is seen already: it is not in the order, unless it is on screen now, which keeps the rule above.
+	const finished = new Set(now.filter(session => isFinished(session) && (session.seen !== "done" || session.id === shownNow)).map(session => session.id));
 	const finishedBefore = new Set(before.filter(isFinished).map(session => session.id));
 	const seen = shownBefore !== null && shownBefore !== shownNow ? shownBefore : null;
 	const kept = order.filter(id => finished.has(id) && id !== seen);

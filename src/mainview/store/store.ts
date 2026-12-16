@@ -32,7 +32,7 @@ import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
 import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, IssueUpdateResult, ListedBot } from "../../shared/bots";
 import { BOT_NOTICE_LIMIT, describeBotNotice, describeBotNoticeRest } from "../../shared/status-notices";
-import { agentTurnEnded, shownStatus } from "../../shared/session-status";
+import { type ShownStatusKind, agentTurnEnded, shownStatus } from "../../shared/session-status";
 import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
@@ -1850,6 +1850,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (turnStarts !== state.turnStarts) state = { ...state, turnStarts };
 	}
 
+	/** The main process is told a session on screen was newly seen (issue 815), so the phones draw it quiet. Not when the mark came from the main process itself, so a phone's mark is not echoed back. */
+	function tellSeen(id: string, before: ShownStatusKind | undefined, kind: ShownStatusKind | undefined): void {
+		if (kind === undefined || before === kind || state.terminals.find(session => session.id === id)?.seen === kind) return;
+		try {
+			engine.statusSeen({ id, kind });
+		} catch {
+			// The phones draw it unread until the person sees it again.
+		}
+	}
+
+	/** The seen statuses after a change, and the main process told of the session on screen when it is newly seen. */
+	function settleSeenStatuses(seenNow: string | null): void {
+		const before = state.seenStatuses;
+		const seenStatuses = withSeenStatuses(before, state.terminals, seenNow);
+		if (seenStatuses === before) return;
+		state = { ...state, seenStatuses };
+		if (seenNow !== null) tellSeen(seenNow, before[seenNow], seenStatuses[seenNow]);
+	}
+
 	/** Mark what the session on screen has been seen to do, given the sessions and the one on screen before the change. */
 	function markSeen(terminalsBefore: AppState["terminals"], shownBefore: string | null): void {
 		// A finished session joins the end of its order, and leaves once it was seen: on screen, then not.
@@ -1862,8 +1881,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const seenNow = windowState.visible && windowState.focused ? shownNow : null;
 		if (state.terminals !== seenFrom.terminals || seenNow !== seenFrom.onScreen) {
 			seenFrom = { terminals: state.terminals, onScreen: seenNow };
-			const seenStatuses = withSeenStatuses(state.seenStatuses, state.terminals, seenNow);
-			if (seenStatuses !== state.seenStatuses) state = { ...state, seenStatuses };
+			settleSeenStatuses(seenNow);
 		}
 		// A session on screen is seen, whatever put it there: a chip, the selection, the tab, or a session that started or ended.
 		if (shownNow !== null && state.unseenSessions.includes(shownNow)) {

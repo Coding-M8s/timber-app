@@ -228,6 +228,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		onSidebarChanged: () => () => {},
 		onPullRequestsChanged: () => () => {},
 		forcePushSeen: () => {},
+		statusSeen: () => {},
 		reviewSeen: () => {},
 		onRepositoryChanged(listener) {
 			listeners.add(listener);

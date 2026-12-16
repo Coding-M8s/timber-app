@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { FileChange, FileChangeTarget, FileChangesResult, FileDiff, FileDiffResult } from "../src/shared/file-changes";
 import type { Repository, SyncState, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { MORE_CHANGED_NOTE, closeSessionNote, closeSessionTitle, closesAtOnce, terminalNotice, terminalSubtitle, terminalTakesInput, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, areaLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeTag } from "../src/phone/phone-format";
+import { MORE_CHANGED_NOTE, closeSessionNote, closeSessionTitle, closesAtOnce, terminalNotice, terminalSubtitle, terminalTakesInput, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, areaLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeTag, agentsSummary, isRead, isUnread } from "../src/phone/phone-format";
 import { withTerminalChange } from "../src/phone/workspace-reads";
 import { withWaitingOrder } from "../src/mainview/waiting";
 import type { ProgramStatus } from "../src/shared/program-status";
@@ -135,6 +135,66 @@ describe("live status (issue 452)", () => {
 		const here = session({ id: "here", status: status("blocked") });
 		expect(waitingBanner(["gone", "here"], [gone, here], [listed])).toMatchObject({ session: { id: "here" }, more: 0 });
 		expect(waitingBanner(["gone"], [gone], [listed])).toBeNull();
+	});
+
+	const crashedSession = (id: string, change: Partial<TerminalSession> = {}) => session({ id, state: { kind: "exited", exitCode: 2, signal: null }, ...change });
+	const blockedChild = { id: "sub", ...status("blocked", { kind: "question" }) };
+
+	test("only a Done, Error, or crash of the session's own is unread, until it is seen (issue 815)", () => {
+		expect(isUnread(session({ id: "a", status: status("done") }))).toBe(true);
+		expect(isUnread(session({ id: "a", status: status("error") }))).toBe(true);
+		expect(isUnread(crashedSession("a"))).toBe(true);
+		expect(isUnread(session({ id: "a", status: status("done"), seen: "done" }))).toBe(false);
+		expect(isRead(session({ id: "a", status: status("done"), seen: "done" }))).toBe(true);
+		// A mark of another state is stale.
+		expect(isUnread(session({ id: "a", status: status("error"), seen: "done" }))).toBe(true);
+		expect(isRead(session({ id: "a", status: status("error"), seen: "done" }))).toBe(false);
+		// Needs you, Working, Idle, a task that needs you, and a plain shell are never read.
+		for (const each of [session({ id: "a", status: status("blocked") }), session({ id: "a", status: status("working") }), session({ id: "a", status: status("idle") }), session({ id: "a", status: status("done"), children: [blockedChild] }), session({ id: "a", kind: "terminal", shell: "/bin/zsh" })]) {
+			expect([isUnread(each), isRead(each)]).toEqual([false, false]);
+		}
+	});
+
+	test("the summary counts each session once: a Done agent with a task that needs you counts as needing you only, and a read Done drops out (issue 815)", () => {
+		const sessions = [
+			session({ id: "a", status: status("blocked") }),
+			session({ id: "b", status: status("working") }),
+			session({ id: "c", status: status("working") }),
+			session({ id: "d", status: status("done") }),
+			session({ id: "e", status: status("done"), seen: "done" }),
+			session({ id: "f", status: status("done"), children: [blockedChild] }),
+		];
+		const summary = agentsSummary(sessions, [listed], null)!;
+		expect(summary.words).toBe("2 needs you, 2 working, 1 done");
+		expect(summary.parts.map(part => part.kind)).toEqual(["needs-you", "working", "done"]);
+		// Mark all read marks the unread ones, and not a Done whose task needs you.
+		expect(summary.unread).toEqual(["d"]);
+		expect(summary.open).toBeNull();
+		expect(summary.label).toBe("Agents: 2 needs you, 2 working, 1 done.");
+	});
+
+	test("the summary's tap goes to the session of the banner, and its label says so (issue 815)", () => {
+		const waiting = session({ id: "a", name: "Codex", status: status("blocked") });
+		const banner = waitingBanner(["a"], [waiting], [listed]);
+		const summary = agentsSummary([waiting], [listed], banner)!;
+		expect(summary.open).toBe(banner);
+		expect(summary.label).toBe("Agents: 1 needs you. Opens Codex in feat-x, which needs you.");
+	});
+
+	test("the summary is hidden when nothing is to say, or no agent runs, and leaves out sessions in worktrees that are not listed (issue 815)", () => {
+		expect(agentsSummary([], [listed], null)).toBeNull();
+		expect(agentsSummary([session({ id: "a", status: status("working") })], null, null)).toBeNull();
+		// A plain shell with no status is no agent, and an agent that ended is not running.
+		expect(agentsSummary([session({ id: "a", kind: "terminal", shell: "/bin/zsh" })], [listed], null)).toBeNull();
+		expect(agentsSummary([crashedSession("a")], [listed], null)).toBeNull();
+		// Everything read: no words, so nothing shows.
+		expect(agentsSummary([session({ id: "a", status: status("done"), seen: "done" })], [listed], null)).toBeNull();
+		// A worktree that is not listed counts for nothing.
+		const unlisted = session({ id: "x", worktree: "id:/work/removed", status: status("working") });
+		expect(agentsSummary([unlisted], [listed], null)).toBeNull();
+		expect(agentsSummary([unlisted, session({ id: "a", status: status("working") })], [listed], null)!.words).toBe("1 working");
+		// A shell whose program reports a status runs one, and a crashed shell an agent left is not summed alone.
+		expect(agentsSummary([session({ id: "a", kind: "terminal", shell: "/bin/zsh", status: status("working") })], [listed], null)!.words).toBe("1 working");
 	});
 
 	test("a worktree's tag is the one saved for it, else Work", () => {

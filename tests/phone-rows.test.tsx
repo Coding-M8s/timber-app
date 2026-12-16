@@ -309,13 +309,32 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 			expect(markup).toContain(`<span class="repository-name">${repository.name}</span><span class="group-status`);
 		});
 
-		test("a child task that needs you counts as the agent needing you, and Done and Error stay counted because the phone tracks nothing seen", () => {
+		test("a child task that needs you counts as the agent needing you, and Done and Error stay counted while unread", () => {
 			const withTask = renderToStaticMarkup(<WorkspaceList {...props({ sessions: [inRepository("s1", "working", [blocked])], folded: [mine] })} />);
 			expect(withTask).toContain("1 needs you");
 			expect(withTask).toContain("status-needs-you");
 			const done = renderToStaticMarkup(<WorkspaceList {...props({ sessions: [inRepository("s1", "done"), inRepository("s2", "error")], folded: [mine] })} />);
 			expect(done).toContain("1 error, 1 done");
 			expect(done).toContain("status-error");
+		});
+
+		test("a Done or Error read on the desktop or a phone (`seen`) is left out of the folded summary, and its row's mark is quiet (issue 815)", () => {
+			const read = { ...inRepository("s1", "done"), seen: "done" } as TerminalSession;
+			const folded = renderToStaticMarkup(<WorkspaceList {...props({ sessions: [read, inRepository("s2", "error")], folded: [mine] })} />);
+			expect(folded).toContain("1 error");
+			expect(folded).not.toContain("done");
+			// A task that needs you is never left out, even of a read Done.
+			const withTask = { ...inRepository("s3", "done", [blocked]), seen: "done" } as TerminalSession;
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ sessions: [withTask], folded: [mine] })} />)).toContain("1 needs you");
+			// A read mark of another state does not count: the agent is working again.
+			const stale = { ...inRepository("s4", "working"), seen: "done" } as TerminalSession;
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ sessions: [stale], folded: [mine] })} />)).toContain("1 working");
+			// Open, the row's mark draws quiet, with the desktop's words for it.
+			const open = renderToStaticMarkup(<WorkspaceList {...props({ sessions: [read] })} />);
+			expect(open).toMatch(/row-agent status-done[^"]* seen/);
+			expect(open).toContain("Claude Code: Done, seen");
+			const unread = renderToStaticMarkup(<WorkspaceList {...props({ sessions: [inRepository("s5", "done")] })} />);
+			expect(unread).not.toMatch(/row-agent status-done[^"]* seen/);
 		});
 
 		test("a folded repository whose agents have nothing to sum up shows no summary", () => {

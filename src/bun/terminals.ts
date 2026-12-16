@@ -17,7 +17,7 @@ import {
 	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste,
 } from "../shared/terminal";
 import { shellQuote } from "../shared/shell-quote";
-import { recordsForWindow, withWorkingSince } from "../shared/session-status";
+import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
@@ -261,6 +261,13 @@ export interface TerminalSessions {
 	hookLine(id: string, line: StatusLine): void;
 	/** Give a session another name. Null for a session that is gone, or a name with nothing in it. */
 	rename(id: string, name: string): TerminalSession | null;
+	/**
+	 * The person saw a session, on the desktop or a phone (issue 815): its
+	 * record gets `seen` when it shows Done, Error, or crashed, and with `kind`
+	 * only when it shows that one. Announced once, and only when the record
+	 * differs. A session that is gone is ignored.
+	 */
+	see(id: string, kind?: ShownStatusKind): void;
 	/** The end of what a session printed, with its size now. Null for a session that is gone. */
 	read(id: string): TerminalReading | null;
 	/** The window drew a session's parts up to and including `seq`. Only the window's acknowledgements come here. */
@@ -1115,9 +1122,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return Math.max(live.cols, live.lent ?? 0);
 	}
 
-	/** A record with no lent columns, for what outlives them: the session host's copy, and a session that ended. */
-	function withoutLent(session: TerminalSession): TerminalSession {
-		const { phoneColumns: _lent, ...rest } = session;
+	/** A record with no lent columns and no seen mark, for what outlives them: the session host's copy. Both are the app's own. */
+	function withoutAppMarks(session: TerminalSession): TerminalSession {
+		const { phoneColumns: _lent, seen: _seen, ...rest } = session;
 		return rest;
 	}
 
@@ -1137,11 +1144,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	function changed(live: Live, session: TerminalSession | null): void {
-		// When it became Working is stamped here, the one place a session changes, so the window can tell how long it has worked.
-		if (session) live.session = withWorkingSince(live.session, session, now());
+		// When it became Working is stamped here, the one place a session changes, so the window can tell how long it has worked. A seen mark does not outlive the state it was seen in.
+		if (session) live.session = withRecordChange(live.session, session, now());
 		// The host keeps what the app knows of the session, for the notices it shows while the app is away.
-		// The lent width is the app's own: the host keeps the session at the window's width in its record, and a crash must not bring a lent one back.
-		if (session && live.kept) keptOf(live).meta({ ...withoutLent(live.session) }, carryOf(live));
+		// The lent width and the seen mark are the app's own: the host keeps the session at the window's width, and a crash must not bring a lent width or a read mark back.
+		if (session && live.kept) keptOf(live).meta({ ...withoutAppMarks(live.session) }, carryOf(live));
 		onChange({ id: live.session.id, session: session ? { ...live.session } : null });
 	}
 
@@ -2095,7 +2102,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * at an earlier launch, so it is dropped: it would name another chip.
 	 */
 	function adoptedRecord(record: TerminalSession, from: AdoptedSession | null): TerminalSession {
-		const { restored: _earlier, phoneColumns: _lent, ...rest } = record;
+		const { restored: _earlier, phoneColumns: _lent, seen: _seen, ...rest } = record;
 		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(from?.name ? { name: from.name } : {}) };
 	}
 
@@ -2206,6 +2213,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				const real = lookup.state === "found" ? realPathOf(lookup.path) : null;
 				return { name: agent.name, agent: agentProgram(built.executable, real, agent.agent ?? null) };
 			});
+		},
+		see(id, kind) {
+			const live = sessions.get(id);
+			if (!live) return;
+			const next = withSeen(live.session, kind);
+			if (next !== live.session) changed(live, next);
 		},
 		rename(id, name) {
 			const live = sessions.get(id);

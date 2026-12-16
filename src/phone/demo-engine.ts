@@ -1,4 +1,6 @@
 import type { Engine } from "../shared/engine";
+import type { Repository } from "../shared/model";
+import type { MockEngine } from "../mainview/engine/mock";
 import type { PhoneEngine, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
 import { fromB64 } from "../shared/phone/secure-channel";
 import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
@@ -28,9 +30,33 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const shell = await engine.openTerminal(where(worktree.path));
 	if (agent.outcome !== "opened" || shell.outcome !== "opened") throw new Error("The demo could not open its sample sessions.");
 	await engine.renameTerminal(shell.session.id, "zsh");
+	await startSampleAgents(engine, agent.session.id, sampleRepositories, timber, worktree.path);
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
-	const { readTerminal, terminalSize, widenTerminal } = engine;
-	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal }), demoPush(), demoUploads(), demoLive());
+	const { readTerminal, terminalSize, widenTerminal, see } = engine;
+	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoLive());
+}
+
+/**
+ * The demo's agents (issue 815), so the summary at the top of Workspace shows all three counts: the Claude Code agent
+ * working, another that needs you in a second worktree of timber, and one that is done in api-server's own folder. Each
+ * is in a listed worktree. A sample that cannot start is left out, as the mock's own samples are.
+ */
+async function startSampleAgents(
+	engine: Pick<MockEngine, "openTerminal" | "agentStatus">, working: string, repositories: readonly Repository[], timber: Repository, shown: string,
+): Promise<void> {
+	engine.agentStatus(working, `state=working:msg=${btoa("Reading the issue")}`);
+	const other = timber.worktrees.find(each => !each.primary && each.path !== shown) ?? timber.worktrees[0];
+	const api = repositories.find(repository => repository.name === "api-server")?.worktrees[0];
+	const samples = [
+		{ worktree: other, agent: "Codex", name: "Tests", report: `state=blocked:kind=permission:msg=${btoa("approve Bash: bun run test")}` },
+		{ worktree: api, agent: "Claude Code", name: "Docs pass", report: `state=done:msg=${btoa("Turn complete")}` },
+	];
+	for (const sample of samples) {
+		if (sample.worktree === undefined) continue;
+		const owner = sample.worktree === api ? repositories.find(repository => repository.name === "api-server")!.path : timber.path;
+		const opened = await engine.openTerminal({ repository: owner, worktree: sample.worktree.path, cols: 80, rows: 24, agent: sample.agent, name: sample.name });
+		if (opened.outcome === "opened") engine.agentStatus(opened.session.id, sample.report);
+	}
 }
 
 /**
@@ -42,6 +68,8 @@ export function demoTerminals(
 	engine: Pick<Engine, "readTerminal"> & {
 		terminalSize(id: string): { cols: number; rows: number } | null;
 		widenTerminal(id: string, cols: number | null): void;
+		/** The mock's `see`: a session seen on a phone is read on every other screen too (issue 815). */
+		see(id: string): void;
 	},
 ): PhoneTerminals {
 	const listeners = new Set<(size: PhoneTerminalSize) => void>();
@@ -53,7 +81,7 @@ export function demoTerminals(
 			return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 		},
 		unsubscribeTerminal: () => undefined,
-		seeTerminal: () => undefined,
+		seeTerminal: id => engine.see(id),
 		widenTerminal(id, cols) {
 			const before = engine.terminalSize(id);
 			engine.widenTerminal(id, cols);

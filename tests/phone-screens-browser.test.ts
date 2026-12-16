@@ -215,6 +215,85 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await phone!.evaluate(`document.querySelector("[data-connection]").textContent`)).toBe("Live");
 	});
 
+	/** The demo's Workspace, with its sample agents shown. */
+	async function openDemo() {
+		const { origin } = startBridge({ handlers: EMPTY });
+		usePhone(await openPhonePage(`${origin}/`));
+		await onScreen("welcome");
+		await phone!.tap(".button-second");
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector("[data-agents-summary]")`, "the summary showed");
+	}
+	const countsShown = () => phone!.evaluate<string>(`document.querySelector("[data-agents-summary] .agents-counts").textContent`);
+
+	test("the demo shows the summary of its agents, a tap opens the session that needs you, and the page stays the window's height (issue 815)", async () => {
+		await openDemo();
+		expect(await countsShown()).toBe("1 needs you, 1 working, 1 done");
+		// Each count is in its state's color, from the desktop's classes.
+		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-agents-summary] .agents-count")].map(count => [count.dataset.count, count.className])`)).toEqual([
+			["needs-you", "agents-count status-needs-you"], ["working", "agents-count status-working"], ["done", "agents-count status-done"],
+		]);
+		// It is first in the list, above the banner, and the counts are a 44px button that says what a tap does.
+		expect(await phone!.evaluate(`(() => {
+			const children = [...document.querySelector(".workspace-list").children];
+			const summary = children.findIndex(child => child.dataset.agentsSummary);
+			const banner = children.findIndex(child => child.classList.contains("needs-you"));
+			return summary > -1 && banner > summary && children.slice(0, summary).every(child => child.classList.contains("pull"));
+		})()`)).toBe(true);
+		const button = await phone!.evaluate<{ height: number; label: string; waiting: string }>(`(() => {
+			const counts = document.querySelector("button.agents-counts");
+			return { height: counts.getBoundingClientRect().height, label: counts.getAttribute("aria-label"), waiting: counts.dataset.openWaiting };
+		})()`);
+		expect(button.height).toBeGreaterThanOrEqual(44);
+		expect(button.label).toContain("1 needs you, 1 working, 1 done");
+		expect(button.label).toContain("which needs you");
+		expect(await phone!.evaluate(`document.querySelector("button.needs-you").dataset.session`)).toBe(button.waiting);
+		// The page does not scroll, and the list reaches the bottom of the screen.
+		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
+		expect(await phone!.evaluate(`document.querySelector(".scroller").getBoundingClientRect().bottom === window.innerHeight`)).toBe(true);
+		// At the narrowest phone width the line still fits the width.
+		await phone!.resize(320);
+		expect(await phone!.evaluate(`document.querySelector("[data-agents-summary]").scrollWidth <= document.querySelector("[data-agents-summary]").clientWidth + 1`)).toBe(true);
+		await phone!.resize(390);
+		await phone!.tap("button.agents-counts");
+		await onScreen("terminal");
+		expect(await phone!.evaluate(`document.querySelector("[data-screen=terminal]").dataset.session`)).toBe(button.waiting);
+		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
+	});
+
+	test("Mark all read in the demo reads every finished agent, and the done count goes (issue 815)", async () => {
+		await openDemo();
+		expect(await phone!.evaluate(`document.querySelector("[data-mark-all-read]").getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+		await phone!.tap("[data-mark-all-read]");
+		await phone!.until(`document.querySelector("[data-agents-summary] .agents-counts").textContent === "1 needs you, 1 working"`, "the done count went");
+		// Nothing is left unread: the button goes with it, and the summary stays for the agents that run.
+		expect(await phone!.evaluate(`document.querySelector("[data-mark-all-read]")`)).toBeNull();
+		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
+	});
+
+	test("Mark read on the Sessions tab reads that session, which then says Done, seen in the quiet color (issue 815)", async () => {
+		await openDemo();
+		const { sampleRepositories } = await import("../src/mainview/engine/mock");
+		const api = sampleRepositories.find(repository => repository.name === "api-server")!;
+		await phone!.tap(`button[data-path="${api.worktrees[0]!.path}"]`);
+		await onScreen("worktree");
+		await phone!.until(`document.querySelector("[data-mark-read]")`, "Mark read showed");
+		// Beside the row's button, not inside it, and a 44px target.
+		expect(await phone!.evaluate(`(() => {
+			const mark = document.querySelector("[data-mark-read]");
+			const row = document.querySelector("button[data-session]");
+			return [row.contains(mark), mark.parentElement === row.parentElement, mark.getBoundingClientRect().height >= 44];
+		})()`)).toEqual([false, true, true]);
+		expect(await phone!.evaluate(`document.querySelector("button[data-session] .row-detail").textContent`)).toBe("Done");
+		await phone!.tap("[data-mark-read]");
+		await phone!.until(`!document.querySelector("[data-mark-read]") && document.querySelector("button[data-session] .row-detail").textContent === "Done, seen"`, "the row said it was read");
+		expect(await phone!.evaluate(`document.querySelector("button[data-session] .row-detail").className`)).toContain("seen-status");
+		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
+		await phone!.tap(`button[aria-label="Back to Workspace"]`);
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector("[data-agents-summary] .agents-counts").textContent === "1 needs you, 1 working"`, "the done count went");
+	});
+
 	test("a link that arrives during the demo leaves it: Confirm, then no sample rows remain, and the desktop's list shows", async () => {
 		const { link } = startBridge({ handlers: EMPTY });
 		const offer = link();

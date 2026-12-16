@@ -1,4 +1,4 @@
-import { type ShownStatus, type ShownStatusKind, alertStatus, hasStatusMark, shownStatus } from "../shared/session-status";
+import { type ShownStatus, type ShownStatusKind, alertStatus, canBeSeen, hasStatusMark, shownStatus } from "../shared/session-status";
 import type { TerminalSession } from "../shared/terminal";
 
 /**
@@ -11,42 +11,37 @@ import type { TerminalSession } from "../shared/terminal";
  * waits on the person. A new state from the agent starts unseen again: the
  * mark is kept only while the session stays in the state it was seen in. A
  * new report in the same state, such as Done with a new message, stays seen.
- * Seen lives in the window only and does not survive a restart.
+ * The main process keeps the mark too (`TerminalSession.seen`, issue 815), so
+ * a status seen on a phone is seen here, and the other way round, and the
+ * window forgets nothing when it reloads. It does not survive a restart of
+ * the app.
  */
 
 /** The session id and the state it was seen in. */
 export type SeenStatuses = Readonly<Record<string, ShownStatusKind>>;
 
-/** The states that turn quiet once seen. */
-export const SEEABLE_KINDS: readonly ShownStatusKind[] = ["done", "error", "crashed"];
-
-export function canBeSeen(kind: ShownStatusKind): boolean {
-	return SEEABLE_KINDS.includes(kind);
-}
-
 /**
  * The seen statuses after a change, from the sessions and the session on
  * screen in a focused window, or null when none is. A session that left the
  * state it was seen in, or is gone, is forgotten; the one on screen is seen
- * when its state can be. Answers the same object when nothing changed.
+ * when its state can be; one the main process says was seen (`seen`, set on a
+ * phone) is seen in the state it shows. Answers the same object when nothing
+ * changed.
  */
 export function withSeenStatuses(seen: SeenStatuses, terminals: readonly TerminalSession[], onScreen: string | null): SeenStatuses {
-	const next: Record<string, ShownStatusKind> = {};
-	let changed = false;
-	for (const [id, kind] of Object.entries(seen)) {
-		const session = terminals.find(candidate => candidate.id === id);
-		if (session && shownStatus(session).kind === kind) next[id] = kind;
-		else changed = true;
-	}
-	if (onScreen !== null && next[onScreen] === undefined) {
-		const session = terminals.find(candidate => candidate.id === onScreen);
-		const kind = session ? shownStatus(session).kind : null;
-		if (kind !== null && canBeSeen(kind)) {
-			next[onScreen] = kind;
-			changed = true;
-		}
-	}
-	return changed ? next : seen;
+	const shown = new Map(terminals.map(session => [session.id, shownStatus(session).kind]));
+	const before = Object.entries(seen);
+	const kept = before.filter(([id, kind]) => shown.get(id) === kind);
+	// Every mark is the state its session shows now, so a mark from the main process never changes one that is kept.
+	const next: Record<string, ShownStatusKind> = { ...Object.fromEntries(kept), ...seenIn(terminals) };
+	const here = onScreen === null ? undefined : shown.get(onScreen);
+	if (onScreen !== null && here !== undefined && canBeSeen(here)) next[onScreen] = here;
+	return kept.length === before.length && Object.keys(next).length === kept.length ? seen : next;
+}
+
+/** The statuses the main process says were seen (`TerminalSession.seen`): what a phone shows quiet, since it keeps no seen state of its own. */
+export function seenIn(sessions: readonly TerminalSession[]): SeenStatuses {
+	return Object.fromEntries(sessions.flatMap(session => session.seen !== undefined && shownStatus(session).kind === session.seen ? [[session.id, session.seen] as const] : []));
 }
 
 /** Whether a session's status as shown now was seen. */

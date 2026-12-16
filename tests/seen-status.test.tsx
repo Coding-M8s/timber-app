@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { paletteEntries } from "../src/mainview/palette";
-import { SEEABLE_KINDS, canBeSeen, isSeen, unseenStatuses, withSeenStatuses } from "../src/mainview/seen-status";
+import { SEEABLE_KINDS, canBeSeen, countStatuses, summaryParts, withRecordChange, withSeen, withoutStaleSeen } from "../src/shared/session-status";
+import { isSeen, seenIn, unseenStatuses, withSeenStatuses } from "../src/mainview/seen-status";
 import { onScreen, sessionShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeRowSessions, describeSessionChip } from "../src/mainview/terminal-format";
@@ -92,6 +93,47 @@ describe("seen statuses", () => {
 		const child = { id: "review", ...blocked };
 		const agent = session("a", { status: done, children: [child] });
 		expect(summarizeStatuses(unseenStatuses([agent], { a: "done" }))).toBe("1 needs you");
+	});
+
+	test("a mark the main process set (`seen`) is seen in the state it shows, and a stale one is not", () => {
+		const marked = session("a", { status: done, seen: "done" });
+		expect(withSeenStatuses({}, [marked], null)).toEqual({ a: "done" });
+		expect(withSeenStatuses({}, [session("a", { status: failed, seen: "done" })], null)).toEqual({});
+		expect(seenIn([marked, session("b", { status: done }), session("c", { status: working, seen: "done" })])).toEqual({ a: "done" });
+		// Adopted, so it stays after the mark is gone from the record, until the state changes.
+		const adopted = withSeenStatuses({}, [marked], null);
+		expect(withSeenStatuses(adopted, [session("a", { status: done })], null)).toBe(adopted);
+		expect(isSeen(seenIn([marked]), marked)).toBe(true);
+	});
+
+	test("the main process's rules: a seen mark is dropped on leaving the state it was seen in, and set only for a state that can be seen", () => {
+		const marked = session("a", { status: done, seen: "done" });
+		expect(withoutStaleSeen(marked)).toBe(marked);
+		expect(withoutStaleSeen(session("a", { status: working, seen: "done" }))).toEqual(session("a", { status: working }));
+		expect("seen" in withoutStaleSeen(session("a", { status: failed, seen: "done" }))).toBe(false);
+		// Combined with the working time: a record that starts working loses `seen` and gains `workingSince`.
+		const next = withRecordChange(marked, { ...marked, status: working }, 1000);
+		expect(next.seen).toBeUndefined();
+		expect(next.workingSince).toBe(1000);
+		expect(withRecordChange(null, marked, 1000)).toBe(marked);
+		const plain = session("a", { status: done });
+		expect(withSeen(plain)).toEqual(marked);
+		expect(withSeen(plain, "done")).toEqual(marked);
+		// A kind that is not the one shown, a state that cannot be seen, and one seen already answer the same object.
+		expect(withSeen(plain, "error")).toBe(plain);
+		const busy = session("a", { status: working });
+		expect(withSeen(busy)).toBe(busy);
+		const unseeable = session("a", { status: blocked });
+		expect(withSeen(unseeable)).toBe(unseeable);
+		expect(withSeen(marked)).toBe(marked);
+		expect(withSeen(crashed("a"), "crashed")).toMatchObject({ seen: "crashed" });
+	});
+
+	test("the counts of a summary, and their words", () => {
+		const counts = countStatuses([{ kind: "working", progress: null }, { kind: "done" }, { kind: "needs-you", reason: null }, { kind: "working", progress: 3 }, { kind: "stopped" }]);
+		expect(counts).toEqual([{ kind: "needs-you", count: 1 }, { kind: "working", count: 2 }, { kind: "done", count: 1 }]);
+		expect(summaryParts(counts).map(part => part.words)).toEqual(["1 needs you", "2 working", "1 done"]);
+		expect(summarizeStatuses([{ kind: "working", progress: null }, { kind: "done" }])).toBe("1 working, 1 done");
 	});
 
 	test("words: the row's mark and the chip say seen", () => {
@@ -194,6 +236,60 @@ describe("seen statuses in the app, on the mock engine", () => {
 		await store.closeTerminal(codex.id);
 		await settle();
 		expect(store.getState().seenStatuses).toEqual({});
+	});
+
+	test("a session seen on screen tells the main process once, with the state it was seen in (issue 815)", async () => {
+		const { engine, store, codex, report } = await started();
+		const told: Array<{ id: string; kind: string }> = [];
+		const original = engine.statusSeen;
+		engine.statusSeen = seen => {
+			told.push(seen);
+			original(seen);
+		};
+		await report(codex.id, "state=done");
+		expect(told).toEqual([]);
+		store.select(featureId);
+		await settle();
+		expect(told).toEqual([{ id: codex.id, kind: "done" }]);
+		// The mock engine marked it, and announced that: nothing is sent again, whatever else changes.
+		expect(store.getState().terminals.find(each => each.id === codex.id)!.seen).toBe("done");
+		await report(codex.id, "state=done:msg=bW9yZQ==");
+		store.select(primaryId);
+		await settle();
+		store.select(featureId);
+		await settle();
+		expect(told).toHaveLength(1);
+		// A new Done after working is seen again, and told again.
+		await report(codex.id, "state=working");
+		await report(codex.id, "state=error");
+		expect(told).toEqual([{ id: codex.id, kind: "done" }, { id: codex.id, kind: "error" }]);
+	});
+
+	test("a session a phone read is seen here, and the window does not tell it back (issue 815)", async () => {
+		const { engine, store, codex, report } = await started();
+		const told: unknown[] = [];
+		const original = engine.statusSeen;
+		engine.statusSeen = seen => {
+			told.push(seen);
+			original(seen);
+		};
+		await report(codex.id, "state=done");
+		expect(seen(store, codex.id)).toBe(false);
+		engine.see(codex.id);
+		await settle();
+		expect(seen(store, codex.id)).toBe(true);
+		expect(store.getState().seenStatuses).toEqual({ [codex.id]: "done" });
+		// It leaves the order to visit, since it is read, and it stays quiet in the sidebar.
+		expect(store.getState().finishedOrder).toEqual([]);
+		expect(render()).toMatch(/row-agent status-done[^"]* seen/);
+		// Visiting it now tells nothing: the main process knows already.
+		store.select(featureId);
+		await settle();
+		expect(told).toEqual([]);
+
+		function render() {
+			return renderToStaticMarkup(<App store={store} />);
+		}
 	});
 
 	test("another tab on screen marks nothing", async () => {

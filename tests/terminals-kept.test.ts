@@ -440,6 +440,32 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(resizes.at(-1)).toEqual([id, 90, 30]);
 	});
 
+	test("a seen mark is the app's own: the host's copy never has it, and a session taken over after a crash has none (issue 815)", async () => {
+		const { port, datas, records } = fakeHost();
+		const run = start({ host: port, keepSessions: async () => true });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const { id } = opened.session;
+		datas.get(id)!("\x1b]7501;state=done\x07");
+		expect(await until(() => run.list()[0]!.status?.state === "done")).toBe(true);
+		run.see(id);
+		expect(run.list()[0]!.seen).toBe("done");
+		expect(records.length).toBeGreaterThan(0);
+		expect(records.every(record => !("seen" in record.session))).toBe(true);
+		const taken = fakeHost();
+		const second = start({ host: taken.port });
+		const held: KeptSession = {
+			id, pid: 7, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: { id, kind: "terminal", name: "Terminal", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status: null, children: [], kept: true, seen: "done" },
+			cols: 80, rows: 24,
+			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string };
+		const [adopted] = second.adopt([held], () => null);
+		expect(adopted!.seen).toBeUndefined();
+		expect(second.list()[0]!.seen).toBeUndefined();
+		expect(taken.records.every(record => !("seen" in record.session))).toBe(true);
+	});
+
 	test("a session taken over after a crash drops lent columns its record carried, and the window's first fit repairs the width", async () => {
 		const { port, records, resizes } = fakeHost();
 		const run = start({ host: port });

@@ -88,7 +88,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   chip came to show in the focused window, or a phone showed it. Its
   notification then goes from the desktop and every phone until the session's
   status moves again. `seen` in src/shared/status-notices.ts. Not a seen
-  review round, which is kept with the settings.
+  review round, which is kept with the settings. Also the state a finished
+  session was read in (issue 815): a Done, Error, or crash the person saw on the
+  desktop or marked read on a phone, `TerminalSession.seen`, which draws quiet
+  everywhere until the state changes. Needs you is never read; a restart of
+  the app forgets it.
 - **Session, chip.** A session is one process in a pseudo terminal in a
   worktree: a terminal, an agent, Timber, an editor, or a multiplexer. Its
   chip is its tab in the Workspace panes, and the docs often say "chip" for

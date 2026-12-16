@@ -245,6 +245,17 @@ const PAIRS: readonly Pair[] = [
 	{ what: "a folded repository's summary when an agent failed", color: "error", on: "bgApp", kind: "text" },
 	{ what: "a folded repository's summary when its agents are idle, and its name", color: "text3", on: "bgApp", kind: "text" },
 	{ what: "the pressed repository name, chevron, and summary", color: "text", on: "line", kind: "text" },
+	// The agents summary above the banner, and reading sessions (issue 815): counts in their state's color on bgApp, the buttons on bgApp or the surface, pressed on the line fill.
+	{ what: "the agents summary's working count", color: "ahead", on: "bgApp", kind: "text" },
+	{ what: "the agents summary's needs you count", color: "behind", on: "bgApp", kind: "text" },
+	{ what: "the agents summary's done count", color: "untracked", on: "bgApp", kind: "text" },
+	{ what: "the agents summary's error and crashed counts", color: "error", on: "bgApp", kind: "text" },
+	{ what: "the agents summary's idle count", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "Mark all read, and the commas between the counts", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "Mark all read while pressed", color: "text", on: "line", kind: "text" },
+	{ what: "Mark read beside a session's row", color: "text2", on: "surface", kind: "text" },
+	{ what: "Mark read while pressed", color: "text", on: "line", kind: "text" },
+	{ what: "a read session's status, such as Done, seen", color: "text3", on: "surface", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];

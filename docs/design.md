@@ -1264,6 +1264,9 @@ change them here first when they change.
   rule, which looks at the worktree: a second agent whose chip never showed
   stays unseen. Needs you is never seen, because the agent still waits. A
   new state from the agent, such as Working then Done again, starts unseen.
+  Seen is also set by reading the session on a phone (Mark read, Mark all read,
+  or its Terminal screen, issue 815), and a session seen here is read on every
+  phone: the main process keeps the mark, so a window reload does not lose it.
   Seen lasts until the app restarts.
 - A collapsed repository header sums up its agents' unseen states, such as
   "1 needs you, 2 working", Needs you first, so "1 done" drops out once
@@ -4245,7 +4248,19 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   not grow the 28px header), and the
   connection on the right, "Live" with a green dot while connected, since changes come in as
   they happen (issue 452; it read "Encrypted" after secure pairing, #451,
-  and Confirm still says the connection is encrypted). While a session needs you, a banner sits above
+  and Confirm still says the connection is encrypted). First in the list, while an
+  agent runs and there is something to count (issue 815), a line sums up the agents in
+  every listed worktree, folded repositories included, in 14px with 16px sides as the
+  banner has: "1 needs you, 2 working, 1 done", the desktop's words, each count in its
+  state's color (`status-<kind>`), separated by commas in `text2`. While the banner
+  has a session to open, the counts are one button at least 44px tall that opens that
+  session's Terminal screen, with a label that says the counts and that a tap opens it;
+  otherwise they are plain text. At the line's end, while any of those sessions is
+  unread (a Done, Error, or crash nobody has seen), "Mark all read" in `text2`,
+  underlined, a 44px target, reads them all; off, with the reason as its title, while
+  the phone is not connected. A read Done drops out of the counts as on the desktop;
+  the line is hidden when nothing is left to count or no agent runs, and at 320px it
+  wraps. It updates as sessions change. While a session needs you, a banner sits below it, above
   the repositories: a 1px `behind` outline with 12px corners, a 10px amber
   dot, "**name** in worktree needs you", "+n more" when others wait too, and
   "Open" on the right in 13px `behind`. It names the session that has waited
@@ -4373,9 +4388,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
   and a `text3` chevron on the right: tapping the row opens the session on
   the Terminal screen (issue 450). Each row has an x beside its chevron that
-  closes the session (issue 813). After the rows, a "Start a session" group
-  heading and the rows "Open a shell", "Run setup", and "Start <name>"
-  for each saved agent (issues 807 and 813). After a session open on the phone is
+  closes the session (issue 813). A Done, Error, or crash nobody has seen has a
+  "Mark read" button between the row and the x (issue 815: not inside the row, a
+  44px target, `text2`, underlined, off while not connected); once read, on any
+  device, the row says "Done, seen" in `text3`, the desktop's words. After the
+  rows, a "Start a session" group heading and the rows "Open a shell", "Run
+  setup", and "Start <name>" for each saved agent (issues 807 and 813). After a
+  session open on the phone is
   closed, on the desktop or from another phone, the list says "The session
   was closed." above the rows. An agent's icon is its
   mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the

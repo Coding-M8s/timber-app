@@ -1393,6 +1393,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			forcePushSeen: ({ repository, branch, at }) => {
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
 			},
+			statusSeen: ({ id, kind }) => terminals.see(id, kind),
 			reviewSeen: ({ repository, branch, round }) => {
 				if (reviewsSeen.see(repository, branch, round)) refreshPolicy.changed(repository);
 			},
@@ -1528,7 +1529,11 @@ function startPhoneBridgeNow(): void {
 		},
 		log: text => console.log(text),
 		pairing: phonePairing,
-		onSeen: session => seeSession(session),
+		onSeen: session => {
+			seeSession(session);
+			// Read on a phone is read on the desktop and on every other phone (issue 815).
+			terminals.see(session);
+		},
 		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
 		uploads: phoneUploads,
 		edits: worktreeEdits,
