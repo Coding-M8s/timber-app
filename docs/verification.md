@@ -16481,3 +16481,19 @@ Run on Linux x64 with Bun 1.4.5, against the mock engine only:
 - Not tried: a real Bitbucket repository. The Timber that reports
   `viewerIsAuthor` there (Coding-M8s/timber#321) is not released yet; with
   Timber 0.5.2 or older, Done keeps the review on Bitbucket, as before.
+
+## Arena sessions get their own module (issue 801)
+
+Run on Linux x64 with Bun 1.4.5, against the mock engine and fake hosts only:
+
+- `bun run test tests/repository-reads.test.ts tests/arena-sessions.test.ts
+  tests/arenas-view.test.tsx tests/backups-store.test.tsx`: 113 pass, 0 fail.
+- The 31 store test files that use arenas, pull requests, fetch triggers,
+  saved chips, or Retry (`createAppStore` files matching those words): 808
+  pass, 0 fail, before the review fixes.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: no introduced issues.
+- Mutation check: selecting a moved winner that was not selected fails
+  `tests/arena-sessions.test.ts`.
+- Not tried: the desktop app, macOS, Windows, and the full suite.

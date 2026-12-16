@@ -13,11 +13,11 @@ import { createWorktreeDialogController } from "../src/mainview/components/workt
 import type { WorktreeDialogMode } from "../src/mainview/components/worktree-modes/mode";
 import { createSubmission } from "../src/mainview/store/submission";
 import type { SubmissionState } from "../src/mainview/store/submission";
-import { createMockEngine, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleRepositories, sampleStatesRepository, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { sampleArenaTools } from "../src/mainview/engine/mock-arenas";
 import { createAppStore } from "../src/mainview/store/store";
 import { type ArenaList, type InspectedAttempt, offeredArenaTools } from "../src/shared/arenas";
-import type { Worktree } from "../src/shared/model";
+import type { TimberStatus, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
 import { manualClock } from "./support/clock";
 import { describeElapsed } from "../src/mainview/elapsed-format";
@@ -458,15 +458,6 @@ describe("creating an arena from the app", () => {
 		expect(await engine.listArenaTools(BILLING)).toEqual({ state: "older" });
 	});
 
-	test("a create that stopped starts no agent", async () => {
-		const { store, engine } = await startedStore();
-		engine.endArenaCommands("setup-fails");
-		const result = await store.newArena({ repository: TIMBER, name: "broken", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await settle();
-		expect(result).toMatchObject({ outcome: "failed", arena: { name: "broken", failure: { stage: "setup" } } });
-		expect(store.getState().terminals.filter(session => session.path.includes("arena-broken"))).toEqual([]);
-	});
-
 	test("with the repository's agent set not to start by itself, every attempt is made, no agent starts, and each offers Start agent (issue 781)", async () => {
 		const { store, engine } = await startedStore();
 		engine.setTimberConfig(TIMBER, { agent: { command: "claude", args: [], enabled: false } });
@@ -479,34 +470,6 @@ describe("creating an arena from the app", () => {
 		store.showArena(TIMBER, "quiet");
 		await settle();
 		expect(render(store).match(/>Start agent</g)).toHaveLength(2);
-	});
-
-	test("with settings that cannot be read, or the agent on, the agents start as before", async () => {
-		for (const setUp of [
-			(engine: ReturnType<typeof createMockEngine>) => engine.breakTimberConfig(TIMBER, "Timber could not read its settings."),
-			(engine: ReturnType<typeof createMockEngine>) => engine.setTimberConfig(TIMBER, { agent: { command: "claude", args: [], enabled: true } }),
-		]) {
-			const { store, engine } = await startedStore();
-			setUp(engine);
-			const result = await store.newArena({ repository: TIMBER, name: "loud", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-			await settle();
-			expect(result).toMatchObject({ outcome: "created", agentsStart: true });
-			expect(store.getState().terminals.filter(session => session.path.includes("arena-loud")).map(session => session.name)).toEqual(["codex-1", "codex-2"]);
-		}
-	});
-
-	test("answers once the attempts exist, and their agents start after, in the background", async () => {
-		const { store, engine } = await startedStore();
-		const { openTerminal } = engine;
-		let release = () => {};
-		const held = new Promise<void>(resolve => (release = resolve));
-		engine.openTerminal = async request => (await held, openTerminal(request));
-		const result = await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		expect(result).toMatchObject({ outcome: "created", agentsStart: true });
-		expect(store.getState().terminals.filter(session => session.path.includes("arena-demo"))).toEqual([]);
-		release();
-		await settle();
-		expect(store.getState().terminals.filter(session => session.path.includes("arena-demo")).map(session => session.name)).toEqual(["codex-1", "codex-2"]);
 	});
 
 	test("an attempt whose agent was started with Start agent meanwhile gets no second one", async () => {
@@ -522,43 +485,35 @@ describe("creating an arena from the app", () => {
 		expect(store.getState().terminals.filter(session => session.path.includes("arena-demo")).map(session => session.name).sort()).toEqual(["codex-1", "codex-2"]);
 	});
 
-	test("an agent that does not start in the background says so in a toast, one for all of them", async () => {
-		const { store, engine } = await startedStore();
-		const { openTerminal } = engine;
-		engine.openTerminal = async request => {
-			if (request.arenaAttempt?.attempt === "codex-2") throw new Error("gone");
-			return openTerminal(request);
-		};
-		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await settle();
-		expect(store.getState().terminals.filter(session => session.path.includes("arena-demo")).map(session => session.name)).toEqual(["codex-1"]);
-		expect(store.getState().toasts.map(toast => toast.text)).toContain("The agent of codex-2 did not start in arena demo. Start each again with Start agent to see why.");
-
-		// A tool that is not found, answered rather than thrown, fails every attempt: one toast names them all.
-		engine.openTerminal = async request => request.arenaAttempt ? { outcome: "not-found", message: "codex is not on the PATH.", command: "codex", executable: "codex" } : openTerminal(request);
-		await store.newArena({ repository: TIMBER, name: "lost", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await settle();
-		expect(store.getState().toasts.map(toast => toast.text).filter(text => text.includes("arena lost"))).toEqual(["The agents of codex-1, codex-2 did not start in arena lost. Start each again with Start agent to see why."]);
-	});
-
-	test("a shell opened in an attempt meanwhile does not keep its agent from starting", async () => {
-		const { store, engine } = await startedStore();
-		const { openTerminal } = engine;
-		let release = () => {};
-		const held = new Promise<void>(resolve => (release = resolve));
-		engine.openTerminal = async request => (request.arenaAttempt ? await held : undefined, openTerminal(request));
-		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await store.openTerminal({ repository: TIMBER, worktree: "/work/timber-worktrees/arena-demo-codex-2", cols: 80, rows: 24 });
-		release();
-		await settle();
-		const sessions = store.getState().terminals.filter(session => session.path.includes("arena-demo-codex-2"));
-		expect(sessions.map(session => session.kind).sort()).toEqual(["agent", "terminal"]);
-	});
-
 	test("a repository whose Timber has no arenas offers none", async () => {
 		const { store } = await startedStore();
 		expect(store.getState().arenas[BILLING]).toEqual({ state: "unsupported" });
 		expect(arenasUnavailable(store.getState().arenas[BILLING])).toContain("no arenas for apps");
+	});
+});
+
+describe("the store reads arenas", () => {
+	test("when a repository is listed, after a change of it, on Refresh, and again from another Timber found by Retry", async () => {
+		let timber: TimberStatus = sampleTimberStatuses.ready;
+		const engine = createMockEngine([...sampleRepositories, sampleStatesRepository], () => timber);
+		const reads: string[] = [];
+		const { listArenas } = engine;
+		engine.listArenas = path => (reads.push(path), listArenas(path));
+		const { store, clock } = await startedStore(engine);
+		expect(reads.filter(path => path === TIMBER)).toHaveLength(1);
+		expect(store.getState().arenas[TIMBER]?.state).toBe("listed");
+		engine.announceChange(TIMBER);
+		await settle();
+		expect(reads.filter(path => path === TIMBER)).toHaveLength(2);
+		clock.advance(15_000);
+		await store.refresh();
+		await settle();
+		expect(reads.filter(path => path === TIMBER)).toHaveLength(3);
+		timber = { ...sampleTimberStatuses.ready, path: "/opt/timber/bin/timber" };
+		await store.retryTimber();
+		await settle();
+		expect(reads.filter(path => path === TIMBER)).toHaveLength(4);
+		expect(store.getState().arenas[TIMBER]?.state).toBe("listed");
 	});
 });
 
@@ -732,74 +687,6 @@ describe("comparing and keeping an attempt", () => {
 		expect(list?.state === "listed" && list.arenas[0]!.outcome === "read" && list.arenas[0]!.attempts.find(attempt => attempt.label === "codex-1")).toMatchObject({ branch: "demo", path: newPath });
 		// In the sidebar it is one plain worktree now, with no arena header to start an attempt's agent from.
 		expect(render(store)).not.toContain("Arena demo");
-	});
-
-	test("with --take-name, when the arenas cannot be read again, the sessions still start in the folder the pick named", async () => {
-		const { store, engine } = await startedStore();
-		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await settle();
-		const { pickArena } = engine;
-		engine.pickArena = async request => {
-			const result = await pickArena(request);
-			engine.listArenas = async () => ({ state: "failed", message: "Timber did not answer." });
-			return result;
-		};
-		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
-		await settle();
-		expect(picked.outcome).toBe("picked");
-		const newPath = "/work/timber-worktrees/demo";
-		const running = store.getState().terminals.filter(session => session.state.kind === "running" && session.path.includes("timber-worktrees"));
-		// The attempt's agent comes back typed into a Terminal chip, in its conversation.
-		expect(running.map(session => session.path)).toEqual([newPath]);
-		expect(store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.some(entry => entry.path.includes("arena-demo"))).toBe(false);
-	});
-
-	test("with --take-name, a Timber that turns out to lack it refuses before running, and the winner's sessions start again where they were", async () => {
-		const { store, engine } = await startedStore();
-		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await settle();
-		const winnerPath = "/work/timber-worktrees/arena-demo-codex-1";
-		engine.setArenaTakesName(false);
-		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
-		await settle();
-		expect(picked).toMatchObject({ outcome: "failed", ran: false, failure: { diagnostic: "The Timber found cannot give codex-1 the arena's name. Update Timber, then keep codex-1 again. Nothing was run." } });
-		const running = store.getState().terminals.filter(session => session.state.kind === "running" && session.path.includes("arena-demo"));
-		// The winner's agent came back where it was, typed into a Terminal chip; the other attempt's never stopped.
-		expect(running.map(session => session.path).sort()).toEqual([winnerPath, "/work/timber-worktrees/arena-demo-codex-2"]);
-		expect(store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.some(entry => entry.path === winnerPath)).toBe(true);
-	});
-
-	test("with --take-name, a taken name stops the pick, and the winner's sessions start again where they were", async () => {
-		const { store } = await startedStore();
-		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await settle();
-		const winnerPath = "/work/timber-worktrees/arena-demo-codex-1";
-		// A worktree already on the branch the winner would take.
-		await store.newWorktree({ repository: TIMBER, name: "demo", base: null });
-		await settle();
-		expect(store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.some(entry => entry.branch === "demo")).toBe(true);
-		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
-		await settle();
-		expect(picked).toMatchObject({ outcome: "failed", ran: true, pick: null, failure: { diagnostic: expect.stringContaining("Branch demo already exists") } });
-		const running = store.getState().terminals.filter(session => session.state.kind === "running" && session.path === winnerPath);
-		expect(running.map(session => session.name)).toHaveLength(1);
-	});
-
-	test("with --take-name, a session that cannot sleep stops the pick before Timber runs, and nothing changes", async () => {
-		const { store, engine } = await startedStore();
-		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		await settle();
-		let picks = 0;
-		const { pickArena } = engine;
-		engine.pickArena = request => (picks++, pickArena(request));
-		engine.sleepSessions = async request => request.sessions.map(id => ({ id, outcome: "kept", reason: "A program runs in it that Timber could not bring back." }));
-		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
-		expect(picked).toEqual({
-			outcome: "failed", ran: false, pick: null,
-			failure: { command: null, diagnostic: "These sessions in codex-1 cannot stop now and start again in the new folder: codex-1 (A program runs in it that Timber could not bring back.). Close them, then keep codex-1 again. Nothing was run.", output: null },
-		});
-		expect(picks).toBe(0);
-		expect(store.getState().terminals.filter(session => session.state.kind === "running" && session.path.includes("arena-demo")).map(session => session.name)).toEqual(["codex-1", "codex-2"]);
 	});
 });
 

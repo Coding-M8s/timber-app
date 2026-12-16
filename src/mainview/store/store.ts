@@ -66,7 +66,7 @@ import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { IssueLookup } from "../../shared/issues";
 import type { BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
-import { type ArenaCreation, type ArenaList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
+import type { NewArenaRequest, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
@@ -109,7 +109,6 @@ import { describeHandoffNotListed, handoffSession, handoffSessions } from "../ha
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import { requestedWorkflowAgentLabel } from "../agent-format";
 import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackground, sessionAgentLabel, setupExitOf, setupWaitReason } from "../setup-format";
-import { describeArenaAgentsNotStarted } from "../arena-format";
 import { type SetupWait, agentStartsByItself, readEffectiveWith, setupWaitOf, waitsForSetup } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
 import { wantTerminalFocus } from "../terminal-focus";
@@ -129,6 +128,8 @@ import { createReviewTabs } from "./review-tabs";
 import { createReviewLinks } from "./review-links";
 import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
 import { createFileViewer } from "./file-viewer";
+import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
+import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsks } from "./repository-reads";
 import { closedDocIn, closedDocsIn, withoutDocIn } from "./doc-tabs";
 import { focusedTabs, visibleTabs as visiblePaneTabs } from "./panes";
 import { subscribeLayouts } from "../tiling/layout-state";
@@ -152,7 +153,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import { boardShown, onScreen, sessionShown, workspaceShown } from "../on-screen";
@@ -166,9 +167,6 @@ export interface RunChopOptions {
 	/** Text the person edited for this run, typed or sent in place of the chop's once. */
 	text?: string;
 }
-
-/** How `newArena` ended: Timber's result, and whether the attempts' agents start (false after a failure). */
-export type NewArenaOutcome = NewArenaResult & { agentsStart: boolean };
 
 /** What `sendRebaseConflicts` sends, from the Send dialog. */
 export interface RebaseConflictsSend {
@@ -1554,9 +1552,6 @@ function notHeardFailure(what: string, error: unknown, then = ""): TimberFailure
  */
 export const BACKUP_READ_SPACING_MS = 15_000;
 
-/** As `BACKUP_READ_SPACING_MS`, for arenas: listing them asks Git about every attempt. */
-export const ARENA_READ_SPACING_MS = 15_000;
-
 /**
  * A push seen in a read, or an agent's turn that ended, fetches its
  * repository, so a new pull request shows soon (issue 495). Such fetches of
@@ -2255,7 +2250,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			forgetGoneReviews();
 			catchUpPullRequests();
 			catchUpBackups();
-			catchUpArenas();
+			arenaSessions.catchUp();
 			catchUpAgentParents();
 			restoreOnce();
 			fetchIfPushed(shownBefore, repositories);
@@ -2269,40 +2264,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}));
 
-	/**
-	 * Reads of one kind of answer that each listed repository has, such as its
-	 * pull requests. A repository is read only while Timber is ready and it is
-	 * listed and available, and what it answered is dropped when it left the
-	 * list meanwhile. `answers` gives what is on screen, and `forget` keeps
-	 * only some of it.
-	 */
+	/** Reads of one kind of answer per listed repository (see ./repository-reads.ts). */
 	function repositoryReads<Answer>(answers: () => Readonly<Record<string, Answer>>, forget: (kept: Readonly<Record<string, Answer>>) => void) {
-		const reading = new Set<string>();
-		return {
-			/** Ask for the repository's answer, and hand it to `keep` unless the repository left the list. */
-			async read(path: string, ask: () => Promise<Answer>, keep: (answer: Answer) => void): Promise<void> {
-				if (!timberReady(state) || !state.repositories.some(repository => repository.path === path && repository.available)) return;
-				let answer: Answer;
-				reading.add(path);
-				try {
-					answer = await ask();
-				} finally {
-					reading.delete(path);
-				}
-				// A repository that left the list meanwhile keeps nothing.
-				if (state.repositories.some(repository => repository.path === path)) keep(answer);
-			},
-			/** Forget the answers of repositories no longer listed, and read every one that has none yet. */
-			catchUp(refresh: (path: string) => Promise<void>): void {
-				const listed = new Set(state.repositories.map(repository => repository.path));
-				const kept = keepEntries(answers(), path => listed.has(path));
-				if (kept !== answers()) forget(kept);
-				for (const repository of state.repositories) {
-					// One that is being read for the first time is not asked again.
-					if (repository.available && !(repository.path in answers()) && !reading.has(repository.path)) void refresh(repository.path);
-				}
-			},
-		};
+		return sharedRepositoryReads(() => state, answers, forget);
 	}
 
 	/*
@@ -2377,30 +2341,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 	});
 
-	/**
-	 * Asks of one kind, per repository, at least `milliseconds` apart: the
-	 * first runs at once, and those that come meanwhile become one more when
-	 * the time is up. `allowed` is checked for each, the last one too.
-	 */
+	/** Asks of one kind, per repository, spaced out on the store's clock (see ./repository-reads.ts). */
 	function spacedAsks(milliseconds: number, allowed: (path: string) => boolean, ask: (path: string) => void): (path: string) => void {
-		/** Repositories whose spacing is running, and whether an ask came meanwhile. */
-		const spacing = new Map<string, { asked: boolean }>();
-		const request = (path: string): void => {
-			if (!allowed(path)) return;
-			const running = spacing.get(path);
-			if (running) {
-				running.asked = true;
-				return;
-			}
-			const started = { asked: false };
-			spacing.set(path, started);
-			schedule(() => {
-				spacing.delete(path);
-				if (started.asked) request(path);
-			}, milliseconds);
-			ask(path);
-		};
-		return request;
+		return sharedSpacedAsks(schedule, milliseconds, allowed, ask);
 	}
 
 	const requestBackups = spacedAsks(BACKUP_READ_SPACING_MS, path => state.backups[path]?.state !== "unsupported", path => void refreshBackups(path));
@@ -2411,22 +2354,29 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/*
-	 * Arenas are read as backups are: when a repository is first listed, on
-	 * Refresh, right after a create or pick, and after a change of the
-	 * repository, spaced out (see `ARENA_READ_SPACING_MS`). A Timber with no
-	 * arenas for apps is asked again only on Refresh or when another Timber is
-	 * found. Reads of one repository never overlap.
+	 * Arenas: their reads, creating one and starting its agents, and keeping
+	 * one attempt with the winner's sessions asleep while it moves (see
+	 * ./arena-sessions.ts). Host functions are called late, as some are
+	 * defined further down.
 	 */
-	const arenaReads = repositoryReads<ArenaList>(() => state.arenas, arenas => update({ arenas }));
-	let arenaGeneration = 0;
-	const refreshArenas = mergeOverlapping<string>(path => {
-		const generation = arenaGeneration;
-		return arenaReads.read(path, () => engine.listArenas(path), answer => {
-			if (generation !== arenaGeneration) return void refreshArenas(path);
-			update({ arenas: { ...state.arenas, [path]: answer } });
-		});
+	const arenaSessions = createArenaSessions({
+		engine,
+		state: () => state,
+		onScreen: () => onScreen(state),
+		update: patch => update(patch),
+		schedule,
+		select: worktreeId => select(worktreeId),
+		showWorkspace: () => update({ tab: "workspace" }),
+		showToast: (text, problem) => showToast(text, problem),
+		reloadOne: path => reloadOne(path),
+		tagCreated: (repository, paths, tag) => tagCreated(repository, paths, tag),
+		openTerminal: request => openTerminal(request),
+		closeTerminal: id => closeTerminal(id),
+		terminalTurn: request => terminalTurn(request),
+		wakeWorktree: worktreeId => wakeWorktree(worktreeId),
+		dropSleepingChips: matches => dropSleepingChips(matches),
+		keepAgentStarts: (repository, starts) => keepAgentStarts(repository, starts),
 	});
-	const requestArenas = spacedAsks(ARENA_READ_SPACING_MS, path => state.arenas[path]?.state !== "unsupported", path => void refreshArenas(path));
 
 	/*
 	 * A fetch nobody pressed for, when a read shows a branch pushed or an
@@ -2458,9 +2408,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const earlier = before.find(candidate => candidate.path === repository.path);
 			if (earlier !== undefined && pushSeen(earlier, repository)) requestFetch(repository.path);
 		}
-	}
-	function catchUpArenas(): void {
-		arenaReads.catchUp(refreshArenas);
 	}
 
 	/*
@@ -2512,7 +2459,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// A read in progress may predate the press; a new one follows it.
 			if (repository.available) {
 				void refreshBackups(repository.path);
-				void refreshArenas(repository.path);
+				void arenaSessions.refresh(repository.path);
 			}
 		}
 	}
@@ -2550,7 +2497,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			forgetGoneForms();
 			forgetGoneReviews();
 			requestBackups(path);
-			requestArenas(path);
+			arenaSessions.request(path);
 			void refreshAgentParents(path);
 			fetchIfPushed(shownBefore, repositories);
 			// The main checkout's file may have changed with its branch: read the chops on screen again.
@@ -4306,16 +4253,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// Another Timber may list backups where the last one could not, or answer otherwise: read them again.
 			if (JSON.stringify(state.timber) !== before) {
 				backupGeneration += 1;
-				arenaGeneration += 1;
 				if (Object.keys(state.backups).length > 0) update({ backups: {} });
-				if (Object.keys(state.arenas).length > 0) update({ arenas: {} });
+				arenaSessions.forget();
 				// Another Timber may have __app-review where the last one had not.
 				reviewTabs.forgetSupport();
 			}
 			if (timberReady(state) && !wasReady) void reloadAll("all");
 			else if (timberReady(state)) {
 				catchUpBackups();
-				catchUpArenas();
+				arenaSessions.catchUp();
 			}
 		});
 	}
@@ -5359,7 +5305,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// A worktree the list lost has no folder to start a sleeping chip in.
 		dropSleepingChips(chip => {
 			// The winner of an arena on its way to its new folder: its chips go along once the pick ends.
-			if (movingChips.has(chip.worktree)) return false;
+			if (arenaSessions.isMoving(chip.worktree)) return false;
 			const repository = state.repositories.find(candidate => candidate.path === chip.repository);
 			return repository !== undefined && repository.available && repository.failure === null && repository.worktrees.length > 0
 				&& !repository.worktrees.some(worktree => worktree.id === chip.worktree || worktree.path === chip.path);
@@ -5982,177 +5928,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	async function newArena(request: NewArenaRequest, tag?: string): Promise<NewArenaOutcome> {
-		// Read beside the create, so the answer waits for at most this one settings read.
-		const starts = readAgentStarts(request.repository);
-		let result: NewArenaResult;
-		try {
-			result = await engine.newArena(request);
-		} catch (error) {
-			const failure = notHeardFailure("how timber arena new ended", error, ". What it did is unknown, so check the list before trying again.");
-			result = { outcome: "failed", ran: true, arena: null, failure };
-		}
-		// Every attempt Timber made takes the tag, even when a later one failed.
-		await tagCreated(request.repository, (result.arena?.attempts ?? []).filter(attempt => attempt.created).map(attempt => attempt.path), tag);
-		// Even a failure can leave attempts behind.
-		await Promise.all([reloadOne(request.repository), refreshArenas(request.repository)]);
-		if (result.outcome !== "created") return { ...result, agentsStart: false };
-		const listed = state.repositories.find(repository => repository.path === request.repository)?.worktrees ?? [];
-		const first = listed.find(worktree => worktree.path === result.arena.attempts[0]?.path);
-		if (first) {
-			update({ tab: "workspace" });
-			select(first.id);
-		}
-		const agentsStart = await starts;
-		if (agentsStart) void startArenaAgents(request.repository, result.arena).catch(() => undefined);
-		return { ...result, agentsStart };
-	}
-
-	/** Whether the repository's agent starts by itself, as Timber's settings say, and true when they cannot be read. */
-	async function readAgentStarts(repositoryPath: string): Promise<boolean> {
-		const effective = await readEffectiveWith(request => engine.readTimberSettings(request), repositoryPath);
-		keepAgentStarts(repositoryPath, effective === null ? undefined : agentStartsByItself(effective));
-		return effective === null || agentStartsByItself(effective);
-	}
-
 	/** Keep whether a repository's agent starts by itself, as last read, or forget it when the read failed, so the footer says both ways. */
 	function keepAgentStarts(repositoryPath: string, starts: boolean | undefined): void {
 		const { [repositoryPath]: _, ...others } = state.agentStarts;
 		update({ agentStarts: starts === undefined ? others : { ...others, [repositoryPath]: starts } });
-	}
-
-	/**
-	 * Each attempt's agent in its own session, one after another, as Timber says to start it, in the background. A
-	 * manual attempt has none. An attempt whose agent was started meanwhile with Start agent, or that is gone or being
-	 * removed, is passed over. Those that do not start are named in one toast, as their panes may not be on screen, and
-	 * a pane keeps only the last reason.
-	 */
-	async function startArenaAgents(repositoryPath: string, arena: ArenaCreation): Promise<void> {
-		const failed: string[] = [];
-		for (const attempt of arena.attempts) {
-			if (attempt.tool === "manual" || attempt.stage !== "ready") continue;
-			const request = { repository: repositoryPath, worktree: attempt.path, cols: 80, rows: 24, arenaAttempt: { arena: arena.name, attempt: attempt.label } };
-			// Looked at in its turn, with nothing awaited before the start, so a Start agent clicked meanwhile is seen.
-			await terminalTurn(request);
-			const worktree = attemptStillThere(repositoryPath, attempt.path);
-			// Only a running agent counts: a shell the person opened there meanwhile does not stand in for it.
-			if (worktree === null || sessionsOf(state, worktree.id).some(session => session.kind === "agent" && session.state.kind === "running")) continue;
-			const id = await openTerminal(request);
-			if (id === null && attemptStillThere(repositoryPath, attempt.path) !== null) failed.push(attempt.label);
-		}
-		if (failed.length > 0) showToast(describeArenaAgentsNotStarted(arena.name, failed), true);
-	}
-
-	/** An attempt's worktree while it is still listed and not being removed, else null. */
-	function attemptStillThere(repositoryPath: string, path: string): Worktree | null {
-		return isBeingRemoved(state, repositoryPath, path) ? null : worktreeAt(repositoryPath, path);
-	}
-
-	/** An arena attempt's worktree in the list, by what the last arena list says of its folder, or null. */
-	function attemptWorktree(repository: string, arena: string, label: string): Worktree | null {
-		const found = arenaOf(state.arenas[repository], arena);
-		const attempt = found?.outcome === "read" ? found.attempts.find(candidate => candidate.label === label) : undefined;
-		if (attempt === undefined) return null;
-		return state.repositories.find(candidate => candidate.path === repository)?.worktrees.find(candidate => candidate.path === attempt.path) ?? null;
-	}
-
-	/** Worktrees whose sleeping chips are on their way to the winner's new folder (issue 530): a reload meanwhile keeps them. */
-	const movingChips = new Set<string>();
-
-	/**
-	 * Before the winner takes the arena's name (issue 530): every session in it sleeps, an attempt's agent as its agent
-	 * typed into a shell, so none runs while Timber moves its folder, and each comes back in the new one. None sleeps
-	 * unless all can. Why not, or null when they sleep, or there were none.
-	 */
-	async function sleepWinner(worktree: Worktree, winner: string): Promise<string | null> {
-		const sessions = sessionsOf(state, worktree.id);
-		const running = sessions.filter(session => session.state.kind === "running");
-		if (running.length > 0) {
-			let outcomes: SleepOutcome[];
-			try {
-				outcomes = await engine.sleepSessions({ sessions: running.map(session => session.id), snooze: worktree.id, attempts: true });
-			} catch (error) {
-				outcomes = running.map(session => ({ id: session.id, outcome: "kept", reason: `The app did not hear whether it slept: ${messageOf(error)}` }));
-			}
-			const kept = outcomes.flatMap(outcome => outcome.outcome === "kept" ? [outcome] : []);
-			if (kept.length > 0) {
-				const named = kept.map(outcome => `${running.find(session => session.id === outcome.id)?.name ?? "A session"} (${outcome.reason})`);
-				return `These sessions in ${winner} cannot stop now and start again in the new folder: ${named.join(", ")}. Close them, then keep ${winner} again.`;
-			}
-		}
-		// What ended has nothing to bring back: its chip goes, so every chip left sleeps.
-		for (const session of sessions) if (session.state.kind !== "running") await closeTerminal(session.id);
-		movingChips.add(worktree.id);
-		return null;
-	}
-
-	/**
-	 * After the pick: the winner's sleeping chips start again where Timber's list now says it is, in its new folder
-	 * once it took the arena's name, else where it was. A winner the list lost has nowhere to start them.
-	 */
-	async function wakeWinner(request: PickArenaRequest, result: PickArenaResult, before: Worktree, selected: boolean): Promise<void> {
-		const after = winnerWorktree(request, result, before.id);
-		if (after === null) {
-			movingChips.delete(before.id);
-			dropSleepingChips(chip => chip.worktree === before.id);
-			return;
-		}
-		if (after.id !== before.id) {
-			await engine.moveSavedSessions(before.id, after.id).catch(() => false);
-			update(withWorktreeMoved(state, before.id, after.id, after.path));
-			if (selected) select(after.id);
-		}
-		// Only now: a reload while the saved sessions moved must not drop the chips still under the old worktree.
-		movingChips.delete(before.id);
-		await wakeWorktree(after.id);
-	}
-
-	/** Where Timber's list says the winner is, else where the pick said it went, as when the arenas could not be read again, else the worktree it was. */
-	function winnerWorktree(request: PickArenaRequest, result: PickArenaResult, before: string | null): Worktree | null {
-		const listed = state.repositories.find(candidate => candidate.path === request.repository)?.worktrees ?? [];
-		return attemptWorktree(request.repository, request.arena, request.winner)
-			?? listed.find(candidate => candidate.path === result.pick?.rename?.toPath)
-			?? listed.find(candidate => candidate.id === before) ?? null;
-	}
-
-	/** After a pick made from the arena's dashboard (issue 782) left the arena no header, as when the winner took its name: the winner shows. */
-	function showWinnerAfterDashboard(request: PickArenaRequest, result: PickArenaResult): void {
-		const { main } = state;
-		if (main?.kind !== "arena" || main.repository !== request.repository || main.arena !== request.arena || onScreen(state).kind === "arena") return;
-		const winner = result.outcome === "picked" ? winnerWorktree(request, result, null) : null;
-		if (winner !== null) select(winner.id);
-		else update({ main: null });
-	}
-
-	async function pickArena(request: PickArenaRequest): Promise<PickArenaResult> {
-		const winner = request.takeName === true ? attemptWorktree(request.repository, request.arena, request.winner) : null;
-		const selected = winner !== null && state.selection?.worktree === winner.id;
-		if (winner !== null) {
-			const refused = await sleepWinner(winner, request.winner);
-			if (refused !== null) return { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${refused} Nothing was run.`, output: null } };
-		}
-		let result: PickArenaResult;
-		try {
-			result = await engine.pickArena(request);
-		} catch (error) {
-			const failure = notHeardFailure("how timber arena pick ended", error, ". What it did is unknown, so check the list before trying again.");
-			result = { outcome: "failed", ran: true, pick: null, failure };
-		}
-		await Promise.all([reloadOne(request.repository), refreshArenas(request.repository)]);
-		if (winner !== null) await wakeWinner(request, result, winner, selected);
-		showWinnerAfterDashboard(request, result);
-		return result;
-	}
-
-	function startAttemptAgent(request: { repository: string; worktree: string; arena: string; attempt: string }, stay = false): void {
-		const worktree = state.repositories.find(repository => repository.path === request.repository)?.worktrees.find(candidate => candidate.path === request.worktree);
-		if (!worktree) return;
-		if (!stay) {
-			wantTerminalFocus(worktree.id);
-			update({ tab: "workspace" });
-			select(worktree.id);
-		}
-		void openTerminal({ repository: request.repository, worktree: worktree.path, cols: 80, rows: 24, arenaAttempt: { arena: request.arena, attempt: request.attempt } });
 	}
 
 	function openTerminalIn(repositoryPath: string, worktreePath: string): void {
@@ -7043,10 +6822,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		select,
 		showReview,
-		showArena(repository, arena) {
-			if (!state.repositories.some(candidate => candidate.path === repository)) return;
-			if (state.main?.kind !== "arena" || state.main.repository !== repository || state.main.arena !== arena) update({ main: { kind: "arena", repository, arena } });
-		},
+		showArena: (repository, arena) => arenaSessions.showArena(repository, arena),
 		openBoard(repository) {
 			if (!state.repositories.some(candidate => candidate.path === repository)) return;
 			if (state.main?.kind !== "board" || state.main.repository !== repository) update({ main: { kind: "board", repository } });
@@ -7526,9 +7302,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		listArenaTools: repository => engine.listArenaTools(repository),
 		listArenaModels: request => engine.listArenaModels(request),
 		inspectArena: request => engine.inspectArena(request),
-		newArena,
-		pickArena,
-		startAttemptAgent,
+		newArena: (request, tag) => arenaSessions.newArena(request, tag),
+		pickArena: request => arenaSessions.pickArena(request),
+		startAttemptAgent: (request, stay) => arenaSessions.startAttemptAgent(request, stay),
 		deleteBackup,
 		listReviews,
 		deleteReview,
