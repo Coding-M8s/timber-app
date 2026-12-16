@@ -227,6 +227,72 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		}
 	}, 30_000);
 
+	test("a touchpad wheel with sideways drift scrolls the Review tab via the engine and avoids scrollBy at its end (issue 948)", async () => {
+		const [width, height] = await page.evaluate<[number, number]>("[innerWidth, innerHeight]");
+		await page.resize(1270, 480);
+		await page.evaluate(`(() => {
+			const panel = ${PANEL};
+			panel.scrollTop = 0;
+			window.wheelsCancelled = [];
+			window.scrollByCalls = 0;
+			window.origScrollBy = panel.scrollBy;
+			panel.scrollBy = (...args) => { window.scrollByCalls += 1; return window.origScrollBy.apply(panel, args); };
+			window.recordWheel = event => window.wheelsCancelled.push(event.defaultPrevented);
+			window.addEventListener("wheel", window.recordWheel);
+		})()`);
+		try {
+			const at = await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${PANEL}.getBoundingClientRect(); return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }; })()`);
+			await page.wheelAt(at, 120, 2);
+			await page.wheelAt(at, 120, -1);
+			await page.until(`${PANEL}.scrollTop > 0`, "the Review tab scrolled");
+			expect(await page.evaluate<boolean[]>("window.wheelsCancelled")).toEqual([false, false]);
+			expect(await page.evaluate<number>("window.scrollByCalls")).toBe(0);
+
+			// At the bottom of the review, momentum with sideways drift cancels without calling scrollBy.
+			await page.evaluate(`${PANEL}.scrollTop = ${PANEL}.scrollHeight; window.wheelsCancelled = [];`);
+			await page.wheelAt(at, 120, 2);
+			await page.wheelAt(at, 120, -2);
+			expect(await page.evaluate<boolean[]>("window.wheelsCancelled")).toEqual([true, true]);
+			expect(await page.evaluate<number>("window.scrollByCalls")).toBe(0);
+			expect(await page.evaluate<number>("scrollY")).toBe(0);
+		} finally {
+			await page.evaluate(`(() => {
+				window.removeEventListener("wheel", window.recordWheel);
+				delete ${PANEL}.scrollBy;
+			})()`);
+			await page.resize(width, height);
+		}
+	}, 30_000);
+
+	test("hovering a decision choice shows its command without shifting cards below or growing the report (issue 948)", async () => {
+		const [width, height] = await page.evaluate<[number, number]>("[innerWidth, innerHeight]");
+		// Narrow enough that a full command path would wrap to 2+ lines if .report-command could grow.
+		await page.resize(760, 600);
+		try {
+			const first = CARD("Backoff without a limit");
+			const second = CARD("No test for a slow remote");
+			const fixChoice = await choice("Backoff without a limit", "Fix");
+			await page.evaluate(`document.querySelector(${JSON.stringify(fixChoice)}).scrollIntoView({ block: "center" })`);
+			const measure = `({
+				scrollHeight: ${PANEL}.scrollHeight,
+				scrollWidth: ${PANEL}.scrollWidth,
+				clientWidth: ${PANEL}.clientWidth,
+				secondTop: ${second}.getBoundingClientRect().top,
+			})`;
+			type Layout = { scrollHeight: number; scrollWidth: number; clientWidth: number; secondTop: number };
+			const before = await page.evaluate<Layout>(measure);
+			await page.hover(fixChoice);
+			await page.until(`${first}.querySelector(".report-command").textContent.startsWith("Runs timber __app-review decide")`, "the decision command showed on hover");
+			const during = await page.evaluate<Layout>(measure);
+			expect(during.scrollHeight).toBe(before.scrollHeight);
+			expect(during.secondTop).toBe(before.secondTop);
+			expect(during.scrollWidth).toBeLessThanOrEqual(during.clientWidth);
+			expect(await page.evaluate<string>(`${first}.querySelector(".report-command").title`)).toBe(`Runs timber __app-review decide --finding=backoff-unbounded --pick=fix -- ${REVIEWED}`);
+		} finally {
+			await page.resize(width, height);
+		}
+	}, 30_000);
+
 	test("a Timber without __app-review shows no tab", async () => {
 		await page.evaluate(`${ENGINE}.setReviewSupport(false)`);
 		await select("/work/timber");
