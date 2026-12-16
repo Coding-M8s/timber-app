@@ -47,6 +47,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   src/shared/session-status.ts), put there by a push and put right by the open
   page. A seen session still counts. Not the notifications that are held, which
   `readPush` lists.
+- **Kept image.** The PNG a screenshot test compares a screen with, in
+  tests/screens, one per name in `SCREEN_NAMES` (tests/support/screens.ts).
+  `bun run test:screens:update` writes them. A page is **held still** for
+  them: clock, random numbers, animations, and caret stopped
+  (tests/support/still.ts).
 - **Lent columns.** The extra columns a phone turned sideways gives a
   session it shows, taken back when it turns upright or goes away. They only
   make the terminal wider, never narrower. `widenTerminal` in

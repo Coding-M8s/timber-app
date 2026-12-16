@@ -103,7 +103,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		const one = await page.evaluate<{ lines: number; height: number }>(AREA_LOOK);
 		expect(one.lines).toBe(1);
 		expect(one.height).toBe(LINE);
-		expect(await page.evaluate<number>(`document.querySelector(".session-strip").getBoundingClientRect().height`)).toBe(36);
+		// One line of chips and the strip's padding, 36, and its bottom border, in the theme's line color.
+		expect(await page.evaluate<number>(`document.querySelector(".session-strip").getBoundingClientRect().height`)).toBe(37);
 		expect(await page.evaluate<boolean>(CONTROLS_ON_FIRST_LINE)).toBe(true);
 		expect(await page.evaluate<string[]>(hidden([".session-add", ...CONTROLS]))).toEqual([]);
 	});

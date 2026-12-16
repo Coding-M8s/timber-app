@@ -1,10 +1,6 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { App } from "../../src/mainview/App";
 import { createMockEngine } from "../../src/mainview/engine/mock";
-import { createAppStore } from "../../src/mainview/store/store";
 import type { Repository } from "../../src/shared/model";
-import "../../src/mainview/stylesheets";
+import { mountTestApp } from "./mount-test-app";
 
 /**
  * The app over one real repository, for the tests that drive a real browser
@@ -25,11 +21,4 @@ engine.readTimberSettings = request => call("readTimberSettings", request);
 engine.saveTimberSettings = request => call("saveTimberSettings", request);
 engine.listWorkflows = path => call("listWorkflows", path);
 engine.newWorktree = request => call("newWorktree", request);
-const store = createAppStore(engine);
-store.start();
-Object.assign(window, { timberTestStore: store, timberTestEngine: engine });
-createRoot(document.getElementById("root")!).render(
-	<StrictMode>
-		<App store={store} />
-	</StrictMode>,
-);
+await mountTestApp(engine);

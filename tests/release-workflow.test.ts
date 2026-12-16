@@ -160,11 +160,14 @@ test("CI runs the tests in five parallel shards with Timber installed, and check
 	// The shard's line coverage goes to the fallow job, and a shard with none
 	// fails. Its files' measured durations are kept for refreshing tests/timings.json.
 	expect(steps.at(-1)).toBe("bun run test --shard=${{ matrix.shard }}/5 --update-timings --coverage --coverage-reporter=lcov --coverage-dir=coverage");
-	expect(shards.steps.at(-3)!.run?.trim()).toBe(steps.at(-1));
-	const [lcov, timings] = shards.steps.slice(-2);
-	for (const upload of [lcov!, timings!]) expect(upload.uses).toStartWith("actions/upload-artifact@");
+	expect(shards.steps.at(-4)!.run?.trim()).toBe(steps.at(-1));
+	const [lcov, timings, screens] = shards.steps.slice(-3);
+	for (const upload of [lcov!, timings!, screens!]) expect(upload.uses).toStartWith("actions/upload-artifact@");
 	expect(lcov!.with).toMatchObject({ name: "lcov-${{ matrix.shard }}", path: "coverage/lcov.info", "if-no-files-found": "error" });
 	expect(timings!.with).toMatchObject({ name: "timings-${{ matrix.shard }}", path: "tests/timings.json", "if-no-files-found": "error" });
+	// A failed screenshot test's kept, current, and difference images (issue 928), from the shard that ran it.
+	expect(screens!.if).toBe("failure()");
+	expect(screens!.with).toMatchObject({ name: "screen-diffs-${{ matrix.shard }}", path: "artifacts/screen-diffs", "if-no-files-found": "ignore" });
 	for (const uses of shards.steps.flatMap(candidate => candidate.uses === undefined ? [] : [candidate.uses])) expect(uses).toMatch(/@[0-9a-f]{40}$/);
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeGreaterThan(at("bun install"));
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeLessThan(at("bun run test"));

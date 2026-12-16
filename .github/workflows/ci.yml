@@ -61,6 +61,16 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 3
+      # A screenshot test that fails writes the screen's kept, current, and
+      # difference images into artifacts/screen-diffs (docs/architecture.md,
+      # "Screenshot tests"). Only the shard that ran it has any.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screen-diffs-${{ matrix.shard }}
+          path: artifacts/screen-diffs
+          if-no-files-found: ignore
+          retention-days: 14
 
   build:
     runs-on: ubuntu-24.04
