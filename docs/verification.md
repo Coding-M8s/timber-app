@@ -16573,3 +16573,88 @@ Run on Linux x64 with Bun 1.4.5 and headless Google Chrome:
   phone-sideways-browser, and phone-actions-browser, the last of which had
   failed in CI before the rebase as it looked for the row outside its wrapper.
 - Not tried: a real phone, a desktop window driven by hand, the full suite.
+
+## The browser tests in WebKitGTK through WebKitWebDriver (issue 930)
+
+Run on Linux x64 (Pop!_OS 24.04) with Bun 1.4.5, WebKitGTK 2.52.6
+(libwebkit2gtk-4.1-0), WebKitWebDriver from webkit2gtk-driver 2.52.6 and
+Xvfb 21.1.12, both unpacked from their packages with `apt-get download`
+(not installed), and Chrome for the Chrome runs:
+
+- The spike's probes ([decision 0003](decisions/0003-webkit-browser-tests.md)):
+  WebKitWebDriver with MiniBrowser ran scripts, set the window's size,
+  scrolled a box by a wheel action, counted two quick presses as a double
+  click, held a button and Shift across Perform Actions calls, sent Ctrl and
+  Shift with a key, gave an aria-label as `computedlabel`, and took a
+  screenshot. The remote inspector (`WEBKIT_INSPECTOR_HTTP_SERVER`) answered
+  Runtime.evaluate through Target.sendMessageToTarget and "'Input' domain was
+  not found" for Input.dispatchMouseEvent.
+- `TIMBER_APP_TEST_BROWSER=webkit bun scripts/test.ts --timeout=30000` on all
+  121 browser test files that are not the phone page's, one at a time, before
+  the fixes below: 664 pass, 36 fail, in 1077 s. The failures in 24 files are
+  in `NOT_ON_WEBKIT_YET` (`tests/support/webkit-tests.ts`) with their reasons,
+  except `changes-quiet-long` (WebDriver's 30 s script limit, now off) and
+  `generate-box` (now typed key by key), which pass again.
+- `tests/wheel-routing-browser.test.ts` on WebKit: 4 of 8 failed at first, as
+  a wheel's scroll shows a frame after the action and WebKitWebDriver sent a
+  wheel source's last delta back negated before the next. After both fixes,
+  8 pass. With `routeWheels` turned off: 6 pass and 2 fail on WebKit (the two
+  Settings tests), 5 pass and 3 fail on Chrome (the same two and the sidebar
+  while a session has the keyboard).
+- `bun run test:webkit` (here under the unpacked xvfb-run): the 99 listed
+  files, 580 pass, 0 fail, in 1070 s. The same files four at a time on one
+  display: 568 pass, 12 fail (focus and drag tests in 8 files), in 299 s; so
+  the files run one at a time, in four CI shards.
+- `bun run test tests/wheel-routing-browser.test.ts tests/review-tab-browser.test.ts
+  tests/sidebar-pointer-browser.test.ts tests/text-editor-keyboard-browser.test.ts
+  tests/generate-box-browser.test.ts tests/phone-page-browser.test.ts
+  tests/phone-terminal-browser.test.ts tests/browser-cleanup-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/review-gutter-browser.test.ts
+  tests/repository-groups-browser.test.ts` on Chrome after the change: 120
+  pass, 0 fail.
+- After the review's fixes (an error's message first, a time limit and a
+  kill on close, the double click timed from the end of a press),
+  `bun run test:webkit tests/wheel-routing-browser.test.ts
+  tests/review-tab-browser.test.ts tests/issue-details-browser.test.ts
+  tests/generate-box-browser.test.ts tests/focus-return-browser.test.ts
+  tests/text-editor-keyboard-browser.test.ts tests/review-gutter-browser.test.ts`:
+  54 pass, 0 fail. The whole list was not run again locally after them.
+- `bun run test tests/webkit-driver.test.ts tests/browser-input.test.ts
+  tests/webkit-tests.test.ts tests/release-workflow.test.ts`: 35 pass, 0 fail.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main` (no issues in 20 changed files) passed.
+- In CI (run 49918604983, pull request 947), the `webkit` shards on
+  ubuntu-24.04 took 4 to 5 minutes each: shards 1 to 3 passed, and shard 4
+  failed one test, `diff-colors-browser`'s smooth scrolling, with a median
+  frame of 52 ms against its 50 ms budget. That file is now in
+  `NOT_ON_WEBKIT_YET`. The fallow job failed on the
+  CRAP of `findWebKit` (0% tested): `tests/webkit-driver.test.ts` now tests
+  it.
+- In the next run (49920879052), shard 2 failed `review-gutter-browser`'s
+  drag past a hunk's edge ("the label said the hunk ended"), and again on a
+  rerun of the failed jobs, though the file passed in the first run and
+  passes here (`bun run test:webkit tests/review-gutter-browser.test.ts`: 12
+  pass). It is in `NOT_ON_WEBKIT_YET` too, so 97 files are listed. The
+  same run's `phone-changes-browser` failure on Chrome (test shard 2)
+  passed on the rerun and here (8 pass).
+- In run 49924440726, shard 1 failed `issue-moves-browser` twice (rerun
+  included): a click on a card's Move to button, which shows only under the
+  pointer, opened no menu. Waiting two frames between a move and the press
+  after it, in case the press came before the button showed, did not help:
+  the next run (49929034067) failed it the same way, so that wait is out
+  again and the file is in `NOT_ON_WEBKIT_YET`; 96 files are listed. Rebased on
+  issue 948's 2D wheel tests (the driver's wheel takes `deltaX` too):
+  `bun run test:webkit tests/wheel-routing-browser.test.ts
+  tests/review-tab-browser.test.ts tests/issue-moves-browser.test.ts
+  tests/sidebar-reveal-browser.test.ts tests/repository-groups-browser.test.ts`:
+  43 pass, 0 fail; the same two files of the wheel and the Review tab and the
+  driver's own tests on Chrome: 57 pass, 0 fail.
+- In run 49930902404, shard 1 failed `repository-groups-browser`'s Tab order
+  on WebKit, another test that passes here. A different focus or drag test
+  failed in each CI run, so `WEBKIT_TESTS` is now the 17 files of the wheel
+  and of the window that never scrolls, none of which failed in CI, in one
+  job; the 79 others that pass here are in `NOT_ON_WEBKIT_YET` as not steady
+  in CI yet. `bun run test:webkit` on the 17 files: 116 pass, 0 fail, in
+  177 s.
+- Not tried: the installed app's window (MiniBrowser is not it, and this ran
+  on X11, not Wayland), WebKit on macOS or Windows, and the full suite.

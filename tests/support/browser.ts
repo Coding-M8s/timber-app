@@ -4,18 +4,37 @@ import { mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, resolve } from "node:path";
 import type { Readable } from "node:stream";
+import { KEYS, MODIFIERS, type Key, type Modifier, type Point, type PointerStep } from "./browser-input";
 import { openBrowsers } from "./open-browsers";
 import { STILL_FLAGS, holdStill } from "./still";
 import { testPages } from "./test-pages";
+import { findWebKit, startWebKit } from "./webkit-driver";
 
 /**
- * A real browser for the few tests that need one: focus, typing, and pointer
- * drags, which a test without a window cannot act out. It uses the Chrome or
- * Chromium that is installed, over its debugging protocol, so the project
- * needs no browser package. Where there is none, `browserPath` is null and
- * those tests are skipped, as the tests on real repositories are without Timber.
+ * A real browser for the tests that need one: focus, typing, pointer drags,
+ * and the wheel, which a test without a window cannot act out. Two browsers
+ * can run them, chosen by TIMBER_APP_TEST_BROWSER (docs/decisions/0003-webkit-browser-tests.md):
+ *
+ * - `chrome`, the default: the Chrome or Chromium that is installed, over its
+ *   debugging protocol, so the project needs no browser package.
+ * - `webkit`: WebKitGTK, the engine the desktop app draws with on Linux,
+ *   through WebKitWebDriver (./webkit-driver.ts). `bun run test:webkit` runs
+ *   the files listed in ./webkit-tests.ts this way.
+ *
+ * Every test of the sample page works through one `BrowserDriver`, whichever
+ * browser it is. The phone page's tests run on Chrome only: they emulate a
+ * phone's screen and touch through Chrome's debugging protocol.
  */
-export const browserPath: string | null = (() => {
+export const TEST_BROWSER_VARIABLE = "TIMBER_APP_TEST_BROWSER";
+
+export const testBrowser: "chrome" | "webkit" = (() => {
+	const named = process.env[TEST_BROWSER_VARIABLE] || "chrome";
+	if (named !== "chrome" && named !== "webkit") throw new Error(`${TEST_BROWSER_VARIABLE} is ${named}; it may be chrome or webkit.`);
+	return named;
+})();
+
+/** The Chrome or Chromium that is installed, or null. CHROME_BIN names one. */
+const chromePath: string | null = (() => {
 	const named = process.env.CHROME_BIN;
 	if (named) return named;
 	for (const name of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"]) {
@@ -25,64 +44,59 @@ export const browserPath: string | null = (() => {
 	return null;
 })();
 
-const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
-	Enter: { code: "Enter", keyCode: 13, text: "\r" },
-	Escape: { code: "Escape", keyCode: 27 },
-	F3: { code: "F3", keyCode: 114 },
-	" ": { code: "Space", keyCode: 32, text: " " },
-	ArrowUp: { code: "ArrowUp", keyCode: 38 },
-	ArrowDown: { code: "ArrowDown", keyCode: 40 },
-	ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
-	ArrowRight: { code: "ArrowRight", keyCode: 39 },
-	Tab: { code: "Tab", keyCode: 9 },
-	Delete: { code: "Delete", keyCode: 46 },
-	Backspace: { code: "Backspace", keyCode: 8 },
-	C: { code: "KeyC", keyCode: 67 },
-	K: { code: "KeyK", keyCode: 75 },
-	E: { code: "KeyE", keyCode: 69 },
-	F: { code: "KeyF", keyCode: 70 },
-	G: { code: "KeyG", keyCode: 71 },
-	O: { code: "KeyO", keyCode: 79 },
-	P: { code: "KeyP", keyCode: 80 },
-	S: { code: "KeyS", keyCode: 83 },
-	T: { code: "KeyT", keyCode: 84 },
-	Y: { code: "KeyY", keyCode: 89 },
-	Z: { code: "KeyZ", keyCode: 90 },
-	A: { code: "KeyA", keyCode: 65 },
-	B: { code: "KeyB", keyCode: 66 },
-	D: { code: "KeyD", keyCode: 68 },
-	H: { code: "KeyH", keyCode: 72 },
-	I: { code: "KeyI", keyCode: 73 },
-	J: { code: "KeyJ", keyCode: 74 },
-	L: { code: "KeyL", keyCode: 76 },
-	M: { code: "KeyM", keyCode: 77 },
-	N: { code: "KeyN", keyCode: 78 },
-	Q: { code: "KeyQ", keyCode: 81 },
-	R: { code: "KeyR", keyCode: 82 },
-	U: { code: "KeyU", keyCode: 85 },
-	V: { code: "KeyV", keyCode: 86 },
-	W: { code: "KeyW", keyCode: 87 },
-	X: { code: "KeyX", keyCode: 88 },
-	"0": { code: "Digit0", keyCode: 48 },
-	"1": { code: "Digit1", keyCode: 49 },
-	"2": { code: "Digit2", keyCode: 50 },
-	"3": { code: "Digit3", keyCode: 51 },
-	"4": { code: "Digit4", keyCode: 52 },
-	"5": { code: "Digit5", keyCode: 53 },
-	"6": { code: "Digit6", keyCode: 54 },
-	"7": { code: "Digit7", keyCode: 55 },
-	"8": { code: "Digit8", keyCode: 56 },
-	"9": { code: "Digit9", keyCode: 57 },
-	"/": { code: "Slash", keyCode: 191, text: "/" },
-	"=": { code: "Equal", keyCode: 187, text: "=" },
-	",": { code: "Comma", keyCode: 188, text: "," },
-	Home: { code: "Home", keyCode: 36 },
-	End: { code: "End", keyCode: 35 },
-	F10: { code: "F10", keyCode: 121 },
-	F12: { code: "F12", keyCode: 123 },
-};
+/**
+ * WebKitWebDriver and its MiniBrowser, when WebKit is chosen. Chosen but not
+ * installed is an error, not a skip, so a broken WebKit run never passes as
+ * skipped.
+ */
+const webKit = testBrowser === "webkit" ? (() => {
+	const found = findWebKit();
+	if (found === null) throw new Error(`${TEST_BROWSER_VARIABLE} is webkit, but WebKitWebDriver or WebKitGTK's MiniBrowser is not installed (the webkit2gtk-driver package).`);
+	return found;
+})() : null;
 
-const MODIFIERS = { alt: 1, ctrl: 2, shift: 8, ctrlShift: 10 } as const;
+/**
+ * The browser the tests run on, or null where there is none: then the tests
+ * that need it are skipped, as the tests on real repositories are without
+ * Timber. Under WebKit, the WebKitWebDriver it is driven through; the phone
+ * page still opens in Chrome.
+ */
+export const browserPath: string | null = webKit?.driver ?? chromePath;
+
+/**
+ * What a test asks of the browser it runs on, in the same words for Chrome
+ * and for WebKit. Everything else a test of the sample page does, waiting,
+ * clicking, dragging, is built on this in `openSidebarPage`.
+ */
+export interface BrowserDriver {
+	/**
+	 * Run an expression in the page's global scope and answer its value. A promise is waited for. WebKit answers
+	 * null for undefined.
+	 */
+	evaluate<Value>(expression: string): Promise<Value>;
+	/** The name assistive technology hears for the first element that matches, as the browser works it out. */
+	accessibleName(selector: string): Promise<string>;
+	/** Open `url` and wait until `ready` is true in it. */
+	navigate(url: string, ready: string, what: string): Promise<void>;
+	/** Move, press, and let go of the mouse, with `modifier` held through every step. */
+	pointer(steps: PointerStep[], modifier?: Modifier): Promise<void>;
+	/** Turn the wheel at a point, the pointer moved there first. */
+	wheel(at: Point, deltaY: number, deltaX: number): Promise<void>;
+	/** Press and release a key, as the keyboard would. */
+	key(key: Key, modifier?: Modifier): Promise<void>;
+	/**
+	 * Type text into whatever has the keyboard. Chrome puts it in with no key events, as an input method does;
+	 * WebKit types it key by key (see `webDriverText` in ./browser-input.ts).
+	 */
+	type(text: string): Promise<void>;
+	/** What the page looks like now, as PNG bytes. */
+	screenshot(): Promise<Uint8Array>;
+	/** Lay the page out at this size, as a window resized to it would be. */
+	resize(width: number, height: number): Promise<void>;
+	/** The browser's message when `error` is what it answers for a page that is navigating, else null. */
+	navigationError(error: unknown): string | null;
+	close(): Promise<void>;
+}
 
 export interface BrowserPage {
 	/** Load the test page again, with the app as it starts. */
@@ -98,23 +112,23 @@ export interface BrowserPage {
 	/** A real click on the first element that matches. */
 	click(selector: string): Promise<void>;
 	/** Press at one point, move in steps to another, and stop there, still pressed. With `modifier`, the key is held through the drag, as for a Shift+drag. */
-	dragTo(from: { x: number; y: number }, to: { x: number; y: number }, modifier?: keyof typeof MODIFIERS): Promise<void>;
-	/** Move the pointer, still pressed, in steps to another point. */
-	moveTo(to: { x: number; y: number }): Promise<void>;
+	dragTo(from: Point, to: Point, modifier?: Modifier): Promise<void>;
+	/** Move the pointer in steps to another point, pressed if it was left pressed (after `dragTo`). */
+	moveTo(to: Point): Promise<void>;
 	/** Let go of the pointer where it is, with `modifier` still held when given. */
-	release(modifier?: keyof typeof MODIFIERS): Promise<void>;
+	release(modifier?: Modifier): Promise<void>;
 	/** Press and release a key, as the keyboard would. */
-	press(key: keyof typeof KEYS, modifier?: keyof typeof MODIFIERS): Promise<void>;
+	press(key: Key, modifier?: Modifier): Promise<void>;
 	/** Type text into whatever has the keyboard. */
 	type(text: string): Promise<void>;
 	/** Move the pointer over the first element that matches, without pressing. */
 	hover(selector: string): Promise<void>;
 	/** Move the pointer to a point of the page, without pressing. */
-	pointAt(at: { x: number; y: number }): Promise<void>;
+	pointAt(at: Point): Promise<void>;
 	/** Turn the mouse wheel at a point of the page, the pointer moved there first: a positive `deltaY` scrolls down, and a positive `deltaX` scrolls right. */
-	wheelAt(at: { x: number; y: number }, deltaY: number, deltaX?: number): Promise<void>;
+	wheelAt(at: Point, deltaY: number, deltaX?: number): Promise<void>;
 	/** A real click at a point of the page, the pointer moved there first. `count` 2 is a double click and 3 a triple click, each press counted as the browser counts them. With `modifier`, the key is held, as for Ctrl+click. */
-	clickAt(at: { x: number; y: number }, count?: number, modifier?: keyof typeof MODIFIERS): Promise<void>;
+	clickAt(at: Point, count?: number, modifier?: Modifier): Promise<void>;
 	/** What the page looks like now, as PNG bytes, for looking at a layout by eye. */
 	screenshot(): Promise<Uint8Array>;
 	/** Lay the page out at this window size, as a window resized to it would be. */
@@ -131,6 +145,54 @@ export interface BrowserPage {
  */
 export type TestPageRoutes = Record<string, (body: unknown) => Promise<unknown>>;
 
+/** The chosen browser, started with one blank page; `still` holds it still for a screenshot (./still.ts), on Chrome only. */
+async function startDriver(still: boolean): Promise<BrowserDriver> {
+	if (webKit !== null) {
+		if (still) throw new Error("The screenshot tests run on Chrome only: their kept images are Chrome's.");
+		return startWebKit(webKit.driver, webKit.miniBrowser);
+	}
+	const chrome = await startBrowser(still ? STILL_FLAGS : []);
+	try {
+		await chrome.send("Page.enable");
+		await chrome.send("Runtime.enable");
+		if (still) await holdStill(chrome.send);
+	} catch (error) {
+		await chrome.close();
+		throw error;
+	}
+	return chromeDriver(chrome);
+}
+
+/** Six even steps from one point to another, as a hand moves the mouse. */
+function stepsBetween(from: Point, to: Point): PointerStep[] {
+	return Array.from({ length: 6 }, (_, index) => ({ move: { x: from.x + (to.x - from.x) * (index + 1) / 6, y: from.y + (to.y - from.y) * (index + 1) / 6 } }));
+}
+
+/** Presses and releases at one point, counted 1, 2, 3 for a double or triple click. */
+function clicksAt(at: Point, count: number): PointerStep[] {
+	return Array.from({ length: count }, (_, index) => [{ down: at, clickCount: index + 1 }, { up: at, clickCount: index + 1 }]).flat();
+}
+
+/**
+ * Wait until an expression is true in the page. A page that loads itself
+ * again, as the phone page does for another build, answers a check in flight
+ * with a navigation error: that check is not yet true. The last such error is
+ * named if it never is, since a tab that closed or crashed answers the same.
+ */
+export async function untilTrue(driver: Pick<BrowserDriver, "evaluate" | "navigationError">, expression: string, what: string): Promise<void> {
+	let navigation: string | null = null;
+	for (let round = 0; round < 200; round += 1) {
+		const answer = await driver.evaluate<boolean>(`Boolean(${expression})`).catch((error: unknown) => {
+			navigation = driver.navigationError(error);
+			if (navigation === null) throw error;
+			return false;
+		});
+		if (answer === true) return;
+		await Bun.sleep(25);
+	}
+	throw new Error(`Never happened: ${what}${navigation === null ? "" : ` (last, the browser said: ${navigation})`}`);
+}
+
 /**
  * Start the page server and the browser, and open the test page, built once
  * for the run (./test-pages.ts): by default
@@ -142,24 +204,24 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 	const server = await servePage(page, routes);
 	const url = `http://127.0.0.1:${server.port}/timber-test.html`;
 
-	const { send, evaluate, accessibleName, until, navigate, close: closeBrowser } = await startBrowser(options.still ? STILL_FLAGS : []).catch(async (error: unknown) => {
+	const driver = await startDriver(options.still === true).catch(async (error: unknown) => {
 		await server.stop(true);
 		throw error;
 	});
 
 	async function load(): Promise<void> {
-		await navigate(url, `document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded`, "the sidebar showed its repositories");
+		await driver.navigate(url, `document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded`, "the sidebar showed its repositories");
 	}
 
-	const mouse = (type: string, at: { x: number; y: number }, pressed: boolean, options: { clickCount?: number; modifier?: keyof typeof MODIFIERS | undefined } = {}) =>
-		send("Input.dispatchMouseEvent", {
-			type, x: at.x, y: at.y, button: type === "mouseMoved" && !pressed ? "none" : "left", buttons: pressed ? 1 : 0,
-			clickCount: type === "mouseMoved" ? 0 : options.clickCount ?? 1, modifiers: options.modifier ? MODIFIERS[options.modifier] : 0, pointerType: "mouse",
-		});
-	let pointer = { x: 0, y: 0 };
+	let pointer: Point = { x: 0, y: 0 };
+	async function steps(taken: PointerStep[], modifier?: Modifier): Promise<void> {
+		await driver.pointer(taken, modifier);
+		const last = taken.at(-1)!;
+		pointer = "move" in last ? last.move : "down" in last ? last.down : last.up;
+	}
 
 	async function middle(selector: string) {
-		const box = await evaluate<{ x: number; y: number; top: number; bottom: number } | null>(`(() => {
+		const box = await driver.evaluate<{ x: number; y: number; top: number; bottom: number } | null>(`(() => {
 			const element = document.querySelector(${JSON.stringify(selector)});
 			if (!element) return null;
 			element.scrollIntoView({ block: "nearest" });
@@ -173,91 +235,111 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 	}
 
 	try {
-		await send("Page.enable");
-		await send("Runtime.enable");
-		if (options.still) await holdStill(send);
 		await load();
 	} catch (error) {
-		await closeBrowser();
+		await driver.close();
 		await server.stop(true);
 		throw error;
 	}
 
 	return {
 		reload: load,
-		evaluate,
-		accessibleName,
-		until,
+		evaluate: expression => driver.evaluate(expression),
+		accessibleName: selector => driver.accessibleName(selector),
+		until: (expression, what) => untilTrue(driver, expression, what),
 		middle,
 		async click(selector) {
 			const at = await middle(selector);
-			await mouse("mouseMoved", at, false);
-			await mouse("mousePressed", at, true);
-			await mouse("mouseReleased", at, false);
-			pointer = at;
+			await steps([{ move: at }, ...clicksAt(at, 1)]);
 		},
 		async hover(selector) {
-			const at = await middle(selector);
-			await mouse("mouseMoved", at, false);
-			pointer = at;
+			await steps([{ move: await middle(selector) }]);
 		},
 		async pointAt(at) {
-			await mouse("mouseMoved", at, false);
-			pointer = at;
+			await steps([{ move: at }]);
 		},
 		async wheelAt(at, deltaY, deltaX = 0) {
-			await mouse("mouseMoved", at, false);
-			await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX, deltaY, pointerType: "mouse" });
+			await driver.wheel(at, deltaY, deltaX);
 			pointer = at;
 		},
 		async clickAt(at, count = 1, modifier) {
-			await mouse("mouseMoved", at, false);
-			for (let clickCount = 1; clickCount <= count; clickCount += 1) {
-				await mouse("mousePressed", at, true, { clickCount, modifier });
-				await mouse("mouseReleased", at, false, { clickCount, modifier });
-			}
-			pointer = at;
+			await steps([{ move: at }, ...clicksAt(at, count)], modifier);
 		},
-		async screenshot() {
-			const { data } = await send("Page.captureScreenshot", { format: "png" }) as { data: string };
-			return Uint8Array.from(atob(data), character => character.charCodeAt(0));
-		},
+		screenshot: () => driver.screenshot(),
 		async resize(width, height) {
-			await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-			await until(`window.innerWidth === ${width} && window.innerHeight === ${height}`, `the page was laid out at ${width} by ${height}`);
+			await driver.resize(width, height);
+			await untilTrue(driver, `window.innerWidth === ${width} && window.innerHeight === ${height}`, `the page was laid out at ${width} by ${height}`);
 		},
 		async dragTo(from, to, modifier) {
-			await mouse("mouseMoved", from, false, { modifier });
-			await mouse("mousePressed", from, true, { modifier });
-			for (let step = 1; step <= 6; step += 1) {
-				await mouse("mouseMoved", { x: from.x + (to.x - from.x) * step / 6, y: from.y + (to.y - from.y) * step / 6 }, true, { modifier });
-			}
-			pointer = to;
+			await steps([{ move: from }, { down: from, clickCount: 1 }, ...stepsBetween(from, to)], modifier);
 		},
 		async moveTo(to) {
-			const from = pointer;
-			for (let step = 1; step <= 6; step += 1) {
-				await mouse("mouseMoved", { x: from.x + (to.x - from.x) * step / 6, y: from.y + (to.y - from.y) * step / 6 }, true);
-			}
-			pointer = to;
+			await steps(stepsBetween(pointer, to));
 		},
 		async release(modifier) {
-			await mouse("mouseReleased", pointer, false, { modifier });
+			await steps([{ up: pointer, clickCount: 1 }], modifier);
 		},
-		async press(key, modifier) {
-			const { code, keyCode, text } = KEYS[key]!;
+		press: (key, modifier) => driver.key(key, modifier),
+		type: text => driver.type(text),
+		async close() {
+			await driver.close();
+			await server.stop(true);
+		},
+	};
+}
+
+/** Put text into what has the keyboard, with no key events, as an input method does. */
+async function chromeType(send: Send, text: string): Promise<void> {
+	await send("Input.insertText", { text });
+}
+
+/** What the page looks like now, as PNG bytes. */
+async function chromeScreenshot(send: Send): Promise<Uint8Array> {
+	const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" });
+	return Uint8Array.from(atob(data), character => character.charCodeAt(0));
+}
+
+/**
+ * The Chrome debugging protocol's side of `BrowserDriver`. It keeps whether
+ * the button is down, which Chrome is told with every move.
+ */
+function chromeDriver(chrome: StartedBrowser): BrowserDriver {
+	const { send } = chrome;
+	let pressed = false;
+	const mouse = (type: string, at: Point, options: { clickCount?: number; modifier?: Modifier | undefined } = {}) =>
+		send("Input.dispatchMouseEvent", {
+			type, x: at.x, y: at.y, button: type === "mouseMoved" && !pressed ? "none" : "left", buttons: pressed ? 1 : 0,
+			clickCount: type === "mouseMoved" ? 0 : options.clickCount ?? 1, modifiers: options.modifier ? MODIFIERS[options.modifier] : 0, pointerType: "mouse",
+		});
+	return {
+		evaluate: chrome.evaluate,
+		accessibleName: chrome.accessibleName,
+		navigate: chrome.navigate,
+		async pointer(steps, modifier) {
+			for (const step of steps) {
+				if ("move" in step) await mouse("mouseMoved", step.move, { modifier });
+				else {
+					pressed = "down" in step;
+					await mouse(pressed ? "mousePressed" : "mouseReleased", "down" in step ? step.down : step.up, { clickCount: step.clickCount, modifier });
+				}
+			}
+		},
+		async wheel(at, deltaY, deltaX) {
+			await mouse("mouseMoved", at);
+			await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX, deltaY, pointerType: "mouse" });
+		},
+		async key(key, modifier) {
+			const { code, keyCode, text } = KEYS[key] as { code: string; keyCode: number; text?: string };
 			const modifiers = modifier ? MODIFIERS[modifier] : 0;
 			const typed = modifiers === 0 ? text : undefined;
 			await send("Input.dispatchKeyEvent", { type: typed === undefined ? "rawKeyDown" : "keyDown", key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(typed === undefined ? {} : { text: typed }) });
 			await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, modifiers });
 		},
-		async type(text) {
-			await send("Input.insertText", { text });
-		},
-		async close() {
-			await closeBrowser();
-			await server.stop(true);
-		},
+		type: text => chromeType(send, text),
+		screenshot: () => chromeScreenshot(send),
+		resize: async (width, height) => void await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
+		navigationError: chromeNavigationError,
+		close: chrome.close,
 	};
 }
 
@@ -316,6 +398,11 @@ type Send = <Result = unknown>(method: string, params?: Record<string, unknown>)
  */
 const NAVIGATION_ERROR = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id/;
 
+/** Chrome's message when `error` is its answer for a page that is navigating, else null. */
+function chromeNavigationError(error: unknown): string | null {
+	return error instanceof Error && NAVIGATION_ERROR.test(error.message) ? error.message : null;
+}
+
 /** A catch handler that answers `value` for a navigation error and throws anything else again. */
 function notWhileNavigating<Value>(value: Value): (error: unknown) => Value {
 	return error => {
@@ -344,9 +431,9 @@ interface StartedBrowser {
 
 /** A headless browser with one blank tab, over its debugging protocol. It is ended and its folders removed when starting it fails. */
 async function startBrowser(flags: string[] = []): Promise<StartedBrowser> {
-	if (browserPath === null) throw new Error("No browser is installed.");
+	if (chromePath === null) throw new Error("Chrome is not installed.");
 	const profile = await mkdtemp(join(tmpdir(), "timber-app-browser-"));
-	const browser = spawn(browserPath, [
+	const browser = spawn(chromePath, [
 		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
 		"--disable-sync", "--disable-extensions", "--no-sandbox", ...flags, "about:blank",
@@ -470,23 +557,9 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 		return nodes[0]?.name?.value ?? "";
 	}
 
-	/**
-	 * A page that loads itself again, as the phone page does for another build, answers a check in flight with a
-	 * navigation error: that check is not yet true. The last such error is named if it never is, since a tab that
-	 * closed or crashed answers the same.
-	 */
+	/** See `untilTrue`: a navigation error answered while the page loads itself again is a check not yet true. */
 	async function until(expression: string, what: string): Promise<void> {
-		let navigation: string | null = null;
-		for (let round = 0; round < 200; round += 1) {
-			const answer = await evaluate<boolean>(`Boolean(${expression})`).catch((error: unknown) => {
-				const navigating = notWhileNavigating(null)(error);
-				navigation = (error as Error).message;
-				return navigating;
-			});
-			if (answer === true) return;
-			await Bun.sleep(25);
-		}
-		throw new Error(`Never happened: ${what}${navigation === null ? "" : ` (last, Chrome said: ${navigation})`}`);
+		await untilTrue({ evaluate, navigationError: chromeNavigationError }, expression, what);
 	}
 
 	// A network change can come in a burst, so a dropped load is tried again after a pause, for as long as PAGE_LOAD_WAIT lasts.
@@ -779,13 +852,8 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 			await send("Page.bringToFront");
 			await until(`document.visibilityState === "visible"`, "the page was in front again");
 		},
-		async type(text) {
-			await send("Input.insertText", { text });
-		},
-		async screenshot() {
-			const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" });
-			return Uint8Array.from(atob(data), character => character.charCodeAt(0));
-		},
+		type: text => chromeType(send, text),
+		screenshot: () => chromeScreenshot(send),
 		async colorScheme(scheme) {
 			await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
 		},

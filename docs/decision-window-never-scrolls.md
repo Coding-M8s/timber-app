@@ -105,7 +105,10 @@ panel.
 A new panel that scrolls should get a test like these in its own browser
 test.
 
-The tests run in headless Chrome. The desktop window is WebKitGTK on Linux,
-WKWebView on macOS, and WebView2 on Windows. Current versions of all three
-support `overflow: clip`, but the fix has not yet been checked in the
-desktop window on any platform.
+The tests run in headless Chrome, and those of the Review tab, the issue
+details panel, and the other panels in `WEBKIT_TESTS`
+(`tests/support/webkit-tests.ts`) run in WebKitGTK's MiniBrowser too
+([decision 0003](decisions/0003-webkit-browser-tests.md)). The desktop
+window is WebKitGTK on Linux, WKWebView on macOS, and WebView2 on Windows.
+Current versions of all three support `overflow: clip`, but the fix has not
+yet been checked in the desktop window on any platform.

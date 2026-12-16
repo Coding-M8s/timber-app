@@ -89,6 +89,7 @@ bun run test tests/terminals.test.ts  # one file, or a few
 bun run test:serial                   # one process, for debugging
 bun run test:desktop                  # the built app, quit and started again (Linux)
 bun run test:screens:update           # write the screenshot tests' kept images (Linux)
+bun run test:webkit                   # the browser tests listed for WebKit, in WebKitGTK (Linux, needs webkit2gtk-driver)
 ```
 
 `bun run test` is `bun test --parallel=4 --timeout=30000 --timings

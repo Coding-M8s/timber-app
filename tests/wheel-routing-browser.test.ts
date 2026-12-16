@@ -15,8 +15,10 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * Headless Chrome does not tie a wheel to the panel it scrolled last the way
  * WebKitGTK was seen to, so without src/mainview/wheel-routing.ts only the
  * Settings tests fail here (over the dimmed window nothing scrolled). The
- * others guard the rules against a change to the routing; the desktop window
- * itself must be checked by hand (docs/decision-wheel-routing.md).
+ * same is true in WebKitGTK's MiniBrowser through WebKitWebDriver, where this
+ * file runs too (`bun run test:webkit`; docs/decisions/0003-webkit-browser-tests.md).
+ * The others guard the rules against a change to the routing; the desktop
+ * window itself must be checked by hand (docs/decision-wheel-routing.md).
  */
 
 const STORE = "window.timberTestStore";
