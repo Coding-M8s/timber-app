@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { desktopStyles } from "./support/desktop-styles";
 import { themePreload } from "../src/bun/theme-preload";
 import { TERMINAL_MINIMUM_CONTRAST, setTerminalColors, terminalColors, watchTerminalColors } from "../src/mainview/terminal-colors";
 import { switchThemeMode, themesFor } from "../src/mainview/theme-format";
@@ -32,7 +33,7 @@ import {
 	themeVariables,
 } from "../src/shared/theme";
 
-const STYLES = readFileSync(join(import.meta.dir, "../src/mainview/styles.css"), "utf8");
+const STYLES = desktopStyles();
 
 describe("colors", () => {
 	test("read hex and rgb() in the forms a theme takes, written the same way every time", () => {

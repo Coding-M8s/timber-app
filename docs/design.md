@@ -4768,8 +4768,8 @@ and every built-in theme passes the contrast check (text 4.5:1, meaning
 colors 3:1, on every surface). Settings, Theme picks one theme, or one for
 the system's light setting and one for its dark setting. A theme shows as
 soon as it is chosen, terminals included, and Save keeps it. The colors live
-in `src/shared/builtin-themes.ts`; `src/mainview/styles.css` has none of its
-own.
+in `src/shared/builtin-themes.ts`; the desktop's stylesheets have none of
+their own.
 
 A button's label stays on one line inside its outline at every window
 width. What sits beside it, such as a command, a hint, or a field, gives
@@ -4786,3 +4786,38 @@ working still shows. Even one turning ring kept WebKit drawing every frame,
 about 3% of a core, and a ring that pulsed its opacity instead cost the same
 (issue 606). A new endless animation needs both still rules;
 `tests/endless-animations.test.ts` fails without them.
+
+## Stylesheets
+
+A component's rules live in a file of their own beside it:
+`src/mainview/components/TitleBar.css` for `TitleBar.tsx`. Add a new
+component's file to the `@import` list in `src/mainview/styles.css`, with
+`layer(components)`, at its place in the order: a later file wins a tie of
+equal specificity, as a later rule does. The file itself declares no layer
+and imports nothing; it takes its layer from that line. `styles.css` keeps
+only the layer order, that list, the tokens (the fonts on `:root`), and the
+resets in the `reset` layer, below every component. The rules that have no
+file of their own yet wait in its `components` block, in their old order,
+until their area moves out (issue 931).
+
+A rule outside the layers beats every rule inside them, whatever its
+specificity, so every rule in the desktop's stylesheets sits in a layer.
+The exceptions restyle what a library puts on the page outside any layer:
+CodeMirror's editor (`components/codemirror.css`), and the code colors of
+`codeHighlightStyle`, which a changed word in a diff covers with the text
+color (`components/diff-words.css`). Such a rule goes in a file imported
+without `layer(...)`; inside a layer it would lose to the library. A layer
+also turns `!important` around, so a layered file never uses it. The two
+rules on xterm.js's `.xterm-viewport`, still in the `components` block, win
+over `@xterm/xterm/css/xterm.css` only because they are `!important`; when
+the terminal's rules move out, they go to a file without a layer.
+
+Two more style sheets stay outside the layers, and so beat every rule in
+them: the theme's `:root` colors (`src/mainview/theme-apply.ts`) and the
+tiled panes' rules in `src/mainview/tiling/tiling.tsx`. A component rule
+that must win over either needs its own unlayered file too.
+
+The two files the phone page shares, `status-colors.css` and
+`review-chip.css`, are layered only on the desktop: the phone loads them as
+they are, after its own styles. `tests/desktop-stylesheets.test.ts` checks
+these rules.

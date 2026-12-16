@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -10,6 +8,7 @@ import {
 	chipAfterClose, chipAfterKey, chipButtonCommand, chipCommand, describeDoneSessionsWarning, describeOrphanTerminal, describeRunningSessions, describeSessionChip, sessionKey, shortExit,
 } from "../src/mainview/terminal-format";
 import { type TerminalSession, cleanSessionName, defaultSessionName } from "../src/shared/terminal";
+import { desktopStyles } from "./support/desktop-styles";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -373,7 +372,7 @@ describe("review fixes", () => {
 });
 
 describe("a full row of chips, and a middle click", () => {
-	const styles = readFileSync(join(import.meta.dir, "..", "src/mainview/styles.css"), "utf8");
+	const styles = desktopStyles();
 	const rule = (selector: string) => {
 		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 		return new RegExp(`(?:^|\\n)${escaped} \\{([^}]*)\\}`).exec(styles)?.[1] ?? "";

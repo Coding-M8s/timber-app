@@ -1,0 +1,13 @@
+/*
+ * The focus ring of a control reached by keyboard. Not a reset: it is in the
+ * components layer, before every component's file, so a component's rule that drops an outline without
+ * naming :focus-visible does not hide the ring (styles.css, issue 931).
+ */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+pre:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}

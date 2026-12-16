@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { type TrackingDraft, TIMBER_EDITOR_DESCRIPTION, TIMBER_SCOPE_TEXT, jiraValue, machineDefault, scriptsDraft, scriptsValue, trackingDraft } from "../src/mainview/timber-settings-format";
+import { desktopStyles } from "./support/desktop-styles";
 
 const tracking = (change: Partial<TrackingDraft> = {}): TrackingDraft => ({ ...trackingDraft({}), ...change });
 
@@ -96,7 +95,7 @@ describe("the words of Settings, Machine and Repository (issue 603)", () => {
 	});
 
 	test("the stylesheet no longer has the old Timber group headings, head, or workflow rows", () => {
-		const styles = readFileSync(join(import.meta.dir, "..", "src/mainview/styles.css"), "utf8");
+		const styles = desktopStyles();
 		for (const gone of [".timber-block-title", ".timber-subtitle", ".timber-head", ".workflow-row", ".workflow-list", ".timber-group .dialog-fields"]) expect(styles).not.toContain(gone);
 	});
 });

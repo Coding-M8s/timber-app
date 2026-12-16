@@ -1,0 +1,13 @@
+/*
+ * The words that changed in a paired line of a diff (DiffText.tsx), a stronger
+ * tint over the line's own, in the text color: some themes' code colors are
+ * too faint on the tint, and the contrast check measures the text color there.
+ * A changed word's span also carries its code color's class, which style-mod
+ * puts on the page outside every layer (codeHighlightStyle), so styles.css
+ * imports this file without one: in a layer the code color would win.
+ * The tints are in the components layer, with the rest of the diff.
+ */
+.diff-line .diff-word {
+	border-radius: 2px;
+	color: var(--text);
+}

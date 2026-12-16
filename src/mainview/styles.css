@@ -1,4 +1,27 @@
 /*
+ * The desktop's stylesheet: the layer order, the tokens, and the resets.
+ * A component's rules live in a file of their own beside it, imported below
+ * in the order they cascade (docs/design.md, "Stylesheets"). The rules not
+ * moved out yet wait in the components block at the end (issue 931).
+ *
+ * A rule in a layer loses to every rule outside the layers, whatever its
+ * specificity, so all of ours sit in a layer: the resets lowest, then the
+ * components. Only the rules that restyle a library's own styles, which are
+ * not in a layer either, stay outside (codemirror.css, diff-words.css).
+ */
+@layer reset, components;
+
+@import "./status-colors.css" layer(components);
+@import "./focus.css" layer(components);
+@import "./App.css" layer(components);
+@import "./components/TitleBar.css" layer(components);
+@import "./components/WorkingAgents.css" layer(components);
+@import "./components/PlanLimits.css" layer(components);
+@import "./review-chip.css" layer(components);
+@import "./components/codemirror.css";
+@import "./components/diff-words.css";
+
+/*
  * Geist and Geist Mono are built in, so text looks the same on every platform
  * and nothing is fetched from the network. Both files are variable fonts that
  * hold every weight. Their license is in licenses/geist-fonts-OFL.txt.
@@ -32,6 +55,7 @@
 	--font-terminal: "Geist Mono", "Symbols Nerd Font Mono", "Symbols Nerd Font", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
+@layer reset {
 * {
 	box-sizing: border-box;
 }
@@ -80,388 +104,13 @@ button {
 	cursor: pointer;
 	transition: background-color 0.12s ease, color 0.12s ease;
 }
-
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-summary:focus-visible,
-pre:focus-visible {
-	outline: 2px solid var(--focus);
-	outline-offset: 1px;
-}
-
-.fatal {
-	margin: 0;
-	padding: 24px;
-	color: var(--text-2);
-}
-
-.app {
-	height: 100%;
-	display: flex;
-	flex-direction: column;
-}
-
-.titlebar {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-height: 44px;
-	padding: 6px 14px;
-	border-bottom: 1px solid var(--line);
-}
-
-.titlebar-logo {
-	flex: none;
-	display: block;
-}
-
-.titlebar-repo {
-	font-weight: 600;
-}
-
-.titlebar-sep {
-	color: var(--text-3);
-}
-
-.titlebar-branch {
-	min-width: 0;
-	color: var(--text-2);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 /*
- * "2 need you, 1 done": each part in its state's color with its shape. "3 working" (issue 561) is the same pill, apart from it.
- * Right after the branch or at the title bar's right (issues 783 and 887), they never shrink or wrap: the names are cut short instead.
+ * The rules that have no file of their own yet (issue 931), in the components
+ * layer after the files above. Not indented, so moving them out stays a plain move.
  */
-.titlebar-waiting,
-.titlebar-working {
-	flex: none;
-	white-space: nowrap;
-	display: inline-flex;
-	align-items: center;
-	gap: 10px;
-	padding: 3px 8px;
-	border: 1px solid var(--line);
-	color: var(--text-2);
-	border-radius: 999px;
-	background: none;
-	font: inherit;
-	font-size: 12px;
-	cursor: pointer;
-}
-
-.titlebar-waiting-part,
-.titlebar-working-part {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.titlebar-waiting:hover,
-.titlebar-working:hover {
-	background: var(--fill-hover);
-}
-
-/* The working agents' menu (issue 561), under its title bar button: each entry the agent's icon, its name, where it works, and how long. */
-.working-menu {
-	min-width: 360px;
-	max-width: min(520px, 80vw);
-}
-
-.working-menu-item {
-	align-items: center;
-}
-
-.working-menu-time {
-	flex: none;
-	min-width: 3ch;
-	text-align: right;
-	font-size: 11.5px;
-	color: var(--text-3);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-}
-
-/*
- * Plan limits (issue 555): each agent's mark and its 5-hour window, in the
- * title bar or at the foot of the sidebar. From 80% used, a warning mark
- * and bold text accompany the reading.
- */
-.limits-anchor {
-	position: relative;
-	flex: none;
-	min-width: 0;
-}
-
-.limits-button {
-	display: inline-flex;
-	align-items: center;
-	gap: 10px;
-	max-width: 100%;
-	padding: 3px 9px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: none;
-	color: var(--text-2);
-	font: inherit;
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-	overflow: hidden;
-}
-
-.limits-button:hover,
-.limits-button[aria-expanded="true"] {
-	background: var(--fill-hover);
-	color: var(--text);
-}
-
-.limits-sidebar .limits-button {
-	border-color: transparent;
-}
-
-.limits-sidebar .limits-button:hover,
-.limits-sidebar .limits-button[aria-expanded="true"] {
-	border-color: var(--line);
-}
-
-.limits-glance {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-}
-
-.limits-glance-name {
-	max-width: 9em;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--text-2);
-}
-
-.limits-glance-none {
-	color: var(--text-3);
-}
-
-.limits-glance-warn,
-.limits-row-warn .limits-percent {
-	color: var(--behind);
-	font-weight: 600;
-}
-
-.limits-warning {
-	flex: none;
-}
-
-.limits-popover {
-	position: absolute;
-	top: calc(100% + 6px);
-	right: 0;
-	z-index: 50;
-	width: 380px;
-	max-width: calc(100vw - 24px);
-	padding: 12px 14px;
-	border: 1px solid var(--line-raised);
-	border-radius: 8px;
-	background: var(--bg-raised);
-	box-shadow: 0 8px 28px var(--shadow-strong);
-	white-space: normal;
-}
-
-/* At the foot of the sidebar, which scrolls, it is fixed to the window above the button (see PlanLimits.tsx). */
-.limits-sidebar .limits-popover {
-	top: auto;
-	right: auto;
-}
-
-.limits-head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	margin-bottom: 4px;
-}
-
-.limits-title {
-	margin: 0;
-	font-size: 13px;
-	font-weight: 600;
-}
-
-.limits-refresh {
-	margin-top: 0;
-}
-
-.limits-agent {
-	padding: 10px 0;
-	border-top: 1px solid var(--line);
-}
-
-.limits-head + .limits-agent {
-	border-top: 0;
-}
-
-.limits-agent-head {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	margin: 0 0 8px;
-}
-
-.limits-agent-name {
-	display: flex;
-	flex: 1;
-	min-width: 0;
-	align-items: center;
-	gap: 6px;
-	margin: 0;
-	font-size: 12px;
-	font-weight: 600;
-}
-
-.limits-agent-head .limits-agent-refresh {
-	width: 22px;
-	height: 22px;
-	border-radius: 5px;
-}
-
-.limits-stale {
-	margin: -4px 0 8px;
-	color: var(--text-3);
-	font-size: 12px;
-}
-
-.limits-read {
-	margin-left: auto;
-	color: var(--text-3);
-	font-weight: 400;
-}
-
-.limits-rows {
-	display: grid;
-	gap: 6px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.limits-row {
-	display: grid;
-	grid-template-columns: 92px minmax(0, 1fr) 44px 128px;
-	align-items: center;
-	gap: 8px;
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-}
-
-.limits-label {
-	overflow: hidden;
-	color: var(--text-2);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.limits-bar {
-	height: 6px;
-	overflow: hidden;
-	border-radius: 3px;
-	background: var(--fill-strong);
-}
-
-.limits-fill {
-	display: block;
-	height: 100%;
-	border-radius: 3px;
-}
-
-.limits-percent {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 3px;
-}
-
-.limits-reset {
-	color: var(--text-3);
-	text-align: right;
-	white-space: nowrap;
-}
-
-.limits-model-title {
-	margin: 10px 0 6px;
-	color: var(--text-3);
-	font-size: 11px;
-}
-
-.limits-status {
-	margin: 0;
-	color: var(--text-2);
-	font-size: 12px;
-}
-
-.limits-status-hint {
-	margin: 2px 0 0;
-	color: var(--text-3);
-	font-size: 12px;
-}
-
-/* A Codex account's free resets: the count beside its button, then the confirmation in its place, then what the last came to. */
-.limits-resets {
-	margin-top: 10px;
-	font-size: 12px;
-}
-
-.limits-resets-row {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 12px;
-	color: var(--text-2);
-}
-
-.limits-reset-use {
-	margin-top: 0;
-	flex: none;
-}
-
-.limits-reset-confirm {
-	margin-top: 6px;
-	padding: 8px 10px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-}
-
-.limits-reset-question {
-	margin: 0;
-	color: var(--text-2);
-}
-
-.limits-reset-actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: 12px;
-	margin-top: 6px;
-}
-
-.limits-reset-actions .text-button {
-	margin-top: 0;
-}
-
-.limits-reset-outcome {
-	margin: 2px 0 0;
-	color: var(--text-3);
-}
-
-.limits-foot {
-	margin: 6px 0 0;
-	padding-top: 10px;
-	border-top: 1px solid var(--line);
-	color: var(--text-3);
-	font-size: 11px;
-}
-
+@layer components {
 /*
  * The side panel (issue 757), beside the workspace next to its rail. Its width
  * is worked out in App.tsx: a third of the window at most, and never so wide
@@ -6919,16 +6568,6 @@ pre:focus-visible {
 	color: var(--error);
 }
 
-/*
- * The words that changed in a paired line, a stronger tint over the line's
- * own, in the text color: some themes' code colors are too faint on the
- * tint, and the contrast check measures the text color there.
- */
-.diff-line .diff-word {
-	border-radius: 2px;
-	color: var(--text);
-}
-
 .diff-line.added .diff-word {
 	background: var(--diff-added-word);
 }
@@ -11530,74 +11169,6 @@ pre:focus-visible {
 	min-height: 0;
 }
 
-.text-editor-host .cm-editor {
-	flex: 1 1 auto;
-	min-width: 0;
-	height: 100%;
-	background: transparent;
-	color: var(--text);
-}
-
-/* No ring around the editor, for Edit and for Markdown's Source: the caret and its marked line show where typing goes. CodeMirror would draw its own dotted one. */
-.text-editor-host .cm-editor.cm-focused {
-	outline: none;
-}
-
-.text-editor-host .cm-scroller {
-	font-family: inherit;
-	line-height: 1.5;
-}
-
-.text-editor-host .cm-content {
-	padding: 8px 0 12px;
-	caret-color: var(--text);
-}
-
-.text-editor-host .cm-cursor {
-	border-left-color: var(--text);
-}
-
-.text-editor-host .cm-gutters {
-	border-right: 1px solid var(--line);
-	background: transparent;
-	color: var(--text-3);
-}
-
-.text-editor-host .cm-lineNumbers .cm-gutterElement {
-	padding: 0 1.5ch 0 1ch;
-}
-
-.text-editor-host .cm-activeLine,
-.text-editor-host .cm-activeLineGutter {
-	background: var(--fill-hover);
-}
-
-.text-editor-host .cm-selectionBackground,
-.text-editor-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-	background: var(--fill-selected);
-}
-
-/* Every match is marked; the one selected stands out, even while the search field has the keyboard. */
-.text-editor-host .cm-searchMatch {
-	background: var(--fill-strong);
-	outline: 1px solid var(--modified);
-}
-
-.text-editor-host .cm-searchMatch-selected {
-	background: var(--fill-selected);
-	outline: 2px solid var(--focus);
-}
-
-.text-editor-host .cm-panels {
-	background: var(--bg-main);
-	color: var(--text);
-	font-family: var(--font-ui);
-}
-
-.text-editor-host .cm-panels-top {
-	border-bottom: 1px solid var(--line);
-}
-
 .text-editor-find-bar {
 	display: flex;
 	flex-wrap: wrap;
@@ -13726,4 +13297,5 @@ pre:focus-visible {
 	margin-top: 0;
 	padding: 0 8px;
 	font-size: 12px;
+}
 }
