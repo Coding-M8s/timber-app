@@ -24,6 +24,8 @@ export type EngineCore = Pick<Engine,
 	| "readFileChanges"
 	| "stageFiles"
 	| "unstageFiles"
+	| "resolveConflict"
+	| "finishOperation"
 	| "listTerminals"
 	| "openTerminal"
 	| "readTerminal"
@@ -33,7 +35,7 @@ export type EngineCore = Pick<Engine,
 
 export interface EngineCoreParts {
 	repositories: Pick<RepositoryList, "list" | "reload" | "includes">;
-	fileChanges: Pick<FileChanges, "read" | "stage" | "unstage">;
+	fileChanges: Pick<FileChanges, "read" | "stage" | "unstage" | "resolveConflict" | "finishOperation">;
 	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close">;
 }
 
@@ -46,6 +48,8 @@ export function createEngineCore({ repositories, fileChanges, terminals }: Engin
 		readFileChanges: request => fileChanges.read(request),
 		stageFiles: request => fileChanges.stage(request),
 		unstageFiles: request => fileChanges.unstage(request),
+		resolveConflict: request => fileChanges.resolveConflict(request),
+		finishOperation: request => fileChanges.finishOperation(request),
 		listTerminals: async () => terminals.list(),
 		openTerminal: request => terminals.open(request),
 		readTerminal: async id => terminals.read(id),

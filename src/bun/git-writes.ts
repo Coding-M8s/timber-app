@@ -28,7 +28,8 @@ export interface GitWritesDependencies {
 
 /** The command to run in a listed worktree, or why nothing may run. */
 /** `line` is how the window shows the command, when `describeGitCommand` would not say it well, as for a message on standard input. */
-export type GitWritePlan = { ok: true; command: GitCommand; line?: string } | { ok: false; message: string };
+/** `then` runs after it in the same turn, only when it worked: the plan checked those against what was shown itself. */
+export type GitWritePlan = { ok: true; command: GitCommand; line?: string; then?: readonly GitCommand[] } | { ok: false; message: string };
 
 export interface GitWrite {
 	/** The path of the repository's primary checkout, as in the app's list. */
@@ -50,6 +51,8 @@ export interface GitWrite {
 	runAs?: "index" | "terminal";
 	/** How long Git may take for this write, in place of the helper's. */
 	timeoutMilliseconds?: number;
+	/** Variables for this write only, such as an editor that does nothing. */
+	environment?: Record<string, string>;
 }
 
 /** A write that was not refused, as Git ran it. */
@@ -65,7 +68,8 @@ export type GitWriteRan = Exclude<GitWriteResult, { outcome: "refused" }>;
  *   or another write.
  * - The command comes from `plan`, which reads the worktree again. It must be
  *   the one the window showed, word for word, or nothing runs.
- * - Git runs once, in the worktree, as an executable plus arguments, never
+ * - Git runs once (a choice of a conflict's side runs a second command after
+ *   it, see `GitWritePlan.then`), in the worktree, as an executable plus arguments, never
  *   through a shell, with paths taken literally (`GIT_LITERAL_PATHSPECS=1`)
  *   and `LC_ALL=C`. One run means a failure, such as `index.lock` held by
  *   another Git, changes nothing, and Git's own message comes back.
@@ -81,6 +85,13 @@ export interface GitWrites {
 	writeAndSettle<Settled>(request: GitWrite, settle: (ran: GitWriteRan, worktree: Worktree) => Promise<Settled>): Promise<Settled | { outcome: "refused"; message: string }>;
 }
 
+/** Why a Git that started did not work, from what it printed, or null when it did. */
+function failureOf(answer: { timedOut: boolean; exitCode: number | null }, said: string, timeoutMilliseconds: number): string | null {
+	if (answer.timedOut) return `Git took longer than ${timeoutMilliseconds / 1000} seconds and was stopped.${said === "" ? "" : `\n${said}`}`;
+	if (answer.exitCode === 0) return null;
+	return said === "" ? `Git ended with exit code ${answer.exitCode ?? "unknown"}.` : said;
+}
+
 /** Bytes kept of each stream of a write that runs as from a terminal: the end of a hook's output is where it says what failed. */
 const TERMINAL_TAIL_BYTES = 64 * 1024;
 
@@ -88,7 +99,7 @@ export function createGitWrites(dependencies: GitWritesDependencies): GitWrites 
 	const { findRepository, turns, onWritten, git = "git", timeoutMilliseconds: helperMilliseconds = GIT_MILLISECONDS, environment = {} } = dependencies;
 
 	async function writeAndSettle<Settled>(
-		{ repository, worktree, shown, consequence, plan, runAs = "index", timeoutMilliseconds = helperMilliseconds }: GitWrite,
+		{ repository, worktree, shown, consequence, plan, runAs = "index", timeoutMilliseconds = helperMilliseconds, environment: own = {} }: GitWrite,
 		settle: (ran: GitWriteRan, worktree: Worktree) => Promise<Settled>,
 	): Promise<Settled | { outcome: "refused"; message: string }> {
 		return turns.inTurn(repository, async () => {
@@ -107,26 +118,31 @@ export function createGitWrites(dependencies: GitWritesDependencies): GitWrites 
 				return { outcome: "refused", message: shownChangedMessage(line, consequence) };
 			}
 			const terminal = runAs === "terminal";
-			const answer = await readGit(command.args, {
-				git,
-				cwd: listed.worktree.path,
-				timeoutMs: timeoutMilliseconds,
-				// Never cut short: stopping Git part way through a write is worse than reading what it printed, at most a line a path (`git rm`).
-				stderrBytes: STDERR_BYTES,
-				// A hook's own pathspecs must keep their globs, so only an index write takes paths literally.
-				environment: terminal ? environment : { ...environment, GIT_LITERAL_PATHSPECS: "1" },
-				...(terminal ? { asTerminal: { tailBytes: TERMINAL_TAIL_BYTES } } : {}),
-				...(command.input === null ? {} : { input: command.input }),
-			});
-			const ran = await (async (): Promise<GitWriteRan> => {
+			const given = { ...environment, ...own };
+			const runOne = async (command: GitCommand, line: string): Promise<GitWriteRan> => {
+				const answer = await readGit(command.args, {
+					git,
+					cwd: listed.worktree.path,
+					timeoutMs: timeoutMilliseconds,
+					// Never cut short: stopping Git part way through a write is worse than reading what it printed, at most a line a path (`git rm`).
+					stderrBytes: STDERR_BYTES,
+					// A hook's own pathspecs must keep their globs, so only an index write takes paths literally.
+					environment: terminal ? given : { ...given, GIT_LITERAL_PATHSPECS: "1" },
+					...(terminal ? { asTerminal: { tailBytes: TERMINAL_TAIL_BYTES } } : {}),
+					...(command.input === null ? {} : { input: command.input }),
+				});
 				if (!answer.started) return { outcome: "failed", command: line, message: `Could not start Git: ${messageOf(answer.error)}` };
 				// Stopped part way, Git may or may not have written: the window reads again either way.
 				onWritten?.(repository);
 				const said = terminal ? [answer.stdout.trim(), answer.stderr.trim()].filter(text => text !== "").join("\n") : answer.stderr.trim();
-				if (answer.timedOut) return { outcome: "failed", command: line, message: `Git took longer than ${timeoutMilliseconds / 1000} seconds and was stopped.${said === "" ? "" : `\n${said}`}` };
-				if (answer.exitCode !== 0) return { outcome: "failed", command: line, message: said === "" ? `Git ended with exit code ${answer.exitCode ?? "unknown"}.` : said };
-				return { outcome: "written", command: line };
-			})();
+				const message = failureOf(answer, said, timeoutMilliseconds);
+				return message === null ? { outcome: "written", command: line } : { outcome: "failed", command: line, message };
+			};
+			let ran = await runOne(command, line);
+			for (const next of planned.then ?? []) {
+				if (ran.outcome !== "written") break;
+				ran = await runOne(next, describeGitCommand(next));
+			}
 			return settle(ran, listed.worktree);
 		});
 	}

@@ -77,6 +77,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   only: not the side panel, the other panes of the Workspace tab, dialogs,
   or whether the window itself shows. `onScreen` in src/mainview/on-screen.ts.
   Not the chosen tab, which `state.tab` holds even while a board covers it.
+- **Phone permission.** Something a paired phone may do only once Settings,
+  Phone allows it, off at the start, such as resolving merge conflicts. The
+  bridge checks it at each request. `PhonePermission` in
+  src/shared/phone/settings.ts.
 - **Pick, winner.** Picking an arena keeps one attempt, the winner, and
   removes or archives the others under `refs/timber/arena/`. The button says
   "Keep". `pickArena` on the `Engine`. "Picked" also means an agent

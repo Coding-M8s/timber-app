@@ -17,7 +17,7 @@ import {
 import {
 	type Channel, type HelloFrame, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../shared/phone/secure-channel";
-import type { PhoneBridgeStatus, PhoneOffer } from "../shared/phone/settings";
+import { PERMISSION_REFUSED, type PhoneBridgeStatus, type PhoneOffer } from "../shared/phone/settings";
 import { type Clock, realClock } from "../shared/clock";
 import { FILE_ICONS_PATH } from "../shared/file-icons-path";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
@@ -253,14 +253,14 @@ export function phoneHost(
 
 /** What the desktop says about its bridge: running at an address, or off with the reason, if any. */
 export function bridgeStatus(
-	pairing: Pick<PhonePairing, "enabled" | "problem" | "fingerprint" | "notify" | "notifyDone" | "notifyBell">,
+	pairing: Pick<PhonePairing, "enabled" | "problem" | "fingerprint" | "notify" | "notifyDone" | "notifyBell" | "permissions">,
 	bridge: Pick<PhoneBridge, "host" | "port" | "secureAddress"> | null,
 	startProblem: string | null,
 	secureProblem: string | null = null,
 ): PhoneBridgeStatus {
 	const running = bridge !== null && (bridge.host !== null || bridge.secureAddress !== null);
 	if (!running) {
-		return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null, secureAddress: null, secureProblem: null, notify: pairing.notify(), notifyDone: pairing.notifyDone(), notifyBell: pairing.notifyBell() };
+		return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null, secureAddress: null, secureProblem: null, notify: pairing.notify(), notifyDone: pairing.notifyDone(), notifyBell: pairing.notifyBell(), permissions: pairing.permissions() };
 	}
 	return {
 		enabled: pairing.enabled(),
@@ -273,6 +273,7 @@ export function bridgeStatus(
 		notify: pairing.notify(),
 		notifyDone: pairing.notifyDone(),
 		notifyBell: pairing.notifyBell(),
+		permissions: pairing.permissions(),
 	};
 }
 
@@ -641,6 +642,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				case "seeTerminal":
 					onSeen?.(params as string);
 					return reply({ id: request, result: null });
+				case "readPermissions":
+					return reply({ id: request, result: pairing.permissions() });
 				case "readPush":
 					return reply({ id: request, result: readPush(socket) });
 				case "setPush": {
@@ -789,6 +792,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const method = request.method;
 		if (!isPhoneMethod(method) || method === "hello") return { error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` };
 		const entry = PHONE_METHODS[method];
+		// Asked at each request, so turning it off stops a phone that is connected (issue 817).
+		if ("permission" in entry && !pairing.permissions()[entry.permission]) return { error: PERMISSION_REFUSED[entry.permission] };
 		const params = entry.params(request.params);
 		if (!params.ok) return { error: refusal(params, method) };
 		// No write needs a check of its own here: a request is read only from a frame the paired socket's channel

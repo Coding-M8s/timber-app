@@ -8,7 +8,8 @@ import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, read
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
 import { type WatchedWorktree, readWatchWorktreeParams } from "./watch-params";
-import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
+import type { PhonePermission, PhonePermissions } from "./settings";
+import { readCommitParams, readFinishParams, readIndexWriteParams, readResolveParams, readSyncParams } from "./write-params";
 
 /**
  * Everything a phone may ask the desktop, as data. The bridge refuses any
@@ -92,6 +93,11 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * readIssueDetails (one issue's description and comments, by tracker and key)
  * are the window's own reads too, for the same tab; a phone reads
  * only an issue that a listed worktree links to (src/bun/phone-handlers.ts).
+ *
+ * Issue 817 (merge conflicts): resolveConflict and finishOperation are the
+ * window's own writes, each with a `permission`: the bridge refuses it until
+ * Settings, Phone allows it. readPermissions answers what is allowed, so the
+ * page offers only that.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -171,6 +177,10 @@ export const PHONE_METHODS = {
 	unstageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
 	commitStaged: { kind: "engine", writes: true, params: (params: unknown) => checked(readCommitParams, params) },
 	runSyncAction: { kind: "engine", writes: true, params: (params: unknown) => checked(readSyncParams, params) },
+	// Issue 817: a conflict resolved with one side, and Continue and Abort. Refused until Settings, Phone allows them.
+	readPermissions: { kind: "socket", writes: false, params: none },
+	resolveConflict: { kind: "engine", writes: true, permission: "conflicts", params: (params: unknown) => checked(readResolveParams, params) },
+	finishOperation: { kind: "engine", writes: true, permission: "conflicts", params: (params: unknown) => checked(readFinishParams, params) },
 	// Issue 455: the Actions of a worktree.
 	listStartableAgents: { kind: "engine", writes: false, params: none },
 	readSetupWait: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
@@ -215,7 +225,7 @@ export const PHONE_METHODS = {
 	sendUploads: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadSendParams, params) },
 	// Issue 867: the worktree this phone shows, so the desktop tells it of edits there. Null stops. The bridge answers it itself, per connection.
 	watchWorktree: { kind: "socket", writes: false, params: (params: unknown) => checked(readWatchWorktreeParams, params) },
-} as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
+} as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; permission?: PhonePermission; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
 
@@ -275,6 +285,8 @@ export interface PhoneEvents {
 	agentsChanged: Record<string, never>;
 	/** The desktop's switch for notifying phones changed: what `readPush` answers as `enabled`. To every paired phone. */
 	pushChanged: { enabled: boolean };
+	/** What phones may do changed in Settings, Phone (issue 817): what `readPermissions` answers. To every paired phone. */
+	permissionsChanged: PhonePermissions;
 	/** Files of the worktree this phone watches changed (see `watchWorktree`). Only to a phone that watches that worktree. */
 	worktreeEdited: WatchedWorktree;
 }
@@ -288,7 +300,7 @@ export interface PhoneShownAsked {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "pushChanged" | "noticeCleared";
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "pushChanged" | "permissionsChanged" | "noticeCleared";
 
 /** The Engine's listeners for those events, which the phone page answers too. */
 export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged";
@@ -338,6 +350,9 @@ export interface PhoneLive {
 	onAgentsChanged(listener: () => void): () => void;
 	/** The desktop's switch for notifying phones changed. `enabled` is what `readPush` answers as `enabled`. */
 	onPushChanged(listener: (enabled: boolean) => void): () => void;
+	/** What the desktop lets phones do beyond the rest (issue 817). The bridge refuses the rest whatever the page shows. */
+	readPermissions(): Promise<PhonePermissions>;
+	onPermissionsChanged(listener: (permissions: PhonePermissions) => void): () => void;
 	/**
 	 * Say which worktree this phone shows, or null for none. The desktop then watches its files and tells this phone
 	 * through `onWorktreeEdited`. One worktree at a time: asking again replaces the one before. Answers once the watch

@@ -77,7 +77,8 @@ import type { DoneApplyRequest, DoneApplyResult, DonePreviewRequest, DonePreview
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "./uninstall";
 import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
-import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhoneTrigger } from "./phone/settings";
+import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "./conflicts";
+import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
 
 /** A remote of a repository: its name, such as `origin`, and the URL fetches use, without credentials. */
 export interface RepositoryRemote {
@@ -1360,6 +1361,33 @@ export interface Engine {
 	 */
 	commitStaged(request: CommitRequest): Promise<CommitResult>;
 	/**
+	 * Resolve one conflicted file with one side of it, with the commands
+	 * `resolveCommands` in ./conflicts.ts gives: `git checkout --ours` (or
+	 * `--theirs`) and `git add`, or `git rm` for a side that deleted the file.
+	 * It replaces what the file holds on disk, edits made by hand included, and
+	 * marks it resolved. The main process reads the status again and refuses,
+	 * running nothing, when the file is no longer in conflict, when it or the
+	 * conflict changed since `version`, for a submodule, and when `shown` is
+	 * not the commands. When the second command fails the file is still in
+	 * conflict, so it can be asked again with the version it has then. Runs once and is never retried. Read
+	 * the changes again after every outcome.
+	 */
+	resolveConflict(request: ResolveConflictRequest): Promise<ResolveConflictResult>;
+	/**
+	 * Continue or abort the merge, rebase, cherry-pick, or revert in progress
+	 * in a worktree: `git rebase --continue`, `git rebase --abort`, and so on,
+	 * with the person's hooks and signing as in a terminal and with no editor,
+	 * so each commit keeps its message, except lines that start with `#`,
+	 * which Git takes as comments. Timber has no command for it and
+	 * leaves a paused rebase to Git. The main process reads Git again and
+	 * refuses, running nothing, when `operation` is not the one in progress,
+	 * when `shown` is not `finishArguments`, and, to continue, while a file is
+	 * in conflict. A rebase can stop again at a later commit. Runs once and is
+	 * never retried. Read the changes and the repository again after every
+	 * outcome.
+	 */
+	finishOperation(request: FinishOperationRequest): Promise<FinishOperationResult>;
+	/**
 	 * Have an agent saved in Settings write a commit message from the staged
 	 * diff, or a pull request's title and description from the branch's
 	 * commits and its diff with the base (./generate-text.ts). It runs once,
@@ -1873,6 +1901,11 @@ export interface Engine {
 	 * start, and works only while Let phones connect is on. Answers with the status after.
 	 */
 	setPhoneNotify(request: { trigger: PhoneTrigger; enabled: boolean }): Promise<PhoneBridgeStatus>;
+	/**
+	 * Let paired phones do one of the things they may not do until it is chosen (`PhonePermission`), or stop. Off at the
+	 * start. The bridge refuses the calls that need it while it is off. Answers with the status after.
+	 */
+	setPhonePermission(request: { permission: PhonePermission; enabled: boolean }): Promise<PhoneBridgeStatus>;
 	/** Send one test notification to a paired phone. Throws, in plain words, when that phone has not turned notifications on or the push service did not take it. */
 	testPhoneNotify(request: { id: string }): Promise<void>;
 	/**

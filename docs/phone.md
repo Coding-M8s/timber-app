@@ -134,6 +134,8 @@ file. The file holds:
   (`notifyBell`, issue 825). The last two are optional and read as off when
   absent; a value that is not true or false makes the file unreadable, as for
   `notify`;
+- what phones may do only once it is allowed (`permissions`, issue 817):
+  `conflicts`, off when absent, and checked as `notify` is;
 - the desktop's VAPID key pair for web push (issue 460), made on first need
   beside the secret key;
 - the paired devices: id, name, the phone's public key, a SHA-256 hash of
@@ -344,6 +346,12 @@ sends. The desktop's tracker login reaches far more issues than a phone needs,
 so `src/bun/phone-handlers.ts` narrows both issue reads: `readIssue` only for a
 worktree Timber lists, and `readIssueDetails` only for an issue one of the
 repository's listed worktrees links to. None of them writes anything.
+Issue 817 adds the writes `resolveConflict` and `finishOperation`, and
+`readPermissions`, which answers what phones may do (`{ conflicts }`). The two
+writes carry `permission: "conflicts"` in the allowlist. The bridge reads that
+permission at each request and, while it is off, answers with the reason and
+never calls the handler, so turning it off stops a phone that is connected
+(see [Issue 817](#issue-817-merge-conflicts)).
 Issue 826 adds `answerShown`, which a phone sends with the counter of a
 `shownAsked` event and whether it shows that session. It takes a whole
 number from 0 up and a boolean, and nothing else. The bridge answers it for
@@ -404,7 +412,7 @@ for the screens.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, since issue 817 `permissionsChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -433,6 +441,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Output on an open Terminal screen | `terminalOutput` | Drawn as it arrives. |
 | Attention: the "needs you" banner and status marks | `terminalChanged` | At once, from the session list. |
 | Changes list, on the Changes tab | `worktreeEdited` for that worktree, and `repositoryChanged` | Read again quietly, with no strip. |
+| Conflict choices, Continue, and Abort on the Changes tab | `permissionsChanged` | Shown or hidden at once, with no read. |
 | Open diff | The same as the Changes list | Read again quietly. |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
 | New worktree: the agents to pick from | `agentsChanged` | Read again. |
@@ -1085,6 +1094,9 @@ what the page holds.
   engine's sessions.
   The mock engine is loaded when the demo starts, so a phone that never taps
   Try the demo does not load it.
+- **A merge with a conflict (issue 817).** The api-server worktree
+  `feat-rate-limit-headers` is in the middle of a merge with one file in
+  conflict. The demo allows the conflict actions.
 
 ## Issue 815: mark read, and the agents summary
 
@@ -2715,6 +2727,61 @@ Android (Chrome):
   over the HTTPS address, iPhone notifications wait for a native shell, and
   this issue covers Android. That is not yet known, since no phone has been
   tested.
+
+## Issue 817: merge conflicts
+
+A merge, rebase, cherry-pick, or revert that stopped on conflicts can be
+finished from the Changes tab: keep one side of each file, then continue or
+abort. It is off until Settings, Phone, "Let phones resolve merge conflicts"
+is on.
+
+- **The list.** Conflicted files are in their own group, Merge conflicts,
+  before the rest. Under each are Ours and Theirs. One line says what they are,
+  since it depends on the operation: in a rebase, Git's "ours" is the base and
+  "theirs" is this branch's own commit.
+- **Keeping a side.** Each opens a sheet with its commands: `git checkout
+  --ours -- <path>` (or `--theirs`), then `git add -- <path>`. For a side that
+  deleted the file it is `git rm -- <path>`. The whole file becomes that side,
+  and edits already made in it by hand are lost, which the sheet says. A
+  submodule is refused, with "Resolve it in a terminal."
+- **Continue and Abort.** A bar over the list says which operation is in
+  progress and how many files are in conflict. Once none is, it offers both,
+  each with its command in a sheet, such as `git rebase --continue`. Abort is
+  in the error color and says that every conflict resolved so far is lost, and
+  for a rebase, every other uncommitted change to a tracked file too, since
+  `git rebase --abort` resets them. A
+  list too long to read whole offers neither. A stash that conflicts has sides
+  to keep and nothing to continue.
+- **Git, not Timber.** Timber leaves a paused rebase to Git and has no command
+  to continue or abort one, so these are Git's own. Continue runs the person's
+  hooks and signing, as a commit does, and opens no editor, so each commit
+  keeps its message. Git still takes lines that start with `#` as comments and
+  drops them, and a message with nothing else fails. A rebase can stop again at a later commit, and the line
+  over the list then says so.
+- **The desktop decides.** The main process reads Git again and runs nothing
+  when the file is no longer in conflict, when the file or the conflict changed
+  since it was shown, when the commands are not the ones shown, when another
+  operation is in progress, and, for Continue, while a file is in conflict. The
+  commands and these decisions are in `src/shared/conflicts.ts`; nothing in
+  `src/phone/` repeats them.
+- **The switch.** While it is off the groups still show, with a line that says
+  where to turn it on in place of the buttons. The bridge refuses the calls
+  whatever the page shows.
+
+- **What the switch is not.** It covers these two calls. Staging a conflicted
+  file on the Commit screen marks it resolved as before (issue 454), and a
+  paired phone can type any command into an open shell, so it guards against
+  a slip, not against a phone that should not be paired: revoke that one.
+- **Left to the desktop.** A submodule in conflict. A cherry-pick that keeping
+  ours leaves empty: Continue fails with Git's advice to skip it, which the
+  phone does not offer, and Abort works. A stopped `git am`, which the app
+  shows as a rebase: both buttons fail with Git's words.
+- **Known gap.** Continue and Abort check which kind of operation is in
+  progress, not which one. If the rebase shown ends at the desk and another
+  starts while the sheet is open, the tap applies to the new one.
+
+Not checked on a real phone: the sheets, the bar, and turning the switch off
+while a phone is connected. Editing a conflict by hand is not here (823).
 
 ## Not yet
 

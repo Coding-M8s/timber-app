@@ -9,6 +9,7 @@ import {
 import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared/index-writes";
 import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, writeRequestReadable } from "../shared/change-writes";
 import { type GenerateKind, MAX_GENERATE_LOG_BYTES, type WorktreePart, NO_COMMITS_AHEAD, commitGenerateBlocker, cutDiff } from "../shared/generate-text";
+import { type FinishOperationRequest, type FinishOperationResult, NO_EDITOR, NOT_FINISHED, NOT_RESOLVED, type OperationState, type ResolveConflictRequest, type ResolveConflictResult, planFinish, planResolve, resolveRequestReadable, settleFinish } from "../shared/conflicts";
 import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
 import type { Worktree } from "../shared/model";
@@ -62,6 +63,8 @@ export interface FileChanges {
 	unstage(request: IndexWriteRequest): Promise<IndexWriteResult>;
 	discard(request: DiscardRequest): Promise<DiscardResult>;
 	commit(request: CommitRequest): Promise<CommitResult>;
+	resolveConflict(request: ResolveConflictRequest): Promise<ResolveConflictResult>;
+	finishOperation(request: FinishOperationRequest): Promise<FinishOperationResult>;
 	/**
 	 * What an agent is given to write text from, read-only, or why there is
 	 * nothing to give: the staged diff, or the commit messages and the
@@ -194,6 +197,9 @@ async function withVersions(worktree: string, files: readonly FileChange[], comm
  * - Committing is the other write: one commit of what is staged on the
  *   current branch, refused unless Git says now that something is staged,
  *   HEAD is on a branch, and no operation is in progress (see `planCommit`).
+ * - Resolving a conflict with one side of it writes that file and the index,
+ *   and Continue and Abort run the operation in progress on or back, both
+ *   decided by ../shared/conflicts.ts from what Git says now.
  */
 export function createFileChanges(dependencies: FileChangesDependencies): FileChanges {
 	const { findRepository, git = "git", timeoutMilliseconds = GIT_MILLISECONDS, writes, commitMilliseconds = COMMIT_MILLISECONDS } = dependencies;
@@ -330,6 +336,57 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		return writes.writeAndSettle(
 			{ repository, worktree, shown, consequence: NOT_COMMITTED, runAs: "terminal", timeoutMilliseconds: commitMilliseconds, plan: listed => planCommit(message, listed.path, before) },
 			(ran, listed) => settleCommit(ran, listed.path, before.commit),
+		);
+	}
+
+	/** The commands that resolve one conflict, decided from the conflict as Git lists it now (`planResolve`). */
+	async function resolvePlan(request: ResolveConflictRequest, worktree: string): Promise<GitWritePlan> {
+		// The whole status, not one path's: Git would take a bad path for an error before it is refused in plain words.
+		const read = await statusOnly(worktree);
+		if (!read.ok) return { ok: false, message: `${read.message} ${NOT_RESOLVED}` };
+		const found = read.files.filter(file => file.area === "conflicted" && file.path === request.path);
+		const planned = planResolve(request, (await withVersions(worktree, found, null))[0]);
+		if (!planned.ok) return planned;
+		const [command, ...then] = planned.commands;
+		return { ok: true, command: command!, then };
+	}
+
+	async function resolveConflict(request: ResolveConflictRequest): Promise<ResolveConflictResult> {
+		if (!resolveRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_RESOLVED}` };
+		if (!writes) return { outcome: "refused", message: `This app cannot resolve conflicts. ${NOT_RESOLVED}` };
+		const { repository, worktree, shown } = request;
+		return writes.write({ repository, worktree, shown: shown[0]!, consequence: NOT_RESOLVED, plan: listed => resolvePlan(request, listed.path) });
+	}
+
+	/** The operation in progress and how many files conflict, or why Git could not say. */
+	async function operationState(worktree: string): Promise<{ ok: true; state: OperationState } | { ok: false; message: string }> {
+		const [operation, read] = await Promise.all([operationNow(worktree), statusOnly(worktree)]);
+		if (!operation.ok) return { ok: false, message: `Git could not say whether a merge or rebase is in progress: ${operation.message}` };
+		if (!read.ok) return read;
+		return { ok: true, state: { operation: operation.operation, conflicts: read.files.filter(file => file.area === "conflicted").length, truncated: read.truncated } };
+	}
+
+	/**
+	 * Continue or abort the operation in progress. It runs as a commit does,
+	 * with the person's hooks and signing and as long as they may take, but
+	 * with no editor. How it ended is read from Git after it, since a rebase
+	 * that stops at a later commit fails as a hook does.
+	 */
+	async function finishOperation(request: FinishOperationRequest): Promise<FinishOperationResult> {
+		if (!writeRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} Nothing was run.` };
+		if (!writes) return { outcome: "refused", message: "This app cannot continue or abort. Nothing was run." };
+		const { repository, worktree, shown, action } = request;
+		const consequence = NOT_FINISHED[action] ?? "Nothing was run.";
+		const plan = async (listed: Worktree): Promise<GitWritePlan> => {
+			const now = await operationState(listed.path);
+			return now.ok ? planFinish(request, now.state) : { ok: false, message: `${now.message} ${consequence}` };
+		};
+		return writes.writeAndSettle<FinishOperationResult>(
+			{ repository, worktree, shown, consequence, plan, runAs: "terminal", timeoutMilliseconds: commitMilliseconds, environment: NO_EDITOR },
+			async (ran, listed) => {
+				const after = await operationState(listed.path);
+				return after.ok ? settleFinish(action, ran, after.state) : { outcome: "failed", command: ran.command, message: `Git ended, and where the ${request.operation} stands could not be read. ${after.message}` };
+			},
 		);
 	}
 
@@ -558,6 +615,8 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		unstage: request => writeIndex("unstage", request),
 		discard,
 		commit,
+		resolveConflict,
+		finishOperation,
 
 		listedFile,
 		readChangedFile: request => changedFile.read(request),

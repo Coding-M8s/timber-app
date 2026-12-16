@@ -5,6 +5,9 @@ import type { PhoneEngine, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTermina
 import { fromB64 } from "../shared/phone/secure-channel";
 import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
 
+/** The sample worktree the demo leaves in the middle of a merge. */
+export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limit-headers";
+
 /**
  * The phone page's demo: the mock engine of `bun run dev:web`, on its sample
  * repositories, with a few sample sessions open. It is held in memory only,
@@ -20,8 +23,11 @@ import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
  * from the mock engine's own read, output, and sizes.
  */
 export async function createDemoEngine(): Promise<PhoneEngine> {
-	const { createMockEngine, sampleRepositories } = await import("../mainview/engine/mock");
+	const [{ createMockEngine, sampleRepositories }, { conflictedSample, modifiedSample }] = await Promise.all([import("../mainview/engine/mock"), import("../mainview/engine/mock-file-changes")]);
 	const engine = createMockEngine(sampleRepositories);
+	// One worktree is in the middle of a merge with a conflict, for its Changes tab (issue 817).
+	engine.setFileChanges(DEMO_CONFLICT_WORKTREE, [conflictedSample("src/limits.ts"), modifiedSample("src/headers.ts")]);
+	engine.setOperation(DEMO_CONFLICT_WORKTREE, "merge");
 	const timber = sampleRepositories.find(repository => repository.name === "timber");
 	const worktree = timber?.worktrees.find(each => !each.primary);
 	if (!timber || !worktree) throw new Error("The sample repositories have no linked worktree of timber to open sessions in.");
@@ -154,6 +160,8 @@ export function demoLive(): PhoneLive {
 	return {
 		onAgentsChanged: () => () => undefined,
 		onPushChanged: () => () => undefined,
+		readPermissions: async () => ({ conflicts: true }),
+		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,
 	};

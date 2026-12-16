@@ -35,6 +35,8 @@ describe("the phone's handlers", () => {
 			stage: async request => (writesAsked.push(["stage", request]), { outcome: "written", command: "git add" }),
 			unstage: async request => (writesAsked.push(["unstage", request]), { outcome: "refused", message: "not listed" }),
 			commit: async request => (writesAsked.push(["commit", request]), { outcome: "committed", command: "git commit", commit: "abc", short: "abc" }),
+			resolveConflict: async request => (writesAsked.push(["resolveConflict", request]), { outcome: "written", command: "git add" }),
+			finishOperation: async request => (writesAsked.push(["finishOperation", request]), { outcome: "finished", command: "git rebase --continue" }),
 		},
 		terminals: {
 			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3, cols: 80, rows: 24 } : null),

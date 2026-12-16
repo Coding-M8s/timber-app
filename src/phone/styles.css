@@ -183,6 +183,11 @@ button {
 	color: var(--surface);
 }
 
+/* Aborting a merge or rebase throws the resolved conflicts away. */
+.button-main.danger {
+	background: var(--error);
+}
+
 /* A dimmer fill, not opacity, so the label keeps its contrast in both themes. */
 .button-main:disabled {
 	background: var(--text-2);
@@ -2091,6 +2096,38 @@ button {
 	text-align: center;
 }
 
+/* Merge conflicts (issue 817): where the merge or rebase stands, and the two sides under each conflicted file. */
+
+.finish-bar {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 12px 16px 4px;
+	padding: 12px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+
+.finish-text,
+.sides-note {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.sides-note {
+	padding: 0 20px 6px;
+}
+
+.side-buttons {
+	padding: 2px 16px 10px;
+}
+
+.sync-button.danger {
+	color: var(--error);
+}
+
 /* Commit */
 
 .commit-open {
@@ -3334,6 +3371,7 @@ select.field-input {
 	.note,
 	.empty,
 	.terminal-notice,
+	.sides-note,
 	.commit-note {
 		padding-left: calc(var(--safe-left) + 20px);
 		padding-right: calc(var(--safe-right) + 20px);
@@ -3399,6 +3437,12 @@ select.field-input {
 		padding-bottom: calc(var(--safe-bottom) + 8px);
 	}
 
+	.finish-bar {
+		margin-left: calc(var(--safe-left) + 16px);
+		margin-right: calc(var(--safe-right) + 16px);
+	}
+
+	.side-buttons,
 	.commit-open {
 		padding-left: calc(var(--safe-left) + 16px);
 		padding-right: calc(var(--safe-right) + 16px);

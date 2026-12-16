@@ -24,6 +24,10 @@ export interface ActionSheetProps {
 	/** How the last Run ended. It stays here so the person reads it. */
 	outcome: ActionOutcome | null;
 	running: boolean;
+	/** The button's word, when it is not Run. */
+	runLabel?: string | undefined;
+	/** Whether the button is in the error color, for what throws work away. */
+	danger?: boolean | undefined;
 	onRun: () => void;
 	onCancel: () => void;
 	/** Open a shell in the worktree, offered when the outcome asks for it. */
@@ -33,7 +37,7 @@ export interface ActionSheetProps {
 }
 
 /** A bottom sheet over the Worktree and Terminal screens: what the action would run on the desktop, and Run. One for Rebase, Run setup, and Open pull request. */
-export function ActionSheet({ name, title, notes, fields, command, blocker, outcome, running, onRun, onCancel, onShell, shell }: ActionSheetProps) {
+export function ActionSheet({ name, title, notes, fields, command, blocker, outcome, running, runLabel = "Run", danger = false, onRun, onCancel, onShell, shell }: ActionSheetProps) {
 	const finished = outcome?.tone === "done";
 	// When the sheet first drew, so a Run pressed by a tap meant for the row under it does nothing.
 	const [drawnAt] = useState(() => performance.now());
@@ -50,11 +54,15 @@ export function ActionSheet({ name, title, notes, fields, command, blocker, outc
 				<pre className="commands" data-commands="sheet">{command}</pre>
 				{blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
 				{outcome !== null && <ActionOutcomeView outcome={outcome} onShell={onShell} shell={shell} />}
-				{!finished && <button type="button" className="button-main" data-action="run" disabled={running || blocker !== null} onClick={run}>{running ? "Running…" : "Run"}</button>}
+				{!finished && <RunButton label={runLabel} danger={danger} running={running} blocked={blocker !== null} onRun={run} />}
 				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onCancel}>{finished ? "Close" : "Cancel"}</button>
 			</div>
 		</div>
 	);
+}
+
+function RunButton({ label, danger, running, blocked, onRun }: { label: string; danger: boolean; running: boolean; blocked: boolean; onRun: () => void }) {
+	return <button type="button" className={danger ? "button-main danger" : "button-main"} data-action="run" disabled={running || blocked} onClick={onRun}>{running ? "Running…" : label}</button>;
 }
 
 /** How an action ended: a heading, Timber's words, the conflicted files, a pull request's link, and a button for a shell. */

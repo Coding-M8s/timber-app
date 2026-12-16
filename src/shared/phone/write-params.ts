@@ -1,4 +1,5 @@
 import type { CommitRequest } from "../commit-staged";
+import { CONFLICT_SIDES, type ConflictSide, FINISH_ACTIONS, type FinishAction, type FinishOperationRequest, type ResolveConflictRequest, isGitOperation } from "../conflicts";
 import type { IndexWriteRequest } from "../index-writes";
 import { type ActionTarget, type SyncActionRequest, NO_UPSTREAM, isSyncActionKind } from "../sync-actions";
 import { isRecord, readFileTarget, text } from "./changes-params";
@@ -15,7 +16,10 @@ import { isRecord, readFileTarget, text } from "./changes-params";
 
 /** The arguments the phone showed: a list of words, at least one. */
 function shown(record: Record<string, unknown>): string[] {
-	const words = record.shown;
+	return shownWords(record.shown);
+}
+
+function shownWords(words: unknown): string[] {
 	if (!Array.isArray(words) || words.length === 0 || !words.every(word => typeof word === "string")) throw new Error("The request needs shown as the command's words.");
 	return [...words] as string[];
 }
@@ -38,6 +42,22 @@ export function readIndexWriteParams(params: unknown): IndexWriteRequest {
 export function readCommitParams(params: unknown): CommitRequest {
 	const { record, repository, worktree } = place(params);
 	return { repository, worktree, message: text(record, "message"), shown: shown(record) };
+}
+
+/** One conflict resolved with one side (issue 817), with every command as it was shown. Throws when it is not exactly that. */
+export function readResolveParams(params: unknown): ResolveConflictRequest {
+	const { record, repository, worktree } = place(params);
+	if (!(CONFLICT_SIDES as readonly unknown[]).includes(record.side)) throw new Error("The request needs side as ours or theirs.");
+	if (!Array.isArray(record.shown) || record.shown.length === 0) throw new Error("The request needs shown as a list of commands.");
+	return { repository, worktree, path: text(record, "path"), side: record.side as ConflictSide, version: text(record, "version"), shown: record.shown.map(shownWords) };
+}
+
+/** A Continue or an Abort of the operation that was shown (issue 817). Throws when it is not exactly that. */
+export function readFinishParams(params: unknown): FinishOperationRequest {
+	const { record, repository, worktree } = place(params);
+	if (!isGitOperation(record.operation)) throw new Error("The request needs operation as merge, rebase, cherry-pick, or revert.");
+	if (!(FINISH_ACTIONS as readonly unknown[]).includes(record.action)) throw new Error("The request needs action as continue or abort.");
+	return { repository, worktree, operation: record.operation, action: record.action as FinishAction, shown: shown(record) };
 }
 
 /** What the shown commands named: an upstream on a remote, or no upstream yet. */

@@ -126,6 +126,9 @@ export const REQUEST_TIME_LIMITS = {
 	discardFiles: 120_000,
 	// The main process waits its turn, then lets the hooks run for up to ten minutes before it stops Git.
 	commitStaged: 15 * 60_000,
+	resolveConflict: 120_000,
+	// Continue runs the hooks of each commit it makes, as a commit does.
+	finishOperation: 15 * 60_000,
 	// The main process reads Git first, then lets the agent run for up to five minutes before it stops it.
 	generateText: 10 * 60_000,
 

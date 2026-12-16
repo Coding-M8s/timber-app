@@ -24,7 +24,16 @@ export const SCENE = {
 	],
 } as const;
 
+/**
+ * The scene with a merge stopped on a conflict, for the suite that resolves
+ * one: `main` and `feat/x` each committed their own `tracked.txt`, and `main`
+ * is being merged into `feat/x` in the linked worktree. Nothing else is changed.
+ */
+export const MERGING = { operation: "merge", conflicted: "tracked.txt" } as const;
+
 export interface Scene {
+	/** Whether the linked worktree is in the merge `MERGING` describes, in place of its modified and untracked files. */
+	merging: boolean;
 	/** The temporary folder that holds everything below. Removed by `removeScene`. */
 	root: string;
 	/** The primary checkout, as Git reports it (links resolved). */
@@ -38,19 +47,41 @@ export interface Scene {
 }
 
 /** Make the scene in a new temporary folder. Each suite makes its own, so a write in one never reaches another. */
-export function makeScene(): Scene {
+export function makeScene(merging = false): Scene {
 	// Git reports real paths, so resolve the temporary folder once (it is a link on macOS).
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-contract-")));
 	const primary = makeRepository(root, SCENE.name);
 	const linked = join(root, `${SCENE.name}-worktrees`, "feat-x");
 	git(primary, "worktree", "add", "-b", "feat/x", linked);
 	git(primary, "branch", "spare");
-	writeFileSync(join(linked, "tracked.txt"), "two\n");
-	writeFileSync(join(linked, "new.txt"), "new\n");
+	if (merging) startMerge(primary, linked);
+	else {
+		writeFileSync(join(linked, "tracked.txt"), "two\n");
+		writeFileSync(join(linked, "new.txt"), "new\n");
+	}
 	const unlisted = makeRepository(root, "unlisted");
 	const app = join(root, "app");
 	mkdirSync(app);
-	return { root, primary, linked, app, unlisted };
+	return { merging, root, primary, linked, app, unlisted };
+}
+
+/** Commit another `tracked.txt` on each branch, and merge `main` into `feat/x`, which stops on it. */
+function startMerge(primary: string, linked: string): void {
+	// Continue commits as the app does, with the repository's own identity and no signing.
+	git(primary, "config", "user.name", "Timber Test");
+	git(primary, "config", "user.email", "test@example.invalid");
+	git(primary, "config", "commit.gpgsign", "false");
+	for (const [checkout, text] of [[primary, "main\n"], [linked, "feat\n"]] as const) {
+		writeFileSync(join(checkout, MERGING.conflicted), text);
+		git(checkout, "commit", "-am", `Write ${text.trim()}`);
+	}
+	try {
+		git(linked, "merge", "main");
+	} catch {
+		// Git ends with an error when it stops on a conflict.
+		return;
+	}
+	throw new Error("The merge did not stop on a conflict.");
 }
 
 export function removeScene(scene: Scene): void {

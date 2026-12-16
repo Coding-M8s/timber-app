@@ -5,6 +5,7 @@
  * the tests use them too.
  */
 
+import type { ConflictSides } from "./conflicts";
 import type { SavedBase } from "./model";
 import type { GitOperation } from "./commit-staged";
 
@@ -54,6 +55,8 @@ export interface FileChange {
 	 * time of the file on disk. Never shown. Empty when nothing is known.
 	 */
 	version: string;
+	/** Which sides of a merge conflict have the file. Only on a conflicted file. */
+	conflict?: ConflictSides;
 }
 
 /** Names one file of the list, to ask for its diff. */
@@ -522,11 +525,18 @@ function pushRenamed(files: FileChange[], record: string, previous: string | und
 	if (entry && previous !== undefined && previous !== "") pushTracked(files, entry.fields, entry.path, previous);
 }
 
+/** The sides of a `u` record, from the file modes of its stages: 2 is ours and 3 is theirs, all zeros where that side has no file. */
+function conflictSides(fields: readonly string[]): ConflictSides {
+	const modes = fields.slice(3, 6);
+	const has = (mode: string | undefined) => mode !== undefined && !/^0+$/.test(mode);
+	return { ours: has(modes[1]), theirs: has(modes[2]), submodule: modes.includes("160000") };
+}
+
 /** One `u` record: a conflicted file. */
 function pushConflicted(files: FileChange[], record: string): void {
 	const entry = splitEntry(record, 10);
 	// The stage objects, then the file on disk, which the main process adds.
-	if (entry) files.push({ area: "conflicted", kind: "conflicted", path: entry.path, previousPath: null, added: null, removed: null, version: entry.fields.slice(3).join(" ") });
+	if (entry) files.push({ area: "conflicted", kind: "conflicted", path: entry.path, previousPath: null, added: null, removed: null, version: entry.fields.slice(3).join(" "), conflict: conflictSides(entry.fields) });
 }
 
 /**

@@ -3,6 +3,7 @@ import { windows } from "../support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, realTimber } from "../support/timber";
 import { bunEngine } from "./engines";
 import { changesSuite } from "./suites/changes";
+import { conflictsSuite } from "./suites/conflicts";
 import { repositorySuite } from "./suites/repositories";
 import { terminalSuite } from "./suites/terminals";
 
@@ -19,6 +20,7 @@ describe.skipIf(windows)("the main process's engine", () => {
 if (realTimber !== null) {
 	repositorySuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
+	conflictsSuite("main process's engine", bunEngine);
 	// A shell of its own, /bin/sh, as tests/editor-session.test.ts runs: not on Windows.
 	terminalSuite("main process's engine", bunEngine, { skip: windows });
 }

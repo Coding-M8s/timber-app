@@ -887,6 +887,17 @@ describe("the events of issue 867 and the watchdog", () => {
 		engine.close();
 	});
 
+	test("permissionsChanged is heard, and a malformed one is dropped (issue 817)", async () => {
+		const { engine, tell } = await liveConnected();
+		const heard: unknown[] = [];
+		engine.onPermissionsChanged(permissions => heard.push(permissions));
+		tell({ event: "permissionsChanged", data: { conflicts: true, other: true } });
+		for (const data of [{ conflicts: "yes" }, {}, null]) tell({ event: "permissionsChanged", data });
+		await engine.listTerminals();
+		expect(heard).toEqual([{ conflicts: true }]);
+		engine.close();
+	});
+
 	test("pullRequestsChanged, agentsChanged, and pushChanged are heard, and a malformed one is dropped", async () => {
 		const { engine, tell } = await liveConnected();
 		const pulls: string[] = [];

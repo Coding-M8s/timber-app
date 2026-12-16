@@ -73,7 +73,24 @@ describe("the Commit screen as it first draws", () => {
 
 describe("the Changes tab and the worktree", () => {
 	const panel = (props: Partial<Parameters<typeof ChangesPanel>[0]>) =>
-		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} scrollTop={{ current: 0 }} compare={{ shown: "uncommitted", unavailable: null, onChoose: ignore }} {...props} />);
+		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} scrollTop={{ current: 0 }} compare={{ shown: "uncommitted", unavailable: null, onChoose: ignore }} conflicts={{ allowed: true, note: null, onSide: ignore, onFinish: ignore }} {...props} />);
+
+	test("each conflict offers Ours and Theirs, and Continue and Abort only once none is left; not allowed, neither shows and it says where to allow them (issue 817)", () => {
+		const conflict: FileChange = { ...file("conflicted", "c.ts"), kind: "conflicted", conflict: { ours: true, theirs: true, submodule: false } };
+		const shown = (files: FileChange[], allowed: boolean | null, rest: Partial<ReadChanges> = {}) =>
+			panel({ read: { result: { ...read(files), operation: "rebase", ...rest }, problem: null, reading: false }, conflicts: { allowed, note: null, onSide: ignore, onFinish: ignore } });
+		const parts = (markup: string) => ["data-side=\"ours\"", "data-side=\"theirs\"", "continue-operation", "abort-operation", "Settings, Phone"].map(part => markup.includes(part));
+		expect(parts(shown([conflict, file("staged", "s.ts")], true))).toEqual([true, true, false, false, false]);
+		expect(shown([conflict], true)).toContain("Ours is the base this branch is rebased onto. Theirs is this branch&#x27;s own commit.");
+		expect(parts(shown([file("staged", "s.ts")], true))).toEqual([false, false, true, true, false]);
+		// A side that left nothing to stage: the list is empty, and the rebase can still go on.
+		expect(parts(shown([], true))).toEqual([false, false, true, true, false]);
+		expect(parts(shown([file("staged", "s.ts")], true, { more: true }))).toEqual([false, false, false, false, false]);
+		expect(parts(shown([], true, { operation: null }))).toEqual([false, false, false, false, false]);
+		expect(parts(shown([conflict], false))).toEqual([false, false, false, false, true]);
+		expect(parts(shown([], false))).toEqual([false, false, false, false, true]);
+		expect(parts(shown([conflict], null))).toEqual([false, false, false, false, false]);
+	});
 
 	test("Commit… shows under a list with a file that takes a box, and the line after a commit shows above it", () => {
 		const listed = { result: read([file("unstaged", "b.ts")]), problem: null, reading: false };
