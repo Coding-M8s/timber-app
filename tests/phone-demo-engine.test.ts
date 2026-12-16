@@ -2,14 +2,16 @@ import { expect, test } from "bun:test";
 import { createDemoEngine } from "../src/phone/demo-engine";
 import type { Engine } from "../src/shared/engine";
 import { sampleRepositories } from "../src/mainview/engine/mock";
+import { agentsSummary } from "../src/phone/phone-format";
+import { shownStatus } from "../src/shared/session-status";
 
-test("the demo engine lists the sample repositories and a sample agent and shell in a listed worktree", async () => {
+test("the demo engine lists the sample repositories, and sample agents and a shell in listed worktrees", async () => {
 	const engine = await createDemoEngine();
 	const repositories = await engine.listRepositories();
 	expect(repositories).toEqual(sampleRepositories);
 
 	const sessions = await engine.listTerminals();
-	expect(sessions.map(session => [session.name, session.kind]).sort()).toEqual([["Claude Code", "agent"], ["zsh", "terminal"]]);
+	expect(sessions.map(session => [session.name, session.kind]).sort()).toEqual([["Claude Code", "agent"], ["Docs pass", "agent"], ["Tests", "agent"], ["zsh", "terminal"]]);
 	const worktrees = new Set(repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
 	for (const session of sessions) expect(worktrees.has(session.worktree)).toBe(true);
 });
@@ -22,8 +24,8 @@ test("each demo engine is its own: closing or renaming a session in one leaves t
 	const [agent, shell] = await first.listTerminals();
 	await whole.renameTerminal(agent!.id, "renamed in the first");
 	await whole.closeTerminal(shell!.id);
-	expect((await first.listTerminals()).map(session => session.name)).toEqual(["renamed in the first"]);
-	expect((await second.listTerminals()).map(session => session.name).sort()).toEqual(["Claude Code", "zsh"]);
+	expect((await first.listTerminals()).map(session => session.name)).toEqual(["renamed in the first", "Tests", "Docs pass"]);
+	expect((await second.listTerminals()).map(session => session.name).sort()).toEqual(["Claude Code", "Docs pass", "Tests", "zsh"]);
 });
 
 test("a demo run does not change sampleRepositories", async () => {
@@ -34,12 +36,42 @@ test("a demo run does not change sampleRepositories", async () => {
 	expect(sampleRepositories).toEqual(before);
 });
 
+test("the demo's agents show all three counts: one working, one that needs you, one done, each in a listed worktree (issue 815)", async () => {
+	const engine = await createDemoEngine();
+	const worktrees = new Set((await engine.listRepositories()).flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+	const agents = (await engine.listTerminals()).filter(session => session.kind === "agent");
+	expect(agents.map(session => shownStatus(session).kind).sort()).toEqual(["done", "needs-you", "working"]);
+	for (const session of agents) expect(worktrees.has(session.worktree)).toBe(true);
+	expect(agentsSummary(await engine.listTerminals(), await engine.listRepositories(), null)!.words).toBe("1 needs you, 1 working, 1 done");
+});
+
+test("seeing a session on the phone reads it in the demo, once, and only a Done, Error, or crash can be (issue 815)", async () => {
+	const engine = await createDemoEngine();
+	const find = async (kind: string) => (await engine.listTerminals()).find(session => shownStatus(session).kind === kind)!;
+	const done = await find("done");
+	const waiting = await find("needs-you");
+	const changes: unknown[] = [];
+	const stop = (engine as unknown as Pick<Engine, "onTerminalChanged">).onTerminalChanged(change => void changes.push(change));
+	engine.seeTerminal(waiting.id);
+	engine.seeTerminal("gone");
+	await Bun.sleep(20);
+	expect(changes).toEqual([]);
+	engine.seeTerminal(done.id);
+	engine.seeTerminal(done.id);
+	await Bun.sleep(20);
+	stop();
+	expect(changes).toHaveLength(1);
+	expect((await find("done")).seen).toBe("done");
+	expect((await engine.listTerminals()).find(session => session.id === waiting.id)!.seen).toBeUndefined();
+	expect(agentsSummary(await engine.listTerminals(), await engine.listRepositories(), null)!.words).toBe("1 needs you, 1 working");
+});
+
 test("it opens its sessions on a page with no crypto.randomUUID, as a phone's plain http page has", async () => {
 	const real = globalThis.crypto;
 	Object.defineProperty(globalThis, "crypto", { configurable: true, value: { getRandomValues: <T extends ArrayBufferView>(array: T) => real.getRandomValues(array) } });
 	try {
 		expect(typeof crypto.randomUUID).toBe("undefined");
-		expect(await (await createDemoEngine()).listTerminals()).toHaveLength(2);
+		expect(await (await createDemoEngine()).listTerminals()).toHaveLength(4);
 	} finally {
 		Object.defineProperty(globalThis, "crypto", { configurable: true, value: real });
 	}

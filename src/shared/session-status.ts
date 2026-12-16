@@ -208,6 +208,37 @@ export function withWorkingSince(before: TerminalSession | null, after: Terminal
 	return since === after.workingSince ? after : { ...after, workingSince: since };
 }
 
+/** The states that turn quiet once seen. */
+export const SEEABLE_KINDS: readonly ShownStatusKind[] = ["done", "error", "crashed"];
+
+export function canBeSeen(kind: ShownStatusKind): kind is NonNullable<TerminalSession["seen"]> {
+	return SEEABLE_KINDS.includes(kind);
+}
+
+/** A session as changed, without its `seen` mark once it is no longer in the state it was seen in. Answers `session` itself when that is right already. */
+export function withoutStaleSeen(session: TerminalSession): TerminalSession {
+	if (session.seen === undefined || shownStatus(session).kind === session.seen) return session;
+	const { seen: _gone, ...rest } = session;
+	return rest;
+}
+
+/** A session as the main process records a change: `withWorkingSince`, then `withoutStaleSeen`. */
+export function withRecordChange(before: TerminalSession | null, after: TerminalSession, now: number): TerminalSession {
+	return withoutStaleSeen(withWorkingSince(before, after, now));
+}
+
+/**
+ * A session marked seen (issue 815), in the state it shows now. With `kind`,
+ * only when it still shows that state, so a mark made on a list that is a
+ * moment old does not stick to a newer state. Answers `session` itself when
+ * nothing changes: the state cannot be seen, is not `kind`, or is seen already.
+ */
+export function withSeen(session: TerminalSession, kind?: ShownStatusKind): TerminalSession {
+	const shown = shownStatus(session).kind;
+	if (!canBeSeen(shown) || (kind !== undefined && kind !== shown) || session.seen === shown) return session;
+	return { ...session, seen: shown };
+}
+
 /** The name a child goes by: its title, or its path when it gave none. */
 export function childName(child: Pick<ChildStatus, "id" | "title">): string {
 	return child.title ?? child.id;
@@ -292,9 +323,19 @@ const URGENCY: readonly ShownStatusKind[] = ["needs-you", "crashed", "error", "w
  * of them has a state worth summing up.
  */
 export function summarizeStatuses(statuses: readonly ShownStatus[]): string {
+	return summaryParts(countStatuses(statuses)).map(part => part.words).join(", ");
+}
+
+/** How many of the statuses are of each kind that a summary sums up, most urgent first. Stopped and unknown are left out. */
+export function countStatuses(statuses: readonly ShownStatus[]): { kind: ShownStatusKind; count: number }[] {
 	const counts = new Map<ShownStatusKind, number>();
 	for (const status of statuses) counts.set(status.kind, (counts.get(status.kind) ?? 0) + 1);
-	return URGENCY.filter(kind => counts.has(kind)).map(kind => `${counts.get(kind)} ${SUMMARY_WORDS[kind]}`).join(", ");
+	return URGENCY.filter(kind => counts.has(kind)).map(kind => ({ kind, count: counts.get(kind)! }));
+}
+
+/** The counts in words, one part per kind, such as "2 working". */
+export function summaryParts(counts: readonly { kind: ShownStatusKind; count: number }[]): { kind: ShownStatusKind; words: string }[] {
+	return counts.map(({ kind, count }) => ({ kind, words: `${count} ${SUMMARY_WORDS[kind]}` }));
 }
 
 /** Where a status stands among the others, most urgent first: 0 for Needs you. Stopped and unknown come after every other. */

@@ -3,7 +3,8 @@ import type { Repository, Worktree } from "../shared/model";
 import { type TerminalSession, describeTerminalExit } from "../shared/terminal";
 import { describeDiffNotice, splitPath } from "../mainview/changes-format";
 import { folderName } from "../mainview/format";
-import { type ShownStatus, type ShownStatusKind, alertStatus, hasStatusMark } from "../shared/session-status";
+import { type ShownStatus, type ShownStatusKind, alertStatus, canBeSeen, countStatuses, hasStatusMark, summaryParts } from "../shared/session-status";
+import { seenIn, unseenStatuses } from "../mainview/seen-status";
 import { type SidebarTags, type Tag, tagOf, worktreeTagId } from "../shared/worktree-tags";
 
 /** What the phone's rows say, kept pure so it is tested without a page. */
@@ -81,6 +82,62 @@ export function waitingBanner(order: readonly string[], sessions: readonly Termi
 	}
 	const [first] = found;
 	return first === undefined ? null : { ...first, more: found.length - 1 };
+}
+
+/** The state of a session's own status mark when it can be read: Done, Error, or crashed (a task that needs you is not the session's own status, and Needs you is never read). Null otherwise. */
+function readableKind(session: TerminalSession): NonNullable<TerminalSession["seen"]> | null {
+	if (!hasStatusMark(session)) return null;
+	const counted = alertStatus(session);
+	return counted.child === null && canBeSeen(counted.status.kind) ? counted.status.kind : null;
+}
+
+/** Whether a session is unread (issue 815): its own Done, Error, or crash, which the person has not seen, on the desktop or a phone. */
+export function isUnread(session: TerminalSession): boolean {
+	const kind = readableKind(session);
+	return kind !== null && session.seen !== kind;
+}
+
+/** Whether a session's Done, Error, or crash was read, on the desktop or a phone. */
+export function isRead(session: TerminalSession): boolean {
+	const kind = readableKind(session);
+	return kind !== null && session.seen === kind;
+}
+
+/** Whether a session runs an agent: an agent session, one with an agent typed into it, or any running one that reported a status. */
+function runsAgent(session: TerminalSession): boolean {
+	return session.state.kind === "running" && (session.kind === "agent" || session.typed !== undefined || session.status !== null);
+}
+
+/** What the summary above the repositories says (issue 815). */
+export interface AgentsSummary {
+	/** One part per kind, most urgent first, such as "1 needs you" and `needs-you`. */
+	parts: { kind: ShownStatusKind; words: string }[];
+	/** The counts in one line, such as "1 needs you, 2 working, 1 done". */
+	words: string;
+	/** The session a tap opens, the first that needs you, or null while the banner has none. */
+	open: WaitingBanner | null;
+	/** What a screen reader hears for the counts, with what a tap does. */
+	label: string;
+	/** The sessions Mark all read marks: every listed one that is unread. */
+	unread: string[];
+}
+
+/**
+ * The summary of the agents in every listed worktree, folded repositories
+ * included: each session counted once, as the folded header counts it
+ * (`unseenStatuses`), so a read Done drops out and a Done agent with a task
+ * that needs you counts as needing you only. Null when the words are empty,
+ * or no agent runs.
+ */
+export function agentsSummary(sessions: readonly TerminalSession[], repositories: readonly Repository[] | null, banner: WaitingBanner | null): AgentsSummary | null {
+	if (repositories === null) return null;
+	const worktrees = new Set(repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+	const listed = sessions.filter(session => worktrees.has(session.worktree));
+	const parts = summaryParts(countStatuses(unseenStatuses(listed, seenIn(listed))));
+	if (parts.length === 0 || !listed.some(runsAgent)) return null;
+	const words = parts.map(part => part.words).join(", ");
+	const label = banner === null ? `Agents: ${words}.` : `Agents: ${words}. Opens ${banner.session.name} in ${worktreeName(banner.worktree)}, which needs you.`;
+	return { parts, words, open: banner, label, unread: listed.filter(isUnread).map(session => session.id) };
 }
 
 /** A worktree's tag, by the saved tags and which tag each worktree has. Work when it has none. */

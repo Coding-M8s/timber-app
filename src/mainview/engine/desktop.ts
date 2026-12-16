@@ -101,6 +101,7 @@ export function createDesktopEngine(): Engine {
 		onSidebarChanged: sidebarChanges.add,
 		onPullRequestsChanged: pullRequestChanges.add,
 		forcePushSeen: seen => rpc.send.forcePushSeen(seen),
+		statusSeen: seen => rpc.send.statusSeen(seen),
 		reviewSeen: seen => rpc.send.reviewSeen(seen),
 		onSlackCall: slackCalls.add,
 		onSlackActivity: slackActivities.add,

@@ -314,7 +314,9 @@ true`. `readPush` also lists `held`, the sessions with an alert that was not
 seen (see [Taking a notification back](#taking-a-notification-back-issue-827)).
 Issue 827 adds `seeTerminal`, which says this phone shows a session and answers
 null. The bridge answers it, and it is a write, since it takes the session's
-notification back.
+notification back. Issue 815 makes it read the session too: Done, Error, and
+crashed are then seen on the desktop and on every phone (see "Issue 815: mark
+read, and the agents summary"). It carries no state, only the id.
 Issue 822 adds five reads for the file browser: `listWorktreeFolder`,
 `listWorktreeFiles`, `readWorktreeFile`, `readImageFile`, and
 `readShowIgnoredFiles`. They are the window's own calls, taken only in the
@@ -502,7 +504,7 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
 
 What stays at the row's defaults, since the phone has no such input: snooze,
 removals, sleeping agents' chips, port clashes, bots, arena labels, nested
-agents' rows, what a person has seen (so Done and Error show unseen), and
+agents' rows, and
 collapsed groups (groups do not fold on the phone). The repository header ends with + after Fetch (issue 806),
 the same 36px icon button with the desktop's 11px plus, labelled and titled
 "New worktree in <repository>" from `describeRepositoryHead`. It opens the
@@ -528,9 +530,10 @@ outside it, so the + still only opens New worktree. Groups do not fold.
   (`unseenStatuses`, `summarizeStatuses`, `mostUrgent`, imported, nothing
   copied): "1 needs you, 1 working" in the color of the most urgent state, so
   an agent that needs you shows without opening it. A task that needs you
-  counts as its agent needing you. The phone does not track what was seen
-  (`unseenStatuses` gets no seen statuses), so Done and Error stay counted
-  each time the repository is folded, also after it was opened. The summary is `aria-hidden`; the same words
+  counts as its agent needing you. What was seen is the session's own `seen`
+  mark, set on the desktop or on a phone (`seenIn`, issue 815), so a read
+  Done or Error is left out as on the desktop, and an unread one stays counted.
+  The rows' marks draw quiet for a read one too. The summary is `aria-hidden`; the same words
   ("Agents: ...") are in a hidden span that the button names with
   `aria-describedby`, as the desktop does, so the button's name is the
   repository's name. A listing failure (`repository.failure`) is still
@@ -1049,7 +1052,10 @@ Welcome, the first screen while no desktop is saved, has a "Try the demo"
 button. The demo is the same Workspace and Worktree screens on the mock
 engine that `bun run dev:web` uses for the desktop window, on its sample
 repositories (timber and api-server), with a sample Claude Code agent and a
-zsh shell open in one worktree of timber. Nothing else answers: no mock
+zsh shell open in one worktree of timber, and two more agents so the summary
+at the top of Workspace shows all three counts (issue 815): one that needs you,
+in another worktree of timber, and one that is done, in api-server's own
+folder. The Claude Code agent reports Working. Nothing else answers: no mock
 server, no socket (for the page itself; under `bun run dev:phone` Vite's own
 hot-reload socket is open, and the page opens none), and nothing saved.
 Commits, new worktrees, and typing, when those screens exist, change only
@@ -1075,6 +1081,90 @@ what the page holds.
   engine's sessions.
   The mock engine is loaded when the demo starts, so a phone that never taps
   Try the demo does not load it.
+
+## Issue 815: mark read, and the agents summary
+
+**The decision (recorded for issue 827 too).** Read is shared both ways: a
+session read on a phone is read on the desktop and on every other phone, and a
+session seen on the desktop is read on the phones. The reason is that "seen"
+is one fact about a person looking at one agent's result, not about a device;
+a Done that the desktop already drew quiet would otherwise sit unread on the
+phone, and the other way round. Only Done, Error, and crashed can be read.
+Needs you never is, since the agent still waits.
+
+- **Where it lives.** `TerminalSession.seen` (`"done" | "error" | "crashed"`),
+  set by the main process: the state the session was seen in. The
+  `shownStatus` of the session must still be that state; the shared rules in
+  `src/shared/session-status.ts` drop it the moment the session leaves it
+  (`withoutStaleSeen`, applied with the working time by `withRecordChange` in
+  `changed()` of `src/bun/terminals.ts` and at every record change of the mock),
+  so a new Done is unread again, and a new report in the same state stays read.
+  `withSeen` sets it, and answers the same object when nothing changes (the
+  state cannot be seen, is not the `kind` told, or is read already).
+  `TerminalSessions.see(id, kind?)` goes through `changed()` only when the
+  record differs, so the window and the phones hear it once; an unknown id is
+  ignored.
+- **From a phone.** The bridge's `onSeen` (a `seeTerminal` call, issue 827)
+  calls both `seeSession` (the notification goes) and `terminals.see(id)`.
+  `attend` and `openedSession` do not call `see`. The Terminal screen tells
+  again when the session's shown state becomes one that can be seen while the
+  screen shows (`useSeen`), since a Done that arrives on screen is seen at once
+  on the desktop too; no other change tells again.
+- **From the desktop.** The store, when the session on screen is newly seen and
+  its record's `seen` differs, sends the engine message `statusSeen({ id,
+  kind })` (fire and forget, beside `forcePushSeen`). The main process marks it
+  with `see(id, kind)`, so a window that tells a state the session already left
+  does not mark a different one. A mark that came from the main process is adopted
+  into the window's seen statuses (`withSeenStatuses` reads `session.seen`) and
+  is not sent back. The mark also takes the session out of the finished order
+  (`withFinishedOrder`) unless it is the one on screen. Seen now survives a
+  window reload, since the main process holds it.
+- **Never in the session host.** The host's copy of a session (`withoutAppMarks`)
+  and an adopted record carry no `seen`, as no lent columns, so
+  `PROTOCOL_VERSION` is not bumped. A mark is forgotten when the app restarts.
+- **The phone's rows.** `seenIn(sessions)` in `src/mainview/seen-status.ts`
+  builds the seen statuses from the sessions, and is the `seen` input of
+  `describeWorktreeRow` and of the folded header's `unseenStatuses`, so a read
+  mark draws quiet exactly as on the desktop. Nothing of the sidebar's wording
+  is written on the phone.
+
+**The summary.** First in the scrolling list on Workspace, above the "needs you"
+banner, which stays as it is. It counts the statuses of the sessions in listed
+worktrees (folded repositories included): `unseenStatuses(listed, seenIn(listed))`,
+so each session counts once, a Done agent with a task that needs you counts as
+needing you only, and a read Done drops out. The words are the desktop's
+(`summarizeStatuses` split into `countStatuses` and `summaryParts`), one span
+per kind in its `status-<kind>` color, such as "1 needs you, 2 working, 1 done".
+It is hidden when the words are empty and when no agent runs (no listed session
+is running with kind agent, a typed agent, or a status). The decision is
+`agentsSummary` in `src/phone/phone-format.ts`.
+
+- **A tap.** While the banner names a session that needs you, the counts are a
+  button, 44px tall, that opens that session's Terminal screen
+  (`onOpen(worktree, session)`), with an accessible label that says the counts
+  and what the tap does. Otherwise they are plain text.
+- **Mark all read.** At the line's end, shown while any listed session is
+  unread (`isUnread`: it has a status mark, its own status is not a child's,
+  the state can be seen, and `seen` is not that state). It calls `seeTerminal`
+  for each. Off with the reason as its title (`aria-disabled`) while the phone
+  is not connected; the demo counts as connected.
+- **Mark read.** On the Sessions tab an unread session's row has a Mark read
+  button beside the row's button (not inside it, 44px), calling `seeTerminal`
+  for it, off while not connected. A read one says "Done, seen" (the desktop's
+  `describeSessionState`) in the quiet text color.
+- **Live.** It follows `terminalChanged` and needs no read of its own. At 320px
+  wide the line wraps and Mark all read goes to a line of its own.
+
+Known gaps:
+
+- `seeTerminal` carries no state, so a tap on a list that is a moment old can
+  mark a newer Done as read, and can take back the notification of a session
+  that just came to need you. That session still counts as needing you, in the
+  summary, the banner, and the icon's badge. The desktop's `statusSeen` carries
+  the state, so it never marks a different one, but a session that worked and
+  was done again before the message arrived is marked too.
+- Read is forgotten when the app restarts, as the session host never gets it.
+- No real phone was tried; the screens ran in headless Chrome and the demo only.
 
 ## Issue 819: the pull request tab
 
@@ -2354,8 +2444,9 @@ stops needing you.
   window that shows with focus, by `openedSession` in
   `src/shared/attention.ts`; a change of busy worktrees alone does not count)
   or shown on any phone (the Terminal screen calls `seeTerminal` on open,
-  after each reconnect, and each time the page comes back, never while it is
-  hidden) clears its notification on the desktop and on every phone. A seen
+  after each reconnect, each time the page comes back, and, since issue 815,
+  when the session turns into Done, Error, or crashed while the screen shows;
+  never while it is hidden) clears its notification on the desktop and on every phone. A seen
   session is not told about again while its status holds; it is when it moves
   away and back.
 - **A bell (issue 825)** is no status, so `createBellLimiter` keeps which

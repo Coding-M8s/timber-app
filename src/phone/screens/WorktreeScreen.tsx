@@ -4,12 +4,12 @@ import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
-import { describeShownStatus } from "../../shared/session-status";
+import { describeSessionState, describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
 import type { ReadChanges } from "../commit-plan";
 import type { TerminalDevice } from "../platform";
 import { baseFellBack, compareView } from "../changes-compare";
-import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
+import { SESSION_CLOSED_NOTE, isRead, isUnread, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { TAB_LABELS } from "../../mainview/shell";
 import { closeTerminalLabel } from "../../mainview/terminal-format";
 import { useCloseSession } from "../use-close-session";
@@ -78,7 +78,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const branch = useBranchSheet();
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch: branch.open });
-	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onReload, pullRequests, pull }) : null;
+	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, files, commit, started, onReload, pullRequests, pull }) : null;
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -102,6 +102,7 @@ function tabPanels(view: {
 	worktree: Worktree;
 	sessions: readonly TerminalSession[];
 	closedNote: boolean;
+	connected: boolean;
 	open: (id: string) => void;
 	changes: ReturnType<typeof useChanges>;
 	files: ReturnType<typeof useFiles>;
@@ -111,9 +112,9 @@ function tabPanels(view: {
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
 }): Record<Tab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, open, changes, files, commit, started, onReload, pullRequests, pull } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, files, commit, started, onReload, pullRequests, pull } = view;
 	return {
-		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} onSession={started} onReload={onReload} />,
+		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} />,
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
 		files: <FilesPanel files={files} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
@@ -335,7 +336,10 @@ function WorktreeHeader({ repository, worktree, status, onBack, onBranch }: { re
 	);
 }
 
-function SessionsPanel({ engine, repository, worktree, sessions, closedNote, onOpen, onSession, onReload }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; sessions: readonly TerminalSession[]; closedNote: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession) => void; onReload: () => void }) {
+/** Why Mark read does nothing while the phone has no connection. */
+const MARK_READ_OFF = "Not connected to Timber, so nothing can be marked read.";
+
+function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession) => void; onReload: () => void }) {
 	const list = useRef<HTMLDivElement>(null);
 	useKeepPlace(list);
 	const closing = useCloseSession(engine, sessions);
@@ -346,7 +350,7 @@ function SessionsPanel({ engine, repository, worktree, sessions, closedNote, onO
 			{closing.listProblem !== null && <p className="repository-problem" role="alert" data-problem="close">{closing.listProblem}</p>}
 			{sessions.length === 0
 				? <p className="empty">No sessions are open in this worktree.</p>
-				: sessions.map(session => <SessionRow key={session.id} session={session} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onClose={() => closing.press(session)} />)}
+				: sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onClose={() => closing.press(session)} />)}
 			<StartSession engine={engine} repository={repository} worktree={worktree} onSession={onSession} onReload={onReload} />
 			{asking !== null && <CloseSheet session={asking} running={closing.closing.includes(asking.id)} problem={closing.sheetProblem} onClose={closing.confirm} onCancel={closing.cancel} />}
 		</div>
@@ -355,10 +359,12 @@ function SessionsPanel({ engine, repository, worktree, sessions, closedNote, onO
 
 /**
  * A session, with its status in the desktop's words and color, live; a session with no status mark, such as a plain
- * shell, says what it is. Beside the row that opens it, an x closes it (issue 813), off while that is running.
+ * shell, says what it is. An unread Done, Error, or crash has Mark read beside the row (issue 815); a read one says
+ * "seen" in the quiet color, as the desktop's words do. Last, an x closes it (issue 813), off while that is running.
  */
-export function SessionRow({ session, closing, onOpen, onClose }: { session: TerminalSession; closing: boolean; onOpen: () => void; onClose: () => void }) {
+export function SessionRow({ session, connected, closing, onOpen, onRead, onClose }: { session: TerminalSession; connected: boolean; closing: boolean; onOpen: () => void; onRead: () => void; onClose: () => void }) {
 	const status = sessionStatus(session);
+	const read = isRead(session);
 	const label = closeTerminalLabel(session);
 	return (
 		<div className="session-item">
@@ -368,10 +374,25 @@ export function SessionRow({ session, closing, onOpen, onClose }: { session: Ter
 					<span className="row-name">{session.name}</span>
 					{status === null
 						? <span className="row-detail">{sessionKindLabel(session)}</span>
-						: <span className={`row-detail ${statusClass(status.kind)}`} data-status={status.kind}>{describeShownStatus(status)}</span>}
+						: <span className={`row-detail ${read ? "seen-status" : statusClass(status.kind)}`} data-status={status.kind}>{read ? describeSessionState(session, true) : describeShownStatus(status)}</span>}
 				</span>
 				<Chevron />
 			</button>
+			{isUnread(session) && (
+				<button
+					type="button"
+					className="session-mark-read"
+					data-mark-read={session.id}
+					aria-label={`Mark ${session.name} read`}
+					title={connected ? `Mark ${session.name} read` : MARK_READ_OFF}
+					aria-disabled={!connected}
+					onClick={() => {
+						if (connected) onRead();
+					}}
+				>
+					Mark read
+				</button>
+			)}
 			<button type="button" className="session-close" data-close-session={session.id} aria-label={label} title={label} disabled={closing} onClick={onClose}>
 				<ClearIcon />
 			</button>

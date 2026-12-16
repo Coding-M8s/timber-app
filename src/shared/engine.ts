@@ -15,6 +15,7 @@ import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupCreateRequest, BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
+import type { ShownStatusKind } from "./session-status";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
 import type { ChangedFileTextResult, FileChangesRequest, FileChangesResult, FileDiffRequest, FileDiffResult } from "./file-changes";
@@ -473,6 +474,14 @@ export interface Engine {
 	 * reported changed when a mark went.
 	 */
 	forcePushSeen(seen: ForcePushSeen): void;
+	/**
+	 * Say that the person saw a session on the desktop in the state `kind`
+	 * (issue 815): Done, Error, or crashed. The main process marks the session
+	 * seen (`TerminalSession.seen`) when it still shows that state, so a phone
+	 * draws it quiet too. Nothing comes back; the session is announced
+	 * changed when its record differs.
+	 */
+	statusSeen(seen: { id: string; kind: ShownStatusKind }): void;
 	/**
 	 * Say that the person saw a round of a branch's review in its Review tab
 	 * (issue 731), so the row's mark for it goes and stays gone after a

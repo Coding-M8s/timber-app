@@ -8851,8 +8851,17 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   shows, and the mark is forgotten once the session leaves that state, so a
   new state starts unseen. Needs you is never seen. This is per session,
   stricter than the desktop notification's per-worktree rule: a Done on a
-  chip that never showed stays bright. Seen does not survive a reload, and
-  the Engine has no part in it.
+  chip that never showed stays bright. Since issue 815 the main process holds
+  the mark too (`TerminalSession.seen`, set by `TerminalSessions.see` through
+  `withSeen` and dropped by `withoutStaleSeen` in `changed()`, both in
+  `src/shared/session-status.ts`), so it is shared with the phones: a session
+  read on a phone (the bridge's `seeTerminal`) is seen in the window, which
+  adopts `session.seen` in `withSeenStatuses`, and one seen on screen is told
+  to the main process with the engine message `statusSeen` (once, never echoed
+  back), so the phones draw it quiet. A reload of the window no longer loses
+  it; a restart of the app still does, since the session host's copy never
+  has `seen` (`PROTOCOL_VERSION` stays). A read Done also leaves the finished
+  order (`withFinishedOrder`).
 - **The sidebar.** A worktree's row shows a mark for each agent session, and
   for each other running session whose program reported a status (see
   [agent status](#agent-status)), then the other running sessions in blue
@@ -11392,7 +11401,8 @@ What the agent prints on screen is still never read, parsed, or answered.
   collapsed repository header sums up its agents' unseen states, such as
   "1 needs you, 2 working", the most urgent first; an expanded one shows
   nothing extra. A Done, Error, or crash the person has seen (see
-  `seenStatuses` under [the shell](#the-shell-and-the-saved-layout)) keeps
+  `seenStatuses` under [the shell](#the-shell-and-the-saved-layout), also set
+  by reading the session on a phone, issue 815) keeps
   its shape in the theme's quietest text color (`seen` on the glyph and the
   row mark, whose outline turns dashed), and its words say "seen".
   Every mark is hidden from assistive technology, and the row's and the
@@ -11950,7 +11960,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   phone's answer back to a `shownAsked` event.
   A session seen on the desktop (`openedSession` in `attend`) or on a phone
   (the socket-kind `seeTerminal`) goes to `seen` on both runners, which
-  withdraws its notification and keeps it quiet until the session moves. The
+  withdraws its notification and keeps it quiet until the session moves.
+  Issue 815: `seeTerminal` also calls `terminals.see(id)`, which marks a Done,
+  Error, or crashed session read (`TerminalSession.seen`) for the desktop and
+  every phone; `attend` does not, and the window's own `statusSeen` message does. The
   phones' runner's withdrawal sends the `noticeCleared` event and, to phones
   that declared `clears`, a clear push (`PhonePusher.clear`). At quit
   `phonePush.stop()` runs first, so quitting clears nothing. `held()` of the

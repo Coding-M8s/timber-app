@@ -7,6 +7,7 @@ import type { Attention } from "./attention";
 import type { Engine } from "./engine";
 import type { ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
+import type { ShownStatusKind } from "./session-status";
 import type { WorktreeFolderChange, WorktreeFolderWatch } from "./worktree-folders";
 import type { QuitRequest, TerminalChange, TerminalOutput } from "./terminal";
 import type { AppUpdateState } from "./app-update";
@@ -52,6 +53,8 @@ export type AppRPC = {
 			attend: Attention;
 			/** The person saw a branch marked force-pushed (see `Engine.forcePushSeen`). */
 			forcePushSeen: ForcePushSeen;
+			/** The person saw a session in a state that can be seen (see `Engine.statusSeen`). */
+			statusSeen: { id: string; kind: ShownStatusKind };
 			/** The person saw a round of a branch's review (see `Engine.reviewSeen`). */
 			reviewSeen: ReviewSeen;
 			/** The interface has drawn itself, so the window can show (see `Engine.windowReady`). */

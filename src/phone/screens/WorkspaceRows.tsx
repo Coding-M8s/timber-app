@@ -9,7 +9,7 @@ import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/workt
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
 import { pullRequestLabel } from "../../mainview/pull-request-format";
-import { unseenStatuses } from "../../mainview/seen-status";
+import { seenIn, unseenStatuses } from "../../mainview/seen-status";
 import { describeRepositoryHead } from "../../mainview/repository-head-format";
 import { type ShownGroup, arrangeSidebar } from "../../mainview/sidebar-groups";
 import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
@@ -131,10 +131,11 @@ function FoldButton({ repository, folded, summary, urgent, onToggle }: { reposit
 	);
 }
 
-/** The folded repository's agents, summed up as the desktop's folded header does. The phone does not track what was seen, so Done and Error stay counted. */
+/** The folded repository's agents, summed up as the desktop's folded header does. What was seen, on the desktop or a phone (`TerminalSession.seen`), is left out, as there. */
 function foldedSummary(repository: Repository, sessions: readonly TerminalSession[], folded: boolean): { words: string; urgent: string | null } {
 	if (!folded) return { words: "", urgent: null };
-	const statuses = unseenStatuses(sessions.filter(session => session.repository === repository.path), {});
+	const inRepository = sessions.filter(session => session.repository === repository.path);
+	const statuses = unseenStatuses(inRepository, seenIn(inRepository));
 	return { words: summarizeStatuses(statuses), urgent: mostUrgent(statuses) };
 }
 

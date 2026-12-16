@@ -108,6 +108,22 @@ describe("the Changes tab and the worktree", () => {
 		expect(markup).toContain("No sessions are open in this worktree.");
 	});
 
+	test("Mark read and Mark all read are off, with the reason as their title, while the phone is not connected (issue 815)", () => {
+		const done: TerminalSession = {
+			id: "done", kind: "agent", name: "Codex", repository: repository.path, worktree: worktree.id, path: worktree.path, shell: "/usr/local/bin/codex", command: "codex",
+			state: { kind: "running" }, status: { state: "done", kind: null, progress: null, app: null, title: null, message: null }, children: [],
+		};
+		const row = (status: "connected" | "not-connected") =>
+			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
+		const all = (status: "connected" | "not-connected") =>
+			renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} />).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
+		for (const button of [row("not-connected"), all("not-connected")]) {
+			expect(button).toContain('aria-disabled="true"');
+			expect(button).toContain('title="Not connected to Timber, so nothing can be marked read."');
+		}
+		for (const button of [row("connected"), all("connected")]) expect(button).toContain('aria-disabled="false"');
+	});
+
 	test("the Pull request tab is the fourth, and the line under the header, with a pull request, is on every tab (issue 819)", () => {
 		const list: PullRequestList = { ok: true, host: "github", worktrees: [{ path: worktree.path, branch: worktree.branch, outcome: "found", pullRequest: { number: 42, url: "https://github.com/a/b/pull/42", title: "Add it", state: "open", baseBranch: "main", checks: { summary: "passing", passing: 1, failing: 0, pending: 0, runs: [] }, review: "approved", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null } }] };
 		const draw = (extra: { pullRequests?: PullRequestList; initialTab?: "pull-request" }) => renderToStaticMarkup(

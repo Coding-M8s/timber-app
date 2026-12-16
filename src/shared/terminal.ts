@@ -125,6 +125,14 @@ export interface TerminalSession {
 	 * `withWorkingSince` on every change the main process sends.
 	 */
 	workingSince?: number;
+	/**
+	 * The state the person saw this session in, on the desktop or on a phone
+	 * (issue 815): Done, Error, or crashed, the states that can be seen. Set
+	 * by the main process, and left out once the session leaves that state.
+	 * The session host never keeps it, so it is forgotten when the app
+	 * restarts.
+	 */
+	seen?: "done" | "error" | "crashed";
 }
 
 /** An agent typed into a Terminal chip: the agent of the registry, and the name it was typed as. */

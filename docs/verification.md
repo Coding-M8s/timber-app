@@ -16547,3 +16547,29 @@ Run on Linux x64 with Bun 1.4.5, against the mock engine and fake hosts only:
   none (6 pass, 0 fail each).
 - Not tried: a real phone, a real agent started from the page, and the full
   suite.
+
+## Phone: mark sessions read, and the agents summary (issue 815)
+
+Run on Linux x64 with Bun 1.4.5 and headless Google Chrome:
+
+- `bun run test` on 24 files (seen-status, waiting, store, store-state,
+  terminal-store, working-agents, mock-terminals, terminals, terminals-kept,
+  desktop-requests, phone-format, phone-rows, phone-demo-engine, phone-bridge,
+  phone-protocol, phone-appearance, phone-screens-browser,
+  phone-terminal-browser, phone-sideways-browser, phone-action-screens,
+  phone-commit-screens, session-restore, session-host-alerts, status-files):
+  860 pass, 0 fail. The browser tests ran the built phone page in the demo:
+  the summary "1 needs you, 1 working, 1 done", a tap opening the Terminal
+  screen of the session that needs you, Mark all read removing the done count,
+  Mark read on the Sessions tab, and the page staying the window's height. The
+  summary fits a page 320 wide.
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, nothing
+  introduced; the warnings are inherited.
+- `bun run build:phone`: built.
+- After a rebase on issue 813, Mark read sits between a session's row and its x:
+  `bun run typecheck`, and `bun run test` on phone-format, phone-action-screens,
+  phone-sideways-browser, and phone-actions-browser, the last of which had
+  failed in CI before the rebase as it looked for the row outside its wrapper.
+- Not tried: a real phone, a desktop window driven by hand, the full suite.

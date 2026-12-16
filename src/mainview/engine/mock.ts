@@ -2381,6 +2381,7 @@ export function createMockEngine(
 		announcePullRequestsChange(repository) {
 			for (const listener of [...pullRequestListeners]) listener(repository);
 		},
+		statusSeen: ({ id, kind }) => terminals.see(id, kind),
 		forcePushSeen(next) {
 			seen.push(structuredClone(next));
 			// As the main process does: told only when a mark went, and only the mark of that time.

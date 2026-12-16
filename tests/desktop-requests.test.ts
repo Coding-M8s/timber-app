@@ -13,7 +13,7 @@ type KeptByHand =
 	| "onTimberChanged" | "onRepositoryChanged" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onSlackActivity" | "onSlackCall" | "onWorktreeFolderChanged"
 	| "onChopsChanged" | "onSessionsSlept" | "onSavedSessionsHandedOver" | "onTerminalOutput" | "onTerminalChanged" | "onShowSession" | "onReviewLinkArrived"
 	| "onWorktreeHandedOff" | "onQuitRequested" | "onAppUpdateChanged" | "onPhonesChanged" | "onPhoneStatusChanged"
-	| "attend" | "windowReady" | "forcePushSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders"
+	| "attend" | "windowReady" | "forcePushSeen" | "statusSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders"
 	| "reportUnsavedFiles" | "drawnTerminal" | "writeTerminal" | "resizeTerminal";
 
 // Checked by `bun run typecheck` and `bun run typecheck:desktop`: each is `true` only while the bridge holds every `Engine` request.
@@ -21,11 +21,12 @@ const schemaHoldsEveryRequest: Same<keyof AppRPC["bun"]["requests"], EngineReque
 const handlersCoverEveryRequest: Same<keyof BunHandlers["requests"], EngineRequestName> = true;
 const onlySubscriptionsAndMessagesKeptByHand: Same<Exclude<keyof Engine, EngineRequestName>, KeptByHand> = true;
 const requestsTakeTheArguments: Same<AppRPC["bun"]["requests"]["reorderWorktrees"]["params"], [repository: string, order: string[]]> = true;
+const statusSeenIsAMessageTheEngineSends: Same<AppRPC["bun"]["messages"]["statusSeen"], Parameters<Engine["statusSeen"]>[0]> = true;
 const handlersTakeNullForALeftOutArgument: Same<WireArguments<[name: string, repository?: string]>, [name: string, repository?: string | null]> = true;
 
 describe("the bridge's types", () => {
 	test("derive every request from Engine", () => {
-		expect([schemaHoldsEveryRequest, handlersCoverEveryRequest, onlySubscriptionsAndMessagesKeptByHand, requestsTakeTheArguments, handlersTakeNullForALeftOutArgument]).toEqual([true, true, true, true, true]);
+		expect([schemaHoldsEveryRequest, handlersCoverEveryRequest, onlySubscriptionsAndMessagesKeptByHand, requestsTakeTheArguments, handlersTakeNullForALeftOutArgument, statusSeenIsAMessageTheEngineSends]).toEqual([true, true, true, true, true, true]);
 	});
 });
 

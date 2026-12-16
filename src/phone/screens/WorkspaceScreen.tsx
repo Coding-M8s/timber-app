@@ -8,7 +8,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import type { SidebarTags, Tag } from "../../shared/worktree-tags";
 import { toneClass, syncButtons } from "../commit-plan";
 import type { FetchAnswer } from "../workspace-reads";
-import { waitingBanner, worktreeName } from "../phone-format";
+import { type AgentsSummary, agentsSummary, statusClass, waitingBanner, worktreeName } from "../phone-format";
 import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
@@ -82,6 +82,8 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	useHoldPlace(scroller);
 	useKeepPlace(scroller);
 	const banner = waitingBanner(waitingOrder, sessions, repositories);
+	const summary = agentsSummary(sessions, repositories, banner);
+	const connected = engine !== null && status !== "not-connected";
 	// The row of a worktree just made comes with the next read of the list: it is scrolled to once it is there.
 	useEffect(() => {
 		if (reveal === null) return;
@@ -106,17 +108,59 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 			</header>
 			<div ref={scroller} className="scroller workspace-list" {...touch}>
 				<PullStrip refreshing={refreshing} pull={pull} />
+				<AgentsSummaryLine summary={summary} connected={connected} onOpen={onOpen} onMarkAllRead={() => {
+					for (const id of summary?.unread ?? []) engine?.seeTerminal(id);
+				}} />
 				<NeedsYouBanner banner={banner} onOpen={onOpen} />
 				<Problem problem={problem} />
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={engine !== null && status !== "not-connected"} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} folded={folded} onToggleFold={onToggleFold}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} folded={folded} onToggleFold={onToggleFold}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 			</div>
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 		</main>
+	);
+}
+
+const MARK_ALL_READ_OFF = "Not connected to Timber, so nothing can be marked read.";
+
+/**
+ * The agents in the listed worktrees, counted by state (issue 815): "1 needs you, 2 working, 1 done", each count in its state's
+ * color. While a session needs you, the counts are a button that opens its Terminal screen. Mark all read, at the line's end,
+ * shows while a Done, Error, or crash is unread. Nothing when no agent runs.
+ */
+function AgentsSummaryLine({ summary, connected, onOpen, onMarkAllRead }: { summary: AgentsSummary | null; connected: boolean; onOpen: (worktreeId: string, sessionId?: string) => void; onMarkAllRead: () => void }) {
+	if (summary === null) return null;
+	const counts = summary.parts.map((part, index) => (
+		<span key={part.kind}>
+			{index > 0 && <span className="agents-comma">{", "}</span>}
+			<span className={`agents-count ${statusClass(part.kind)}`} data-count={part.kind}>{part.words}</span>
+		</span>
+	));
+	const { open } = summary;
+	return (
+		<div className="agents-summary" data-agents-summary="true">
+			{open === null
+				? <p className="agents-counts">{counts}</p>
+				: <button type="button" className="agents-counts" data-open-waiting={open.session.id} aria-label={summary.label} onClick={() => onOpen(open.worktree.id, open.session.id)}>{counts}</button>}
+			{summary.unread.length > 0 && (
+				<button
+					type="button"
+					className="agents-mark-all"
+					data-mark-all-read="true"
+					title={connected ? "Mark every finished agent read" : MARK_ALL_READ_OFF}
+					aria-disabled={!connected}
+					onClick={() => {
+						if (connected) onMarkAllRead();
+					}}
+				>
+					Mark all read
+				</button>
+			)}
+		</div>
 	);
 }
 
