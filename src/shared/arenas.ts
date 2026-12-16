@@ -239,6 +239,9 @@ export function arenaLaunchArguments(arena: string, attempt: string): string[] {
 	return ["__app-arena", "launch", arena, "--attempt", attempt];
 }
 
+/** The command that asks what an attempt's agent runs, as shown before Start agent runs it. */
+export const arenaLaunchCommand = (arena: string, attempt: string): string => `timber ${arenaLaunchArguments(arena, attempt).join(" ")}`;
+
 /** What Timber says to run for an attempt's agent, or why nothing runs. */
 export type ArenaLaunch =
 	/** Start `argv` in `cwd`, with `environment` set on top of the app's and `unset` removed. `argv[0]` is found on the PATH unless it is a whole path. */

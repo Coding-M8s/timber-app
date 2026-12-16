@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type ArenaInspection, type InspectedAttempt, type PickArenaResult, type PickedAttempt, arenaInspectCommand } from "../../shared/arenas";
+import { type ArenaInspection, type ArenaToolList, type InspectedAttempt, type PickArenaResult, type PickedAttempt, arenaInspectCommand, arenaLaunchCommand } from "../../shared/arenas";
 import type { TimberFailure, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import {
-	ARENA_BETA_NOTE, BETA, PICK_NOTE, PICK_NO_RENAME_NOTE, describeAttemptSession, describeCarried, pickFailure, pickRenameNote, pickRunningLabel, pickTakesArenaName, offersAttemptAgent, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor,
+	ARENA_BETA_NOTE, BETA, PICK_NOTE, PICK_NO_RENAME_NOTE, describeAttemptSession, describeCarried, pickFailure, pickRenameNote, pickRunningLabel, pickTakesArenaName, offersAttemptAgent, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor, oneTurnAgentOf, startAgainNote,
 } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
 import { sessionsOf, sleepsAnAgent } from "../store/state";
@@ -27,6 +27,10 @@ export interface ArenaCompareViewProps {
 	rows: readonly CompareRow[];
 	/** The attempt the person chose to keep, so the dialog asks to confirm the pick. */
 	choosing: string | null;
+	/** The attempt whose one-turn agent the person asked to start, so the dialog asks first (issue 774). Never set together with `choosing`. */
+	starting: { label: string; agent: string } | null;
+	/** Whether Timber's tools are read: until then Start agent waits, as it may have to ask first. */
+	toolsRead: boolean;
 	/** The app's sessions in the other attempts than the one chosen, by name, which the pick ends first. */
 	ending: readonly string[];
 	/** The app's sessions in the chosen attempt, by name: they keep running, or, when it takes the arena's name, stop and start again in its new folder. */
@@ -37,27 +41,46 @@ export interface ArenaCompareViewProps {
 	onPick: () => void;
 	onOpenChanges: (worktree: Worktree) => void;
 	onStartAgent: (row: CompareRow) => void;
+	/** Start the agent `starting` names, once the person confirmed. */
+	onConfirmStart: () => void;
+	/** Leave the question `starting` asks, starting nothing. */
+	onCancelStart: () => void;
 	onClose: () => void;
+}
+
+/** The dialog's title, command, and button for what it is about to run: a pick, a one-turn agent's start, or a comparison. */
+function compareAction(arena: string, choosing: string | null, starting: { label: string; agent: string } | null, takesName: boolean, keepsWinnerSessions: boolean) {
+	if (choosing !== null) {
+		return { title: `Keep ${choosing} of arena ${arena}? (${BETA})`, command: pickCommandFor(arena, choosing, takesName), submitLabel: `Keep ${choosing}`, runningLabel: pickRunningLabel(choosing, takesName && keepsWinnerSessions), failureTitle: "Timber did not finish the pick" };
+	}
+	if (starting !== null) {
+		return { title: `Start ${starting.agent} again in ${starting.label}? (${BETA})`, command: arenaLaunchCommand(arena, starting.label), submitLabel: `Start ${starting.agent}`, runningLabel: `Starting ${starting.agent}`, failureTitle: `Could not start ${starting.agent}` };
+	}
+	return { title: `Compare attempts of arena ${arena} (${BETA})`, command: arenaInspectCommand(arena), submitLabel: "Compare again", runningLabel: "Comparing the attempts", failureTitle: "Could not compare the attempts" };
 }
 
 /** What the Compare dialog shows for a given state. It holds no state of its own. */
 export function ArenaCompareView(props: ArenaCompareViewProps) {
 	const { arena, inspection, rows, choosing, ending, keeping, submission, onChoose, onCompare, onPick, onOpenChanges, onStartAgent, onClose } = props;
+	const starting = choosing === null ? props.starting : null;
 	const confirming = choosing !== null;
+	const asking = confirming || starting !== null;
 	// Only a Timber whose help lists --take-name is asked to give the winner the arena's name (issue 530).
 	const takesName = pickTakesArenaName(inspection);
 	const others = rows.filter(row => row.attempt.label !== choosing && !row.attempt.removed).map(row => row.attempt.label);
+	const action = compareAction(arena, choosing, starting, takesName, keeping.length > 0);
 	return (
 		<OperationDialog
-			title={confirming ? `Keep ${choosing} of arena ${arena}? (${BETA})` : `Compare attempts of arena ${arena} (${BETA})`}
-			command={confirming ? pickCommandFor(arena, choosing, takesName) : arenaInspectCommand(arena)}
+			title={action.title}
+			command={action.command}
 			submission={submission}
-			submitLabel={confirming ? `Keep ${choosing}` : "Compare again"}
-			runningLabel={confirming ? pickRunningLabel(choosing, takesName && keeping.length > 0) : "Comparing the attempts"}
-			failureTitle={confirming ? "Timber did not finish the pick" : "Could not compare the attempts"}
-			destructive={confirming}
+			submitLabel={action.submitLabel}
+			runningLabel={action.runningLabel}
+			failureTitle={action.failureTitle}
+			// Running the task again runs only from its own button, as a pick does: Enter does not start it.
+			destructive={asking}
 			cancelLabel="Close"
-			onSubmit={confirming ? onPick : onCompare}
+			onSubmit={confirming ? onPick : starting !== null ? props.onConfirmStart : onCompare}
 			onClose={onClose}
 		>
 			<p className="dialog-note">{ARENA_BETA_NOTE}</p>
@@ -81,10 +104,9 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 					</thead>
 					<tbody>
 						{rows.map(row => {
-							const { attempt, worktree, outcome } = row;
+							const { attempt, outcome } = row;
 							const session = describeAttemptSession(row.sessions, row.asleep);
 							const counts = attempt.comparison ? describeAttemptComparison(attempt.comparison) : null;
-							const usable = worktree !== null && !attempt.removed;
 							return (
 								<tr key={attempt.label} className={attempt.label === choosing ? "chosen" : undefined}>
 									<th scope="row">
@@ -106,25 +128,37 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 									) : (
 										<td colSpan={4}>{attempt.removed ? "Removed" : attempt.reason ?? "Not compared"}</td>
 									)}
-									<td className="arena-actions">
-										{usable && <button type="button" className="text-button" onClick={() => onOpenChanges(worktree)}>Open in Changes</button>}
-										{usable && offersAttemptAgent(attempt, arena, session.running) && (
-											<button type="button" className="text-button" onClick={() => onStartAgent(row)}>Start agent</button>
-										)}
-										{usable && !confirming && inspection?.state === "inspected" && inspection.winner === null && (
-											<button type="button" className="text-button" onClick={() => onChoose(attempt.label)}>Keep this one</button>
-										)}
-									</td>
+									<CompareActions row={row} offersAgent={!asking && offersAttemptAgent(attempt, arena, session.running)} offersKeep={!asking && inspection?.state === "inspected" && inspection.winner === null} startWaits={!props.toolsRead} onOpenChanges={onOpenChanges} onStartAgent={onStartAgent} onChoose={onChoose} />
 								</tr>
 							);
 						})}
 					</tbody>
 				</table>
 			)}
+			{starting !== null && (
+				<div className="arena-confirm">
+					<p className="dialog-note">{startAgainNote(starting.agent)}</p>
+					<button type="button" className="text-button" onClick={props.onCancelStart}>Back to the comparison</button>
+				</div>
+			)}
 			{confirming && (
 				<PickConfirm arena={arena} others={others} ending={ending} keeping={keeping} takesName={takesName} inspected={inspection?.state === "inspected"} running={submission.running} onBack={() => onChoose(null)} />
 			)}
 		</OperationDialog>
+	);
+}
+
+/** A row's actions: open its changes, start its agent, and keep it, each only where it can be done. */
+function CompareActions(props: { row: CompareRow; offersAgent: boolean; offersKeep: boolean; startWaits: boolean } & Pick<ArenaCompareViewProps, "onOpenChanges" | "onStartAgent" | "onChoose">) {
+	const { row, offersAgent, offersKeep, startWaits, onOpenChanges, onStartAgent, onChoose } = props;
+	const { worktree } = row;
+	if (worktree === null || row.attempt.removed) return <td className="arena-actions" />;
+	return (
+		<td className="arena-actions">
+			<button type="button" className="text-button" onClick={() => onOpenChanges(worktree)}>Open in Changes</button>
+			{offersAgent && <button type="button" className="text-button" disabled={startWaits} title={startWaits ? "Reading Timber's tools first" : undefined} onClick={() => onStartAgent(row)}>Start agent</button>}
+			{offersKeep && <button type="button" className="text-button" onClick={() => onChoose(row.attempt.label)}>Keep this one</button>}
+		</td>
 	);
 }
 
@@ -144,13 +178,90 @@ function PickConfirm(props: { arena: string; others: readonly string[]; ending: 
 	);
 }
 
+/**
+ * What the dialog asks before starting a row's agent again: the row's
+ * label and its agent's name, while the row still offers Start agent and
+ * its tool ends after its task, or null.
+ */
+function startQuestion(row: CompareRow | undefined, arena: string, tools: ArenaToolList | null): { label: string; agent: string } | null {
+	if (row === undefined || row.worktree === null || row.attempt.removed) return null;
+	if (!offersAttemptAgent(row.attempt, arena, describeAttemptSession(row.sessions, row.asleep).running)) return null;
+	const agent = oneTurnAgentOf(row.attempt.tool, tools);
+	return agent === null ? null : { label: row.attempt.label, agent };
+}
+
+/**
+ * Timber's tools, read once as the dialog opens, to tell whether an
+ * attempt's tool ends after its task (issue 774), or null until read. A
+ * read that fails answers `failed`, as the engine makes of one unanswered.
+ */
+function useArenaTools(repository: string): ArenaToolList | null {
+	const store = useStore();
+	const [list, setList] = useState<ArenaToolList | null>(null);
+	useEffect(() => {
+		let open = true;
+		void store.listArenaTools(repository).then(read => {
+			if (open) setList(read);
+		});
+		return () => {
+			open = false;
+		};
+	}, [store, repository]);
+	return list;
+}
+
+type CompareMode = { kind: "keep" | "start"; label: string } | null;
+
+/**
+ * Start agent in Compare. A tool Timber lists as ending after its task asks
+ * first (`starting`). Until the tools are read Start agent cannot be
+ * clicked (`toolsRead`), so it never runs the task again unasked. The
+ * question goes away when its
+ * row no longer offers Start agent, as when a session opened or a chip woke
+ * meanwhile.
+ */
+function useStartAgain(props: { repository: string; arena: string; rows: readonly CompareRow[]; mode: CompareMode; setMode: (mode: CompareMode) => void; ask: () => void }) {
+	const { repository, arena, rows, mode, setMode, ask } = props;
+	const store = useStore();
+	const tools = useArenaTools(repository);
+	const startRow = mode?.kind === "start" ? rows.find(row => row.attempt.label === mode.label) : undefined;
+	const starting = startQuestion(startRow, arena, tools);
+	useEffect(() => {
+		if (mode?.kind === "start" && starting === null) setMode(null);
+	}, [mode, starting, setMode]);
+
+	const start = (row: CompareRow) => {
+		if (row.worktree === null) return;
+		store.closeDialog();
+		store.startAttemptAgent({ repository, worktree: row.worktree.path, arena, attempt: row.attempt.label });
+	};
+	return {
+		starting,
+		toolsRead: tools !== null,
+		ask(row: CompareRow) {
+			if (tools === null || mode !== null) return;
+			if (oneTurnAgentOf(row.attempt.tool, tools) === null) {
+				start(row);
+				return;
+			}
+			ask();
+			setMode({ kind: "start", label: row.attempt.label });
+		},
+		confirm() {
+			if (startRow !== undefined && starting !== null) start(startRow);
+		},
+	};
+}
+
 /** The Compare dialog of one arena, from its header in the sidebar. */
 export function ArenaCompareDialog({ request }: { request: { repository: string; arena: string } }) {
 	const store = useStore();
 	const state = useAppState();
 	const { repository, arena } = request;
 	const [inspection, setInspection] = useState<ArenaInspection | null>(null);
-	const [choosing, setChoosing] = useState<string | null>(null);
+	// What the dialog asks to confirm, if anything: keeping an attempt, or starting a one-turn agent's task again. One at a time.
+	const [mode, setMode] = useState<CompareMode>(null);
+	const choosing = mode?.kind === "keep" ? mode.label : null;
 	const [outcomes, setOutcomes] = useState<readonly PickedAttempt[]>([]);
 	const [submission, setSubmission] = useState<{ running: boolean; failure: TimberFailure | null }>({ running: false, failure: null });
 	const asking = useRef(0);
@@ -181,9 +292,11 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 	const ending = choosing === null ? [] : inRepository.filter(session => otherPaths.includes(session.path)).map(session => session.name);
 	const keeping = inRepository.filter(session => session.path === chosenPath).map(session => session.name);
 
+	const startAgain = useStartAgain({ repository, arena, rows, mode, setMode, ask: () => setSubmission({ running: false, failure: null }) });
+
 	const choose = (label: string | null) => {
 		setSubmission({ running: false, failure: null });
-		setChoosing(label);
+		setMode(label === null ? null : { kind: "keep", label });
 		// The comparison is read again before the person confirms, so they keep what is there now.
 		if (label !== null) void compare();
 	};
@@ -204,7 +317,7 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 		setSubmission({ running: true, failure: null });
 		// The command shown is the one that runs: --take-name only when this Timber's help lists it.
 		const result = await store.pickArena({ repository, arena, winner, takeName: pickTakesArenaName(inspection) });
-		setChoosing(null);
+		setMode(null);
 		settlePick(result, winner);
 		void compare();
 	};
@@ -215,6 +328,7 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 			inspection={inspection}
 			rows={rows}
 			choosing={choosing}
+			starting={startAgain.starting}
 			ending={ending}
 			keeping={keeping}
 			submission={submission}
@@ -226,11 +340,10 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 				store.select(worktree.id);
 				store.showSidePanel("changes");
 			}}
-			onStartAgent={row => {
-				if (row.worktree === null) return;
-				store.closeDialog();
-				store.startAttemptAgent({ repository, worktree: row.worktree.path, arena, attempt: row.attempt.label });
-			}}
+			toolsRead={startAgain.toolsRead}
+			onStartAgent={startAgain.ask}
+			onConfirmStart={startAgain.confirm}
+			onCancelStart={() => setMode(null)}
 			onClose={() => store.closeDialog()}
 		/>
 	);
