@@ -37,7 +37,6 @@ import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
 import { createSlackItems } from "./slack-items";
-import type { SessionsSlept, SleepOutcome } from "../../shared/sleep";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withSlackStates, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
 import { describeSlackActivity, slackBotsOf } from "../slack-format";
@@ -78,7 +77,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type KeptSessionsPlan, type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type StopKeptResult, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, pasteProblem } from "../../shared/terminal";
+import { type KeptSessionsPlan, type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type StopKeptResult, type TerminalChange, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, pasteProblem } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
@@ -99,17 +98,15 @@ import { type CreatePullRequestResult, initialPullRequestBase, pullRequestBaseFr
 import { type PullRequestFields, defaultPullRequestTitle, type PullRequestCreationView, presentPullRequestCreation, pullRequestTitleWithKey, reviewerNamesOf, reviewersWorthReadingAgain, titleKeyOf } from "../pull-request-create-format";
 import type { IssueTrackers } from "../../shared/issue-trackers";
 import { type SuggestionListRequest, createIssueSuggestionCache } from "./issue-suggestion-cache";
-import { type Draw, createTerminalFeed } from "../terminal-feed";
-import { describeOrphanTerminal, liveTerminalCount } from "../terminal-format";
+import type { Draw } from "../terminal-feed";
+import { liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
 import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed, describeReviewOutcome, withReviewOutcome } from "../done-format";
 import { describeCleanUpEnded } from "../clean-up-format";
 import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
-import { requestedWorkflowAgentLabel } from "../agent-format";
-import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackground, sessionAgentLabel, setupExitOf, setupWaitReason } from "../setup-format";
-import { type SetupWait, agentStartsByItself, readEffectiveWith, setupWaitOf, waitsForSetup } from "../../shared/setup-wait";
+import type { SetupWait } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
 import { wantTerminalFocus } from "../terminal-focus";
 import { wantSidebarReveal } from "../sidebar-reveal";
@@ -129,6 +126,7 @@ import { createReviewLinks } from "./review-links";
 import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
 import { createFileViewer } from "./file-viewer";
 import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
+import { createTerminalSessions, timberSessionStopped } from "./terminal-sessions";
 import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsks } from "./repository-reads";
 import { closedDocIn, closedDocsIn, withoutDocIn } from "./doc-tabs";
 import { focusedTabs, visibleTabs as visiblePaneTabs } from "./panes";
@@ -136,8 +134,6 @@ import { subscribeLayouts } from "../tiling/layout-state";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
-import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
-import type { SavedSessions } from "../../shared/saved-sessions";
 import { type WorktreeFileResult, normalCompletePath } from "../../shared/worktree-files";
 import type { WorktreeFileCreateResult } from "../../shared/new-file";
 import { fillUnchanged } from "../diff-unchanged";
@@ -153,7 +149,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import { boardShown, onScreen, sessionShown, workspaceShown } from "../on-screen";
@@ -1563,14 +1559,6 @@ export const FETCH_TRIGGER_SPACING_MS = 30_000;
 /** How often the file of each file tab that shows is checked on disk, so an agent's edit shows by itself. */
 export { FILE_CHECK_MILLISECONDS } from "./file-viewer";
 
-/** The part of a request that names a new worktree's agent: a saved one, or a workflow's, with the pick it falls back to. */
-function agentRequest(agent: SessionAgent, preferences: Pick<AppState["preferences"], "agents" | "multiplexers">): Pick<OpenTerminalRequest, "agent" | "multiplexer" | "workflowAgent"> {
-	// A saved name that is a multiplexer, and no agent, starts a multiplexer (names differ across both lists).
-	if (agent.kind === "saved" && !preferences.agents.some(saved => saved.name === agent.name) && preferences.multiplexers.some(saved => saved.name === agent.name)) return { multiplexer: agent.name };
-	if (agent.kind === "saved") return { agent: agent.name };
-	return { workflowAgent: { workflow: agent.workflow, ...(agent.agent === undefined ? {} : { agent: agent.agent }), ...(agent.override === true ? { override: true as const } : {}), ...(agent.override === true && agent.prompt !== undefined ? { prompt: agent.prompt } : {}) } };
-}
-
 /** The dialogs that do not open on a worktree Timber is removing. */
 const OFF_WHILE_REMOVING: ReadonlySet<DialogRequest["kind"]> = new Set(["adopt-worktree", "done-worktree", "rebase-worktree", "set-base", "sync-action"]);
 
@@ -1606,6 +1594,32 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let attending = false;
 	// What the seen statuses were last kept from, so most updates skip that work.
 	let seenFrom: { terminals: readonly TerminalSession[]; onScreen: string | null } = { terminals: initialState.terminals, onScreen: null };
+
+	/*
+	 * Terminal sessions (see ./terminal-sessions.ts): starting them in their
+	 * worktree's turn, setup, sleeping chips, and the sessions of the last run.
+	 * Made first, so `update` can use it; the host reaches the store's own steps,
+	 * and the arena sessions further down, only when called.
+	 */
+	const terminalSessions = createTerminalSessions({
+		engine,
+		state: () => state,
+		update: patch => update(patch),
+		onScreen: () => onScreen(state),
+		track: (operation, task) => track(operation, task),
+		showToast: (text, problem) => showToast(text, problem),
+		select: worktreeId => select(worktreeId),
+		showWorkspace: () => update({ tab: "workspace" }),
+		listedReported: (repository, reported) => listedReported(repository, reported),
+		keepAgentStarts: (repository, starts) => keepAgentStarts(repository, starts),
+		isMoving: worktreeId => arenaSessions.isMoving(worktreeId),
+	});
+	const {
+		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, settleSetupEnding,
+		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
+		restoreOnce, sessionsSlept, savedSessionsHandedOver,
+		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips,
+	} = terminalSessions;
 
 	function attend(): void {
 		if (!attending) return;
@@ -3807,18 +3821,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({
 			// A change heard meanwhile, such as the prompt being sent, is newer than this answer.
 			terminals: state.terminals.some(known => known.id === session.id) ? state.terminals : withTerminal(state.terminals, session.id, session),
-			...shownNow(session),
+			...shownNow(state, session),
 			terminalProblem: state.terminalProblem?.worktree === worktreeId ? null : state.terminalProblem,
 		});
-	}
-
-	/** A session put on screen in its worktree, and what it printed so far counted as seen. */
-	function shownNow(session: TerminalSession): Pick<AppState, "shownSessions" | "unseenSessions"> & Partial<Pick<AppState, "shownDocs">> {
-		return {
-			shownSessions: { ...state.shownSessions, [session.worktree]: session.id },
-			...chipOverDocs(session.worktree),
-			unseenSessions: state.unseenSessions.filter(id => id !== session.id),
-		};
 	}
 
 	async function insertChop(sessionId: string, name: string): Promise<void> {
@@ -4210,7 +4215,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 		// Only a person still where they pressed is taken to the session; one who moved to another worktree is not pulled back.
 		if (state.selection?.worktree === session.worktree || (state.selection?.worktree ?? null) === selectedAtPress) revealSession(session.id);
-		else update({ shownSessions: { ...state.shownSessions, [session.worktree]: session.id }, ...chipOverDocs(session.worktree) });
+		else update({ shownSessions: { ...state.shownSessions, [session.worktree]: session.id }, ...chipOverDocs(state, session.worktree) });
 	}
 
 	function showFetch(status: RepositoryFetch): void {
@@ -5162,15 +5167,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	/** End every session of a worktree that was removed: its folder is gone, so there is nothing left to work in. */
-	function closeTerminalsOf(repositoryPath: string, worktreePath: string): void {
-		const repository = state.repositories.find(candidate => candidate.path === repositoryPath);
-		const worktree = repository?.worktrees.find(candidate => candidate.path === worktreePath);
-		const sessions = worktree ? sessionsOf(state, worktree.id) : state.terminals.filter(candidate => candidate.path === worktreePath && candidate.repository === repositoryPath);
-		for (const session of sessions) void closeTerminal(session.id);
-		dropSleepingChips(chip => chip.repository === repositoryPath && (chip.path === worktreePath || chip.worktree === worktree?.id));
-	}
-
 	async function applyDone(request: DoneApplyRequest): Promise<DoneApplyResult> {
 		// Read before the list is read again, which no longer has the worktree.
 		const ending = () => closeTerminalsOf(request.repository, request.path);
@@ -5300,384 +5296,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (removal?.status.kind === "failed") update({ removals: state.removals.filter(candidate => candidate !== removal) });
 	}
 
-	/**
-	 * End the terminals of worktrees that a list read in full no longer has,
-	 * such as one removed from inside its own terminal, or of a repository
-	 * that left the app's list. Nothing could show them anymore. A repository
-	 * whose worktrees Timber could not list, or whose folder Git cannot read,
-	 * keeps its terminals: that read says nothing about them. A worktree is
-	 * matched by its identity or its registered path, because its identity
-	 * changes while its folder cannot be verified.
-	 */
-	function endOrphanTerminals(): void {
-		// One toast per worktree, however many of its sessions ran.
-		const ended = new Map<string, number>();
-		for (const session of state.terminals) {
-			const repository = state.repositories.find(candidate => candidate.path === session.repository);
-			const listed = repository !== undefined && (!repository.available || repository.failure !== null || repository.worktrees.some(worktree => worktree.id === session.worktree || worktree.path === session.path));
-			if (listed || state.operations.some(operation => operation.kind === "close-terminal" && operation.session === session.id)) continue;
-			void closeTerminal(session.id);
-			if (session.state.kind === "running") ended.set(session.path, (ended.get(session.path) ?? 0) + 1);
-		}
-		for (const [path, count] of ended) showToast(describeOrphanTerminal(path, count));
-		// A worktree the list lost has no folder to start a sleeping chip in.
-		dropSleepingChips(chip => {
-			// The winner of an arena on its way to its new folder: its chips go along once the pick ends.
-			if (arenaSessions.isMoving(chip.worktree)) return false;
-			const repository = state.repositories.find(candidate => candidate.path === chip.repository);
-			return repository !== undefined && repository.available && repository.failure === null && repository.worktrees.length > 0
-				&& !repository.worktrees.some(worktree => worktree.id === chip.worktree || worktree.path === chip.path);
-		});
+	/** The selected worktree's id, or null. */
+	function selectedId(): string | null {
+		return state.selection?.worktree ?? null;
 	}
 
 	/** Whether Timber is removing the listed worktree with this identity. */
 	function removingId(repository: string, worktreeId: string): boolean {
 		const worktree = state.repositories.find(candidate => candidate.path === repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		return worktree !== undefined && isBeingRemoved(state, repository, worktree.path);
-	}
-
-	/** The worktree a terminal request is tracked under: its identity when the list has it, or else its path. */
-	function terminalKey(request: Pick<OpenTerminalRequest, "repository" | "worktree">): string {
-		const repository = state.repositories.find(candidate => candidate.path === request.repository);
-		return repository?.worktrees.find(candidate => candidate.path === request.worktree)?.id ?? request.worktree;
-	}
-
-	/*
-	 * Showing the sessions of the last run again (see ./restore.ts and docs/architecture.md, "After a restart"). Once
-	 * per store, when the first full list read ended well and the first list of sessions is in. The engine answers
-	 * the saved sessions once per run, so a reloaded window shows them once, and a reload hides the chips that still
-	 * sleep until the next launch. Every saved session is a sleeping chip in its worktree; nothing starts until its
-	 * chip is shown: the selected worktree's shown chip at once, another worktree's when it is selected, any chip when
-	 * it is clicked or Start is. A chip starts through the ordinary `openTerminal`, which makes every check.
-	 */
-	let restoreAsked = false;
-	let terminalsListed = false;
-
-	function restoreOnce(): void {
-		if (restoreAsked || !terminalsListed || !state.loaded) return;
-		restoreAsked = true;
-		Promise.resolve().then(() => engine.takeSavedSessions()).then(saved => {
-			if (saved) restoreSaved(saved);
-			else void noteSavedElsewhere();
-		}, () => {
-			// Nothing to show again: the app starts as it always did.
-		});
-	}
-
-	/** Another running copy of the app owns the saved sessions (issue 903): say why none came back, and when they will. */
-	async function noteSavedElsewhere(): Promise<void> {
-		try {
-			if (await engine.savedSessionsElsewhere()) showToast(SAVED_SESSIONS_ELSEWHERE);
-		} catch {
-			// Then nothing is said, as before.
-		}
-	}
-
-	/** The copy that owned the saved sessions quit and this one took them over: they show as sleeping chips, and the selection stays. */
-	function savedSessionsHandedOver(): void {
-		// Not asked yet: the first ask takes them, as at any launch.
-		if (!restoreAsked) return;
-		engine.takeSavedSessions().then(saved => {
-			if (!saved) return;
-			restoreSaved(saved, false);
-			showToast(SAVED_SESSIONS_HANDED_OVER);
-		}, () => {
-			// Then they wait in the file for the next launch.
-		});
-	}
-
-	function restoreSaved(saved: SavedSessions, selecting = true): void {
-		// The rest of what was saved and not shown now is kept for the next launch by the engine.
-		const gone = goneSavedWorktrees(saved, state.repositories);
-		if (gone.length > 0) engine.forgetSavedSessions(gone).catch(() => {
-			// Then they are kept, and the next launch skips them again.
-		});
-		const jobs = restoreJobs(saved, state.repositories);
-		const chips = savedChipsOf(jobs);
-		// A worktree whose chip the person already chose keeps their choice.
-		const shownSessions = { ...state.shownSessions };
-		for (const job of jobs) {
-			const shown = shownChipOf(job, chips);
-			if (shown !== null && !Object.hasOwn(shownSessions, job.worktreeId)) shownSessions[job.worktreeId] = shown;
-		}
-		// A snoozed worktree's chips stay asleep, whichever shows (issue 533).
-		const snoozed = jobs.filter(job => saved.worktrees[job.worktreeId]?.snoozed === true && !state.snoozed.includes(job.worktreeId)).map(job => job.worktreeId);
-		update({ savedChips: [...state.savedChips, ...chips], shownSessions, snoozed: [...state.snoozed, ...snoozed] });
-		if (selecting && saved.selected !== undefined && selectionFor(state.repositories, saved.selected)) {
-			select(saved.selected);
-			wantTerminalFocus(saved.selected);
-		} else wakeShown(selectedId());
-	}
-
-	/** The selected worktree's id, or null. */
-	function selectedId(): string | null {
-		return state.selection?.worktree ?? null;
-	}
-
-	/** Only a selection the list moved shows a new chip: a chip left asleep, by a close or a failed start, stays so. */
-	function wakeIfMoved(selectedBefore: string | null): void {
-		if (selectedId() !== selectedBefore) wakeShown(selectedId());
-	}
-
-	/** Start the chip chosen in a worktree if it sleeps and the Workspace tab shows it. Nothing otherwise. */
-	function wakeShown(worktreeId: string | null): void {
-		// Asks only which tab is chosen, not what is on screen: a board that covers it does not keep the chip asleep.
-		if (worktreeId === null || state.tab !== "workspace") return;
-		const chip = shownChip(state, worktreeId);
-		// One put to sleep, or of a snoozed worktree, stays asleep until Start (issue 533).
-		if (chip?.kind === "sleeping" && !staysAsleep(state, chip.chip)) void wakeChip(chip.chip.id);
-	}
-
-	/** The chips Wake starts though they are not chosen, by id, while they start. */
-	const waking = new Set<string>();
-
-	/** Whether this chip still sleeps and is the one chosen in its worktree, or one Wake starts: the only ones that start when their turn comes. */
-	function wantsWaking(chip: SavedChip): boolean {
-		if (state.settledChips.includes(chip.id)) return false;
-		if (waking.has(chip.id)) return chipsOf(state, chip.worktree).some(candidate => candidate.kind === "sleeping" && candidate.chip.id === chip.id);
-		const shown = shownChip(state, chip.worktree);
-		return shown?.kind === "sleeping" && shown.chip.id === chip.id;
-	}
-
-	/** A session running in a snoozed worktree, however it started, wakes the worktree (issue 533). */
-	function wakeRunningSnoozes(): void {
-		for (const worktreeId of state.snoozed) if (state.terminals.some(session => session.worktree === worktreeId && session.state.kind === "running")) unsnooze(worktreeId);
-	}
-
-	/** A snoozed worktree wakes: a session starts in it, or the person asked. The engine forgets it for the save at quit. */
-	function unsnooze(worktreeId: string): void {
-		if (!state.snoozed.includes(worktreeId)) return;
-		update({ snoozed: state.snoozed.filter(id => id !== worktreeId) });
-		engine.setSnoozed(worktreeId, false).catch(() => {
-			// Then the save at quit keeps it snoozed, and it wakes as its chips start.
-		});
-	}
-
-	/** When each session was last asked about, so showing chips one after another does not ask again and again. */
-	const sleepChecked = new Map<string, number>();
-	async function checkSleepable(ids: readonly string[], fresh = true): Promise<void> {
-		const at = Date.now();
-		// Asking reads every session's processes and conversations in the main process: at most every 10 seconds unless a menu opens.
-		ids = fresh ? ids : ids.filter(id => at - (sleepChecked.get(id) ?? -Infinity) > 10_000);
-		if (ids.length === 0) return;
-		for (const id of ids) sleepChecked.set(id, at);
-		let answer: Record<string, string | null>;
-		try {
-			answer = await engine.sleepable([...ids]);
-		} catch {
-			return;
-		}
-		const sleepRefusals = { ...state.sleepRefusals };
-		for (const id of ids) {
-			const reason = answer[id];
-			if (typeof reason === "string") sleepRefusals[id] = reason;
-			else delete sleepRefusals[id];
-		}
-		update({ sleepRefusals });
-	}
-
-	/** Sessions put to sleep were told by the engine, before they close: their chips sleep at once (see `withSleptSessions`). */
-	let sleptChips = 0;
-	function sessionsSlept(slept: SessionsSlept): void {
-		update(withSleptSessions(state, slept, () => `slept-${sleptChips++}`));
-	}
-
-	/** Why sessions were not put to sleep, in the pane of their worktree, as a start that failed shows. */
-	function keptAwake(outcomes: readonly SleepOutcome[]): void {
-		const kept = outcomes.find((outcome): outcome is Extract<SleepOutcome, { outcome: "kept" }> => outcome.outcome === "kept");
-		const session = kept && state.terminals.find(candidate => candidate.id === kept.id);
-		if (!kept || !session) return;
-		update({
-			terminalProblem: { worktree: terminalKey({ repository: session.repository, worktree: session.path }), agent: null, message: `${session.name} was not put to sleep: ${kept.reason}`, command: null },
-			sleepRefusals: { ...state.sleepRefusals, [kept.id]: kept.reason },
-		});
-	}
-
-	async function sleepSession(id: string): Promise<void> {
-		const session = state.terminals.find(candidate => candidate.id === id);
-		if (!session || session.state.kind !== "running") return;
-		let outcomes: SleepOutcome[];
-		try {
-			outcomes = await engine.sleepSessions({ sessions: [id] });
-		} catch (error) {
-			outcomes = [{ id, outcome: "kept", reason: `The app did not hear whether it slept: ${messageOf(error)}` }];
-		}
-		keptAwake(outcomes);
-	}
-
-	async function snoozeWorktree(worktreeId: string): Promise<void> {
-		if (state.snoozed.includes(worktreeId)) return;
-		const sessions = sessionsOf(state, worktreeId);
-		const running = sessions.filter(session => session.state.kind === "running");
-		let outcomes: SleepOutcome[];
-		try {
-			outcomes = await engine.sleepSessions({ sessions: running.map(session => session.id), snooze: worktreeId });
-		} catch (error) {
-			outcomes = running.map(session => ({ id: session.id, outcome: "kept", reason: `The app did not hear whether it slept: ${messageOf(error)}` }));
-		}
-		if (outcomes.some(outcome => outcome.outcome === "kept")) {
-			keptAwake(outcomes);
-			return;
-		}
-		// What ended has nothing to bring back: its chip goes, so every chip left sleeps.
-		for (const session of sessions) if (session.state.kind !== "running") await closeTerminal(session.id);
-		// The engine told the snooze with the sessions; with none running, it is marked here.
-		if (!state.snoozed.includes(worktreeId)) update({ snoozed: [...state.snoozed, worktreeId] });
-	}
-
-	async function wakeWorktree(worktreeId: string): Promise<void> {
-		unsnooze(worktreeId);
-		const sleeping = chipsOf(state, worktreeId).flatMap(chip => chip.kind === "sleeping" ? [chip.chip] : []);
-		for (const chip of sleeping) waking.add(chip.id);
-		try {
-			for (const chip of sleeping) {
-				if (!wantsWaking(chip)) continue;
-				await openTerminalInTurn(restoreRequest(chip), undefined, chip);
-			}
-		} finally {
-			for (const chip of sleeping) waking.delete(chip.id);
-		}
-	}
-
-	/** What starting a sleeping chip changes: it sleeps no more, and its session takes its place as the chosen chip, if it still was. */
-	function wokenChip(chip: SavedChip, session: TerminalSession): Pick<AppState, "settledChips" | "shownSessions" | "unseenSessions"> {
-		return {
-			settledChips: state.settledChips.includes(chip.id) ? state.settledChips : [...state.settledChips, chip.id],
-			shownSessions: state.shownSessions[chip.worktree] === chip.id ? { ...state.shownSessions, [chip.worktree]: session.id } : state.shownSessions,
-			unseenSessions: state.unseenSessions.filter(id => id !== session.id),
-		};
-	}
-
-	/**
-	 * Start a sleeping chip's saved session: the agent back in its conversation, or the shell. It starts after any
-	 * session already starting in that worktree, and only if it still sleeps and is still the one chosen then. A start
-	 * that failed leaves it asleep, with why in the pane, and Start tries again; an agent that left Settings ends it.
-	 */
-	async function wakeChip(id: string): Promise<void> {
-		const chip = state.savedChips.find(candidate => candidate.id === id);
-		if (!chip || state.settledChips.includes(id) || !wantsWaking(chip)) return;
-		// Starting a chip of a snoozed worktree wakes the worktree (issue 533).
-		unsnooze(chip.worktree);
-		// Asks only which tab is chosen, as `wakeShown` does: a chip woken on select, which put any board away, takes the keyboard.
-		if (state.tab === "workspace" && state.selection?.worktree === chip.worktree) wantTerminalFocus(chip.worktree);
-		await openTerminalInTurn(restoreRequest(chip), undefined, chip);
-	}
-
-	/** A worktree's sleeping chips go with it: its folder is gone, and nothing of it is saved. */
-	function dropSleepingChips(matches: (chip: SavedChip) => boolean): void {
-		const sleeping = state.savedChips.filter(chip => !state.settledChips.includes(chip.id) && matches(chip));
-		if (sleeping.length === 0) return;
-		const gone = new Set(sleeping.map(chip => chip.worktree));
-		update({ settledChips: [...state.settledChips, ...sleeping.map(chip => chip.id)], snoozed: state.snoozed.filter(id => !gone.has(id)) });
-		engine.forgetSavedSessions([...new Set(sleeping.map(chip => chip.worktree))]).catch(() => {
-			// Then they are kept, and the next launch skips them again.
-		});
-	}
-
-	/** The request for a session being answered in each worktree, by `terminalKey`. */
-	const askingTerminal = new Map<string, Promise<void>>();
-	/** Agents waiting for a setup session to end (`wait_for_setup`), by the setup session's id. */
-	const setupEndings = new Map<string, ((exit: number | null) => void)[]>();
-
-	/**
-	 * Start a session as asked, through the engine's `openTerminal` unless `start` asks another way, such as a bot's agent with its prompt.
-	 * Answers the id of the session that started and was kept, or null.
-	 */
-	async function openTerminal(request: OpenTerminalRequest, start: () => Promise<OpenTerminalResult> = () => engine.openTerminal(request), chip?: SavedChip): Promise<string | null> {
-		// Nothing new starts in a folder that is being deleted.
-		if (isBeingRemoved(state, request.repository, request.worktree)) return null;
-		// A sleeping chip starts only while it is the one chosen, as late as its turn.
-		if (!mayStart(chip)) return null;
-		const key = terminalKey(request);
-		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return null;
-		let opened: string | null = null;
-		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, setup, or Timber resolving a rebase.
-		const agent = request.agent ?? request.multiplexer ?? (request.workflowAgent ? requestedWorkflowAgentLabel(request.workflowAgent) : null) ?? timberCommandName(request);
-		const asking = track({ kind: "open-terminal", worktree: key, agent }, async () => {
-			let message: string;
-			let command: string | null = null;
-			try {
-				const result = await start();
-				if (result.outcome === "opened") {
-					if (keepOpened(request, key, result.session, chip)) opened = result.session.id;
-					return;
-				}
-				({ message, command } = notOpened(result, chip));
-			} catch (error) {
-				message = `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}`;
-			}
-			update({ terminalProblem: { worktree: key, agent, message, command } });
-		});
-		askingTerminal.set(key, asking);
-		try {
-			await asking;
-		} finally {
-			if (askingTerminal.get(key) === asking) askingTerminal.delete(key);
-		}
-		return opened;
-	}
-
-	/** Whether a request may start now: any request, or a sleeping chip's while it is still the one chosen. */
-	function mayStart(chip: SavedChip | undefined): boolean {
-		return chip === undefined || wantsWaking(chip);
-	}
-
-	/** A session that started shows, or takes the place of the chip that started it; one whose chip was closed meanwhile is not kept. Answers whether it was kept. */
-	function keepOpened(request: OpenTerminalRequest, key: string, session: TerminalSession, chip: SavedChip | undefined): boolean {
-		if (chip !== undefined && state.settledChips.includes(chip.id)) {
-			// The person closed the chip while it started: the session is not wanted, whatever was heard of it meanwhile.
-			update({ terminals: withTerminal(state.terminals, session.id, null) });
-			void engine.closeTerminal(session.id).catch(() => {
-				// The engine reports it as gone when it is.
-			});
-			return false;
-		}
-		// A session that already ended while this answer was on its way stays ended, so an agent waiting for setup hears it.
-		// Setup that went on as a shell meanwhile (issue 885) is newer than this answer, which still says setup runs.
-		const known = state.terminals.find(candidate => candidate.id === session.id);
-		const kept = known?.endedSetup !== undefined ? known : known?.state.kind === "exited" ? { ...session, state: known.state } : session;
-		update({
-			terminals: withTerminal(state.terminals, session.id, kept),
-			// What it printed while this answer was on its way counts as seen.
-			...(chip === undefined ? shownNow(session) : wokenChip(chip, session)),
-			// Setup that did not start stays reported while the agent beside it starts: only another setup answers it.
-			terminalProblem: state.terminalProblem?.worktree === key && (state.terminalProblem.agent !== WORKTREE_SETUP_SESSION_NAME || request.timberWorktreeSetup !== undefined) ? null : state.terminalProblem,
-		});
-		return true;
-	}
-
-	/** Why a session did not start, and the command that did not run when there was one. A chip whose agent left Settings can never start: it goes, and why stays in the pane. */
-	function notOpened(result: Exclude<OpenTerminalResult, { outcome: "opened" }>, chip: SavedChip | undefined): { message: string; command: string | null } {
-		if (chip !== undefined && result.outcome === "not-configured") dropChip(chip);
-		const command = (result.outcome === "not-found" || result.outcome === "failed") && result.command !== undefined ? result.command : null;
-		return { message: result.message, command };
-	}
-
-	/** The name of the session a request runs a Timber command in: setup, or resolving a paused rebase. Null for anything else. */
-	function timberCommandName(request: OpenTerminalRequest): string | null {
-		if (request.timberWorktreeSetup) return WORKTREE_SETUP_SESSION_NAME;
-		return request.timberRebaseResolve ? REBASE_RESOLVE_SESSION_NAME : null;
-	}
-
-	/**
-	 * `openTerminal`, after any request already being answered in that
-	 * worktree, instead of being dropped as a second click is: what the New
-	 * worktree dialog asks for must start even while another session starts.
-	 */
-	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>, chip?: SavedChip): Promise<string | null> {
-		// Awaited only when something is being asked for there, so a free worktree starts at once, in this same turn.
-		if (askingTerminal.has(terminalKey(request))) await terminalTurn(request);
-		return openTerminal(request, start, chip);
-	}
-
-	/** Once no session is being asked for in the request's worktree. */
-	async function terminalTurn(request: OpenTerminalRequest): Promise<void> {
-		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
-	}
-
-	/** A sleeping chip that can never start goes, and the chip beside it is chosen if it was. */
-	function dropChip(chip: SavedChip): void {
-		update(withoutSession(state, chip.id));
 	}
 
 	async function rebaseWorktree(request: RebaseRequest): Promise<RebaseResult> {
@@ -6040,123 +5667,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (session.kind === "terminal" && session.toast !== null) showToast(session.toast, true);
 	}
 
-	function startSessionsIn(repositoryPath: string, reported: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }, options: StayOption = {}): boolean {
-		const worktree = listedReported(repositoryPath, reported);
-		// Not in the list, for example because reading it again failed: there is no pane to start in.
-		if (!worktree) return false;
-		const stay = options.stay === true;
-		if (!stay) {
-			// The person asked for this session, so it takes the keyboard once it shows, also from a dialog that just closed.
-			wantTerminalFocus(worktree.id);
-			update({ tab: "workspace" });
-			select(worktree.id);
-		}
-		// In the background, the pane that would say why a session did not start is not on screen: a toast says it.
-		const started = (id: string | null, name: string) => {
-			if (stay && id === null) showToast(describeNotStartedInBackground(name, worktreeLabel(worktree)), true);
-		};
-		// The pane gives each session its real size once it shows.
-		const request = { repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24 };
-		const agent = sessions.agent;
-		const workflow = sessions.workflow ?? null;
-		void (async () => {
-			// Read beside setup's start, so the agent waits for at most this one settings read when it does not wait for setup.
-			const wait = sessions.setup && agent !== null ? readSetupWait(repositoryPath) : Promise.resolve(null);
-			// One request at a time per worktree, so the agent is asked for once the setup session is there. Setup keeps running.
-			const setupId = sessions.setup ? await openTerminalInTurn({ ...request, timberWorktreeSetup: workflow === null ? {} : { workflow } }) : null;
-			if (sessions.setup) started(setupId, WORKTREE_SETUP_SESSION_NAME);
-			if (agent !== null) await startAgentAfterSetup(request, worktreeLabel(worktree), agent, { wait, workflow, setupId }, started);
-			else if (sessions.shell === true) await openTerminalInTurn(request);
-		})();
-		return true;
-	}
-
-	/**
-	 * Start the agent of `startSessionsIn`: at once, or, when Timber's agent
-	 * settings say `wait_for_setup`, once the setup session ended with exit
-	 * code 0. Otherwise a toast says why it did not start. `started` hears
-	 * what the agent's start answered, and not when the wait held it back.
-	 */
-	async function startAgentAfterSetup(request: OpenTerminalRequest, label: string, agent: SessionAgent, setup: { wait: Promise<SetupWait | null>; workflow: string | null; setupId: string | null }, started: (id: string | null, name: string) => void): Promise<void> {
-		// Listened for before the read answers, so a setup that ends, or is closed, meanwhile is still heard.
-		const ended = setup.setupId === null ? Promise.resolve(undefined) : setupEnded(setup.setupId);
-		const rule = await setup.wait;
-		if (rule !== null && waitsForSetup(rule, setup.workflow)) {
-			const name = sessionAgentLabel(agent);
-			showToast(describeAgentWaiting(name, label));
-			const reason = setupWaitReason(await ended);
-			if (reason !== null) {
-				// A worktree that is being removed, or is gone, took its setup with it: nothing to say.
-				if (!isBeingRemoved(state, request.repository, request.worktree) && state.repositories.some(repository => repository.path === request.repository && repository.worktrees.some(candidate => candidate.path === request.worktree))) {
-					showToast(describeAgentHeldBack(name, label, reason), true);
-				}
-				return;
-			}
-		}
-		started(await openTerminalInTurn({ ...request, ...agentRequest(agent, state.preferences) }), sessionAgentLabel(agent));
-	}
-
-	async function readSetupWait(repositoryPath: string): Promise<SetupWait | null> {
-		const effective = await readEffectiveWith(request => engine.readTimberSettings(request), repositoryPath);
-		if (effective === null) {
-			keepAgentStarts(repositoryPath, undefined);
-			return null;
-		}
-		const rule = setupWaitOf(effective);
-		update({ setupWaits: { ...state.setupWaits, [repositoryPath]: rule }, agentStarts: { ...state.agentStarts, [repositoryPath]: agentStartsByItself(effective) } });
-		return rule;
-	}
-
-	/** How a setup session ended: its exit code, null when a signal stopped it or it was closed, or undefined when it is not known here. */
-	function setupEnded(id: string): Promise<number | null | undefined> {
-		const session = state.terminals.find(candidate => candidate.id === id);
-		if (session === undefined) return Promise.resolve(undefined);
-		const exit = setupExitOf(session);
-		if (exit !== undefined) return Promise.resolve(exit);
-		return new Promise(resolve => {
-			const waiting = setupEndings.get(id) ?? [];
-			setupEndings.set(id, [...waiting, resolve]);
-		});
-	}
-
-	/**
-	 * Whether this change stops a Timber session, such as setup or resolving a rebase, given the
-	 * sessions known before it: the session ended, went on as a shell (issue 885), or was closed while it
-	 * ran. What it did shows only in the repositories, never in how it ended. Judged by the session
-	 * before the change, so later changes of the shell setup left do not count again.
-	 */
-	function timberSessionStopped(known: readonly TerminalSession[], change: TerminalChange): boolean {
-		const before = known.find(session => session.id === change.id);
-		// Setup heard first as the shell it went on as, before the answer of its start arrived.
-		if (before === undefined && change.session?.endedSetup !== undefined) return true;
-		const session = before ?? change.session;
-		if (session?.kind !== "timber" || before?.state.kind === "exited") return false;
-		return change.session === null || change.session.state.kind !== "running" || change.session.kind !== "timber";
-	}
-
-	async function closeTerminal(id: string): Promise<void> {
-		const sleeping = state.savedChips.find(chip => chip.id === id);
-		if (sleeping !== undefined) {
-			// Nothing runs: it is forgotten at once, here and in the save at quit.
-			if (state.settledChips.includes(id)) return;
-			update(withoutSession(state, id));
-			engine.dropSavedSession({ worktree: sleeping.worktree, index: sleeping.index }).catch(() => {
-				// Then it comes back at the next launch.
-			});
-			return;
-		}
-		if (state.operations.some(operation => operation.kind === "close-terminal" && operation.session === id)) return;
-		await track({ kind: "close-terminal", session: id }, async () => {
-			try {
-				await engine.closeTerminal(id);
-			} catch {
-				// The engine reports the session as gone when it is. Until then it stays, so it can be closed again.
-				return;
-			}
-			update(withoutSession(state, id));
-		});
-	}
-
 	function showSession(id: string, wake = true): void {
 		const doc = docById(state, id);
 		if (doc !== null) return showDoc(doc.kind === "file" ? doc.view.worktree : doc.diff.worktree, id);
@@ -6165,18 +5675,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const worktree = session?.worktree ?? sleeping?.worktree;
 		if (worktree === undefined) return;
 		// A file or diff tab that showed gives way to the chip.
-		const docs = chipOverDocs(worktree);
+		const docs = chipOverDocs(state, worktree);
 		if (state.shownSessions[worktree] === id) return docs.shownDocs ? update(docs) : undefined;
 		update({ shownSessions: { ...state.shownSessions, [worktree]: id }, ...docs });
 		// Showing a sleeping chip starts it, unless it was put to sleep or its worktree is snoozed (issue 533).
 		if (sleeping && wake && !staysAsleep(state, sleeping)) void wakeChip(id);
-	}
-
-	/** What puts a worktree's chosen chip back on screen in place of a file or diff tab: nothing when none showed. */
-	function chipOverDocs(worktreeId: string): Partial<Pick<AppState, "shownDocs">> {
-		if (state.shownDocs[worktreeId] === undefined) return {};
-		const { [worktreeId]: _shown, ...shownDocs } = state.shownDocs;
-		return { shownDocs };
 	}
 
 	/** A file or diff tab shows in its worktree's panes, as a click on it or a key asks. A diff tab reads its diff. */
@@ -6221,7 +5724,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const { layout, opened } = layoutRevealing(selection);
 		// Showing a session puts any issues board or arena's dashboard away, so the session is what shows.
 		// One update, so the sidebar draws the selection and the opened layout together.
-		update({ selection, main: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, ...chipOverDocs(session.worktree), layout });
+		update({ selection, main: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, ...chipOverDocs(state, session.worktree), layout });
 		// After it shows: with several panes, only the shown session's terminal takes the keyboard, so asked before, another pane's would.
 		wantTerminalFocus(session.worktree);
 		if (opened) void saveLayout("layout");
@@ -6251,47 +5754,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const at = siblings.indexOf(id);
 		const next = siblings[(at + step + siblings.length) % siblings.length];
 		if (next !== undefined && next !== id) showSession(next);
-	}
-
-	async function renameTerminal(id: string, name: string): Promise<boolean> {
-		try {
-			const session = await engine.renameTerminal(id, name);
-			if (!session || !state.terminals.some(candidate => candidate.id === id)) return false;
-			update({ terminals: withTerminal(state.terminals, id, session) });
-			return true;
-		} catch {
-			return false;
-		}
-	}
-
-	// Sessions whose parts a pane draws. The engine hears at once about every other part, so it never waits on one.
-	const watched = new Map<string, number>();
-
-	function watchTerminal(id: string, draw: (draw: Draw, done: () => void) => void, sized?: (size: { cols: number; rows: number }) => void): () => void {
-		const feed = createTerminalFeed();
-		let watching = true;
-		watched.set(id, (watched.get(id) ?? 0) + 1);
-		const show = (next: Draw | null) => {
-			if (!watching || next === null) return;
-			if (next.data === "" && !next.reset) return engine.drawnTerminal(id, next.seq);
-			draw(next, () => engine.drawnTerminal(id, next.seq));
-		};
-		const stop = engine.onTerminalOutput(part => {
-			if (part.id === id) show(feed.receive(part));
-		});
-		engine.readTerminal(id).then(reading => {
-			// The size comes first, so the screen is drawn at the size it was printed for.
-			if (reading !== null && watching) sized?.({ cols: reading.cols, rows: reading.rows });
-			show(feed.begin(reading));
-		}, () => show(feed.begin(null)));
-		return () => {
-			if (!watching) return;
-			watching = false;
-			stop();
-			const count = (watched.get(id) ?? 1) - 1;
-			if (count > 0) watched.set(id, count);
-			else watched.delete(id);
-		};
 	}
 
 	/** Restart into the downloaded update. Never throws. */
@@ -6342,16 +5804,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (stopped) void reloadAll("all");
 	}
 
-	/** An agent waiting for this setup session hears how it ended: its exit code, or null when it was closed or a signal stopped it. */
-	function settleSetupEnding(change: TerminalChange): void {
-		const waiting = setupEndings.get(change.id);
-		// Setup that went on as a shell ended too (`endedSetup`, issue 885).
-		const exit = change.session === null ? null : setupExitOf(change.session);
-		if (waiting === undefined || exit === undefined) return;
-		setupEndings.delete(change.id);
-		for (const resolve of waiting) resolve(exit);
-	}
-
 	/** A session that ended takes the review it was given with it. */
 	function forgetReviewOf(id: string): void {
 		reviewsGiven.delete(id);
@@ -6368,13 +5820,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			else reviewHeardEarly.set(id, session.worktree);
 		} else if (prompt.state === "sent") showToast(describePromptSent(null, session.name));
 		else showToast(`The prompt was not sent: ${prompt.message}`, true);
-	}
-
-	function terminalOutput(part: TerminalOutput): void {
-		if (!watched.has(part.id)) engine.drawnTerminal(part.id, part.seq);
-		// A chip marks a session that printed while it was not on screen.
-		if (part.data === "" || state.unseenSessions.includes(part.id) || sessionShown(onScreen(state))?.id === part.id) return;
-		if (state.terminals.some(session => session.id === part.id)) update({ unseenSessions: [...state.unseenSessions, part.id] });
 	}
 
 	function appUpdateChanged(next: AppUpdateState): void {
@@ -6422,8 +5867,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ terminals, unseenSessions: state.unseenSessions.filter(id => terminals.some(session => session.id === id)) });
 		// A Timber session that stopped before the sessions were listed may have changed things after the repositories were read.
 		if (stopped) void reloadAll("all");
-		terminalsListed = true;
-		restoreOnce();
+		terminalSessions.listed();
 	}
 
 	function startBots(): BotRunner {

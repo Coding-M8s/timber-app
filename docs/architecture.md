@@ -7966,7 +7966,7 @@ their own and stay one-line passes in the store.
 - **Keep.** `pickArena` puts the winner's sessions to sleep before a pick
   that gives it the arena's name, runs nothing when one cannot sleep, and
   wakes them where Timber's list then says the winner is. While they move,
-  `isMoving(worktree)` is true, so the store's `endOrphanTerminals` keeps
+  `isMoving(worktree)` is true, so `endOrphanTerminals` keeps
   their sleeping chips through a reload.
 - **Tests.** `tests/arena-sessions.test.ts` drives it with a fake engine,
   plain state, and host functions that record their calls, with no store
@@ -9157,7 +9157,7 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   - *How it opens again.* The file is read once at launch. The window takes
     it once (`takeSavedSessions`, null after that), after its first list of
     repositories was read and its first list of sessions came in
-    (`restoreOnce` in `src/mainview/store/store.ts`, the jobs and chips in
+    (`restoreOnce` in `src/mainview/store/terminal-sessions.ts`, the jobs and chips in
     `src/mainview/store/restore.ts`). Every saved session of a listed
     worktree becomes a sleeping chip (`SavedChip` in
     `src/mainview/store/state.ts`) in its saved order, with the saved chip
@@ -9536,6 +9536,60 @@ to the browser's localStorage (`timber-app.mock.sessions`) as quitting saves
 them, when the page goes away and on `timberMock.saveSessionsNow()`, so a
 reload opens them again; `timberMock.missingConversations([id])` acts out a
 conversation that is gone.
+
+### The terminal sessions module
+
+`src/mainview/store/terminal-sessions.ts` owns the app's rules for starting
+and ending terminal and agent sessions, and for their sleeping chips. The
+store composes it (`createTerminalSessions`) first, before anything that
+updates the state, and keeps its members (`openTerminal`, `startSessionsIn`,
+`readSetupWait`, `closeTerminal`, `renameTerminal`, `watchTerminal`,
+`startSavedChip`, `checkSleepable`, `sleepSession`, `snoozeWorktree`,
+`wakeWorktree`) as one-line layers over it, and passes it the engine's
+events (`terminalOutput`, `sessionsSlept`, `savedSessionsHandedOver`) and
+the first list of sessions (`listed`). The host gives it a `Pick` of
+the engine (the terminal requests, `sleepable`, `sleepSessions`,
+`setSnoozed`, the saved-session requests, and `readTimberSettings`), a
+`Pick` of the state, what is on screen (`onScreen`), and the store's own
+steps it needs (`update`, `track`, `showToast`, `select`, `showWorkspace`,
+`listedReported`, `keepAgentStarts`), with the arena sessions module's
+`isMoving`. The host calls them late, so the two modules can use each other.
+
+- **Starts in turn.** `openTerminal` drops a second ask while one is being
+  answered in the same worktree (by `terminalKey`, through the
+  `open-terminal` operation), starts nothing in a worktree being removed,
+  and says in the pane why a start failed. `openTerminalInTurn` waits for
+  the worktree's turn instead (`terminalTurn`). A chip closed while its
+  session started closes that session.
+- **Setup first.** `startSessionsIn` starts setup, then the agent, which
+  waits for setup to succeed when Timber's `wait_for_setup` asks
+  (`readSetupWait`); until then the module keeps it in `setupEndings`, its
+  own state. The store's `terminalChanged` passes
+  each change to `settleSetupEnding`, and asks `timberSessionStopped`
+  whether a Timber session stopped.
+- **Sleeping chips.** Waking (`wakeShown`, `wakeIfMoved`, `wakeChip`,
+  `wakeWorktree`), putting to sleep (`sleepSession`, `snoozeWorktree`,
+  `sessionsSlept`), and dropping chips whose worktree is gone
+  (`dropSleepingChips`). The sessions of the last run show once
+  (`restoreOnce`), after the store's first full list read and its first list
+  of sessions (`listed`), and again when another copy hands them over.
+- **Ending.** `endOrphanTerminals` and `closeTerminalsOf` end the sessions
+  of a worktree that is gone and drop its sleeping chips, but not those of
+  an arena winner on its way to its new folder.
+- **Stays in the store.** Showing a session and moving between sessions
+  (`showSession`, `revealSession`, `stepSession`, the jumps), since they
+  move file and diff tabs, the layout, and the sidebar; and
+  `terminalChanged`, which also tells bots, reviews, fetches, and status
+  hooks. `chipOverDocs` and `shownNow` are pure in
+  `src/mainview/store/state.ts`, for both.
+- **Tests.** `tests/terminal-sessions.test.ts` drives it with a fake engine,
+  plain state, and host functions that record their calls, with no store
+  and no component: starts dropped or in turn, a chip closed while it
+  starts, a snooze a session refuses, ending a lost worktree's sessions
+  beside a moving arena winner, an agent waiting for setup, and the
+  sessions of the last run asked for once. The store's own tests, such as
+  `tests/sessions.test.tsx` and `tests/session-restore.test.tsx`, keep the
+  wiring.
 
 ### Kept sessions (issue 171)
 
@@ -12498,7 +12552,7 @@ and closed:
   (`timber setup` asks for it when the editor is an Orca or VS Code
   terminal, and the CLI itself honors it only there), but the app ignored
   it. `startSessionsIn` in
-  the store now reads the repository's settings through Timber
+  `src/mainview/store/terminal-sessions.ts` now reads the repository's settings through Timber
   (`readSetupWait`, `__app-config read --scope repository`) beside the
   setup session's start, so an agent that does not wait is held only until
   that one read answers, and takes
@@ -12507,8 +12561,9 @@ and closed:
   `src/shared/setup-wait.ts` pick the table: the run's workflow's own
   agent table when it has one, which replaces `[agent]` whole, otherwise
   `[agent]`; a table switched off waits for nothing. When the agent waits,
-  `openTerminal` answers the setup session's id, and the store keeps the
-  agent in `setupEndings` until `terminalChanged` hears that session end,
+  `openTerminal` answers the setup session's id, and the module keeps the
+  agent in `setupEndings` until the store's `terminalChanged` hears that
+  session end and passes it on (`settleSetupEnding`),
   also when it went on as a shell (`setupExitOf` in
   `src/mainview/setup-format.ts` reads `endedSetup` first, so the shell's own
   later exit never counts; the phone's `watchSession` reads it the same way):
@@ -12525,7 +12580,8 @@ and closed:
   handoff from the app's own terminals goes through the same
   `startSessionsIn`. Bots start their sessions on a path of their own and
   do not wait. A session that ended before the answer of its start
-  arrived stays ended in the store (`keepOpened`), and so does setup that
+  arrived stays ended (`keepOpened` in
+  `src/mainview/store/terminal-sessions.ts`), and so does setup that
   went on as a shell meanwhile (`endedSetup`, issue 885), so the wait cannot
   miss it.
 - **The footer says it.** The dialogs' controller reads the same settings
