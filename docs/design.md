@@ -2362,7 +2362,11 @@ logins. The app never reads a tracker login and never signs in.
     changes do not list is said on the card.
   - Open questions take the person's answer, saved with Save. Then
     requirements, verification as a table, evidence screenshots (read only
-    when unfolded), follow-ups, and what was checked and dismissed.
+    when unfolded), follow-ups, and what was checked and dismissed. The
+    verification table's cells wrap only between words, State stays on one
+    line, a command with no spaces longer than 24em wraps inside its
+    column, and a table wider than its pane (a narrow pane, or a long word
+    in Result) scrolls sideways in its own box.
   - An older round is read from the ref, read-only, and says so.
   - The footer counts the findings to act on from the person's decisions,
     on the latest round whichever round shows; a decision Timber did not
