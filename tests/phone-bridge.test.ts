@@ -305,7 +305,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "placeRepository", "rebaseWorktree", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -991,6 +991,27 @@ describe("removing a phone", () => {
 		await expect(client.ask("newWorktree", branch)).rejects.toThrow("No answer to newWorktree");
 		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
 		expect(asked).toEqual([rebase, branch]);
+	});
+
+	test("a removed phone is refused every move, also one sent before the socket knew of it, and nothing is moved (issue 913)", async () => {
+		const moved: string[] = [];
+		const move = (name: string) => async () => (moved.push(name), { outcome: "saved" }) as never;
+		const started = start({ handlers: { ...handlers, reorderRepositories: move("repositories"), reorderWorktrees: move("worktrees"), placeRepository: move("place"), moveRepositoryGroup: move("group") } });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const moves = [
+			["reorderRepositories", { order: ["/b", "/a"] }], ["reorderWorktrees", { repository: "/a", order: ["/a/2", "/a/1"] }],
+			["placeRepository", { path: "/a", group: null, order: ["/b", "/a"] }], ["moveRepositoryGroup", { id: "g1", parent: null, before: null }],
+		] as const;
+		for (const [method, params] of moves) expect(await client.ask(method, params)).toMatchObject({ result: { outcome: "saved" } });
+		expect(moved).toEqual(["repositories", "worktrees", "place", "group"]);
+		// A bad shape never reaches the handler.
+		for (const [method] of moves) expect(await client.ask(method, { order: [] })).toMatchObject({ error: expect.any(String) });
+		expect(moved).toHaveLength(4);
+		// Removed behind the bridge's back, as a request queued behind a removal is.
+		started.pairing.revoke(held.deviceId);
+		for (const [method, params] of moves) expect(await client.ask(method, params)).toMatchObject({ error: "This phone is not connected. Connect again." });
+		expect(moved).toHaveLength(4);
 	});
 
 	test("an id that is no device changes nothing", () => {

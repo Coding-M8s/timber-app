@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { browserSampleTags, sampleRepositories } from "../src/mainview/engine/mock";
 import { colorSheet, headerTarget, saveOutcome, saveProblem, tagSheet } from "../src/phone/color-sheet";
 import { appearanceTheme } from "../src/phone/appearance";
+import { NO_DRAG } from "../src/phone/move-held";
 import type { PressedPart } from "../src/phone/press";
 import { ColorSheet, ColorSheetHost } from "../src/phone/screens/ColorSheet";
 import { SettingsScreen } from "../src/phone/screens/SettingsScreen";
@@ -25,7 +26,7 @@ const theme = appearanceTheme("light", false);
 const listProps = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 	repositories: sampleRepositories, sessions: [], tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, pullRequests: {}, fetches: {}, groups,
 	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenPullRequest: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore,
-	folded: [], onToggleFold: ignore, theme, onPress: ignore, ...over,
+	folded: [], onToggleFold: ignore, theme, look: NO_DRAG, onPress: ignore, ...over,
 });
 
 /** One element of the markup, from its opening tag to the next element of the same kind: enough to read its attributes. */
@@ -141,7 +142,7 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 	});
 
 	test("the sheet draws each choice as a pressable chip with its words, and while the phone is not connected the choices are off and it says why", () => {
-		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, onClose: ignore };
+		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, onClose: ignore, move: { list: { repositories: sampleRepositories, groups, folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore } };
 		const off = renderToStaticMarkup(<ColorSheet {...props} connected={false} />);
 		expect(off).toContain('data-sheet="color"');
 		expect(off).toContain("Not connected to Timber, so nothing can be changed.");
@@ -156,8 +157,14 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 		expect(colors).toContain('data-choice="color-custom"');
 		expect(colors).toContain('data-choice="color-none"');
 		// The host draws the sheet only while something is pressed.
-		expect(renderToStaticMarkup(<ColorSheetHost {...props} part={null} connected />)).toBe("");
-		expect(renderToStaticMarkup(<ColorSheetHost {...props} connected />)).toContain('data-sheet="color"');
+		const moves = { running: false, problem: null, said: "", run: async () => {}, step: async () => {}, note: ignore, dismiss: ignore };
+		const host = (pressed: PressedPart | null, problem: string | null = null) => renderToStaticMarkup(
+			<ColorSheetHost tags={props.tags} sidebarTags={props.sidebarTags} engine={null} connected press={{ list: props.move.list, look: NO_DRAG, moves: { ...moves, problem }, part: pressed, open: ignore, close: ignore }} />,
+		);
+		expect(host(null)).not.toContain("data-sheet");
+		expect(host(part)).toContain('data-sheet="color"');
+		// Why a move did not happen is said once: in the sheet while it is open, and under the list while it is not.
+		for (const pressed of [null, part]) expect(host(pressed, "Not saved.").match(/data-problem="move"/g)).toHaveLength(1);
 	});
 });
 

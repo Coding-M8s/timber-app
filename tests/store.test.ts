@@ -23,6 +23,9 @@ import { createMockBackups } from "../src/mainview/engine/mock-backups";
 import { createMockPullRequests } from "../src/mainview/engine/mock-pull-requests";
 import { createMockPullRequestComments } from "../src/mainview/engine/mock-pull-request-comments";
 import type { Engine } from "../src/shared/engine";
+import type { SidebarState } from "../src/shared/sidebar-state";
+import type { RepositoryGroups } from "../src/shared/repository-groups";
+import { emptySidebarTags } from "../src/shared/worktree-tags";
 import { type Layout, defaultLayout } from "../src/shared/layout";
 import { defaultPreferences } from "../src/shared/preferences";
 import type { AddRepositoryResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, TimberStatus, WorktreeCommandResult } from "../src/shared/model";
@@ -91,6 +94,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 	const previews: (Pending<DonePreviewResult> & { request: DonePreviewRequest })[] = [];
 	const applies: (Pending<DoneApplyResult> & { request: DoneApplyRequest })[] = [];
 	const listeners = new Set<(path: string) => void>();
+	const sidebarListeners = new Set<(state: SidebarState) => void>();
 	const engine: Engine = {
 		// Every event's subscription, heard from nobody unless a test below hears one itself.
 		...createEngineEventHub().subscriptions,
@@ -228,7 +232,10 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		fetchStatuses: async () => [],
 		fetchNow: async repository => ({ outcome: "not-listed", message: `${repository} is not listed.` }),
 		onFetchChanged: () => () => {},
-		onSidebarChanged: () => () => {},
+		onSidebarChanged(listener) {
+			sidebarListeners.add(listener);
+			return () => void sidebarListeners.delete(listener);
+		},
 		onPullRequestsChanged: () => () => {},
 		forcePushSeen: () => {},
 		statusSeen: () => {},
@@ -290,7 +297,11 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 	const push = (path: string) => {
 		for (const listener of [...listeners]) listener(path);
 	};
-	return { engine, lists, loads, adds, removes, reorders, worktreeReorders, commands, previews, applies, push, listeners };
+	/** Tell the store a sidebar state, as the engine does when a phone changed the settings. */
+	const hear = (state: SidebarState) => {
+		for (const listener of [...sidebarListeners]) listener(state);
+	};
+	return { engine, lists, loads, adds, removes, reorders, worktreeReorders, commands, previews, applies, push, listeners, hear };
 }
 
 /** A store on a manual engine, started and past its first load of the sample data. */
@@ -1677,5 +1688,175 @@ describe("moving a worktree inside its repository", () => {
 		await moving;
 		await settle();
 		expect(worktreePaths(store)).toEqual(first);
+	});
+});
+
+describe("a sidebar state heard from the engine (issue 913)", () => {
+	const paths = (store: ReturnType<typeof createAppStore>) => store.getState().repositories.map(repository => repository.path);
+	const worktreePaths = (store: ReturnType<typeof createAppStore>, repository = TIMBER) =>
+		store.getState().repositories.find(candidate => candidate.path === repository)!.worktrees.map(worktree => worktree.path);
+	const first = sampleRepositories[0]!.worktrees.map(worktree => worktree.path);
+	const reversed = [...first].reverse();
+	const WORK: RepositoryGroups = { groups: [{ id: "group-1", name: "Work" }], membership: { [API_SERVER]: "group-1" } };
+	const OTHER: RepositoryGroups = { groups: [{ id: "group-2", name: "Home" }], membership: { [TIMBER]: "group-2" } };
+	const stateOf = (change: Partial<SidebarState>): SidebarState => ({
+		repositories: [TIMBER, API_SERVER], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: emptySidebarTags(), tags: [], ...change,
+	});
+
+	test("changes the list order, a repository's worktree order, and the groups at once", async () => {
+		const { store, hear } = await loadedStore();
+		hear(stateOf({ repositories: [API_SERVER, TIMBER], worktreeOrders: { [TIMBER]: reversed }, groups: WORK }));
+		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		expect(worktreePaths(store)).toEqual(reversed);
+		expect(store.getState().repositoryGroups).toEqual(WORK);
+	});
+
+	test("never drops or adds a repository, and leaves a worktree order that is absent alone", async () => {
+		const { store, hear } = await loadedStore();
+		const others = worktreePaths(store, API_SERVER);
+		hear(stateOf({ repositories: ["/work/never-listed", API_SERVER] }));
+		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		hear(stateOf({ repositories: [], worktreeOrders: { "/work/never-listed": ["/x"] } }));
+		expect(paths(store).sort()).toEqual([API_SERVER, TIMBER].sort());
+		expect(worktreePaths(store, API_SERVER)).toEqual(others);
+	});
+
+	test("a state that changes nothing does not redraw", async () => {
+		const { store, hear } = await loadedStore();
+		hear(stateOf({ groups: WORK }));
+		const before = store.getState().repositories;
+		const groups = store.getState().repositoryGroups;
+		hear(stateOf({ groups: structuredClone(WORK) }));
+		expect(store.getState().repositories).toBe(before);
+		expect(store.getState().repositoryGroups).toBe(groups);
+	});
+
+	test("is held while a move of the list is unsaved, and shown once it is saved", async () => {
+		const { store, hear, reorders } = await loadedStore();
+		const moving = store.moveRepository(API_SERVER, 0);
+		await settle();
+		hear(stateOf({ repositories: [TIMBER, API_SERVER], groups: WORK }));
+		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		expect(store.getState().repositoryGroups.groups).toEqual([]);
+		reorders.shift()!.resolve({ outcome: "saved" });
+		await moving;
+		expect(paths(store)).toEqual([TIMBER, API_SERVER]);
+		expect(store.getState().repositoryGroups).toEqual(WORK);
+	});
+
+	test("is held while a move of a worktree is unsaved, and shown once it is saved", async () => {
+		const { store, hear, worktreeReorders } = await loadedStore();
+		const moving = store.moveWorktree(TIMBER, first[0]!, null);
+		await settle();
+		hear(stateOf({ worktreeOrders: { [TIMBER]: reversed } }));
+		expect(worktreePaths(store)).toEqual([...first.slice(1), first[0]!]);
+		worktreeReorders.shift()!.resolve({ outcome: "saved" });
+		await moving;
+		expect(worktreePaths(store)).toEqual(reversed);
+	});
+
+	test("is shown after a move made here that was not saved, whether the engine refused it or never answered", async () => {
+		for (const answer of ["refused", "silent"]) {
+			const { store, hear, reorders, lists } = await loadedStore();
+			const moving = store.moveRepository(API_SERVER, 0);
+			await settle();
+			hear(stateOf({ worktreeOrders: { [TIMBER]: reversed }, groups: WORK }));
+			expect(worktreePaths(store)).toEqual(first);
+			if (answer === "refused") reorders.shift()!.resolve({ outcome: "failed", message: "No disk." });
+			else reorders.shift()!.reject(new Error("No answer in time."));
+			await settle();
+			// The list is read again, so it shows the order that is saved, and then the heard state is shown too.
+			lists.shift()!.resolve(structuredClone(sampleRepositories));
+			await moving;
+			expect(paths(store)).toEqual([TIMBER, API_SERVER]);
+			expect(worktreePaths(store)).toEqual(reversed);
+			expect(store.getState().repositoryGroups).toEqual(WORK);
+		}
+	});
+
+	test("a move made here while one from a phone arrives ends with both, once this window's own is saved", async () => {
+		const { store, hear, worktreeReorders } = await loadedStore();
+		const moving = store.moveWorktree(TIMBER, first[0]!, null);
+		await settle();
+		const own = [...first.slice(1), first[0]!];
+		// The phone's move of a repository and into a group was saved first, and is told without the move made here.
+		hear(stateOf({ repositories: [API_SERVER, TIMBER], worktreeOrders: { [TIMBER]: first }, groups: WORK }));
+		expect(worktreePaths(store)).toEqual(own);
+		// Then the move made here is saved over the same list, which tells the two before it answers.
+		hear(stateOf({ repositories: [API_SERVER, TIMBER], worktreeOrders: { [TIMBER]: own }, groups: WORK }));
+		worktreeReorders.shift()!.resolve({ outcome: "saved" });
+		await moving;
+		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		expect(worktreePaths(store)).toEqual(own);
+		expect(store.getState().repositoryGroups).toEqual(WORK);
+	});
+
+	test("is held while a change of the groups is unsaved, and shown once it is saved", async () => {
+		const manual = manualEngine();
+		let answer: (result: RepositoryGroupsResult) => void = () => {};
+		const store = createAppStore({ ...manual.engine, createRepositoryGroup: () => new Promise(resolve => { answer = resolve; }) });
+		store.start();
+		await settle();
+		manual.lists.shift()!.resolve(structuredClone(sampleRepositories));
+		await settle();
+		const creating = store.createGroup("Work");
+		await settle();
+		manual.hear(stateOf({ groups: OTHER }));
+		expect(store.getState().repositoryGroups).toEqual({ groups: [], membership: {} });
+		answer({ outcome: "saved", groups: WORK });
+		await creating;
+		expect(store.getState().repositoryGroups).toEqual(OTHER);
+	});
+
+	test("a failed change of the groups after a heard state puts back the heard groups", async () => {
+		const manual = manualEngine();
+		const store = createAppStore({ ...manual.engine, createRepositoryGroup: async () => ({ outcome: "failed", message: "No disk." }) });
+		store.start();
+		await settle();
+		manual.lists.shift()!.resolve(structuredClone(sampleRepositories));
+		await settle();
+		manual.hear(stateOf({ groups: OTHER }));
+		expect(store.getState().repositoryGroups).toEqual(OTHER);
+		expect(await store.createGroup("Work")).toBe(false);
+		expect(store.getState().repositoryGroups).toEqual(OTHER);
+	});
+
+	test("a failed change of the groups while a state is heard ends on the heard groups", async () => {
+		const manual = manualEngine();
+		let answer: (result: RepositoryGroupsResult) => void = () => {};
+		const store = createAppStore({ ...manual.engine, createRepositoryGroup: () => new Promise(resolve => { answer = resolve; }) });
+		store.start();
+		await settle();
+		manual.lists.shift()!.resolve(structuredClone(sampleRepositories));
+		await settle();
+		const creating = store.createGroup("Work");
+		await settle();
+		manual.hear(stateOf({ groups: OTHER }));
+		answer({ outcome: "failed", message: "No disk." });
+		await creating;
+		expect(store.getState().repositoryGroups).toEqual(OTHER);
+		expect(store.getState().notice).toEqual({ kind: "failed", action: "group", message: "No disk." });
+	});
+
+	test("a whole read asked before the state was heard does not put the old order back", async () => {
+		const { store, hear, lists } = await loadedStore();
+		const refreshing = store.refresh();
+		await settle();
+		hear(stateOf({ repositories: [API_SERVER, TIMBER], worktreeOrders: { [TIMBER]: reversed }, groups: WORK }));
+		lists.shift()!.resolve(structuredClone(sampleRepositories));
+		await refreshing;
+		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		expect(worktreePaths(store)).toEqual(reversed);
+		expect(store.getState().repositoryGroups).toEqual(WORK);
+	});
+
+	test("a single reload asked before the state was heard does not put the old order back", async () => {
+		const { store, hear, loads } = await loadedStore();
+		const reading = store.reloadRepository(TIMBER);
+		await settle();
+		hear(stateOf({ worktreeOrders: { [TIMBER]: reversed } }));
+		loads.shift()!.resolve(structuredClone(sampleRepositories[0]!));
+		await reading;
+		expect(worktreePaths(store)).toEqual(reversed);
 	});
 });

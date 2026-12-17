@@ -420,6 +420,12 @@ Issue 916 adds the reads `listChops` and `readChopOptions` and the write
 the text to run as its own: it says which chop, and what it showed of it.
 Issue 860 adds `newAppCode`, a write that makes the asking phone's
 handover code for its home-screen app, on its own live, paired socket only.
+Issue 913 adds the writes `reorderRepositories`, `reorderWorktrees`,
+`placeRepository`, and `moveRepositoryGroup`, the window's own calls for moving
+in the sidebar, taken only in the shapes of `src/shared/phone/order-params.ts`
+(see [Moving in the list](#moving-in-the-list-issue-913)). They change the app's
+saved list alone, never anything in a repository or its folder. A phone may not
+make, rename, or delete a group, or add or remove a repository.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -579,9 +585,8 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
   than the answer.
 
 What stays at the row's defaults, since the phone has no such input: snooze,
-removals, sleeping agents' chips, port clashes, bots, arena labels, nested
-agents' rows, and
-collapsed groups (groups do not fold on the phone). The repository header ends with + after Fetch (issue 806),
+removals, sleeping agents' chips, port clashes, bots, arena labels, and nested
+agents' rows. The repository header ends with + after Fetch (issue 806). The + is
 the same 36px icon button with the desktop's 11px plus, labelled and titled
 "New worktree in <repository>" from `describeRepositoryHead`. It opens the
 New worktree screen for that repository, with no starting worktree; Back and
@@ -599,7 +604,7 @@ Each repository header starts with the desktop's 10px chevron, pointing right
 when the repository is folded and down when it is open. The chevron and the
 name are one button (`.repository-fold`, 44px tall) with `aria-expanded`;
 tapping either folds or opens the repository's worktrees. Fetch and + stay
-outside it, so the + still only opens New worktree. Groups do not fold.
+outside it, so the + still only opens New worktree. Groups fold the same way (issue 913, below).
 
 - **What a folded repository shows.** The header and no worktree rows. The
   header sums up the agents inside as the desktop's folded header does
@@ -629,7 +634,7 @@ outside it, so the + still only opens New worktree. Groups do not fold.
   new to the phone starts open. The key is never pruned from a list read,
   since the list is empty while the phone reconnects. It survives closes,
   reloads, and reconnects. The phone has no call that changes the desktop's
-  layout, so folding on the phone does not fold the desktop's sidebar, and the
+  folds, so folding on the phone does not fold the desktop's sidebar, and the
   other way round; folding makes no engine call at all.
 - **Disconnect forgets it**, with the saved desktop (also when the phone is
   removed or the link is refused), since the paths are that desktop's. The
@@ -639,9 +644,99 @@ outside it, so the + still only opens New worktree. Groups do not fold.
   written, and leaving the demo drops them.
 - **Opening on create.** When New worktree makes a worktree (from the header's
   +) in a folded repository, Workspace opens that
-  repository and saves that like a tap, so the new row is there to scroll into
+  repository, and every folded group around it, and saves that like a tap, so the new row is there to scroll into
   view. A tap that folds or opens also stops any row still waiting to be
   scrolled to.
+
+### Folding a group (issue 913)
+
+A group's header starts with the chevron as a button of its own (`.group-fold`,
+44 by 44px, "Group <name>" with `aria-expanded`), then the name, whose tap still
+opens the group's sheet (issue 912), and the count. Folded it draws nothing
+inside and sums up every agent inside, at any depth, with the same functions.
+The desktop's quiet word "check" shows when a repository inside is missing or
+could not be listed (`groupNeedsLook`). Folded groups are kept in the same
+saved list, as `group:<id>`, and Disconnect forgets them. The key of a group
+deleted since is not cleaned up; it folds nothing.
+
+### Moving in the list (issue 913)
+
+Repositories, groups, and worktrees can be moved, and there is one order: the
+phone makes the engine's own calls, and the desktop saves the order in its
+settings file. The save is told as `sidebarChanged` to the window and every
+phone, so each shows it with no refresh, and it is there after a restart. The
+window takes the order and the groups from that event
+(`src/mainview/store/heard-sidebar.ts`), and holds it back while a move of its
+own is not saved yet.
+
+- **The rules are the desktop's.** `src/phone/moves.ts` works out the places
+  with the sidebar's own functions: a worktree moves only inside its
+  repository, and a repository goes into or out of a group. A group goes beside
+  or into another, never into itself or too deep.
+- **One press and hold, then drag or let go.** A finger held 500 ms within 10px
+  (issue 912's hold) on a repository header, a group header, or a worktree row
+  lifts it: the phone vibrates where it can, and the thing is drawn half faded.
+  Moved more than 10px from there it is dragged; let go before that, its sheet
+  opens. Moving or scrolling before the hold is over is a swipe. A line shows
+  where the thing lands, a frame the group it goes into, and a frame in the
+  error color a place the desktop refuses. Within 56px of the list's top or
+  bottom edge the list scrolls, faster nearer the edge. A hold on another button
+  or a link in a row (Fetch, +, Push, an agent, a pull request) never drags: the
+  sheet opens as soon as the hold is over, with the finger still down. So it
+  does while the phone is not connected, while another move is saved, on a thing
+  that has nowhere else to go, and with a mouse.
+- **The system's own long press.** With a finger down, `contextmenu` is only kept
+  from showing the browser's menu. With none down (TalkBack, the menu key, a
+  right click) it opens the sheet. A touch the system takes away after the lift
+  and before any movement opens the sheet too, as does one it takes away after
+  asking for its menu; one it takes during a drag ends the drag with no call.
+- **Move up and Move down.** The sheet of a press and hold says, after the tags or
+  colors, where the thing is ("Place: 2 of 3 in Work") and has the two moves, each with
+  where it would go ("Before billing", "Into Work", "Out of Work, to the end").
+  They go through every place a drag can drop it, one at a time. The sheet stays
+  open between moves, the place is a live region, and a row that can do nothing
+  stays focusable and says why.
+- **More, for a screen reader and a keyboard.** Every header and row has a button
+  "More for <name>" ("More for <name> in <repository>" for a worktree) that
+  opens the same sheet. It shows only while the keyboard's focus is on it, 44 by
+  44px over the end of the header or row, and otherwise takes no room and no
+  tap. Closing the sheet gives the focus back to what opened it, or, when that is
+  no longer drawn, to the thing's More or to that of the folded group it went
+  into.
+- **Nothing is shown before it is saved.** The thing stays lifted until the
+  desktop told the new order or answered. One move runs at a time. A move that
+  was refused says why under the list, or in the sheet while it is open.
+- **The list changed on the desktop during a drag.** The drag ends with "The
+  list changed on the desktop, so nothing was moved." and no call is made. After
+  the drop a change of the list is the move itself, since the desktop tells the
+  new order before it answers.
+- **Offline** nothing lifts, and the sheet says "Not connected to Timber, so
+  nothing can be moved." A connection lost during a drag ends it with the same
+  words. A move whose answer never came says it may have been made.
+- **Limits.** An order longer than 40,000 bytes is refused on the phone with
+  "Move it on the desktop.", since one message holds 64 KiB. The phone draws an
+  agent's worktrees and an arena's attempts as plain rows, where the desktop
+  nests them, and cannot tell them apart. A worktree moved past only such rows
+  looks the same on the desktop, and the desktop's next move of a worktree in that
+  repository puts those rows after the others. Fetch and + stay 36px, as before;
+  everything this issue added is at least 44px.
+
+The hold is a state machine with no page in it (`src/phone/move-drag.ts`), fed
+by one set of listeners on the list (`src/phone/press-touch.ts`), so the drag and
+the sheet can never both come of one press. The sheet is
+`src/phone/screens/ColorSheet.tsx`, its moves are
+`src/phone/screens/MoveRows.tsx`, and the drag and the sheet make their moves
+through `src/phone/use-moves.ts`.
+
+Two moves of the same list at the same moment, one on the desktop and one on a
+phone, both save that whole list, so the one saved last is the order that stays.
+No repository, worktree, or group is lost by it. Moves of different things (the
+repositories, one repository's worktrees, the groups) are all kept.
+
+Not checked on a real phone: holding and dragging in Safari on iPhone and Chrome
+on Android, the vibration, whether the system takes the touch for its own long
+press, and a screen reader on the sheet. The browser tests send touches to
+headless Chrome.
 
 ## Issue 453: changes and read-only diffs
 
@@ -1199,6 +1294,9 @@ what the page holds.
   is saved there. Open http://localhost:5174/ in a desktop browser at a phone
   size (the device toolbar of its developer tools). A built page, including
   the one the bridge serves, never starts in the demo by itself.
+- **Its groups (issue 913).** The demo makes two groups, "Services" holding
+  api-server and an empty "Tools", so a repository, a group, and a worktree can
+  all be moved. They are the demo's alone, not the mock engine's defaults.
 - **Later phone issues add their sample data.** The demo answers as the whole
   mock engine, typed as `PhoneEngine`. A later issue that adds an Engine call
   to `src/shared/phone/methods.ts` adds that call's sample data to the mock
@@ -2257,23 +2355,25 @@ when its header has one, and the sheet says "Color: Color 2 now.".
 A **press and hold** on a row, a repository's header, or a group's header opens
 a sheet. A tap does something else on these (a tap on a row opens the worktree,
 a tap on a repository's name folds it), so the press is a finger held still for
-500 ms, within 10px (`src/phone/press.ts`, `src/phone/use-press.ts`), or the
-`contextmenu` event, which Android sends for its own long press and a mouse's
-right button, the keyboard's menu key, and TalkBack send too. One set of
+500 ms, within 10px, and let go (`src/phone/press.ts`,
+`src/phone/press-touch.ts`), since a finger that moves after the hold drags the
+thing (issue 913, above), or the `contextmenu` event with no finger down, which a
+mouse's right button, the keyboard's menu key, and TalkBack send. One set of
 listeners on the list's scroller finds the part pressed from the `data-press`
 attributes its rows and headers carry (`pressTarget`), so rows hold no state. A
 press on a button in a row (an agent's mark, the pull request, Push, Fetch, +)
-or on a link opens the sheet of its row or header, and the click that the
+or on a link opens the sheet of its row or header while the finger is still down,
+since it cannot drag, and the click that the
 release makes is swallowed, once, so nothing else runs: not the button, not the
 worktree opening, not a chip of the sheet. A click from the keyboard
 (`detail` 0) is let through. A scroll, a finger that moves, or a second finger
-ends the wait, and the rest of a touch that opened the sheet does not pull the
-list to refresh. The sheet opens once when the browser's own menu comes with
-the press. A group's name is a button as well, and a tap on it opens its sheet,
+ends the wait, and the rest of a held touch does not pull the
+list to refresh. A group's name is a button as well, and a tap on it opens its sheet,
 since a press and hold on a name is hard to find.
 
 The sheet (`src/phone/screens/ColorSheet.tsx`, a bottom sheet that the phone's
-back gesture closes, with a tap on the backdrop or Cancel) offers:
+back gesture closes, with a tap on the backdrop or Close) offers, before the
+moves of issue 913:
 
 - On a worktree, "Tag of <name>": a 44px chip for each saved tag, with its
   color and its name, the current one pressed (`tagMenuItems`). A choice calls
@@ -2322,9 +2422,9 @@ an Android phone. Android's own long press fires `contextmenu` and cancels the
 touch; iOS Safari does neither, and its text selection and callout are turned
 off on the list's rows and headers (`user-select`, `-webkit-touch-callout`).
 The back gesture is checked in Chrome on a sheet opened by a tap. A sheet opened
-by a press and hold adds its history entry while the finger is still down, and a
-browser may skip an entry added without a tap, so there a back gesture may leave
-the page. VoiceOver and TalkBack have not been tried either.
+by a hold on a button inside a row adds its history entry while the finger is
+still down, and a browser may skip an entry added without a tap, so there a back
+gesture may leave the page. VoiceOver and TalkBack have not been tried either.
 
 ## Issue 807: the actions moved out of the tabs
 

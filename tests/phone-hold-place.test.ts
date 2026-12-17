@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DIFF_PLACES, LIST_PLACES, type PlacedRow, rowAtTop, shiftOfRow, topRow } from "../src/phone/use-hold-place";
+import { DIFF_PLACES, type Debt, LIST_PLACES, type PlacedRow, payOrOwe, rowAtTop, settleDebt, shiftOfRow, topRow } from "../src/phone/use-hold-place";
 
 /** Just enough of an element for the key functions: its attributes. */
 const element = (attributes: Record<string, string>) => ({ getAttribute: (name: string) => attributes[name] ?? null }) as unknown as Element;
@@ -45,6 +45,7 @@ describe("which rows of a long diff are measured", () => {
 	test("a block above the view is passed over, and so are the blocks after the one with the line at the top", () => {
 		const measured: string[] = [];
 		const line = (old: string, top: number) => ({
+			closest: () => null,
 			getAttribute: (name: string) => (name === "data-old-line" ? old : name === "data-section" ? "0" : null),
 			getBoundingClientRect: () => (measured.push(old), { top, bottom: top + 20 }),
 		});
@@ -58,5 +59,56 @@ describe("which rows of a long diff are measured", () => {
 	test("a list with no row in the view holds none", () => {
 		expect(topRow({ querySelectorAll: () => [] } as unknown as HTMLElement, 0, DIFF_PLACES)).toBeNull();
 		expect(topRow({ querySelectorAll: () => [] } as unknown as HTMLElement, 0, LIST_PLACES)).toBeNull();
+	});
+});
+
+describe("a thing lifted by a drag (issue 913)", () => {
+	/** A worktree row as the list has it; `lifted` is whether it is inside a `[data-lifted]` thing. */
+	const row = (path: string, top: number, lifted: boolean) => ({
+		closest: (selector: string) => (lifted && selector === "[data-lifted]" ? {} : null),
+		getAttribute: (name: string) => (name === "data-worktree-path" ? path : null),
+		getBoundingClientRect: () => ({ top, bottom: top + 40 }),
+	});
+
+	test("its rows are not what the place is held by, since the thing moves", () => {
+		const box = { querySelectorAll: () => [row("/a", 0, true), row("/b", 40, true), row("/c", 80, false)] } as unknown as HTMLElement;
+		expect(topRow(box, 0, LIST_PLACES)).toEqual({ kind: "row", key: "worktree\0/c", offset: 80 });
+		const none = { querySelectorAll: () => [row("/a", 0, true)] } as unknown as HTMLElement;
+		expect(topRow(none, 0, LIST_PLACES)).toBeNull();
+	});
+
+	/** A list scrolled to 100, with or without a lifted thing in it, and what its fingers hold back. */
+	const held = (lifted: boolean) => {
+		const box = { scrollTop: 100, querySelector: () => (lifted ? {} : null) };
+		const debt: Debt = { owed: 0, dragged: false };
+		return { box, debt, update: (shift: number, touching: boolean) => payOrOwe(box as unknown as HTMLElement, debt, shift, touching), leave: () => settleDebt(box as unknown as HTMLElement, debt) };
+	};
+
+	test("with no finger down the list scrolls after an update at once, and not at all when no row moved", () => {
+		const list = held(false);
+		list.update(40, false);
+		expect(list.box.scrollTop).toBe(140);
+		list.update(0, false);
+		expect(list.box.scrollTop).toBe(140);
+		expect(list.debt).toEqual({ owed: 0, dragged: false });
+	});
+
+	test("under a finger nothing scrolls, and all of it is paid once when the finger leaves", () => {
+		const list = held(false);
+		list.update(40, true);
+		list.update(-10, true);
+		expect(list.box.scrollTop).toBe(100);
+		list.leave();
+		expect(list.box.scrollTop).toBe(130);
+		list.leave();
+		expect(list.box.scrollTop).toBe(130);
+	});
+
+	test("after a drag what is owed is let go, and the next touch owes again", () => {
+		const list = held(true);
+		list.update(40, true);
+		list.leave();
+		expect(list.box.scrollTop).toBe(100);
+		expect(list.debt).toEqual({ owed: 0, dragged: false });
 	});
 });

@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { watchFingers } from "./fingers";
 
 /**
  * Holding the place in a list that updates (issue 867). An edit, a tag, or a read adds or removes rows above the view,
@@ -6,7 +7,9 @@ import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
  * put back at the same offset. Rows are found by their key (the file's path and area, the worktree's path, the
  * session's id, a diff line's old number), never by their index, which is what shifts. A field in the list that has
  * the focus is held instead, so what is being typed stays under the finger. At the very top the list stays at the top.
- * Nothing moves while a finger is down: what is owed is paid when it lifts.
+ * Nothing moves while a finger is down: what is owed is paid when it lifts, except after a drag (issue 913), when what
+ * is owed is let go, so the list never jumps under a thing just put down. Rows inside a lifted thing (`[data-lifted]`)
+ * are not held by, since the thing moves.
  */
 
 /** One row of the list as the screen has it: its key and where it is on the screen. */
@@ -73,6 +76,7 @@ function placedRows(box: Element, places: Places, only?: string): PlacedRow[] {
 	for (const element of box.querySelectorAll(places.selector)) {
 		const key = places.keyOf(element);
 		if (key === null || (only !== undefined && key !== only)) continue;
+		if (element.closest("[data-lifted]") !== null) continue;
 		const { top, bottom } = element.getBoundingClientRect();
 		rows.push({ key, top, bottom });
 	}
@@ -113,6 +117,29 @@ export function shiftNow(box: HTMLElement, held: Held | null, places: Places): n
 	return shiftOfRow(held, viewTop, placedRows(box, places, held.key));
 }
 
+/** What the fingers on the list hold back: how far it must still scroll, and whether a thing was lifted under one (issue 913). */
+export interface Debt {
+	owed: number;
+	dragged: boolean;
+}
+
+/** An update moved the held row by `shift`: the list scrolls after it at once, or once no finger is `touching` it. */
+export function payOrOwe(box: HTMLElement, debt: Debt, shift: number, touching: boolean): void {
+	if (!touching) {
+		if (shift !== 0) box.scrollTop += shift;
+		return;
+	}
+	if (box.querySelector("[data-lifted]") !== null) debt.dragged = true;
+	debt.owed += shift;
+}
+
+/** The last finger left: pay what is owed, or let it go after a drag, so the list never jumps under a thing just put down. */
+export function settleDebt(box: HTMLElement, debt: Debt): void {
+	if (debt.owed !== 0 && !debt.dragged) box.scrollTop += debt.owed;
+	debt.owed = 0;
+	debt.dragged = false;
+}
+
 /**
  * Holds the place of `scroller`'s list through the updates of the component that calls this. Answers `note`, to call
  * after the component scrolls the list itself: the scroll event comes a frame later, and an update before it would put
@@ -120,19 +147,15 @@ export function shiftNow(box: HTMLElement, held: Held | null, places: Places): n
  */
 export function useHoldPlace(scroller: RefObject<HTMLElement | null>, places: Places = LIST_PLACES): () => void {
 	const held = useRef<Held | null>(null);
-	/** What was not paid while a finger was down. */
-	const owed = useRef(0);
-	const touching = useRef(false);
+	const debt = useRef<Debt>({ owed: 0, dragged: false });
+	/** The fingers on the list. They end on their own targets, so a row taken out while touched still ends its touch. */
+	const fingers = useRef<ReturnType<typeof watchFingers> | null>(null);
 
 	// After every update, before paint: put the held row back, then note what is held now.
 	useLayoutEffect(() => {
 		const box = scroller.current;
 		if (box === null) return;
-		const shift = shiftNow(box, held.current, places);
-		if (shift !== 0) {
-			if (touching.current) owed.current += shift;
-			else box.scrollTop += shift;
-		}
+		payOrOwe(box, debt.current, shiftNow(box, held.current, places), fingers.current?.down() ?? false);
 		held.current = holdNow(box, places);
 	});
 
@@ -142,24 +165,19 @@ export function useHoldPlace(scroller: RefObject<HTMLElement | null>, places: Pl
 		// The browser's own anchoring would move the list too, and not alike everywhere: this is the one that holds.
 		box.style.setProperty("overflow-anchor", "none");
 		const note = () => void (held.current = holdNow(box, places));
-		const down = () => void (touching.current = true);
 		const up = () => {
-			touching.current = false;
-			if (owed.current !== 0) box.scrollTop += owed.current;
-			owed.current = 0;
+			settleDebt(box, debt.current);
 			note();
 		};
+		const watching = watchFingers(box, up);
+		fingers.current = watching;
 		box.addEventListener("scroll", note, { passive: true });
 		box.addEventListener("focusin", note);
-		box.addEventListener("touchstart", down, { passive: true });
-		box.addEventListener("touchend", up);
-		box.addEventListener("touchcancel", up);
 		return () => {
+			watching.stop();
+			fingers.current = null;
 			box.removeEventListener("scroll", note);
 			box.removeEventListener("focusin", note);
-			box.removeEventListener("touchstart", down);
-			box.removeEventListener("touchend", up);
-			box.removeEventListener("touchcancel", up);
 		};
 	}, [scroller, places]);
 	return () => {

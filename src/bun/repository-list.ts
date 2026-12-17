@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { AddRepositoryResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult } from "../shared/model";
-import { applyOrder, sameOrder } from "../shared/repository-order";
+import { applyOrder, orderWithShown, sameOrder } from "../shared/repository-order";
 import { forgetGroup, forgetRepository } from "../shared/layout";
 import { forgetPullRepository } from "../shared/pull-confirm-setting";
 import { forgetReviewDeleteRepository } from "../shared/review-delete-setting";
@@ -355,8 +355,10 @@ export function createRepositoryList(options: RepositoryListOptions): Repository
 				const entry = current.repositories.find(candidate => candidate.path === repository);
 				// A repository that is not listed has nothing to save an order for.
 				if (!entry) return { outcome: "saved" };
-				const worktreeOrder = readWorktreeOrder(order);
+				const named = readWorktreeOrder(order);
 				const saved = entry.worktreeOrder ?? [];
+				// An order that names fewer than were saved, such as one read before a worktree was made, loses none of their places.
+				const worktreeOrder = named.length > 0 ? orderWithShown(saved, named) : [];
 				if (worktreeOrder.length === saved.length && worktreeOrder.every((path, at) => path === saved[at])) return { outcome: "saved" };
 				const { worktreeOrder: _, ...rest } = entry;
 				const next: SavedRepository = worktreeOrder.length > 0 ? { ...rest, worktreeOrder } : rest;

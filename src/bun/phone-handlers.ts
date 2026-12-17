@@ -25,7 +25,7 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue"> {
+export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -219,5 +219,10 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		runChop: request => runChopInUse(sources, request),
 		// Issue 918. Only a repository in the app's list reaches Timber.
 		listWorkflows: async repository => await sources.includes(repository) ? sources.listWorkflows(repository) : { ok: false, message: notListed(repository) },
+		// Issue 913. The bridge checked each shape (src/shared/phone/order-params.ts). The window's own functions change only the saved list: a repository or group that is not in it is skipped, and a worktree that is gone is dropped at the next listing.
+		reorderRepositories: ({ order }) => sources.reorderRepositories(order),
+		reorderWorktrees: ({ repository, order }) => sources.reorderWorktrees(repository, order),
+		placeRepository: ({ path, group, order }) => sources.placeRepository(path, group, order),
+		moveRepositoryGroup: ({ id, parent, before }) => sources.moveRepositoryGroup(id, parent, before),
 	};
 }

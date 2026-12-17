@@ -6,6 +6,7 @@ import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktree
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
+import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
 import type { AppCode } from "./offer";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
@@ -140,6 +141,13 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * (readIssueMoveParams): never a comment, a label, an assignee, or a field.
  * readIssueStatuses and updateIssue answer only for an issue that listIssues
  * answered (src/bun/phone-issues.ts).
+ *
+ * Issue 913 (moving in the Workspace list): reorderRepositories,
+ * reorderWorktrees, placeRepository, and moveRepositoryGroup are the window's
+ * own calls, taken only in the shapes of ./order-params.ts. They change the
+ * app's saved list alone, never anything in a repository or its folder. A
+ * phone may not make, rename, or delete a group, or add or remove a
+ * repository.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -253,6 +261,11 @@ export const PHONE_METHODS = {
 	fetchStatuses: { kind: "engine", writes: false, params: none },
 	listRepositoryGroups: { kind: "engine", writes: false, params: none },
 	fetchNow: { kind: "engine", writes: true, params: path },
+	// Issue 913: the order of the repositories and worktrees, a repository's group, and the place of a group (./order-params.ts).
+	reorderRepositories: { kind: "engine", writes: true, params: (params: unknown) => checked(readRepositoryOrderParams, params) },
+	reorderWorktrees: { kind: "engine", writes: true, params: (params: unknown) => checked(readWorktreeOrderParams, params) },
+	placeRepository: { kind: "engine", writes: true, params: (params: unknown) => checked(readPlaceRepositoryParams, params) },
+	moveRepositoryGroup: { kind: "engine", writes: true, params: (params: unknown) => checked(readMoveGroupParams, params) },
 	// Issue 819: the comments on a worktree's pull request, its linked issue, and that issue's description and comments.
 	readPullRequestComments: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
 	readIssue: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },

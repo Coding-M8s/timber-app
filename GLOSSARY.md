@@ -109,6 +109,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   with nothing typed. It works once and for 10 minutes. `AppCode` in
   src/shared/phone/offer.ts, `newHandover` in src/bun/phone-pairing.ts. Not
   the short code typed from Settings, Phone, and not an agent handoff.
+- **Lift, lifted.** A repository, group, or worktree in the phone's Workspace
+  list that a finger held until it can be dragged. Moved, it is dragged, and
+  stays lifted until it is dropped and the desktop answered, or the drag ends;
+  let go without moving, it opens its sheet, with its tag or color and Move up
+  and Move down. `DragState` in src/phone/move-drag.ts. **More** is the button
+  of a header or row that opens the same sheet from a screen reader or a
+  keyboard.
 - **Line blame.** Who last changed the cursor's line in a file tab, and in
   which commit, in the editor's status line: from `git blame` on the text the
   editor shows, unsaved edits included. Interface text says "who last changed

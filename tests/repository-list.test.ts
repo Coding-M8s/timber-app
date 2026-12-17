@@ -801,6 +801,42 @@ describe.skipIf(realTimber === null)("reordering worktrees", () => {
 		expect(await names(listOn())).toEqual([primary, linked]);
 	});
 
+	test("an order that names only some keeps the saved places of the others after them, and one that repeats a path counts it once", async () => {
+		const list = listOn();
+		await list.addFolder(primary);
+		const added = join(root, "sample-worktrees", "feat-part");
+		git(primary, "worktree", "add", "-b", "feat/part", added);
+		try {
+			await list.reorderWorktrees(primary, [added, linked, primary]);
+			expect(await list.reorderWorktrees(primary, [linked, linked])).toEqual({ outcome: "saved" });
+			expect(JSON.parse(readFileSync(settingsFile, "utf8")).repositories[0].worktreeOrder).toEqual([linked, added, primary]);
+			expect(await names(listOn())).toEqual([linked, added, primary]);
+		} finally {
+			git(primary, "worktree", "remove", "--force", added);
+		}
+	});
+
+	test("moves asked for at the same moment by the window and a phone are all saved, as each changes only its own part of the list", async () => {
+		const list = listOn();
+		await list.addFolder(primary);
+		await list.addFolder(other);
+		const group = await list.createGroup("Work");
+		const id = group.outcome === "saved" ? group.groups.groups[0]!.id : "";
+		const answers = await Promise.all([
+			list.reorderWorktrees(primary, [linked, primary]),
+			list.place(other, id, [other, primary]),
+			list.createGroup("Home"),
+			list.moveGroup(id, null, null),
+		]);
+		expect(answers.map(answer => answer.outcome)).toEqual(["saved", "saved", "saved", "saved"]);
+		const restarted = listOn();
+		expect(await names(restarted)).toEqual([linked, primary]);
+		expect((await restarted.list()).map(repository => repository.path)).toEqual([other, primary]);
+		const groups = await restarted.listGroups();
+		expect(groups.membership).toEqual({ [other]: id });
+		expect(groups.groups.map(each => each.name)).toEqual(["Home", "Work"]);
+	});
+
 	test("a repository that is not listed changes nothing, and the override refuses", async () => {
 		const list = listOn();
 		await list.addFolder(primary);

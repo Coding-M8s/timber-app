@@ -142,8 +142,9 @@ export interface Engine extends EngineEventSubscriptions {
 	 * worktrees in that order from now on, after a restart too. A worktree the
 	 * order leaves out is shown after the ones it names, so one made later
 	 * appears at the end, and a path that names no worktree is skipped, so a
-	 * removed worktree drops out. A repository that is not listed changes
-	 * nothing. This only changes the app's saved list, never anything in a
+	 * removed worktree drops out. One that had a saved place and is left out
+	 * keeps it among the others left out, and an empty order forgets the saved
+	 * one. A repository that is not listed changes nothing. This only changes the app's saved list, never anything in a
 	 * repository or its folder.
 	 */
 	reorderWorktrees(repository: string, order: string[]): Promise<ReorderWorktreesResult>;

@@ -2597,6 +2597,11 @@ button.status {
 	background: var(--bg-raised);
 }
 
+/* The sheet of a press and hold is focused when it opens, to be read from its name, and needs no ring for that. */
+.sheet:focus {
+	outline: none;
+}
+
 .sheet-title {
 	margin: 0;
 	font-size: 18px;
@@ -2635,7 +2640,7 @@ button.status {
 	line-height: 1.4;
 }
 
-.action-row:not(:disabled):active {
+.action-row:not(:disabled, [aria-disabled="true"]):active {
 	background: var(--bg-app);
 }
 
@@ -3192,16 +3197,19 @@ select.field-input {
 	color: inherit;
 }
 
-.repository-fold .chevron {
+.repository-fold .chevron,
+.group-fold .chevron {
 	color: inherit;
 }
 
-.repository-fold .chevron.open {
+.repository-fold .chevron.open,
+.group-fold .chevron.open {
 	transform: rotate(90deg);
 }
 
 /* The summary shrinks before the name does, down to the room "1 needs you" takes. Then the name is cut. */
-.repository-fold .group-status {
+.repository-fold .group-status,
+.repository-group-header .group-status {
 	flex: 0 1000 auto;
 	min-width: 6.6em;
 	overflow: hidden;
@@ -3304,6 +3312,35 @@ select.field-input {
 	color: var(--text);
 }
 
+/*
+ * The arrow that folds or opens the group (issue 913), a button of its own, as the name opens the sheet. 44 by 44,
+ * from the header's left edge up to the name, with the arrow in line with the repositories' arrows.
+ */
+.group-fold {
+	flex: none;
+	display: flex;
+	align-items: center;
+	width: 44px;
+	height: 44px;
+	margin-left: -20px;
+	margin-right: -8px;
+	padding: 0 0 0 20px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-3);
+}
+
+.group-fold:active {
+	background: var(--line);
+	color: var(--text);
+}
+
+/* The "check" flag of a folded group whose repository needs a look, as the desktop's. */
+.repository-group-check {
+	color: var(--behind);
+}
+
 /* The group's name is a button, at least 44px high: a tap opens the sheet that picks the color of its header (issue 912). */
 .repository-group-name {
 	flex: 1 1 auto;
@@ -3334,7 +3371,8 @@ select.field-input {
 	color: var(--text-2);
 }
 
-.repository-row[aria-disabled="true"] {
+.repository-row[aria-disabled="true"],
+.action-row[aria-disabled="true"] {
 	color: var(--text-2);
 }
 
@@ -3384,6 +3422,85 @@ select.field-input {
 .workspace-list[data-colors="full"] .repository-group-header.colored {
 	--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
 	background: linear-gradient(var(--row-tint), var(--row-tint)), var(--surface);
+}
+
+/*
+ * A thing's More button (issue 913), for a screen reader and a keyboard: out of sight, taking no room and no tap,
+ * until the focus shows on it. Then it lies over the end of its header or row, 44 by 44.
+ */
+section[data-repository],
+.repository-group {
+	position: relative;
+}
+
+.more-button {
+	position: absolute;
+	top: 0;
+	right: calc(var(--safe-right) + 4px);
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: none;
+	border-radius: 8px;
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.more-button:not(:focus-visible) {
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	pointer-events: none;
+}
+
+/*
+ * Dragging in the Workspace list (issue 913). The thing lifted is half drawn; a 2px line shows where it would land
+ * before or after a section or row, a frame around the group it would go into, and the error color where the
+ * desktop would refuse. Nothing animates. The marks keep clear of the notch when the phone is sideways, as the rows'
+ * words do.
+ */
+[data-lifted] {
+	opacity: 0.5;
+}
+
+[data-drop]::before,
+[data-drop]::after {
+	position: absolute;
+	left: var(--safe-left);
+	right: var(--safe-right);
+	z-index: 1;
+	height: 2px;
+	background: var(--focus);
+	pointer-events: none;
+}
+
+[data-drop="before"]::before {
+	content: "";
+	top: -1px;
+}
+
+[data-drop="after"]::after {
+	content: "";
+	bottom: -1px;
+}
+
+[data-drop="into"]::after,
+[data-drop="refused"]::after {
+	content: "";
+	top: 0;
+	bottom: 0;
+	height: auto;
+	border: 2px solid var(--focus);
+	background: transparent;
+}
+
+[data-drop="refused"]::after {
+	border-color: var(--error);
 }
 
 /* A worktree's item: its row, the second line, and the Push box beside them. */

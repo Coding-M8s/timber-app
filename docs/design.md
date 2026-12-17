@@ -4394,7 +4394,7 @@ for text and Geist Mono for branches, paths, and commands, and the Timber
 logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
 the status bar and home indicator with the safe-area insets. Tap targets are
 at least 44px, except the 36px Disconnect button in Settings the design asks
-for (issue 808).
+for (issue 808) and the 36px Fetch and + in a repository's header.
 Every text field on the phone is 16px (the page's one rule for `input`,
 `textarea`, and `select`, including xterm's own hidden textarea), because
 iPhone zooms the page when a field with smaller text takes focus (issue 859);
@@ -4531,7 +4531,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   for reduced motion, and + for New worktree after it (issue 806): the same
   36px icon button in `text2` with the desktop's 11px plus, and while the
   finger is down a `line` fill behind it, over the header's `bgApp`, with
-  the icon in `text`. Then a row per worktree as the desktop draws it
+  the icon in `text`. A group's header starts with the same chevron in a 44px
+  button of its own, then its name (issue 913); folded it sums up its agents, and
+  says "check" in `behind` when a repository inside needs a look. Then a row per worktree as the desktop draws it
   (`describeWorktreeRow`): a 3px stripe in its tag's color and, in Full color
   (issue 912, the default), the row tinted in it as on the desktop (the tag's
   name and the branch line are gone from the row, and the tag's name is read
@@ -4556,17 +4558,17 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   turned sideways. Left edge only draws the stripe of a row and the bar of a
   header, and no tint. A header with no color is as before. A group's name is
   a button at least 44px high (the header is 44px at least). A press and
-  hold (500 ms, a finger that stays within 10px; also the context menu: the
+  hold (500 ms, a finger that stays within 10px, then let go; also the context menu: the
   keyboard's menu key, a screen reader, a mouse's right button) on a row, a
   repository's header, or a group's header opens a bottom sheet (`sheet`,
-  dimmed backdrop; a tap on the backdrop, Cancel, or the phone's back gesture
+  dimmed backdrop; a tap on the backdrop, Close, or the phone's back gesture
   closes it): "Tag of <worktree>" with a 44px chip for each saved tag, a
   color mark and its name, the current one pressed; or "Color of <name>"
   with Color 1 to 5, Custom..., and No color, where Custom... shows the
   desktop's color picker with Save (the hue strip and the square are 44px
   and 180px high and take touch) and the notes on how it shows in the themes.
   A choice saves at once and closes the sheet; a refusal or a failure stays in
-  the sheet in the desktop's words. A press on a button in a row opens the
+  the sheet in the desktop's words. A press and hold on a button in a row opens the
   sheet and the release does not press the button. Not connected, the choices
   are off and the sheet says so. Which repositories are folded, and this
   choice of colors, are kept on the phone only (never on the
@@ -4575,6 +4577,18 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   folded header with a summary hides the words "fetch failed" and "PRs
   unknown", whose sentences stay under the header; narrower than 390px every
   header does.
+- **Moving in Workspace** (issue 913): a header or row held for 500 ms is
+  lifted, drawn at half opacity where it is, and follows no finger. Let go
+  without moving, its sheet opens (issue 912). A 2px `focus` line shows where a
+  dragged one lands, a 2px `focus` frame the group it goes into, and a 2px
+  `error` frame a place the desktop refuses, as in the sidebar; sideways they
+  keep clear of the notch. Nothing animates. In the sheet, after the tags or
+  colors: where the thing is in 13px `text2` ("Place: 2 of 3 in Work"), then Move up and
+  Move down as action rows with where each would put it, or why it cannot, in the
+  second line. It stays open between moves. Why a move did not happen is a line
+  in `error` with Dismiss, in the open sheet or under the list. More, three
+  16px-wide dots in `text` on `bgRaised`, 44px, shows over the end of a header or
+  row only while the keyboard's focus is on it.
 - **Connection log** (issue 824), from a tap on the connection label, or
   from the "Connection log" text button (44px high, in `text`, centered)
   under the last button of Welcome and Confirm (beside it, sharing the row,

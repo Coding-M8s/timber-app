@@ -18,7 +18,7 @@ import { type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED
 import { INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, writeRequestReadable } from "../../shared/change-writes";
 import { type Layout, defaultLayout, forgetGroup, forgetRepository, readLayout } from "../../shared/layout";
 import { type AddRepositoryResult, type BranchSuggestion, type IssueLink, type OpenInEditorRequest, type OpenInEditorResult, type Repository, type ShowInFileManagerRequest, type ShowInFileManagerResult, type RepositoryGroupsResult, type SavedBase, type SyncState, type TimberStatus, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
-import { applyOrder } from "../../shared/repository-order";
+import { applyOrder, orderWithShown } from "../../shared/repository-order";
 import {
 	type GroupChange,
 	type GroupedList,
@@ -1905,7 +1905,7 @@ export function createMockEngine(
 		listRepositoryAgents: async () => structuredClone(repositoryAgents),
 		async reorderWorktrees(repository, order) {
 			if (current.some(listed => listed.path === repository)) {
-				if (order.length > 0) worktreeOrders.set(repository, [...order]);
+				if (order.length > 0) worktreeOrders.set(repository, orderWithShown(worktreeOrders.get(repository) ?? [], [...new Set(order)]));
 				else worktreeOrders.delete(repository);
 			}
 			checkSidebar();
