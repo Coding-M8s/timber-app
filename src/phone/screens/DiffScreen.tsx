@@ -11,7 +11,7 @@ import { DiffPane } from "./DiffPane";
 import { Chevron, ConnectionStatus, Marks, type Status } from "./parts";
 
 /** How long "No longer changed" shows before the screen goes back to the list. */
-export const NO_LONGER_CHANGED_MS = 1500;
+const NO_LONGER_CHANGED_MS = 1500;
 
 export interface DiffScreenProps {
 	engine: PhoneEngine;
@@ -21,8 +21,10 @@ export interface DiffScreenProps {
 	/** The files on the list now, for Previous file and Next file and for telling whether the file's unchanged lines can be read. Null before the list is read. */
 	listed: readonly FileChange[] | null;
 	onBack: () => void;
-	/** Open another file of the list in place of this one. */
-	onStep: (file: FileChangeTarget) => void;
+	/** Open another file of the list in place of this one. Absent when the diff was opened from the File screen: there is no stepping. */
+	onStep?: ((file: FileChangeTarget) => void) | undefined;
+	/** The label of the Back button. Default: Back to Changes. */
+	backLabel?: string | undefined;
 	/** The file is no longer changed: the list is read again. */
 	onGone: () => void;
 	status: Status;
@@ -53,7 +55,7 @@ function useDiffRead(engine: PhoneEngine, request: FileChangesRequest, target: F
 }
 
 /** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, listed, onBack, onStep, onGone, status, reloadTick }: DiffScreenProps) {
+export function DiffScreen({ engine, request, target, listed, onBack, onStep, backLabel = "Back to Changes", onGone, status, reloadTick }: DiffScreenProps) {
 	const { read, load, result } = useDiffRead(engine, request, target, reloadTick);
 
 	const view = diffView(result, read.problem, target);
@@ -66,12 +68,12 @@ export function DiffScreen({ engine, request, target, listed, onBack, onStep, on
 
 	const { diff, foldable } = foldingOf(result, listed);
 	const unchanged = useUnchangedLines({ engine, request, target, result, diff, reread: load });
-	const neighbors = fileNeighbors(listed, target);
+	const neighbors = onStep === undefined ? null : fileNeighbors(listed, target);
 
 	return (
 		<main className="screen" data-screen="diff">
 			<header className="header diff-header">
-				<button type="button" className="back" aria-label="Back to Changes" onClick={onBack}>
+				<button type="button" className="back" aria-label={backLabel} onClick={onBack}>
 					<Chevron back size={20} />
 				</button>
 				<div className="worktree-title">
@@ -79,7 +81,7 @@ export function DiffScreen({ engine, request, target, listed, onBack, onStep, on
 					<span className="row-detail">Read-only<Marks marks={view.counts} /></span>
 				</div>
 				<ConnectionStatus status={status} />
-				{neighbors !== null && <DiffNav neighbors={neighbors} onStep={onStep} />}
+				{neighbors !== null && onStep !== undefined && <DiffNav neighbors={neighbors} onStep={onStep} />}
 			</header>
 			{view.kept !== null && <p className="repository-problem" role="alert">{view.kept}</p>}
 			{unchanged.problem !== null && <p className="repository-problem diff-fold-problem" role="alert" data-problem="unchanged">{unchanged.problem}</p>}

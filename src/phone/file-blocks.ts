@@ -37,3 +37,12 @@ export function nearBlocks(top: number, height: number, lines: number): { first:
 
 /** The digits the gutter's line numbers need. */
 export const gutterDigits = (lines: number): number => String(Math.max(1, lines)).length;
+
+/**
+ * Where to scroll a pane so that a line, counted from 1, is in its middle, as far as the pane can scroll. `top` is
+ * where the lines start in the pane, under whatever is drawn above them.
+ */
+export function centeredPlace(top: number, line: number, viewHeight: number, scrollHeight: number): number {
+	const middle = top + (line - 1) * LINE_HEIGHT + LINE_HEIGHT / 2 - viewHeight / 2;
+	return Math.max(0, Math.min(middle, scrollHeight - viewHeight));
+}

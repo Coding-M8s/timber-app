@@ -8109,11 +8109,15 @@ wrote and never mentioned can be found.
   rest of the manifest. The panel follows the theme that shows, saved,
   previewed, or the system's, through `currentAppearance` and
   `onAppearanceChange` in `src/mainview/theme-apply.ts`. The SVGs are never
-  inlined: `fileIcons` in `vite.config.ts` serves them from the package on
+  inlined: `fileIcons` in `vite.file-icons.ts`, used by `vite.config.ts` and
+  `vite.phone.config.ts`, serves them from the package on
   the dev server and copies the ones the lookup can give into
-  `dist/assets/material-icons/`, which the build already carries into the
-  app, so nothing loads from the network and a browser fetches only the
-  icons of the rows that show. The lookup takes a bare name, so the File
+  `dist/assets/material-icons/` (and the phone page's `dist-phone`, which
+  the bridge serves with a day's cache header), so nothing loads from the
+  network and a browser fetches only the icons of the rows that show. The
+  address of an icon is in `src/mainview/file-icon-url.ts`, apart from the
+  lookup, whose large JSON the phone page loads only through `import()` when its
+  Files tab first shows (`src/phone/use-file-icons.ts`). The lookup takes a bare name, so the File
   tab and the Changes list can use it later.
 - **The side panel's body states** (issue 757). `SidePanelStates.tsx` draws
   what every view shows when it has no rows: `PanelLoading` (grey rows after
@@ -8261,7 +8265,9 @@ matching line in a file tab (issue 734).
 - **The capability.** `searchWorktreeText({ repository, worktree, query, wholeWord? })`
   on the `Engine` contract answers the matching lines, and
   `stopWorktreeTextSearch()`, a one-way message, stops the one still
-  running. Types and pure rules are in `src/shared/worktree-text-search.ts`,
+  running. The window's search runs one at a time; the phone (issue 915) has a
+  search instance of its own in the main process, so a phone never stops the
+  window's search, and two phones can stop each other's (the page asks once more). Types and pure rules are in `src/shared/worktree-text-search.ts`,
   the main process side is `src/bun/worktree-text-search.ts`, and the
   mock's is `searchTexts` over `texts` in
   `src/mainview/engine/mock-worktree-files.ts`, the same pretend disk as
@@ -12168,8 +12174,11 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   the window's `file-tree.ts` and the search with `find-files.ts` (shared with
   quick open), and loads `src/phone/file-colors.ts`, with CodeMirror, only by
   `import()` when a file opens. What each screen shows is worked out in
-  `src/phone/files-format.ts`, `files-tree.ts`, and `file-blocks.ts`, which unit
-  tests run. Rules are in [docs/phone.md](phone.md#issue-822-the-file-browser).
+  `src/phone/files-format.ts`, `files-tree.ts`, `file-blocks.ts`, and
+  `tree-blocks.ts` (which rows of the tree are drawn, as `file-blocks.ts` does for
+  lines; both take the pane's place from `use-viewport.ts`), which unit tests run.
+  The Diff button's lists are kept by `afterUncommitted` and `afterBase` in
+  `file-change-offer.ts`, which keep a list until its replacement answers. Rules are in [docs/phone.md](phone.md#issue-822-the-file-browser).
 - **Terminals (issue 450).** `createTerminalSessions` takes `onPart`, a
   second tap in `flush` that hears every part appended to a session's
   scrollback whether or not the window is `held`; only the window's

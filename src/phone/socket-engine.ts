@@ -2,6 +2,7 @@ import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
 import type { PhoneEngine, PhoneEngineMethod, PhoneEventName, PhoneEvents, PhoneSocketMethod } from "../shared/phone/methods";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
+import { type Clock, realClock } from "../shared/clock";
 import { readSidebarState } from "../shared/sidebar-state";
 import { type Channel, type SessionKeys, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
@@ -73,6 +74,8 @@ export interface SocketEngineOptions {
 	silenceMs?: number;
 	/** How often the silence is looked at. */
 	watchdogCheckMs?: number;
+	/** The time the engine reads and the timers it sets; the real one unless a test moves it by hand. */
+	clock?: Clock;
 }
 
 /** The longest the desktop may be silent: two beats and a half. */
@@ -99,11 +102,11 @@ export const writeUnknown = (cause: string) => `Timber did not say how it ended,
 interface Waiting {
 	done: (value: unknown) => void;
 	failed: (error: Error) => void;
-	timer: ReturnType<typeof setTimeout>;
+	timer: unknown;
 }
 
 export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
-	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000, readTimeoutMs = 60_000, writeTimeoutMs = WRITE_TIMEOUT_MS, silenceMs = SILENCE_MS, watchdogCheckMs = 5_000 } = options;
+	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000, readTimeoutMs = 60_000, writeTimeoutMs = WRITE_TIMEOUT_MS, silenceMs = SILENCE_MS, watchdogCheckMs = 5_000, clock = realClock } = options;
 	const socketUrl = `${origin.replace(/^http/, "ws")}${PHONE_SOCKET_PATH}`;
 	let connection: Connection = { state: "lost", replaced: false };
 	let socket: WebSocket | null = null;
@@ -134,7 +137,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 
 	function failAll(): void {
 		for (const [id, entry] of waiting) {
-			clearTimeout(entry.timer);
+			clock.clear(entry.timer);
 			entry.failed(new Lost(NOT_CONNECTED));
 			waiting.delete(id);
 		}
@@ -144,7 +147,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		lastId += 1;
 		const id = lastId;
 		return new Promise((done, failed) => {
-			const timer = setTimeout(() => {
+			const timer = clock.set(() => {
 				waiting.delete(id);
 				failed(new TimedOut("Timber did not answer in time."));
 			}, waitMs);
@@ -177,16 +180,16 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		let opened = false;
 		let settled = false;
 		let own: Channel | null = null;
-		let timer: ReturnType<typeof setTimeout> | undefined;
+		let timer: unknown;
 		// The desktop's silence (issue 867): when any frame last came, and whether a beat was ever heard.
-		let lastHeard = Date.now();
+		let lastHeard = clock.now();
 		let connectedAt = 0;
 		let beaten = false;
-		let watchdog: ReturnType<typeof setInterval> | undefined;
+		let watchdog: unknown;
 		return new Promise(resolve => {
 			// `own`: this socket was the engine's until a moment ago, as it is when its close is what settles the connection.
 			const settle = (next: Connection, own = false) => {
-				clearTimeout(timer);
+				clock.clear(timer);
 				if (socket === opening || own) change(next);
 				if (!settled) {
 					settled = true;
@@ -195,8 +198,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			};
 			// The desktop must answer hello, and then the ready frame, in time.
 			const awaitDesktop = () => {
-				clearTimeout(timer);
-				timer = setTimeout(() => {
+				clock.clear(timer);
+				timer = clock.set(() => {
 					if (settled) return;
 					settle({ state: "unreachable" });
 					opening.close();
@@ -236,9 +239,9 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 					case "ready":
 						if (!settled) {
 							settle({ state: "connected" });
-							connectedAt = Date.now();
-							watchdog = setInterval(() => {
-								const now = Date.now();
+							connectedAt = clock.now();
+							watchdog = clock.every(() => {
+								const now = clock.now();
 								// Without beats (an older desktop) the silence counts only once it could have been told.
 								if ((beaten || now - connectedAt >= silenceMs) && now - lastHeard >= silenceMs) giveUp();
 							}, watchdogCheckMs);
@@ -268,7 +271,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				const entry = waiting.get(message.id);
 				if (!entry) return;
 				waiting.delete(message.id);
-				clearTimeout(entry.timer);
+				clock.clear(entry.timer);
 				if ("error" in message) entry.failed(new Error(message.error));
 				else entry.done(message.result);
 			};
@@ -280,7 +283,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			};
 			opening.addEventListener("message", event => {
 				if (socket !== opening) return;
-				lastHeard = Date.now();
+				lastHeard = clock.now();
 				const text = String(event.data);
 				if (own === null) onWelcome(text);
 				else onFrame(own, text);
@@ -291,7 +294,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				awaitDesktop();
 			});
 			opening.addEventListener("close", event => {
-				clearInterval(watchdog);
+				clock.stop(watchdog);
 				// Whether this socket was the engine's: a connection that did not open must still say so, or it would stay "connecting" for ever (issue 867: nothing would try again).
 				const mine = socket === opening;
 				if (mine) {
@@ -361,6 +364,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		listWorktreeFiles: request => call("listWorktreeFiles", request, readTimeoutMs) as ReturnType<PhoneEngine["listWorktreeFiles"]>,
 		readWorktreeFile: request => call("readWorktreeFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readWorktreeFile"]>,
 		readImageFile: request => call("readImageFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readImageFile"]>,
+		// The text of the files (issue 915): `git grep` stops itself within 10 seconds; another phone's search stops this one, which answers "stopped".
+		searchWorktreeText: request => call("searchWorktreeText", request, readTimeoutMs) as ReturnType<PhoneEngine["searchWorktreeText"]>,
 		stageFiles: request => write("stageFiles", request) as ReturnType<PhoneEngine["stageFiles"]>,
 		unstageFiles: request => write("unstageFiles", request) as ReturnType<PhoneEngine["unstageFiles"]>,
 		commitStaged: request => write("commitStaged", request) as ReturnType<PhoneEngine["commitStaged"]>,

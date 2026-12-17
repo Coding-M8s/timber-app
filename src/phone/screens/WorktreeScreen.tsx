@@ -13,6 +13,10 @@ import { SESSION_CLOSED_NOTE, isRead, isUnread, sessionKindLabel, sessionStatus,
 import { TAB_LABELS } from "../../mainview/shell";
 import { closeTerminalLabel } from "../../mainview/terminal-format";
 import { useCloseSession } from "../use-close-session";
+import { fileSteps } from "../file-order";
+import type { RecentFilesView } from "../recent-files";
+import { useFileChange } from "../use-file-change";
+import { useFileIcons } from "../use-file-icons";
 import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
@@ -52,6 +56,8 @@ export interface WorktreeScreenProps {
 	pullRequests?: PullRequestList | undefined;
 	/** The tab to open on, when a row's pull request was pressed. Without it, Sessions. */
 	initialTab?: "pull-request" | undefined;
+	/** The files opened lately in each worktree, and a way to remember one (issue 915). Absent, none are kept. */
+	recentFiles?: RecentFilesView | undefined;
 }
 
 type Tab = "sessions" | "changes" | "files" | "pull-request";
@@ -65,20 +71,28 @@ type Tab = "sessions" | "changes" | "files" | "pull-request";
  * with a note.
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, pullRequests, initialTab } = props;
+	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, pullRequests, initialTab, recentFiles } = props;
 	const [tab, setTab] = useState<Tab>(initialTab ?? "sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick);
 	const { commit } = changes;
-	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick);
+	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick, recentFiles);
+	const icons = useFileIcons(tab === "files", appearance);
+	const fileChange = useFileChange(engine, repository.path, worktree.path, files.opened?.path ?? null, reloadTick);
+	const [diffOf, setDiffOf] = useState<string | null>(null);
+	// A diff opened from a file is forgotten with the file.
+	const fileOpen = files.opened !== null;
+	useEffect(() => {
+		if (!fileOpen) setDiffOf(null);
+	}, [fileOpen]);
 	const started = startedBy(onSession, open);
 	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
 
 	const branch = useBranchSheet();
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch: branch.open });
-	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, files, commit, started, onReload, pullRequests, pull }) : null;
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch: branch.open, fileChange, diffOf, setDiffOf });
+	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, files, icons, commit, started, onReload, pullRequests, pull }) : null;
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -106,17 +120,18 @@ function tabPanels(view: {
 	open: (id: string) => void;
 	changes: ReturnType<typeof useChanges>;
 	files: ReturnType<typeof useFiles>;
+	icons: ReturnType<typeof useFileIcons>;
 	commit: ReturnType<typeof useCommit>;
 	started: (session: TerminalSession) => void;
 	onReload: () => void;
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
 }): Record<Tab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, files, commit, started, onReload, pullRequests, pull } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, files, icons, commit, started, onReload, pullRequests, pull } = view;
 	return {
 		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} />,
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
-		files: <FilesPanel files={files} />,
+		files: <FilesPanel files={files} icons={icons} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 	};
 }
@@ -147,8 +162,12 @@ function screenOver(view: {
 	onChanges: boolean;
 	/** Open the Branch sheet, from the Terminal screen's header. */
 	onBranch: () => void;
+	/** The File screen's Diff button: the diff it offers, and the path of the file whose diff is open. */
+	fileChange: ReturnType<typeof useFileChange>;
+	diffOf: string | null;
+	setDiffOf: (path: string | null) => void;
 }): ReactNode {
-	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch } = view;
+	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch, fileChange, diffOf, setDiffOf } = view;
 	if (shownSession !== null) {
 		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={device} onBack={close} onBranch={onBranch} />;
 	}
@@ -159,13 +178,37 @@ function screenOver(view: {
 		};
 		return <CommitScreen engine={engine} repository={repository} worktree={worktree} read={commit.shown} status={status} onBack={commit.cancel} onCommitted={commit.committed} onChanged={changed} />;
 	}
-	if (files.opened !== null) {
-		return <FileScreen key={files.opened} engine={engine} repository={repository.path} worktree={worktree.path} path={files.opened} onBack={() => files.setOpened(null)} status={status} reloadTick={reloadTick} />;
-	}
+	if (files.opened !== null) return fileOver({ engine, repository, worktree, status, reloadTick, device, files, fileChange, diffOf, setDiffOf, opened: files.opened });
 	const { request, opened, setOpened } = changes;
 	if (opened === null) return null;
 	const listed = changes.read.result?.outcome === "read" ? changes.read.result.files : null;
 	return <DiffScreen key={`${opened.area}\0${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={request} target={opened} listed={listed} onBack={() => setOpened(null)} onStep={setOpened} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
+}
+
+/** The File screen, or the diff the Diff button opened over it (issue 915). */
+function fileOver(view: {
+	engine: PhoneEngine;
+	repository: Repository;
+	worktree: Worktree;
+	status: Status;
+	reloadTick: number;
+	device: TerminalDevice | undefined;
+	files: ReturnType<typeof useFiles>;
+	fileChange: ReturnType<typeof useFileChange>;
+	diffOf: string | null;
+	setDiffOf: (path: string | null) => void;
+	opened: NonNullable<ReturnType<typeof useFiles>["opened"]>;
+}): ReactNode {
+	const { engine, repository, worktree, status, reloadTick, device, files, fileChange, diffOf, setDiffOf, opened: file } = view;
+	const offer = fileChange.offer;
+	if (diffOf === file.path && offer !== null) {
+		const gone = () => {
+			setDiffOf(null);
+			fileChange.again();
+		};
+		return <DiffScreen key={`${offer.target.area}\0${offer.target.path}`} engine={engine} request={offer.list.request} target={offer.target} listed={offer.list.files} backLabel="Back to the file" onBack={() => setDiffOf(null)} onGone={gone} status={status} reloadTick={reloadTick} />;
+	}
+	return <FileScreen key={file.path} engine={engine} repository={repository.path} worktree={worktree.path} path={file.path} line={file.line} steps={fileSteps(file.order, file.path)} onStep={files.step} device={device} onDiff={offer === null ? undefined : () => setDiffOf(file.path)} changesRead={fileChange.settled} top={files.fileTop} onBack={files.close} status={status} reloadTick={reloadTick} />;
 }
 
 /** What a list was compared with: what its answer says, since Base can fall back, or what was asked for while there is none. */

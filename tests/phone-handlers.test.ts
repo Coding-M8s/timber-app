@@ -48,6 +48,7 @@ describe("the phone's handlers", () => {
 		files: { read: async request => (filesAsked.push(["read", request]), { outcome: "missing", path: request.path, message: "none" }), readImage: async request => (filesAsked.push(["image", request]), { outcome: "missing", path: request.path, message: "none" }) },
 		folders: { list: async request => (filesAsked.push(["folder", request]), { outcome: "listed", folder: request.folder, entries: [], more: 0 }) },
 		fileList: { list: async request => (filesAsked.push(["files", request]), { outcome: "listed", files: [], complete: true }) },
+		textSearch: { search: async request => (filesAsked.push(["text", request]), { outcome: "found", matches: [], cut: null }) },
 		listStartableAgents: async () => ["Claude"],
 		readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
 		worktrees: {
@@ -152,7 +153,8 @@ describe("the phone's handlers", () => {
 		expect(await handlers.listWorktreeFiles({ ...place, ignored: false })).toEqual({ outcome: "listed", files: [], complete: true });
 		expect(await handlers.readWorktreeFile({ ...place, path: "a.ts" })).toMatchObject({ outcome: "missing" });
 		expect(await handlers.readImageFile({ ...place, path: "a.png" })).toMatchObject({ outcome: "missing" });
-		expect(filesAsked.map(([name]) => name)).toEqual(["folder", "files", "read", "image"]);
+		expect(await handlers.searchWorktreeText({ ...place, query: "needle" })).toEqual({ outcome: "found", matches: [], cut: null });
+		expect(filesAsked.map(([name]) => name)).toEqual(["folder", "files", "read", "image", "text"]);
 		expect(filesAsked[3]).toEqual(["image", { ...place, path: "a.png" }]);
 	});
 

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { MAX_PHONE_IMAGE_BYTES } from "../src/shared/phone/files-params";
-import { fingerprint, git, realTimber } from "./support/timber";
+import { fingerprint, realTimber } from "./support/timber";
 import { browserPath } from "./support/browser";
-import { onScreen, pairWith, phone, primary, realHandlers, repositories, root, setUpPhonePage, showIgnoredFiles, startBridge } from "./support/phone-page";
+import { onScreen, phone, primary, realHandlers, root, setUpPhonePage, showIgnoredFiles } from "./support/phone-page";
+import { makeWorktree, openFiles, pageHeights, treePaths, treeRows } from "./support/phone-files";
 
 setUpPhonePage();
 
@@ -18,54 +19,6 @@ setUpPhonePage();
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 describe.skipIf(browserPath === null || realTimber === null)("the phone page's Files tab", () => {
-	let made = 0;
-
-	/** A new worktree of `sample` holding committed files, with `extra` files left untracked. */
-	async function makeWorktree(files: Record<string, string | Buffer>, extra: Record<string, string | Buffer> = {}): Promise<string> {
-		made += 1;
-		const path = join(root, "sample-worktrees", `files-${made}`);
-		git(primary, "worktree", "add", "-q", "-b", `files/${made}`, path);
-		const put = (all: Record<string, string | Buffer>) => {
-			for (const [name, content] of Object.entries(all)) {
-				mkdirSync(dirname(join(path, name)), { recursive: true });
-				writeFileSync(join(path, name), content);
-			}
-		};
-		put(files);
-		git(path, "add", ".");
-		git(path, "commit", "-q", "-m", "files");
-		put(extra);
-		await repositories.list();
-		return path;
-	}
-
-	/** Opens the phone on the worktree's Files tab. */
-	async function openFiles(worktree: string, options: Parameters<typeof startBridge>[0] = {}) {
-		const { link } = startBridge(options);
-		await pairWith(link());
-		await onScreen("workspace");
-		const row = `document.querySelector(${JSON.stringify(`button[data-path=${JSON.stringify(worktree)}]`)})`;
-		const deadline = Date.now() + 20_000;
-		while (!(await phone!.evaluate<boolean>(`Boolean(${row})`))) {
-			if (Date.now() > deadline) throw new Error("Never happened: the worktree showed");
-			await Bun.sleep(50);
-		}
-		await phone!.tap(`button[data-path=${JSON.stringify(worktree)}]`);
-		await onScreen("worktree");
-		await phone!.tap(".tabs .tab:nth-child(3)");
-		await phone!.until(`document.querySelector("[data-panel=files] button[data-tree-path]")`, "the tree was read");
-	}
-
-	const treeRows = () => phone!.evaluate<{ path: string; kind: string; ignored: boolean; expanded: string | null; left: number; height: number }[]>(
-		`[...document.querySelectorAll("[data-panel=files] button[data-tree-path]")].map(row => ({
-			path: row.dataset.treePath, kind: row.dataset.kind, ignored: row.dataset.ignored === "true", expanded: row.getAttribute("aria-expanded"),
-			left: parseFloat(getComputedStyle(row).paddingLeft), height: row.getBoundingClientRect().height,
-		}))`,
-	);
-	const treePaths = async () => (await treeRows()).map(row => row.path);
-	/** The page never scrolls: its document is the window's height, and the pane is what scrolls. */
-	const pageHeights = () => phone!.evaluate<[number, number]>(`[document.scrollingElement.scrollHeight, window.innerHeight]`);
-
 	test("shows the tree, opens folders, previews a colored file, and Back keeps what was open; the page never scrolls", async () => {
 		const worktree = await makeWorktree({
 			"README.md": "# Hello\n",

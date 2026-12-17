@@ -118,6 +118,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		// Each session row can be tapped and has a chevron (issue 450); the note that it could not is gone.
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-session]")].every(row => row.tagName === "BUTTON" && row.querySelector(".chevron"))`)).toBe(true);
 		// The desktop here has no saved agent, so the only note is the one that says none can start (issue 813).
+		await phone!.until(`document.querySelector(".note") !== null`, "the desktop answered which agents can start");
 		expect(await phone!.evaluate(`[...document.querySelectorAll(".note")].map(note => [note.dataset.note, note.textContent])`)).toEqual([["no-agent", NO_AGENT_FOUND]]);
 
 		await phone!.tap(`button[aria-label="Back to Workspace"]`);

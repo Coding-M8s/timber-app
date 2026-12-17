@@ -315,13 +315,19 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
 		await tap("[data-file-path]");
 		await phone!.until(`document.querySelector("[data-screen=diff] .diff-line")`, "the diff showed");
-		// The sample diffs hold no long line, so one is written into the first: what is measured is the pane's width.
-		await phone!.evaluate(`(() => { const line = document.querySelector(".diff-text"); line.textContent = "x".repeat(300); })()`);
+		// The sample diffs hold no long line, so a copy of the first is added to the pane with one: what is measured is the
+		// pane's width. A copy, since the page draws its own lines again when their colors arrive.
+		await phone!.evaluate(`(() => {
+			const line = document.querySelector(".diff-text").closest(".diff-line").cloneNode(true);
+			line.dataset.longLine = "true";
+			line.querySelector(".diff-text").textContent = "x".repeat(300);
+			document.querySelector(".diff-pane").append(line);
+		})()`);
 		const visible = () => phone!.evaluate<number>(`(() => {
 			const pane = document.querySelector(".diff-pane");
 			const edge = pane.getBoundingClientRect().right;
 			let best = 0;
-			for (const line of document.querySelectorAll(".diff-text")) {
+			for (const line of document.querySelectorAll("[data-long-line] .diff-text")) {
 				const node = line.firstChild;
 				if (!node || node.nodeType !== Node.TEXT_NODE) continue;
 				const range = document.createRange();

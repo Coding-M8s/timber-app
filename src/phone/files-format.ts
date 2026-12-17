@@ -1,4 +1,5 @@
 import { type QuickOpenRow, findFiles } from "../mainview/find-files";
+import { recentFirst } from "./recent-files";
 import type { FolderListing, WorktreeTree } from "../mainview/file-tree";
 import { MAX_PHONE_IMAGE_BYTES } from "../shared/phone/files-params";
 import type { ListedFile } from "../shared/worktree-file-list";
@@ -122,19 +123,44 @@ export interface SearchView {
 	failed: boolean;
 	/** A line under the rows: some files are not searched. */
 	note: string | null;
+	/** A heading over the rows, or null: "Recently opened" while nothing is typed. */
+	heading: string | null;
 }
 
 export const INCOMPLETE_LIST_NOTE = "Some files are not listed, so a file may be missing from these matches.";
 
-/** The matches for a search, or the line that stands in place of them. */
-export function searchView(list: FileListRead, text: string): SearchView {
+export const NO_RECENT_LINE = "Files you open show here.";
+export const RECENT_HEADING = "Recently opened";
+
+/** The recent files that are still listed, in the order they were opened. Before the list arrives, as they are. */
+function listedRecent(files: readonly ListedFile[] | null, recent: readonly string[]): QuickOpenRow[] {
+	const shown = files === null ? recent.map(path => ({ path, ignored: false })) : recentPaths(files, recent);
+	return findFiles(shown, "", shown.length);
+}
+
+function recentPaths(files: readonly ListedFile[], recent: readonly string[]): ListedFile[] {
+	const byPath = new Map(files.map(file => [file.path, file] as const));
+	return [...new Set(recent)].flatMap(path => byPath.get(path) ?? []);
+}
+
+/**
+ * What the search by name shows, or the line that stands in place of rows. With nothing typed: the recent files that
+ * are still listed, or a line that says where they will show. With text: the matches, the recent files first.
+ */
+export function searchView(list: FileListRead, text: string, recent: readonly string[] = []): SearchView {
 	const note = list.files !== null && !list.complete ? INCOMPLETE_LIST_NOTE : null;
-	if (list.files === null) {
-		return { rows: [], line: list.problem ?? "Listing the files…", failed: list.problem !== null, note: null };
+	if (text.trim() === "") {
+		const rows = listedRecent(list.files, recent);
+		return rows.length === 0
+			? { rows, line: NO_RECENT_LINE, failed: false, note: null, heading: null }
+			: { rows, line: null, failed: false, note: null, heading: RECENT_HEADING };
 	}
-	const rows = findFiles(list.files, text, SEARCH_LIMIT);
-	if (rows.length === 0) return { rows, line: `No files match "${text.trim()}".`, failed: false, note };
-	return { rows, line: null, failed: false, note };
+	if (list.files === null) {
+		return { rows: [], line: list.problem ?? "Listing the files…", failed: list.problem !== null, note: null, heading: null };
+	}
+	const rows = recentFirst(list.files, recent, text, SEARCH_LIMIT);
+	if (rows.length === 0) return { rows, line: `No files match "${text.trim()}".`, failed: false, note, heading: null };
+	return { rows, line: null, failed: false, note, heading: null };
 }
 
 /** What stands in place of the tree while the worktree's own folder has no entries to draw: reading it, or why it could not be read. Null once there are entries. */

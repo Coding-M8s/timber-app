@@ -552,6 +552,11 @@ const worktreeFileList = createWorktreeFileList({ findRepository: path => reposi
 const worktreeTextSearch = createWorktreeTextSearch({
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 });
+// The phones' own text search, the same finders. An instance runs one search at a time and a new search stops the one before, so a phone
+// sharing the window's instance would stop the window's search (and the window would stop a phone's): phones get their own (issue 915).
+const phoneTextSearch = createWorktreeTextSearch({
+	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+});
 // Who last changed the line the editor's cursor is on, from `git blame` on the editor's text (see ./line-blame.ts).
 const lineBlame = createLineBlame({
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
@@ -1510,6 +1515,7 @@ function startPhoneBridgeNow(): void {
 			files: worktreeFiles,
 			folders: worktreeFolders,
 			fileList: worktreeFileList,
+			textSearch: phoneTextSearch,
 			listRepositoryGroups: () => repositories.listGroups(),
 			readPullRequests: repository => pullRequests.read(repository),
 			readPullRequestComments: request => pullRequestComments.read(request),

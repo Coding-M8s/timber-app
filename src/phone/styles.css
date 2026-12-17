@@ -1733,11 +1733,24 @@ button {
 	min-height: 0;
 }
 
+/* The field, and under it the bar over the tree or the choice of the search: one block that does not scroll away. */
+.files-top {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+/* The panel's own scrolling column: its rows' offsets are counted from it. */
+.files-panel .scroller {
+	position: relative;
+}
+
 .file-search {
 	position: relative;
-	flex: none;
+	flex: 1 1 auto;
 	padding: 8px 16px;
-	border-bottom: 1px solid var(--line);
 	background: var(--surface);
 }
 
@@ -1767,8 +1780,95 @@ button {
 	font-size: 22px;
 }
 
+/* Over the tree: Up, the folder in sight (its end stays visible when the path is long), and Fold all. */
+.tree-bar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 44px;
+	padding: 0 8px;
+}
+
+.tree-bar-button {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border: none;
+	background: transparent;
+	color: var(--text);
+}
+
+.tree-bar-button .chevron {
+	color: inherit;
+}
+
+.tree-bar-button:disabled {
+	color: var(--text-3);
+	opacity: 0.5;
+}
+
+.tree-bar-path {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-2);
+	/* Right to left puts the cut, and its ellipsis, at the start; the path inside is read left to right. */
+	direction: rtl;
+	text-align: left;
+}
+
+/* Names or Text, and Whole word, in place of the bar while the search is open. */
+.find-choice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 16px 8px;
+}
+
+.find-modes {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.find-whole {
+	flex: none;
+	padding: 0 14px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+}
+
+.find-whole[aria-pressed="true"] {
+	border-color: var(--text-3);
+}
+
+.list-heading {
+	margin: 0;
+	padding: 12px 20px 6px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-3);
+}
+
+/* An icon before a name, and the blank box of the same size that stands in for it. */
+.row-icon {
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+
 .tree-row {
 	position: relative;
+	box-sizing: border-box;
+	height: 44px;
 	min-height: 44px;
 	gap: 6px;
 	padding-top: 4px;
@@ -1809,6 +1909,10 @@ button {
 }
 
 .tree-note {
+	display: flex;
+	align-items: center;
+	margin: 0;
+	min-height: 44px;
 	padding-top: 6px;
 	padding-bottom: 6px;
 	padding-left: var(--tree-indent);
@@ -1816,6 +1920,54 @@ button {
 
 .match-row {
 	min-height: 52px;
+}
+
+/* Text results: a header per file, then a row per matching line. */
+.text-count {
+	margin: 0;
+	padding: 12px 20px 6px;
+}
+
+.text-file {
+	min-height: 52px;
+	background: var(--bg-raised);
+}
+
+.text-count-badge {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.text-line {
+	min-height: 44px;
+	gap: 10px;
+	padding-top: 4px;
+	padding-bottom: 4px;
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.text-line-no {
+	flex: none;
+	min-width: 4ch;
+	text-align: right;
+	color: var(--text-3);
+}
+
+.text-line-text {
+	min-width: 0;
+	flex-grow: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.text-line-text mark {
+	border-radius: 2px;
+	background: color-mix(in srgb, var(--modified) 40%, transparent);
+	color: inherit;
 }
 
 /*
@@ -1863,6 +2015,54 @@ button {
 .file-code {
 	display: block;
 	padding-right: 16px;
+}
+
+/* The line a search result opened the file at. */
+.file-line[data-target-line="true"] {
+	background: var(--fill-selected);
+}
+
+.file-line[data-target-line="true"] .file-no {
+	background: var(--fill-selected);
+}
+
+/* The File screen's second header line: Copy path, Diff, and Previous and Next. */
+.file-actions {
+	display: flex;
+	flex-basis: 100%;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 4px;
+}
+
+.file-actions .diff-nav {
+	flex-basis: auto;
+}
+
+.file-copy-note {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	font-size: 13px;
+	color: var(--text-2);
+}
+
+.file-action {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	min-width: 44px;
+	height: 44px;
+	border: none;
+	background: transparent;
+	color: var(--text);
+}
+
+.file-action-text {
+	padding: 0 8px;
+	font-size: 14px;
 }
 
 /* A notice takes the page's own font, as the diff's does. */
@@ -3265,14 +3465,42 @@ select.field-input {
 		padding-right: calc(var(--safe-right) + 20px);
 	}
 
-	/* Files: the tree's indent and the search field start beside the notch, and so do a file's line numbers. */
+	/* Files: the field and the bar share one line, so the list keeps room; both start beside the notch, and so do a file's line numbers. */
+	.files-top {
+		flex-direction: row;
+		align-items: center;
+	}
+
 	.file-search {
-		padding: 4px calc(var(--safe-right) + 16px) 4px calc(var(--safe-left) + 16px);
+		flex: 1 1 50%;
+		min-width: 0;
+		padding: 4px 8px 4px calc(var(--safe-left) + 16px);
+	}
+
+	.tree-bar,
+	.find-choice {
+		flex: 1 1 50%;
+		min-width: 0;
+		padding: 0 calc(var(--safe-right) + 8px) 0 0;
+	}
+
+	.find-choice {
+		padding-bottom: 0;
 	}
 
 	.file-search-clear {
 		top: 4px;
-		right: calc(var(--safe-right) + 16px);
+		right: 8px;
+	}
+
+	/* The File screen's buttons and steps share the header's one line. */
+	.file-actions {
+		order: 1;
+		flex-basis: auto;
+	}
+
+	.file-copy-note {
+		flex: 0 1 auto;
 	}
 
 	.tree-row,

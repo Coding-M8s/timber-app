@@ -322,7 +322,11 @@ Issue 822 adds five reads for the file browser: `listWorktreeFolder`,
 `readShowIgnoredFiles`. They are the window's own calls, taken only in the
 shapes of `src/shared/phone/files-params.ts`. The window's other file calls
 are not on the list: `readFileOutside`, `readFileStamp`, `writeWorktreeFile`,
-`createWorktreeFile`, and `searchWorktreeText`.
+and `createWorktreeFile`. Issue 915 puts `searchWorktreeText` on the list, a
+read in the shape of `readTextSearchParams` (repository, worktree, a `query`
+that `textQueryProblem` accepts, and an optional boolean `wholeWord`, a fresh
+object with those keys only), run on a search instance of the phone's own (see
+[Issue 915](#issue-915-finding-a-file)); the others are still not on it.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -2151,8 +2155,8 @@ one, the x, the sheet, Cancel, the back gesture, and the x's size),
 ## Issue 822: the file browser
 
 The Worktree screen has a Files tab, between Changes and Pull request. It
-shows a read-only tree of the worktree's folder, a search by file name, and a
-preview of each file. It writes nothing. The preview is a separate component,
+shows a read-only tree of the worktree's folder, a search (by file name, and by
+text since issue 915), and a preview of each file. It writes nothing. The preview is a separate component,
 `FilePreview` in `src/phone/screens/FilePreview.tsx`, that takes the answer of
 a read and never the engine, so the editor of issue 823 can use it as its read
 view.
@@ -2170,6 +2174,7 @@ view.
   repository is in the app's list, that Timber lists the worktree, that its
   folder is there, and that the path and every link on the way stay inside it.
   The page asks for the four file reads with the 60 second read timeout.
+  (Issue 915 adds a sixth, the text search: see its section.)
 - **A phone cannot read outside the worktree.** The reader of each call
   (`src/shared/phone/files-params.ts`) answers a fresh object with exactly
   the keys it knows, so an extra key never reaches the main process. It
@@ -2207,7 +2212,7 @@ view.
   Text keeps the window's 1 MB and 20,000 lines. A folder keeps the window's
   1,000 entries and says "n more not shown".
 - **The tree** is the window's own model (`src/mainview/file-tree.ts`): a
-  chevron for a folder that turns when it is open, a row at least 44px tall
+  chevron for a folder that turns when it is open, a full-width row 44px tall
   indented by level, and the notes "Reading", the reason a read failed,
   "Empty", and "n more not shown". Folders are read when opened, one at a
   time. The search matches names as quick open does (`findFiles`, moved to
@@ -2215,15 +2220,15 @@ view.
   store): at most 50 rows with the name, the folder, and an "ignored" mark. The
   list of every file is read when the search is first used, not when the tab
   opens, and again with each refresh after that.
-- **State is kept.** Open folders, the search text, and the scroll position
-  live in `useFiles` (`src/phone/use-files.ts`), held by the Worktree screen,
+- **State is kept.** Open folders, the search text, the search's choice, and
+  the scroll place of each list live in `useFiles` (`src/phone/use-files.ts`), held by the Worktree screen,
   so they survive opening a file and coming back and switching tabs; leaving
   the worktree forgets them. A pull down, a reconnect, and showing the tab read
   the open folders again, one at a time since the bridge answers 8 reads at
   once. A failed read keeps the entries on screen and says why. An answer to a
   read that a newer one replaced, or to a folder closed meanwhile, is dropped.
 - **The File screen** has a header with "Back to Files", the path, "Read-only",
-  and the connection. A file that is a picture is read again with
+  the connection, and, since issue 915, Copy path, Diff, and Previous and Next. A file that is a picture is read again with
   `readImageFile` and drawn as an `<img>` from its bytes with its kind and
   size. Text shows with line numbers. A file that is not shown says why in the
   phone's own sentences (`src/phone/files-format.ts`): binary, too large with
@@ -2253,9 +2258,137 @@ view.
   tree, the list, and an open file are read again when the tab shows, on a pull
   down, and when the workspace is read again (a reconnect, or a change the
   desktop reports for the repository).
-- **The demo** answers the five calls from the mock engine's sample worktree:
+- **The demo** answers the calls from the mock engine's sample worktree:
   folders with an ignored `node_modules`, a long TypeScript file to color,
   Markdown, and pictures (a PNG and an SVG). A binary file is not in the sample.
+
+## Issue 915: finding a file
+
+The Files tab is as easy with a thumb as the desktop's Files view: the desktop's
+icons, a bar over the tree, a search by name with the files opened lately first,
+a search of the text of every file, and a File screen that steps through a list,
+copies its path, and goes to its diff.
+
+- **Icons.** `iconFor` (`src/mainview/file-icons.ts`) carries a large JSON, so the
+  page reaches it only through `import()` when the Files tab first shows
+  (`useFileIcons` in `src/phone/use-file-icons.ts`), as it does the colors of a
+  file. Until it has loaded, or if it could not (it is tried again when the tab
+  next shows), a row draws a blank box of the same size. The icons are the same
+  SVG files the desktop's `FileIcon` draws, copied into the phone page's build at
+  `/assets/material-icons/` by the plugin in `vite.file-icons.ts` (the dev server
+  serves them too, so the demo has them); the bridge sends them with a one day
+  cache header. Light or dark follows the page's choice. A link is drawn as a file,
+  as the desktop's panel does.
+- **The tree** has full-width 44px rows (memoized) and draws only the rows near the
+  screen, as the File screen does its lines (`src/phone/tree-blocks.ts`, the blocks
+  of `file-blocks.ts` for rows). The rows are cut into blocks of 50; the blocks the
+  view touches and one on each side are drawn, and a stretch of blocks far away is
+  one placeholder of its rows times 44px, so the scroll height and the place are
+  those of the whole tree. A block that holds a note (a note can wrap and be taller)
+  is always drawn, so every placeholder's height is exact. The row with keyboard
+  focus stays drawn. A row keeps its key (its path) in whichever block it falls, so
+  opening a folder draws only the rows that are new. The place of a list is put
+  back before the first paint with the rows there drawn at once (`useViewport` in
+  `src/phone/use-viewport.ts`, measured again right after the place is set), and Up
+  brings the folded folder's row into view from its index, drawn or not. The
+  position of a row is its index times 44, so notes taller than 44px above it make
+  the real place a little lower than the one worked out; the block on each side
+  covers that. A screen reader gets the rows drawn, each a button with its name and,
+  for a folder, `aria-expanded`; the placeholders are hidden from it. There is a bar that does not
+  scroll: Up, the path of the folder in sight, and Fold all. Up folds the folder in
+  sight (only an open one: it never opens a closed folder, and the folder in sight is worked out again when the rows change), keeps its row in view, and makes its parent the folder in sight; Fold all
+  closes every folder and goes to the top. Each is disabled when it has nothing to do.
+- **Finding.** Focusing the field opens the search, a state and not focus, so a tap
+  on a row is not lost to a blur. The "×" clears the text and closes the search in
+  one tap. Names | Text takes the bar's place; Text adds Whole word. By name with
+  nothing typed: "Recently opened". With text: the recent matches first, then
+  `findFiles`, at most 50, computed under a deferred copy of the text. The list of
+  every file is read on entering the search and with each refresh. Text: 300 ms
+  after the typing pauses the query is sent exactly as typed, when it is a query
+  at all; only the newest search's answer counts; the old rows stay while a newer
+  search runs; an answer of "stopped" for the newest search is asked once more,
+  then the page says it was interrupted; a pull down searches again, quietly.
+- **`searchWorktreeText` and the allowlist.** The call is on the phone's list
+  (`src/shared/phone/methods.ts`, `writes: false`), in the shape of
+  `readTextSearchParams`. A revoked phone is refused it like every call, and
+  `tests/phone-files-params.test.ts` and `tests/phone-bridge.test.ts` check bad
+  input and revocation. The window's own search runs one search at a time, and a new
+  one stops the one before. A phone therefore gets a `createWorktreeTextSearch`
+  instance of its own (`textSearch` in `src/bun/phone-handlers.ts`), so a phone
+  never stops the window's search. The phones share that one instance: **two
+  phones can stop each other's search**, which then answers "stopped" and the page
+  asks once more. The phone sends no stop call; a search left behind ends by
+  itself within 10 seconds (`TEXT_SEARCH_MILLISECONDS`). The search reads what Git
+  lists plus untracked files: **ignored files' text is not searched** (as on the
+  desktop). It answers at most 500 matching lines, a line cut to 240 characters
+  around its first match, a query of at most 1,000 characters, and the page asks
+  with the 60 second read timeout.
+- **Recent files** are the paths of files opened on the File screen (stepping
+  counts), by worktree path, newest first: 20 files per worktree and 20 worktrees.
+  They are saved on this phone only, in `localStorage` under
+  `timber-phone-recent-files` (`src/phone/recent-files.ts`), nothing is sent to the
+  desktop, and in the demo they are kept in memory only. They are cleared when the
+  desktop is forgotten (Disconnect, a revoked phone, a removed phone), as the
+  folded repositories are. A recent file that is no longer listed is not shown.
+- **Opening and going back.** A file opens from the tree, the name matches, the
+  recent files, or the text results, and Previous and Next step through the files
+  of that list as it was drawn when the file opened (the tree's visible files, the
+  matches, or the results' files, each at its first matching line). The tree, the
+  names, and the text results each keep their own scroll place, put back when the
+  list shows again; a changed query starts its results at the top. Back returns to
+  the same list, text, choice, and place. A text result opens the file with its
+  line in the middle of the pane and tinted. Back from the file's diff puts the
+  pane where it was scrolled to, a place of 0 as well, over the centering, and the
+  line keeps its tint. In a text result's row, a match that starts more than 24
+  characters into its line has the front of the line cut, so the row (one line,
+  with an ellipsis) starts with "…" and 12 characters before the match
+  (`bringMatchIn` in `src/phone/text-results.ts`), never inside a surrogate pair.
+- **Copy path** copies the path relative to the worktree, inside the tap, through
+  the phone's clipboard (issue 810), and says "Path copied" or "The path could not
+  be copied." for a moment. **Diff** is drawn when the file is among the
+  uncommitted changes, or, when it is not, among those since the base; both lists
+  are read quietly when a file opens (`src/phone/use-file-change.ts`), kept while
+  stepping, read again with the workspace, and the file never waits for them. A list
+  read before stays until its replacement answers, and a read that fails keeps what
+  was read before (`afterUncommitted` and `afterBase` in
+  `src/phone/file-change-offer.ts`), so reading again does not make the button
+  vanish and come back, nor an open diff drop back to the file. A file
+  with both staged and unstaged changes opens its staged entry only (the first in
+  the list's order); the Changes tab is where the other part is. A file
+  whose entry is a deletion has none. The diff opens over the file, labelled "Back
+  to the file", with no stepper, and Back returns to the file where it was scrolled to.
+- **Limits.** 50 name matches, 500 text matches, 20,000 listed files (the search by
+  name is over that list), 1,000 entries a folder, files up to 1 MB and 20,000 lines
+  shown. Rows and results are 44px; the page never scrolls.
+- **Measurements.** `bun scripts/measure-phone-files.ts` makes a temporary
+  repository of exactly 20,000 files in 20 folders of 1,000, serves it through the
+  real bridge, and prints the numbers and what each measures; it asserts nothing,
+  and no test checks speed. On an AMD Ryzen 7 7840U (`lscpu` model name "AMD Ryzen 7
+  7840U w/ Radeon 780M Graphics"), 16 threads, in **headless Chrome on a desktop
+  computer, not a phone** (a phone is slower), three runs gave these medians, with
+  the range in brackets. Opening a folder of 1,000 entries with 5,021 rows already
+  in the tree (100 row nodes in the page): 298 ms from the tap to two frames after
+  its rows were drawn (249 to 464 ms), 253 ms of it the desktop side listing the
+  folder (201 to 406 ms), so the page itself took about 45 ms. Scrolling through
+  6,021 rows (441 frames, 600 px a frame): a longest gap between frames of 21 ms
+  (21 to 28 ms). A typed letter to the matches by name over 20,000 files: 240 ms
+  for the first letter (237 to 309 ms, it includes the first use of the list), then 30
+  ms (20 to 60 ms) and 28 ms (24 to 43 ms). A text search over 20,000 files: 528
+  ms from the last letter typed to the result drawn (468 to 588 ms), 300 ms of it the
+  pause before the search is sent. Before the tree drew only the rows near the
+  screen, with every row a node, the first two measures were 1,305 ms and 284 ms
+  (one run, on the same machine). The folder's listing is the larger part of an
+  open: Git's `check-ignore` over 1,000 paths took 0.4 to 0.7 s in a repository of
+  20,000 tracked files in a separate trial (13 ms for 20 paths); it is the desktop's
+  folder read of issue 822 and not the phone page, and is not changed here. The
+  numbers move with what else the computer is doing: an earlier set of three runs
+  on a busier machine had an open of 765 ms (660 to 1,053 ms) and a longest gap of
+  35 ms (28 to 63 ms). What the tests check is deterministic: a tree of a few hundred
+  rows holds a bounded number of row nodes with the whole scroll height, scrolling to
+  the end draws the last row, and the page does not scroll
+  (`tests/phone-files-search-browser.test.ts`); that 20,000 rows draw a bounded count
+  whose heights add up is checked on the pure plan (`tests/phone-tree-blocks.test.ts`).
+- **Not checked on a real phone.** Everything above ran in headless Chrome.
 
 ## Notifications (issue 460)
 

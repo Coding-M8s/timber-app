@@ -36,6 +36,12 @@ export interface PhonePlatform {
 		set(value: string): void;
 		clear(): void;
 	};
+	/** The files opened lately in each worktree, as `src/phone/recent-files.ts` writes them, or null when none is kept (issue 915). */
+	recentFiles: {
+		get(): string | null;
+		set(value: string): void;
+		clear(): void;
+	};
 	notify(title: string, body: string): void;
 	vibrate(milliseconds: number): void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
@@ -119,6 +125,7 @@ const SECRET_KEY = "timber-phone-desktop";
 const OLD_SECRET_KEY = "timber-phone-token";
 const APPEARANCE_KEY = "timber-phone-appearance";
 const FOLDED_KEY = "timber-phone-folded";
+const RECENT_FILES_KEY = "timber-phone-recent-files";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
@@ -165,16 +172,8 @@ export function browserPlatform(): PhonePlatform {
 		},
 		appearance: kept(storage, APPEARANCE_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
-		folded: {
-			...kept(storage, FOLDED_KEY),
-			clear() {
-				try {
-					storage()?.removeItem(FOLDED_KEY);
-				} catch {
-					// Nothing was kept.
-				}
-			},
-		},
+		folded: keptAndCleared(storage, FOLDED_KEY),
+		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),
 		notify(title, body) {
@@ -204,6 +203,20 @@ function kept(storage: () => Storage | null, key: string): { get(): string | nul
 				storage()?.setItem(key, value);
 			} catch {
 				// Kept for this visit only.
+			}
+		},
+	};
+}
+
+/** A kept value that can also be forgotten, as a phone forgets what it kept of a desktop. */
+function keptAndCleared(storage: () => Storage | null, key: string): { get(): string | null; set(value: string): void; clear(): void } {
+	return {
+		...kept(storage, key),
+		clear() {
+			try {
+				storage()?.removeItem(key);
+			} catch {
+				// Nothing was kept.
 			}
 		},
 	};
