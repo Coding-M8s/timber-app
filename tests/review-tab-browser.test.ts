@@ -92,7 +92,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		// Timber named the person, so their own decisions are known after a restart too.
 		expect(await page.evaluate(`${STORE}.getState().layout.reviewLogins["/work/timber"]`)).toBe("octo-sam");
 
-		// Other, with what to do instead, waits for Save.
+		// Other, with what to do instead, is saved with Save too; leaving the note saves it as well (tests/review-saves-browser.test.ts).
 		await page.click(await choice("No test for a slow remote", "Other"));
 		await page.click(await mark(`${CARD("No test for a slow remote")}.querySelector("textarea")`, "note"));
 		await page.type("-x first, then the test");

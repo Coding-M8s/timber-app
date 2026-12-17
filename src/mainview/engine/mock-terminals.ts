@@ -66,7 +66,8 @@ export interface TerminalControls {
 	/**
 	 * Act out the person quitting the app or closing its window. As the main
 	 * process does, the interface is asked only while a terminal runs or a
-	 * file has unsaved edits.
+	 * file has unsaved edits (or review text or a decision is not saved yet,
+	 * counted with them).
 	 * Answers whether the app quit right away.
 	 */
 	requestQuit(): boolean;

@@ -4079,6 +4079,18 @@ its Bitbucket pull requests.
   holding, and scrolls to. The mock engine acts out a review with two
   rounds, other viewers, and failed pushes in
   `src/mainview/engine/mock-review-artifacts.ts`.
+  A note for Other or an answer is typed into `useTypedText`
+  (`src/mainview/components/review-typed-text.ts`, issue 951): the text
+  stays in the card, and `decisionOnLeave` decides what leaving the
+  field's group runs, on a blur outside it, a press inside it that leaves
+  focus outside it, or the card going away. While text is typed and not
+  saved, the card holds it in the store with `holdReviewText`, counted in
+  `AppState.reviewTextHeld`; `leaveText` saves every held text before
+  `showRound` and when the main process asks about quitting. The quit
+  question then says what is still being saved or was not saved, and
+  quits by itself once nothing is left and no session would end.
+  The `ReviewPanel` is keyed by worktree, so a card never carries text
+  from one worktree's review to another's.
   The tab's text size (issue 663) is the `reviewTextSize` preference
   (`src/shared/review-text-size.ts`: 0.8 to 1.5, to two decimals, and 1
   for a saved value outside that or not a number). `ReportTab` in
@@ -7626,9 +7638,10 @@ edited and saved in a small editor.
   forced colors keep it, beside `.session-name` rather than in it, hidden
   from assistive technology, which hears "(unsaved)" instead. The store tells the
   main process how many files hold unsaved edits (`reportUnsavedFiles`, the
-  `unsavedFiles` message); the quit guard asks while that is above zero as it
-  does while sessions run, and Restart now and restarting into an update ask
-  in the window.
+  `unsavedFiles` message), counted with the Review tab's text and decisions
+  not saved yet (issue 951, `unsavedReview`); the quit guard asks while that
+  is above zero as it does while sessions run, and Restart now and
+  restarting into an update ask in the window, from the files alone.
 - **Keeping up with the disk.** There is no Read again: the file of each
   file tab of the selected worktree that shows, as its shown tab or in any
   pane, is checked while the window and the Workspace tab show, at once

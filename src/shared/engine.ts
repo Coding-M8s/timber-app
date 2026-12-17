@@ -1483,9 +1483,11 @@ export interface Engine {
 	/** Hear when an entry of a watched folder was made, changed, or removed. Returns a function that stops listening. */
 	onWorktreeFolderChanged(listener: (change: WorktreeFolderChange) => void): () => void;
 	/**
-	 * How many files the window holds unsaved edits of. While there are any,
-	 * quitting or closing the window asks first, as while sessions run (see
-	 * `onQuitRequested`). Safe to call with the same number again.
+	 * How many files the window holds unsaved edits of, counted with the
+	 * Review tab's text typed and not saved and its decisions still being
+	 * saved (issue 951). While there are any, quitting or closing the window
+	 * asks first, as while sessions run (see `onQuitRequested`). Safe to call
+	 * with the same number again.
 	 */
 	reportUnsavedFiles(count: number): void;
 	/**

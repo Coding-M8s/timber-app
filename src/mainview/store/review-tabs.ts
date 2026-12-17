@@ -72,6 +72,14 @@ export interface ReviewTabs {
 	 * current one fails.
 	 */
 	reveal(repository: string, worktreeId: string, path: string, branch: string, background: boolean): Promise<void>;
+	/**
+	 * A field of a worktree's Review tab holds text typed and not saved yet
+	 * (issue 951): `leave` saves it, as leaving the field does. Answers the
+	 * release, for once the text is saved or dropped.
+	 */
+	holdText(worktreeId: string, leave: () => void): () => void;
+	/** Save the typed text the fields of one worktree, or of every one, hold: before another round shows, and before quitting. */
+	leaveText(worktreeId?: string): void;
 }
 
 const emptyTab = (repository: string, path: string, branch: string): ReviewTab => ({ repository, path, branch, record: null, problem: null, syncing: false, syncFailure: null, syncedAt: null, round: null, pending: {} });
@@ -103,6 +111,26 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	 * a read the selection started may take the place of reveal's own.
 	 */
 	const revealing = new Set<string>();
+
+	/** The fields holding typed text, by worktree, each with what saves it. */
+	const held = new Map<string, Set<() => void>>();
+	const countHeld = () => update({ reviewTextHeld: [...held.values()].reduce((count, leaves) => count + leaves.size, 0) });
+
+	function holdText(worktreeId: string, leave: () => void): () => void {
+		const leaves = held.get(worktreeId) ?? new Set();
+		held.set(worktreeId, leaves.add(leave));
+		countHeld();
+		return () => {
+			if (!leaves.delete(leave)) return;
+			if (leaves.size === 0 && held.get(worktreeId) === leaves) held.delete(worktreeId);
+			countHeld();
+		};
+	}
+
+	function leaveText(worktreeId?: string): void {
+		const leaves = worktreeId === undefined ? [...held.values()].flatMap(set => [...set]) : [...held.get(worktreeId) ?? []];
+		for (const leave of leaves) leave();
+	}
 
 	const tab = (worktreeId: string): ReviewTab | undefined => state().reviewTabs[worktreeId];
 	const change = (worktreeId: string, patch: Partial<ReviewTab>) => {
@@ -252,6 +280,8 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		const current = tab(worktreeId);
 		const record = current?.record;
 		if (!current || !record?.commit || !record.rounds.includes(round)) return;
+		// Text typed on the latest round is saved before an older one, which takes no decisions, shows.
+		leaveText(worktreeId);
 		if (round === record.round) {
 			change(worktreeId, { round: null });
 			return;
@@ -279,6 +309,8 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	}
 
 	return {
+		holdText,
+		leaveText,
 		async look(repository, worktreeId, path, branch, background) {
 			if (state().reviewUnsupported) return;
 			if (branch === null) {

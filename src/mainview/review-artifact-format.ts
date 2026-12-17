@@ -255,3 +255,45 @@ export function decisionsMessageFor(state: AppState, worktreeId: string): string
 	const { mine, others } = splitDecisions(record.decisions, login);
 	return buildDecisionsMessage({ record, review: record.review, mine, others, pending: tab.pending });
 }
+
+/**
+ * What leaving a note or an answer runs (issue 951): the decision the typed
+ * text makes, or null when there is nothing to save. Empty text saves
+ * nothing, as Timber takes no empty note or answer, and text that is what
+ * is saved already runs nothing again.
+ */
+export function decisionOnLeave(typed: ReportDecision, saved: ReportDecision | null): ReportDecision | null {
+	const text = typed.kind === "finding" ? typed.note ?? "" : typed.answer;
+	if (text.trim() === "") return null;
+	return saved !== null && sameDecision(typed, saved) ? null : typed;
+}
+
+/** The person's saved pick on a finding as a decision, to compare typed text with, or null with none. */
+export function savedPick(slug: string, saved: { pick: string | null; note: string | null }): ReportDecision | null {
+	return saved.pick === null ? null : { kind: "finding", slug, pick: saved.pick, note: saved.note };
+}
+
+/** What quitting would lose in the Review tab (issue 951): decisions still being saved, decisions Timber did not save, and fields holding text typed and not saved. */
+export interface UnsavedReview {
+	saving: number;
+	failed: number;
+	typed: number;
+}
+
+/** What quitting would lose in the Review tab: quitting asks while any of it is above none. */
+export function unsavedReview(state: Pick<AppState, "reviewTabs" | "reviewTextHeld">): UnsavedReview {
+	const pending = Object.values(state.reviewTabs).flatMap(tab => Object.values(tab.pending));
+	return { saving: pending.filter(entry => entry.state === "saving").length, failed: pending.filter(entry => entry.state === "failed").length, typed: state.reviewTextHeld };
+}
+
+/** How many things quitting would lose in the Review tab. */
+export const unsavedReviewCount = (unsaved: UnsavedReview): number => unsaved.saving + unsaved.failed + unsaved.typed;
+
+/** The quit question's line about the Review tab, or null when nothing there would be lost. */
+export function describeUnsavedReview({ saving, failed, typed }: UnsavedReview): string | null {
+	const parts: string[] = [];
+	if (saving > 0) parts.push(saving === 1 ? "A review decision is still being saved, and quitting now may lose it." : `${saving} review decisions are still being saved, and quitting now may lose them.`);
+	if (failed > 0) parts.push(failed === 1 ? "A review decision was not saved, and will be lost." : `${failed} review decisions were not saved, and will be lost.`);
+	if (typed > 0) parts.push(typed === 1 ? "A review note is not saved, and will be lost." : `${typed} review notes are not saved, and will be lost.`);
+	return parts.length === 0 ? null : parts.join(" ");
+}

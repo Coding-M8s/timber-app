@@ -296,8 +296,10 @@ export function afterSave(view: FileView, answer: WorktreeFileWriteResult): File
  * The question before quitting: about the sessions that still run, as the
  * main process counted them, and the files with unsaved edits in the window.
  */
-export function describeQuitQuestion(live: number, unsavedPaths: readonly string[], kept = 0): { title: string; text: string; stay: string } {
-	const unsaved = describeUnsavedFiles(unsavedPaths);
+export function describeQuitQuestion(live: number, unsavedPaths: readonly string[], kept = 0, review: string | null = null): { title: string; text: string; stay: string } {
+	const files = describeUnsavedFiles(unsavedPaths);
+	// The Review tab's line (issue 951), from describeUnsavedReview, follows the files'.
+	const unsaved = files === null ? review : review === null ? files : `${files} ${review}`;
 	const keeps = describeKeptRunning(kept);
 	if (live <= 0) {
 		const text = [unsaved, keeps === "" ? null : keeps].filter(part => part !== null).join(" ");

@@ -148,6 +148,7 @@ import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { DiscardResult } from "../../shared/discard-files";
 import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount, shownTextForGit } from "../file-view-format";
+import { unsavedReview, unsavedReviewCount } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
@@ -1029,6 +1030,11 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	decideReview(worktreeId: string, decision: ReportDecision): string | null;
 	/** Run a decision Timber did not save again. */
 	retryReviewDecision(worktreeId: string, slug: string): void;
+	/**
+	 * A Review tab field holds text typed and not saved yet (issue 951): `leave` saves it as leaving the field does, and runs
+	 * before another round shows or the app quits. Answers the release, for once the text is saved or dropped.
+	 */
+	holdReviewText(worktreeId: string, leave: () => void): () => void;
 	/** Show a round of the review: the latest, or an older one read from the ref, read-only. Never throws. */
 	showReviewRound(worktreeId: string, round: number): Promise<void>;
 	/** A shot of the round shown, as a data URL, or why not. Never throws. */
@@ -1832,9 +1838,36 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		reportUnsaved();
 	}
 
-	/** The main process asks before quitting while any file holds unsaved edits. */
+	/** Open files settle after a change that moves them; the count of what quitting would lose is told after one to them or to the Review tab. */
+	function settleUnsaved(change: Partial<AppState>): void {
+		if (movesOpenFiles(change)) settleOpenFiles();
+		else if (change.reviewTabs !== undefined || change.reviewTextHeld !== undefined) reportUnsaved();
+	}
+
+	/**
+	 * The quit question shows with no session that would end, so only for what was not saved: once the Review tab saved it
+	 * all and no file holds unsaved edits, the app quits as the person asked (issue 951). A decision Timber did not save
+	 * keeps the question.
+	 */
+	function quitOnceSaved(unsaved: number): void {
+		if (unsaved === 0 && state.quitRequest !== null && state.quitRequest.live === 0) void confirmQuit();
+	}
+
+	async function confirmQuit(stopKept?: boolean): Promise<void> {
+		update({ quitRequest: null });
+		// The last change of the panes is told before the save at quit.
+		paneSaves.flush();
+		try {
+			await engine.confirmQuit(stopKept === true ? { stopKept: true } : undefined);
+		} catch {
+			// The app is quitting, or did not hear the answer. Quitting again asks again.
+		}
+	}
+
+	/** The main process asks before quitting while any file holds unsaved edits, or the Review tab has text or a decision not saved yet. */
 	function reportUnsaved(): void {
-		const unsaved = unsavedFileCount(state.files);
+		const unsaved = unsavedFileCount(state.files) + unsavedReviewCount(unsavedReview(state));
+		quitOnceSaved(unsaved);
 		if (unsaved === reportedUnsaved) return;
 		reportedUnsaved = unsaved;
 		try {
@@ -1954,7 +1987,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		state = { ...state, ...change };
 		botsHear(change);
 		suggestionsHear(change);
-		if (movesOpenFiles(change)) settleOpenFiles();
+		settleUnsaved(change);
 		if (change.repositories) dropUnlisted();
 		// A change to the list, or to Timber, may bring links to read or take some away.
 		if (change.repositories || change.timber) catchUpIssues();
@@ -6174,7 +6207,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					terminalChanged(change);
 				}),
 				engine.onTerminalOutput(terminalOutput),
-				engine.onQuitRequested(request => update({ quitRequest: request })),
+				engine.onQuitRequested(request => {
+					// Review text being typed is saved now: quitting would lose it, and the question says while it saves.
+					reviewTabs.leaveText();
+					update({ quitRequest: request });
+				}),
 				engine.onSessionsSlept(sessionsSlept),
 				engine.onSavedSessionsHandedOver(savedSessionsHandedOver),
 				engine.onShowSession(id => revealSession(id)),
@@ -6703,6 +6740,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		syncReview: worktreeId => reviewTabs.sync(worktreeId),
 		decideReview: (worktreeId, decision) => reviewTabs.decide(worktreeId, decision),
 		retryReviewDecision: (worktreeId, slug) => reviewTabs.retry(worktreeId, slug),
+		holdReviewText: (worktreeId, leave) => reviewTabs.holdText(worktreeId, leave),
 		showReviewRound: (worktreeId, round) => reviewTabs.showRound(worktreeId, round),
 		readReviewShot: (worktreeId, name) => reviewTabs.readShot(worktreeId, name),
 		openReviewLine,
@@ -6957,16 +6995,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		appUpdateLater() {
 			if (state.appUpdate.kind === "ready") update({ appUpdateLater: state.appUpdate.version });
 		},
-		async confirmQuit(stopKept) {
-			update({ quitRequest: null });
-			// The last change of the panes is told before the save at quit.
-			paneSaves.flush();
-			try {
-				await engine.confirmQuit(stopKept === true ? { stopKept: true } : undefined);
-			} catch {
-				// The app is quitting, or did not hear the answer. Quitting again asks again.
-			}
-		},
+		confirmQuit,
 		cancelQuit() {
 			if (state.quitRequest !== null) update({ quitRequest: null });
 		},

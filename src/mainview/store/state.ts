@@ -984,6 +984,12 @@ export interface AppState {
 	 * changes, so a newer one is asked again.
 	 */
 	reviewUnsupported: boolean;
+	/**
+	 * How many Review tab fields hold text typed and not saved yet (issue
+	 * 951): a note for Other or an answer. It is saved when the person leaves
+	 * the field; quitting asks while any is held.
+	 */
+	reviewTextHeld: number;
 	/** The chops of the selected worktree's repository as last read. Null before the first read. */
 	chops: ChopsView | null;
 	/**
@@ -1204,6 +1210,7 @@ export const initialState: AppState = {
 	lineInView: null,
 	reviewTabs: {},
 	reviewUnsupported: false,
+	reviewTextHeld: 0,
 	chops: null,
 	bots: {},
 	workflowLists: {},
