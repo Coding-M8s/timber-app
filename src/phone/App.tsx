@@ -12,6 +12,8 @@ import { type Folds, changedFolds, openFolded, readFolded, toggleFolded } from "
 import { useRecentFiles } from "./use-recent-files";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
+import { createConnectionLog, followConnection, inFront, unopenedReason } from "./connection-log";
+import { ConnectionLogContext, useConnectionLog } from "./use-connection-log";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
 import { TAKEN_OVER_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, reconnectWish, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
@@ -22,6 +24,7 @@ import { EMPTY, type FetchAnswer, type Workspace, type WorkspaceReads, createWor
 import { createDemoEngine } from "./demo-engine";
 import { createReconnector } from "./reconnect";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
+import { ConnectionLogScreen } from "./screens/ConnectionLogScreen";
 import type { Status } from "./screens/parts";
 import { WelcomeScreen } from "./screens/WelcomeScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -122,7 +125,13 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
 	useBadge(platform, push, phone.workspace.sessions, phone.connection.state === "connected", phone.demoActive);
 	const appearance = useAppearance(platform, hasHeader(phone.screen.name));
-	return screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, push });
+	const log = useConnectionLog(phone.log, phone.screen);
+	return (
+		<ConnectionLogContext value={log}>
+			{screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, push })}
+			{log.shown && <ConnectionLogScreen lines={log.lines} build={build} protocol={location.protocol} clipboard={platform.clipboard} onClose={log.close} />}
+		</ConnectionLogContext>
+	);
 }
 
 /**
@@ -160,7 +169,7 @@ function useAppearance(platform: PhonePlatform, header: boolean) {
  */
 function usePhoneState(platform: PhonePlatform) {
 	const [screen, setScreen] = useState<Screen>({ name: "welcome", reason: null });
-	const [connection, setConnection] = useState<Connection>({ state: "lost", replaced: false });
+	const { connection, setConnection, log, cameBack } = useConnectionState(platform);
 	const [workspace, setWorkspace] = useState<Workspace>(EMPTY);
 	const [busy, setBusy] = useState(false);
 	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
@@ -177,7 +186,7 @@ function usePhoneState(platform: PhonePlatform) {
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, engine, demo, generation, disconnecting, screenName };
+	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, engine, demo, generation, disconnecting, screenName };
 }
 
 /**
@@ -261,7 +270,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 			onSeen: session => void closeNotice(platform.push, session),
 		});
 		engine.current = next;
-		watchConnection(phone, platform, next);
+		watchConnection(phone, platform, next, pairing !== null);
 		next.onTerminalChanged(change => {
 			if (engine.current === next) phone.setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, change) }));
 		});
@@ -284,14 +293,42 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 	return { reads, load, reload, connect, readPulls, fetchNow };
 }
 
-/** Follows the engine's connection, and forgets the desktop when it says in an encrypted frame that this phone was removed. */
-function watchConnection(phone: PhoneState, platform: PhonePlatform, next: SocketEngine) {
+/** The connection, its log, and when the page last came to the front in milliseconds: 0 while it has been there since it loaded. */
+function useConnectionState(platform: PhonePlatform) {
+	const [connection, setConnection] = useState<Connection>({ state: "lost", replaced: false });
+	const [log] = useState(() => createConnectionLog(platform.connectionLog));
+	const cameBack = useRef(0);
+	useEffect(() => {
+		const changed = () => {
+			if (document.visibilityState === "visible") cameBack.current = Date.now();
+		};
+		document.addEventListener("visibilitychange", changed);
+		return () => document.removeEventListener("visibilitychange", changed);
+	}, []);
+	return { connection, setConnection, log, cameBack };
+}
+
+/**
+ * Follows the engine's connection, writes it in the connection log, and forgets the desktop when it says in an
+ * encrypted frame that this phone was removed. A refusal counts as one of the pairing code only before the engine
+ * made by Pair has connected.
+ */
+function watchConnection(phone: PhoneState, platform: PhonePlatform, next: SocketEngine, pairing: boolean) {
+	const logged = followConnection(pairing);
 	next.onChange(change => {
 		if (phone.engine.current !== next) return;
 		phone.setConnection(change);
+		logChange(phone, logged, change);
 		if (endsSetupWaits(change.state)) phone.setupWaits.dropAll();
 		if (change.state === "revoked") forgetDesktop(phone, platform, REMOVED_REASON);
 	});
+}
+
+/** Writes a change of the engine's connection in the connection log, when the log says something of it. */
+function logChange(phone: PhoneState, logged: ReturnType<typeof followConnection>, change: Connection) {
+	const visible = inFront(document.visibilityState === "visible", phone.cameBack.current, Date.now());
+	const reason = logged(change, { online: navigator.onLine, visible });
+	if (reason !== null) phone.log.add(reason);
 }
 
 /** Closes the engine and empties the page's view of the desktop. */
@@ -433,16 +470,25 @@ function openLink(phone: PhoneState, text: string, fromAddress: boolean) {
 async function openCode(phone: PhoneState, code: string) {
 	leaveDemo(phone);
 	phone.setBusy(true);
-	let step: ReturnType<typeof codeStepOffer>;
-	try {
-		const answer = await fetch(`${location.origin}${OFFER_PATH}`, { cache: "no-store" });
-		step = codeStepOffer(code, location.origin, answer.ok ? await answer.json() : null);
-	} catch {
-		step = { reason: unreachableReason(location.origin) };
-	}
+	const step = await offerStep(phone, code);
 	phone.setBusy(false);
 	if ("reason" in step) phone.setScreen({ name: "welcome", reason: step.reason });
 	else phone.setScreen({ name: "confirm", reason: null, ...step });
+}
+
+/** What the offer on offer from this page's desktop says of `code`, written in the connection log when it is no offer or nothing answered. */
+async function offerStep(phone: PhoneState, code: string): Promise<ReturnType<typeof codeStepOffer>> {
+	try {
+		const answer = await fetch(`${location.origin}${OFFER_PATH}`, { cache: "no-store" });
+		// An answer that is not JSON is no offer, not an address that did not answer.
+		const offer: unknown = answer.ok ? await answer.json().catch(() => null) : null;
+		const step = codeStepOffer(code, location.origin, offer);
+		if ("reason" in step) phone.log.add({ reason: "noOffer" });
+		return step;
+	} catch {
+		phone.log.add(unopenedReason(navigator.onLine));
+		return { reason: unreachableReason(location.origin) };
+	}
 }
 
 /**
@@ -479,13 +525,16 @@ type OpenLink = (text: string, fromAddress: boolean) => void;
  * Phones close sockets when the screen locks, so the page connects again when it comes back to the front. A
  * socket that still looks open may be dead after a lock: one quick read finds out, and rereads the list.
  */
-function useComeBack({ engine, demo, screenName }: PhoneState, platform: PhonePlatform, connect: Connect, load: () => Promise<void>) {
+function useComeBack({ log, engine, demo, screenName }: PhoneState, platform: PhonePlatform, connect: Connect, load: () => Promise<void>) {
 	useEffect(() => {
 		const reread = async (current: SocketEngine, saved: SavedDesktop) => {
 			const alive = await answersWithin(current, PROBE_MS);
 			const outcome = probeOutcome(alive, engine.current === current);
 			if (outcome === "alive") return void load();
-			if (outcome === "dead") void connect(saved, null);
+			if (outcome !== "dead") return;
+			// A socket that closed meanwhile has its own line already; one that only looks open says nothing when it is dropped.
+			if (current.connection().state === "connected") log.add({ reason: "noProbe" });
+			void connect(saved, null);
 		};
 		const visible = async () => {
 			if (document.visibilityState !== "visible") return;

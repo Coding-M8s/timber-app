@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { ConnectionLogButton } from "./ConnectionLogScreen";
 import { logo } from "./parts";
 
 export interface WelcomeScreenProps {
@@ -29,7 +30,10 @@ export function WelcomeScreen({ reason, busy, startingDemo, onConnect, onDemo }:
 			<div className="welcome-actions">
 				<p className="welcome-pair">To pair, open Settings, Phone on the desktop and scan its code with your phone's camera, or type the short code under it.</p>
 				<PairingField reason={reason} busy={busy} held={held} onConnect={onConnect} />
-				<button type="button" className="button-second" disabled={held} onClick={onDemo}>{startingDemo ? "Opening the demo…" : "Try the demo"}</button>
+				<div className="log-beside">
+					<button type="button" className="button-second" disabled={held} onClick={onDemo}>{startingDemo ? "Opening the demo…" : "Try the demo"}</button>
+					<ConnectionLogButton />
+				</div>
 				<p className="welcome-note">The demo runs on sample repositories. Nothing leaves the phone.</p>
 			</div>
 		</main>

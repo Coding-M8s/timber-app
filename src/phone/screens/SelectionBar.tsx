@@ -23,8 +23,8 @@ export function SelectionBar({ copied, onCancel, onCopy }: { copied: boolean; on
 	);
 }
 
-/** The text of a selection in a box, for a browser that does not let the page copy: press and hold it. */
-export function CopyByHand({ text, onClose }: { text: string; onClose: () => void }) {
+/** The text of a selection, or of the connection log, in a box, for a browser that does not let the page copy: press and hold it. */
+export function CopyByHand({ text, label = "Selected text", onClose }: { text: string; label?: string; onClose: () => void }) {
 	const box = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => {
 		box.current?.focus({ preventScroll: true });
@@ -35,7 +35,7 @@ export function CopyByHand({ text, onClose }: { text: string; onClose: () => voi
 			<div className="sheet" role="dialog" aria-label="Copy by hand">
 				<h2 className="sheet-title">Copy by hand</h2>
 				<p className="sheet-note">This browser does not let the page copy, so press and hold the text to copy it.</p>
-				<textarea ref={box} className="copy-box" data-copy-box="true" readOnly value={text} rows={6} aria-label="Selected text" />
+				<textarea ref={box} id="copy-box" className="copy-box" data-copy-box="true" readOnly value={text} rows={6} aria-label={label} />
 				<button type="button" className="button-main" data-action="close" onClick={onClose}>Close</button>
 			</div>
 		</div>

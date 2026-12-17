@@ -28,12 +28,15 @@ export type Connection =
 	| { state: "refused"; revoked: boolean }
 	/** The desktop said in an encrypted frame that this phone was removed. */
 	| { state: "revoked" }
-	/** The socket never opened, the desktop did not answer in time, or what it said did not open. */
-	| { state: "unreachable" }
+	/** The socket never opened, the desktop did not answer in time, what it said did not open with its key, or it closed before saying anything (with `code`). */
+	| { state: "unreachable"; cause: "unopened" | "unanswered" | "unreadable" | "closed"; code?: number }
 	/** The desktop has too many sockets waiting to say hello. */
 	| { state: "busy" }
-	/** The socket closed; `replaced` when the same phone paired again elsewhere. */
-	| { state: "lost"; replaced: boolean };
+	/**
+	 * The connection ended; `replaced` when the same phone paired again elsewhere. `cause` says how: the socket closed
+	 * (with `code`), the desktop was silent too long, or a frame did not open. Absent when there was no connection yet.
+	 */
+	| { state: "lost"; replaced: boolean; cause?: "closed" | "silent" | "unreadable"; code?: number };
 
 export interface SocketEngine extends PhoneEngine {
 	/** Open the socket and pair or reconnect. Answers how that went; never throws. */
@@ -201,17 +204,17 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				clock.clear(timer);
 				timer = clock.set(() => {
 					if (settled) return;
-					settle({ state: "unreachable" });
+					settle({ state: "unreachable", cause: "unanswered" });
 					opening.close();
 				}, timeoutMs);
 			};
-			const giveUp = () => {
-				if (!settled) settle({ state: "unreachable" });
+			const giveUp = (cause: "silent" | "unreadable") => {
+				if (!settled) settle({ state: "unreachable", cause: cause === "silent" ? "unanswered" : cause });
 				else if (socket === opening && connection.state === "connected") {
 					socket = null;
 					channel = null;
 					failAll();
-					change({ state: "lost", replaced: false });
+					change({ state: "lost", replaced: false, cause });
 				}
 				opening.close();
 			};
@@ -219,7 +222,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			const onWelcome = (text: string) => {
 				if (settled) return;
 				const read = openWelcome(text, desktopKey, phoneKeys.secretKey, session);
-				if (read === null) return giveUp();
+				if (read === null) return giveUp("unreadable");
 				if (read.t === "refused") {
 					settle({ state: "refused", revoked: read.revoked });
 					return opening.close();
@@ -243,7 +246,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 							watchdog = clock.every(() => {
 								const now = clock.now();
 								// Without beats (an older desktop) the silence counts only once it could have been told.
-								if ((beaten || now - connectedAt >= silenceMs) && now - lastHeard >= silenceMs) giveUp();
+								if ((beaten || now - connectedAt >= silenceMs) && now - lastHeard >= silenceMs) giveUp("silent");
 							}, watchdogCheckMs);
 						}
 						break;
@@ -277,7 +280,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			};
 			const onFrame = (current: Channel, text: string) => {
 				const payload = current.open(text);
-				if (payload === null) return giveUp();
+				if (payload === null) return giveUp("unreadable");
 				if (typeof payload === "object" && payload !== null && "t" in payload) return onControl(payload.t);
 				onAnswer(payload);
 			};
@@ -304,13 +307,13 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				}
 				const replaced = event.code === PHONE_CLOSE.replaced;
 				if (!settled) {
-					if (!opened) return settle({ state: "unreachable" }, mine);
+					if (!opened) return settle({ state: "unreachable", cause: "unopened" }, mine);
 					if (event.code === PHONE_CLOSE.busy) return settle({ state: "busy" }, mine);
 					// Before any answer, a stale close is an old page that does not speak this protocol.
 					if (event.code === PHONE_CLOSE.stale) return settle({ state: "stale", build: "" }, mine);
-					return settle(replaced ? { state: "lost", replaced: true } : { state: "unreachable" }, mine);
+					return settle(replaced ? { state: "lost", replaced: true } : { state: "unreachable", cause: "closed", code: event.code }, mine);
 				}
-				if (connection.state === "connected" && socket === null) change({ state: "lost", replaced });
+				if (connection.state === "connected" && socket === null) change({ state: "lost", replaced, cause: "closed", code: event.code });
 			});
 		});
 	}

@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useRef } from "react";
 import logo from "../../mainview/assets/logo.png";
 import { type Mark, pullHeight, pullLabel } from "../phone-format";
+import { useConnectionLogView } from "../use-connection-log";
 import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { PULL_TO_REFRESH } from "../use-pull";
@@ -17,15 +18,19 @@ const STATUS_WORDS: Record<Status, string> = { connected: "Live", "not-connected
 
 /**
  * The connection, as an 8px dot and a word: Live while changes come in as they happen (issue 452), Demo on the
- * sample data. Workspace, Worktree, and the diff show it; Welcome has none.
+ * sample data. Every screen with a header shows it; Welcome and Confirm have none. A tap opens the connection log
+ * (issue 824).
  */
 export function ConnectionStatus({ status }: { status: Status }) {
-	return (
-		<span className="status" data-connection={status}>
+	const log = useConnectionLogView();
+	const label = (
+		<>
 			<span className={status === "connected" ? "dot on" : status === "demo" ? "dot demo" : "dot"} aria-hidden="true" />
 			{STATUS_WORDS[status]}
-		</span>
+		</>
 	);
+	if (log === null) return <span className="status" data-connection={status}>{label}</span>;
+	return <button type="button" className="status" data-connection={status} aria-label={`${STATUS_WORDS[status]}, connection log`} aria-haspopup="dialog" onClick={log.open}>{label}</button>;
 }
 
 export function Chevron({ back = false, size = 16 }: { back?: boolean; size?: number }) {

@@ -19,6 +19,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
+- **Connection log.** The phone page's list of what happened to its
+  connection to the desktop: each line a time, an event (connect, lost,
+  refused, revoked, retry), and a reason from a fixed table, never text the
+  desktop or a link sent. Kept on that phone only, the newest 100 lines.
+  Opened from the connection label. `REASONS` and `createConnectionLog` in
+  src/phone/connection-log.ts.
 - **Contract suite.** A set of tests in tests/engine-contract/suites/ that
   takes an engine factory and runs the same cases against the mock engine
   and the main process's engine, on a temporary real repository (the

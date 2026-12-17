@@ -1,3 +1,4 @@
+import { ConnectionLogButton } from "./ConnectionLogScreen";
 import { logo } from "./parts";
 
 export interface ConfirmScreenProps {
@@ -43,7 +44,10 @@ export function ConfirmScreen({ desktopName, address, fingerprint, busy, reason,
 			{reason !== null && <p className="field-error" role="alert">{reason}</p>}
 			<div className="confirm-actions">
 				<button type="button" className="button-main" disabled={busy} onClick={onPair}>{busy ? "Pairing…" : "Pair"}</button>
-				<button type="button" className="button-second" onClick={onCancel}>Cancel</button>
+				<div className="log-beside">
+					<button type="button" className="button-second" onClick={onCancel}>Cancel</button>
+					<ConnectionLogButton />
+				</div>
 			</div>
 		</main>
 	);

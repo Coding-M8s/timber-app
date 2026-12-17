@@ -4338,7 +4338,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   not grow the 28px header), and the
   connection on the right, "Live" with a green dot while connected, since changes come in as
   they happen (issue 452; it read "Encrypted" after secure pairing, #451,
-  and Confirm still says the connection is encrypted). First in the list, while an
+  and Confirm still says the connection is encrypted). The connection label
+  is a 44px button, without growing the header, that opens the connection
+  log (issue 824) on every screen that shows it. First in the list, while an
   agent runs and there is something to count (issue 815), a line sums up the agents in
   every listed worktree, folded repositories included, in 14px with 16px sides as the
   banner has: "1 needs you, 2 working, 1 done", the desktop's words, each count in its
@@ -4392,6 +4394,20 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   folded header with a summary hides the words "fetch failed" and "PRs
   unknown", whose sentences stay under the header; narrower than 390px every
   header does.
+- **Connection log** (issue 824), from a tap on the connection label, or
+  from the "Connection log" text button (44px high, in `text`, centered)
+  under the last button of Welcome and Confirm (beside it, sharing the row,
+  when turned sideways) once the log has a line. It lies over the whole
+  screen it was opened from (fixed, above any sheet there): a header like
+  the diff's with Back, "Connection log", and a 44px "Copy" button that
+  reads "Copied" for 2 seconds and is dimmed while the log is empty; then a
+  scrolling list. Its note, in the list's note style, says how the page
+  reaches the desktop and that the log is kept on this phone only. Each line
+  sits on the surface with a 1px `line` above it: the event in 14px bold
+  `text` with its time in 12px `text2` on the right, then the reason in
+  13px `text2`, and "n times, last <time>" under it when it repeated. With
+  no line, "Nothing has happened yet." Copy by hand opens over it where the
+  browser does not let the page copy.
 - **Settings** (issue 808), from the gear in Workspace's header, in the demo
   too: a header like New worktree's with Back, "Settings", and the
   connection, then a scrolling list of rows on the surface, in this order.

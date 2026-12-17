@@ -128,6 +128,10 @@ const PAIRS: readonly Pair[] = [
 	// The Settings screen (issue 808): rows on the surface in the Notify this phone row's style, Disconnect with its own title.
 	{ what: "Disconnect button in Settings", color: "text2", on: "surface", kind: "text" },
 	{ what: "Settings header title, and the Disconnect row's title", color: "text", on: "surface", kind: "text" },
+	// The connection log (issue 824): lines on the surface, its note and empty sentence as the list's, and its button on Welcome and Confirm.
+	{ what: "a log line's event", color: "text", on: "surface", kind: "text" },
+	{ what: "a log line's time and reason, and Copy", color: "text2", on: "surface", kind: "text" },
+	{ what: "Connection log on Welcome and Confirm", color: "text", on: "bgApp", kind: "text" },
 	// Notify this phone (issue 460): a row on the surface, its switch drawn in theme colors.
 	{ what: "Notify this phone", color: "text", on: "surface", kind: "text" },
 	{ what: "why it cannot be on", color: "text2", on: "surface", kind: "text" },
