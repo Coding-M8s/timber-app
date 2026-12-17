@@ -588,6 +588,7 @@ describe("settings dialog", () => {
 			at(">Show the new worktree after Start work<"),
 			at(">Workspace</h4>"),
 			at(">Copy text when it is selected<"),
+			at(">Copy text when it is selected in file tabs<"),
 			at('type="submit"'),
 		];
 		expect(order.every(index => index > -1)).toBe(true);

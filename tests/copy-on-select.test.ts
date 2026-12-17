@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import { copiesFromPress, editorCopy, editorSelectionText, forcesSelection, pageCopy, pressMadeSelection, sameSpot, spotOf, terminalCopies, textToCopy } from "../src/mainview/copy-on-select";
+import { copiesFromPress, copiesOnSelect, editorCopy, editorSelectionText, forcesSelection, inFileTab, pageCopy, pressMadeSelection, sameSpot, spotOf, terminalCopies, textToCopy } from "../src/mainview/copy-on-select";
 
 /**
  * Copy on select (issue 415), the rules without a window. How a real press
@@ -57,6 +57,31 @@ describe("where a press can copy", () => {
 		expect(copiesFromPress(at())).toBe(false);
 		for (const part of [".xterm", "input", "textarea", "select", "dialog", "[role=\"menu\"]", ".cm-panels"]) expect(copiesFromPress(at("#workspace-panel", part))).toBe(false);
 		expect(copiesFromPress(at("#workspace-panel", ".cm-editor"))).toBe(false);
+	});
+
+	test("a file tab is the file viewer, whatever part of it: Edit, Rendered, Source, or its bar (issue 997)", () => {
+		expect(inFileTab(at("#workspace-panel", ".file-viewer", ".cm-editor", ".cm-content"))).toBe(true);
+		expect(inFileTab(at("#workspace-panel", ".file-viewer"))).toBe(true);
+		expect(inFileTab(at("#workspace-panel"))).toBe(false);
+		expect(inFileTab(at("#workspace-panel", ".doc-pane"))).toBe(false);
+	});
+});
+
+describe("which settings a press follows (issue 997)", () => {
+	const settings = (copyOnSelect: boolean, copyOnSelectInFiles: boolean) => ({ copyOnSelect, copyOnSelectInFiles });
+
+	test("outside a file tab only copy on select counts", () => {
+		expect(copiesOnSelect(settings(true, false), false)).toBe(true);
+		expect(copiesOnSelect(settings(true, true), false)).toBe(true);
+		expect(copiesOnSelect(settings(false, false), false)).toBe(false);
+		expect(copiesOnSelect(settings(false, true), false)).toBe(false);
+	});
+
+	test("in a file tab both must be on", () => {
+		expect(copiesOnSelect(settings(true, true), true)).toBe(true);
+		expect(copiesOnSelect(settings(true, false), true)).toBe(false);
+		expect(copiesOnSelect(settings(false, true), true)).toBe(false);
+		expect(copiesOnSelect(settings(false, false), true)).toBe(false);
 	});
 });
 

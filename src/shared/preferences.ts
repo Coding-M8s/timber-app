@@ -95,12 +95,19 @@ export interface Preferences {
 	focusAfterStartWork: boolean;
 	/**
 	 * Whether text selected with the mouse in the workspace center, in a
-	 * terminal, a file tab, a diff, the Pull request tab, or the Review
-	 * tab, is copied when the button is released (issue 415), as Claude Code
-	 * and Codex do. On by default, and so is a file saved before it. The copy
-	 * keys work either way.
+	 * terminal, a diff, the Pull request tab, or the Review tab, is copied
+	 * when the button is released (issue 415), as Claude Code and Codex do.
+	 * File tabs follow `copyOnSelectInFiles` as well. On by default, and so
+	 * is a file saved before it. The copy keys work either way.
 	 */
 	copyOnSelect: boolean;
+	/**
+	 * Whether copy on select also copies in a file tab: Edit, and a Markdown
+	 * file's Rendered and Source (issue 997). Only while `copyOnSelect` is
+	 * on too. Off by default, and so is a file saved before it, so selecting
+	 * a word in Edit and pasting over it replaces it.
+	 */
+	copyOnSelectInFiles: boolean;
 	/**
 	 * The tags a worktree can have (issue 409), Work first: it is the default
 	 * and cannot be removed. Work and Review until a list is saved.
@@ -379,6 +386,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	},
 	copyOnSelect: {
 		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	copyOnSelectInFiles: {
+		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,

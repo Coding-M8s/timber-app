@@ -20,8 +20,11 @@ const AGENT_CHIPS_PLACE_LABELS: Record<AgentChipsPlace, string> = { "after-name"
 /** The label of the copy on select switch, also what the Settings search finds. */
 const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
 
+/** The label of the switch for copy on select in file tabs (issue 997), also what the Settings search finds. */
+const COPY_ON_SELECT_IN_FILES_LABEL = "Copy text when it is selected in file tabs";
+
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "zoom" | "reviewTextSize">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "copyOnSelectInFiles" | "zoom" | "reviewTextSize">;
 
 /** Whether any choice in the draft differs from what is saved, so there is something to save. */
 function differsFromSaved(draft: Partial<LayoutChoice>, saved: Preferences): boolean {
@@ -72,13 +75,46 @@ function SidePanelSideField({ sidebarSide }: { sidebarSide: SidebarSide }) {
 }
 
 /**
+ * Workspace: copy on select (issue 415), and under it copy on select in file
+ * tabs (issue 997), which only counts, and can only be changed, while copy
+ * on select is on.
+ */
+function CopyOnSelectGroup({ copyOnSelect, copyOnSelectInFiles, choose }: Pick<LayoutChoice, "copyOnSelect" | "copyOnSelectInFiles"> & { choose(next: Partial<LayoutChoice>): void }) {
+	return (
+		<SettingsGroup title="Workspace">
+			<SettingsRows>
+				<label className="check">
+					<input type="checkbox" checked={copyOnSelect} onChange={event => choose({ copyOnSelect: event.target.checked })} />
+					<span className="check-text">
+						{COPY_ON_SELECT_LABEL}
+						<span className="check-hint">
+							Selecting text with the mouse in a terminal, a diff, the Pull request tab, or the Review tab copies it when the button is released. Never while a program in the terminal takes the mouse, such as Claude Code or Codex, which copy by themselves: Shift+drag copies there. The copy keys work either way.
+						</span>
+					</span>
+				</label>
+				<label className="check">
+					<input type="checkbox" checked={copyOnSelectInFiles} disabled={!copyOnSelect} onChange={event => choose({ copyOnSelectInFiles: event.target.checked })} />
+					<span className="check-text">
+						{COPY_ON_SELECT_IN_FILES_LABEL}
+						<span className="check-hint">
+							Also copy what is selected in a file tab: Edit, and a Markdown file's Rendered and Source. Off, selecting a word in Edit and pasting over it replaces it with what was copied before. Only while copying text when it is selected is on.
+						</span>
+					</span>
+				</label>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
+/**
  * Where the window's parts go, how large they are drawn, what the Files view
  * lists, what Start work shows, and whether selecting copies, in five groups:
  * Window (the side of the sidebar and of the side panel, the order of the
  * side panel's buttons, where the title
  * bar's agent status shows, the zoom, and the Review tab's text size), Plan limits
  * (where they show), Files (ignored files), Issues board (whether Start
- * work shows the new worktree), and Workspace (copy on select, issue 415).
+ * work shows the new worktree), and Workspace (copy on select, issue 415,
+ * and in file tabs, issue 997).
  */
 export function LayoutSection() {
 	const saved = useAppState().preferences;
@@ -87,7 +123,7 @@ export function LayoutSection() {
 	const { draft, save, change, commit } = useDraftSection<Partial<LayoutChoice>>({});
 	const {
 		sidebarSide: side, agentChipsPlace: chipsPlace, planLimitsPlace: place, showIgnoredFiles: showIgnored,
-		focusAfterStartWork: focusAfterStart, copyOnSelect, zoom, reviewTextSize,
+		focusAfterStartWork: focusAfterStart, copyOnSelect, copyOnSelectInFiles, zoom, reviewTextSize,
 	}: LayoutChoice = { ...saved, ...draft };
 	const chipsHintId = useId();
 	const zoomId = useId();
@@ -193,19 +229,7 @@ export function LayoutSection() {
 					</label>
 				</SettingsRows>
 			</SettingsGroup>
-			<SettingsGroup title="Workspace">
-				<SettingsRows>
-					<label className="check">
-						<input type="checkbox" checked={copyOnSelect} onChange={event => choose({ copyOnSelect: event.target.checked })} />
-						<span className="check-text">
-							{COPY_ON_SELECT_LABEL}
-							<span className="check-hint">
-								Selecting text with the mouse in a terminal, a file tab, a diff, the Pull request tab, or the Review tab copies it when the button is released. Never while a program in the terminal takes the mouse, such as Claude Code or Codex, which copy by themselves: Shift+drag copies there. The copy keys work either way. Off, selecting a word in the editor and pasting over it replaces it with what was copied before.
-							</span>
-						</span>
-					</label>
-				</SettingsRows>
-			</SettingsGroup>
+			<CopyOnSelectGroup copyOnSelect={copyOnSelect} copyOnSelectInFiles={copyOnSelectInFiles} choose={choose} />
 		</SettingsSection>
 	);
 }
