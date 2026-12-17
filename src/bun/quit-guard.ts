@@ -33,7 +33,7 @@ export interface QuitGuardDependencies {
 	liveCount: () => number;
 	/** How many kept sessions run in the session host and would go on running. None when left out. */
 	keptCount?: () => number;
-	/** How many files the window holds unsaved edits of. Quitting asks while there are any, too. */
+	/** How many files the window holds unsaved edits of, with the Review tab's text and decisions not saved yet. Quitting asks while there are any, too. */
 	unsavedCount?: () => number;
 	/** Ask in the window. Answers whether the window shows the question; may throw or time out. */
 	ask: (live: number, kept: number) => Promise<boolean>;
@@ -121,7 +121,8 @@ export function createQuitGuard(dependencies: QuitGuardDependencies): QuitGuard 
 /**
  * Whether the app quits by itself once another window took its kept sessions
  * (issue 171): only when quitting would lose nothing, that is, no session the
- * app runs itself and no file with unsaved edits. Otherwise the note is shown
+ * app runs itself and no file with unsaved edits, review text or review
+ * decision not saved yet (counted with them, issue 951). Otherwise the note is shown
  * and the person's own quit goes through the usual question.
  */
 export function quitsAfterTakeover(counts: { inApp: number; unsaved: number }): boolean {

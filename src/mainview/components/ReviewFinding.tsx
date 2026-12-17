@@ -1,10 +1,11 @@
 import { useId, useState } from "react";
 import { type ReportDecision, type ReviewDocument, type ReviewFinding, type ReviewQuestion, type ReviewerDecisions, describeReviewCommand, ownEntry } from "../../shared/review-artifact";
 import {
-	SEVERITY_LABELS, findingByline, findingPlace, initials, myAnswer, myPick, pendingText, personName, pickChoices, pickLabel,
+	SEVERITY_LABELS, decisionOnLeave, findingByline, findingPlace, initials, myAnswer, myPick, pendingText, personName, pickChoices, pickLabel, savedPick,
 } from "../review-artifact-format";
 import { useStore } from "../store/react";
 import type { PendingDecision } from "../store/state";
+import { type TypedText, useTypedText } from "./review-typed-text";
 
 /** What every card of one review shares. */
 export interface CardContext {
@@ -61,21 +62,24 @@ function PendingLine({ context, slug }: { context: CardContext; slug: string }) 
 	);
 }
 
-/** The note for Other, and for a finding with no fix to take: what to do instead, saved with Save. */
-function OtherNote({ context, finding, note, onHint }: { context: CardContext; finding: ReviewFinding; note: string | null; onHint: (text: string | null) => void }) {
-	const store = useStore();
+/** The note for Other, and for a finding with no fix to take: what to do instead, saved on leaving it or with Save. */
+function OtherNote({ finding, note, unsaved, command, problem, onHint }: {
+	finding: ReviewFinding;
+	note: TypedText;
+	/** Whether the note typed is not what is saved, so Save has something to do. */
+	unsaved: boolean;
+	command: string;
+	problem: string | null;
+	onHint: (text: string | null) => void;
+}) {
 	const id = useId();
-	const [text, setText] = useState(note ?? "");
-	const [problem, setProblem] = useState<string | null>(null);
-	const decision: ReportDecision = { kind: "finding", slug: finding.slug, pick: "other", note: text };
-	const save = () => setProblem(store.decideReview(context.worktreeId, decision));
 	return (
 		<div className="report-note-field">
 			<label htmlFor={id} className="report-field-label">{finding.fix === null ? "What to do" : "What to do instead"}</label>
-			<textarea id={id} className="field report-textarea" rows={2} value={text} onChange={event => setText(event.target.value)} />
+			<textarea id={id} className="field report-textarea" rows={2} value={note.text} onChange={event => note.edit(event.target.value)} />
 			<div className="report-note-actions">
-				<button type="button" className="button quiet" disabled={text.trim() === "" || text.trim() === (note ?? "").trim()} title={commandOf(context, decision)}
-					onFocus={() => onHint(commandOf(context, decision))} onBlur={() => onHint(null)} onMouseEnter={() => onHint(commandOf(context, decision))} onMouseLeave={() => onHint(null)} onClick={save}>
+				<button type="button" className="button quiet" disabled={!unsaved} title={command}
+					onFocus={() => onHint(command)} onBlur={() => onHint(null)} onMouseEnter={() => onHint(command)} onMouseLeave={() => onHint(null)} onClick={note.leave}>
 					Save
 				</button>
 				{problem !== null && <span className="report-problem" role="alert">{problem}</span>}
@@ -87,31 +91,47 @@ function OtherNote({ context, finding, note, onHint }: { context: CardContext; f
 /**
  * The person's own decision on a finding: Fix, Leave, each alternative, and
  * Other with a note, as one group of choices. Picking one records it at
- * once, except Other, which waits for its note. Each choice shows the
- * command it runs, in its tooltip and under the row while it has the
- * pointer or the keyboard.
+ * once, except Other, which waits for its note: the note is saved when the
+ * person leaves the row, with Save, or when the row goes away (issue 951).
+ * Picking another choice drops a note not saved, and leaving Other with no
+ * note shows the saved choice again. Each choice shows the command it runs,
+ * in its tooltip and under the row while it has the pointer or the keyboard.
  */
 function DecisionRow({ context, finding }: { context: CardContext; finding: ReviewFinding }) {
 	const store = useStore();
 	const name = useId();
 	const saved = myPick(finding.slug, context.mine, context.pending);
-	// Other was picked here and its note is being written; nothing is recorded until Save.
+	const savedDecision = savedPick(finding.slug, saved);
+	// Other was picked here and has no note saved yet.
 	const [writing, setWriting] = useState(false);
 	const [hint, setHint] = useState<string | null>(null);
-	const checked = writing ? "other" : saved.pick;
+	const [problem, setProblem] = useState<string | null>(null);
+	const typedDecision = (text: string): ReportDecision => ({ kind: "finding", slug: finding.slug, pick: "other", note: text });
+	const note = useTypedText(context.worktreeId, saved.pick === "other" ? saved.note ?? "" : "", text => {
+		const run = decisionOnLeave(typedDecision(text), savedDecision);
+		const refused = run === null ? null : store.decideReview(context.worktreeId, run);
+		setProblem(refused);
+		if (refused === null) setWriting(false);
+		return refused === null;
+	// Other left with no note: nothing was saved, so the saved choice shows again.
+	}, () => setWriting(false));
+	const checked = writing || note.typed ? "other" : saved.pick;
 	// A finding with no fix to take always offers the field for what to do.
-	const noteShown = writing || saved.pick === "other" || finding.fix === null;
+	const noteShown = checked === "other" || finding.fix === null;
 	const choose = (pick: string) => {
-		setWriting(pick === "other");
-		if (pick !== "other" && pick !== saved.pick) store.decideReview(context.worktreeId, { kind: "finding", slug: finding.slug, pick, note: null });
+		if (pick === "other") return setWriting(true);
+		note.drop();
+		setWriting(false);
+		setProblem(null);
+		if (pick !== saved.pick) store.decideReview(context.worktreeId, { kind: "finding", slug: finding.slug, pick, note: null });
 	};
 	return (
-		<div className="report-decision">
+		<div className="report-decision" {...note.group}>
 			<div className="report-choices" role="radiogroup" aria-label={`Your decision on ${finding.label}`}>
 				<span className="report-field-label" aria-hidden="true">Decision</span>
 				{pickChoices(finding).map(choice => {
 					const decision: ReportDecision = { kind: "finding", slug: finding.slug, pick: choice.pick, note: null };
-					const command = choice.pick === "other" ? "Write what to do, then Save." : commandOf(context, decision);
+					const command = choice.pick === "other" ? "Write what to do. It is saved when you leave the note, or with Save." : commandOf(context, decision);
 					return (
 						<label key={choice.pick} className={checked === choice.pick ? "report-choice chosen" : "report-choice"} title={command}
 							onMouseEnter={() => setHint(command)} onMouseLeave={() => setHint(null)}>
@@ -122,7 +142,10 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 					);
 				})}
 			</div>
-			{noteShown && <OtherNote key={saved.note ?? ""} context={context} finding={finding} note={saved.pick === "other" ? saved.note : null} onHint={setHint} />}
+			{noteShown && (
+				<OtherNote finding={finding} note={note} unsaved={decisionOnLeave(typedDecision(note.text), savedDecision) !== null}
+					command={commandOf(context, typedDecision(note.text))} problem={problem} onHint={setHint} />
+			)}
 			<p className="report-command" aria-live="polite" title={hint ?? undefined}>{hint ?? ""}</p>
 			<PendingLine context={context} slug={finding.slug} />
 		</div>
@@ -158,14 +181,21 @@ export function FindingCard({ context, finding }: { context: CardContext; findin
 	);
 }
 
-/** One open question: where it is, the text, everyone else's answers, and the person's own, saved with Save. */
+/** One open question: where it is, the text, everyone else's answers, and the person's own, saved on leaving it or with Save (issue 951). */
 export function QuestionCard({ context, question }: { context: CardContext; question: ReviewQuestion }) {
 	const store = useStore();
 	const id = useId();
 	const answer = myAnswer(question.slug, context.mine, context.pending);
-	const [text, setText] = useState(answer ?? "");
 	const [problem, setProblem] = useState<string | null>(null);
-	const decision: ReportDecision = { kind: "question", slug: question.slug, answer: text };
+	const typedDecision = (text: string): ReportDecision => ({ kind: "question", slug: question.slug, answer: text });
+	const savedDecision = answer === null ? null : typedDecision(answer);
+	const typed = useTypedText(context.worktreeId, answer ?? "", text => {
+		const run = decisionOnLeave(typedDecision(text), savedDecision);
+		const refused = run === null ? null : store.decideReview(context.worktreeId, run);
+		setProblem(refused);
+		return refused === null;
+	});
+	const decision = typedDecision(typed.text);
 	const answered = context.others.filter(person => ownEntry(person.answers, question.slug) !== undefined);
 	return (
 		<article className="report-question">
@@ -185,12 +215,11 @@ export function QuestionCard({ context, question }: { context: CardContext; ques
 			{context.readOnly ? (
 				<p className="report-read-only">Your answer: {answer ?? "none"}</p>
 			) : (
-				<div className="report-note-field">
+				<div className="report-note-field" {...typed.group}>
 					<label htmlFor={id} className="report-field-label">Your answer</label>
-					<textarea id={id} className="field report-textarea" rows={2} value={text} onChange={event => setText(event.target.value)} />
+					<textarea id={id} className="field report-textarea" rows={2} value={typed.text} onChange={event => typed.edit(event.target.value)} />
 					<div className="report-note-actions">
-						<button type="button" className="button quiet" disabled={text.trim() === "" || text.trim() === (answer ?? "").trim()} title={commandOf(context, decision)}
-							onClick={() => setProblem(store.decideReview(context.worktreeId, decision))}>
+						<button type="button" className="button quiet" disabled={decisionOnLeave(decision, savedDecision) === null} title={commandOf(context, decision)} onClick={typed.leave}>
 							Save
 						</button>
 						{problem !== null && <span className="report-problem" role="alert">{problem}</span>}

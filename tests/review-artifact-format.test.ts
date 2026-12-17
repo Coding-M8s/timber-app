@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-	actSummary, agoText, buildDecisionsMessage, findingPlace, findingsToAct, noReviewText, initials, pickChoices, pickLabel, safeLink, splitDecisions, syncLook,
+	actSummary, agoText, buildDecisionsMessage, decisionOnLeave, describeUnsavedReview, findingPlace, findingsToAct, noReviewText, initials, pickChoices, pickLabel, safeLink, savedPick, splitDecisions, syncLook, unsavedReview, unsavedReviewCount,
 } from "../src/mainview/review-artifact-format";
+import { describeQuitQuestion } from "../src/mainview/file-view-format";
 import { type ReviewRecord, readReviewRecord } from "../src/shared/review-artifact";
 import { pasteProblem } from "../src/shared/terminal";
 
@@ -126,4 +127,38 @@ test("a pull request opens only over https", () => {
 	expect(safeLink("https://github.com/acme/app/pull/42")).toBe("https://github.com/acme/app/pull/42");
 	expect(safeLink("javascript:alert(1)")).toBeNull();
 	expect(safeLink("http://example.com")).toBeNull();
+});
+
+describe("what leaving a review note or answer saves (issue 951)", () => {
+	const other = (note: string) => ({ kind: "finding", slug: "slow", pick: "other", note }) as const;
+	const answer = (text: string) => ({ kind: "question", slug: "offline", answer: text }) as const;
+
+	test("typed text saves when it is new, and nothing runs when it is empty or already saved", () => {
+		expect(decisionOnLeave(other("Use -x"), null)).toEqual(other("Use -x"));
+		// Leave was saved: the note for Other replaces it.
+		expect(decisionOnLeave(other("Use -x"), savedPick("slow", { pick: "leave", note: null }))).toEqual(other("Use -x"));
+		expect(decisionOnLeave(other("  "), savedPick("slow", { pick: "leave", note: null }))).toBeNull();
+		expect(decisionOnLeave(other("Use -x "), savedPick("slow", { pick: "other", note: "Use -x" }))).toBeNull();
+		expect(decisionOnLeave(answer("Keep it."), null)).toEqual(answer("Keep it."));
+		expect(decisionOnLeave(answer(""), answer("Keep it."))).toBeNull();
+		expect(decisionOnLeave(answer("Keep it."), answer("Keep it."))).toBeNull();
+		expect(decisionOnLeave(answer("Fail fast."), answer("Keep it."))).toEqual(answer("Fail fast."));
+		expect(savedPick("slow", { pick: null, note: null })).toBeNull();
+	});
+
+	test("quitting names review decisions still saving or not saved, and text not saved, after the files", () => {
+		const saving = { decision: other("Use -x"), state: "saving", message: null } as const;
+		const failed = { decision: answer("Keep it."), state: "failed", message: "offline" } as const;
+		const tabs = { one: { pending: { slow: saving, offline: failed } }, two: { pending: { slow: saving } } } as never;
+		expect(unsavedReview({ reviewTabs: tabs, reviewTextHeld: 1 })).toEqual({ saving: 2, failed: 1, typed: 1 });
+		expect(unsavedReviewCount({ saving: 2, failed: 1, typed: 1 })).toBe(4);
+		expect(describeUnsavedReview({ saving: 0, failed: 0, typed: 0 })).toBeNull();
+		expect(describeUnsavedReview({ saving: 1, failed: 0, typed: 0 })).toBe("A review decision is still being saved, and quitting now may lose it.");
+		expect(describeUnsavedReview({ saving: 0, failed: 1, typed: 0 })).toBe("A review decision was not saved, and will be lost.");
+		expect(describeUnsavedReview({ saving: 2, failed: 2, typed: 2 })).toBe("2 review decisions are still being saved, and quitting now may lose them. 2 review decisions were not saved, and will be lost. 2 review notes are not saved, and will be lost.");
+		const line = describeUnsavedReview({ saving: 1, failed: 0, typed: 0 });
+		expect(describeQuitQuestion(0, [], 0, line).text).toBe("A review decision is still being saved, and quitting now may lose it.");
+		expect(describeQuitQuestion(0, ["/a/notes.md"], 0, line).text).toBe("notes.md has unsaved edits, which will be lost. A review decision is still being saved, and quitting now may lose it.");
+		expect(describeQuitQuestion(0, [], 0, null).text).toBe("Nothing is running.");
+	});
 });

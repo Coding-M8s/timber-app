@@ -185,7 +185,8 @@ function tabPanel(parts: WorkspaceParts) {
 		<div className="tabpanel workspace-panel" role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)}>
 			{tab === "workspace" && <TerminalPanel repository={repository} worktree={worktree} />}
 			{tab === "pull-request" && <PullRequestPanel repository={repository} worktree={worktree} />}
-			{tab === "review" && <ReviewPanel repository={repository} worktree={worktree} />}
+			{/* Keyed by worktree, so text typed in one worktree's review never shows in another's (issue 951). */}
+			{tab === "review" && <ReviewPanel key={worktree.id} repository={repository} worktree={worktree} />}
 		</div>
 	);
 }

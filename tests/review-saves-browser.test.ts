@@ -1,0 +1,203 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+
+/**
+ * When the Review tab saves a note or an answer (issue 951), in a real
+ * browser over the mock engine: typing runs nothing; leaving the field
+ * saves it, as do another tab, another worktree, and another round; picking
+ * another choice drops a note not saved; Other left with no note shows the
+ * saved choice again; a note Timber would refuse stays with the reason; and
+ * text being typed stays while a sync brings the review again. Skipped
+ * where no browser is installed.
+ */
+
+const STORE = "window.timberTestStore";
+const ENGINE = "window.timberTestEngine";
+const REVIEWED = "/work/timber-worktrees/feat-github-issue-lookup";
+const PANEL = `document.querySelector(".report-tab")`;
+const CARD = (title: string) => `[...document.querySelectorAll(".report-finding")].find(card => card.querySelector(".report-finding-title").textContent === ${JSON.stringify(title)})`;
+const QUESTION = `document.querySelector(".report-question")`;
+const SYNC = `document.querySelector(".report-sync")`;
+const decides = `${ENGINE}.reviewRuns().filter(run => run.action === "decide").map(run => run.decision)`;
+const reviewedId = `${STORE}.getState().repositories.flatMap(repository => repository.worktrees).find(worktree => worktree.path === ${JSON.stringify(REVIEWED)}).id`;
+
+describe.skipIf(browserPath === null || process.platform === "win32")("the Review tab saves what was typed", () => {
+	let page: BrowserPage;
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	/** Mark an element so a real click can find it; the name moves from any element that had it. */
+	async function mark(expression: string, name: string) {
+		await page.evaluate(`(() => {
+			for (const marked of document.querySelectorAll('[data-test=${JSON.stringify(name)}]')) marked.removeAttribute("data-test");
+			(${expression}).setAttribute("data-test", ${JSON.stringify(name)});
+		})()`);
+		return `[data-test="${name}"]`;
+	}
+	const choice = (card: string, label: string) => mark(`[...${CARD(card)}.querySelectorAll(".report-choice")].find(choice => choice.textContent === ${JSON.stringify(label)})`, `${card} ${label}`);
+	const chosen = (card: string) => page.evaluate<string | null>(`${CARD(card)}.querySelector(".report-choice.chosen")?.textContent ?? null`);
+	/** Click into a card's text field and type. */
+	async function typeInto(field: string, text: string) {
+		await page.click(await mark(field, "field"));
+		await page.type(text);
+	}
+	/** Click on the verdict's sentence, which takes no focus: away from every field. */
+	const clickAway = async () => page.click(await mark(`document.querySelector(".report-verdict-text")`, "away"));
+
+	beforeEach(async () => {
+		await page.reload();
+		await page.until(`${STORE}.getState().repositories.length > 0`, "the repositories were listed");
+		await page.evaluate(`${STORE}.select(${reviewedId})`);
+		await page.until(`document.querySelector("#tab-review") != null`, "the Review tab showed");
+		await page.click("#tab-review");
+		await page.until(`${PANEL} != null && ${SYNC}?.classList.contains("in-step")`, "the review showed, synced once");
+	}, 30_000);
+
+	test("Leave, then Other with a note, then a click away saves Other with its note; typing ran nothing", async () => {
+		await page.click(await choice("No test for a slow remote", "Leave"));
+		await page.until(`${decides}.length === 1`, "Leave was saved");
+		await page.click(await choice("No test for a slow remote", "Other"));
+		await typeInto(`${CARD("No test for a slow remote")}.querySelector("textarea")`, "-x first, then the test");
+		expect(await page.evaluate(`${decides}.length`)).toBe(1);
+		await clickAway();
+		await page.until(`${decides}.length === 2`, "Other was saved");
+		expect(await page.evaluate(`${decides}.at(-1)`)).toEqual({ kind: "finding", slug: "slow-remote-test", pick: "other", note: "-x first, then the test" });
+		expect(await chosen("No test for a slow remote")).toBe("Other");
+		// Leaving again with the same note runs nothing more.
+		await page.click(await mark(`${CARD("No test for a slow remote")}.querySelector("textarea")`, "again"));
+		await clickAway();
+		await page.until(`${CARD("No test for a slow remote")}.querySelector(".report-pending") == null`, "the save ended");
+		expect(await page.evaluate(`${decides}.length`)).toBe(2);
+		expect(await page.evaluate(`${CARD("No test for a slow remote")}.querySelector("textarea").value`)).toBe("-x first, then the test");
+	}, 30_000);
+
+	test("picking another choice after typing a note runs only that choice", async () => {
+		await page.click(await choice("No test for a slow remote", "Other"));
+		await typeInto(`${CARD("No test for a slow remote")}.querySelector("textarea")`, "Not this");
+		await page.click(await choice("No test for a slow remote", "Leave"));
+		await page.until(`${decides}.length === 1`, "Leave was saved");
+		await clickAway();
+		expect(await page.evaluate(decides)).toEqual([{ kind: "finding", slug: "slow-remote-test", pick: "leave", note: null }]);
+		expect(await chosen("No test for a slow remote")).toBe("Leave");
+		// On a finding with no fix the field stays, empty again, and leaving it runs nothing.
+		await typeInto(`${CARD("Lookups are not cached")}.querySelector("textarea")`, "Not this either");
+		await page.click(await choice("Lookups are not cached", "Leave"));
+		await page.until(`${decides}.length === 2`, "Leave was saved");
+		expect(await page.evaluate(`${CARD("Lookups are not cached")}.querySelector("textarea").value`)).toBe("");
+		await clickAway();
+		expect(await page.evaluate(`${decides}.at(-1)`)).toEqual({ kind: "finding", slug: "lookup-cache", pick: "leave", note: null });
+		expect(await page.evaluate(`${decides}.length`)).toBe(2);
+	}, 30_000);
+
+	test("Other left with no note shows the saved choice again, and runs nothing", async () => {
+		await page.click(await choice("No test for a slow remote", "Leave"));
+		await page.until(`${decides}.length === 1`, "Leave was saved");
+		await page.click(await choice("No test for a slow remote", "Other"));
+		expect(await chosen("No test for a slow remote")).toBe("Other");
+		await clickAway();
+		await page.until(`${CARD("No test for a slow remote")}.querySelector(".report-choice.chosen")?.textContent === "Leave"`, "Leave showed again");
+		expect(await page.evaluate(`${CARD("No test for a slow remote")}.querySelector("textarea")`)).toBeNull();
+		expect(await page.evaluate(`${decides}.length`)).toBe(1);
+	}, 30_000);
+
+	test("a finding with no fix, and a question's answer, save when left", async () => {
+		await typeInto(`${CARD("Lookups are not cached")}.querySelector("textarea")`, "Cache for a minute");
+		await clickAway();
+		await page.until(`${decides}.length === 1`, "the note was saved");
+		expect(await chosen("Lookups are not cached")).toBe("Other");
+		await typeInto(`${QUESTION}.querySelector("textarea")`, "Keep the last answer.");
+		expect(await page.evaluate(`${decides}.length`)).toBe(1);
+		await clickAway();
+		await page.until(`${decides}.length === 2`, "the answer was saved");
+		expect(await page.evaluate(decides)).toEqual([
+			{ kind: "finding", slug: "lookup-cache", pick: "other", note: "Cache for a minute" },
+			{ kind: "question", slug: "offline-lookup", answer: "Keep the last answer." },
+		]);
+	}, 30_000);
+
+	test("another tab, another worktree, or another round shown with no click saves what was typed", async () => {
+		await typeInto(`${QUESTION}.querySelector("textarea")`, "Tab");
+		await page.evaluate(`${STORE}.showTab("workspace")`);
+		await page.until(`${decides}.length === 1`, "the tab change saved it");
+		await page.click("#tab-review");
+		await page.until(`${PANEL} != null`, "the review showed again");
+		await page.until(`${QUESTION}.querySelector("textarea").value === "Tab"`, "the saved answer showed");
+
+		await typeInto(`${CARD("Lookups are not cached")}.querySelector("textarea")`, "Worktree");
+		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories.flatMap(repository => repository.worktrees).find(worktree => worktree.path === "/work/timber").id)`);
+		await page.until(`${decides}.length === 2`, "the worktree change saved it");
+		expect(await page.evaluate(`${decides}.at(-1)`)).toEqual({ kind: "finding", slug: "lookup-cache", pick: "other", note: "Worktree" });
+
+		await page.evaluate(`${STORE}.select(${reviewedId})`);
+		await page.click("#tab-review");
+		await page.until(`${PANEL} != null && ${QUESTION} != null`, "the review showed again");
+		await typeInto(`${QUESTION}.querySelector("textarea")`, " and round");
+		await page.evaluate(`${STORE}.showReviewRound(${reviewedId}, 1)`);
+		await page.until(`${decides}.length === 3`, "the round change saved it");
+		expect(await page.evaluate(`${decides}.at(-1)`)).toEqual({ kind: "question", slug: "offline-lookup", answer: "Tab and round" });
+		expect(await page.evaluate(`${STORE}.getState().reviewTextHeld`)).toBe(0);
+	}, 30_000);
+
+	test("a note Timber would refuse stays with the reason, and a sync keeps text being typed", async () => {
+		await page.click(await choice("No test for a slow remote", "Other"));
+		await page.click(await mark(`${CARD("No test for a slow remote")}.querySelector("textarea")`, "long"));
+		await page.evaluate(`(() => {
+			const field = ${CARD("No test for a slow remote")}.querySelector("textarea");
+			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, "x".repeat(20001));
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`);
+		await clickAway();
+		await page.until(`${CARD("No test for a slow remote")}.querySelector(".report-problem")?.textContent === "The note is longer than 20,000 characters."`, "the reason showed");
+		expect(await page.evaluate(`${decides}.length`)).toBe(0);
+		expect(await chosen("No test for a slow remote")).toBe("Other");
+		expect(await page.evaluate(`${CARD("No test for a slow remote")}.querySelector("textarea").value.length`)).toBe(20001);
+
+		await typeInto(`${QUESTION}.querySelector("textarea")`, "Halfway");
+		await page.evaluate(`${ENGINE}.addReviewViewer(${JSON.stringify(REVIEWED)}, { login: "dee-ray", answers: { "offline-lookup": "Fail fast." } })`);
+		await page.evaluate(`${STORE}.syncReview(${reviewedId})`);
+		await page.until(`[...${QUESTION}.querySelectorAll(".report-answers li")].some(item => item.textContent.includes("Fail fast."))`, "the sync brought another answer");
+		expect(await page.evaluate(`${QUESTION}.querySelector("textarea").value`)).toBe("Halfway");
+		expect(await page.evaluate(`document.activeElement === ${QUESTION}.querySelector("textarea")`)).toBe(true);
+	}, 30_000);
+
+	test("a press inside the row on a spot that takes no focus, then a click away, saves the note", async () => {
+		await page.click(await choice("No test for a slow remote", "Other"));
+		await typeInto(`${CARD("No test for a slow remote")}.querySelector("textarea")`, "Use -x");
+		await page.click(await mark(`${CARD("No test for a slow remote")}.querySelector(".report-choices .report-field-label")`, "label"));
+		await page.until(`${decides}.length === 1`, "the note was saved");
+		await clickAway();
+		expect(await page.evaluate(decides)).toEqual([{ kind: "finding", slug: "slow-remote-test", pick: "other", note: "Use -x" }]);
+		expect(await page.evaluate(`${STORE}.getState().reviewTextHeld`)).toBe(0);
+	}, 30_000);
+
+	test("Tab out of the answer saves it; Save keeps working; a save that fails stays with Retry and the text", async () => {
+		await typeInto(`${QUESTION}.querySelector("textarea")`, "By keyboard");
+		// Tab moves to Save, inside the field's group: nothing yet. Tab again leaves it.
+		await page.press("Tab");
+		expect(await page.evaluate(`${decides}.length`)).toBe(0);
+		await page.press("Tab");
+		await page.until(`${decides}.length === 1`, "leaving by keyboard saved it");
+		expect(await page.evaluate(`${decides}.at(-1)`)).toEqual({ kind: "question", slug: "offline-lookup", answer: "By keyboard" });
+
+		await page.evaluate(`${ENGINE}.failReviewDecisions("The ref moved.")`);
+		await typeInto(`${QUESTION}.querySelector("textarea")`, " again");
+		await page.click(await mark(`[...${QUESTION}.querySelectorAll("button")].find(button => button.textContent === "Save")`, "save"));
+		await page.until(`${QUESTION}.querySelector(".report-pending.failed") != null`, "the failure showed");
+		expect(await page.evaluate(`${QUESTION}.querySelector(".report-pending.failed").textContent`)).toBe("Not saved: The ref moved.Retry");
+		expect(await page.evaluate(`${QUESTION}.querySelector("textarea").value`)).toBe("By keyboard again");
+		// Leaving again with the same text does not run it again; Retry does.
+		await page.click(await mark(`${QUESTION}.querySelector("textarea")`, "answer"));
+		await clickAway();
+		expect(await page.evaluate(`${decides}.length`)).toBe(2);
+		await page.evaluate(`${ENGINE}.failReviewDecisions(null)`);
+		await page.click(await mark(`${QUESTION}.querySelector(".report-pending.failed button")`, "retry"));
+		await page.until(`${decides}.length === 3 && ${QUESTION}.querySelector(".report-pending") == null`, "Retry saved it");
+		expect(await page.evaluate(`${decides}.at(-1)`)).toEqual({ kind: "question", slug: "offline-lookup", answer: "By keyboard again" });
+	}, 30_000);
+});

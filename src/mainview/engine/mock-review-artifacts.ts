@@ -25,6 +25,8 @@ export interface ReviewArtifactControls {
 	addReviewViewer(worktree: string, decisions: MockDecisions): void;
 	/** Make pushes for a worktree's review fail with this reason from now on, or work again with null. A decision is still saved locally, as Timber does. */
 	failReviewPush(worktree: string, reason: Extract<ReviewFailure, "offline" | "sign-in-needed"> | null): void;
+	/** Make every later decision fail, saving nothing, with this message as Timber's reason (issue 951), or save again with null. */
+	failReviewDecisions(message: string | null): void;
 	/** Act out a Timber without `__app-review` (false), or with it (true, the default). */
 	setReviewSupport(supported: boolean): void;
 	/** Hold every decision and sync until `releaseReviewWrites`, as a slow remote would. */
@@ -146,6 +148,7 @@ export function createMockReviewArtifacts(listed: (path: string) => Repository |
 	const reads = new Map<string, number>();
 	let supported = true;
 	let held: (() => void)[] | null = null;
+	let decisionsFail: string | null = null;
 	let clock = Date.parse("2026-03-02T09:00:00.000Z");
 
 	const reviewOf = (worktree: string): MockReview => {
@@ -247,6 +250,7 @@ export function createMockReviewArtifacts(listed: (path: string) => Repository |
 			const started = await start(request, "decide", request.decision);
 			if ("message" in started) return { ok: false, reason: null, message: started.message, unsupported: started.unsupported ?? false };
 			if ("failed" in started) return started.failed;
+			if (decisionsFail !== null) return failure("failed", decisionsFail);
 			const review = reviewOf(request.worktree);
 			const latest = review.local.rounds.at(-1);
 			const problem = decisionProblem(request.decision, latest ? readReviewDocument(latest) : null);
@@ -286,6 +290,9 @@ export function createMockReviewArtifacts(listed: (path: string) => Repository |
 		},
 		failReviewPush(worktree, reason) {
 			reviewOf(worktree).pushFails = reason;
+		},
+		failReviewDecisions(message) {
+			decisionsFail = message;
 		},
 		setReviewSupport(value) {
 			supported = value;

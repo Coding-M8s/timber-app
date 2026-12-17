@@ -1,23 +1,26 @@
 import { useEffect, useId, useRef } from "react";
 import { useAppState, useStore } from "../store/react";
 import { describeQuitQuestion, unsavedFilePaths } from "../file-view-format";
+import { describeUnsavedReview, unsavedReview } from "../review-artifact-format";
 import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
  * Asked when the app is about to quit, or its window to close, while
- * sessions the app runs end, or files hold unsaved edits (kept sessions alone never ask). With kept
+ * sessions the app runs end, files hold unsaved edits, or a review decision is still being saved (kept sessions alone never ask). With kept
  * sessions, they keep running unless "Stop all and quit" is pressed. Nothing quits until Quit is pressed. Focus starts on the
  * button that keeps the app open, and Escape keeps it open too.
  */
 export function QuitDialog() {
 	const store = useStore();
-	const { quitRequest, files } = useAppState();
+	const state = useAppState();
+	const { quitRequest, files } = state;
 	if (quitRequest === null) return null;
 	return (
 		<QuitQuestion
 			live={quitRequest.live}
 			kept={quitRequest.kept}
 			unsaved={unsavedFilePaths(files)}
+			review={describeUnsavedReview(unsavedReview(state))}
 			onQuit={() => void store.confirmQuit()}
 			onStopAndQuit={() => void store.confirmQuit(true)}
 			onStay={() => store.cancelQuit()}
@@ -29,16 +32,18 @@ interface QuitQuestionProps {
 	live: number;
 	kept: number;
 	unsaved: readonly string[];
+	/** What the Review tab would lose (issue 951), or null. */
+	review: string | null;
 	onQuit: () => void;
 	onStopAndQuit: () => void;
 	onStay: () => void;
 }
 
-function QuitQuestion({ live, kept, unsaved, onQuit, onStopAndQuit, onStay }: QuitQuestionProps) {
+function QuitQuestion({ live, kept, unsaved, review, onQuit, onStopAndQuit, onStay }: QuitQuestionProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	const textId = useId();
-	const { title, text, stay } = describeQuitQuestion(live, unsaved, kept);
+	const { title, text, stay } = describeQuitQuestion(live, unsaved, kept, review);
 
 	useEffect(() => {
 		const element = dialog.current;

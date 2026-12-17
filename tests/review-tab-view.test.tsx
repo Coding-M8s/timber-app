@@ -146,4 +146,64 @@ describe("the Review tab, drawn", () => {
 		expect(engine.reviewRuns().filter(run => run.worktree === MOCK_REVIEW_WORKTREE)).toHaveLength(1);
 		expect(render(store)).not.toContain('id="tab-review"');
 	});
+
+	test("text typed and not saved, or a decision still saving, makes quitting ask; the text is saved as the question shows, and the app quits once it is (issue 951)", async () => {
+		const { store, id, engine } = await reviewOn();
+		const note = { kind: "finding", slug: "slow-remote-test", pick: "other", note: "Use -x" } as const;
+		let release = () => {};
+		const leave = () => {
+			release();
+			store.decideReview(id, note);
+		};
+		release = store.holdReviewText(id, leave);
+		expect(store.getState().reviewTextHeld).toBe(1);
+		expect(engine.unsavedFilesReported()).toBe(1);
+		engine.holdReviewWrites();
+		expect(engine.requestQuit()).toBe(false);
+		// The question took the text, which now saves.
+		expect(store.getState().reviewTextHeld).toBe(0);
+		expect(store.getState().reviewTabs[id]!.pending["slow-remote-test"]?.state).toBe("saving");
+		expect(engine.unsavedFilesReported()).toBe(1);
+		expect(render(store)).toContain("A review decision is still being saved, and quitting now may lose it.");
+		engine.releaseReviewWrites();
+		await settle();
+		expect(engine.unsavedFilesReported()).toBe(0);
+		expect(engine.reviewRuns().filter(run => run.action === "decide").map(run => run.decision)).toEqual([note]);
+		// Nothing left to lose: the app quits, as the person asked.
+		expect(store.getState().quitRequest).toBeNull();
+		expect(engine.quitConfirmed()).toBe(true);
+	});
+
+	test("a decision Timber did not save keeps the quit question, which says so (issue 951)", async () => {
+		const { store, id, engine } = await reviewOn();
+		engine.failReviewDecisions("The ref moved.");
+		store.decideReview(id, { kind: "finding", slug: "backoff-name", pick: "leave", note: null });
+		await settle();
+		expect(store.getState().reviewTabs[id]!.pending["backoff-name"]?.state).toBe("failed");
+		expect(engine.unsavedFilesReported()).toBe(1);
+		expect(engine.requestQuit()).toBe(false);
+		await settle();
+		expect(engine.quitConfirmed()).toBe(false);
+		expect(render(store)).toContain("A review decision was not saved, and will be lost.");
+		store.cancelQuit();
+		engine.failReviewDecisions(null);
+		store.retryReviewDecision(id, "backoff-name");
+		await settle();
+		expect(engine.unsavedFilesReported()).toBe(0);
+		expect(engine.quitConfirmed()).toBe(false);
+	});
+
+	test("another round showing saves the text typed on the latest first (issue 951)", async () => {
+		const { store, id, engine } = await reviewOn();
+		const answer = { kind: "question", slug: "offline-lookup", answer: "Keep it." } as const;
+		let release = () => {};
+		release = store.holdReviewText(id, () => {
+			release();
+			expect(store.decideReview(id, answer)).toBeNull();
+		});
+		await store.showReviewRound(id, 1);
+		await settle();
+		expect(store.getState().reviewTabs[id]!.round?.round).toBe(1);
+		expect(engine.reviewRuns().filter(run => run.action === "decide").map(run => run.decision)).toEqual([answer]);
+	});
 });

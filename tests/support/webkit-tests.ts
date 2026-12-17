@@ -20,6 +20,7 @@ export const WEBKIT_TESTS = [
 	"tests/rebase-dialog-browser.test.ts",
 	"tests/review-comments-browser.test.ts",
 	"tests/review-panel-browser.test.ts",
+	"tests/review-saves-browser.test.ts",
 	"tests/review-tab-browser.test.ts",
 	"tests/search-files-browser.test.ts",
 	"tests/status-hook-dialog-browser.test.ts",

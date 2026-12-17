@@ -2368,17 +2368,37 @@ logins. The app never reads a tracker login and never signs in.
     severity, `path:line`, the confidence and the agents, the title, the
     problem, and the fix. The person's own decision is a row of choices:
     Fix when there is a fix, Leave, each alternative, and Other, which
-    asks what to do instead and waits for Save. Each choice names its
+    asks what to do instead. Each choice names its
     exact `timber __app-review decide --finding=<slug> --pick=<pick> --
     <worktree>` in its tooltip and under the row while it has the pointer
     or the keyboard. A decision shows at once, runs one at a time per
     worktree, and stays marked until Timber answers; a refused one says
     why with Retry. A decision saved but not pushed marks the sync bar.
     Everyone else's picks show as initials chips with their notes.
+  - When the tab saves (issue 951): a pick other than Other is saved the
+    moment it is picked. Other's note, the "What to do" note of a finding
+    with no fix (which picks Other), and an open question's answer are
+    saved when the person leaves the field for anywhere outside its row,
+    with its Save button, or when the field goes away: another tab, another
+    worktree, another round, or the quit question showing. Typing alone
+    never runs Timber, and nor does looking at another app. Picking another
+    choice drops a note not saved yet; Other left with no note runs
+    nothing and shows the saved choice again; a note or answer Timber
+    would refuse, such as one over 20,000 characters, stays with the
+    reason. Text being typed stays while a sync or a save brings the
+    review again; untouched, a field follows the saved text. While text is
+    not saved, a decision is still being saved, or Timber did not save one,
+    quitting asks, and the question says so: quitting then may lose the
+    decision, and Keep editing lets it finish. With no session that would
+    end and no file with unsaved edits, the app quits by itself once every
+    decision is saved. A save that fails stays on its card with Retry, and
+    keeps the quit question until it is saved. Restart now and restarting
+    into an update are reached by leaving the field, which saves it, but
+    do not yet wait for a decision still being saved.
   - `path:line` opens the diff against the base with that line marked and
     in view, as a review note's reference does; a file the branch's
     changes do not list is said on the card.
-  - Open questions take the person's answer, saved with Save. Then
+  - Open questions take the person's answer, saved as a note is (above). Then
     requirements, verification as a table, evidence screenshots (read only
     when unfolded), follow-ups, and what was checked and dismissed. The
     verification table's cells wrap only between words, State stays on one
