@@ -1,0 +1,6 @@
+/* A sound's buttons, Play and Choose file (SoundPicker.tsx), in a chop's editor and in Settings, Notifications. */
+.alert-state-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
