@@ -2924,4 +2924,5 @@ is for a person after merge, and is recorded in
 
 Not done for talking to agents by voice (461): a floating dictation control
 that stays on screen between screens, which needs a design mock first, and
-dictation through the desktop's speech-to-text.
+dictation through the desktop's speech-to-text (issue 829; its engine is picked in
+[decision 0004](decisions/0004-microphone-and-speech-to-text.md)).
