@@ -14,6 +14,7 @@ import { type RepositoryList, createRepositoryList } from "../../src/bun/reposit
 import { createWorktreeFileList } from "../../src/bun/worktree-file-list";
 import { createWorktreeFiles } from "../../src/bun/worktree-files";
 import { createWorktreeFolders } from "../../src/bun/worktree-folders";
+import { createWorktreeTextSearch } from "../../src/bun/worktree-text-search";
 import { createRepositoryReader } from "../../src/bun/repository-reader";
 import { type TerminalSessions, createTerminalSessions } from "../../src/bun/terminals";
 import { serializeSettings } from "../../src/shared/settings";
@@ -40,6 +41,7 @@ export let fileChanges: FileChanges;
 let worktreeFiles: ReturnType<typeof createWorktreeFiles>;
 let worktreeFolders: ReturnType<typeof createWorktreeFolders>;
 let worktreeFileList: ReturnType<typeof createWorktreeFileList>;
+let worktreeTextSearch: ReturnType<typeof createWorktreeTextSearch>;
 /** What the desktop's Show ignored files setting is for the phone's file browser; a test sets it. */
 export const showIgnoredFiles = { value: false };
 
@@ -106,6 +108,7 @@ export function setUpPhonePage(): void {
 		worktreeFiles = createWorktreeFiles({ findRepository: path => repositories.findRecent(path) });
 		worktreeFolders = createWorktreeFolders({ findRepository: path => repositories.findRecent(path) });
 		worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
+		worktreeTextSearch = createWorktreeTextSearch({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } });
 		terminals = createTerminalSessions({
 			findRepository: path => repositories.find(path),
 			findKnownRepository: path => repositories.findKnown(path),
@@ -160,6 +163,7 @@ export const realHandlers = () => phoneHandlers({
 	files: worktreeFiles,
 	folders: worktreeFolders,
 	fileList: worktreeFileList,
+	textSearch: worktreeTextSearch,
 });
 
 export const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };

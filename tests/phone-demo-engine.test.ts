@@ -180,3 +180,19 @@ test("a change to the sidebar made in the demo is told to its listeners, as the 
 	await whole.setHeaderColor({ kind: "repository", path: repository!.path }, 3);
 	expect(heard).toHaveLength(1);
 });
+
+test("the demo engine answers a text search of a sample worktree, so the Files tab has results to show", async () => {
+	const engine = await createDemoEngine();
+	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
+	const worktree = timber.worktrees.find(each => !each.primary)!;
+	// Whatever the first listed file holds, searching its first word finds that file.
+	const files = await engine.listWorktreeFiles({ repository: timber.path, worktree: worktree.path, ignored: false });
+	if (files.outcome !== "listed") throw new Error("the demo listed no files");
+	const first = await engine.readWorktreeFile({ repository: timber.path, worktree: worktree.path, path: files.files[0]!.path });
+	if (first.outcome !== "read" || first.content.kind !== "text") throw new Error("the demo's first file is not text");
+	const word = first.content.text.split(/\s+/).find(each => each.length >= 3)!;
+	const answer = await engine.searchWorktreeText({ repository: timber.path, worktree: worktree.path, query: word });
+	expect(answer.outcome).toBe("found");
+	if (answer.outcome === "found") expect(answer.matches.some(match => match.path === files.files[0]!.path)).toBe(true);
+	expect((await engine.searchWorktreeText({ repository: timber.path, worktree: "/not/listed", query: word })).outcome).toBe("not-listed");
+});

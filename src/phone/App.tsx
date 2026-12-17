@@ -9,6 +9,7 @@ import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppeara
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
 import { type Folds, changedFolds, openFolded, readFolded, toggleFolded } from "./folded";
+import { useRecentFiles } from "./use-recent-files";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
@@ -166,6 +167,7 @@ function usePhoneState(platform: PhonePlatform) {
 	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
 	const { notice, setupWaits, reveal, setReveal } = useSetupWaits();
 	const { startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds } = useDemoAndFolds(platform);
+	const recentFiles = useRecentFiles(platform, demoActive);
 	const engine = useRef<SocketEngine | null>(null);
 	const demo = useRef<PhoneEngine | null>(null);
 	const generation = useRef(0);
@@ -175,7 +177,7 @@ function usePhoneState(platform: PhonePlatform) {
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, engine, demo, generation, disconnecting, screenName };
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, engine, demo, generation, disconnecting, screenName };
 }
 
 /**
@@ -313,6 +315,8 @@ function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: strin
 	// The folded paths are this desktop's repositories', so they go with it.
 	platform.folded.clear();
 	phone.keepFolds({ saved: [] });
+	// So are the files opened lately in its worktrees (issue 915).
+	phone.recentFiles.forget();
 	dropEngine(phone);
 	phone.setScreen({ name: "welcome", reason });
 }
@@ -338,6 +342,7 @@ function leaveDemo(phone: PhoneState) {
 	demo.current = null;
 	setDemoActive(false);
 	keepFolds({ demo: [] });
+	phone.recentFiles.leaveDemo();
 	setWorkspace(EMPTY);
 	setWaitingOrder([]);
 }
@@ -649,7 +654,7 @@ function worktreeScreen({ phone, platform, appearance, reload }: ScreenView, scr
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} initialTab={found.tab} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} />;
+	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */

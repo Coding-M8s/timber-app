@@ -4,7 +4,8 @@ import type { NetworkInterfaceInfo } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
-import { type PhoneBridge, type PhoneHandlers, bridgeStatus, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
+import { FILE_ICONS_PATH } from "../src/shared/file-icons-path";
+import { type PhoneBridge, type PhoneHandlers, bridgeStatus, cacheControlOf, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
@@ -13,7 +14,7 @@ import { createECDH } from "node:crypto";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
-import { until } from "./support/runtime";
+import { ManualClock } from "./support/manual-clock";
 import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, b64url, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
@@ -91,6 +92,22 @@ function scan(started: Started): Pairing {
 	return { desktopKey: read.offer.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: read.offer.deviceId, token: read.offer.token, link };
 }
 
+/** Wait until `check` holds. It has no limit of its own: a condition that never holds ends with the test's own timeout, never early on a busy machine. */
+async function until(check: () => boolean | Promise<boolean>): Promise<true> {
+	while (!(await check())) await Bun.sleep(5);
+	return true;
+}
+
+/** Let what is ready to run, promise callbacks and socket events, run. */
+const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
+/** A promise and, apart from it, whether it has settled yet. */
+function watch<T>(promise: Promise<T>) {
+	const seen = { state: "pending" as "pending" | "resolved" | "rejected" };
+	void promise.then(() => { seen.state = "resolved"; }, () => { seen.state = "rejected"; });
+	return { seen, promise };
+}
+
 /** A WebSocket to the bridge. A test certificate is self-signed, so wss is opened without checking it. */
 function openSocket(socketUrl: string): WebSocket {
 	return socketUrl.startsWith("wss:") ? new WebSocket(socketUrl, { tls: { rejectUnauthorized: false } } as never) : new WebSocket(socketUrl);
@@ -102,7 +119,18 @@ async function connect(socketUrl: string, held: Pairing, extra: { name?: string;
 	const frames: string[] = [];
 	let closed: { code: number } | null = null;
 	const ended = new Promise<{ code: number }>(resolve => socket.addEventListener("close", event => resolve(closed = { code: event.code })));
-	socket.addEventListener("message", event => frames.push(String(event.data)));
+	/** Readers waiting for a frame or for the close: woken by those events themselves, never by a clock. */
+	let wakers: (() => void)[] = [];
+	const wake = () => {
+		const waiting = wakers;
+		wakers = [];
+		for (const resume of waiting) resume();
+	};
+	socket.addEventListener("message", event => {
+		frames.push(String(event.data));
+		wake();
+	});
+	socket.addEventListener("close", wake);
 	await new Promise<void>((opened, failed) => {
 		socket.addEventListener("open", () => opened(), { once: true });
 		socket.addEventListener("error", () => failed(new Error("no socket")), { once: true });
@@ -110,14 +138,14 @@ async function connect(socketUrl: string, held: Pairing, extra: { name?: string;
 	const made = makeHello({ ...held, name: extra.name ?? "Test phone", build: extra.build ?? "page-1" });
 	const sentHello = extra.frame ?? made.frame;
 	socket.send(sentHello);
+	/** The next frame, waiting for it as long as the socket is open; null once the socket closed with none left. */
 	const next = async (): Promise<string | null> => {
-		for (let round = 0; round < 200; round += 1) {
+		for (;;) {
 			const frame = frames.shift();
 			if (frame !== undefined) return frame;
 			if (closed) return null;
-			await Bun.sleep(5);
+			await new Promise<void>(resume => wakers.push(resume));
 		}
-		return null;
 	};
 	const first = await next();
 	const welcome = first === null ? null : openWelcome(first, held.desktopKey, held.phoneKeys.secretKey, made.session);
@@ -125,12 +153,21 @@ async function connect(socketUrl: string, held: Pairing, extra: { name?: string;
 	if (welcome?.t === "welcome") channel = createChannel(made.session, welcome.session, "phone");
 	const messages: unknown[] = [];
 	let nextId = 0;
-	const read = async (): Promise<unknown | null> => {
-		const frame = await next();
-		if (frame === null || channel === null) return null;
-		const payload = channel.open(frame);
+	const open = (frame: string): unknown | null => {
+		const payload = channel === null ? null : channel.open(frame);
 		if (payload !== null) messages.push(payload);
 		return payload;
+	};
+	const read = async (): Promise<unknown | null> => {
+		const frame = await next();
+		return frame === null ? null : open(frame);
+	};
+	/** Take in the frame that is there, if one is, without waiting: true when there was one. */
+	const take = (): boolean => {
+		const frame = frames.shift();
+		if (frame === undefined) return false;
+		open(frame);
+		return true;
 	};
 	let readyAnswer: unknown = null;
 	if (channel !== null && extra.ready !== false) {
@@ -141,16 +178,30 @@ async function connect(socketUrl: string, held: Pairing, extra: { name?: string;
 		nextId += 1;
 		const id = nextId;
 		socket.send(channel!.seal({ id, method, params }));
-		for (let round = 0; round < 200; round += 1) {
+		// Asks may run side by side: each takes in whatever frame is there, then looks at what all of them took in.
+		for (;;) {
 			const answer = messages.find(message => (message as { id?: number }).id === id);
 			if (answer) return answer;
+			if (take()) continue;
 			if (closed) break;
-			const got = await read();
-			if (got === null && closed) break;
+			await new Promise<void>(resume => wakers.push(resume));
 		}
 		throw new Error(`No answer to ${method}`);
 	}
-	return { socket, welcome, readyAnswer, channel, session: made.session as SessionKeys, hello: sentHello, ended, ask, read, closed: () => closed, frames };
+	return { socket, welcome, readyAnswer, channel, session: made.session as SessionKeys, hello: sentHello, ended, ask, read, closed: () => closed, frames, messages };
+}
+
+type Client = Awaited<ReturnType<typeof connect>>;
+/** The events a phone got among what it read, in order. */
+const eventsIn = (client: Client, from = 0) => client.messages.slice(from).filter(message => typeof (message as { event?: unknown }).event === "string");
+/**
+ * Every event a phone was sent up to now. A request's answer comes after the frames sent before it, so once it is
+ * read, no earlier event is still on its way. Nothing is waited for by the clock.
+ */
+async function eventsSoFar(client: Client) {
+	const from = client.messages.length;
+	await client.ask("listTerminals");
+	return eventsIn(client, from);
 }
 
 describe("the bridge's own words", () => {
@@ -280,6 +331,16 @@ describe("the page", () => {
 		expect((await fetch(`${origin}/../timber-app-phone-secret.txt`)).status).toBe(404);
 		expect((await fetch(`${origin}/assets/%2e%2e/%2e%2e/timber-app-phone-secret.txt`)).status).toBe(404);
 		expect((await fetch(`${origin}/missing.js`)).status).toBe(404);
+	});
+
+	test("only a file icon is cached, for a day; the page and the service worker are never kept, and the rest carries no header", () => {
+		expect(cacheControlOf(`/${FILE_ICONS_PATH}/typescript.svg`, ".svg")).toBe("max-age=86400");
+		expect(cacheControlOf("/index.html", ".html")).toBe("no-store");
+		expect(cacheControlOf("/", ".html")).toBe("no-store");
+		expect(cacheControlOf("/sw.js", ".js")).toBe("no-store");
+		expect(cacheControlOf("/assets/index-3f9a1c.js", ".js")).toBeNull();
+		expect(cacheControlOf("/manifest.webmanifest", ".webmanifest")).toBeNull();
+		expect(cacheControlOf("/assets/other/typescript.svg", ".svg")).toBeNull();
 	});
 
 	test("a missing page folder stops the bridge from starting", () => {
@@ -424,16 +485,31 @@ describe("pairing", () => {
 		expect(started.bridge.connectedIds().size).toBe(0);
 	});
 
-	test("a hello that comes late finds the socket closed", async () => {
-		const { socketUrl } = start({ helloTimeoutMs: 100 });
+	test("a hello that comes late finds the socket closed, exactly at the limit", async () => {
+		const manual = new ManualClock();
+		const { socketUrl } = start({ helloTimeoutMs: 100, clock: manual });
 		const socket = new WebSocket(socketUrl);
-		const code = await new Promise<number>(resolve => socket.addEventListener("close", event => resolve(event.code)));
-		expect(code).toBe(PHONE_CLOSE.lateHello);
+		const ended = watch(new Promise<number>(resolve => socket.addEventListener("close", event => resolve(event.code))));
+		// The bridge has taken the socket in and is waiting for its hello, with the limit it was given.
+		await until(() => manual.waits().length === 1);
+		expect(manual.waits()).toEqual([100]);
+		manual.advance(99);
+		await flush();
+		expect(ended.seen.state).toBe("pending");
+		manual.advance(1);
+		expect(await ended.promise).toBe(PHONE_CLOSE.lateHello);
 	});
 
-	test("a welcomed phone that never says ready is closed late too", async () => {
-		const started = start({ helloTimeoutMs: 150 });
+	test("a welcomed phone that never says ready is closed late too, exactly at the limit", async () => {
+		const manual = new ManualClock();
+		const started = start({ helloTimeoutMs: 150, clock: manual });
 		const client = await connect(started.socketUrl, scan(started), { ready: false });
+		expect(client.welcome).toMatchObject({ t: "welcome" });
+		expect(manual.waits()).toEqual([150]);
+		manual.advance(149);
+		await flush();
+		expect(client.closed()).toBeNull();
+		manual.advance(1);
 		expect((await client.ended).code).toBe(PHONE_CLOSE.lateHello);
 		expect(started.pairing.list()).toEqual([]);
 	});
@@ -540,7 +616,8 @@ describe("the encrypted session", () => {
 			},
 		});
 		const both = Promise.all([client.ask("listRepositories"), client.ask("listRepositories")]);
-		await Bun.sleep(50);
+		// Frames are taken in the order sent, so once this is answered, both reads were asked.
+		await client.ask("listTerminals");
 		answer();
 		expect(await both).toEqual([{ id: 1, result: [] }, { id: 2, result: [] }]);
 		expect(calls).toBe(1);
@@ -616,7 +693,7 @@ describe("the encrypted session", () => {
 		const request = { repository: "/r", worktree: "/w", files: [{ area: "unstaged", path: "a.txt", previousPath: null }], shown: ["add", "--", "a.txt"] };
 		const first = client.ask("stageFiles", request);
 		const second = client.ask("stageFiles", request);
-		await Bun.sleep(50);
+		await until(() => calls.length === 2);
 		expect(calls).toEqual([request, request]);
 		for (const release of releases) release();
 		expect(await first).toMatchObject({ result: { outcome: "written" } });
@@ -648,19 +725,18 @@ describe("the encrypted session", () => {
 		const first = await connect(started.socketUrl, held);
 		// The replaced socket never hears these answers; its asks end unanswered.
 		const asked = Array.from({ length: MAX_READS_IN_FLIGHT }, (_, index) => first.ask("readFileChanges", changesOf(index)).catch(() => null));
-		await Bun.sleep(50);
+		await until(() => calls.length === MAX_READS_IN_FLIGHT);
 		// Connecting again does not start afresh: the reads of the socket it replaced still run.
 		const client = await connect(started.socketUrl, held);
-		await Bun.sleep(50);
 		expect(calls).toHaveLength(MAX_READS_IN_FLIGHT);
 		expect(await client.ask("readFileChanges", changesOf(99))).toMatchObject({ error: "Timber is busy with this phone's other reads. Try again in a moment." });
 		expect(await client.ask("listTerminals")).toMatchObject({ error: expect.stringContaining("busy") });
 		expect(calls).toHaveLength(MAX_READS_IN_FLIGHT);
 		expect(client.closed()).toBeNull();
+		// The answers finish in this one turn of the event loop, before the next frame is taken in, so the room they leave is there for the next ask.
 		for (const release of releases) release();
-		await Bun.sleep(50);
 		const again = client.ask("readFileChanges", changesOf(100));
-		await Bun.sleep(50);
+		await until(() => calls.length === MAX_READS_IN_FLIGHT + 1);
 		expect(calls).toHaveLength(MAX_READS_IN_FLIGHT + 1);
 		releases.at(-1)?.();
 		expect(await again).toMatchObject({ result: { outcome: "failed" } });
@@ -753,6 +829,22 @@ describe("removing a phone", () => {
 		expect(called).toEqual(["closeTerminal s1"]);
 	});
 
+	test("a revoked phone's text search never reaches the handler, and a connected phone's does with the request as checked", async () => {
+		const searched: unknown[] = [];
+		const started = start({ handlers: { ...handlers, searchWorktreeText: async request => (searched.push(request), { outcome: "found", matches: [], cut: null }) } });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const place = { repository: "/r", worktree: "/w" };
+		expect(await client.ask("searchWorktreeText", { ...place, query: "needle", extra: 1 })).toMatchObject({ result: { outcome: "found" } });
+		expect(await client.ask("searchWorktreeText", { ...place, query: "" })).toMatchObject({ error: expect.stringContaining("Type some text") });
+		expect(searched).toEqual([{ ...place, query: "needle" }]);
+		// Removed through the bridge, which closes the socket: the call goes nowhere.
+		expect(started.bridge.revoke(held.deviceId)).toBe(true);
+		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
+		await expect(client.ask("searchWorktreeText", { ...place, query: "needle" })).rejects.toThrow();
+		expect(searched).toHaveLength(1);
+	});
+
 	test("tells a connected one in an encrypted frame, closes it at once, and refuses its next hello as removed", async () => {
 		const started = start();
 		const held = scan(started);
@@ -827,7 +919,7 @@ describe("live events (issue 452)", () => {
 
 	/** The messages a phone was sent after `count` of them, waiting a moment for them to arrive. */
 	async function heard(client: Awaited<ReturnType<typeof connect>>, count: number) {
-		for (let round = 0; round < 100 && client.frames.length < count; round += 1) await Bun.sleep(5);
+		await until(() => client.frames.length >= count);
 		const got: unknown[] = [];
 		while (client.frames.length > 0) got.push(await client.read());
 		return got;
@@ -863,7 +955,7 @@ describe("live events (issue 452)", () => {
 		expect(started.bridge.connectedIds().size).toBe(1);
 		client.socket.close();
 		await client.ended;
-		for (let round = 0; round < 100 && started.changes.length === afterPairing; round += 1) await Bun.sleep(5);
+		await until(() => started.changes.length !== afterPairing);
 		expect(started.changes.length).toBeGreaterThan(afterPairing);
 		expect(started.bridge.connectedIds().size).toBe(0);
 	});
@@ -952,8 +1044,7 @@ describe("terminals on a phone (issue 450)", () => {
 		return { started, terminals };
 	}
 
-	type Client = Awaited<ReturnType<typeof connect>>;
-	/** The events a phone got, in order, read until `count` of them came or nothing more came. */
+	/** The events a phone got, in order, read until `count` of them came or the socket closed. */
 	async function events(client: Client, count: number): Promise<{ event: string; data: { id: string; seq?: number; data?: string; reset?: boolean; cols?: number; rows?: number } }[]> {
 		const got: { event: string; data: never }[] = [];
 		while (got.length < count) {
@@ -1198,8 +1289,9 @@ describe("terminals on a phone (issue 450)", () => {
 		await client.ask("subscribeTerminal", "s1");
 		started.bridge.send("terminalChanged", { id: "s1", session: null });
 		terminals.append("s1", "late");
-		const got = await events(client, 2);
-		expect(got).toEqual([{ event: "terminalChanged", data: { id: "s1", session: null } as never }]);
+		expect(await events(client, 1)).toEqual([{ event: "terminalChanged", data: { id: "s1", session: null } as never }]);
+		// The part that came after the close is not followed: nothing more was sent before the next answer.
+		expect(await eventsSoFar(client)).toEqual([]);
 	});
 
 	describe("columns a phone lends (issue 862)", () => {
@@ -1287,7 +1379,7 @@ describe("terminals on a phone (issue 450)", () => {
 			await second.ask("subscribeTerminal", "s1");
 			await widen(second, "s1", 130);
 			await first.ended;
-			await Bun.sleep(30);
+			await until(() => terminals.lends.length === 3);
 			expect(terminals.lends).toEqual([["s1", 140], ["s1", null], ["s1", 130]]);
 		});
 
@@ -1335,8 +1427,9 @@ describe("terminals on a phone (issue 450)", () => {
 		expect(() => terminals.append("s1", "while away")).not.toThrow();
 		const second = await connect(started.socketUrl, held);
 		terminals.append("s1", "unasked");
-		expect(await events(second, 1)).toEqual([]);
 		expect(await second.ask("subscribeTerminal", "s1")).toEqual({ id: 1, result: { outcome: "subscribed", data: "xwhile awayunasked", seq: 3, cols: 80, rows: 24 } });
+		// Nothing was sent before the answer, and the part that came while it was away was not sent at all.
+		expect(eventsIn(second)).toEqual([]);
 	});
 
 	test("a phone behind on a session gone quiet gets its snapshot once its socket empties, with no new part to look with", async () => {
@@ -1371,7 +1464,7 @@ describe("terminals on a phone (issue 450)", () => {
 			{ id: "a", seq: 3, data: "a0 a1 a2", reset: true },
 			{ id: "b", seq: 3, data: "b0 b1 b2", reset: true },
 		]);
-		expect(await events(client, 1)).toEqual([]);
+		expect(await eventsSoFar(client)).toEqual([]);
 	});
 
 	test("a behind terminal whose session closes before the phone catches up is dropped, not sent", async () => {
@@ -1387,7 +1480,8 @@ describe("terminals on a phone (issue 450)", () => {
 		terminals.close("s1");
 		waiting = 0;
 		terminals.append("s2", "z");
-		expect(await events(client, 2)).toEqual([{ event: "terminalOutput", data: { id: "s2", seq: 2, data: "z" } }]);
+		expect(await events(client, 1)).toEqual([{ event: "terminalOutput", data: { id: "s2", seq: 2, data: "z" } }]);
+		expect(await eventsSoFar(client)).toEqual([]);
 	});
 
 	test("one phone falling behind holds back no other phone on the same session", async () => {
@@ -1403,7 +1497,7 @@ describe("terminals on a phone (issue 450)", () => {
 		terminals.append("s1", "one");
 		terminals.append("s1", "two");
 		expect((await events(quick, 2)).map(each => each.data.data)).toEqual(["one", "two"]);
-		expect(await events(slow, 1)).toEqual([]);
+		expect(await eventsSoFar(slow)).toEqual([]);
 		waiting.set(slowHeld.deviceId, 0);
 		expect(await events(slow, 1)).toEqual([{ event: "terminalOutput", data: { id: "s1", seq: 3, data: "xonetwo", reset: true } }]);
 	});
@@ -1455,14 +1549,20 @@ describe("terminals on a phone (issue 450)", () => {
 			expect(await started.bridge.shows("nobody", "s1")).toBe(false);
 			await client.ask("unsubscribeTerminal", "s1");
 			expect(await started.bridge.shows(held.deviceId, "s1")).toBe(false);
-			expect(await events(client, 1)).toEqual([]);
+			expect(await eventsSoFar(client)).toEqual([]);
 		});
 
 		test("no answer is false after the timeout, and a late answer is ignored", async () => {
-			const { started, held, client, ask } = await following({ shownTimeoutMs: 50 });
-			const shown = started.bridge.shows(held.deviceId, "s1");
+			const manual = new ManualClock();
+			const { started, held, client, ask } = await following({ shownTimeoutMs: 50, clock: manual });
+			const shown = watch(started.bridge.shows(held.deviceId, "s1"));
+			expect(manual.waits()).toEqual([50]);
 			const asked = await ask();
-			expect(await shown).toBe(false);
+			manual.advance(49);
+			await flush();
+			expect(shown.seen.state).toBe("pending");
+			manual.advance(1);
+			expect(await shown.promise).toBe(false);
 			expect(await client.ask("answerShown", { ask: asked.ask, shown: true })).toMatchObject({ result: null });
 		});
 
@@ -1472,23 +1572,30 @@ describe("terminals on a phone (issue 450)", () => {
 				(it: Awaited<ReturnType<typeof following>>) => it.started.bridge.revoke(it.held.deviceId),
 				(it: Awaited<ReturnType<typeof following>>) => it.started.bridge.stop(),
 			]) {
-				const it = await following({ shownTimeoutMs: 60_000 });
+				// The clock never moves, so the timeout cannot be what settles it.
+				const manual = new ManualClock();
+				const it = await following({ shownTimeoutMs: 60_000, clock: manual });
 				const shown = it.started.bridge.shows(it.held.deviceId, "s1");
 				await it.ask();
-				const began = Date.now();
+				expect(manual.waits()).toEqual([60_000]);
 				end(it);
 				expect(await shown).toBe(false);
-				expect(Date.now() - began).toBeLessThan(2000);
+				expect(manual.waits()).toEqual([]);
 			}
 		});
 
 		test("another phone's answer does not count", async () => {
-			const { started, held, ask } = await following({ shownTimeoutMs: 300 });
+			const manual = new ManualClock();
+			const { started, held, ask } = await following({ shownTimeoutMs: 300, clock: manual });
 			const other = await connect(started.socketUrl, scan(started));
-			const shown = started.bridge.shows(held.deviceId, "s1");
+			const shown = watch(started.bridge.shows(held.deviceId, "s1"));
 			const asked = await ask();
 			expect(await other.ask("answerShown", { ask: asked.ask, shown: true })).toMatchObject({ result: null });
-			expect(await shown).toBe(false);
+			await flush();
+			// The other phone's answer settled nothing: only the limit does.
+			expect(shown.seen.state).toBe("pending");
+			manual.advance(300);
+			expect(await shown.promise).toBe(false);
 		});
 
 		test("an answer with anything else is refused and the socket is kept", async () => {
@@ -1543,7 +1650,7 @@ describe("terminals on a phone (issue 450)", () => {
 			const client = await connect(started.socketUrl, scan(started));
 			// Reads that never finish fill the cap; shared ones count too.
 			for (let index = 0; index < MAX_READS_IN_FLIGHT; index += 1) client.socket.send(client.channel!.seal({ id: 100 + index, method: "listRepositories", params: undefined }));
-			await Bun.sleep(50);
+			// Frames are taken in the order sent, so the reads above were all asked before this write.
 			expect(await client.ask("writeTerminal", { id: "s1", data: "a" })).toMatchObject({ result: null });
 			expect(typed).toEqual([{ id: "s1", data: "a" }]);
 			release();
@@ -1730,12 +1837,6 @@ describe("files attached on a phone (issue 866)", () => {
 		return answer.result!.id;
 	}
 
-	/** Waits for something the bridge does after a socket closes, which no answer tells. */
-	async function until(done: () => boolean): Promise<boolean> {
-		for (let round = 0; round < 200 && !done(); round += 1) await Bun.sleep(5);
-		return done();
-	}
-
 	test("a file in parts, a full one among them, reaches the session as a path of a file that is byte for byte the same", async () => {
 		const started = start({ uploads });
 		const client = await connect(started.socketUrl, scan(started));
@@ -1904,7 +2005,7 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 	}
 
 	async function heard(client: Awaited<ReturnType<typeof connect>>, count: number) {
-		for (let round = 0; round < 100 && client.frames.length < count; round += 1) await Bun.sleep(5);
+		await until(() => client.frames.length >= count);
 		const got: unknown[] = [];
 		while (client.frames.length > 0) got.push(await client.read());
 		return got;
@@ -1934,12 +2035,12 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		const two = await connect(started.socketUrl, scan(started));
 		stand.holdAnswers();
 		const pending = one.ask("watchWorktree", { ...place, extra: 1 });
-		await Bun.sleep(40);
+		await until(() => stand.gates.length === 1);
 		expect(stand.calls).toHaveLength(1);
 		stand.gates.shift()!();
 		expect(await pending).toEqual({ id: 1, result: null });
 		const second = two.ask("watchWorktree", place);
-		await Bun.sleep(20);
+		await until(() => stand.gates.length === 1);
 		stand.gates.shift()!();
 		await second;
 		expect(stand.calls.map(call => call.place)).toEqual([place, place]);
@@ -1965,9 +2066,9 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		await other.ask("watchWorktree", { repository: place.repository, worktree: "/work/sample-worktrees/b" });
 		started.bridge.edited(place);
 		expect(await heard(watching, 1)).toEqual([{ event: "worktreeEdited", data: place }]);
-		await Bun.sleep(30);
-		expect(other.frames).toEqual([]);
-		expect(idle.frames).toEqual([]);
+		// Each is answered after anything sent to it before, so an event meant for it would be here.
+		expect(await eventsSoFar(other)).toEqual([]);
+		expect(await eventsSoFar(idle)).toEqual([]);
 	});
 
 	test("watching null stops hearing, and the desktop is asked to stop", async () => {
@@ -1978,8 +2079,7 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		await client.ask("watchWorktree", null);
 		expect(stand.calls.map(call => call.place)).toEqual([place, null]);
 		started.bridge.edited(place);
-		await Bun.sleep(30);
-		expect(client.frames).toEqual([]);
+		expect(await eventsSoFar(client)).toEqual([]);
 	});
 
 	test("a socket that closes is unwatched, whether it left, was replaced, or was removed", async () => {
@@ -1992,14 +2092,14 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		// The same phone again, as from another tab: the first socket is let go.
 		const second = await connect(started.socketUrl, held);
 		await first.ended;
-		await Bun.sleep(30);
+		await until(() => stand.calls.at(-1)?.place === null);
 		expect(stand.calls.at(-1)).toEqual({ owner, place: null });
 		await second.ask("watchWorktree", place);
 		const secondOwner = stand.calls.at(-1)!.owner;
 		expect(secondOwner).not.toBe(owner);
 		started.bridge.revoke(started.pairing.list()[0]!.id);
 		await second.ended;
-		await Bun.sleep(30);
+		await until(() => stand.calls.at(-1)?.owner === secondOwner && stand.calls.at(-1)?.place === null);
 		expect(stand.calls.at(-1)).toEqual({ owner: secondOwner, place: null });
 	});
 
@@ -2009,7 +2109,7 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		const client = await connect(started.socketUrl, scan(started));
 		await client.ask("watchWorktree", place);
 		started.bridge.stop();
-		await Bun.sleep(30);
+		await until(() => stand.calls.at(-1)?.place === null);
 		expect(stand.calls.at(-1)).toMatchObject({ place: null });
 	});
 
@@ -2035,16 +2135,17 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 			return { started, client: await connect(started.socketUrl, scan(started)) };
 		})();
 		const older = client.ask("listRepositories");
-		await Bun.sleep(30);
+		await until(() => calls === 1);
 		started.bridge.send("repositoryChanged", { path: "/work/sample" });
 		const newer = client.ask("listRepositories");
-		await Bun.sleep(30);
+		await until(() => calls === 2);
 		expect(calls).toBe(2);
 		// The older finishes first. A read asked now shares the newer one, which is still running.
 		gates[0]!();
 		await older;
 		const third = client.ask("listRepositories");
-		await Bun.sleep(30);
+		// Frames are taken in the order sent, so once this is answered the third read was asked.
+		await client.ask("listTerminals");
 		expect(calls).toBe(2);
 		gates[1]!();
 		await Promise.all([newer, third]);
@@ -2062,33 +2163,42 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		});
 		const client = await connect(started.socketUrl, scan(started));
 		const one = client.ask("readPullSetting");
-		await Bun.sleep(30);
+		await until(() => calls === 1);
 		started.bridge.edited(place);
 		const two = client.ask("readPullSetting");
-		await Bun.sleep(30);
+		await until(() => calls === 2);
 		expect(calls).toBe(2);
 		for (const gate of gates) gate();
 		await Promise.all([one, two]);
 	});
 
 	test("every paired socket gets a beat on the interval, and one still pairing gets none", async () => {
-		const started = start({ beatMs: 30 });
+		const manual = new ManualClock();
+		const started = start({ beatMs: 30, clock: manual });
 		const one = await connect(started.socketUrl, scan(started));
 		const pairing = await connect(started.socketUrl, scan(started), { ready: false });
-		const got = await heard(one, 2);
-		expect(got.length).toBeGreaterThanOrEqual(2);
-		for (const message of got) expect(message).toEqual({ t: "beat" });
+		expect(manual.intervals()).toEqual([30]);
+		const beats = (client: typeof one) => client.messages.filter(message => (message as { t?: string }).t === "beat");
+		manual.advance(29);
+		await one.ask("listTerminals");
+		expect(beats(one)).toEqual([]);
+		for (let count = 1; count <= 3; count += 1) {
+			manual.advance(count === 1 ? 1 : 30);
+			expect(await one.read()).toEqual({ t: "beat" });
+			expect(beats(one)).toHaveLength(count);
+		}
+		// Frames of a socket come in the order sent, and a beat is sent to every paired socket in the same turn.
 		expect(pairing.frames).toEqual([]);
 		started.bridge.stop();
-		await Bun.sleep(80);
-		one.frames.length = 0;
-		await Bun.sleep(80);
+		expect(manual.intervals()).toEqual([]);
+		await one.ended;
+		manual.advance(300);
 		expect(one.frames).toEqual([]);
 	});
 
-	/** Waits up to three seconds for `check`. */
+	/** Waits for `check`, with no limit of its own. */
 	async function eventually(check: () => boolean): Promise<void> {
-		for (let waited = 0; waited < 3000 && !check(); waited += 5) await Bun.sleep(5);
+		await until(check);
 	}
 
 	/** A phone that never answers a ping: a raw TCP socket that does the hello and ready by hand, and then says nothing. */
@@ -2103,7 +2213,7 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		await new Promise<void>(resolve => tcp.once("connect", () => resolve()));
 		tcp.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
 		const until = async (check: () => boolean) => {
-			for (let round = 0; round < 400 && !check() && !ended; round += 1) await Bun.sleep(5);
+			while (!check() && !ended) await Bun.sleep(5);
 		};
 		await until(() => received.includes("\r\n\r\n"));
 		received = received.subarray(received.indexOf("\r\n\r\n") + 4);
@@ -2132,15 +2242,21 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		return { channel, sendText, ended: () => ended, destroy: () => tcp.destroy() };
 	}
 
-	test("a phone not heard for deadMs is dropped, its watch ends, and the phone count drops", async () => {
+	test("a phone not heard for deadMs is dropped, exactly at the limit, its watch ends, and the phone count drops", async () => {
+		const manual = new ManualClock();
 		const stand = edits();
-		const started = start({ edits: stand, beatMs: 30, deadMs: 200 });
+		const started = start({ edits: stand, beatMs: 50, deadMs: 200, clock: manual });
 		const dead = await connectDead(started.bridge.port, scan(started));
 		await eventually(() => started.bridge.connectedIds().size === 1);
-		expect(started.bridge.connectedIds().size).toBe(1);
 		dead.sendText(dead.channel.seal({ id: 1, method: "watchWorktree", params: place }));
 		await eventually(() => stand.calls.length === 1);
 		expect(stand.calls.map(call => call.place)).toEqual([place]);
+		// The last frame came at time 0: the check at 150 is under the limit, the one at 200 is at it.
+		manual.advance(199);
+		await flush();
+		expect(started.bridge.connectedIds().size).toBe(1);
+		expect(dead.ended()).toBe(false);
+		manual.advance(1);
 		await eventually(() => started.bridge.connectedIds().size === 0);
 		expect(started.bridge.connectedIds().size).toBe(0);
 		await eventually(() => stand.calls.length === 2);
@@ -2148,10 +2264,17 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		dead.destroy();
 	});
 
-	test("a live phone that is only quiet answers the ping by itself and stays connected", async () => {
-		const started = start({ beatMs: 30, deadMs: 200 });
+	test("a live phone that is only quiet answers the ping by itself and stays connected, long past deadMs", async () => {
+		const manual = new ManualClock();
+		const started = start({ beatMs: 30, deadMs: 200, clock: manual });
 		const quiet = await connect(started.socketUrl, scan(started));
-		await Bun.sleep(700);
+		// Ten checks, 300 in all: more than deadMs, so only what the phone says can keep it.
+		for (let round = 0; round < 10; round += 1) {
+			const before = manual.reads;
+			manual.advance(30);
+			// The check reads the time once; the phone's pong, taken in by the bridge, reads it again. Only then does time go on.
+			await until(() => manual.reads >= before + 2);
+		}
 		expect(quiet.closed()).toBeNull();
 		expect(started.bridge.connectedIds().size).toBe(1);
 	});

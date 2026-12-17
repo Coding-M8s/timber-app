@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { treeRows, withFolder } from "../src/mainview/file-tree";
-import { BLOCK_LINES, LINE_HEIGHT, blockCount, blockHeight, blockRange, gutterDigits, nearBlocks } from "../src/phone/file-blocks";
+import { BLOCK_LINES, LINE_HEIGHT, blockCount, blockHeight, blockRange, centeredPlace, gutterDigits, nearBlocks } from "../src/phone/file-blocks";
 import { INCOMPLETE_LIST_NOTE, SEARCH_LIMIT, fileView, pictureCaption, previewNotice, rootLine, searchView, sizeLabel, unreadList } from "../src/phone/files-format";
 import { emptyTree, startReading, withAnswer } from "../src/phone/files-tree";
 import { MAX_PHONE_IMAGE_BYTES } from "../src/shared/phone/files-params";
@@ -151,6 +151,16 @@ describe("drawing lines in blocks", () => {
 		expect(nearBlocks(1e9, 800, 20_000)).toEqual({ first: 98, last: 99 });
 		const near = nearBlocks(0, 800, 20_000)!;
 		expect((near.last - near.first + 1) * BLOCK_LINES).toBeLessThan(1000);
+	});
+
+	test("a line is centered in its pane, as far as the pane can scroll", () => {
+		const foot = 100 * LINE_HEIGHT + 30;
+		// Line 50's middle, under 30 pixels of something else, is at the middle of a 400 pixel view.
+		expect(centeredPlace(30, 50, 400, foot)).toBe(30 + 49.5 * LINE_HEIGHT - 200);
+		expect(centeredPlace(30, 1, 400, foot)).toBe(0);
+		expect(centeredPlace(30, 100, 400, foot)).toBe(foot - 400);
+		// A file shorter than the pane does not scroll.
+		expect(centeredPlace(0, 2, 400, 100)).toBe(0);
 	});
 
 	test("the gutter has the digits of the last line", () => {

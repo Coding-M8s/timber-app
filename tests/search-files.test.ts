@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { NO_WORKTREE_SELECTED, paletteEntries } from "../src/mainview/palette";
 import {
-	type SearchFilesAnswer, describeSearchFilesRow, isWholeWordKey, markedRuns, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, searchFilesStart, takesSearchFilesKey,
+	type SearchFilesAnswer, describeSearchFilesRow, isWholeWordKey, searchFilesModel, searchFilesStart, takesSearchFilesKey,
 } from "../src/mainview/search-files-format";
+import { markedRuns, matchPositions, searchFilesCutNote, searchFilesRow } from "../src/mainview/text-matches";
 import { searchBoxStep } from "../src/mainview/components/search-files-parts";
 import { terminalLeavesToApp } from "../src/mainview/terminal-app-keys";
 import { createAppStore } from "../src/mainview/store/store";

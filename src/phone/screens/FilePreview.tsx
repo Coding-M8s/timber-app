@@ -1,8 +1,9 @@
 import { type HTMLAttributes, type RefObject, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { imageAddress } from "../../shared/image-files";
 import { type WorktreeFileResult, textLines } from "../../shared/worktree-files";
-import { LINE_HEIGHT, blockCount, blockHeight, blockRange, gutterDigits, nearBlocks } from "../file-blocks";
+import { BLOCK_LINES, LINE_HEIGHT, blockCount, blockHeight, blockRange, centeredPlace, gutterDigits, nearBlocks } from "../file-blocks";
 import type { FileColors } from "../file-colors";
+import { useViewport } from "../use-viewport";
 import { type FileNotice, pictureCaption, previewNotice } from "../files-format";
 
 /**
@@ -22,9 +23,19 @@ export interface FilePreviewProps {
 	paneRef?: RefObject<HTMLDivElement | null>;
 	touch?: HTMLAttributes<HTMLDivElement>;
 	above?: ReactNode;
+	/**
+	 * A line, counted from 1, to bring to the middle of the pane on the first draw and tint, as a text search's result
+	 * asks (issue 915). Past the last line it is the last. The same file shown at another line scrolls again.
+	 */
+	line?: number | null | undefined;
+	/**
+	 * Whether the line is also brought to the middle. False when the pane is put back where it was scrolled to, as
+	 * after a diff: the line keeps its tint and the place wins. Default true.
+	 */
+	center?: boolean | undefined;
 }
 
-export function FilePreview({ result, path, paneRef, touch, above }: FilePreviewProps) {
+export function FilePreview({ result, path, paneRef, touch, above, line, center = true }: FilePreviewProps) {
 	const notice = previewNotice(result);
 	if (notice !== null) return <PreviewNotice notice={notice} paneRef={paneRef} touch={touch} above={above} />;
 	if (result.outcome !== "read") return null;
@@ -39,7 +50,7 @@ export function FilePreview({ result, path, paneRef, touch, above }: FilePreview
 		);
 	}
 	if (content.kind !== "text") return null;
-	return <TextPane text={content.text} path={path} paneRef={paneRef} touch={touch} above={above} />;
+	return <TextPane text={content.text} path={path} paneRef={paneRef} touch={touch} above={above} line={line ?? null} center={center} />;
 }
 
 function PreviewNotice({ notice, paneRef, touch, above }: { notice: FileNotice; paneRef: FilePreviewProps["paneRef"]; touch: FilePreviewProps["touch"]; above: ReactNode }) {
@@ -75,37 +86,34 @@ function useColors(path: string, lines: readonly string[]): FileColors | null {
 	return colors;
 }
 
-/** How much of the pane is on screen: where it is scrolled to, and how tall it is. */
-function useViewport(pane: RefObject<HTMLDivElement | null>) {
-	const [view, setView] = useState({ top: 0, height: 800 });
-	useLayoutEffect(() => {
-		const element = pane.current;
-		if (element === null) return;
-		const measure = () => setView({ top: element.scrollTop, height: element.clientHeight });
-		measure();
-		if (typeof ResizeObserver === "undefined") return;
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		return () => observer.disconnect();
-	}, [pane]);
-	return { view, onScroll: (element: HTMLDivElement) => setView(before => before.top === element.scrollTop ? before : { top: element.scrollTop, height: element.clientHeight }) };
-}
+/** The line to tint, clamped to the file's lines, or null. */
+const targetLine = (line: number | null, count: number): number | null => line === null || count === 0 ? null : Math.min(count, Math.max(1, Math.floor(line)));
 
-function TextPane({ text, path, paneRef, touch, above }: { text: string; path: string; paneRef: FilePreviewProps["paneRef"]; touch: FilePreviewProps["touch"]; above: ReactNode }) {
+function TextPane({ text, path, paneRef, touch, above, line, center }: { text: string; path: string; paneRef: FilePreviewProps["paneRef"]; touch: FilePreviewProps["touch"]; above: ReactNode; line: number | null; center: boolean }) {
 	const own = useRef<HTMLDivElement>(null);
 	const pane = paneRef ?? own;
 	const lines = useMemo(() => textLines(text), [text]);
 	const colors = useColors(path, lines);
 	const { view, onScroll } = useViewport(pane);
+	const box = useRef<HTMLDivElement>(null);
+	const target = targetLine(line, lines.length);
+	// Before the first paint, and again only for another line or file, the line goes to the middle of the pane, and the
+	// blocks around it are drawn at once. Not when the pane was put back where it was scrolled to: that place wins.
+	useLayoutEffect(() => {
+		const element = pane.current;
+		if (!center || target === null || element === null || box.current === null) return;
+		element.scrollTop = centeredPlace(box.current.offsetTop, target, element.clientHeight, element.scrollHeight);
+		onScroll(element);
+	}, [target, path, pane, onScroll, center]);
 	const near = nearBlocks(view.top, view.height, lines.length);
 	const style = { "--file-line": `${LINE_HEIGHT}px`, "--file-gutter": `${gutterDigits(lines.length)}ch` } as React.CSSProperties;
 	return (
 		<div ref={pane} className="file-pane" data-file="text" data-colored={colors === null ? "false" : "true"} role="region" aria-label={`Contents of ${path}`} tabIndex={0} style={style} {...touch} onScroll={event => onScroll(event.currentTarget)}>
 			{above}
-			<div className="file-lines" data-lines={lines.length}>
+			<div ref={box} className="file-lines" data-lines={lines.length}>
 				{Array.from({ length: blockCount(lines.length) }, (_, block) => (
 					near !== null && block >= near.first && block <= near.last
-						? <Block key={block} block={block} lines={lines} colors={colors} />
+						? <Block key={block} block={block} lines={lines} colors={colors} target={target !== null && Math.floor((target - 1) / BLOCK_LINES) === block ? target : null} />
 						: <div key={block} className="file-block placeholder" style={{ height: blockHeight(block, lines.length) }} />
 				))}
 			</div>
@@ -114,18 +122,18 @@ function TextPane({ text, path, paneRef, touch, above }: { text: string; path: s
 }
 
 /** One block of lines, drawn only while it is near the screen. Drawn again only when its lines or their colors change. */
-const Block = memo(function Block({ block, lines, colors }: { block: number; lines: readonly string[]; colors: FileColors | null }) {
+const Block = memo(function Block({ block, lines, colors, target }: { block: number; lines: readonly string[]; colors: FileColors | null; target: number | null }) {
 	const { from, to } = blockRange(block, lines.length);
 	return (
 		<div className="file-block" data-block={block} style={{ height: (to - from) * LINE_HEIGHT }}>
-			{lines.slice(from, to).map((line, index) => <Line key={from + index} number={from + index + 1} text={line} segments={colors?.[from + index] ?? null} />)}
+			{lines.slice(from, to).map((line, index) => <Line key={from + index} number={from + index + 1} text={line} segments={colors?.[from + index] ?? null} target={target === from + index + 1} />)}
 		</div>
 	);
 });
 
-function Line({ number, text, segments }: { number: number; text: string; segments: FileColors[number] }) {
+function Line({ number, text, segments, target }: { number: number; text: string; segments: FileColors[number]; target: boolean }) {
 	return (
-		<div className="file-line">
+		<div className="file-line" data-target-line={target ? "true" : undefined}>
 			<span className="file-no" aria-hidden="true">{number}</span>
 			<span className="file-code">
 				{segments === null ? text : segments.map((piece, index) => piece.className === null ? piece.text : <span key={index} className={piece.className}>{piece.text}</span>)}

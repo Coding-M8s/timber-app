@@ -105,8 +105,8 @@ export interface BrowserPage {
 	evaluate<Value>(expression: string): Promise<Value>;
 	/** The name assistive technology hears for the first element that matches, as the browser works it out. */
 	accessibleName(selector: string): Promise<string>;
-	/** Wait until an expression is true in the page. Throws with `what` when it never is. */
-	until(expression: string, what: string): Promise<void>;
+	/** Wait until an expression is true in the page. Throws with `what` when it never is, after about 5 seconds; with `patient` it never gives up, and the test's own time limit ends it. */
+	until(expression: string, what: string, patient?: boolean): Promise<void>;
 	/** The middle of the first element that matches, scrolled into view first. */
 	middle(selector: string): Promise<{ x: number; y: number; top: number; bottom: number }>;
 	/** A real click on the first element that matches. */
@@ -178,10 +178,12 @@ function clicksAt(at: Point, count: number): PointerStep[] {
  * again, as the phone page does for another build, answers a check in flight
  * with a navigation error: that check is not yet true. The last such error is
  * named if it never is, since a tab that closed or crashed answers the same.
+ * It gives up after about 5 seconds, or never with `patient`.
  */
-export async function untilTrue(driver: Pick<BrowserDriver, "evaluate" | "navigationError">, expression: string, what: string): Promise<void> {
+export async function untilTrue(driver: Pick<BrowserDriver, "evaluate" | "navigationError">, expression: string, what: string, patient = false): Promise<void> {
 	let navigation: string | null = null;
-	for (let round = 0; round < 200; round += 1) {
+	// `patient` waits for as long as the test itself may run, which is what ends it, not about 5 seconds.
+	for (let round = 0; patient || round < 200; round += 1) {
 		const answer = await driver.evaluate<boolean>(`Boolean(${expression})`).catch((error: unknown) => {
 			navigation = driver.navigationError(error);
 			if (navigation === null) throw error;
@@ -246,7 +248,7 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 		reload: load,
 		evaluate: expression => driver.evaluate(expression),
 		accessibleName: selector => driver.accessibleName(selector),
-		until: (expression, what) => untilTrue(driver, expression, what),
+		until: (expression, what, patient) => untilTrue(driver, expression, what, patient),
 		middle,
 		async click(selector) {
 			const at = await middle(selector);
@@ -423,7 +425,7 @@ interface StartedBrowser {
 	send: Send;
 	evaluate<Value>(expression: string): Promise<Value>;
 	accessibleName(selector: string): Promise<string>;
-	until(expression: string, what: string): Promise<void>;
+	until(expression: string, what: string, patient?: boolean): Promise<void>;
 	/** Open `url` in the tab and wait until `ready` is true in it, navigating again when the network change dropped part of the load. */
 	navigate(url: string, ready: string, what: string): Promise<void>;
 	close(): Promise<void>;
@@ -558,8 +560,8 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 	}
 
 	/** See `untilTrue`: a navigation error answered while the page loads itself again is a check not yet true. */
-	async function until(expression: string, what: string): Promise<void> {
-		await untilTrue({ evaluate, navigationError: chromeNavigationError }, expression, what);
+	async function until(expression: string, what: string, patient = false): Promise<void> {
+		await untilTrue({ evaluate, navigationError: chromeNavigationError }, expression, what, patient);
 	}
 
 	// A network change can come in a burst, so a dropped load is tried again after a pause, for as long as PAGE_LOAD_WAIT lasts.
@@ -612,8 +614,8 @@ export function openSidebarPageForEach(use: (page: BrowserPage) => void, each: (
 export interface PhonePage {
 	/** Run an expression in the page and answer its value. A promise is waited for. */
 	evaluate<Value>(expression: string): Promise<Value>;
-	/** Wait until an expression is true in the page. Throws with `what` when it never is. */
-	until(expression: string, what: string): Promise<void>;
+	/** Wait until an expression is true in the page. Throws with `what` when it never is, after about 5 seconds; with `patient` it never gives up, and the test's own time limit ends it. */
+	until(expression: string, what: string, patient?: boolean): Promise<void>;
 	/** Open another address in the same tab. */
 	open(url: string): Promise<void>;
 	/**

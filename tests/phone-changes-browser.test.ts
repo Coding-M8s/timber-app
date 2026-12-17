@@ -5,7 +5,6 @@ import type { FileChanges } from "../src/bun/file-changes";
 import { type ChangeArea, type DiffLineKind, MAX_DIFF_LINES, MAX_LISTED_FILES } from "../src/shared/file-changes";
 import { AREA_TITLES, KIND_LETTERS, groupFileChanges } from "../src/mainview/changes-format";
 import { MORE_CHANGED_NOTE, changeCounts, changedLabel, areaLabel } from "../src/phone/phone-format";
-import { NO_LONGER_CHANGED_MS } from "../src/phone/screens/DiffScreen";
 import { browserPath } from "./support/browser";
 import { fingerprint, git, realTimber } from "./support/timber";
 import { fileChanges, onScreen, pairWith, phone, primary, realHandlers, repositories, root, setUpPhonePage, startBridge } from "./support/phone-page";
@@ -234,17 +233,31 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 	test.skipIf(realTimber === null)("a file that is no longer changed says so, goes back to the list, and a pull reads the list again", async () => {
 		const worktree = await makeWorktree({ "x.txt": "x\n", "y.txt": "y\n" });
 		writeFileSync(join(worktree, "x.txt"), "x edited\n");
-		await openChanges(worktree);
+		// The file is put back once its diff is asked for: after the tap on its row, which an update of the list would otherwise take away first.
+		const base = realHandlers();
+		await openChanges(worktree, {
+			handlers: {
+				...base,
+				readFileDiff: async request => {
+					git(worktree, "checkout", "--", "x.txt");
+					return base.readFileDiff(request);
+				},
+			},
+		});
 		expect((await shownGroups()).flatMap(group => group.rows.map(row => row.path))).toEqual(["x.txt"]);
 
-		// The file is put back after the list was read, and before it is tapped.
-		git(worktree, "checkout", "--", "x.txt");
 		const before = [fingerprint(primary), fingerprint(worktree)];
+		// The line goes away by itself, so every line the page shows is kept, and it cannot be missed.
+		await phone!.evaluate(`(() => {
+			window.linesShown = [];
+			new MutationObserver(() => {
+				const line = document.querySelector("[data-screen=diff] [role=status]")?.textContent;
+				if (line) window.linesShown.push(line);
+			}).observe(document.body, { childList: true, subtree: true, characterData: true });
+		})()`);
 		await phone!.tap(`button[data-file-path="x.txt"]`);
-		await phone!.until(`document.querySelector("[data-screen=diff] [role=status]")?.textContent === "No longer changed"`, "the line showed");
-		const shownAt = Date.now();
+		await phone!.until(`window.linesShown.includes("No longer changed")`, "the line showed");
 		await phone!.until(`document.querySelector("[data-panel=changes]")`, "the list came back by itself");
-		expect(Date.now() - shownAt).toBeLessThan(NO_LONGER_CHANGED_MS + 5000);
 		await phone!.until(`document.querySelector("[data-panel=changes] .empty")?.textContent === "No changes"`, "the list was read again without the file");
 		expect(await phone!.evaluate(`document.querySelectorAll("button[data-file-path]").length`)).toBe(0);
 

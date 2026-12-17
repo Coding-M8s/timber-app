@@ -1,17 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
-import { type Connection, NOT_CONNECTED, createSocketEngine, writeUnknown } from "../src/phone/socket-engine";
+import { type Connection, NOT_CONNECTED, type SocketEngine, createSocketEngine, writeUnknown } from "../src/phone/socket-engine";
 import type { ChangedFileTextResult, FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
 import { PHONE_CLOSE, parseRequest } from "../src/shared/phone/protocol";
 import {
 	type Channel, type HelloInner, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../src/shared/phone/secure-channel";
+import { ManualClock } from "./support/manual-clock";
 
 /*
  * The page's Engine over the WebSocket, against a small server in this file that plays the desktop with the shared
  * secure-channel functions. Bun's WebSocket stands in for the phone browser's. The real bridge is tested against the
  * page's Engine in tests/phone-bridge.test.ts.
+ *
+ * Every engine here runs on a hand-moved clock (tests/support/manual-clock.ts), so no real limit can pass while a
+ * test waits on a real socket and real crypto, however loaded the machine is. Time moves only when a test says so.
+ * The stand-in desktop holds an answer until it is told to let it go, so a call is known to be waiting.
  */
 
 type Outcome = "pair" | "refused" | "refused-revoked" | "stale" | "bare-4401" | "silent";
@@ -21,6 +26,13 @@ interface Fake {
 	/** What the desktop saw in the hello it opened. */
 	hellos: HelloInner[];
 	sockets: ServerWebSocket<State>[];
+	/** How many frames the desktop has taken in, of any socket. */
+	frames: number;
+	/** While true, an answer to a request is kept until `release`. */
+	holding: boolean;
+	held: (() => void)[];
+	/** Send the answers kept so far. */
+	release(): void;
 	stop(): void;
 }
 
@@ -51,6 +63,7 @@ const answers: Record<string, unknown> = {
 	listWorktreeFiles: { outcome: "listed", files: [], complete: true },
 	readWorktreeFile: { outcome: "missing", path: "a.txt", message: "none" },
 	readImageFile: { outcome: "missing", path: "a.png", message: "none" },
+	searchWorktreeText: { outcome: "found", matches: [], cut: null },
 	stageFiles: { outcome: "written", command: "git add -- a.txt" },
 	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
 	commitStaged: { outcome: "committed", command: "git commit -F -", commit: "abc123", short: "abc" },
@@ -109,8 +122,8 @@ function isReady(payload: unknown): boolean {
 	return typeof payload === "object" && payload !== null && "t" in payload && payload.t === "ready";
 }
 
-/** The fake desktop's answer to a frame of the session: ready, or a request its handlers answer, `slowMs` late. */
-function answerSession(socket: ServerWebSocket<State>, text: string, channel: Channel, slowMs: number): void {
+/** The fake desktop's answer to a frame of the session: ready, or a request its handlers answer, at once or when `fake` lets it go. */
+function answerSession(socket: ServerWebSocket<State>, text: string, channel: Channel, fake: Fake): void {
 	const payload = channel.open(text);
 	if (payload === null) {
 		socket.close(PHONE_CLOSE.badMessage);
@@ -128,7 +141,9 @@ function answerSession(socket: ServerWebSocket<State>, text: string, channel: Ch
 	asked.push(request.params);
 	methodsAsked.push(request.method);
 	const sealed = channel.seal(answerTo(request));
-	setTimeout(() => socket.send(sealed), slowMs);
+	const send = () => void socket.send(sealed);
+	if (fake.holding) fake.held.push(send);
+	else send();
 }
 
 /** What the stand-in desktop answers a request: loadRepository echoes its path, the others their answer, else an error. */
@@ -137,10 +152,15 @@ function answerTo(request: { id: number; method: string; params: unknown }): unk
 	return Object.hasOwn(answers, request.method) ? { id: request.id, result: answers[request.method] } : { id: request.id, error: "No such method." };
 }
 
-/** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`, each request `slowMs` late. */
-function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop, slowMs = 0): Fake {
+/** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`; with `holding`, it keeps each answer to a request until `release`. */
+function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop, holding = false): Fake {
 	const hellos: HelloInner[] = [];
 	const sockets: ServerWebSocket<State>[] = [];
+	const fake: Fake = {
+		origin: "", hellos, sockets, frames: 0, holding, held: [],
+		release: () => { for (const send of fake.held.splice(0)) send(); },
+		stop: () => undefined,
+	};
 	const bun = Bun.serve<State>({
 		hostname: "127.0.0.1",
 		port: 0,
@@ -152,21 +172,74 @@ function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop, slow
 			message(socket, raw) {
 				const text = String(raw);
 				const state = socket.data;
+				fake.frames += 1;
 				if (state.channel === null) answerHello(socket, text, outcome, signWith, hellos);
-				else answerSession(socket, text, state.channel, slowMs);
+				else answerSession(socket, text, state.channel, fake);
 			},
 		},
 	});
-	const fake: Fake = { origin: `http://127.0.0.1:${bun.port}`, hellos, sockets, stop: () => bun.stop(true) };
+	fake.origin = `http://127.0.0.1:${bun.port}`;
+	fake.stop = () => bun.stop(true);
 	servers.push(fake);
 	return fake;
 }
 
-const engineFor = (origin: string, extra: Partial<Parameters<typeof createSocketEngine>[0]> = {}) =>
-	createSocketEngine({ origin, desktopKey: desktop.publicKey, phoneKeys: phone, deviceId: "dev1", token: "tok1", name: "iPhone", build: "b1", timeoutMs: 500, ...extra });
+const clocks = new WeakMap<SocketEngine, ManualClock>();
+/** An engine on a clock of its own that stands still until a test moves it. */
+function engineFor(origin: string, extra: Partial<Parameters<typeof createSocketEngine>[0]> = {}): SocketEngine {
+	const clock = new ManualClock();
+	const engine = createSocketEngine({ origin, desktopKey: desktop.publicKey, phoneKeys: phone, deviceId: "dev1", token: "tok1", name: "iPhone", build: "b1", timeoutMs: 500, clock, ...extra });
+	clocks.set(engine, extra.clock instanceof ManualClock ? extra.clock : clock);
+	return engine;
+}
+const clockOf = (engine: SocketEngine): ManualClock => clocks.get(engine)!;
 
+/** Wait until the condition holds. It has no limit of its own: a condition that never comes is ended by the test's own timeout. */
 async function until(check: () => boolean): Promise<void> {
-	for (let round = 0; round < 200 && !check(); round += 1) await Bun.sleep(10);
+	while (!check()) await Bun.sleep(1);
+}
+
+/** Let what is ready to run, promise callbacks and socket events, run. */
+const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
+/** A promise and, apart from it, whether it has settled yet. */
+function watch<T>(promise: Promise<T>) {
+	const seen = { state: "pending" as "pending" | "resolved" | "rejected" };
+	void promise.then(() => { seen.state = "resolved"; }, () => { seen.state = "rejected"; });
+	return { seen, promise };
+}
+
+/**
+ * A call the desktop answers only at the last moment: it is given exactly `limitMs`, it is still waiting one
+ * millisecond before that, and it gets its answer. The desktop must hold its answers.
+ */
+async function answeredAtLastMoment<T>(engine: SocketEngine, fake: Fake, limitMs: number, start: () => Promise<T>): Promise<T> {
+	const clock = clockOf(engine);
+	const call = watch(start());
+	expect(clock.waits()).toEqual([limitMs]);
+	await until(() => fake.held.length === 1);
+	clock.advance(limitMs - 1);
+	await flush();
+	expect(call.seen.state).toBe("pending");
+	fake.release();
+	return call.promise;
+}
+
+/**
+ * A call the desktop does not answer in time: it is given exactly `limitMs`, it is still waiting one millisecond
+ * before that, and it fails at it with `message`. The desktop's late answer is then let go and finds nobody waiting.
+ */
+async function failsAtLimit(engine: SocketEngine, fake: Fake, limitMs: number, message: string, start: () => Promise<unknown>): Promise<void> {
+	const clock = clockOf(engine);
+	const call = watch(start());
+	expect(clock.waits()).toEqual([limitMs]);
+	await until(() => fake.held.length === 1);
+	clock.advance(limitMs - 1);
+	await flush();
+	expect(call.seen.state).toBe("pending");
+	clock.advance(1);
+	await expect(call.promise).rejects.toThrow(message);
+	fake.release();
 }
 
 describe("the page's Engine over the secure socket", () => {
@@ -231,18 +304,20 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 	});
 
-	test("the file browser's reads go over the socket and wait for readTimeoutMs, past timeoutMs, while the ignored setting waits for timeoutMs only", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+	test("the file browser's reads and the text search go over the socket and wait for readTimeoutMs, past timeoutMs, while the ignored setting waits for timeoutMs only", async () => {
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
 		asked.length = 0;
 		const place = { repository: "/r", worktree: "/w" };
-		expect(await engine.listWorktreeFolder({ ...place, folder: "src", ignored: false })).toMatchObject({ outcome: "listed" });
-		expect(await engine.listWorktreeFiles({ ...place, ignored: true })).toMatchObject({ outcome: "listed", complete: true });
-		expect(await engine.readWorktreeFile({ ...place, path: "a.txt" })).toMatchObject({ outcome: "missing" });
-		expect(await engine.readImageFile({ ...place, path: "a.png" })).toMatchObject({ outcome: "missing" });
-		expect(asked).toEqual([{ ...place, folder: "src", ignored: false }, { ...place, ignored: true }, { ...place, path: "a.txt" }, { ...place, path: "a.png" }]);
-		await expect(engine.readShowIgnoredFiles()).rejects.toThrow("Timber did not answer in time.");
+		const late = <T>(start: () => Promise<T>) => answeredAtLastMoment(engine, fake, 2000, start);
+		expect(await late(() => engine.listWorktreeFolder({ ...place, folder: "src", ignored: false }))).toMatchObject({ outcome: "listed" });
+		expect(await late(() => engine.listWorktreeFiles({ ...place, ignored: true }))).toMatchObject({ outcome: "listed", complete: true });
+		expect(await late(() => engine.readWorktreeFile({ ...place, path: "a.txt" }))).toMatchObject({ outcome: "missing" });
+		expect(await late(() => engine.readImageFile({ ...place, path: "a.png" }))).toMatchObject({ outcome: "missing" });
+		expect(await late(() => engine.searchWorktreeText({ ...place, query: "needle", wholeWord: true }))).toEqual({ outcome: "found", matches: [], cut: null });
+		expect(asked).toEqual([{ ...place, folder: "src", ignored: false }, { ...place, ignored: true }, { ...place, path: "a.txt" }, { ...place, path: "a.png" }, { ...place, query: "needle", wholeWord: true }]);
+		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.readShowIgnoredFiles());
 		engine.close();
 	});
 
@@ -284,52 +359,53 @@ describe("the page's Engine over the secure socket", () => {
 	});
 
 	test("the issue reads wait for readTimeoutMs, past timeoutMs", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
-		expect(await engine.readIssue({ repository: "/work/sample", worktree: "/work/sample-feat" })).toMatchObject({ ok: true });
-		expect(await engine.readIssueDetails({ repository: "/work/sample", tracker: "github", key: "41" })).toMatchObject({ ok: false });
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readIssue({ repository: "/work/sample", worktree: "/work/sample-feat" }))).toMatchObject({ ok: true });
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readIssueDetails({ repository: "/work/sample", tracker: "github", key: "41" }))).toMatchObject({ ok: false });
 		engine.close();
 	});
 
 	test("the pull request comments wait for readTimeoutMs, past timeoutMs", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
-		expect(await engine.readPullRequestComments({ repository: "/work/sample", worktree: "/work/sample-feat" })).toMatchObject({ ok: true });
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readPullRequestComments({ repository: "/work/sample", worktree: "/work/sample-feat" }))).toMatchObject({ ok: true });
 		engine.close();
 	});
 
 	test("the pull requests wait for readTimeoutMs, Fetch now is a write that says it may still have run, and the statuses wait for timeoutMs only", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
-		expect(await engine.readPullRequests("/work/sample")).toEqual({ ok: true, worktrees: [] });
-		expect(await engine.fetchNow("/work/sample")).toMatchObject({ outcome: "not-listed" });
-		await expect(engine.fetchStatuses()).rejects.toThrow("Timber did not answer in time.");
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readPullRequests("/work/sample"))).toEqual({ ok: true, worktrees: [] });
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.fetchNow("/work/sample"))).toMatchObject({ outcome: "not-listed" });
+		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.fetchStatuses());
 		engine.close();
-		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { writeTimeoutMs: 100 });
+		const slowDesktop = fakeDesktop("pair", desktop, true);
+		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
 		await slow.connect();
-		await expect(slow.fetchNow("/work/sample")).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.fetchNow("/work/sample"));
 		slow.close();
 	});
 
 	test("the writes wait for writeTimeoutMs, past timeoutMs and readTimeoutMs, and the Pull setting waits for timeoutMs only", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 150, writeTimeoutMs: 2000 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
 		const commit = { repository: "/r", worktree: "/w", message: "Fix", shown: ["commit", "-F", "-"] };
-		expect(await engine.commitStaged(commit)).toMatchObject({ outcome: "committed" });
-		await expect(engine.readPullSetting()).rejects.toThrow("Timber did not answer in time.");
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.commitStaged(commit))).toMatchObject({ outcome: "committed" });
+		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.readPullSetting());
 		engine.close();
 	});
 
 	test("a write sent and not answered, by time or a lost connection, says it may still have run; one never sent says not connected", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { writeTimeoutMs: 100 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
 		const commit = { repository: "/r", worktree: "/w", message: "Fix", shown: ["commit", "-F", "-"] };
-		await expect(engine.commitStaged(commit)).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		await failsAtLimit(engine, fake, 100, writeUnknown("Timber did not answer in time."), () => engine.commitStaged(commit));
 		const lost = engine.commitStaged(commit);
 		engine.close();
 		await expect(lost).rejects.toThrow(writeUnknown(NOT_CONNECTED));
@@ -344,9 +420,10 @@ describe("the page's Engine over the secure socket", () => {
 		await engine.closeTerminal("s1");
 		expect(asked).toEqual(["s1"]);
 		engine.close();
-		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
+		const slowDesktop = fakeDesktop("pair", desktop, true);
+		const slow = engineFor(slowDesktop.origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
 		await slow.connect();
-		await expect(slow.closeTerminal("s1")).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.closeTerminal("s1"));
 		slow.close();
 	});
 
@@ -363,29 +440,33 @@ describe("the page's Engine over the secure socket", () => {
 		expect(asked).toEqual(["/r", { repository: "/r", tracker: "github", list: "open" }, { repository: "/r", tracker: "github", text: "x" }, "/r", { repository: "/r", selector: "origin/foo" }]);
 		engine.close();
 		// Timber asks the tracker, so these reads wait past the other reads' limit, as the Changes reads do.
-		const patient = engineFor(fakeDesktop("pair", desktop, 600).origin, { timeoutMs: 300, readTimeoutMs: 3000 });
+		const patientDesktop = fakeDesktop("pair", desktop, true);
+		const patient = engineFor(patientDesktop.origin, { timeoutMs: 300, readTimeoutMs: 3000 });
 		expect(await patient.connect()).toEqual({ state: "connected" });
-		expect(await patient.listIssues({ repository: "/r", tracker: "github", list: "open" })).toMatchObject({ ok: true });
-		expect(await patient.searchIssues({ repository: "/r", tracker: "github", text: "x" })).toMatchObject({ ok: true });
-		expect(await patient.readIssueTrackers("/r")).toMatchObject({ ok: true });
-		expect(await patient.listBranches("/r")).toHaveLength(1);
-		await expect(patient.listTerminals()).rejects.toThrow("Timber did not answer in time.");
+		const late = <T>(start: () => Promise<T>) => answeredAtLastMoment(patient, patientDesktop, 3000, start);
+		expect(await late(() => patient.listIssues({ repository: "/r", tracker: "github", list: "open" }))).toMatchObject({ ok: true });
+		expect(await late(() => patient.searchIssues({ repository: "/r", tracker: "github", text: "x" }))).toMatchObject({ ok: true });
+		expect(await late(() => patient.readIssueTrackers("/r"))).toMatchObject({ ok: true });
+		expect(await late(() => patient.listBranches("/r"))).toHaveLength(1);
+		await failsAtLimit(patient, patientDesktop, 300, "Timber did not answer in time.", () => patient.listTerminals());
 		patient.close();
-		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { writeTimeoutMs: 100 });
+		const slowDesktop = fakeDesktop("pair", desktop, true);
+		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
 		await slow.connect();
-		await expect(slow.openWorktree({ repository: "/r", selector: "foo" })).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.openWorktree({ repository: "/r", selector: "foo" }));
 		slow.close();
 	});
 
 	test("the Changes reads wait for readTimeoutMs, past timeoutMs, and the other reads do not", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
 		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" } as const;
-		expect(await engine.readFileChanges(list)).toEqual(listed);
-		expect(await engine.readFileDiff({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } })).toEqual(diffed);
-		expect(await engine.readChangedFile({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } })).toEqual(texted);
-		await expect(engine.listTerminals()).rejects.toThrow("Timber did not answer in time.");
+		const late = <T>(start: () => Promise<T>) => answeredAtLastMoment(engine, fake, 2000, start);
+		expect(await late(() => engine.readFileChanges(list))).toEqual(listed);
+		expect(await late(() => engine.readFileDiff({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } }))).toEqual(diffed);
+		expect(await late(() => engine.readChangedFile({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } }))).toEqual(texted);
+		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.listTerminals());
 		engine.close();
 	});
 
@@ -416,7 +497,7 @@ describe("the page's Engine over the secure socket", () => {
 		const fake = fakeDesktop("pair", nacl.box.keyPair());
 		const engine = engineFor(fake.origin);
 		expect(await engine.connect()).toEqual({ state: "unreachable" });
-		expect(engine.listRepositories()).rejects.toThrow("Not connected to Timber.");
+		await expect(engine.listRepositories()).rejects.toThrow("Not connected to Timber.");
 	});
 
 	test("a refusal signed by another key is not a refusal", async () => {
@@ -448,10 +529,11 @@ describe("the page's Engine over the secure socket", () => {
 		socket.send(socket.data.channel!.seal({ t: "revoked" }));
 		socket.close(PHONE_CLOSE.revoked);
 		await until(() => engine.connection().state === "revoked");
+		// The close that follows the frame must change nothing; this wait can only make that check weaker, never fail correct code.
 		await Bun.sleep(30);
 		expect(engine.connection()).toEqual({ state: "revoked" });
 		expect(seen).toEqual(["revoked"]);
-		expect(engine.listRepositories()).rejects.toThrow("Not connected to Timber.");
+		await expect(engine.listRepositories()).rejects.toThrow("Not connected to Timber.");
 	});
 
 	test("a close with no revoked frame is lost, not revoked", async () => {
@@ -479,7 +561,7 @@ describe("the page's Engine over the secure socket", () => {
 		fake.sockets[0]!.send(JSON.stringify({ n: 1, b: "AAAA" }));
 		await until(() => engine.connection().state !== "connected");
 		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
-		expect(engine.listTerminals()).rejects.toThrow("Not connected to Timber.");
+		await expect(engine.listTerminals()).rejects.toThrow("Not connected to Timber.");
 	});
 
 	test("a lost desktop fails what was asked, and the engine connects again", async () => {
@@ -488,7 +570,7 @@ describe("the page's Engine over the secure socket", () => {
 		await engine.connect();
 		const asked = engine.listTerminals();
 		fake.sockets[0]!.terminate();
-		expect(asked).rejects.toThrow();
+		await expect(asked).rejects.toThrow();
 		await until(() => engine.connection().state !== "connected");
 		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
 		expect(await engine.connect()).toEqual({ state: "connected" });
@@ -511,8 +593,17 @@ describe("the page's Engine over the secure socket", () => {
 	test("a desktop that never answers hello is unreachable and the socket is closed", async () => {
 		const fake = fakeDesktop("silent");
 		const engine = engineFor(fake.origin, { timeoutMs: 100 });
-		expect(await engine.connect()).toEqual({ state: "unreachable" });
-		await until(() => fake.sockets.length > 0 && fake.sockets[0]!.readyState === 3);
+		const connecting = watch(engine.connect());
+		// The hello reached the desktop, so the engine is waiting for its answer, with the limit it was given.
+		await until(() => fake.frames === 1);
+		expect(clockOf(engine).waits()).toEqual([100]);
+		clockOf(engine).advance(99);
+		await flush();
+		expect(connecting.seen.state).toBe("pending");
+		expect(engine.connection()).toEqual({ state: "connecting" });
+		clockOf(engine).advance(1);
+		expect(await connecting.promise).toEqual({ state: "unreachable" });
+		await until(() => fake.sockets[0]!.readyState === 3);
 		expect(fake.sockets[0]!.readyState).toBe(3);
 	});
 
@@ -669,7 +760,8 @@ describe("terminals (issue 450)", () => {
 		expect(asked).toEqual(["s1"]);
 		engine.close();
 		expect(() => engine.seeTerminal("s1")).not.toThrow();
-		await Bun.sleep(20);
+		// A failure it did not swallow would be an unhandled rejection by now.
+		await flush();
 	});
 
 	test("a file's calls go over the socket with what they carry, and the answers come back as the contract says", async () => {
@@ -686,23 +778,26 @@ describe("terminals (issue 450)", () => {
 	});
 
 	test("a part is a plain call: not connected says so at once, and a lost one says it was never answered, not that it may have run", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
 		await expect(engine.uploadPart({ id: "u1", offset: 0, data: "AA==" })).rejects.toThrow(new Error(NOT_CONNECTED));
 		await engine.connect();
-		await expect(engine.uploadPart({ id: "u1", offset: 0, data: "AA==" })).rejects.toThrow("Timber did not answer in time.");
+		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.uploadPart({ id: "u1", offset: 0, data: "AA==" }));
 		const lost = engine.startUpload({ name: "a", size: 1 });
 		engine.close();
 		await expect(lost).rejects.toThrow(new Error(NOT_CONNECTED));
 	});
 
 	test("sending files is a write with a short wait: with no answer it says it may have gone, and it is never sent again by itself", async () => {
-		const fake = fakeDesktop("pair", desktop, 300);
+		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { timeoutMs: 100, writeTimeoutMs: 5000 });
 		await engine.connect();
 		methodsAsked.length = 0;
-		await expect(engine.sendUploads({ session: "s1", text: "", ids: ["u1"] })).rejects.toThrow(writeUnknown("Timber did not answer in time."));
-		await Bun.sleep(400);
+		// A write with a short wait: twice timeoutMs, never more than writeTimeoutMs.
+		await failsAtLimit(engine, fake, 200, writeUnknown("Timber did not answer in time."), () => engine.sendUploads({ session: "s1", text: "", ids: ["u1"] }));
+		// Time passes on, and nothing sends it again.
+		clockOf(engine).advance(4000);
+		await flush();
 		expect(methodsAsked).toEqual(["sendUploads"]);
 		const lost = engine.sendUploads({ session: "s1", text: "", ids: ["u1"] });
 		engine.close();
@@ -760,7 +855,8 @@ describe("terminals (issue 450)", () => {
 		expect(asked).toEqual([{ ask: 3, shown: true }]);
 		engine.close();
 		expect(() => engine.answerShown(4, false)).not.toThrow();
-		await Bun.sleep(10);
+		// A failure it did not swallow would be an unhandled rejection by now.
+		await flush();
 	});
 });
 
@@ -839,14 +935,27 @@ describe("the events of issue 867 and the watchdog", () => {
 		await expect(engine.watchWorktree(null)).rejects.toThrow(NOT_CONNECTED);
 	});
 
+	/** Tell the engine a frame, and wait until it has been heard: an event after it is passed on only once the frame before it was taken in. */
+	async function heardAfter(engine: SocketEngine, tell: (payload: unknown) => void, payload: unknown): Promise<void> {
+		let heard = false;
+		const stop = engine.onRepositoryChanged(() => { heard = true; });
+		tell(payload);
+		tell({ event: "repositoryChanged", data: { path: "/p" } });
+		await until(() => heard);
+		stop();
+	}
+
 	test("after a beat, a silence longer than the limit makes the connection lost, not replaced, and closes the socket", async () => {
-		const { engine, tell, fake } = await liveConnected({ silenceMs: 150, watchdogCheckMs: 20 });
+		const { engine, tell, fake } = await liveConnected({ silenceMs: 100, watchdogCheckMs: 20 });
+		const clock = clockOf(engine);
 		const seen: Connection[] = [];
 		engine.onChange(connection => seen.push(connection));
-		tell({ t: "beat" });
-		await Bun.sleep(60);
+		await heardAfter(engine, tell, { t: "beat" });
+		// One check before the limit: still connected.
+		clock.advance(99);
 		expect(engine.connection()).toEqual({ state: "connected" });
-		await until(() => engine.connection().state !== "connected");
+		// The check at the limit.
+		clock.advance(1);
 		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
 		expect(seen).toEqual([{ state: "lost", replaced: false }]);
 		await until(() => fake.sockets[0]!.readyState !== 1);
@@ -855,20 +964,22 @@ describe("the events of issue 867 and the watchdog", () => {
 	});
 
 	test("every frame counts as life, and beats keep the connection", async () => {
-		const { engine, tell } = await liveConnected({ silenceMs: 150, watchdogCheckMs: 20 });
+		const { engine, tell } = await liveConnected({ silenceMs: 100, watchdogCheckMs: 20 });
+		const clock = clockOf(engine);
 		for (let round = 0; round < 12; round++) {
-			tell({ t: "beat" });
-			await Bun.sleep(30);
+			await heardAfter(engine, tell, { t: "beat" });
+			clock.advance(60);
 		}
 		expect(engine.connection()).toEqual({ state: "connected" });
 		engine.close();
 	});
 
 	test("with no beat ever heard, the watchdog starts once the silence limit passed since connecting", async () => {
-		const { engine } = await liveConnected({ silenceMs: 120, watchdogCheckMs: 20 });
-		await Bun.sleep(60);
+		const { engine } = await liveConnected({ silenceMs: 100, watchdogCheckMs: 20 });
+		const clock = clockOf(engine);
+		clock.advance(99);
 		expect(engine.connection()).toEqual({ state: "connected" });
-		await until(() => engine.connection().state !== "connected");
+		clock.advance(1);
 		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
 		engine.close();
 	});

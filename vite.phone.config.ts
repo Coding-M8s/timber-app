@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { fileIcons } from "./vite.file-icons";
 
 /**
  * The phone page (src/phone, see docs/phone.md), a second build beside the
@@ -30,7 +31,7 @@ function phoneBuild(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
-	plugins: [react(), phoneBuild()],
+	plugins: [react(), phoneBuild(), fileIcons()],
 	root: resolve(projectRoot, "src/phone"),
 	base: "./",
 	// The dev server (`bun run dev:phone`) opens in the demo; a build never does.

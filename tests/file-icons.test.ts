@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileIconUrl, iconFor, iconIds } from "../src/mainview/file-icons";
+import { fileIconUrl } from "../src/mainview/file-icon-url";
+import { iconFor, iconIds } from "../src/mainview/file-icons";
 
 const PACKAGE = join(import.meta.dir, "..", "node_modules", "material-icon-theme");
 const manifest = JSON.parse(readFileSync(join(PACKAGE, "dist", "material-icons.json"), "utf8")) as {
@@ -116,5 +117,22 @@ describe("the icon files", () => {
 	test("each icon has its own address among the app's assets, never on the network", () => {
 		expect(fileIconUrl("typescript")).toBe("/assets/material-icons/typescript.svg");
 		expect(fileIconUrl("folder-src-open")).toBe("/assets/material-icons/folder-src-open.svg");
+	});
+
+	test("the address of an icon lives in a file that imports only the icons' path, so the phone page never loads the lookup's JSON", () => {
+		const source = readFileSync(join(import.meta.dir, "..", "src", "mainview", "file-icon-url.ts"), "utf8");
+		expect(source.match(/^import .*$/gm)).toEqual(['import { FILE_ICONS_PATH } from "../shared/file-icons-path";']);
+		expect(source).not.toContain("material-icons.json");
+		expect(readFileSync(join(import.meta.dir, "..", "src", "mainview", "components", "FileIcon.tsx"), "utf8")).toContain('from "../file-icon-url"');
+	});
+
+	test("both builds use the one plugin that serves and copies the icons, from vite.file-icons.ts", () => {
+		const root = join(import.meta.dir, "..");
+		for (const config of ["vite.config.ts", "vite.phone.config.ts"]) {
+			const source = readFileSync(join(root, config), "utf8");
+			expect(source, config).toContain('from "./vite.file-icons"');
+			expect(source, config).toContain("fileIcons()");
+		}
+		expect(readFileSync(join(root, "vite.config.ts"), "utf8")).not.toContain("function fileIcons");
 	});
 });

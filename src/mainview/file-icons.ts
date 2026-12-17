@@ -76,10 +76,3 @@ export function iconIds(): string[] {
 	}
 	return [...ids].sort();
 }
-
-/** Where the app serves an icon: among its own assets, so nothing is fetched from the network. */
-export const FILE_ICONS_PATH = "assets/material-icons";
-
-export function fileIconUrl(icon: string): string {
-	return `/${FILE_ICONS_PATH}/${encodeURIComponent(icon)}.svg`;
-}

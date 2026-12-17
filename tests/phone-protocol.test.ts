@@ -70,6 +70,7 @@ describe("the allowlist", () => {
 			"rebaseWorktree",
 			"runSyncAction",
 			"searchIssues",
+			"searchWorktreeText",
 			"seeTerminal",
 			"sendUploads",
 			"setPush",

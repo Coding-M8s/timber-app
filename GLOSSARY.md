@@ -34,6 +34,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
   `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
   Not search in files (Ctrl+Shift+F), nor the editor's own search.
+- **Folder in sight.** On the phone's Files tab, the folder the bar over the
+  tree names: the one opened last while any of its rows is in view, else the
+  one the top row of the view is in. Up folds it. It is worked out again when
+  the tree scrolls and when its rows change. `folderInSight` in
+  src/phone/files-place.ts.
 - **Guest copy.** A running copy of the app that started while another
   copy owned the saved sessions (`sessions.json`), such as the dev channel
   beside the installed app, or a new build an installer started beside the
@@ -75,6 +80,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   removes or archives the others under `refs/timber/arena/`. The button says
   "Keep". `pickArena` on the `Engine`. "Picked" also means an agent
   someone chose, which has nothing to do with arenas.
+- **Recent files.** The files opened lately on the phone's Files tab, per
+  worktree, newest first, 20 a worktree. They are kept on that phone only and
+  forgotten with the desktop. They head the search by name when nothing is
+  typed and rank first among its matches. src/phone/recent-files.ts.
 - **Review comments.** The comments on a worktree's open pull request, shown
   on their lines in the Base comparison. src/mainview/store/review-comments.ts,
   src/bun/pull-request-comments.ts. Not review notes.

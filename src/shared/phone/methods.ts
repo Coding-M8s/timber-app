@@ -3,7 +3,7 @@ import type { RepositoryFetch } from "../git-fetch";
 import type { SidebarState } from "../sidebar-state";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
-import { readFileListParams, readFileParams, readFolderParams } from "./files-params";
+import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
@@ -71,8 +71,13 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * phone never reads another file of the disk (readImageFile, asked without a
  * worktree, reads any complete path). readShowIgnoredFiles answers the Show
  * ignored files setting alone. The window's other file calls (readFileOutside,
- * readFileStamp, writeWorktreeFile, createWorktreeFile, searchWorktreeText)
- * are not here.
+ * readFileStamp, writeWorktreeFile, createWorktreeFile) are not here.
+ *
+ * Issue 915 (text search on the phone): searchWorktreeText is the window's own
+ * read of the text of a listed worktree's files, taken only in the shape of
+ * readTextSearchParams (./files-params.ts). It reads only, and runs on its own
+ * search instance so a phone never stops the window's search
+ * (src/bun/phone-handlers.ts).
  *
  * Issue 464 (the Workspace list as the sidebar): readPullRequests,
  * fetchStatuses, and listRepositoryGroups are the window's own reads, and
@@ -198,6 +203,8 @@ export const PHONE_METHODS = {
 	readWorktreeFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
 	readImageFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
 	readShowIgnoredFiles: { kind: "engine", writes: false, params: none },
+	// Issue 915: the text of the files, found by `git grep` in a listed worktree; the query is checked here (./files-params.ts).
+	searchWorktreeText: { kind: "engine", writes: false, params: (params: unknown) => checked(readTextSearchParams, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, params: none },
 	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },

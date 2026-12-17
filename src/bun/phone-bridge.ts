@@ -18,6 +18,8 @@ import {
 	type Channel, type HelloFrame, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../shared/phone/secure-channel";
 import type { PhoneBridgeStatus, PhoneOffer } from "../shared/phone/settings";
+import { type Clock, realClock } from "../shared/clock";
+import { FILE_ICONS_PATH } from "../shared/file-icons-path";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
 import type { PhoneUploads } from "../shared/phone/uploads";
 import type { WatchedWorktree } from "../shared/phone/watch-params";
@@ -150,6 +152,8 @@ export interface PhoneBridgeOptions {
 	beatMs?: number;
 	/** Tests change how long a silent phone is kept. DEAD_MS by default. */
 	deadMs?: number;
+	/** The time the bridge reads and the timers it sets: the hello, shown, catch-up, and beat timers. The real one unless a test moves it by hand. */
+	clock?: Clock;
 }
 
 /** What `secure` needs to listen over https: the address of the private network, the name its certificate is for, and PEM text. */
@@ -376,9 +380,9 @@ interface ShownAsk {
 interface SocketState {
 	stage: "waiting" | "welcomed" | "paired";
 	subscriptions: Map<string, Subscription>;
-	timer: ReturnType<typeof setTimeout> | null;
+	timer: unknown;
 	/** While a followed terminal is behind: looks again every CATCH_UP_MS for an empty socket, beside Bun's drain. */
-	catchTimer: ReturnType<typeof setInterval> | null;
+	catchTimer: unknown;
 	deviceId: string;
 	name: string;
 	token: string;
@@ -397,11 +401,21 @@ type Socket = ServerWebSocket<SocketState>;
 /** What a request from a phone that was removed, or whose connection was replaced, is told (issue 813). */
 const NOT_CONNECTED_AGAIN = "This phone is not connected. Connect again.";
 
+/**
+ * How long a phone may keep a file of the page. The page and the service worker are looked for again by the browser,
+ * so a new build reaches phones that have the old one. An icon's name carries no hash, and the Files rows ask for the
+ * same few again and again, so a day is long enough. Anything else carries no header.
+ */
+export function cacheControlOf(pathname: string, extension: string): string | null {
+	if (extension === ".html" || pathname === "/sw.js") return "no-store";
+	return pathname.startsWith(`/${FILE_ICONS_PATH}/`) ? "max-age=86400" : null;
+}
+
 /** Why a request's params were refused: the reader's own reason, or a plain one. */
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
 
 export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
-	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT, shownTimeoutMs = SHOWN_TIMEOUT_MS, onSeen, held, edits, beatMs = BEAT_MS, deadMs = DEAD_MS } = options;
+	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT, shownTimeoutMs = SHOWN_TIMEOUT_MS, onSeen, held, edits, beatMs = BEAT_MS, deadMs = DEAD_MS, clock = realClock } = options;
 	checkHandlers(handlers);
 	const files = pageFiles(pageFolder);
 	const build = options.build ?? pageBuild(pageFolder);
@@ -499,11 +513,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	 * part to look again with, so a timer looks too until the phone caught up or its socket closed.
 	 */
 	function startCatching(socket: Socket): void {
-		socket.data.catchTimer ??= setInterval(() => catchUp(socket), CATCH_UP_MS);
+		socket.data.catchTimer ??= clock.every(() => catchUp(socket), CATCH_UP_MS);
 	}
 
 	function stopCatching(socket: Socket): void {
-		if (socket.data.catchTimer !== null) clearInterval(socket.data.catchTimer);
+		if (socket.data.catchTimer !== null) clock.stop(socket.data.catchTimer);
 		socket.data.catchTimer = null;
 	}
 
@@ -546,9 +560,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (!socket || !socket.data.subscriptions.has(session)) return Promise.resolve(false);
 		const ask = ++lastAsk;
 		return new Promise<boolean>(resolve => {
-			const timer = setTimeout(() => settle(false), shownTimeoutMs);
+			const timer = clock.set(() => settle(false), shownTimeoutMs);
 			const settle = (shown: boolean) => {
-				clearTimeout(timer);
+				clock.clear(timer);
 				asks.delete(ask);
 				resolve(shown);
 			};
@@ -756,7 +770,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			return socket.close(PHONE_CLOSE.refused, "This code was used or is too old.");
 		}
 		waiting.delete(socket);
-		if (socket.data.timer) clearTimeout(socket.data.timer);
+		if (socket.data.timer) clock.clear(socket.data.timer);
 		socket.data.stage = "paired";
 		const before = connected.get(id);
 		connected.set(id, socket);
@@ -813,7 +827,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const handleFetch = (request: Request, server: Bun.Server<SocketState>): Response | undefined => {
 		const url = new URL(request.url);
 		if (url.pathname === PHONE_SOCKET_PATH) {
-			const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null, owner: `phone-socket-${++socketCount}`, watching: null, lastHeard: Date.now() };
+			const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null, owner: `phone-socket-${++socketCount}`, watching: null, lastHeard: clock.now() };
 			if (server.upgrade(request, { data })) return undefined;
 			return new Response("Expected a WebSocket.", { status: 400 });
 		}
@@ -826,8 +840,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (file === undefined) return new Response("Not found.", { status: 404 });
 		const extension = file.slice(file.lastIndexOf("."));
 		const headers: Record<string, string> = { "content-type": CONTENT_TYPES[extension] ?? "application/octet-stream", "x-content-type-options": "nosniff" };
-		// The service worker is looked for again by the browser, so a new build reaches phones that have the old one.
-		if (extension === ".html" || url.pathname === "/sw.js") headers["cache-control"] = "no-store";
+		const caching = cacheControlOf(url.pathname, extension);
+		if (caching !== null) headers["cache-control"] = caching;
 		return new Response(Bun.file(file), { headers });
 	};
 
@@ -841,13 +855,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				return;
 			}
 			waiting.add(socket);
-			socket.data.timer = setTimeout(() => socket.close(PHONE_CLOSE.lateHello, "No hello in time."), helloTimeoutMs);
+			socket.data.timer = clock.set(() => socket.close(PHONE_CLOSE.lateHello, "No hello in time."), helloTimeoutMs);
 		},
 		pong(socket) {
-			socket.data.lastHeard = Date.now();
+			socket.data.lastHeard = clock.now();
 		},
 		message(socket, message) {
-			socket.data.lastHeard = Date.now();
+			socket.data.lastHeard = clock.now();
 			if (typeof message !== "string") return void socket.close(PHONE_CLOSE.badMessage, "That is not a message.");
 			const { stage } = socket.data;
 			if (stage === "waiting") return hello(socket, message);
@@ -867,7 +881,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			stopCatching(socket);
 			settleAsks(socket);
 			waiting.delete(socket);
-			if (socket.data.timer) clearTimeout(socket.data.timer);
+			if (socket.data.timer) clock.clear(socket.data.timer);
 			// Replaced or not, the files this socket began that are not whole can never be finished.
 			options.uploads?.closed(socket);
 			if (connected.get(socket.data.deviceId) === socket) {
@@ -883,8 +897,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		Bun.serve<SocketState>({ hostname, port: listenPort, ...(tls ? { tls } : {}), fetch: handleFetch, websocket: sockets });
 
 	// A dropped Wi-Fi sends no close: the phone tells a silent desktop from a quiet one by these (see `BEAT_MS`).
-	const beat = setInterval(() => {
-		const now = Date.now();
+	const beat = clock.every(() => {
+		const now = clock.now();
 		for (const socket of [...connected.values()]) {
 			if (now - socket.data.lastHeard >= deadMs) {
 				socket.close(1001, "This phone was not heard.");
@@ -990,9 +1004,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		stop() {
 			stopped = true;
 			options.uploads?.stopped();
-			clearInterval(beat);
+			clock.stop(beat);
 			for (const socket of connected.values()) unwatch(socket);
-			for (const socket of waiting) if (socket.data.timer) clearTimeout(socket.data.timer);
+			for (const socket of waiting) if (socket.data.timer) clock.clear(socket.data.timer);
 			waiting.clear();
 			for (const [id, socket] of connected) {
 				touch(id);

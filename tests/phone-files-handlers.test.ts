@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { phoneHandlers, withinImageCap, withinListCap } from "../src/bun/phone-handlers";
 import { createWorktreeFileList } from "../src/bun/worktree-file-list";
 import { createWorktreeFiles } from "../src/bun/worktree-files";
 import { createWorktreeFolders } from "../src/bun/worktree-folders";
+import { createWorktreeTextSearch } from "../src/bun/worktree-text-search";
 import type { Repository } from "../src/shared/model";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../src/shared/phone/files-params";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
@@ -34,7 +35,7 @@ const listed = (): Repository => ({
 });
 
 /** What a phone asks through the bridge: the request goes through the call's `params` first, as the bridge does. */
-async function asked<Method extends "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile">(method: Method, request: unknown) {
+async function asked<Method extends "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText">(method: Method, request: unknown) {
 	const read = PHONE_METHODS[method].params(request);
 	if (!read.ok) throw new Error(`refused: ${"reason" in read ? read.reason : ""}`);
 	return (handlers[method] as (params: unknown) => Promise<unknown>)(read.value);
@@ -72,6 +73,7 @@ describe.skipIf(windows)("the phone's file browser on a real repository", () => 
 			files: createWorktreeFiles({ findRepository }),
 			folders: createWorktreeFolders({ findRepository }),
 			fileList: createWorktreeFileList({ findRepository }),
+			textSearch: createWorktreeTextSearch({ findRepository }),
 		});
 	});
 
@@ -136,6 +138,75 @@ describe.skipIf(windows)("the phone's file browser on a real repository", () => 
 		await asked("listWorktreeFiles", { ...place(), ignored: true });
 		await asked("readImageFile", { ...place(), path: "src/app.ts" });
 		expect([fingerprint(primary), fingerprint(linked)]).toEqual(before);
+	});
+
+	describe("the text search (issue 915)", () => {
+		const place = () => ({ repository: primary, worktree: linked });
+		const paths = (answer: unknown) => (answer as { matches: { path: string }[] }).matches.map(match => match.path);
+
+		test("finds a line of a tracked file, with its line and column", async () => {
+			expect(await asked("searchWorktreeText", { ...place(), query: "answer" })).toEqual({
+				outcome: "found", cut: null,
+				matches: [{ path: "src/app.ts", line: 1, column: 14, text: "export const answer = 42;", cutBefore: false, cutAfter: false }],
+			});
+			expect(paths(await asked("searchWorktreeText", { ...place(), query: "answer", wholeWord: true }))).toEqual(["src/app.ts"]);
+			expect(paths(await asked("searchWorktreeText", { ...place(), query: "answe", wholeWord: true }))).toEqual([]);
+		});
+
+		test("the text of an ignored file is not found", async () => {
+			expect(await asked("searchWorktreeText", { ...place(), query: "KEY=value" })).toEqual({ outcome: "found", matches: [], cut: null });
+			expect(await asked("searchWorktreeText", { ...place(), query: "module.exports" })).toEqual({ outcome: "found", matches: [], cut: null });
+		});
+
+		test("a worktree that Timber does not list is refused, and its text never appears", async () => {
+			const answer = await asked("searchWorktreeText", { repository: primary, worktree: secret, query: "SECRET" });
+			expect(answer).toMatchObject({ outcome: "not-listed" });
+			expect(JSON.stringify(answer)).not.toContain("TOP SECRET");
+			expect(await asked("searchWorktreeText", { repository: join(root, "elsewhere"), worktree: linked, query: "answer" })).toMatchObject({ outcome: "not-listed" });
+		});
+
+		test("a query the search refuses never reaches it", async () => {
+			await expect(asked("searchWorktreeText", { ...place(), query: "a\nb" })).rejects.toThrow("refused");
+			await expect(asked("searchWorktreeText", { ...place(), query: "x", wholeWord: "yes" })).rejects.toThrow("refused");
+		});
+
+		test("searching changes no file or ref", async () => {
+			const before = [fingerprint(primary), fingerprint(linked)];
+			await asked("searchWorktreeText", { ...place(), query: "answer" });
+			await asked("searchWorktreeText", { ...place(), query: "KEY" });
+			expect([fingerprint(primary), fingerprint(linked)]).toEqual(before);
+		});
+
+		test("a search through the phone's own instance does not stop one running in the window's", async () => {
+			// A fake Git that prints a match, says it started, and then waits until the test releases it: no time is in the test.
+			const gate = mkdtempSync(join(root, "gate-"));
+			const release = join(gate, "release");
+			const blocked = join(root, "blocked-git");
+			writeFileSync(blocked, `#!/bin/sh\nprintf 'a.txt\\0001\\000hello\\n'\ntouch "${gate}/started.$$"\nwhile [ ! -f "${release}" ]; do sleep 0.02; done\n`);
+			chmodSync(blocked, 0o755);
+			const started = async (count: number) => {
+				while (readdirSync(gate).filter(name => name.startsWith("started.")).length < count) await Bun.sleep(10);
+			};
+			const findRepository = async (path: string) => path === primary ? listed() : null;
+			const windows = createWorktreeTextSearch({ findRepository, git: blocked, timeoutMs: 60_000 });
+			const running = windows.search({ ...place(), query: "hello" });
+			await started(1);
+			// The phone's search, on its own instance with the real Git, answers while the window's is still running.
+			expect(await asked("searchWorktreeText", { ...place(), query: "answer" })).toMatchObject({ outcome: "found" });
+			// Had the phone shared the window's instance, the window's search would have answered stopped. It is let go, and finds its match.
+			writeFileSync(release, "");
+			expect(await running).toMatchObject({ outcome: "found" });
+			// Control: one instance stops its own earlier search.
+			rmSync(release);
+			const shared = createWorktreeTextSearch({ findRepository, git: blocked, timeoutMs: 60_000 });
+			const first = shared.search({ ...place(), query: "hello" });
+			await started(2);
+			const second = shared.search({ ...place(), query: "answer" });
+			expect(await first).toEqual({ outcome: "stopped" });
+			shared.stop();
+			expect(await second).toEqual({ outcome: "stopped" });
+			writeFileSync(release, "");
+		});
 	});
 });
 

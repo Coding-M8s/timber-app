@@ -4482,29 +4482,56 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   changes", "No longer changed" (then back to Changes after 1.5 seconds), or
   the error text.
 
-- **Files** (issue 822): the tab between Changes and Pull request. A search field
+- **Files** (issues 822 and 915): the tab between Changes and Pull request. A search field
   at the top, 44px tall at least, in 16px type so a phone does not zoom in,
-  with autocapitalize, autocorrect, and spellcheck off and a 44px "×" to
-  clear it, on `bgRaised` with a 1px `line` border and 10px radius. Under it,
-  the worktree's folder as a tree: a row per entry, 44px at least, in mono at
-  13px, indented 16px a level, with a `text3` chevron before a folder that
-  turns a quarter turn when it is open. A folder is read when it opens; a
-  line under it says "Reading", why a read failed (in `error`), "Empty", or
-  "n more not shown". An entry Git ignores is in `text3` and
-  said as "ignored" to a screen reader, and a link has the word "link" at the
-  right, when Settings, Layout, Show ignored files is on. With text in the
-  field, the matches take the tree's place: at most 50 rows of the file's name
-  in mono at 13px and its folder at 11px in `text3`, with "ignored" at the right
-  for an ignored file; "No files match "<text>"." for none, "Listing the
-  files…" while the list is read, and under the rows "Some files are not
-  listed, so a file may be missing from these matches." when the list was cut.
-  Pull down to read it again. The open folders, the text, and the scroll stay
-  through a file and another tab.
-- **File** (issue 822): a header like the diff's with a 44px back chevron ("Back
+  with autocapitalize, autocorrect, and spellcheck off, on `bgRaised` with a 1px
+  `line` border and 10px radius. Under it, one bar that does not scroll away:
+  Up (44px, "Up to <parent>"), the path of the folder in sight in mono at 12px in
+  `text2` (the worktree's name at the top; a long path is cut at its start so its
+  end stays), and Fold all (44px, "Fold all folders"). Under the bar, the
+  worktree's folder as a tree (only the rows near the screen are drawn, a
+  placeholder of the same height standing for the rest, so the scroll bar is the
+  whole tree's): a full-width row per entry, 44px, in mono at 13px,
+  indented 16px a level, with a `text3` chevron before a folder that turns a
+  quarter turn when it is open and the desktop's 20px icon (Material Icon Theme,
+  open or closed for a folder, the file's icon for a link; a blank box of the same
+  size until the icons have loaded). A folder is read when it opens; a 44px line
+  under it says "Reading", why a read failed (in `error`), "Empty", or "n more not
+  shown". An entry Git ignores is in `text3` and said as "ignored" to a screen
+  reader, and a link has the word "link" at the right, when Settings, Layout, Show
+  ignored files is on. Focusing the field opens the search: its "×" (44px,
+  "Close the search", or "Clear the search" with text, one tap clears and leaves)
+  and, in the bar's place, a choice Names | Text styled as Compare with, and for
+  Text a "Whole word" toggle. By name, with nothing typed, "Recently opened" over
+  the files opened lately that are still listed, or "Files you open show here.";
+  with text, at most 50 rows with the icon, the name in mono at 13px and the
+  folder at 11px in `text3`, "ignored" at the right for an ignored file, the
+  recent matches first; "No files match "<text>"." for none, "Listing the
+  files…" while the list is read, and under the rows "Some files are not listed,
+  so a file may be missing from these matches." when the list was cut. By text,
+  300 ms after the typing pauses: a line "3 matches in 2 files" (or "Searching…"
+  while a newer search runs and the old rows stay), then per file a header (icon,
+  name, folder, count) and a 44px row per line in mono at 12px with its number and
+  the line, the match marked, cut with an ellipsis (a match more than 24
+  characters in has the front of the line cut, and the row starts with "…" and 12
+  characters before the match); "No file holds "<text>"." (and
+  " as a whole word") for none, and the desktop's note when a limit cut the
+  answer. A failure shows in `error`; "The search was interrupted. Pull down to
+  search again." when another phone's search stopped it twice. Pull down to read
+  it again, and the text again. The open folders, the text, the choice, and each
+  list's scroll stay through a file and another tab.
+- **File** (issues 822 and 915): a header like the diff's with a 44px back chevron ("Back
   to Files"), the file's path in mono at 14px, weight 500, "Read-only" under it
-  at 12px in `text2`, and the connection on the right. The pane is `bgPane`,
+  at 12px in `text2`, and the connection on the right. On the second line (the
+  same line sideways, where the header stays 53px): "Path copied" or "The path
+  could not be copied." for a moment, a 44px Copy path button, a 44px "Diff"
+  button when the file is changed (uncommitted, or since the base), and, when the file was
+  opened from a list of more than one file, Previous file, "2 of 7", and Next file
+  as the diff's header has them (no going round). The pane is `bgPane`,
   Geist Mono 12px with 20px lines that never wrap, and scrolls both ways; each
-  line has its number in `text3` in a gutter that stays at the left edge. The
+  line has its number in `text3` in a gutter that stays at the left edge. A file
+  opened from a text result has its line in the middle of the pane, tinted with
+  `fillSelected`. The
   text shows plain at once and is colored by language as the editor's is, from
   the theme's terminal colors, as soon as the colors have loaded. A picture
   shows centered, at most the pane's width, on a checkered ground, with
@@ -4514,6 +4541,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   lines.", "This picture is 6 MB. The phone shows pictures up to 5 MB.", and
   the reasons a file is gone, not a file, outside the worktree, or not read.
   Why a re-read failed shows in `error` above what stays. The page never scrolls.
+  Diff opens the file's diff over it, labelled "Back to the file", with no
+  stepper; Back returns to the file where it was scrolled to (a place of 0 too,
+  over the centering on a text result's line, which stays tinted).
 - **Terminal** (issue 450): a header like the worktree's with a 44px back
   chevron ("Back to <worktree>"), the session's name in 16px semibold, and
   under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later

@@ -1,6 +1,7 @@
 import { relativePathProblem } from "../file-changes";
 import type { WorktreeFilesRequest } from "../worktree-file-list";
 import type { WorktreeFileRequest } from "../worktree-files";
+import { type WorktreeTextSearchRequest, textQueryProblem } from "../worktree-text-search";
 import { type WorktreeFolderRequest, folderPathProblem } from "../worktree-folders";
 import { MAX_PATH_LENGTH } from "./action-params";
 import { isRecord, text } from "./changes-params";
@@ -15,6 +16,8 @@ import { isRecord, text } from "./changes-params";
  * any complete path on the disk when it is asked without a worktree, so a
  * request here must always name one. Pure; a bad shape throws an Error,
  * which the bridge answers as an error without calling the handler.
+ * Issue 915 adds `readTextSearchParams`, a search of the text of a
+ * worktree's files.
  */
 
 /**
@@ -70,4 +73,20 @@ export function readFileParams(params: unknown): WorktreeFileRequest {
 	const problem = relativePathProblem(path);
 	if (problem !== null) throw new Error(problem);
 	return { repository: place(record, "repository"), worktree: place(record, "worktree"), path };
+}
+
+/**
+ * A search of the text of a worktree's files (issue 915): the query, refused
+ * for the reason `textQueryProblem` gives, and an optional `wholeWord` that
+ * must be true or false when present. The key is left out when absent.
+ * Throws when it is not exactly that.
+ */
+export function readTextSearchParams(params: unknown): WorktreeTextSearchRequest {
+	const record = asRecord(params, "a text search");
+	const query = text(record, "query");
+	const problem = textQueryProblem(query);
+	if (problem !== null) throw new Error(problem);
+	const request: WorktreeTextSearchRequest = { repository: place(record, "repository"), worktree: place(record, "worktree"), query };
+	if (record.wholeWord !== undefined) request.wholeWord = flag(record, "wholeWord");
+	return request;
 }

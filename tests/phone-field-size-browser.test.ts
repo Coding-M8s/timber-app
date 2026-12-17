@@ -23,7 +23,7 @@ const projectRoot = resolve(import.meta.dirname, "..");
 const FIELDS = {
 	welcome: ["pairing-link"],
 	existingBranch: ["branch-filter"],
-	files: ["Search files by name"],
+	files: ["file-search-field"],
 	commit: ["commit-message"],
 	pullRequest: ["pr-title", "pr-body"],
 	terminal: ["terminal-field", "xterm-helper-textarea"],
@@ -144,6 +144,12 @@ test.skipIf(browserPath === null)("the Files tab's search is 16px", async () => 
 	const page = await openWorktree("feat/github-issue-lookup", 3);
 	await page.until(`document.querySelector("[data-panel=files] input")`, "the Files tab showed");
 	await expectFields(FIELDS.files);
+	// The same field, 16px with each of its two labels: by name, and the text of every file.
+	await expectFields(["Search files by name"]);
+	await page.tap("[data-panel=files] input");
+	await page.tap("[data-panel=files] [data-mode=text]");
+	await page.until(`document.querySelector("[data-panel=files] input").getAttribute("aria-label") === "Search the text of every file"`, "the field took its text label");
+	await expectFields(["Search the text of every file"]);
 });
 
 test.skipIf(browserPath === null)("Commit's message is 16px", async () => {

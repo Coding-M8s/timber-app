@@ -11,6 +11,7 @@ import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
 import type { WorktreeCommands } from "./worktree-commands";
 import type { WorktreeFileList } from "./worktree-file-list";
+import type { WorktreeTextSearch } from "./worktree-text-search";
 import type { WorktreeFiles } from "./worktree-files";
 import type { WorktreeFolders } from "./worktree-folders";
 
@@ -43,6 +44,11 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	folders: Pick<WorktreeFolders, "list">;
 	/** The window's own list of every file (see ./worktree-file-list.ts). */
 	fileList: Pick<WorktreeFileList, "list">;
+	/**
+	 * The text search of issue 915. It must be an instance of its own, not the window's: an instance runs one search at a
+	 * time and a new search stops the one before, so a phone sharing the window's would stop the window's search.
+	 */
+	textSearch: Pick<WorktreeTextSearch, "search">;
 	/** The window's own new worktree, open, rebase, pull request, and head subject (see ./worktree-commands.ts). */
 	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "pullRequest" | "headSubject">;
 	/** The window's own tag for a worktree (see ./sidebar-tags.ts). */
@@ -129,6 +135,8 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		readWorktreeFile: request => sources.files.read(request),
 		readImageFile: async request => withinImageCap(await sources.files.readImage(request)),
 		readShowIgnoredFiles: () => sources.readShowIgnoredFiles(),
+		// Issue 915: the text of the files. The bridge checked the shape (readTextSearchParams); the search itself refuses a worktree that is not listed and reads only what Git lists, never an ignored file.
+		searchWorktreeText: request => sources.textSearch.search(request),
 		// The bridge checked each write's shape (src/shared/phone/write-params.ts); the main process refuses what the window's calls refuse: a worktree or file not listed, a command that differs from the one shown, a changed upstream.
 		stageFiles: request => sources.fileChanges.stage(request),
 		unstageFiles: request => sources.fileChanges.unstage(request),
