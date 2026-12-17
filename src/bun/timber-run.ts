@@ -29,6 +29,11 @@ export interface TimberRunRequest {
 	/** The working directory: the repository's primary checkout or one of its worktrees. */
 	folder: string;
 	environment?: Record<string, string | undefined>;
+	/**
+	 * Why Timber may no longer run, or null: for a command a phone asked for (issues 458 and 920). Asked last, once
+	 * everything is made ready, with nothing awaited before Timber starts. Words from it are the run's `stopped`.
+	 */
+	whyNot?: () => string | null;
 	/** Where the private folder for the result file is made. The system's temporary folder by default. */
 	temporaryRoot?: string;
 }
@@ -94,6 +99,8 @@ export async function runTimberWithResultFile(request: TimberRunRequest): Promis
 			}
 		}
 
+		const stopped = request.whyNot?.() ?? null;
+		if (stopped !== null) return { ...failed(stopped), stopped };
 		let exitCode: number | null;
 		try {
 			const child = Bun.spawn([executable, ...request.arguments(resultFile, inputFile)], {

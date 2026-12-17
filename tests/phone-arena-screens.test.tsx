@@ -166,7 +166,7 @@ describe("the Arena screen", () => {
 describe("the Keep sheet", () => {
 	const pickOf = () => describePick({ repository: "/work/timber", arena: "retry-backoff", winner: "claude-1", inspection: inspected(), sessions: [] });
 	const sheet = (over: Partial<Parameters<typeof KeepSheet>[0]> = {}) => renderToStaticMarkup(
-		<KeepSheet winner="claude-1" arena="retry-backoff" pick={pickOf()} blocker={null} outcome={null} running={false} onKeep={ignore} onClose={ignore} {...over} />,
+		<KeepSheet winner="claude-1" arena="retry-backoff" pick={pickOf()} blocker={null} onDiscardEdits={null} outcome={null} running={false} onKeep={ignore} onClose={ignore} {...over} />,
 	);
 
 	test("shows the exact command and each of the desktop's sentences before Keep, and what it removes", () => {
@@ -184,6 +184,16 @@ describe("the Keep sheet", () => {
 		const markup = sheet({ blocker: "Reading the attempts again before keeping one." });
 		expect(markup).toContain("Reading the attempts again before keeping one.");
 		expect(markup).toMatch(/<button[^>]*data-action="keep"[^>]*disabled/);
+		expect(markup).not.toContain("discard-edits");
+	});
+
+	test("with this phone's edits in the way it offers to discard them, in the error style, and not while a Keep runs or after it (issue 458)", () => {
+		const blocker = "This phone has edits in codex-1 (a.ts) that are not saved. Save or discard them first.";
+		const markup = sheet({ blocker, onDiscardEdits: ignore });
+		expect(markup).toContain(blocker);
+		expect(markup).toContain('class="button-second button-danger" data-action="discard-edits">Discard these edits');
+		expect(sheet({ blocker, onDiscardEdits: ignore, running: true })).not.toContain("discard-edits");
+		expect(sheet({ blocker, onDiscardEdits: ignore, outcome: { tone: "done", title: "t", text: null, lines: [] } })).not.toContain("discard-edits");
 	});
 
 	test("after a Keep it says what happened to each attempt and offers Close, not a second Keep", () => {

@@ -18,7 +18,7 @@ import { anotherDesktop, engineKeys, newSavedDesktop, parseSavedDesktop, seriali
 import { createConnectionLog, followConnection, inFront, unopenedReason } from "./connection-log";
 import { ConnectionLogContext, useConnectionLog } from "./use-connection-log";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
-import { TAKEN_OVER_REASON, hasHeader, insteadOfRestored, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, openingScreen, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, reconnectWish, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
+import { TAKEN_OVER_REASON, afterRemoval, hasHeader, insteadOfRestored, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, openingScreen, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, reconnectWish, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { useBadge } from "./use-badge";
 import { usePush } from "./use-push";
@@ -946,7 +946,13 @@ function worktreeScreen({ phone, platform, appearance, reload, looked }: ScreenV
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, setupWaits, reloadTick } = phone;
 	const attemptOf = arenaOfWorktree(screen);
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen(attemptOf === undefined ? { name: "workspace" } : { name: "arena", ...attemptOf })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id, attemptOf })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session, attemptOf })} onOpenElsewhere={session => setScreen({ name: "worktree", id: session.worktree, session: session.id })} />;
+	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen(attemptOf === undefined ? { name: "workspace" } : { name: "arena", ...attemptOf })} onReload={() => void reload(engine, found.repository.path)} onRemoved={() => leaveRemoved(phone, found.worktree.id, () => void reload(engine, found.repository.path))} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id, attemptOf })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session, attemptOf })} onOpenElsewhere={session => setScreen({ name: "worktree", id: session.worktree, session: session.id })} />;
+}
+
+/** Done removed a worktree (issue 458): its screen goes to Workspace, and its repository is read again. */
+function leaveRemoved({ setScreen }: PhoneState, id: string, readAgain: () => void): void {
+	setScreen(screen => afterRemoval(screen, id));
+	readAgain();
 }
 
 /** The arena a worktree's screen was opened from (issue 920), where Back goes, or undefined for one opened from anywhere else. */

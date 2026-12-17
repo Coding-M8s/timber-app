@@ -426,6 +426,10 @@ export interface ActionRow<Id extends string> {
 	label: string;
 	/** Why the row does nothing, or null. */
 	blocker: string | null;
+	/** A line under the name while the row is on, such as what Done does (issue 458). */
+	detail?: string;
+	/** The row takes something away, so its name is in the error color (issue 458). */
+	danger?: boolean;
 }
 
 /** What a start sheet row shows beside its name: the shell's mark, an agent's icon by the registry's agent, or a multiplexer's mark. */
@@ -433,7 +437,7 @@ export type StartLook = { kind: "shell" } | { kind: "agent"; program: AgentId | 
 
 export type StartRow = ActionRow<"shell" | `agent:${string}` | `multiplexer:${string}`> & { look: StartLook };
 export type SetupRow = ActionRow<"setup">;
-export type BranchRow = ActionRow<"rebase" | "new-branch" | "pull-request">;
+export type BranchRow = ActionRow<"rebase" | "new-branch" | "pull-request" | "done">;
 
 /**
  * Where a new branch made from a worktree starts (issue 820), in the form Timber takes for `--base`: its branch as a
@@ -478,17 +482,24 @@ export function startOfRow(id: StartRow["id"]): SessionStart {
 /** The start sheet's Run setup row, kept apart from what starts a session: it runs a Timber command, shown before it runs. */
 export const setupRow = (worktree: Worktree): SetupRow => ({ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING });
 
+/** Under the Branch sheet's Done row (issue 458). */
+export const DONE_ROW_DETAIL = "Remove this worktree through Timber";
+
 /**
- * The Branch sheet's rows: rebase the branch, start a new one from it, or open its pull request. Rebase is "Rebase…",
+ * The Branch sheet's rows: rebase the branch, start a new one from it, open its pull request, or, last, Done, which
+ * Timber never offers for the primary checkout (issue 458). `doneOff` is why a phone may not run it, or null; a folder
+ * that is missing does not turn it off, since Timber removes such a worktree too. Rebase is "Rebase…",
  * as on the desktop, since Onto is chosen in its sheet (issue 820). A new branch gets its own worktree, so it needs
  * nothing of this one's folder.
  */
-export function branchSheetRows(worktree: Worktree): BranchRow[] {
-	return [
+export function branchSheetRows(worktree: Worktree, doneOff: string | null = null): BranchRow[] {
+	const rows: BranchRow[] = [
 		{ id: "rebase", label: "Rebase…", blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING },
 		{ id: "new-branch", label: "New branch from this one…", blocker: null },
 		{ id: "pull-request", label: "Open pull request…", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
 	];
+	if (!worktree.primary) rows.push({ id: "done", label: "Done", blocker: doneOff, detail: DONE_ROW_DETAIL, danger: true });
+	return rows;
 }
 
 /** How a sheet's action ended, as the sheet draws it. */

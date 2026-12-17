@@ -8,6 +8,8 @@ export interface KeepSheetProps {
 	pick: { command: string; notes: readonly string[] };
 	/** Why Keep is off, or null. */
 	blocker: string | null;
+	/** Discards this phone's edits that are not saved, when they are all that keeps Keep off. Null otherwise. */
+	onDiscardEdits: (() => void) | null;
 	/** How the last Keep ended, or null. */
 	outcome: KeepOutcome | null;
 	running: boolean;
@@ -22,7 +24,7 @@ const TONES = { done: "done", failed: "failed", unknown: "failed" } as const;
  * words, with the sessions it ends live; then Keep, or what it came to. A Keep with no answer says that what it did is
  * unknown, and offers no second Keep. One that failed can be pressed again, so what it would do now stays shown.
  */
-export function KeepSheet({ winner, arena, pick, blocker, outcome, running, onKeep, onClose }: KeepSheetProps) {
+export function KeepSheet({ winner, arena, pick, blocker, onDiscardEdits, outcome, running, onKeep, onClose }: KeepSheetProps) {
 	const finished = outcome !== null && outcome.tone !== "failed";
 	return (
 		<div className="sheet-backdrop" data-sheet="keep">
@@ -32,6 +34,7 @@ export function KeepSheet({ winner, arena, pick, blocker, outcome, running, onKe
 				<div className="commit-label">Runs on the desktop</div>
 				<pre className="commands" data-commands="sheet">{pick.command}</pre>
 				{!finished && !running && blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
+				{!finished && !running && onDiscardEdits !== null && <button type="button" className="button-second button-danger" data-action="discard-edits" onClick={onDiscardEdits}>Discard these edits</button>}
 				{outcome !== null && <KeepOutcomeView outcome={outcome} />}
 				{!finished && <button type="button" className="button-main" data-action="keep" disabled={running || blocker !== null} onClick={onKeep}>{running ? "Keeping…" : "Keep"}</button>}
 				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onClose}>{finished ? "Close" : "Cancel"}</button>

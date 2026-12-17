@@ -212,6 +212,12 @@ const PAIRS: readonly Pair[] = [
 	{ what: "the commands Commit and a sheet run", color: "text", on: "bgPane", kind: "text" },
 	{ what: "why Commit may not run", color: "text2", on: "bgApp", kind: "text" },
 	{ what: "what Git said, in the sheet", color: "error", on: "bgRaised", kind: "text" },
+	// Done and Discard (issue 458): the Done row's name on the surface, Discard in a group's heading on bgApp, the lists on bgPane.
+	{ what: "the Done row's name", color: "error", on: "surface", kind: "text" },
+	{ what: "Discard in a group's heading, and its outline", color: "error", on: "bgApp", kind: "text" },
+	{ what: "a caution in the Done sheet: commits lost, or files Timber could not list", color: "error", on: "bgRaised", kind: "text" },
+	{ what: "the files a removal or a discard loses", color: "text", on: "bgPane", kind: "text" },
+	{ what: "the kind of each of those files", color: "text2", on: "bgPane", kind: "text" },
 	{ what: "Run and Commit labels on their fill", color: "surface", on: "text", kind: "text" },
 	// Actions and New worktree (issue 455, the actions moved in issue 807): rows on the surface, chips and the sheet's fields on bgRaised, notes on bgApp.
 	{ what: "an action row's label", color: "text", on: "surface", kind: "text" },

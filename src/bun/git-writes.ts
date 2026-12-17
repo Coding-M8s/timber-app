@@ -3,6 +3,7 @@ import { type GitCommand, type GitWriteResult, describeGitCommand, sameArguments
 import type { Worktree } from "../shared/model";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { readGit } from "./read-git";
+import type { WhyNot } from "./repository-list";
 import type { RepositoryTurns } from "./repository-turns";
 
 /** Git is stopped when a write takes longer than this. */
@@ -42,6 +43,8 @@ export interface GitWrite {
 	consequence: string;
 	/** The command, from what Git says now about the worktree (never from the window's paths), or why nothing may run. */
 	plan: (worktree: Worktree) => Promise<GitWritePlan>;
+	/** Why the write may no longer run, or null, for one a phone asked for (issue 458): asked in the turn, after the plan, right before Git starts. */
+	whyNot?: WhyNot | undefined;
 	/**
 	 * "index" (the default): paths taken literally, `LC_ALL=C`, and Git stopped
 	 * after the helper's time. "terminal": as Git would run from a terminal,
@@ -99,7 +102,7 @@ export function createGitWrites(dependencies: GitWritesDependencies): GitWrites 
 	const { findRepository, turns, onWritten, git = "git", timeoutMilliseconds: helperMilliseconds = GIT_MILLISECONDS, environment = {} } = dependencies;
 
 	async function writeAndSettle<Settled>(
-		{ repository, worktree, shown, consequence, plan, runAs = "index", timeoutMilliseconds = helperMilliseconds, environment: own = {} }: GitWrite,
+		{ repository, worktree, shown, consequence, plan, whyNot, runAs = "index", timeoutMilliseconds = helperMilliseconds, environment: own = {} }: GitWrite,
 		settle: (ran: GitWriteRan, worktree: Worktree) => Promise<Settled>,
 	): Promise<Settled | { outcome: "refused"; message: string }> {
 		return turns.inTurn(repository, async () => {
@@ -117,6 +120,8 @@ export function createGitWrites(dependencies: GitWritesDependencies): GitWrites 
 			if (!sameArguments(command.args, shown)) {
 				return { outcome: "refused", message: shownChangedMessage(line, consequence) };
 			}
+			const reason = whyNot?.() ?? null;
+			if (reason !== null) return { outcome: "refused", message: `${reason} ${consequence}` };
 			const terminal = runAs === "terminal";
 			const given = { ...environment, ...own };
 			const runOne = async (command: GitCommand, line: string): Promise<GitWriteRan> => {

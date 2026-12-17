@@ -196,7 +196,7 @@ export function demoLive(): PhoneLive {
 		onChopOptionsChanged: () => () => undefined,
 		onSleepingChanged: () => () => undefined,
 		onPushChanged: () => () => undefined,
-		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true }),
+		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, removal: true }),
 		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,

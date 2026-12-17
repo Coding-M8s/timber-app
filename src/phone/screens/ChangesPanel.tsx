@@ -1,8 +1,9 @@
 import { Fragment, useRef } from "react";
 import type { GitOperation } from "../../shared/commit-staged";
-import type { FileChange, FileChangeTarget, FileChangesResult } from "../../shared/file-changes";
+import type { ChangeArea, FileChange, FileChangeTarget, FileChangesResult } from "../../shared/file-changes";
 import { AREA_TITLES, KIND_LETTERS, fileKey, groupFileChanges, kindTone } from "../../mainview/changes-format";
 import { commitRows } from "../commit-plan";
+import { type DiscardAccess, useDiscarding } from "../use-discarding";
 import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, areaLabel } from "../phone-format";
 import type { Read } from "../use-read";
 import type { SpotKeeper } from "../places";
@@ -13,6 +14,7 @@ import { useSpot } from "../use-spot";
 import { emptyChangesText } from "../changes-compare";
 import { ChangesCompare, type ChangesCompareProps } from "./ChangesCompare";
 import { type ConflictActions, ConflictStatus, SideButtons, SidesNote } from "./ConflictParts";
+import { DiscardSheet } from "./DiscardSheet";
 import { PullStrip } from "./parts";
 
 /**
@@ -36,13 +38,18 @@ export interface ChangesPanelProps {
 	compare: Omit<ChangesCompareProps, "result">;
 	/** Choosing a side of a conflict, and Continue and Abort (issue 817). */
 	conflicts: ConflictActions;
+	/** Discarding a group of the Uncommitted list (issue 458). */
+	discard: DiscardAccess;
 }
 
 /** The list that was read, or null while there is none. */
 const listedIn = ({ result }: Read<FileChangesResult>) => (result?.outcome === "read" ? result : null);
 
+/** The same of the Uncommitted list only, which Discard works on. */
+const uncommittedIn = (read: Read<FileChangesResult>, { shown }: Pick<ChangesCompareProps, "shown">) => (shown === "uncommitted" ? listedIn(read) : null);
+
 /** The changed files of a worktree, grouped as on the desktop, one row each. */
-export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, spot, compare, conflicts }: ChangesPanelProps) {
+export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, spot, compare, conflicts, discard }: ChangesPanelProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(scroller, onRefresh);
 	const view = changesView(read);
@@ -52,18 +59,35 @@ export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, spot, co
 	useKeepPlace(scroller);
 	// An edit that adds a row above the view leaves the row at the top where it was.
 	useHoldPlace(scroller);
-	return (
+	const discarding = useDiscarding(uncommittedIn(read, compare), discard);
+	const list = (
 		<div ref={scroller} className="scroller" role="tabpanel" data-panel="changes" {...touch}>
 			<PullStrip refreshing={view.refreshing} pull={pull} />
 			<ChangesCompare {...compare} result={read.result} />
-			{view.problem !== null && <p className="repository-problem" role="alert">{view.problem}</p>}
-			{view.loading && <p className="empty" data-loading="true">Reading changes…</p>}
-			{note !== null && <p className="commit-note" role="status" data-note="committed">{note}</p>}
+			<ReadNotes problem={view.problem} loading={view.loading} note={note} />
 			<ConflictStatus read={listed} conflicts={conflicts} />
-			{view.files !== null && <Files conflicts={conflicts} operation={listed?.operation ?? null} files={view.files} more={view.more} empty={emptyChangesText(read.result)} onOpen={onOpen} />}
+			{view.files !== null && <Files conflicts={conflicts} operation={listed?.operation ?? null} files={view.files} more={view.more} empty={emptyChangesText(read.result)} onOpen={onOpen} discard={discarding} />}
 			{compare.shown === "uncommitted" && <CommitOpen files={view.files} onCommit={onCommit} />}
 		</div>
 	);
+	return <>{list}<OpenDiscard engine={discard.engine} discarding={discarding} /></>;
+}
+
+/** Above the list: why it was not read, that it is being read, and what the last commit said. */
+function ReadNotes({ problem, loading, note }: { problem: string | null; loading: boolean; note: string | null }) {
+	return (
+		<>
+			{problem !== null && <p className="repository-problem" role="alert">{problem}</p>}
+			{loading && <p className="empty" data-loading="true">Reading changes…</p>}
+			{note !== null && <p className="commit-note" role="status" data-note="committed">{note}</p>}
+		</>
+	);
+}
+
+/** The Discard sheet of the group it was opened for, over the whole tab (issue 458). */
+function OpenDiscard({ engine, discarding }: { engine: DiscardAccess["engine"]; discarding: ReturnType<typeof useDiscarding> }) {
+	if (discarding.sheet === null) return null;
+	return <DiscardSheet engine={engine} plan={discarding.sheet} onRunning={discarding.hold} onDiscarded={discarding.discarded} onCancel={discarding.close} />;
 }
 
 /** The button to the Commit screen, while there is something to commit. */
@@ -79,14 +103,14 @@ function CommitOpen({ files, onCommit }: { files: FileChange[] | null; onCommit:
 /** The title of Base's own group: the desktop's is "Changed", which the phone's list already says above it. */
 const SINCE_BASE = "Since the base";
 
-function Files({ conflicts, operation, files, more, empty, onOpen }: { conflicts: ConflictActions; operation: GitOperation | null; files: FileChange[]; more: boolean; empty: string; onOpen: (file: FileChangeTarget) => void }) {
+function Files({ conflicts, operation, files, more, empty, onOpen, discard }: { discard: Pick<ReturnType<typeof useDiscarding>, "groups" | "off" | "open">; conflicts: ConflictActions; operation: GitOperation | null; files: FileChange[]; more: boolean; empty: string; onOpen: (file: FileChangeTarget) => void }) {
 	if (files.length === 0) return <p className="empty">{empty}</p>;
 	return (
 		<>
 			<div className="repository-name" data-label="changed">{changedLabel(files.length, more)}</div>
 			{groupFileChanges(files).map(group => (
 				<section key={group.area} data-area={group.area}>
-					<div className="group-name">{areaLabel(group.area === "base" ? SINCE_BASE : AREA_TITLES[group.area], group.files.length)}</div>
+					<GroupHeader area={group.area} count={group.files.length} onDiscard={discard.groups.includes(group.area) ? () => discard.open(group.area) : null} />
 					{group.area === "conflicted" && <SidesNote operation={operation} allowed={conflicts.allowed} />}
 					{group.files.map(file => (
 						<Fragment key={fileKey(file)}>
@@ -97,7 +121,20 @@ function Files({ conflicts, operation, files, more, empty, onOpen }: { conflicts
 				</section>
 			))}
 			{more && <p className="note">{MORE_CHANGED_NOTE}</p>}
+			{discard.off !== null && <p className="sides-note" data-permission="removal">{discard.off}</p>}
 		</>
+	);
+}
+
+/** A group's heading, with Discard in the error color on one that a phone may discard (issue 458). */
+function GroupHeader({ area, count, onDiscard }: { area: ChangeArea; count: number; onDiscard: (() => void) | null }) {
+	const name = <div className="group-name">{areaLabel(area === "base" ? SINCE_BASE : AREA_TITLES[area], count)}</div>;
+	if (onDiscard === null) return name;
+	return (
+		<div className="group-head">
+			{name}
+			<button type="button" className="group-discard" data-discard={area} aria-label={`Discard ${AREA_TITLES[area].toLowerCase()} files`} onClick={onDiscard}>Discard</button>
+		</div>
 	);
 }
 

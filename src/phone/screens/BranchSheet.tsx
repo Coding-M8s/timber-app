@@ -1,15 +1,19 @@
 import { type MouseEvent, useEffect, useRef } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
+import type { PhonePermissions } from "../../shared/phone/settings";
 import type { TerminalSession } from "../../shared/terminal";
 import { type BranchRow, branchSheetRows } from "../action-plan";
+import { doneOff } from "../done-format";
+import type { FileDrafts } from "../file-drafts";
 import { useSheets } from "../use-sheets";
 import { useShell } from "../use-shell";
 import { PullRequestSheet, RebaseSheet } from "./ActionSheets";
 import { ActionRows } from "./ActionRows";
+import { DoneSheet } from "./DoneSheet";
 
 /** Which sheet of the Branch actions is open: the list of them, or the one that was chosen from it. */
-export type BranchState = "branch" | "rebase" | "pull-request" | null;
+export type BranchState = "branch" | "rebase" | "pull-request" | "done" | null;
 
 /** Takes the keyboard away, as the terminal's link sheet does. */
 const blurField = () => {
@@ -18,7 +22,7 @@ const blurField = () => {
 
 /**
  * The Branch sheet's state (issue 807), owned once by the Worktree screen so the sheet is drawn over the Worktree and
- * the Terminal screens alike. Opening it takes the keyboard away. Rebase and Open pull request replace it in place.
+ * the Terminal screens alike. Opening it takes the keyboard away. Rebase, Open pull request, and Done replace it in place.
  */
 export const useBranchSheet = () => useSheets<NonNullable<BranchState>>("branch", blurField);
 
@@ -33,15 +37,26 @@ export interface BranchSheetProps {
 	onNewBranch: () => void;
 	/** Read the repository again after an action. */
 	onReload: () => void;
+	/** The page's sessions: Done says how many end with the worktree (issue 458). */
+	sessions: readonly TerminalSession[];
+	/** What the desktop lets phones do, or null while it is not known. */
+	permissions: PhonePermissions | null;
+	/** This phone's edits not saved yet: Done waits until those of the worktree are saved or discarded. */
+	drafts: FileDrafts;
+	/** Whether the desktop can be asked now. */
+	connected: boolean;
+	/** Done removed the worktree: go to Workspace and read the repository again. */
+	onRemoved: () => void;
 }
 
-/** The Branch sheet, with Rebase, New branch, and Open pull request in it, or the sheet of the one chosen, which replaces it. New branch closes it and goes to its own screen. */
-export function BranchSheet({ engine, repository, worktree, branch, onSession, onNewBranch, onReload }: BranchSheetProps) {
+/** The Branch sheet, with Rebase, New branch, Open pull request, and Done (issue 458) in it, or the sheet of the one chosen, which replaces it. New branch closes it and goes to its own screen. */
+export function BranchSheet({ engine, repository, worktree, branch, onSession, onNewBranch, onReload, sessions, permissions, drafts, connected, onRemoved }: BranchSheetProps) {
 	const { sheet, close, choose, running } = branch;
 	if (sheet === null) return null;
 	const sheetProps = { engine, repository, worktree, onChanged: onReload, onCancel: close, onRunning: (now: boolean) => { running.current = now; } };
 	if (sheet === "rebase") return <RebaseWithShell {...sheetProps} onSession={onSession} onClose={close} />;
 	if (sheet === "pull-request") return <PullRequestSheet {...sheetProps} />;
+	if (sheet === "done") return <DoneSheet engine={engine} repository={repository} worktree={worktree} sessions={sessions} drafts={drafts} connected={connected} onRemoved={onRemoved} onCancel={close} onRunning={sheetProps.onRunning} />;
 	const tapped = (event: MouseEvent) => {
 		if (event.target === event.currentTarget) close();
 	};
@@ -55,7 +70,7 @@ export function BranchSheet({ engine, repository, worktree, branch, onSession, o
 			<div className="sheet" role="dialog" aria-label="Branch">
 				<h2 className="sheet-title">Branch</h2>
 				<div className="sheet-rows">
-					<ActionRows rows={branchSheetRows(worktree)} busy={false} onChoose={chosen} />
+					<ActionRows rows={branchSheetRows(worktree, doneOff(permissions))} busy={false} onChoose={chosen} />
 				</div>
 				<button type="button" className="button-second" data-action="cancel" onClick={close}>Cancel</button>
 			</div>

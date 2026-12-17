@@ -1,10 +1,12 @@
-import { type ArenaInspection, type InspectedAttempt, NOTHING_RUN, type PickArenaResult, otherKeptRefusal, unsavedOnPhoneRefusal } from "../shared/arenas";
+import { type ArenaInspection, type InspectedAttempt, NOTHING_RUN, type PickArenaResult, attemptsGoing, otherKeptRefusal } from "../shared/arenas";
 import type { Worktree } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
 import { describePick, describePicked, describePickOutcome, pickFailure, pickTakesArenaName } from "../mainview/arena-format";
 import type { ArenaTile } from "../mainview/arena-dashboard-format";
 import { describeWorkingFor } from "../mainview/working-agents";
 import type { Status } from "./screens/parts";
+import { unsavedOnPhone } from "../shared/unsaved-text";
+import type { HeldEdits } from "./use-held-edits";
 
 /**
  * What the Arena screen says beyond the desktop's own words (issue 920): how long an attempt's agent worked, whether
@@ -124,19 +126,26 @@ export function keepText(input: Parameters<typeof describePick>[0] & { worktrees
 	return { command, notes: [...notes, ...note], removed: going.map(attempt => attempt.label) };
 }
 
-/** Tells one text of the sheet from another where it counts: which attempt is kept, the command that runs, and what is removed. A change of it is a new sheet to the finger over Keep. */
-export const keepTextKey = (winner: string, { command, removed }: Pick<KeepText, "command" | "removed">): string => JSON.stringify([winner, command, removed]);
+/** Tells one text of the sheet from another where it counts: which attempt is kept, the command that runs, what is removed, and which of this phone's edits are in the way. A change of it is a new sheet to the finger over Keep. */
+export const keepTextKey = (winner: string, { command, removed }: Pick<KeepText, "command" | "removed">, held: readonly HeldEdits[]): string => JSON.stringify([winner, command, removed, held]);
+
+/** The attempts whose folder goes when `winner` is kept, as the comparison says: none when it was not read. */
+const goingWith = (inspection: ArenaInspection | null, winner: string): InspectedAttempt[] => attemptsGoing(attemptsThere(inspection), { winner, takeName: pickTakesArenaName(inspection) });
+
+/** Their folders, where this phone's edits that are not saved keep Keep off. */
+export const foldersGoing = (inspection: ArenaInspection | null, winner: string): string[] => goingWith(inspection, winner).map(attempt => attempt.path);
 
 /**
  * Why Keep cannot run yet, or null when it can: the comparison is read again each time the sheet opens and each time the
- * phone is connected again, and Keep waits for that answer, since what it removes follows from it. `drafts` are the
- * folders of the worktrees where this phone keeps edits that are not saved (issue 823).
+ * phone is connected again, and Keep waits for that answer, since what it removes follows from it. `held` are this
+ * phone's edits that are not saved (issue 823): each attempt that goes is named with its files.
  */
-export function keepBlocker(inspection: ArenaInspection | null, winner: string, fresh: boolean, drafts: readonly string[]): string | null {
+export function keepBlocker(inspection: ArenaInspection | null, winner: string, fresh: boolean, held: readonly HeldEdits[]): string | null {
 	if (!fresh || inspection === null) return "Reading the attempts again before keeping one.";
 	if (inspection.state === "failed") return inspection.message;
 	if (inspection.state === "unsupported") return "The Timber found cannot compare arena attempts, so none can be kept from here.";
-	return goneBlocker(inspection, winner) ?? unsavedOnPhoneRefusal(attemptsThere(inspection), { winner, takeName: pickTakesArenaName(inspection) }, drafts);
+	const named = goingWith(inspection, winner).flatMap(attempt => held.filter(edits => edits.worktree === attempt.path).map(edits => `${attempt.label} (${edits.files.join(", ")})`));
+	return goneBlocker(inspection, winner) ?? unsavedOnPhone(named);
 }
 
 /** Why the comparison that was read says this attempt cannot be kept: one was kept already, or it is gone. */

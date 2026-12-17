@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, openingScreen, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, afterRemoval, hasHeader, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, openingScreen, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
@@ -14,6 +14,15 @@ const workspace = (repositories: unknown[] | null, problem: string | null) => ({
 const refusing = () => {
 	throw new Error("no storage");
 };
+
+describe("after Done removed a worktree (issue 458)", () => {
+	test("its own screen becomes Workspace, also when an arena or a terminal opened it, and any other screen stays", () => {
+		const opened = { name: "worktree", id: "w1", back: { name: "arena" }, session: "s1" };
+		expect(afterRemoval(opened, "w1")).toEqual({ name: "workspace" });
+		const elsewhere = [{ ...opened, id: "w2" }, { name: "settings" }, { name: "workspace" }];
+		for (const screen of elsewhere) expect(afterRemoval(screen, "w1")).toBe(screen as never);
+	});
+});
 
 describe("settling a connection", () => {
 	test("names what the page does for each result", () => {

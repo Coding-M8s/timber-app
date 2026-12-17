@@ -5,7 +5,7 @@ import { readOffer } from "../src/shared/phone/offer";
 describe("the mock engine's phone bridge", () => {
 	test("is off at first, runs at an address when switched on, and makes offers only then", async () => {
 		const engine = createMockEngine();
-		expect(await engine.phoneBridgeStatus()).toEqual({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false } });
+		expect(await engine.phoneBridgeStatus()).toEqual({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, removal: false } });
 		expect(engine.newPhoneOffer()).rejects.toThrow("The phone bridge is not running. Turn on Let phones connect first.");
 		const on = await engine.setPhoneBridge({ enabled: true });
 		expect(on).toMatchObject({ enabled: true, running: true, address: "192.168.1.24:7420" });

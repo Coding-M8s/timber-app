@@ -14,6 +14,7 @@ import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { Chops } from "./chops";
 import type { PhoneHandlers } from "./phone-bridge";
+import { type PhoneRemovalSources, removalHandlers } from "./phone-removal";
 import type { WhyNot } from "./repository-list";
 import { createListedIssues } from "./phone-issues";
 import type { SidebarTagStore } from "./sidebar-tags";
@@ -29,7 +30,7 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "listArenas" | "inspectArena" | "listSleepingAgents" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "readBotOverview"> {
+export interface PhoneHandlerSources extends Omit<PhoneRemovalSources, "discard" | "closeSessions">, Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "listArenas" | "inspectArena" | "listSleepingAgents" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "readBotOverview"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -40,7 +41,7 @@ export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "l
 	/** The window's own `loadRepository`. */
 	loadRepository(path: string): Promise<Repository | null>;
 	/** The window's own Changes reads, including the text of a changed file, and index writes, and its commit. */
-	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation">;
+	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
 	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
 	terminals: Pick<TerminalSessions, "read" | "write" | "open" | "close">;
 	/** The window's own Pull and Push. */
@@ -82,11 +83,11 @@ export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "l
 	removeRepository(path: string, whyNot: WhyNot): Promise<RemoveRepositoryResult>;
 }
 
-/** Close every session that runs in a repository that left the list, one at a time. A close that fails does not stop the others. */
-async function closeSessionsOf(sources: Pick<PhoneHandlerSources, "listTerminals" | "terminals">, repository: string): Promise<void> {
+/** Close every session that runs in a repository that left the list, or in one worktree of it that was removed, one at a time. A close that fails does not stop the others. */
+async function closeSessionsOf(sources: Pick<PhoneHandlerSources, "listTerminals" | "terminals">, repository: string, worktree?: string): Promise<void> {
 	const sessions = await sources.listTerminals();
 	for (const session of sessions) {
-		if (session.repository !== repository) continue;
+		if (session.repository !== repository || (worktree !== undefined && session.path !== worktree)) continue;
 		try {
 			await sources.terminals.close(session.id);
 		} catch {
@@ -284,6 +285,15 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		listHostFolders: request => sources.listHostFolders(request),
 		addRepositoryFolder: (request, whyGone) => sources.addRepositoryFolder(request, () => whyNoChange(sources, whyGone)),
 		removeRepository: (path, whyGone) => removeListed(sources, path, whyGone),
+		// Issue 458. The bridge asked the permission and checked each shape (src/shared/phone/done-params.ts). The window's own Done and Discard decide what may go; what a phone's call adds is in ./phone-removal.ts.
+		...removalHandlers({
+			done: sources.done,
+			discard: (request, whyNot) => sources.fileChanges.discard(request, whyNot),
+			mayRemove: () => sources.mayRemove(),
+			unsavedWorktrees: () => sources.unsavedWorktrees(),
+			closeSessions: (repository, worktree) => closeSessionsOf(sources, repository, worktree),
+			changed: repository => sources.changed(repository),
+		}),
 		// Issue 917. Both sources check the list themselves; the switch also turns on only a bot approved on the desktop (./bot-overviews.ts).
 		readBotOverview: repository => sources.readBotOverview(repository),
 		setBotEnabled: async ({ repository, name, on }, whyGone) => await sources.includes(repository) ? sources.setBotEnabled(repository, name, on, whyGone) : { ok: false, message: notListed(repository) },

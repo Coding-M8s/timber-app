@@ -97,6 +97,21 @@ describe("the drafts this phone keeps", () => {
 		expect(drafts.worktreesIn("/r")).toEqual(["/w"]);
 	});
 
+	test("the files of one worktree with a draft are told in order, and no other worktree's (issue 458)", () => {
+		const storage = memoryDrafts();
+		const drafts = createFileDrafts(storage);
+		const { path: _path, ...worktree } = place;
+		expect(drafts.filesIn(worktree)).toEqual([]);
+		drafts.keep({ ...place, path: "z.ts" }, draft(1));
+		drafts.keep({ ...place, path: "b.ts" }, draft(1));
+		drafts.keep({ ...place, worktree: "/w2", path: "c.ts" }, draft(1));
+		drafts.keep({ ...place, repository: "/other", path: "d.ts" }, draft(1));
+		storage.set("not a name", "{");
+		expect(drafts.filesIn(worktree)).toEqual(["b.ts", "z.ts"]);
+		drafts.remove({ ...place, path: "b.ts" });
+		expect(drafts.filesIn(worktree)).toEqual(["z.ts"]);
+	});
+
 	test("a phone with no room says so", () => {
 		expect(createFileDrafts({ ...memoryDrafts(), set: () => false }).keep(place, draft(1))).toBe(false);
 		expect(parseDraft('{"text":1}')).toBeNull();

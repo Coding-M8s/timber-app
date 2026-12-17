@@ -97,6 +97,10 @@ function failedWith(diagnostic: string) {
 /** A failure from before anything ran. Nothing was changed. */
 const notRun = (diagnostic: string) => failedWith(`${diagnostic} ${NOTHING_RUN}`);
 
+/** A pick that was stopped right before Timber started: the sessions that ended by then are named. */
+const pickStopped = (reason: string, ended: readonly string[]) =>
+	ended.length === 0 ? notRun(reason) : failedWith(`${reason} These sessions in the other attempts ended before that: ${ended.join(", ")}. No worktree was removed.`);
+
 export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommands {
 	const { timber, isListed, endSessionsIn, runningIn, environment = process.env, timeoutMs = READ_ARENAS_TIMEOUT_MS, temporaryRoot } = options;
 	const turns = options.turns ?? createRepositoryTurns();
@@ -145,19 +149,18 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 
 	/**
 	 * Pick removes the other attempts' worktrees, so their sessions end first: Timber never knows about the app's
-	 * sessions. The winner's keep running. `whyNot` is asked right before they end, with nothing awaited in between, and
-	 * once more after, since ending them takes a while. Answers why the pick stops, with what was done, or null.
+	 * sessions. The winner's keep running. `whyNot` is asked right before they end, with nothing awaited in between. The
+	 * pick asks once more right before Timber starts, since ending them takes a while (`pickStopped`). Answers why the
+	 * pick stops here, or the sessions that ended.
 	 */
-	async function endOthers(attempts: readonly ArenaAttempt[], winner: string, whyNot: WhyNoPick): Promise<ReturnType<typeof notRun> | null> {
+	async function endOthers(attempts: readonly ArenaAttempt[], winner: string, whyNot: WhyNoPick): Promise<ReturnType<typeof notRun> | { ended: string[] }> {
 		const others = attempts.filter(attempt => attempt.label !== winner).map(attempt => attempt.path);
 		const ending = await runningIn(others);
 		const before = whyNot(attempts);
 		if (before !== null) return notRun(before);
 		const running = await endSessionsIn(others);
 		if (running.length > 0) return notRun(`These sessions in the other attempts did not end: ${running.join(", ")}. Close them, then keep ${winner} again.`);
-		const after = whyNot(attempts);
-		if (after === null) return null;
-		return ending.length === 0 ? notRun(after) : failedWith(`${after} These sessions in the other attempts ended before that: ${ending.join(", ")}. No worktree was removed.`);
+		return { ended: ending };
 	}
 
 	/**
@@ -282,13 +285,15 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 					if (chosen === undefined) return refused(`Timber lists no attempt ${winner} in arena ${arena}.`);
 					const unready = renaming ? await renameRefusal(executable, repository, winner, chosen.path) : null;
 					if (unready !== null) return refused(unready);
-					const stopped = await endOthers(listed.attempts, winner, whyNot);
-					if (stopped !== null) return { ...stopped, pick: null };
-					return readPickArenaResult(await runTimberWithResultFile({
+					const others = await endOthers(listed.attempts, winner, whyNot);
+					if (!("ended" in others)) return { ...others, pick: null };
+					const ran = await runTimberWithResultFile({
 						...where(executable, repository),
 						command: "arena-pick",
 						arguments: resultFile => arenaPickArguments({ arena, winner, takeName: renaming }, resultFile),
-					}), { arena, winner, takeName: renaming });
+						whyNot: () => whyNot(listed.attempts),
+					});
+					return ran.stopped === undefined ? readPickArenaResult(ran, { arena, winner, takeName: renaming }) : { ...pickStopped(ran.stopped, others.ended), pick: null };
 				},
 			}));
 		},

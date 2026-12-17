@@ -1,3 +1,4 @@
+import { doneOptionsOf } from "../src/phone/done-format";
 import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import { createPhoneFileSaves } from "../src/bun/phone-file-saves";
 import { textDigest } from "../src/shared/phone/file-saves";
@@ -307,7 +308,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "closeTerminal", "commitStaged", "createPullRequest", "discardFiles", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -1058,6 +1059,80 @@ describe("removing a phone", () => {
 		expect(searched).toHaveLength(1);
 	});
 
+	/** The three calls of issue 458, each with the request the page sends, and a table whose handlers count their calls. */
+	const removals: [string, unknown][] = [
+		["previewDone", { repository: "/work/sample", path: "/work/sample-worktrees/a", options: { ...doneOptionsOf({ keepBranch: false, keepIgnored: false }) } }],
+		["applyDone", { repository: "/work/sample", path: "/work/sample-worktrees/a", preview: "p1" }],
+		["discardFiles", { repository: "/work/sample", worktree: "/work/sample-worktrees/a", files: [{ area: "unstaged", path: "a.txt", previousPath: null }], shown: ["restore", "--", "a.txt"] }],
+	];
+	function countingRemovals() {
+		const called: string[] = [];
+		const table: PhoneHandlers = {
+			...handlers,
+			previewDone: async () => (called.push("previewDone"), { outcome: "failed", failure: { command: null, diagnostic: "none", output: null } }),
+			applyDone: async () => (called.push("applyDone"), { outcome: "failed", ran: false, failure: { command: null, diagnostic: "none", output: null } }),
+			discardFiles: async () => (called.push("discardFiles"), { outcome: "refused", message: "none" }),
+		};
+		return { called, table };
+	}
+
+	test("Done and Discard are refused before their handler until Settings, Phone allows them, and for a removed phone (issue 458)", async () => {
+		const { called, table } = countingRemovals();
+		const started = start({ handlers: table });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const allRefused = async (words: string) => {
+			for (const [method, request] of removals) expect(await client.ask(method, request)).toMatchObject({ error: words });
+		};
+		await allRefused(PERMISSION_REFUSED.removal);
+		for (const other of ["conflicts", "edit", "repositories"] as const) started.pairing.setPermission(other, true);
+		await allRefused(PERMISSION_REFUSED.removal);
+		expect(called).toEqual([]);
+
+		started.pairing.setPermission("removal", true);
+		for (const [method, request] of removals) expect(await client.ask(method, request)).toMatchObject({ result: expect.anything() });
+		expect(called).toEqual(["previewDone", "applyDone", "discardFiles"]);
+		const [, preview] = removals[0]!;
+		// Another base, another end for the review, or no preview named: refused by the reader.
+		for (const options of [{ base: "main", review: "keep" }, { base: null, review: "delete" }]) {
+			expect(await client.ask("previewDone", { ...preview as object, options: { keepBranch: false, keepIgnored: false, ...options } })).toMatchObject({ error: expect.stringContaining("does not choose") });
+		}
+		expect(await client.ask("applyDone", { repository: "/work/sample", path: "/p" })).toMatchObject({ error: expect.any(String) });
+
+		started.pairing.setPermission("removal", false);
+		await allRefused(PERMISSION_REFUSED.removal);
+		started.pairing.setPermission("removal", true);
+		started.pairing.revoke(held.deviceId);
+		await allRefused("This phone is not connected. Connect again.");
+		expect(called).toHaveLength(3);
+	});
+
+	test("a Done and a Discard that wait learn that their phone was removed, and a preview is given no such question (issue 458)", async () => {
+		for (const method of ["applyDone", "discardFiles"] as const) {
+			const asked = Promise.withResolvers<() => string | null>();
+			const answered = Promise.withResolvers<void>();
+			const previews: number[] = [];
+			const waits = async (_: unknown, whyGone: () => string | null) => {
+				asked.resolve(whyGone);
+				await answered.promise;
+				return { outcome: "refused" as const, message: "none" };
+			};
+			const table = { ...handlers, applyDone: waits, discardFiles: waits, previewDone: async (...given: unknown[]) => (previews.push(given.length), { outcome: "failed", failure: { command: null, diagnostic: "none", output: null } }) } as unknown as PhoneHandlers;
+			const started = start({ handlers: table });
+			started.pairing.setPermission("removal", true);
+			const held = scan(started);
+			const client = await connect(started.socketUrl, held);
+			await client.ask(...removals[0]!);
+			expect(previews).toEqual([1]);
+			void client.ask(method, removals.find(([name]) => name === method)![1]).catch(() => undefined);
+			const whyGone = await asked.promise;
+			expect(whyGone()).toBeNull();
+			started.bridge.revoke(held.deviceId);
+			expect(whyGone()).toBe("This phone is not connected. Connect again.");
+			answered.resolve();
+		}
+	});
+
 	test("tells a connected one in an encrypted frame, closes it at once, and refuses its next hello as removed", async () => {
 		const started = start();
 		const held = scan(started);
@@ -1205,11 +1280,11 @@ describe("removing a phone", () => {
 
 
 describe("the bridge's status and start", () => {
-	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false }) });
+	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, removal: false }) });
 
 	test("a running bridge says where it listens and its key", () => {
 		expect(bridgeStatus(store(null), { host: "10.0.0.2", port: 7420, secureAddress: null }, "old")).toEqual({
-			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false },
+			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, removal: false },
 		});
 	});
 
@@ -1224,7 +1299,7 @@ describe("the bridge's status and start", () => {
 	});
 
 	test("an off bridge says why: the file's problem first, else the start's", () => {
-		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false } });
+		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, removal: false } });
 		expect(bridgeStatus(store(null), null, "start").problem).toBe("start");
 		expect(bridgeStatus(store(null), null, null).problem).toBeNull();
 	});
@@ -1477,7 +1552,7 @@ describe("terminals on a phone (issue 450)", () => {
 	});
 
 	test("the status carries each trigger's switch", () => {
-		const status = (notify: boolean, notifyDone: boolean, notifyBell: boolean) => bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => notify, notifyDone: () => notifyDone, notifyBell: () => notifyBell, permissions: () => ({ conflicts: false, edit: false, repositories: false }) }, null, null);
+		const status = (notify: boolean, notifyDone: boolean, notifyBell: boolean) => bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => notify, notifyDone: () => notifyDone, notifyBell: () => notifyBell, permissions: () => ({ conflicts: false, edit: false, repositories: false, removal: false }) }, null, null);
 		expect(status(true, false, true)).toMatchObject({ notify: true, notifyDone: false, notifyBell: true });
 		expect(status(false, true, false)).toMatchObject({ notify: false, notifyDone: true, notifyBell: false });
 	});
@@ -2135,13 +2210,13 @@ describe("the https listener", () => {
 	secureTest("a bridge with no Wi-Fi address listens over https only, and stop closes both", async () => {
 		const started = start({ host: null });
 		expect(() => started.bridge.newOffer()).toThrow("no address");
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false }) }, started.bridge, null).running).toBe(false);
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, removal: false }) }, started.bridge, null).running).toBe(false);
 		expect(started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: 0, ...tls! })).toEqual({ ok: true });
 		const securePort = Number(started.bridge.secureAddress!.split(":")[1]);
 		const offer = started.bridge.newOffer();
 		expect(offer.wifiLink).toBeNull();
 		expect(offer.link.startsWith(`https://desk.ts.net:${securePort}/#`)).toBe(true);
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false }) }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, removal: false }) }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
 		started.bridge.stop();
 		expect(fetch(`https://127.0.0.1:${securePort}/`, insecure)).rejects.toBeDefined();
 	});

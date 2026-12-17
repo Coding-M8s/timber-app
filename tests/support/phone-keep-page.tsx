@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { showAppearance } from "../../src/phone/App";
 import { readAppearance } from "../../src/phone/appearance";
 import { createDemoEngine } from "../../src/phone/demo-engine";
+import { createFileDrafts, memoryDrafts } from "../../src/phone/file-drafts";
 import { ArenaScreen } from "../../src/phone/screens/ArenaScreen";
 import type { Status } from "../../src/phone/screens/parts";
 import type { ArenaInspection, PickArenaRequest } from "../../src/shared/arenas";
@@ -31,7 +32,9 @@ performance.now = () => now;
 
 const reads: ((answer: ArenaInspection) => void)[] = [];
 const picks: PickArenaRequest[] = [];
-const unsaved: string[] = [];
+const drafts = createFileDrafts(memoryDrafts());
+/** A draft of a file no worktree has: it was deleted since. */
+const keepDraft = (worktree: string) => void drafts.keep({ repository: repository.path, worktree, path: "gone.ts" }, { text: "x", base: "", crlf: false, at: 1 });
 
 /** An engine whose comparison and pick wait for the test. */
 const heldEngine = (): PhoneEngine => ({
@@ -61,7 +64,7 @@ function Page() {
 	const [shown, setShown] = useState<Shown>(() => ({ engine: heldEngine(), status: "connected" }));
 	show = change => flushSync(() => setShown(before => ({ ...before, ...change })));
 	const asleep = repository.worktrees.filter(worktree => worktree.path === pathOf("manual-1")).map(worktree => worktree.id);
-	return <ArenaScreen engine={shown.engine} status={shown.status} repository={repository} arena={arena!.name} arenas={arenas} sessions={sessions} sleeping={asleep} drafts={{ worktreesIn: () => [...unsaved] }} onBack={ignore} onOpen={ignore} onCompare={ignore} onReadAgain={async () => undefined} onLeft={ignore} />;
+	return <ArenaScreen engine={shown.engine} status={shown.status} repository={repository} arena={arena!.name} arenas={arenas} sessions={sessions} sleeping={asleep} drafts={drafts} onBack={ignore} onOpen={ignore} onCompare={ignore} onReadAgain={async () => undefined} onLeft={ignore} />;
 }
 
 Object.assign(window, {
@@ -73,8 +76,14 @@ Object.assign(window, {
 		connect: (connected: boolean) => show({ status: connected ? "connected" : "not-connected" }),
 		replaceEngine: () => show({ engine: heldEngine() }),
 		pass: (milliseconds: number) => void (now += milliseconds),
-		/** The attempts where this phone keeps edits that are not saved, from now on. Nothing is drawn again for it. */
-		keepDraftsIn: (...labels: string[]) => void unsaved.splice(0, unsaved.length, ...labels.map(pathOf)),
+		/** The attempts where this phone keeps an edit that is not saved, of a file that is gone, from now on. Nothing is drawn again for it. */
+		keepDraftsIn: (...labels: string[]) => {
+			drafts.clear();
+			labels.map(pathOf).forEach(keepDraft);
+		},
+		/** Keeps one more in the primary checkout, which no pick takes away. */
+		keepDraftElsewhere: () => keepDraft(repository.path),
+		draftsIn: () => drafts.worktreesIn(repository.path),
 		picks: () => picks,
 	},
 });

@@ -261,7 +261,7 @@ test("the demo edits its own pretend files, and refuses a save over a text it di
 		if (answer.outcome === "read" && answer.content.kind === "text") file ??= { path, text: answer.content.text };
 	}
 	const request = { ...place, path: file!.path };
-	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true });
+	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, removal: true });
 	expect((await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest("other") })).outcome).toBe("changed");
 	expect(await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest(file!.text) })).toEqual({ outcome: "saved", path: file!.path });
 	expect(await engine.readWorktreeFile(request)).toMatchObject({ content: { text: "mine\n" } });

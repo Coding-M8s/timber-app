@@ -10,6 +10,7 @@ import { describeTimberStatus } from "./timber";
 import { runTimberWithResultFile } from "./timber-run";
 import { messageOf } from "../shared/error-message";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import type { WhyNot } from "./repository-list";
 
 /** A preview only reads the repository, so anything this slow is stuck. */
 const PREVIEW_TIMEOUT_MS = 30_000;
@@ -38,8 +39,12 @@ export interface DoneDependencies {
 export interface Done {
 	/** Run `timber __ide-done preview` and keep its approval for later. Read-only. */
 	preview(request: DonePreviewRequest): Promise<DonePreviewResult>;
-	/** Run `timber __ide-done apply` with one kept preview as the approval. A preview is used up by one call. */
-	apply(request: DoneApplyRequest): Promise<DoneApplyResult>;
+	/**
+	 * Run `timber __ide-done apply` with one kept preview as the approval. A preview is used up by one call. A phone's
+	 * call brings `whyNot` (issue 458), asked right before Timber starts, with nothing awaited in between: words from
+	 * it answer a failure with them, and nothing is run.
+	 */
+	apply(request: DoneApplyRequest, whyNot?: WhyNot): Promise<DoneApplyResult>;
 }
 
 /** A preview waiting for the person's answer. */
@@ -145,7 +150,7 @@ export function createDone(dependencies: DoneDependencies): Done {
 		return { outcome: "previewed", id, preview: reading.preview };
 	}
 
-	async function apply(request: DoneApplyRequest): Promise<DoneApplyResult> {
+	async function apply(request: DoneApplyRequest, whyNot?: WhyNot): Promise<DoneApplyResult> {
 		const refused = (diagnostic: string): DoneApplyResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
 
 		const approved = held.get(request.preview);
@@ -168,9 +173,10 @@ export function createDone(dependencies: DoneDependencies): Done {
 			input: { bytes: approved.bytes, shownAs: APPROVAL_FILE_PLACEHOLDER },
 			folder: request.repository,
 			environment,
+			...(whyNot === undefined ? {} : { whyNot }),
 			...(temporaryRoot === undefined ? {} : { temporaryRoot }),
 		});
-		return readDoneApply(run);
+		return run.stopped === undefined ? readDoneApply(run) : refused(`${run.stopped} Nothing was run, and this preview is used up.`);
 	}
 
 	return { preview, apply };

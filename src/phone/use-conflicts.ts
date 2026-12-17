@@ -6,7 +6,7 @@ import type { Status } from "./screens/parts";
 import { useBackCloses } from "./use-back-closes";
 import { usePermissions } from "./use-permissions";
 
-/** The conflict actions of the Changes tab: whether they are allowed, the open sheet, how its last run ended, and the line over the list after one worked. */
+/** The conflict actions of the Changes tab: whether they are allowed, with the rest the desktop lets phones do, the open sheet, how its last run ended, and the line over the list after one worked. */
 export function useConflicts(engine: PhoneEngine, status: Status, onChanged: () => void) {
 	const permissions = usePermissions(engine, status === "connected" || status === "demo");
 	const [sheet, setSheet] = useState<ConflictSheet | null>(null);
@@ -44,5 +44,5 @@ export function useConflicts(engine: PhoneEngine, status: Status, onChanged: () 
 		// Whatever happened, the list and the branch are read again: an action with no answer may still have run.
 		onChanged();
 	};
-	return { allowed: permissions?.conflicts ?? null, sheet, running, outcome, note, open, close, run: () => void run() };
+	return { allowed: permissions?.conflicts ?? null, permissions, sheet, running, outcome, note, open, close, run: () => void run() };
 }

@@ -85,7 +85,7 @@ describe.skipIf(browserPath === null)("Keep on the phone's Arena screen", () => 
 		await ask(`pass(${RUN_GUARD_MS})`);
 		await ask(`keepDraftsIn("manual-1")`);
 		expect(await pressKeep()).toBe(0);
-		await blocked("This phone has edits in manual-1 that are not saved. Save or discard them first.");
+		await blocked("This phone has edits in manual-1 (gone.ts) that are not saved. Save or discard them first.");
 		// Saved or discarded, and the sheet opened again.
 		await ask("keepDraftsIn()");
 		await phone.tap("[data-action=cancel]");
@@ -94,6 +94,28 @@ describe.skipIf(browserPath === null)("Keep on the phone's Arena screen", () => 
 		await readsAre(3);
 		await ask("answer(2)");
 		await keepIsOn();
+		await ask(`pass(${RUN_GUARD_MS})`);
+		expect(await pressKeep()).toBe(1);
+	});
+
+	test("an edit of a file that was deleted since can be discarded in the sheet, which turns Keep on, and an edit in a worktree that stays is left alone", async () => {
+		await ask(`keepDraftsIn("manual-1")`);
+		await ask("keepDraftElsewhere()");
+		await openSheet();
+		// Not offered while the comparison is read: what goes is not known yet.
+		expect(await phone.evaluate(`document.querySelector("[data-action=discard-edits]")`)).toBeNull();
+		await ask("answer(1)");
+		await blocked("This phone has edits in manual-1 (gone.ts) that are not saved. Save or discard them first.");
+		const discard = () => phone.evaluate(`document.querySelector("[data-action=discard-edits]").click()`);
+		await discard();
+		expect(await ask<string[]>("draftsIn()")).toHaveLength(2);
+		await ask(`pass(${RUN_GUARD_MS})`);
+		await discard();
+		await keepIsOn();
+		expect(await ask<string[]>("draftsIn()")).toEqual(["/work/timber"]);
+		expect(await phone.evaluate(`document.querySelector("[data-action=discard-edits]")`)).toBeNull();
+		// Keep moved under the finger: its first moments begin again.
+		expect(await pressKeep()).toBe(0);
 		await ask(`pass(${RUN_GUARD_MS})`);
 		expect(await pressKeep()).toBe(1);
 	});
