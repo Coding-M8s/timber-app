@@ -1,4 +1,4 @@
-import { MOVE_OFFLINE, type Movable, type ShownList, describeHere, describePlace, stepPlace } from "../moves";
+import { MOVE_OFFLINE, type Movable, type ShownList, describeHere, describePlace, stepPlace, whyFixed } from "../moves";
 import { Chevron } from "./parts";
 
 export interface MoveRowsProps {
@@ -16,6 +16,8 @@ export interface MoveRowsProps {
 /** What a row says under its name: where the move would put the thing, or why it cannot. */
 function rowDetail(list: ShownList, movable: Movable, step: -1 | 1, connected: boolean): string {
 	if (!connected) return MOVE_OFFLINE;
+	const fixed = whyFixed(list, movable);
+	if (fixed !== null) return fixed;
 	const place = stepPlace(list, movable, step);
 	if (place === null) return step < 0 ? "Already at the top" : "Already at the bottom";
 	return describePlace(list, movable, place);

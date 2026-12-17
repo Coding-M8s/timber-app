@@ -787,7 +787,42 @@ export interface PickArenaRequest {
 	 * lists it (`ArenaInspection.takesName`).
 	 */
 	takeName?: boolean;
+	/**
+	 * Set by the main process alone, on a pick a phone asked for, and sent back with it by the window: which of them
+	 * this is (issue 920, see src/bun/window-pick.ts). A pick made in the window has none.
+	 */
+	phonePick?: number;
 }
+
+/**
+ * Why a phone's pick does not run while the desktop holds text that is not saved, or null when nothing would be lost
+ * (issue 920). `unsaved` names the folders of the worktrees with such text. The other attempts are removed, and a winner
+ * that takes the arena's name gets another folder, and the window closes the file tabs of a folder that is gone.
+ */
+export function unsavedPickRefusal(attempts: readonly Pick<ArenaAttempt, "label" | "path">[], pick: Pick<PickArenaRequest, "winner" | "takeName">, unsaved: readonly string[]): string | null {
+	const losing = attemptsLosingText(attempts, pick, unsaved);
+	return losing.length === 0 ? null : `The desktop has edits in ${losing.join(", ")} that are not saved. Save or discard them there first.`;
+}
+
+/** The same for the edits the phone itself keeps and has not saved (issue 823): its sheet says so and keeps Keep off. */
+export function unsavedOnPhoneRefusal(attempts: readonly Pick<ArenaAttempt, "label" | "path">[], pick: Pick<PickArenaRequest, "winner" | "takeName">, unsaved: readonly string[]): string | null {
+	const losing = attemptsLosingText(attempts, pick, unsaved);
+	return losing.length === 0 ? null : `This phone has edits in ${losing.join(", ")} that are not saved. Save or discard them first.`;
+}
+
+/** The attempts whose folder a pick takes away, by removing it or by giving the winner another, and that `unsaved` names. */
+const attemptsLosingText = (attempts: readonly Pick<ArenaAttempt, "label" | "path">[], pick: Pick<PickArenaRequest, "winner" | "takeName">, unsaved: readonly string[]): string[] =>
+	attempts.filter(attempt => (pick.takeName === true || attempt.label !== pick.winner) && unsaved.includes(attempt.path)).map(attempt => attempt.label);
+
+/**
+ * Why `winner` cannot be kept in an arena that has a kept attempt already, or null: nobody kept one yet, or it is the
+ * same one, whose pick may run again to finish. Keeping another would remove the one that was kept.
+ */
+export const otherKeptRefusal = (kept: string | null, winner: string): string | null =>
+	(kept === null || kept === winner ? null : `${kept} was already kept in this arena, so ${winner} cannot be kept.`);
+
+/** Ends the diagnostic of a command that did not start and before which nothing was done. */
+export const NOTHING_RUN = "Nothing was run.";
 
 /** Everything after `timber` for a pick. Both names are checked first, so neither reads as an option. */
 export function arenaPickArguments(request: Pick<PickArenaRequest, "arena" | "winner" | "takeName">, resultFile: string): string[] {
@@ -831,7 +866,8 @@ export type PickArenaResult =
 	 * `pick` is set once the winner was chosen: some attempts may be removed
 	 * and others kept, each with Timber's reason. Fix the reason and run the
 	 * same pick again. `ran` is false only when the app refused before it ran
-	 * anything, as while one of the app's sessions runs in an attempt.
+	 * Timber, as while one of the app's sessions runs in an attempt. The
+	 * diagnostic ends in `NOTHING_RUN` when nothing else was done either.
 	 */
 	| { outcome: "failed"; ran: boolean; pick: ArenaPick | null; failure: TimberFailure };
 

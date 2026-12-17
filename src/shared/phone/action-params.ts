@@ -56,6 +56,7 @@ export function limited(record: Record<string, unknown>, key: string, limit: num
 	return value;
 }
 
+/** A path of at most `MAX_PATH_LENGTH` code units. */
 export const path = (record: Record<string, unknown>, key: string): string => limited(record, key, MAX_PATH_LENGTH);
 
 /** The path of a repository, as readSetupWait takes it. */

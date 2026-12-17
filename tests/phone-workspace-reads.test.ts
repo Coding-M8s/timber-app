@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ArenaList } from "../src/shared/arenas";
 import type { FetchResult, RepositoryFetch } from "../src/shared/git-fetch";
 import type { Repository } from "../src/shared/model";
 import type { PullRequestList } from "../src/shared/pull-requests";
@@ -46,6 +47,18 @@ function heldEngine() {
 		holdTags: false,
 		/** Whether the fetch statuses wait for the test; they answer none at once otherwise. */
 		holdStatuses: false,
+		/** Every repository whose arenas were asked, in order, and the held reads when `holdArenas` is set; they answer an empty list at once otherwise. */
+		arenaAsks: [] as string[],
+		arenas: [] as { path: string; read: ReturnType<typeof held<ArenaList>> }[],
+		holdArenas: false,
+		arenasNow: 0,
+		mostArenas: 0,
+		/** What listArenas answers when it is not held, or null to throw. */
+		arenaAnswer: { state: "listed", arenas: [] } as ArenaList | null,
+		/** The sleeping agents' reads, held when `holdSleeping` is set; they answer none at once otherwise. */
+		sleepingReads: [] as ReturnType<typeof held<string[]>>[],
+		holdSleeping: false,
+		sleepingFails: false,
 	};
 	const engine: ReadingEngine = {
 		listRepositories: () => {
@@ -95,6 +108,22 @@ function heldEngine() {
 		fetchNow: path => {
 			const read = held<FetchResult>();
 			asked.fetches.push({ path, read });
+			return read.promise;
+		},
+		listArenas: path => {
+			asked.arenaAsks.push(path);
+			if (!asked.holdArenas) return asked.arenaAnswer === null ? Promise.reject(new Error("no arenas")) : Promise.resolve(asked.arenaAnswer);
+			const read = held<ArenaList>();
+			asked.arenas.push({ path, read });
+			asked.arenasNow += 1;
+			asked.mostArenas = Math.max(asked.mostArenas, asked.arenasNow);
+			return read.promise.finally(() => void (asked.arenasNow -= 1));
+		},
+		listSleepingAgents: () => {
+			if (asked.sleepingFails) return Promise.reject(new Error("no sleeping"));
+			if (!asked.holdSleeping) return Promise.resolve([]);
+			const read = held<string[]>();
+			asked.sleepingReads.push(read);
 			return read.promise;
 		},
 	};
@@ -553,5 +582,170 @@ describe("what the desktop tells about the sidebar", () => {
 		page.reads.pullRequestsChanged(old, "/a");
 		await settle();
 		expect(page.asked.pulls).toHaveLength(1);
+	});
+});
+
+describe("the arenas and the sleeping agents (issue 920)", () => {
+	const listedArenas = (name: string): ArenaList => ({ state: "listed", arenas: [{ name, outcome: "failed", diagnostic: "x" }] });
+	/** A page whose whole list answered with these repositories, its arena reads held when `hold` is set. */
+	async function listed(paths: string[], hold = false) {
+		const page = reading();
+		page.asked.holdArenas = hold;
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer(paths.map(available));
+		await loaded;
+		await settle();
+		return page;
+	}
+
+	test("reads each available repository's arenas after the list has answered, through the same two-at-a-time turn as the pull requests", async () => {
+		const page = await listed(["/a", "/b", "/c"], true);
+		// Two reads at most run, whether pull requests or arenas: the pull requests took the turns first.
+		expect(page.asked.mostArenas + page.asked.mostPulls).toBeLessThanOrEqual(2);
+		for (let round = 0; round < 12; round += 1) {
+			await settle();
+			for (const each of page.asked.pulls) each.read.answer(found);
+			for (const each of page.asked.arenas.splice(0)) each.read.answer(listedArenas(each.path));
+		}
+		expect(Object.keys(page.workspace().arenas).sort()).toEqual(["/a", "/b", "/c"]);
+		expect(page.workspace().arenas["/a"]).toEqual(listedArenas("/a"));
+	});
+
+	test("reads no arenas of a repository that is not available, and forgets those of one no longer listed", async () => {
+		const page = reading();
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([available("/a"), repository("/gone")]);
+		await loaded;
+		await settle();
+		expect(page.asked.arenaAsks).toEqual(["/a"]);
+		const again = page.reads.load();
+		page.asked.terminals[1]!.answer([]);
+		page.asked.repositories[1]!.answer([repository("/b")]);
+		await again;
+		await settle();
+		expect(Object.keys(page.workspace().arenas)).toEqual([]);
+	});
+
+	test("one read of a repository at a time, with one more after it when asked meanwhile", async () => {
+		const page = await listed(["/a"], true);
+		await settle();
+		expect(page.asked.arenas.map(each => each.path)).toEqual(["/a"]);
+		const first = page.reads.readArenas(page.engine, "/a");
+		void page.reads.readArenas(page.engine, "/a");
+		await settle();
+		expect(page.asked.arenas).toHaveLength(1);
+		page.asked.arenas[0]!.read.answer(listedArenas("one"));
+		await settle();
+		expect(page.asked.arenas).toHaveLength(2);
+		page.asked.arenas[1]!.read.answer(listedArenas("two"));
+		await first;
+		expect(page.workspace().arenas["/a"]).toEqual(listedArenas("two"));
+		expect(page.asked.arenas).toHaveLength(2);
+	});
+
+	test("a read that threw keeps the list that was there, and a repository's change reads it again", async () => {
+		const page = await listed(["/a"]);
+		await settle();
+		expect(page.workspace().arenas["/a"]).toEqual({ state: "listed", arenas: [] });
+		page.asked.arenaAnswer = null;
+		await page.reads.readArenas(page.engine, "/a");
+		expect(page.workspace().arenas["/a"]).toEqual({ state: "listed", arenas: [] });
+
+		page.asked.arenaAnswer = listedArenas("changed");
+		const asks = page.asked.arenaAsks.length;
+		const reloading = page.reads.reload(page.engine, "/a");
+		page.asked.loads[0]!.read.answer(available("/a"));
+		await reloading;
+		await settle();
+		expect(page.asked.arenaAsks.length).toBe(asks + 1);
+		expect(page.workspace().arenas["/a"]).toEqual(listedArenas("changed"));
+	});
+
+	test("a Timber with no arenas for apps is asked again only when the whole list is read", async () => {
+		const page = await listed(["/a"]);
+		page.asked.arenaAnswer = { state: "unsupported" };
+		await page.reads.readArenas(page.engine, "/a");
+		expect(page.workspace().arenas["/a"]).toEqual({ state: "unsupported" });
+		const asks = page.asked.arenaAsks.length;
+		const reloading = page.reads.reload(page.engine, "/a");
+		page.asked.loads[0]!.read.answer(available("/a"));
+		await reloading;
+		await settle();
+		expect(page.asked.arenaAsks.length).toBe(asks);
+		const again = page.reads.load();
+		page.asked.terminals[1]!.answer([]);
+		page.asked.repositories[1]!.answer([available("/a")]);
+		await again;
+		await settle();
+		expect(page.asked.arenaAsks.length).toBe(asks + 1);
+	});
+
+	test("a reconnect, which makes a new engine, keeps the arenas and the sleeping agents shown until the new one answers", async () => {
+		const page = await listed(["/a"]);
+		page.reads.sleepingChanged(page.engine, ["w1"]);
+		expect(page.workspace().arenas["/a"]).toEqual({ state: "listed", arenas: [] });
+		const next = page.replace();
+		next.asked.holdArenas = true;
+		const reading = page.reads.load();
+		await settle();
+		expect(page.workspace().arenas["/a"]).toEqual({ state: "listed", arenas: [] });
+		next.asked.terminals[0]!.answer([]);
+		next.asked.repositories[0]!.answer([available("/a")]);
+		await reading;
+		await settle();
+		expect(page.workspace().arenas["/a"]).toEqual({ state: "listed", arenas: [] });
+		// The pull requests hold the turns until they answer.
+		for (const each of [...page.asked.pulls, ...next.asked.pulls]) each.read.answer(found);
+		await settle();
+		next.asked.arenas[0]!.read.answer(listedArenas("new"));
+		await settle();
+		expect(page.workspace().arenas["/a"]).toEqual(listedArenas("new"));
+	});
+
+	test("an engine that replaced another keeps no arenas of a repository it does not list, and a read of the old one is not kept", async () => {
+		const page = await listed(["/a"], true);
+		await settle();
+		const oldRead = page.asked.arenas[0]!;
+		const next = page.replace();
+		const reading = page.reads.load();
+		next.asked.terminals[0]!.answer([]);
+		next.asked.repositories[0]!.answer([available("/b")]);
+		await reading;
+		// The old engine's reads still hold their turns until they end; what they answer is not kept.
+		oldRead.read.answer(listedArenas("old"));
+		for (const each of page.asked.pulls) each.read.answer(found);
+		await settle();
+		expect(Object.keys(page.workspace().arenas)).toEqual(["/b"]);
+		expect(page.workspace().arenas["/b"]).toEqual({ state: "listed", arenas: [] });
+		expect(page.current()).toBe(next.engine);
+	});
+
+	test("the sleeping agents are read with the list, kept when their read fails, and an event heard meanwhile is newer than a read begun before it", async () => {
+		const page = reading();
+		page.asked.holdSleeping = true;
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		page.reads.sleepingChanged(page.engine, ["/told"]);
+		expect(page.workspace().sleeping).toEqual(["/told"]);
+		page.asked.sleepingReads[0]!.answer(["/older"]);
+		await settle();
+		expect(page.workspace().sleeping).toEqual(["/told"]);
+
+		// A later read counts, a failed one changes nothing, and an event from an engine since replaced does nothing.
+		page.asked.holdSleeping = false;
+		page.asked.sleepingFails = true;
+		const again = page.reads.load();
+		page.asked.terminals[1]!.answer([]);
+		page.asked.repositories[1]!.answer([]);
+		await again;
+		expect(page.workspace().sleeping).toEqual(["/told"]);
+		const old = page.engine;
+		page.replace();
+		page.reads.sleepingChanged(old, ["/stale"]);
+		expect(page.workspace().sleeping).toEqual(["/told"]);
 	});
 });

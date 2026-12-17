@@ -38,11 +38,25 @@ export interface FileDrafts {
 	/** Keeps the draft in place of the one before. False when it could not be kept. */
 	keep(place: FilePlace, draft: FileDraft): boolean;
 	remove(place: FilePlace): void;
+	/** The folders of a repository's worktrees with a draft, as kept now. */
+	worktreesIn(repository: string): string[];
 	/** Every draft, as when the desktop is forgotten. */
 	clear(): void;
 }
 
 const nameOf = ({ repository, worktree, path }: FilePlace): string => JSON.stringify([repository, worktree, path]);
+
+/** The file a kept name is for, or null for a name that is none of these. */
+function placeNamed(name: string): FilePlace | null {
+	try {
+		const parts = JSON.parse(name) as unknown;
+		if (!Array.isArray(parts) || parts.length !== 3 || !parts.every(part => typeof part === "string")) return null;
+		const [repository, worktree, path] = parts as [string, string, string];
+		return { repository, worktree, path };
+	} catch {
+		return null;
+	}
+}
 
 /** A kept value as a draft, or null for anything else. */
 export function parseDraft(value: string | null): FileDraft | null {
@@ -66,6 +80,10 @@ export function createFileDrafts(storage: DraftStorage, now: () => number = Date
 		read: place => parseDraft(storage.get(nameOf(place))),
 		keep: (place, draft) => storage.set(nameOf(place), JSON.stringify(draft)),
 		remove: place => storage.remove(nameOf(place)),
+		worktreesIn(repository) {
+			const places = storage.names().flatMap(name => placeNamed(name) ?? []);
+			return [...new Set(places.filter(place => place.repository === repository).map(place => place.worktree))];
+		},
 		clear() {
 			for (const name of storage.names()) storage.remove(name);
 		},

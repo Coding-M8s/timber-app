@@ -151,7 +151,7 @@ import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { DiscardResult } from "../../shared/discard-files";
 import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount, shownTextForGit } from "../file-view-format";
-import { unsavedReview, unsavedReviewCount } from "../review-artifact-format";
+import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
@@ -1852,8 +1852,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void refreshIssues(repository);
 	}
 
-	/** How many files with unsaved edits the main process was last told of. */
-	let reportedUnsaved = 0;
+	/** How many files with unsaved edits the main process was last told of by this page, and in which worktrees. Empty before the first time, when it may still hold what the page before a reload told. */
+	let reportedUnsaved = "";
 
 	/** The bot runner while the store runs (see ./bot-runner.ts). */
 	let botRunner: BotRunner | null = null;
@@ -1897,17 +1897,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	/** The main process asks before quitting while any file holds unsaved edits, or the Review tab has text or a decision not saved yet. */
+	/** The folders of the worktrees with text that is not saved, in a file tab or the Review tab. */
+	const unsavedIn = (): string[] => unsavedWorktrees(state, reviewTabs.heldIn());
+
+	/**
+	 * The main process asks before quitting while any file holds unsaved edits, or the Review tab has text or a decision
+	 * not saved yet, and does not run a phone's pick that would lose one (issue 920).
+	 */
 	function reportUnsaved(): void {
 		const unsaved = unsavedFileCount(state.files) + unsavedReviewCount(unsavedReview(state));
 		quitOnceSaved(unsaved);
-		if (unsaved === reportedUnsaved) return;
-		reportedUnsaved = unsaved;
+		const worktrees = unsavedIn();
+		const report = JSON.stringify([unsaved, worktrees]);
+		if (report === reportedUnsaved) return;
+		reportedUnsaved = report;
 		try {
-			engine.reportUnsavedFiles(unsaved);
+			engine.reportUnsavedFiles(unsaved, worktrees);
 		} catch {
 			// Told again with the next change.
-			reportedUnsaved = -1;
+			reportedUnsaved = "";
 		}
 	}
 
@@ -2494,6 +2502,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		closeTerminal: id => closeTerminal(id),
 		terminalTurn: request => terminalTurn(request),
 		holdChips: worktreeId => terminalSessions.holdChips(worktreeId),
+		unsavedWorktrees: () => unsavedIn(),
 		keepAgentStarts: (repository, starts) => keepAgentStarts(repository, starts),
 	});
 
@@ -6147,6 +6156,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return () => void listeners.delete(listener);
 		},
 		start() {
+			// Told even when nothing is unsaved: after a reload the main process still has what the page before it said.
+			reportUnsaved();
 			let heard: TerminalChange[] | null = [];
 			const stops = [
 				// The main checkout's chops file changed: list them again, if they are on screen.
@@ -6169,6 +6180,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					reviewTabs.leaveText();
 					update({ quitRequest: request });
 				}),
+				// A phone asked to keep an attempt (issue 920): the same pick as the dialog's.
+				engine.onPickAsked(request => arenaSessions.pickAsked(request)),
 				engine.onSessionsSlept(sessionsSlept),
 				engine.onSavedSessionsHandedOver(savedSessionsHandedOver),
 				engine.onShowSession(id => revealSession(id)),

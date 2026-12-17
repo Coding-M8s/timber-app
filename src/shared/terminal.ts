@@ -133,6 +133,13 @@ export interface TerminalSession {
 	 * restarts.
 	 */
 	seen?: "done" | "error" | "crashed";
+	/**
+	 * How long the session was Working before now, in milliseconds, all its
+	 * ended spells together, so an arena's attempt can say how long its agent
+	 * worked once it is done (issue 920). The spell still going on counts from
+	 * `workingSince`. Left out until a spell ends. Kept by `withWorkingSince`.
+	 */
+	worked?: number;
 }
 
 /** An agent typed into a Terminal chip: the agent of the registry, and the name it was typed as. */

@@ -12,6 +12,7 @@ import { type GenerateKind, MAX_GENERATE_LOG_BYTES, type WorktreePart, NO_COMMIT
 import { type FinishOperationRequest, type FinishOperationResult, NO_EDITOR, NOT_FINISHED, NOT_RESOLVED, type OperationState, type ResolveConflictRequest, type ResolveConflictResult, planFinish, planResolve, resolveRequestReadable, settleFinish } from "../shared/conflicts";
 import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
+import type { ArenaBase } from "../shared/arenas";
 import type { Worktree } from "../shared/model";
 import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { createChangedFile } from "./changed-file";
@@ -46,6 +47,12 @@ export interface FileChangesDependencies {
 	writes?: GitWrites;
 	/** How long a commit may take. Tests shorten it. */
 	commitMilliseconds?: number;
+	/**
+	 * The pinned base of the arena that has an attempt in this folder, or null (see ./arenas.ts, issue 920). Timber saves
+	 * no base for an attempt, so this is asked only when the worktree has none saved and is not the primary checkout.
+	 * Read-only. Without it, an attempt has no base, as before.
+	 */
+	attemptBase?: (repository: string, worktree: string) => Promise<ArenaBase | null>;
 }
 
 /**
@@ -204,7 +211,7 @@ async function withVersions(worktree: string, files: readonly FileChange[], comm
  *   decided by ../shared/conflicts.ts from what Git says now.
  */
 export function createFileChanges(dependencies: FileChangesDependencies): FileChanges {
-	const { findRepository, git = "git", timeoutMilliseconds = GIT_MILLISECONDS, writes, commitMilliseconds = COMMIT_MILLISECONDS } = dependencies;
+	const { findRepository, git = "git", timeoutMilliseconds = GIT_MILLISECONDS, writes, commitMilliseconds = COMMIT_MILLISECONDS, attemptBase } = dependencies;
 
 	async function run(cwd: string, args: readonly string[], limit: number, okExits: readonly number[]): Promise<GitRun> {
 		// No index lock, and Git's own words in English, which `readDiffOutput` reads ("Binary files ... differ").
@@ -403,9 +410,21 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		return answer.ok && !answer.truncated ? parseRemoteNames(answer.text) : undefined;
 	}
 
-	/** Whether the worktree can be compared with the base Timber saved for it, and its branch point. */
-	async function baseOf(worktree: Worktree): Promise<BaseComparison> {
-		const saved = savedBaseRef(worktree.base);
+	/**
+	 * The commit an attempt of an arena is compared with: the one its arena pinned, since Timber saves no base for it
+	 * (issue 920). Null for the primary checkout, when Timber saved a base, usable or not, and for any other worktree.
+	 */
+	async function pinnedBase(repository: string, worktree: Worktree): Promise<string | null> {
+		if (attemptBase === undefined || worktree.primary || (worktree.base !== null && worktree.base.kind !== "unassigned")) return null;
+		const pinned = await attemptBase(repository, worktree.path).catch(() => null);
+		return pinned !== null && isCommitHash(pinned.commit) ? pinned.commit : null;
+	}
+
+	/** Whether the worktree can be compared with the base Timber saved for it, and its branch point. With `repository`, an attempt with none saved is compared with its arena's (issue 920). */
+	async function baseOf(repository: string | null, worktree: Worktree): Promise<BaseComparison> {
+		const own = savedBaseRef(worktree.base);
+		const pinned = own.ok || repository === null ? null : await pinnedBase(repository, worktree);
+		const saved = pinned === null ? own : { ok: true as const, ref: pinned };
 		if (!saved.ok) return { usable: false, reason: saved.reason };
 		const name = baseName(saved.ref, await remotesOf(worktree.path, saved.ref));
 		const head = await commitOf(worktree.path, "HEAD");
@@ -503,7 +522,8 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 	/** The branch point to describe a pull request from: the form's base, a branch on the remote, or the saved base. */
 	async function pullRequestBase(worktree: Worktree, base: string | null): Promise<{ ok: true; commit: string } | { ok: false; message: string }> {
 		if (base === null) {
-			const saved = await baseOf(worktree);
+			// A pull request is described from the base Timber saved, never an attempt's pinned one.
+			const saved = await baseOf(null, worktree);
 			return saved.usable ? { ok: true, commit: saved.commit } : { ok: false, message: saved.reason };
 		}
 		const missing = `The base ${base} is not a branch on the remote in this repository. Fetch, or check the Base field.`;
@@ -596,7 +616,7 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 
 		// Both paths, so that a rename is still found as one.
 		const paths = file.previousPath === null ? [file.path] : [file.previousPath, file.path];
-		const base = request.compare === "base" ? await baseOf(listed.worktree) : null;
+		const base = request.compare === "base" ? await baseOf(request.repository, listed.worktree) : null;
 		const commit = base?.usable ? base.commit : null;
 		const read = commit === null ? await status(request.worktree, paths) : await changedSince(request.worktree, commit, paths);
 		if (!read.ok) return { outcome: "failed", message: read.message };
@@ -613,7 +633,7 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		async read(request) {
 			const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NOT_READ);
 			if (!listed.ok) return { outcome: "not-listed", message: listed.message };
-			const [base, head, operation, detached] = await Promise.all([baseOf(listed.worktree), commitOf(request.worktree, "HEAD"), operationNow(request.worktree), detachedNow(request.worktree)]);
+			const [base, head, operation, detached] = await Promise.all([baseOf(request.repository, listed.worktree), commitOf(request.worktree, "HEAD"), operationNow(request.worktree), detachedNow(request.worktree)]);
 			const compared = request.compare === "base" && base.usable ? "base" : "uncommitted";
 			const read = base.usable && compared === "base" ? await changedSince(request.worktree, base.commit) : await status(request.worktree);
 			if (!read.ok) return { outcome: "failed", message: read.message };

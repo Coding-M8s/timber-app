@@ -80,6 +80,42 @@ describe("ArenaCommands, with a stand-in Timber", () => {
 		expect(timber.runs()).toEqual([expect.objectContaining({ arguments: ["__app-arena", "list"], cwd: folder })]);
 	});
 
+	test("attemptBase answers an attempt's arena base from the last list, runs the list itself only when none was read, and matches only an exact path of an attempt whose git is ok (issue 920)", async () => {
+		const timber = arenaStandIn("attempt-base", { list: { stdout: recordedArena.list } });
+		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => [], runningIn: async () => [] });
+		const pinned = { ref: "refs/heads/main", commit: "4a8d53de5507199011572f0c276426a9eceb6f32" };
+		// None was read yet: it reads one, once.
+		expect(await commands.attemptBase(folder, "/work/sample-worktrees/arena-demo-stub-1")).toEqual(pinned);
+		expect(timber.runs()).toHaveLength(1);
+		expect(await commands.attemptBase(folder, "/work/sample-worktrees/arena-abc-12-manual-2")).toEqual(pinned);
+		expect(timber.runs()).toHaveLength(1);
+		// By the folder's path, never by name or a prefix of it, and never for the primary checkout.
+		for (const path of ["/work/sample-worktrees/arena-demo-stub", "/work/sample-worktrees/arena-demo-stub-1/", "/work/sample", "", "demo", "stub-1"]) expect(await commands.attemptBase(folder, path)).toBeNull();
+		expect(timber.runs()).toHaveLength(1);
+		// A repository outside the app's list, or no repository, gets nothing and runs nothing.
+		expect(await commands.attemptBase(join(root, "elsewhere"), "/work/sample-worktrees/arena-demo-stub-1")).toBeNull();
+		expect(await commands.attemptBase("", "/x")).toBeNull();
+		expect(timber.runs()).toHaveLength(1);
+	});
+
+	test("attemptBase uses the list the window read last, and nothing for an attempt Git no longer has, or a Timber without arenas", async () => {
+		const gone = recordedArena.list.replace('"path":"/work/sample-worktrees/arena-demo-stub-1","state":"prepared","stage":"ready","failedStage":null,"exitCode":null,"signal":null,"archive":null,"git":"ok"', '"path":"/work/sample-worktrees/arena-demo-stub-1","state":"prepared","stage":"ready","failedStage":null,"exitCode":null,"signal":null,"archive":null,"git":"missing"');
+		expect(gone).not.toBe(recordedArena.list);
+		const timber = arenaStandIn("attempt-base-git", { list: { stdout: gone } });
+		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => [], runningIn: async () => [] });
+		expect((await commands.list(folder)).state).toBe("listed");
+		expect(await commands.attemptBase(folder, "/work/sample-worktrees/arena-demo-stub-1")).toBeNull();
+		expect(await commands.attemptBase(folder, "/work/sample-worktrees/arena-demo-manual-1")).not.toBeNull();
+		expect(timber.runs()).toHaveLength(1);
+		const older = arenaStandIn("attempt-base-older", { list: { stderr: recordedArena.unknownCommand, exitCode: 1 } });
+		const none = createArenaCommands({ timber: async () => ready(older.path), isListed: listed, endSessionsIn: async () => [], runningIn: async () => [] });
+		// Reads of the changes ask for it again and again, also at once: Timber is asked one time.
+		const asked = [1, 2, 3].map(() => none.attemptBase(folder, "/work/sample-worktrees/arena-demo-stub-1"));
+		expect(await Promise.all(asked)).toEqual([null, null, null]);
+		expect(await none.attemptBase(folder, "/work/sample-worktrees/arena-demo-stub-1")).toBeNull();
+		expect(older.runs()).toHaveLength(1);
+	});
+
 	test("a Timber without __app-arena is unsupported", async () => {
 		const timber = arenaStandIn("unsupported", { list: { stderr: recordedArena.unknownCommand, exitCode: 1 } });
 		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => [], runningIn: async () => [] });
@@ -198,6 +234,37 @@ describe("ArenaCommands, with a stand-in Timber", () => {
 		expect(timber.runs().map(run => run.arguments[0])).toEqual(["__app-arena"]);
 	});
 
+	test("what stops a phone's pick is asked last, with the attempts Timber lists, and then no session ends and Timber does not pick (issue 920)", async () => {
+		const timber = arenaStandIn("pick-stopped", { list: { stdout: recordedArena.list }, help: { stdout: recordedArena.pickHelpTakeName }, pick: { result: recordedArena.pickSucceeded } });
+		let ended = 0;
+		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => (ended++, []), runningIn: async () => [] });
+		const asked: { labels: string[]; paths: string[]; runs: string[] }[] = [];
+		const result = await commands.pick({ repository: folder, arena: "demo", winner: "manual-1", takeName: true }, attempts => {
+			asked.push({ labels: attempts.map(each => each.label), paths: attempts.map(each => each.path), runs: timber.runs().map(run => run.arguments.slice(0, 3).join(" ")) });
+			return "This phone is not connected.";
+		});
+		expect(result).toEqual({ outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: "This phone is not connected. Nothing was run.", output: null } });
+		expect(asked).toEqual([{ labels: ["manual-1", "stub-1"], paths: ["/work/sample-worktrees/arena-demo-manual-1", "/work/sample-worktrees/arena-demo-stub-1"], runs: ["__app-arena list", "arena pick --help"] }]);
+		expect(ended).toBe(0);
+		expect(timber.runs()).toHaveLength(2);
+	});
+
+	test("what stops a phone's pick is asked once more after the sessions ended, which the refusal then says, and Timber does not pick (issue 920)", async () => {
+		const timber = arenaStandIn("pick-stopped-late", { list: { stdout: recordedArena.list }, pick: { result: recordedArena.pickSucceeded } });
+		for (const [running, diagnostic] of [
+			[["Codex", "zsh"], "The desktop has edits in stub-1 that are not saved. These sessions in the other attempts ended before that: Codex, zsh. No worktree was removed."],
+			[[], "The desktop has edits in stub-1 that are not saved. Nothing was run."],
+		] as const) {
+			let ended = false;
+			const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => (ended = true, []), runningIn: async () => [...running] });
+			// The text is typed while the sessions end.
+			const result = await commands.pick({ repository: folder, arena: "demo", winner: "manual-1" }, () => ended ? "The desktop has edits in stub-1 that are not saved." : null);
+			expect(ended).toBe(true);
+			expect(result).toEqual({ outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic, output: null } });
+		}
+		expect(timber.runs().map(run => run.arguments[0])).toEqual(["__app-arena", "__app-arena"]);
+	});
+
 	test("an unknown winner ends no session", async () => {
 		const timber = arenaStandIn("pick-unknown-winner", { list: { stdout: recordedArena.list }, pick: { result: recordedArena.pickSucceeded } });
 		let ended = 0;
@@ -235,9 +302,8 @@ describe("ArenaCommands, with a stand-in Timber", () => {
 		expect(result).toMatchObject({ outcome: "picked", pick: { rename: { toBranch: "demo", toPath: "/work/sample-worktrees/demo" } } });
 		expect(timber.runs().map(run => run.arguments.slice(0, 3))).toEqual([["__app-arena", "list"], ["arena", "pick", "--help"], ["arena", "pick", "demo"]]);
 		expect(timber.runs()[2]!.arguments).toEqual(["arena", "pick", "demo", "--winner", "manual-1", "--take-name", "--result-file", expect.any(String)]);
-		// The winner's folder, as Timber listed it, is the one asked about.
-		expect(asked).toHaveLength(1);
-		expect(asked[0]).toHaveLength(1);
+		// The winner's folder, as Timber listed it, is asked about before anything ends, and then the other attempt's, whose sessions end.
+		expect(asked).toEqual([["/work/sample-worktrees/arena-demo-manual-1"], ["/work/sample-worktrees/arena-demo-stub-1"]]);
 	});
 
 	test("with takeName, a Timber without --take-name, or a session still running in the winner, stops the pick before it runs", async () => {
@@ -429,7 +495,8 @@ describe.skipIf(renamingTimber === null || windows)("ArenaCommands, with a real 
 
 		const picked = await commands.pick({ repository, arena: "demo", winner: "manual-1", takeName: true });
 		if (picked.outcome !== "picked") throw new Error(JSON.stringify(picked));
-		expect(asked.at(-1)).toEqual([winner!]);
+		// The winner's sessions are asked about first, then those that end.
+		expect(asked.slice(-2)).toEqual([[winner!], [other!]]);
 		const moved = picked.pick.rename!;
 		expect(moved).toMatchObject({ fromBranch: "arena/demo/manual-1", toBranch: "demo", fromPath: winner! });
 		expect(existsSync(winner!)).toBe(false);

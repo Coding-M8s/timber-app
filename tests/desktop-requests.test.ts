@@ -15,7 +15,7 @@ type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 
  * what the desktop engine still writes out by hand, `onQuitRequested` and the messages it sends.
  */
 type KeptByHand =
-	| keyof EngineEventSubscriptions | "onQuitRequested"
+	| keyof EngineEventSubscriptions | "onQuitRequested" | "onPickAsked"
 	| "attend" | "windowReady" | "forcePushSeen" | "statusSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders" | "watchShownFiles"
 	| "reportUnsavedFiles" | "drawnTerminal" | "writeTerminal" | "resizeTerminal";
 

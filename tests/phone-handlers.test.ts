@@ -32,6 +32,7 @@ describe("the phone's handlers", () => {
 	const chopsAsked: Array<[string, unknown]> = [];
 	let useChops = true;
 	const placesAsked: unknown[][] = [];
+	const arenasAsked: Array<[string, unknown]> = [];
 	const branches = [{ selector: "main", kind: "local" }, { selector: "feat", kind: "local" }, { selector: "origin/remote-only", kind: "remote" }] as const;
 	const sources: PhoneHandlerSources = {
 		listRepositories: async () => [listed],
@@ -107,6 +108,10 @@ describe("the phone's handlers", () => {
 		listHostFolders: async () => ({ outcome: "failed", message: "not used" }),
 		addRepositoryFolder: async () => ({ outcome: "failed", message: "not used" }),
 		removeRepository: async () => ({ outcome: "failed", message: "not used" }),
+		listArenas: async repository => (arenasAsked.push(["list", repository]), { state: "listed", arenas: [] }),
+		inspectArena: async request => (arenasAsked.push(["inspect", request]), { state: "failed", message: "none" }),
+		listSleepingAgents: async () => (arenasAsked.push(["sleeping", null]), ["w1"]),
+		pickArena: async request => (arenasAsked.push(["pick", request]), { outcome: "picked", pick: { name: request.arena, winner: request.winner, attempts: [], rename: null, renameReason: null } }),
 	};
 	const handlers = phoneHandlers(sources);
 
@@ -358,5 +363,27 @@ describe("the phone's handlers", () => {
 		const unreadable = phoneHandlers({ ...sources, readBranches: async () => null });
 		expect(await unreadable.openWorktree({ repository: listed.path, selector: "main" })).toMatchObject({ outcome: "failed", failure: { diagnostic: "Could not read the branches of the repository. Nothing was run." } });
 		expect(actionsAsked).toEqual([]);
+	});
+
+	test("the arena reads and the pick run the window's own functions with the request as checked, for a repository in the list (issue 920)", async () => {
+		arenasAsked.length = 0;
+		const pick = { repository: listed.path, arena: "demo", winner: "codex-1", takeName: true };
+		expect(await handlers.listArenas(listed.path)).toEqual({ state: "listed", arenas: [] });
+		expect(await handlers.inspectArena({ repository: listed.path, arena: "demo" })).toEqual({ state: "failed", message: "none" });
+		expect(await handlers.listSleepingAgents(undefined)).toEqual(["w1"]);
+		expect(await handlers.pickArena(pick, () => null)).toMatchObject({ outcome: "picked", pick: { name: "demo", winner: "codex-1" } });
+		expect(arenasAsked).toEqual([["list", listed.path], ["inspect", { repository: listed.path, arena: "demo" }], ["sleeping", null], ["pick", pick]]);
+	});
+
+	test("a repository that is not in the list never reaches an arena source, and each call answers in its own failure shape, a pick as not run", async () => {
+		arenasAsked.length = 0;
+		const other = "/home/someone/secret-project";
+		const message = `${other} is not a repository in this app's list.`;
+		expect(await handlers.listArenas(other)).toEqual({ state: "failed", message });
+		expect(await handlers.inspectArena({ repository: other, arena: "demo" })).toEqual({ state: "failed", message });
+		expect(await handlers.pickArena({ repository: other, arena: "demo", winner: "codex-1", takeName: false }, () => null)).toEqual({
+			outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${message} Nothing was run.`, output: null },
+		});
+		expect(arenasAsked).toEqual([]);
 	});
 });

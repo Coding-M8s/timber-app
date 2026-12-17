@@ -347,9 +347,15 @@ describe("chips held while Timber moves a worktree's folder", () => {
 
 	test("chips moved to the same worktree only start again, with nothing moved", async () => {
 		const { asked, sessions, now } = setup({ savedChips: [chip("saved-0", FEATURE)], shownSessions: { [`id:${FEATURE}`]: "saved-0" }, tab: "workspace" });
-		await sessions.holdChips(`id:${FEATURE}`).moveTo({ id: `id:${FEATURE}`, path: FEATURE });
+		expect(await sessions.holdChips(`id:${FEATURE}`).moveTo({ id: `id:${FEATURE}`, path: FEATURE })).toBeNull();
 		expect(asked.moved).toEqual([]);
 		expect(now().terminals.map(known => known.path)).toEqual([FEATURE]);
+	});
+
+	test("moving the chips answers what did not start again", async () => {
+		const { answers, sessions } = setup({ savedChips: [chip("saved-0", FEATURE)], shownSessions: { [`id:${FEATURE}`]: "saved-0" }, tab: "workspace" });
+		answers.open = async () => ({ outcome: "failed", message: "No shell", command: "sh" });
+		expect(await sessions.holdChips(`id:${FEATURE}`).moveTo({ id: `id:${FEATURE}`, path: FEATURE })).toBe("A sleeping session did not start; its pane says why.");
 	});
 
 	test("dropped chips settle, their saved sessions and pane layout are forgotten, and a reload no longer keeps any", () => {

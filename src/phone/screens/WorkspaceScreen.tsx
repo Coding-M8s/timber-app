@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ArenaList } from "../../shared/arenas";
 import type { HomeHint } from "../home-screen";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
@@ -21,7 +22,9 @@ import { useMedia } from "../use-media";
 import { useListPress } from "../use-list-press";
 import type { WorktreeColors } from "../worktree-colors";
 import { ConnectionStatus, GearIcon, PullStrip, type Status, SunIcon, logo } from "./parts";
+import type { KeepOutcome } from "../arena-view";
 import { ColorSheetHost } from "./ColorSheet";
+import { KeepOutcomeView } from "./KeepSheet";
 import { SyncSheet } from "./SyncSheet";
 import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
 
@@ -33,6 +36,8 @@ export interface WorkspaceScreenProps {
 	sidebarTags: SidebarTags;
 	pullRequests: Record<string, PullRequestList>;
 	fetches: Record<string, RepositoryFetch>;
+	/** Each repository's arenas (issue 920). */
+	arenas: Record<string, ArenaList>;
 	groups: RepositoryGroups;
 	/** The engine asked for Fetch and Push, or null while there is none. */
 	engine: PhoneEngine | null;
@@ -47,6 +52,11 @@ export interface WorkspaceScreenProps {
 	onRefresh: () => void;
 	/** Open a worktree where the person left off in it; with a session's id, its Terminal screen; with null, its list of sessions. */
 	onOpen: (worktreeId: string, sessionId?: string | null) => void;
+	/** Open an arena's screen (issue 920). */
+	onOpenArena: (repository: string, arena: string) => void;
+	/** What the last Keep came to, when its arena left the list (issue 920), or null. It stays until dismissed. */
+	keepNotice: KeepOutcome | null;
+	onDismissKeepNotice: () => void;
 	/** Open a worktree's pull request in the app (issue 819). */
 	onOpenPullRequest: (worktreeId: string) => void;
 	/** Fetch now for a repository. Answers when the desktop has. */
@@ -91,7 +101,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, arenas, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -108,7 +118,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	const { pull, touch, cancel: cancelPull } = usePull(scroller, onRefresh);
 	const connected = engine !== null && status !== "not-connected";
 	// A press and hold on a row or header opens its sheet (issue 912), or drags it once the finger moves (issue 913). The rest of that touch must not pull the list.
-	const press = useListPress({ scroller, repositories, groups, folded, engine, connected, vibrate, cancelPull, onReadAgain });
+	const press = useListPress({ scroller, repositories, arenas, groups, folded, engine, connected, vibrate, cancelPull, onReadAgain });
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 	// A tag, a group, or a repository told by the desktop changes the rows above the view: the row at the top stays there.
 	useSpot(scroller, spot ?? null, repositories !== null, LIST_PLACES);
@@ -147,10 +157,11 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<NeedsYouBanner banner={banner} onOpen={onOpen} />
 				<Problem problem={problem} />
 				{home !== null && <HomeScreenHint {...home} />}
+				<KeepNotice outcome={keepNotice} onDismiss={onDismissKeepNotice} />
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
-					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} folded={folded} onToggleFold={onToggleFold}
+					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} groups={groups}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} folded={folded} onToggleFold={onToggleFold}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 				<AddRepositoryButton listed={repositories !== null} connected={connected} onAdd={onAddRepository} />
@@ -158,6 +169,17 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} sessions={sessions} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 		</main>
+	);
+}
+
+/** What the last Keep came to, when its arena left the list (issue 920), until it is dismissed. */
+function KeepNotice({ outcome, onDismiss }: { outcome: KeepOutcome | null; onDismiss: () => void }) {
+	if (outcome === null) return null;
+	return (
+		<div className="keep-notice" data-keep-notice={outcome.tone}>
+			<KeepOutcomeView outcome={outcome} />
+			<button type="button" className="button-second keep-dismiss" data-action="dismiss-keep" onClick={onDismiss}>Dismiss</button>
+		</div>
 	);
 }
 

@@ -1,8 +1,8 @@
 import {
-	ARENA_LIST_ARGUMENTS, ARENA_LIST_COMMAND, ARENA_GROUP_TOOLS, ARENA_PICK_HELP_ARGUMENTS, ARENA_PICK_HELP_COMMAND, ARENA_TOOLS_ARGUMENTS, ARENA_TOOLS_COMMAND, type ArenaInspection, type ArenaModelList, type ArenaLaunch, type ArenaList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult,
-	type PickArenaRequest, type PickArenaResult, TASK_FILE_PLACEHOLDER, arenaInspectArguments, arenaInspectCommand, arenaLaunchArguments, arenaLaunchCommand, arenaModelsArguments, arenaModelsCommand, arenaNewArguments, arenaOf,
+	ARENA_LIST_ARGUMENTS, ARENA_LIST_COMMAND, NOTHING_RUN, ARENA_GROUP_TOOLS, ARENA_PICK_HELP_ARGUMENTS, ARENA_PICK_HELP_COMMAND, ARENA_TOOLS_ARGUMENTS, ARENA_TOOLS_COMMAND, type ArenaInspection, type ArenaModelList, type ArenaLaunch, type ArenaList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult,
+	type ArenaAttempt, type ArenaBase, type PickArenaRequest, type PickArenaResult, TASK_FILE_PLACEHOLDER, arenaInspectArguments, arenaInspectCommand, arenaLaunchArguments, arenaLaunchCommand, arenaModelsArguments, arenaModelsCommand, arenaNewArguments, arenaOf,
 	arenaPickArguments, isArenaName, pickTakesName, isAttemptLabel, newArenaProblem, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult,
-	readPickArenaResult,
+	otherKeptRefusal, readPickArenaResult,
 } from "../shared/arenas";
 import type { TimberStatus } from "../shared/model";
 import { APP_CONFIG_READ_ARGUMENTS, APP_CONFIG_READ_COMMAND } from "../shared/workflows";
@@ -15,6 +15,9 @@ export const READ_ARENAS_TIMEOUT_MS = 30_000;
 
 /** An arena list or comparison is small. Anything past this is not a record Timber would print. */
 const RECORD_LIMIT_BYTES = 4 * 1024 * 1024;
+
+/** Why a pick may not go on now, with the arena's attempts as Timber lists them, in words for the person who asked for it, or null when it may. */
+export type WhyNoPick = (attempts: readonly Pick<ArenaAttempt, "label" | "path">[]) => string | null;
 
 export interface ArenaCommandsOptions {
 	/** Where Timber is, as of the last look (see ./timber.ts). */
@@ -67,19 +70,32 @@ export interface ArenaCommands {
 	 * repository's turn, after ending the app's sessions in the other
 	 * attempts. The winner's sessions keep running. With `takeName`, adds
 	 * `--take-name`, only when this Timber's help lists it and none of the
-	 * app's sessions runs in the winner.
+	 * app's sessions runs in the winner. An arena that has another kept
+	 * attempt is refused before a session ends, whoever asks: its list may be
+	 * old. `whyNot` is asked right before the sessions end and again after.
 	 */
-	pick(request: PickArenaRequest): Promise<PickArenaResult>;
+	pick(request: PickArenaRequest, whyNot?: WhyNoPick): Promise<PickArenaResult>;
 	/** `timber __app-arena launch`, run in the attempt's worktree. Read-only: it runs nothing. */
 	launch(request: { repository: string; worktree: string; arena: string; attempt: string }): Promise<ArenaLaunch>;
+	/**
+	 * The pinned base of the arena that has an attempt in this folder (issue 920), for the Changes view to compare it
+	 * with: Timber saves no base for an attempt's worktree. Answered from what `list` last read for the repository,
+	 * also when that was no list, and only when it was never read, from one read now. Null when the folder is no
+	 * attempt, matched by its exact path never by its name, or its worktree is not in Git's list (`git` is not `ok`).
+	 * Read-only.
+	 */
+	attemptBase(repository: string, worktree: string): Promise<ArenaBase | null>;
 }
 
 const isFilled = (value: unknown): value is string => typeof value === "string" && value !== "";
 
-/** A failure from before anything ran. Nothing was changed. */
-function notRun(diagnostic: string) {
-	return { outcome: "failed" as const, ran: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } };
+/** A failure from before Timber ran, with a diagnostic that says itself what was done. */
+function failedWith(diagnostic: string) {
+	return { outcome: "failed" as const, ran: false, failure: { command: null, diagnostic, output: null } };
 }
+
+/** A failure from before anything ran. Nothing was changed. */
+const notRun = (diagnostic: string) => failedWith(`${diagnostic} ${NOTHING_RUN}`);
 
 export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommands {
 	const { timber, isListed, endSessionsIn, runningIn, environment = process.env, timeoutMs = READ_ARENAS_TIMEOUT_MS, temporaryRoot } = options;
@@ -89,16 +105,59 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 		executable, arguments: args, folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES, command, where: `in ${folder}`, tooLong,
 	});
 
+	/** The last answer for each repository, which `attemptBase` reads: a failed read does not replace a list. */
+	const lastLists = new Map<string, ArenaList>();
+	/** The list `attemptBase` asked for itself, while it is on its way, so reads of the changes meanwhile share it. */
+	const firstLists = new Map<string, Promise<ArenaList>>();
+
 	async function listWith(executable: string, repository: string): Promise<ArenaList> {
 		const output = await record(executable, ARENA_LIST_ARGUMENTS, repository, ARENA_LIST_COMMAND, "an arena list holds. The arenas were not read.");
 		if (!output.ok) return { state: "failed", message: output.message };
 		return readArenaList(output.record, output.diagnostic, output.exitCode);
 	}
 
+	async function listArenas(repository: string): Promise<ArenaList> {
+		// The request comes over the bridge, so its shape is checked and not assumed.
+		if (!isFilled(repository)) return { state: "failed", message: "The request for arenas names no repository." };
+		const list = await withReadyTimber<ArenaList>({
+			timber, isListed, repository, couldNot: `read the arenas of ${repository}`,
+			fail: message => ({ state: "failed", message }),
+			run: executable => listWith(executable, repository),
+		});
+		if (list.state !== "failed" || lastLists.get(repository)?.state !== "listed") lastLists.set(repository, list);
+		return list;
+	}
+
+	/** The list last read, or one read now, once, for a repository whose arenas nobody has read. */
+	function knownArenas(repository: string): ArenaList | Promise<ArenaList> {
+		const known = lastLists.get(repository) ?? firstLists.get(repository);
+		if (known !== undefined) return known;
+		const asked = listArenas(repository).finally(() => firstLists.delete(repository));
+		firstLists.set(repository, asked);
+		return asked;
+	}
+
 	/** Whether this Timber's pick has `--take-name`, from its help. False when the help cannot be read. */
 	async function takesName(executable: string, repository: string): Promise<boolean> {
 		const output = await record(executable, ARENA_PICK_HELP_ARGUMENTS, repository, ARENA_PICK_HELP_COMMAND, "a help text holds.");
 		return output.ok && pickTakesName(output.record, output.exitCode);
+	}
+
+	/**
+	 * Pick removes the other attempts' worktrees, so their sessions end first: Timber never knows about the app's
+	 * sessions. The winner's keep running. `whyNot` is asked right before they end, with nothing awaited in between, and
+	 * once more after, since ending them takes a while. Answers why the pick stops, with what was done, or null.
+	 */
+	async function endOthers(attempts: readonly ArenaAttempt[], winner: string, whyNot: WhyNoPick): Promise<ReturnType<typeof notRun> | null> {
+		const others = attempts.filter(attempt => attempt.label !== winner).map(attempt => attempt.path);
+		const ending = await runningIn(others);
+		const before = whyNot(attempts);
+		if (before !== null) return notRun(before);
+		const running = await endSessionsIn(others);
+		if (running.length > 0) return notRun(`These sessions in the other attempts did not end: ${running.join(", ")}. Close them, then keep ${winner} again.`);
+		const after = whyNot(attempts);
+		if (after === null) return null;
+		return ending.length === 0 ? notRun(after) : failedWith(`${after} These sessions in the other attempts ended before that: ${ending.join(", ")}. No worktree was removed.`);
 	}
 
 	/**
@@ -119,15 +178,7 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 	});
 
 	return {
-		async list(repository) {
-			// The request comes over the bridge, so its shape is checked and not assumed.
-			if (!isFilled(repository)) return { state: "failed", message: "The request for arenas names no repository." };
-			return withReadyTimber<ArenaList>({
-				timber, isListed, repository, couldNot: `read the arenas of ${repository}`,
-				fail: message => ({ state: "failed", message }),
-				run: executable => listWith(executable, repository),
-			});
-		},
+		list: listArenas,
 
 		async presets(repository) {
 			if (!isFilled(repository)) return { ok: false, message: "The request for arena presets names no repository." };
@@ -210,7 +261,7 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 			}));
 		},
 
-		async pick(request) {
+		async pick(request, whyNot = () => null) {
 			const { repository, arena, winner, takeName } = (request ?? {}) as Partial<PickArenaRequest>;
 			const refused = (diagnostic: string): PickArenaResult => ({ ...notRun(diagnostic), pick: null });
 			if (!isFilled(repository) || !isArenaName(arena) || !isAttemptLabel(winner) || (takeName !== undefined && typeof takeName !== "boolean")) return refused("The request for timber arena pick is not complete.");
@@ -224,17 +275,15 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 					const listed = arenaOf(list, arena);
 					if (listed === null) return refused(`Timber lists no arena called ${arena}.`);
 					if (listed.outcome !== "read") return refused(`Timber could not read the arena ${arena}: ${listed.diagnostic}`);
+					// Whoever asks may have an old list: Timber itself would let another attempt win, and remove the one kept.
+					const kept = otherKeptRefusal(listed.winner, winner);
+					if (kept !== null) return refused(kept);
 					const chosen = listed.attempts.find(attempt => attempt.label === winner);
 					if (chosen === undefined) return refused(`Timber lists no attempt ${winner} in arena ${arena}.`);
 					const unready = renaming ? await renameRefusal(executable, repository, winner, chosen.path) : null;
 					if (unready !== null) return refused(unready);
-					// Pick removes the other attempts' worktrees, so their sessions end first. Timber never knows about
-					// the app's sessions. The winner's keep running.
-					const others = listed.attempts.filter(attempt => attempt.label !== winner).map(attempt => attempt.path);
-					const running = await endSessionsIn(others);
-					if (running.length > 0) {
-						return refused(`These sessions in the other attempts did not end: ${running.join(", ")}. Close them, then keep ${winner} again.`);
-					}
+					const stopped = await endOthers(listed.attempts, winner, whyNot);
+					if (stopped !== null) return { ...stopped, pick: null };
 					return readPickArenaResult(await runTimberWithResultFile({
 						...where(executable, repository),
 						command: "arena-pick",
@@ -242,6 +291,16 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 					}), { arena, winner, takeName: renaming });
 				},
 			}));
+		},
+
+		async attemptBase(repository, worktree) {
+			if (!isFilled(repository) || !isFilled(worktree)) return null;
+			const list = await knownArenas(repository);
+			if (list.state !== "listed") return null;
+			for (const arena of list.arenas) {
+				if (arena.outcome === "read" && arena.attempts.some(attempt => attempt.path === worktree && attempt.git === "ok")) return arena.base;
+			}
+			return null;
 		},
 
 		async launch(request) {

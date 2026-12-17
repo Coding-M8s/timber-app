@@ -3381,9 +3381,11 @@ select.field-input {
  * for a custom color, from the desktop's tagStyle. Full color tints it as the desktop does, over --surface, the
  * ground the phone's rows are drawn on, where every word and status color keeps the contrast the theme holds on the
  * tint. Left edge only keeps the 3px bar: the stripe of a row, and the bar of a colored header, which has no other
- * sign of its color. A press and hold must not select text or open the browser's own callout.
+ * sign of its color. A press and hold must not select text or open the browser's own callout, also on an arena's header
+ * (issue 920), which has no color and where it does nothing.
  */
 .worktree-item,
+.arena-head,
 .repository-head,
 .repository-group-header {
 	-webkit-touch-callout: none;
@@ -3713,6 +3715,7 @@ section[data-repository],
 
 .row-agent.seen,
 .status-glyph.seen,
+.arena-status.seen,
 .row-agent.asleep,
 .status-glyph.not-started {
 	color: var(--text-3);
@@ -4022,6 +4025,250 @@ section[data-repository],
 
 .pull-issue-text {
 	margin-top: 12px;
+}
+
+/* Arenas (issue 920): an arena's attempts under its header on Workspace, the Arena screen, and the comparison. Theme variables only. */
+
+.arena-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 20px;
+	border: none;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-app);
+	text-align: left;
+}
+
+.arena-name {
+	flex: none;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.arena-beta {
+	flex: none;
+	padding: 0 5px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font-size: 11px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.arena-detail {
+	flex-grow: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.arena-head .chevron {
+	margin-left: auto;
+}
+
+.arena-header .worktree-title .row-detail {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.arena-scroller {
+	position: relative;
+}
+
+.arena-summary,
+.arena-command {
+	margin: 0;
+	padding: 8px 20px 4px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.arena-summary {
+	font-weight: 500;
+	color: var(--text);
+}
+
+.arena-command {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	overflow-wrap: anywhere;
+}
+
+.arena-command code {
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.arena-compare-open {
+	width: calc(100% - 40px);
+	min-height: 44px;
+	margin: 8px 20px 12px;
+}
+
+.arena-cards {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.arena-card {
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.arena-card-main {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	min-height: 56px;
+	padding: 12px 20px;
+	border: none;
+	background: transparent;
+	text-align: left;
+}
+
+.arena-card-icon {
+	flex: none;
+	display: flex;
+	width: 20px;
+	height: 20px;
+}
+
+.arena-card-head {
+	justify-content: space-between;
+}
+
+.arena-label {
+	min-width: 0;
+}
+
+.arena-status {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.arena-words {
+	white-space: nowrap;
+}
+
+.arena-time {
+	font-variant-numeric: tabular-nums;
+}
+
+.arena-changes,
+.arena-tool,
+.arena-note {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.arena-keep {
+	width: calc(100% - 40px);
+	min-height: 44px;
+	margin: 0 20px 12px;
+}
+
+.arena-keep:active,
+.arena-card-main:active {
+	background: var(--bg-app);
+}
+
+.arena-choosers {
+	display: flex;
+	gap: 12px;
+	padding: 12px 20px 4px;
+}
+
+.arena-chooser {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.arena-select {
+	width: 100%;
+	min-width: 0;
+	height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.compare-files {
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.compare-file {
+	min-height: 56px;
+}
+
+.compare-path {
+	font-size: 13px;
+}
+
+.compare-sides {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+}
+
+.compare-side {
+	white-space: normal;
+}
+
+.compare-key {
+	margin-right: 4px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+/* A | B in the diff's header: its own line, as Previous and Next have. */
+.arena-switch {
+	flex-basis: 100%;
+}
+
+.arena-switch .compare-choice {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.keep-notice {
+	padding: 8px 20px 12px;
+}
+
+.keep-lines {
+	margin: 0;
+	padding: 0 0 0 18px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.keep-dismiss {
+	margin-top: 8px;
 }
 
 /*
@@ -4766,6 +5013,24 @@ select.sheet-input {
 	.issue-body .group-name {
 		padding-left: 0;
 		padding-right: 0;
+	}
+
+	/* Arenas (issue 920): surfaces run to the edges, their words clear of the notch. */
+	.arena-head,
+	.arena-card-main,
+	.arena-summary,
+	.arena-command,
+	.arena-choosers,
+	.keep-notice {
+		padding-left: calc(var(--safe-left) + 20px);
+		padding-right: calc(var(--safe-right) + 20px);
+	}
+
+	.arena-compare-open,
+	.arena-keep {
+		width: calc(100% - 40px - var(--safe-left) - var(--safe-right));
+		margin-left: calc(var(--safe-left) + 20px);
+		margin-right: calc(var(--safe-right) + 20px);
 	}
 }
 

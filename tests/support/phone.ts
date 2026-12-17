@@ -12,7 +12,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup"> = {
+export const otherReads: Pick<PhoneHandlers, "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "listArenas" | "inspectArena" | "listSleepingAgents" | "pickArena"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -72,6 +72,10 @@ export const otherReads: Pick<PhoneHandlers, "listHostFolders" | "addRepositoryF
 	listHostFolders: async () => ({ outcome: "failed", message: "not used" }),
 	addRepositoryFolder: async () => ({ outcome: "failed", message: "not used" }),
 	removeRepository: async () => ({ outcome: "failed", message: "not used" }),
+	listArenas: async () => ({ state: "failed", message: "not used" }),
+	inspectArena: async () => ({ state: "failed", message: "not used" }),
+	listSleepingAgents: async () => [],
+	pickArena: async () => ({ outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: "not used", output: null } }),
 };
 
 /** A stand-in for the window's Changes reads, for a test that never opens the Changes tab. */
@@ -145,4 +149,8 @@ export const noSyncSources = {
 	listHostFolders: otherReads.listHostFolders,
 	addRepositoryFolder: otherReads.addRepositoryFolder,
 	removeRepository: otherReads.removeRepository,
+	listArenas: otherReads.listArenas,
+	inspectArena: otherReads.inspectArena,
+	listSleepingAgents: async () => otherReads.listSleepingAgents(undefined),
+	pickArena: otherReads.pickArena,
 };

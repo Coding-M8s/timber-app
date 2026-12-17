@@ -70,7 +70,7 @@ async function buildPages(outDir: string): Promise<void> {
 		logLevel: "silent",
 		// React's development build, as the dev server served, so StrictMode and React's checks still run.
 		mode: "development",
-		// The phone's demo page (phone-demo-page.tsx) is the demo, as `bun run dev:phone` defines it; no other page reads these.
+		// The phone's pages (phone-demo-page.tsx, phone-keep-page.tsx) are the demo, as `bun run dev:phone` defines it; no other page reads these.
 		define: { "process.env.NODE_ENV": JSON.stringify("development"), __PHONE_DEMO__: "true", __PHONE_BUILD__: JSON.stringify("test") },
 		build: {
 			outDir,

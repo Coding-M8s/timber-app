@@ -64,6 +64,46 @@ describe("when a session started working", () => {
 	});
 });
 
+describe("how long a session worked (issue 920)", () => {
+	test("adds each spell that ends, once, and keeps the total while it works again", () => {
+		const started = withWorkingSince(session("a"), session("a", { status: working }), 1000);
+		expect(started.worked).toBeUndefined();
+		const finished = withWorkingSince(started, session("a", { status: done }), 5000);
+		expect(finished.worked).toBe(4000);
+		expect("workingSince" in finished).toBe(false);
+		// A change after it ended adds nothing more.
+		expect(withWorkingSince(finished, { ...finished, status: { ...done, message: "ok" } }, 9000).worked).toBe(4000);
+		// Working again: the total stays, a new spell starts, and its end adds to it.
+		const again = withWorkingSince(finished, { ...finished, status: working }, 10_000);
+		expect(again).toMatchObject({ workingSince: 10_000, worked: 4000 });
+		expect(withWorkingSince(again, { ...again, status: blocked }, 10_500).worked).toBe(4500);
+		// A change that does not carry the total keeps the one `before` has.
+		const { worked: _w, ...bare } = again;
+		expect(withWorkingSince(again, { ...bare, status: done }, 11_000).worked).toBe(5000);
+	});
+
+	test("reads the spell from after when there is no before, so a spread of the old session counts once", () => {
+		const working1 = session("a", { status: working, workingSince: 2000, worked: 100 });
+		const ended = withWorkingSince(null, { ...working1, status: done }, 3000);
+		expect(ended.worked).toBe(1100);
+		expect("workingSince" in ended).toBe(false);
+		expect(withWorkingSince(null, ended, 9000).worked).toBe(1100);
+		// Working with no spell recorded yet takes none from `worked`.
+		expect(withWorkingSince(null, (({ workingSince: _s, ...rest }) => rest)(working1), 7000)).toMatchObject({ workingSince: 7000, worked: 100 });
+		// A clock that went back adds nothing negative.
+		expect(withWorkingSince(null, { ...working1, status: done }, 1000).worked).toBe(100);
+	});
+
+	test("a session that never worked keeps no total, and an unchanged one is answered as it is", () => {
+		const idle = session("a");
+		expect(withWorkingSince(idle, idle, 5).worked).toBeUndefined();
+		const total = session("a", { worked: 50 });
+		expect(withWorkingSince(total, total, 5)).toBe(total);
+		const busy = session("a", { status: working, workingSince: 3, worked: 50 });
+		expect(withWorkingSince(busy, busy, 9)).toBe(busy);
+	});
+});
+
 describe("the working order", () => {
 	test("lists running agents that work, the one that has worked longest first", () => {
 		const a = session("a", { status: working, workingSince: 300 });

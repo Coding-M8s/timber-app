@@ -21,8 +21,8 @@ setDefaultTimeout(60_000);
 const projectRoot = resolve(import.meta.dirname, "..");
 
 /**
- * The text fields each test below finds on its screen: by id, by accessible name when it has no id, and xterm's own
- * by class.
+ * The text fields each test below finds on its screen: by id, by accessible name when it has no id, by `name` when it
+ * has neither in the source, and xterm's own by class.
  */
 const FIELDS = {
 	welcome: ["pairing-link"],
@@ -41,6 +41,7 @@ const FIELDS = {
 	// Find and Go to line share the one field of the editor's bar, open one at a time (issue 823).
 	// CodeMirror's text, by the accessible name the editor gives it, and its bar's one field.
 	editor: ["Text of README.md", "edit-field"],
+	compare: ["compared-attempt"],
 };
 
 /** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */
@@ -125,6 +126,10 @@ async function expectFields(present: string[]): Promise<void> {
 	expect(small).toEqual([]);
 }
 
+/** What a field's tag in the source is known by: its id, else its accessible name, else its `name`. */
+const nameOf = (tag: string, file: string): string =>
+	[/\bid="([^"]+)"/, /\baria-label="([^"]+)"/, /\bname="([^"]+)"/].map(part => part.exec(tag)?.[1]).find(name => name !== undefined) ?? `a field with no id, aria-label, or name in ${file}`;
+
 test("every text field in the phone's source is one a test here opens", () => {
 	const ids: string[] = [];
 	for (const file of new Bun.Glob("**/*.tsx").scanSync(join(projectRoot, "src/phone"))) {
@@ -132,7 +137,7 @@ test("every text field in the phone's source is one a test here opens", () => {
 		expect(source, `${file} has a contentEditable element: open its screen here`).not.toMatch(/contentEditable/i);
 		for (const [tag] of source.matchAll(/<(?:input|textarea|select)\b[\s\S]*?(?:\/>|<\/)/g)) {
 			if (/\btype="(?:checkbox|radio|range|file)"/.test(tag)) continue;
-			ids.push(/\bid="([^"]+)"/.exec(tag)?.[1] ?? /\baria-label="([^"]+)"/.exec(tag)?.[1] ?? `a field with no id and no aria-label in ${file}`);
+			ids.push(nameOf(tag, file));
 		}
 	}
 	const opened = Object.values(FIELDS).flat().filter(name => !PACKAGE_FIELDS.includes(name));
@@ -259,6 +264,15 @@ test.skipIf(browserPath === null)("the editor's text, and its Find and Go to lin
 		await page.until(`document.activeElement?.id === "edit-field" && document.activeElement.getAttribute("aria-label").startsWith(${JSON.stringify(named)})`, `the ${label} field took the keyboard`);
 		await expectFields(FIELDS.editor);
 	}
+});
+
+test.skipIf(browserPath === null)("Compare changes' choosers are 16px (issue 920)", async () => {
+	const page = await openWorkspace();
+	await page.tap("[data-arena-open]");
+	await screen("arena");
+	await page.tap("[data-action=compare]");
+	await screen("arena-compare");
+	await expectFields(FIELDS.compare);
 });
 
 test.skipIf(browserPath === null)("a field with no class of its own is 16px, so a field added later is too", async () => {

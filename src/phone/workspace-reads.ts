@@ -1,3 +1,4 @@
+import type { ArenaList } from "../shared/arenas";
 import { type FetchResult, type RepositoryFetch, fetchEnded } from "../shared/git-fetch";
 import type { Repository } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
@@ -24,6 +25,12 @@ import { messageOf } from "../shared/error-message";
  * and one repository's read that fails is that repository's problem text, not
  * the list's.
  *
+ * Arenas (issue 920) are read the same way: each repository's list, through the same turn as the pull requests, one
+ * read of a repository at a time with one more after it if asked meanwhile. A read that throws keeps the list that was
+ * there. A repository whose Timber has no arenas for apps is asked again only when the whole list is read. Which
+ * worktrees have a sleeping agent is read with the list and told as `sleepingChanged`, which is newer than a read
+ * begun before it.
+ *
  * What only the settings file holds (issue 867: the tags, the groups, the list
  * and its order, the order of each repository's worktrees) is told by the
  * desktop as `sidebarChanged`, and applied at once with no read. So a state
@@ -42,12 +49,16 @@ export interface Workspace {
 	pullRequests: Record<string, PullRequestList>;
 	/** Each repository's fetch status, as the desktop last said it. */
 	fetches: Record<string, RepositoryFetch>;
+	/** Each repository's arenas, as Timber listed them. A repository not read yet has none. */
+	arenas: Record<string, ArenaList>;
+	/** The worktrees (`Worktree.id`) where an agent sleeps, as the desktop last said. */
+	sleeping: string[];
 	groups: RepositoryGroups;
 	problem: string | null;
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, sleeping: [], groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -70,7 +81,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -88,6 +99,10 @@ export interface WorkspaceReads<E extends ReadingEngine> {
 	reload: (current: E, path: string) => Promise<void>;
 	/** Read one repository's pull requests again. Reads of one repository never overlap: one asked meanwhile runs after. */
 	readPulls: (current: E, path: string) => Promise<void>;
+	/** Read one repository's arenas again (issue 920), as the pull requests are read: after the repository changed, or after a pick. */
+	readArenas: (current: E, path: string) => Promise<void>;
+	/** The desktop said which worktrees have a sleeping agent: applied at once, and newer than any read begun before it. */
+	sleepingChanged: (current: E, worktrees: readonly string[]) => void;
 	/** The desktop said what the sidebar draws from the settings file changed: applied at once, and a repository the page does not show reads the whole list. */
 	sidebarChanged: (current: E, state: SidebarState) => void;
 	/** The desktop said a pull request was created or a Push worked in a repository: its pull requests are read again. */
@@ -161,15 +176,20 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 	const lastFetches = new Map<string, RepositoryFetch>();
 	/** The pull request list last kept for each repository, so a read that threw can leave it as it was. */
 	const lists = new Map<string, PullRequestList>();
-	/** The engine everything above was read from: another engine starts from nothing, and no read of the old one is waited for. */
+	/**
+	 * The engine everything above was read from: another engine starts from nothing, and no read of the old one is waited
+	 * for. The arenas and the sleeping agents stay shown until it answers, as the repositories do: each reconnect makes a
+	 * new engine, and an arena that left the screen meanwhile would close what the person has open.
+	 */
 	let known: E | null = null;
 	const adopt = (current: E) => {
 		if (known === current) return;
 		known = current;
 		lastFetches.clear();
 		lists.clear();
-		pullsRunning.clear();
-		pullsAgain.clear();
+		pulls.clear();
+		arenaReads.clear();
+		heardSleeping += 1;
 		update(before => ({ ...before, pullRequests: {}, fetches: {} }));
 	};
 	/** The repositories whose fetch status was heard since the last whole list was asked for: it is newer than the list's answer. */
@@ -208,20 +228,18 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		return Promise.all([current.listRepositories(), current.listSidebarTags(), current.listTags(), groups, sessions, fetches]);
 	};
 
-	/** At most PULL_READS_AT_ONCE pull request reads run, and each repository has one at a time. */
-	let pullReadsRunning = 0;
-	const pullQueue: Array<() => void> = [];
-	const pullsRunning = new Map<string, Promise<void>>();
-	const pullsAgain = new Set<string>();
+	/** At most PULL_READS_AT_ONCE reads run, pull requests and arenas together, and each kind has one read of a repository at a time. */
+	let readsRunning = 0;
+	const readQueue: Array<() => void> = [];
 
 	const turn = async <T>(task: () => Promise<T>): Promise<T> => {
-		if (pullReadsRunning >= PULL_READS_AT_ONCE) await new Promise<void>(go => pullQueue.push(go));
-		pullReadsRunning += 1;
+		if (readsRunning >= PULL_READS_AT_ONCE) await new Promise<void>(go => readQueue.push(go));
+		readsRunning += 1;
 		try {
 			return await task();
 		} finally {
-			pullReadsRunning -= 1;
-			pullQueue.shift()?.();
+			readsRunning -= 1;
+			readQueue.shift()?.();
 		}
 	};
 
@@ -243,24 +261,12 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		update(before => ({ ...before, pullRequests: { ...before.pullRequests, [path]: list } }));
 	};
 
+	const pulls = serialReads<E>(turn, () => engine(), readPullList);
+
 	const readPulls = (current: E, path: string): Promise<void> => {
 		if (engine() !== current) return Promise.resolve();
 		adopt(current);
-		const running = pullsRunning.get(path);
-		if (running !== undefined) {
-			pullsAgain.add(path);
-			return running;
-		}
-		const done: Promise<void> = (async () => {
-			do {
-				pullsAgain.delete(path);
-				await turn(() => readPullList(current, path));
-			} while (pullsAgain.has(path) && engine() === current);
-		})().finally(() => {
-			if (pullsRunning.get(path) === done) pullsRunning.delete(path);
-		});
-		pullsRunning.set(path, done);
-		return done;
+		return pulls.start(current, path);
 	};
 
 	/**
@@ -275,6 +281,66 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		for (const repository of repositories) {
 			if (repository.available && lists.get(repository.path)?.ok !== true) void readPulls(current, repository.path);
 		}
+	};
+
+	/** The arena list last kept for each repository: an `unsupported` one is not asked again for a repository's change. */
+	const arenaLists = new Map<string, ArenaList>();
+
+	/** One read of a repository's arenas. A read that threw keeps the list that was there: it says nothing about the arenas. */
+	const readArenaList = async (current: E, path: string) => {
+		let list: ArenaList;
+		try {
+			list = await current.listArenas(path);
+		} catch {
+			return;
+		}
+		if (engine() !== current || known !== current) return;
+		arenaLists.set(path, list);
+		update(before => ({ ...before, arenas: { ...before.arenas, [path]: list } }));
+	};
+
+	const arenaReads = serialReads<E>(turn, () => engine(), readArenaList, () => arenaLists.clear());
+
+	const readArenas = (current: E, path: string): Promise<void> => {
+		if (engine() !== current) return Promise.resolve();
+		adopt(current);
+		return arenaReads.start(current, path);
+	};
+
+	/**
+	 * The arenas of every available repository once the list has answered, and none kept of one no longer listed.
+	 * Started, never waited for.
+	 */
+	const readAllArenas = (current: E, repositories: readonly Repository[]) => {
+		const listed = new Set(repositories.map(repository => repository.path));
+		for (const path of [...arenaLists.keys()]) if (!listed.has(path)) arenaLists.delete(path);
+		update(before => ({ ...before, arenas: Object.fromEntries(Object.entries(before.arenas).filter(([path]) => listed.has(path))) }));
+		for (const repository of repositories) {
+			if (repository.available) void readArenas(current, repository.path);
+		}
+	};
+
+	/** How many times the sleeping agents were told or the engine changed: a read begun before the last is older than it. */
+	let heardSleeping = 0;
+
+	/** Which worktrees have a sleeping agent. A read that failed, or that a later told set outdates, changes nothing. */
+	const readSleeping = async (current: E) => {
+		const heardBefore = heardSleeping;
+		let worktrees: string[];
+		try {
+			worktrees = await current.listSleepingAgents();
+		} catch {
+			return;
+		}
+		if (engine() !== current || heardSleeping !== heardBefore) return;
+		update(before => ({ ...before, sleeping: worktrees }));
+	};
+
+	const sleepingChanged = (current: E, worktrees: readonly string[]) => {
+		if (engine() !== current) return;
+		adopt(current);
+		heardSleeping += 1;
+		update(before => ({ ...before, sleeping: [...worktrees] }));
 	};
 
 	const fetchNow = async (current: E, path: string): Promise<FetchAnswer | null> => {
@@ -318,6 +384,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		heardFetches = heard;
 		const heardBefore = heardStates;
 		update(before => ({ ...before, refreshing: before.repositories !== null }));
+		void readSleeping(current);
 		let answer: Awaited<ReturnType<typeof readWhole>>;
 		try {
 			answer = await readWhole(current, heard, heardBefore);
@@ -326,7 +393,10 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 			readChanged(current);
 		}
 		const { listed, again } = answer;
-		if (listed !== null && engine() === current) readAllPulls(current, listed);
+		if (listed !== null && engine() === current) {
+			readAllPulls(current, listed);
+			readAllArenas(current, listed);
+		}
 		// The state heard meanwhile has a repository this answer lacks: it was made after the read began.
 		if (again && engine() === current) void load();
 	};
@@ -337,6 +407,9 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (repository === null || !listed) return void load();
 		const placed = newer === null ? repository : withWorktreeOrder(repository, newer.worktreeOrders[path]);
 		update(before => ({ ...before, repositories: before.repositories?.map(each => each.path === path ? placed : each) ?? null }));
+		// The attempts of its arenas may have changed with it. A Timber with no arenas for apps is asked again only with the whole list.
+		const engineNow = engine();
+		if (engineNow !== null && repository.available && arenaLists.get(path)?.state !== "unsupported") void readArenas(engineNow, path);
 	};
 
 	/** Whether a read that answered no longer counts: its engine went, a newer read was asked, or a whole list is being read. */
@@ -367,7 +440,7 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		if (engine() === current) void readPulls(current, path);
 	};
 
-	return { load, reload, readPulls, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
+	return { load, reload, readPulls, readArenas, sleepingChanged, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged };
 }
 
 /** One repository, or null when the read failed: the next change or refresh reads it again. */
@@ -377,4 +450,37 @@ async function readRepository(current: ReadingEngine, path: string): Promise<{ r
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * The reads of one kind, one repository at a time: each goes through `turn`, and one asked while another of that
+ * repository runs is made once more after it. `clear` forgets what runs, as another engine does.
+ */
+function serialReads<E>(turn: <T>(task: () => Promise<T>) => Promise<T>, engine: () => E | null, read: (current: E, path: string) => Promise<void>, onClear: () => void = () => undefined) {
+	const running = new Map<string, Promise<void>>();
+	const again = new Set<string>();
+	return {
+		start(current: E, path: string): Promise<void> {
+			const going = running.get(path);
+			if (going !== undefined) {
+				again.add(path);
+				return going;
+			}
+			const done: Promise<void> = (async () => {
+				do {
+					again.delete(path);
+					await turn(() => read(current, path));
+				} while (again.has(path) && engine() === current);
+			})().finally(() => {
+				if (running.get(path) === done) running.delete(path);
+			});
+			running.set(path, done);
+			return done;
+		},
+		clear() {
+			running.clear();
+			again.clear();
+			onClear();
+		},
+	};
 }

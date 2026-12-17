@@ -1,5 +1,6 @@
 import type { RPCSchema } from "electrobun/view";
 import type { Attention } from "./attention";
+import type { PickArenaRequest, PickArenaResult } from "./arenas";
 import type { Engine } from "./engine";
 import type { EngineEventName, EngineEvents } from "./engine-events";
 import type { ForcePushSeen } from "./git-fetch";
@@ -35,7 +36,7 @@ type EngineRequests = {
  * Types only: both sides import this file and it emits no runtime code.
  * The requests come from `Engine` in ./engine.ts, and the messages to the
  * window from the `EngineEvents` map in ./engine-events.ts. The messages the
- * window sends and its own request, `askQuit`, are kept here by hand.
+ * window sends and its own requests, `askQuit` and `askPick`, are kept here by hand.
  */
 export type AppRPC = {
 	bun: RPCSchema<{
@@ -56,8 +57,8 @@ export type AppRPC = {
 			reviewSeen: ReviewSeen;
 			/** The interface has drawn itself, so the window can show (see `Engine.windowReady`). */
 			windowReady: {};
-			/** How many files the window holds unsaved edits of (see `Engine.reportUnsavedFiles`). */
-			unsavedFiles: { count: number };
+			/** How many files the window holds unsaved edits of, and the folders of their worktrees (see `Engine.reportUnsavedFiles`). */
+			unsavedFiles: { count: number; worktrees: string[] };
 			/** The folders the file explorer shows (see `Engine.watchWorktreeFolders`). */
 			watchWorktreeFolders: { folders: WorktreeFolderWatch | null };
 			/** The files of the file tabs in sight (see `Engine.watchShownFiles`). */
@@ -70,6 +71,11 @@ export type AppRPC = {
 		requests: {
 			/** Show the question before quitting. Answers whether the window shows it, at once. */
 			askQuit: { params: QuitRequest; response: boolean };
+			/**
+			 * A phone asked to keep an attempt of an arena (issue 920): the window runs its own pick and answers what it came to.
+			 * Answers a failure that ran nothing when the window does not listen.
+			 */
+			askPick: { params: PickArenaRequest; response: PickArenaResult };
 		};
 		/** Every event of the `EngineEvents` map, as its payload crosses the bridge. */
 		messages: { [Name in EngineEventName]: EngineEvents[Name]["wire"] };

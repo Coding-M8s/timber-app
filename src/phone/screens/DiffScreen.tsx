@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type FileChange, type FileChangeTarget, type FileChangesRequest, type FileDiff, type FileDiffResult, unchangedReadable } from "../../shared/file-changes";
 import type { PhoneEngine } from "../../shared/phone/methods";
-import { fileNeighbors } from "../diff-neighbors";
+import { type FileNeighbors, fileNeighbors } from "../diff-neighbors";
 import { steadyResult } from "../diff-same";
 import { type DiffView, diffView } from "../phone-format";
 import type { SpotKeeper } from "../places";
@@ -36,6 +36,10 @@ export interface DiffScreenProps {
 	status: Status;
 	/** Goes up whenever the app reads the workspace again, as after a reconnect. The diff is read again with it. */
 	reloadTick: number;
+	/** A control for the header, such as the comparison's switch between two attempts. */
+	switcher?: ReactNode;
+	/** The files before and after this one, when they are not those of `listed`: the comparison's list joins two. Null shows no step buttons. */
+	neighbors?: FileNeighbors | null | undefined;
 }
 
 /** The diff that was read, if any, and whether its unchanged lines can be read: the file on disk is its new side. */
@@ -85,12 +89,11 @@ function useShownDiff(result: FileDiffResult | null, problem: string | null, tar
 }
 
 /** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, listed, onBack, onStep, backLabel = "Back to Changes", onGone, kept, status, reloadTick }: DiffScreenProps) {
+export function DiffScreen({ engine, request, target, listed, onBack, onStep, backLabel = "Back to Changes", onGone, kept, status, reloadTick, switcher, neighbors }: DiffScreenProps) {
 	const { read, load, result } = useDiffRead(engine, request, target, reloadTick);
 	const view = useShownDiff(result, read.problem, target, kept?.restored === true, onGone);
 	const { diff, foldable } = foldingOf(result, listed);
 	const unchanged = useUnchangedLines({ engine, request, target, result, diff, reread: load });
-	const neighbors = onStep === undefined ? null : fileNeighbors(listed, target);
 
 	return (
 		<main className="screen" data-screen="diff">
@@ -103,13 +106,21 @@ export function DiffScreen({ engine, request, target, listed, onBack, onStep, ba
 					<span className="row-detail">Read-only<Marks marks={view.counts} /></span>
 				</div>
 				<ConnectionStatus status={status} />
-				{neighbors !== null && onStep !== undefined && <DiffNav neighbors={neighbors} onStep={onStep} />}
+				{switcher}
+				<Steps listed={listed} target={target} neighbors={neighbors} onStep={onStep} />
 			</header>
 			{view.kept !== null && <p className="repository-problem" role="alert">{view.kept}</p>}
 			{unchanged.problem !== null && <p className="repository-problem diff-fold-problem" role="alert" data-problem="unchanged">{unchanged.problem}</p>}
 			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} spot={kept?.spot} /> : <DiffNotice view={view} />}
 		</main>
 	);
+}
+
+/** Previous file and Next file, when there is a list to step through: the neighbors given, or else those of `listed`. */
+function Steps({ listed, target, neighbors: given, onStep }: Pick<DiffScreenProps, "listed" | "target" | "neighbors" | "onStep">) {
+	if (onStep === undefined) return null;
+	const neighbors = given === undefined ? fileNeighbors(listed, target) : given;
+	return neighbors === null ? null : <DiffNav neighbors={neighbors} onStep={onStep} />;
 }
 
 /** The one line that stands where the lines would be. */

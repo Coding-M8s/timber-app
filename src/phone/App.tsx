@@ -43,6 +43,9 @@ import { withListed } from "./repository-words";
 import { AddRepositoryScreen } from "./screens/AddRepositoryScreen";
 import { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
 import { WorktreeScreen } from "./screens/WorktreeScreen";
+import { ArenaScreen } from "./screens/ArenaScreen";
+import { ArenaCompareScreen } from "./screens/ArenaCompareScreen";
+import type { KeepOutcome } from "./arena-view";
 
 /**
  * The phone page: Welcome until a desktop is saved, then Workspace and Worktree
@@ -103,22 +106,33 @@ export function showAppearance(appearance: PhoneAppearance, header: boolean): vo
 	document.getElementById("timber-theme-color")?.setAttribute("content", themeColor(appearance, matchMedia(DARK_QUERY).matches, header));
 }
 
+/** An arena, by its repository's path and its name. */
+interface ArenaPlace {
+	repository: string;
+	arena: string;
+}
+
 type Screen =
 	/** `note` says that nothing is saved here, when that is all that is known. */
 	| { name: "welcome"; reason: string | null; note?: string | null }
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
-	/** `restored` is the one the app came back to by itself (issue 911). */
-	| { name: "worktree"; id: string; session?: string | undefined; tab?: OpeningTab | undefined; restored?: boolean }
+	/** `restored` is the one the app came back to by itself (issue 911). `from` is the arena it was opened from (issue 920): Back goes there. */
+	| { name: "worktree"; id: string; session?: string | undefined; tab?: OpeningTab | undefined; restored?: boolean; from?: ArenaPlace | undefined }
+	/** An arena's attempts, opened from its header on Workspace (issue 920). */
+	| ({ name: "arena" } & ArenaPlace)
+	/** Two of an arena's attempts compared file by file, opened from the Arena screen. */
+	| ({ name: "arena-compare" } & ArenaPlace)
 	/**
 	 * New worktree in a repository, by path, opened from the + on its header on Workspace. With `workflow`, opened from
 	 * the Workflows view of the worktree `from`, by id: that workflow is picked, and Back goes there (issue 918).
 	 * `issue` is the selector of the issue Start work chose: Name starts with it, and Back goes to the issues (issue 919).
 	 * With `base`, opened from the Branch sheet of the worktree `from` to start a new branch from it: Start from holds
 	 * `base`, and Back goes to that worktree and the session `session` whose terminal was open (issue 820).
+	 * `attemptOf` is the arena the worktree `from` was opened from (issue 920), so Back from that worktree still goes there.
 	 */
-	| { name: "new-worktree"; repository: string; workflow?: string; from?: string; issue?: string | undefined; base?: string | undefined; session?: string | undefined }
+	| { name: "new-worktree"; repository: string; workflow?: string; from?: string; issue?: string | undefined; base?: string | undefined; session?: string | undefined; attemptOf?: ArenaPlace | undefined }
 	/** A repository's issues (issue 919), by path, opened from its header on Workspace. */
 	| { name: "issues"; repository: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
@@ -135,7 +149,7 @@ export interface AppProps {
 
 export function App({ platform, build, startInDemo = false }: AppProps) {
 	const phone = usePhoneState(platform);
-	const { reads, load, reload, connect, readPulls, fetchNow } = useConnection(phone, platform, build);
+	const { reads, load, reload, connect, readPulls, readArenas, fetchNow } = useConnection(phone, platform, build);
 	const openLink = useLink(phone);
 	const startDemo = useDemo(phone, reads);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
@@ -149,7 +163,7 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	const log = useConnectionLog(phone.log, phone.screen);
 	return (
 		<ConnectionLogContext value={log}>
-			{screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked })}
+			{screenOf({ phone, platform, load, reload, readPulls, readArenas, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked })}
 			{log.shown && <ConnectionLogScreen lines={log.lines} build={build} protocol={location.protocol} clipboard={platform.clipboard} onClose={log.close} />}
 		</ConnectionLogContext>
 	);
@@ -256,8 +270,9 @@ function usePhoneState(platform: PhonePlatform) {
 	const { connection, setConnection, log, cameBack } = useConnectionState(platform);
 	const [workspace, setWorkspace] = useState<Workspace>(EMPTY);
 	const [busy, setBusy] = useState(false);
-	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
-	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
+	/** What the last Keep came to, when its arena left the list and the screen went to Workspace (issue 920). It stays until dismissed. */
+	const [keepNotice, setKeepNotice] = useState<KeepOutcome | null>(null);
+	const { waitingOrder, setWaitingOrder } = useWaitingOrder(workspace.sessions);
 	const { notice, setNotKept, setupWaits, reveal, setReveal } = useSetupWaits();
 	const places = usePlaces(platform);
 	const { startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, fileDrafts } = useDemoAndFolds(platform);
@@ -268,9 +283,8 @@ function usePhoneState(platform: PhonePlatform) {
 	const disconnecting = useRef(false);
 	const screenName = useRef(screen.name);
 	screenName.current = screen.name;
-	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, setNotKept, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, fileDrafts, places, engine, demo, issueBoards, generation, disconnecting, screenName };
+	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, setNotKept, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, fileDrafts, places, engine, demo, issueBoards, generation, disconnecting, screenName };
 }
 
 /** The engine of the desktop, the demo's, and the issues boards opened over them (issue 919), by repository path: those go with the desktop, or the demo. */
@@ -279,6 +293,13 @@ function useEngines() {
 	const demo = useRef<PhoneEngine | null>(null);
 	const issueBoards = useRef(new Map<string, PhoneIssueBoard>());
 	return { engine, demo, issueBoards };
+}
+
+/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
+function useWaitingOrder(sessions: Workspace["sessions"]) {
+	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
+	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, sessions)), [sessions]);
+	return { waitingOrder, setWaitingOrder };
 }
 
 /**
@@ -349,7 +370,7 @@ function useWorkspaceReads(phone: PhoneState) {
 function useConnection(phone: PhoneState, platform: PhonePlatform, build: string) {
 	const { setScreen, setBusy, engine } = phone;
 	const reads = useWorkspaceReads(phone);
-	const { load, reload, readPulls, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged } = reads;
+	const { load, reload, readPulls, readArenas, fetchChanged, fetchNow, sidebarChanged, pullRequestsChanged, sleepingChanged } = reads;
 
 	/** What to do with how a connection went. Answers whether it is connected. */
 	const settle = useCallback((result: Connection, saved: SavedDesktop, pairing: Offered | null): boolean => {
@@ -385,6 +406,8 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		// What only the desktop's settings hold, and the pull requests, arrive as events, so no read follows them (issue 867).
 		next.onSidebarChanged(state => sidebarChanged(next, state));
 		next.onPullRequestsChanged(path => pullRequestsChanged(next, path));
+		// The worktrees where an agent sleeps, told with the whole set (issue 920).
+		next.onSleepingChanged(worktrees => sleepingChanged(next, worktrees));
 		setBusy(true);
 		const result = await next.connect();
 		setBusy(false);
@@ -395,7 +418,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		await load();
 	}, [build, load, platform, settle]);
 
-	return { reads, load, reload, connect, readPulls, fetchNow };
+	return { reads, load, reload, connect, readPulls, readArenas, fetchNow };
 }
 
 /** The connection, its log, and when the page last came to the front in milliseconds: 0 while it has been there since it loaded. */
@@ -485,6 +508,8 @@ function dropEngine(phone: PhoneState) {
 	setConnection({ state: "lost", replaced: false });
 	setWorkspace(EMPTY);
 	setWaitingOrder([]);
+	// What a Keep came to is about this desktop's arena.
+	phone.setKeepNotice(null);
 }
 
 /** Forget the saved desktop and go to Welcome, saying why. */
@@ -535,6 +560,7 @@ function leaveDemo(phone: PhoneState) {
 	phone.fileDrafts.leaveDemo();
 	setWorkspace(EMPTY);
 	setWaitingOrder([]);
+	phone.setKeepNotice(null);
 }
 
 /** Try the demo: the mock engine in place of the desktop's, loaded when asked. A link, a Disconnect, or a later start since wins. */
@@ -567,6 +593,7 @@ function useDemo(phone: PhoneState, reads: WorkspaceReads<PhoneEngine>) {
 		made.onRepositoryChanged(path => void reads.reload(made, path));
 		made.onSidebarChanged(state => reads.sidebarChanged(made, state));
 		made.onPullRequestsChanged(path => reads.pullRequestsChanged(made, path));
+		made.onSleepingChanged(worktrees => reads.sleepingChanged(made, worktrees));
 		setDemoActive(true);
 		setConnection({ state: "lost", replaced: false });
 		setWorkspace(EMPTY);
@@ -833,6 +860,7 @@ interface ScreenView {
 	load: () => Promise<void>;
 	reload: (current: PhoneEngine, path: string) => Promise<void>;
 	readPulls: (current: PhoneEngine, path: string) => Promise<void>;
+	readArenas: (current: PhoneEngine, path: string) => Promise<void>;
 	fetchNow: (current: PhoneEngine, path: string) => Promise<FetchAnswer | null>;
 	connect: Connect;
 	openLink: OpenLink;
@@ -861,7 +889,12 @@ function screenOf(view: ScreenView) {
 function deeperScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "new-worktree") return newWorktreeScreen(view, screen);
 	if (screen.name === "issues") return issuesScreen(view, screen);
-	return listlessScreen(view, screen) ?? worktreeScreen(view, screen);
+	return listlessScreen(view, screen) ?? openedScreen(view, screen);
+}
+
+/** What a row or an arena's header of the list opens: an arena, the comparison of its attempts, or a worktree. Null when it is not listed. */
+function openedScreen(view: ScreenView, screen: Screen) {
+	return "arena" in screen ? anyArenaScreen(view, screen) : worktreeScreen(view, screen);
 }
 
 /** A screen that needs no repository of the list, Settings or Add repository, or null for another. */
@@ -883,6 +916,10 @@ function addRepositoryScreen({ phone, platform }: ScreenView) {
 		setScreen({ name: "workspace" });
 	}} />;
 }
+
+/** An arena, or the comparison of its attempts. */
+const anyArenaScreen = (view: ScreenView, screen: Extract<Screen, ArenaPlace>) =>
+	screen.name === "arena" ? arenaScreen(view, screen) : arenaCompareScreen(view, screen);
 
 /** The phone's Settings screen. Disconnect forgets the desktop, or leaves the demo. */
 function settingsScreen({ phone, platform, push, colors }: ScreenView) {
@@ -908,7 +945,61 @@ function worktreeScreen({ phone, platform, appearance, reload, looked }: ScreenV
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, setupWaits, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session })} />;
+	const attemptOf = arenaOfWorktree(screen);
+	return <WorktreeScreen key={found.key} engine={engine} place={phone.demoActive ? undefined : phone.places.worktree(found.worktree.id)} restored={found.restored} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen(attemptOf === undefined ? { name: "workspace" } : { name: "arena", ...attemptOf })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onWaiting={waiting => setupWaits.run(engine, () => engineOf(phone), { notes: [], waiting })} onNewWorktree={workflow => setScreen({ name: "new-worktree", repository: found.repository.path, workflow, from: found.worktree.id, attemptOf })} onNewBranch={session => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id, base: startBaseOf(found.worktree), session, attemptOf })} />;
+}
+
+/** The arena a worktree's screen was opened from (issue 920), where Back goes, or undefined for one opened from anywhere else. */
+const arenaOfWorktree = (screen: Screen): ArenaPlace | undefined => (screen.name === "worktree" ? screen.from : undefined);
+
+/** The repository an arena screen names, with the engine, or null when the list no longer has the repository: Workspace shows, and a screen is back when it is read again. */
+function arenaPlace({ phone }: ScreenView, screen: ArenaPlace) {
+	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository && each.available);
+	const engine = engineOf(phone);
+	return repository === undefined || engine === null ? null : { repository, engine };
+}
+
+/** An arena's attempts (issue 920), or null while its repository is not listed. */
+function arenaScreen(view: ScreenView, screen: Extract<Screen, { name: "arena" }>) {
+	const place = arenaPlace(view, screen);
+	if (place === null) return null;
+	const { phone, reload, readArenas } = view;
+	const { workspace, setScreen, setKeepNotice } = phone;
+	const { repository, engine } = place;
+	const here: ArenaPlace = { repository: screen.repository, arena: screen.arena };
+	return (
+		<ArenaScreen
+			key={`${repository.path}\0${screen.arena}`}
+			engine={engine} repository={repository} arena={screen.arena}
+			arenas={workspace.arenas[repository.path]} sessions={workspace.sessions} sleeping={workspace.sleeping} drafts={phone.fileDrafts.view} status={statusOf(phone)}
+			onBack={() => setScreen({ name: "workspace" })}
+			onOpen={(id, session) => setScreen(session === undefined ? { name: "worktree", id, from: here } : { name: "worktree", id, session, from: here })}
+			onCompare={() => setScreen({ name: "arena-compare", repository: screen.repository, arena: screen.arena })}
+			onReadAgain={async () => {
+				await reload(engine, repository.path);
+				await readArenas(engine, repository.path);
+			}}
+			onLeft={outcome => {
+				setKeepNotice(outcome);
+				setScreen({ name: "workspace" });
+			}}
+		/>
+	);
+}
+
+/** Two of an arena's attempts compared (issue 920), or null while its repository is not listed. */
+function arenaCompareScreen(view: ScreenView, screen: Extract<Screen, { name: "arena-compare" }>) {
+	const place = arenaPlace(view, screen);
+	if (place === null) return null;
+	const { phone } = view;
+	return (
+		<ArenaCompareScreen
+			key={`${place.repository.path}\0${screen.arena}`}
+			engine={place.engine} repository={place.repository} arena={screen.arena} arenas={phone.workspace.arenas[place.repository.path]}
+			status={statusOf(phone)} reloadTick={phone.reloadTick}
+			onBack={() => phone.setScreen({ name: "arena", repository: screen.repository, arena: screen.arena })}
+		/>
+	);
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -921,7 +1012,7 @@ function applySession({ setWorkspace }: PhoneState, session: TerminalSession) {
  * 820), the Workflows view it came from (issue 918), the issues Start work came from (issue 919), or Workspace.
  */
 function newWorktreeBack(screen: Extract<Screen, { name: "new-worktree" }>): Screen {
-	if (screen.from !== undefined) return { name: "worktree", id: screen.from, ...(screen.base === undefined ? { tab: "workflows" } : { session: screen.session }) };
+	if (screen.from !== undefined) return { name: "worktree", id: screen.from, from: screen.attemptOf, ...(screen.base === undefined ? { tab: "workflows" } : { session: screen.session }) };
 	if (screen.issue !== undefined) return { name: "issues", repository: screen.repository };
 	return { name: "workspace" };
 }
@@ -1061,6 +1152,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			sidebarTags={workspace.sidebarTags}
 			pullRequests={workspace.pullRequests}
 			fetches={workspace.fetches}
+			arenas={workspace.arenas}
 			groups={workspace.groups}
 			engine={engine}
 			waitingOrder={phone.waitingOrder}
@@ -1082,6 +1174,13 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				setReveal(null);
 				setScreen(session === null ? { name: "worktree", id, tab: "sessions" } : { name: "worktree", id, session });
 			}}
+			onOpenArena={(repository, arena) => {
+				phone.setupWaits.seen();
+				setReveal(null);
+				setScreen({ name: "arena", repository, arena });
+			}}
+			keepNotice={phone.keepNotice}
+			onDismissKeepNotice={() => phone.setKeepNotice(null)}
 			onOpenPullRequest={id => {
 				phone.setupWaits.seen();
 				setReveal(null);

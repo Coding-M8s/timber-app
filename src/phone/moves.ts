@@ -1,11 +1,13 @@
+import { type ArenaRows, arenaTitle, groupArenaRows } from "../mainview/arena-format";
 import { describeListNotice } from "../mainview/format";
 import { type ShownGroup, arrangeSidebar, shownGroupsOf } from "../mainview/sidebar-groups";
 import { worktreeStaysPut } from "../mainview/repository-drag";
+import type { ArenaList } from "../shared/arenas";
 import type { Repository } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { orderFits } from "../shared/phone/order-params";
 import { type RepositoryGroups, childrenOf, descendantsOf, groupLabel, moveGroupAmong, placeInOrder, shownOrder } from "../shared/repository-groups";
-import { moveBefore } from "../shared/repository-order";
+import { moveBefore, orderWithShown } from "../shared/repository-order";
 import { worktreeName } from "./phone-format";
 
 /**
@@ -24,6 +26,8 @@ export type Place = { kind: "repository"; group: string | null; before: string |
 /** The list as it is shown. `folded` holds folded repositories' paths and folded groups as `groupFoldKey(id)`. */
 export interface ShownList {
 	repositories: readonly Repository[];
+	/** Each repository's arenas (issue 920), by its path: an arena's attempts stay under its header and do not move. */
+	arenas?: Readonly<Record<string, ArenaList>> | undefined;
 	groups: RepositoryGroups;
 	folded: readonly string[];
 }
@@ -43,6 +47,9 @@ export const MOVE_OFFLINE = "Not connected to Timber, so nothing can be moved.";
 
 /** Said when the list changed on the desktop between picking a place and moving. */
 export const LIST_CHANGED = "The list changed on the desktop, so nothing was moved.";
+
+/** Said for an arena's attempt, which the desktop's sidebar does not move either. */
+export const ATTEMPT_FIXED = "An arena's attempts stay under their arena and do not move.";
 
 /** Said when an order is too long for a phone to send. */
 export const ORDER_TOO_LONG = "This list is too long to move from the phone. Move it on the desktop.";
@@ -64,17 +71,34 @@ export function arrangedOf(list: ShownList) {
 type Arranged = ReturnType<typeof arrangedOf>;
 type Shown = ShownGroup<Arranged["loose"][number]>;
 
-/** What the list is made of, apart from how it looks: it changes when the list, any order, the groups, or who is in them change, and not for sync, counts, tags, or folds. */
+/** What the list is made of, apart from how it looks: it changes when the list, any order, an arena's attempts, the groups, or who is in them change, and not for sync, counts, tags, or folds. */
 export function structureKey(list: ShownList): string {
 	const members = Object.entries(list.groups.membership).sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0));
 	return JSON.stringify([
-		list.repositories.map(repository => [repository.path, repository.worktrees.map(worktree => worktree.path)]),
+		list.repositories.map(repository => [repository.path, repository.worktrees.map(worktree => worktree.path), movingIn(list, repository.path)]),
 		list.groups.groups.map(group => [group.id, group.name, group.parent ?? null]),
 		members,
 	]);
 }
 
 const repositoryOf = (list: ShownList, path: string): Repository | undefined => list.repositories.find(repository => repository.path === path);
+
+/** A repository's rows as the list draws them: its plain worktrees, and its arenas with their attempts. */
+function rowsOf(list: ShownList, path: string): ReturnType<typeof groupArenaRows> {
+	return groupArenaRows(repositoryOf(list, path)?.worktrees ?? [], list.arenas?.[path]);
+}
+
+/** The paths of a repository's worktrees that move among each other, in order: every one but its arenas' attempts, as on the desktop. */
+export const movingIn = (list: ShownList, path: string): string[] => rowsOf(list, path).plain.map(worktree => worktree.path);
+
+/** The arena a thing is an attempt of, or null for anything else. */
+function arenaAround(list: ShownList, movable: Movable): ArenaRows | null {
+	if (movable.kind !== "worktree") return null;
+	return rowsOf(list, movable.repository).arenas.find(arena => arena.rows.some(({ worktree }) => worktree.path === movable.path)) ?? null;
+}
+
+/** Why a thing never moves, wherever it is in the list, or null when it may. */
+export const whyFixed = (list: ShownList, movable: Movable): string | null => (arenaAround(list, movable) === null ? null : ATTEMPT_FIXED);
 
 /** Whether the thing is in the list now. */
 export function isListed(list: ShownList, movable: Movable): boolean {
@@ -140,9 +164,10 @@ function groupPlacesIn(shown: readonly Shown[], self: string, parent: string | n
 	return [...found, { kind: "group", parent, before: null }];
 }
 
-/** Every place a worktree can go: before each other worktree of its repository, then the end. */
+/** Every place a worktree can go: before each other one of its repository that moves, then the end. None for an arena's attempt. */
 function worktreePlaces(list: ShownList, movable: { repository: string; path: string }): Place[] {
-	const paths = repositoryOf(list, movable.repository)?.worktrees.map(worktree => worktree.path) ?? [];
+	const paths = movingIn(list, movable.repository);
+	if (!paths.includes(movable.path)) return [];
 	return [...paths.filter(path => path !== movable.path).map((path): Place => ({ kind: "worktree", before: path })), { kind: "worktree", before: null }];
 }
 
@@ -182,11 +207,13 @@ function groupAttempt(list: ShownList, id: string, place: Place): Attempt {
 }
 
 function worktreeAttempt(list: ShownList, movable: { repository: string; path: string }, place: Place): Attempt {
-	const paths = repositoryOf(list, movable.repository)?.worktrees.map(worktree => worktree.path) ?? [];
+	const paths = movingIn(list, movable.repository);
 	if (place.kind !== "worktree" || !paths.includes(movable.path)) return NOWHERE;
 	if (place.before !== null && !paths.includes(place.before)) return NOWHERE;
 	if (worktreeStaysPut(paths, movable.path, place.before)) return ALREADY;
-	return { call: { method: "reorderWorktrees", repository: movable.repository, order: moveBefore(paths, movable.path, place.before) }, same: false };
+	// The rows moved among, then the arenas' attempts as they were: the order the desktop's own move saves.
+	const all = repositoryOf(list, movable.repository)?.worktrees.map(worktree => worktree.path) ?? [];
+	return { call: { method: "reorderWorktrees", repository: movable.repository, order: orderWithShown(all, moveBefore(paths, movable.path, place.before)) }, same: false };
 }
 
 function attempt(list: ShownList, movable: Movable, place: Place): Attempt {
@@ -294,12 +321,14 @@ function siblingsOf(list: ShownList, movable: Movable): { ids: string[]; own: st
 		const parent = containerOf(list, movable) as string | null;
 		return { ids: childrenOf(list.groups.groups, parent).map(group => group.id), own: movable.id, group: parent };
 	}
-	return { ids: repositoryOf(list, movable.repository)?.worktrees.map(worktree => worktree.path) ?? [], own: movable.path, group: null };
+	return { ids: movingIn(list, movable.repository), own: movable.path, group: null };
 }
 
-/** Where the thing is now, for a screen reader: "2 of 5", or "2 of 3 in Work". Empty when it is not listed. */
+/** Where the thing is now, for a screen reader: "2 of 5", or "2 of 3 in Work", or for an arena's attempt the arena it is under. Empty when it is not listed. */
 export function describeHere(list: ShownList, movable: Movable): string {
 	if (!isListed(list, movable)) return "";
+	const arena = arenaAround(list, movable);
+	if (arena !== null) return `under ${arenaTitle(arena.name)}`;
 	const { ids, own, group } = siblingsOf(list, movable);
 	const count = `${ids.indexOf(own) + 1} of ${ids.length}`;
 	return group === null ? count : `${count} in ${groupLabel(list.groups.groups, group)}`;

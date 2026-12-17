@@ -174,7 +174,10 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await onScreen("workspace");
 		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
 		expect(await phone!.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(shownOrder.map(repository => repository.name));
-		expect((await shownRows()).map(row => row.id)).toEqual(shownOrder.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+		// The demo's sample arena (issue 920) adds three attempts, which the list draws under its header.
+		const shown = (await shownRows()).map(row => row.id);
+		expect(shown.filter(id => !id.includes("arena-retry-backoff"))).toEqual(shownOrder.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+		expect(shown.filter(id => id.includes("arena-retry-backoff"))).toHaveLength(3);
 		const rows = Object.fromEntries((await shownRows()).map(row => [row.name, row]));
 		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "2", behind: "" });
 		expect(rows["fix/macos-portability"]).toMatchObject({ ahead: "3", behind: "3" });
@@ -201,7 +204,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 
 		// Pull to refresh reads the sample list again.
 		await phone!.pullDown(".scroller", 300);
-		await phone!.until(`document.querySelectorAll("button[data-worktree]").length === ${sampleRepositories.reduce((sum, repository) => sum + repository.worktrees.length, 0)} && !document.querySelector(".pull").textContent`, "the list was read again");
+		await phone!.until(`document.querySelectorAll("button[data-worktree]").length === ${sampleRepositories.reduce((sum, repository) => sum + repository.worktrees.length, 0) + 3} && !document.querySelector(".pull").textContent`, "the list was read again");
 
 		// Disconnect leaves the demo for Welcome, with nothing saved and no socket.
 		await disconnectFromSettings();
@@ -236,7 +239,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 
 	test("the demo shows the summary of its agents, a tap opens the session that needs you, and the page stays the window's height (issue 815)", async () => {
 		await openDemo();
-		expect(await countsShown()).toBe("1 needs you, 1 working, 1 done");
+		expect(await countsShown()).toBe("1 needs you, 2 working, 2 done");
 		// Each count is in its state's color, from the desktop's classes.
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-agents-summary] .agents-count")].map(count => [count.dataset.count, count.className])`)).toEqual([
 			["needs-you", "agents-count status-needs-you"], ["working", "agents-count status-working"], ["done", "agents-count status-done"],
@@ -253,7 +256,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 			return { height: counts.getBoundingClientRect().height, label: counts.getAttribute("aria-label"), waiting: counts.dataset.openWaiting };
 		})()`);
 		expect(button.height).toBeGreaterThanOrEqual(44);
-		expect(button.label).toContain("1 needs you, 1 working, 1 done");
+		expect(button.label).toContain("1 needs you, 2 working, 2 done");
 		expect(button.label).toContain("which needs you");
 		expect(await phone!.evaluate(`document.querySelector("button.needs-you").dataset.session`)).toBe(button.waiting);
 		// The page does not scroll, and the list reaches the bottom of the screen.
@@ -273,7 +276,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await openDemo();
 		expect(await phone!.evaluate(`document.querySelector("[data-mark-all-read]").getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
 		await phone!.tap("[data-mark-all-read]");
-		await phone!.until(`document.querySelector("[data-agents-summary] .agents-counts").textContent === "1 needs you, 1 working"`, "the done count went");
+		await phone!.until(`document.querySelector("[data-agents-summary] .agents-counts").textContent === "1 needs you, 2 working"`, "the done count went");
 		// Nothing is left unread: the button goes with it, and the summary stays for the agents that run.
 		expect(await phone!.evaluate(`document.querySelector("[data-mark-all-read]")`)).toBeNull();
 		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
@@ -299,7 +302,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await phone!.evaluate(`document.documentElement.scrollHeight === window.innerHeight`)).toBe(true);
 		await phone!.tap(`button[aria-label="Back to Workspace"]`);
 		await onScreen("workspace");
-		await phone!.until(`document.querySelector("[data-agents-summary] .agents-counts").textContent === "1 needs you, 1 working"`, "the done count went");
+		await phone!.until(`document.querySelector("[data-agents-summary] .agents-counts").textContent === "1 needs you, 2 working, 1 done"`, "the done count went down");
 	});
 
 	test("a link that arrives during the demo leaves it: Confirm, then no sample rows remain, and the desktop's list shows", async () => {

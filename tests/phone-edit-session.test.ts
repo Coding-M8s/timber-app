@@ -81,6 +81,22 @@ describe("the drafts this phone keeps", () => {
 		expect(storage.names()).toHaveLength(1);
 	});
 
+	test("says which of a repository's worktrees have one, as kept at that moment", () => {
+		const storage = memoryDrafts();
+		const drafts = createFileDrafts(storage);
+		expect(drafts.worktreesIn("/r")).toEqual([]);
+		drafts.keep(place, draft(1));
+		drafts.keep({ ...place, path: "b.ts" }, draft(1));
+		drafts.keep({ ...place, worktree: "/w2" }, draft(1));
+		drafts.keep({ ...place, repository: "/other", worktree: "/w3" }, draft(1));
+		// Names that are not a draft's.
+		for (const name of ["{", "[1]", '["/r"]', "null"]) storage.set(name, "x");
+		expect(drafts.worktreesIn("/r")).toEqual(["/w", "/w2"]);
+		// Another tab of this phone saved one: what is kept is asked each time.
+		storage.remove(JSON.stringify(["/r", "/w2", "a.ts"]));
+		expect(drafts.worktreesIn("/r")).toEqual(["/w"]);
+	});
+
 	test("a phone with no room says so", () => {
 		expect(createFileDrafts({ ...memoryDrafts(), set: () => false }).keep(place, draft(1))).toBe(false);
 		expect(parseDraft('{"text":1}')).toBeNull();
