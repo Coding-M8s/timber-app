@@ -1,73 +1,23 @@
 name: Spike 835
-# Throwaway, for issue 835. This branch is never merged.
+# Throwaway, for issue 835. This branch is never merged. The microphone runs on
+# Windows and macOS used spike/835/hosted-microphone.yml in this file's place.
 on:
   push:
     branches: [spike/835-speech-to-text]
 permissions:
   contents: read
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    defaults:
-      run:
-        shell: bash
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - name: The engine under Bun
-        if: false
-        run: |
+      - run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|Thread"; free -g | head -2
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; pip install -q --break-system-packages uv
           cd spike/835/engine && bun install --ignore-scripts
-          M=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
-          curl -sSfL https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$M.tar.bz2 | tar xj
-          bun hosted.ts $M $M/test_wavs/en.wav
-      - name: Build the microphone probe
-        run: |
-          cd spike/835/mic
-          PROBE_GRANT=1 node ../../../node_modules/electrobun/bin/electrobun.cjs build
-          mv build build-grant
-          node ../../../node_modules/electrobun/bin/electrobun.cjs build
-          find build -maxdepth 5 | grep -iE "launcher|Info.plist" ; find build -name Info.plist -exec cat {} +
-          find build-grant build -name build.json -exec cat {} +
-          mkdir -p out-grant out-ask
-      - name: A virtual sound device
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a # v1
-      - name: WebView2 with a virtual microphone
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        run: |
-          cd spike/835/mic
-          powershell -Command "Get-Service audiosrv, AudioEndpointBuilder | Format-Table; Get-CimInstance Win32_SoundDevice | Format-Table Name, Status"
-          powershell -Command "foreach (\$h in 'HKLM:','HKCU:') { foreach (\$k in '', '/NonPackaged') { \$p = \"\$h/SOFTWARE/Microsoft/Windows/CurrentVersion/CapabilityAccessManager/ConsentStore/microphone\$k\"; Write-Output \"before \$p \$((Get-ItemProperty \$p -ErrorAction SilentlyContinue).Value)\"; New-Item -Force \$p | Out-Null; Set-ItemProperty \$p Value Allow } }"
-          export PROBE_CLIP=none
-          echo "== granted in the config"
-          PROBE_OUT="$(cygpath -m "$PWD/out-grant")" timeout 90 "$(find build-grant -name launcher.exe | head -1)" || true
-          echo "== asked"
-          powershell -File ../harness/press.ps1 -Out "$(cygpath -w "$PWD/out-ask")" &
-          PROBE_OUT="$(cygpath -m "$PWD/out-ask")" timeout 120 "$(find build -name launcher.exe | head -1)" || true
-          ls -l out-grant out-ask
-      - name: WKWebView
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        run: |
-          cd spike/835/mic
-          app=$(find build -maxdepth 3 -name "*.app" | head -1)
-          PROBE_OUT="$PWD/out-ask" PROBE_CLIP=none perl -e 'alarm 90; exec @ARGV' "$app/Contents/MacOS/launcher" & sleep 45
-          screencapture -x out-ask/screen.png || true
-          wait || true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: spike-${{ matrix.os }}
-          path: spike/835/mic/out-*
-          retention-days: 7
+          bash fetch.sh "$RUNNER_TEMP/s"
+          bun bench.ts "$RUNNER_TEMP/s"

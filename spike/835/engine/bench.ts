@@ -63,5 +63,5 @@ for (const engine of ENGINES.filter(e => !only || only.includes(e.name))) {
 	}
 	const loadAfter = Number(loadavg()[0]!.toFixed(1));
 	const score = async (clips: any[]) => { let wrong = 0, total = 0; const heard = []; for (const c of clips) { const r = await once(engine.cli(`${C}/${c.id}.wav`)); wrong += errors(c.text, r.text); total += words(c.text).length; heard.push(r.text); } return { wrong, total, heard }; };
-	console.log(JSON.stringify({ engine: engine.name, code: cold[0]!.code, coldMs: median(cold.map(c => c.ms)), coldAll: cold.map(c => Math.round(c.ms)), rssMb: Math.max(...cold.map(c => c.rssMb)), resident, loadBefore, loadAfter, read: await score(speech), dev: await score(dev) }));
+	console.log(JSON.stringify({ engine: engine.name, code: cold[0]!.code, coldMs: median(cold.map(c => c.ms)), coldAll: cold.map(c => Math.round(c.ms)), rssMb: Math.max(...cold.map(c => c.rssMb)), resident, loadBefore, loadAfter, silence: (await once(engine.cli(`${C}/silence.wav`))).text, read: await score(speech), dev: await score(dev) }));
 }
