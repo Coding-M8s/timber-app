@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -23,7 +23,7 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: The engine under Bun
-        continue-on-error: true
+        if: false
         run: |
           cd spike/835/engine && bun install --ignore-scripts
           M=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
@@ -38,12 +38,16 @@ jobs:
           find build -maxdepth 5 | grep -iE "launcher|Info.plist" ; find build -name Info.plist -exec cat {} +
           find build-grant build -name build.json -exec cat {} +
           mkdir -p out-grant out-ask
-      - name: WebView2 with a made-up microphone
+      - name: A virtual sound device
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a # v1
+      - name: WebView2 with a virtual microphone
         if: runner.os == 'Windows'
         continue-on-error: true
         run: |
           cd spike/835/mic
-          export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--use-fake-device-for-media-stream"
+          powershell -Command "Get-Service audiosrv, AudioEndpointBuilder | Format-Table; Get-CimInstance Win32_SoundDevice | Format-Table Name, Status"
           export PROBE_CLIP=none
           echo "== granted in the config"
           PROBE_OUT="$(cygpath -m "$PWD/out-grant")" timeout 90 "$(find build-grant -name launcher.exe | head -1)" || true
