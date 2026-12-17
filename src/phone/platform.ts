@@ -42,6 +42,11 @@ export interface PhonePlatform {
 		set(value: string): void;
 		clear(): void;
 	};
+	/** The connection log, as `src/phone/connection-log.ts` writes it, or null when none is kept (issue 824). It outlives the desktop it is about: why this phone was refused is read after the page forgot the desktop. */
+	connectionLog: {
+		get(): string | null;
+		set(value: string): void;
+	};
 	notify(title: string, body: string): void;
 	vibrate(milliseconds: number): void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
@@ -126,6 +131,7 @@ const OLD_SECRET_KEY = "timber-phone-token";
 const APPEARANCE_KEY = "timber-phone-appearance";
 const FOLDED_KEY = "timber-phone-folded";
 const RECENT_FILES_KEY = "timber-phone-recent-files";
+const CONNECTION_LOG_KEY = "timber-phone-connection-log";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
@@ -174,6 +180,7 @@ export function browserPlatform(): PhonePlatform {
 		textSize: kept(storage, TEXT_SIZE_KEY),
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
+		connectionLog: kept(storage, CONNECTION_LOG_KEY),
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),
 		notify(title, body) {

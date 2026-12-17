@@ -490,19 +490,19 @@ describe("the page's Engine over the secure socket", () => {
 	test("a bare 4401 close never counts as refused", async () => {
 		const fake = fakeDesktop("bare-4401");
 		const engine = engineFor(fake.origin);
-		expect(await engine.connect()).toEqual({ state: "unreachable" });
+		expect(await engine.connect()).toEqual({ state: "unreachable", cause: "closed", code: PHONE_CLOSE.refused });
 	});
 
 	test("an answer signed by another key than the pinned one is not connected", async () => {
 		const fake = fakeDesktop("pair", nacl.box.keyPair());
 		const engine = engineFor(fake.origin);
-		expect(await engine.connect()).toEqual({ state: "unreachable" });
+		expect(await engine.connect()).toEqual({ state: "unreachable", cause: "unreadable" });
 		await expect(engine.listRepositories()).rejects.toThrow("Not connected to Timber.");
 	});
 
 	test("a refusal signed by another key is not a refusal", async () => {
 		const fake = fakeDesktop("refused", nacl.box.keyPair());
-		expect(await engineFor(fake.origin).connect()).toEqual({ state: "unreachable" });
+		expect(await engineFor(fake.origin).connect()).toEqual({ state: "unreachable", cause: "unreadable" });
 	});
 
 	test("an old page's close with no answer is stale", async () => {
@@ -542,7 +542,7 @@ describe("the page's Engine over the secure socket", () => {
 		await engine.connect();
 		fake.sockets[0]!.close(PHONE_CLOSE.revoked);
 		await until(() => engine.connection().state !== "connected");
-		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false, cause: "closed", code: PHONE_CLOSE.revoked });
 	});
 
 	test("a phone let go for another one knows why", async () => {
@@ -551,7 +551,7 @@ describe("the page's Engine over the secure socket", () => {
 		await engine.connect();
 		fake.sockets[0]!.close(PHONE_CLOSE.replaced);
 		await until(() => engine.connection().state !== "connected");
-		expect(engine.connection()).toEqual({ state: "lost", replaced: true });
+		expect(engine.connection()).toEqual({ state: "lost", replaced: true, cause: "closed", code: PHONE_CLOSE.replaced });
 	});
 
 	test("a frame that does not open closes the socket and loses the connection", async () => {
@@ -560,7 +560,7 @@ describe("the page's Engine over the secure socket", () => {
 		await engine.connect();
 		fake.sockets[0]!.send(JSON.stringify({ n: 1, b: "AAAA" }));
 		await until(() => engine.connection().state !== "connected");
-		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false, cause: "unreadable" });
 		await expect(engine.listTerminals()).rejects.toThrow("Not connected to Timber.");
 	});
 
@@ -572,7 +572,7 @@ describe("the page's Engine over the secure socket", () => {
 		fake.sockets[0]!.terminate();
 		await expect(asked).rejects.toThrow();
 		await until(() => engine.connection().state !== "connected");
-		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false, cause: "closed", code: 1006 });
 		expect(await engine.connect()).toEqual({ state: "connected" });
 		expect(await engine.listTerminals()).toEqual(sessions as never);
 		engine.close();
@@ -584,9 +584,9 @@ describe("the page's Engine over the secure socket", () => {
 		const engine = engineFor(fake.origin);
 		const heard: Connection["state"][] = [];
 		engine.onChange(change => void heard.push(change.state));
-		expect(await engine.connect()).toEqual({ state: "unreachable" });
+		expect(await engine.connect()).toEqual({ state: "unreachable", cause: "unopened" });
 		// The engine itself says so, which the page's own tries again read (issue 867): it never stays "connecting".
-		expect(engine.connection()).toEqual({ state: "unreachable" });
+		expect(engine.connection()).toEqual({ state: "unreachable", cause: "unopened" });
 		expect(heard).toEqual(["connecting", "unreachable"]);
 	});
 
@@ -602,7 +602,7 @@ describe("the page's Engine over the secure socket", () => {
 		expect(connecting.seen.state).toBe("pending");
 		expect(engine.connection()).toEqual({ state: "connecting" });
 		clockOf(engine).advance(1);
-		expect(await connecting.promise).toEqual({ state: "unreachable" });
+		expect(await connecting.promise).toEqual({ state: "unreachable", cause: "unanswered" });
 		await until(() => fake.sockets[0]!.readyState === 3);
 		expect(fake.sockets[0]!.readyState).toBe(3);
 	});
@@ -967,8 +967,8 @@ describe("the events of issue 867 and the watchdog", () => {
 		expect(engine.connection()).toEqual({ state: "connected" });
 		// The check at the limit.
 		clock.advance(1);
-		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
-		expect(seen).toEqual([{ state: "lost", replaced: false }]);
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false, cause: "silent" });
+		expect(seen).toEqual([{ state: "lost", replaced: false, cause: "silent" }]);
 		await until(() => fake.sockets[0]!.readyState !== 1);
 		expect(fake.sockets[0]!.readyState).not.toBe(1);
 		engine.close();
@@ -991,7 +991,7 @@ describe("the events of issue 867 and the watchdog", () => {
 		clock.advance(99);
 		expect(engine.connection()).toEqual({ state: "connected" });
 		clock.advance(1);
-		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false, cause: "silent" });
 		engine.close();
 	});
 });

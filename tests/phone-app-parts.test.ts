@@ -20,7 +20,7 @@ describe("settling a connection", () => {
 		expect(settleStep({ state: "connected" }, false)).toBe("connected");
 		expect(settleStep({ state: "stale", build: "b" }, true)).toBe("stale");
 		expect(settleStep({ state: "busy" }, true)).toBe("failed");
-		expect(settleStep({ state: "unreachable" }, false)).toBe("failed");
+		expect(settleStep({ state: "unreachable", cause: "unopened" }, false)).toBe("failed");
 		expect(settleStep({ state: "lost", replaced: true }, false)).toBe("failed");
 	});
 

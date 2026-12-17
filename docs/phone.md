@@ -1066,6 +1066,54 @@ the page says it cannot reach Timber at the desktop's address and keeps the
 saved desktop. If the desktop answers but refuses the phone, the phone
 forgets the desktop, as described under Revoke and Re-pairing.
 
+## The connection log (issue 824)
+
+One status line cannot tell a dropped Wi-Fi, a Tailscale address that does
+not answer, and a refused pairing apart. The connection log lists what
+happened to the connection, newest first, so people can see why and paste it
+into a bug report.
+
+- **Where it opens.** A tap on the connection label ("Live", "Not
+  connected", "Demo"), which is a 44px button in every header that shows it.
+  Welcome and Confirm have no label, so they show a "Connection log" button
+  under their last button (beside it when turned sideways) once the log has
+  a line: that is where a refused or removed phone ends up. The log lies
+  over the screen it was opened from, so what was typed there stays. Back,
+  the phone's back gesture, or any change of screen closes it.
+- **A line.** The time, the event, and the reason. The events are connect,
+  lost, refused, revoked, and retry (a try to connect that did not get
+  through). The reasons tell apart: nothing answered at the address, the
+  address answered but Timber did not in time, an answer that did not open
+  with the pairing key, a close before the desktop said anything, a busy
+  desktop, no network on the phone, a close while the page was in front or
+  while it was in the back or had just come back (a locked phone hears the
+  close only once it is unlocked; not checked on a real phone), 50 seconds of silence, an undecryptable frame, a dead socket
+  found when the page came back, another tab taking over, a wrong or old
+  pairing code, no code on offer, a desktop that no longer knows the phone,
+  a removed phone, and a page of another version. A refusal counts as one
+  of the pairing code only before the pairing connection first got through. A close gives its close
+  code too, such as 1006.
+- **Repeats fold.** The same reason again counts on the newest line ("5
+  times, last ...") instead of adding one, so a desktop tried every 15
+  seconds for an hour does not push out the line that says how it was lost.
+  A try that starts adds nothing; only how it ended does.
+- **Kept on the phone only.** In the page's local storage
+  (`timber-phone-connection-log`), never sent to the desktop. It outlives the
+  saved desktop, so a removed phone can still read why. Two tabs add to one
+  log. In a private tab with no storage it lasts for the visit.
+- **A fixed number of lines.** The newest 100; older lines drop off.
+- **No keys or pairing codes.** A line holds only the id of a reason from a fixed
+  table (`REASONS` in src/phone/connection-log.ts) and a numeric close code,
+  never text: no key, token, pairing code, link, address, or desktop name,
+  and nothing the desktop said. The sentences are put in when it is shown or
+  copied. A saved line of any other shape is dropped when the log is read.
+- **Copy.** Puts the log on the clipboard as text: a title, the page's
+  build, whether the page came over plain http or over https through
+  Tailscale, then
+  one line each with its time in UTC, its event, and its reason. Where the
+  browser does not let the page copy, the text shows in a box to copy by
+  hand. Copy is off while the log is empty.
+
 ## The demo
 
 Welcome, the first screen while no desktop is saved, has a "Try the demo"

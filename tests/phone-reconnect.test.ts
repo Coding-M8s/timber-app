@@ -12,7 +12,7 @@ describe("when the page connects again by itself", () => {
 
 	test("a lost (not replaced), unreachable, or busy connection wants a try", () => {
 		expect(reconnectWish(input({ state: "lost", replaced: false }))).toBe("wants");
-		expect(reconnectWish(input({ state: "unreachable" }))).toBe("wants");
+		expect(reconnectWish(input({ state: "unreachable", cause: "unopened" }))).toBe("wants");
 		expect(reconnectWish(input({ state: "busy" }))).toBe("wants");
 	});
 
@@ -76,7 +76,7 @@ function page(initial: ReconnectInput["connection"] = { state: "lost", replaced:
 		now = to;
 	};
 	/** The last try ended without a connection. */
-	const failTry = async (result: ReconnectInput["connection"] = { state: "unreachable" }) => {
+	const failTry = async (result: ReconnectInput["connection"] = { state: "unreachable", cause: "unopened" }) => {
 		state.connection = result;
 		tries.at(-1)!.ended();
 		await new Promise(resolve => setTimeout(resolve, 0));
@@ -124,7 +124,7 @@ describe("the reconnector", () => {
 	});
 
 	test("online tries at once, and does not when no try is wanted", async () => {
-		const p = page({ state: "unreachable" });
+		const p = page({ state: "unreachable", cause: "unopened" });
 		p.reconnector.changed();
 		p.reconnector.online();
 		expect(p.tries).toHaveLength(1);

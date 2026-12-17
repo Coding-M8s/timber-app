@@ -29,7 +29,7 @@ const FIELDS = {
 	pullRequest: ["pr-title", "pr-body"],
 	startCommand: ["start-command"],
 	terminal: ["terminal-field", "xterm-helper-textarea"],
-	copyByHand: ["Selected text"],
+	copyByHand: ["copy-box"],
 	settings: ["dictation-seconds"],
 };
 
