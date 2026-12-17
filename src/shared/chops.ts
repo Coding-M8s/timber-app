@@ -1,4 +1,5 @@
 import { type NoDefaultAgent, describeMissingPick } from "./agent-lookup";
+import type { ChopArrangement } from "./chop-order";
 import type { FileChopSound } from "./chop-sounds";
 import { isSafeLine, isSafeText } from "./safe-text";
 import { type SoundChoice, defaultSoundChoice, readSoundChoice, sameSoundChoice, writeSoundChoice } from "./sound-setting";
@@ -439,6 +440,55 @@ export interface RunChopRequest {
 	 * text is approved (`approve`), edited or not.
 	 */
 	text?: string;
+	/**
+	 * The chop as the person saw it whole just before this run, as a phone
+	 * sends it. It runs only while it is still exactly this; otherwise
+	 * nothing starts, and the answer is `changed` with the chop as it is now.
+	 * Its text counts as `approve`, since the person saw it and chose to run it.
+	 * `newAgent` is the default agent the person was told a prompt that names
+	 * none would start; when another would start now, the answer is `changed` too.
+	 */
+	shown?: ShownChop & { newAgent?: string };
+}
+
+/** What of a chop decides what a run does: what a person must have seen of it. */
+export type ShownChop = Pick<Chop, "kind" | "text" | "agent">;
+
+/** What a run shows of a chop, and nothing else of it. */
+export function shownChop({ kind, text, agent }: ShownChop): ShownChop {
+	return { kind, text, agent };
+}
+
+/** The answer when the chop is no longer the one the person saw, or null when it is, or when the request says nothing of it. */
+export function changedSince(request: Pick<RunChopRequest, "shown">, chop: ListedChop): Extract<RunChopResult, { outcome: "changed" }> | null {
+	const { shown } = request;
+	if (shown === undefined || (shown.kind === chop.kind && shown.text === chop.text && shown.agent === chop.agent)) return null;
+	return { outcome: "changed", chop, message: `${chop.name} changed since it was shown. Nothing was started.` };
+}
+
+/** The answer when a prompt that names no agent would start another default agent than the one the person was told, or null. */
+export function changedAgent(request: Pick<RunChopRequest, "shown">, chop: ListedChop, agent: { name: string } | null): Extract<RunChopResult, { outcome: "changed" }> | null {
+	const told = request.shown?.newAgent;
+	if (told === undefined || agent === null || chop.agent !== null || agent.name === told) return null;
+	return { outcome: "changed", chop, message: `${chop.name} would start ${agent.name} now, not ${told}. Nothing was started.` };
+}
+
+/** Whether the person saw this text of a repository chop and agreed to run it. */
+export function approvesChop(request: Pick<RunChopRequest, "approve" | "shown">, chop: Pick<Chop, "text">): boolean {
+	return (request.shown?.text ?? request.approve) === chop.text;
+}
+
+/**
+ * What the app's settings say about a repository's chops, as a phone needs
+ * it to list them as the chops panel does and to say where a prompt goes.
+ */
+export interface ChopOptions {
+	/** "Use chops" in Settings, Chops. Off, no chop is offered or run. */
+	use: boolean;
+	/** The person's order and favorites for this repository (./chop-order.ts). */
+	arrangement: ChopArrangement;
+	/** The default agent, which a prompt chop that names none starts: its name, or why there is none. */
+	newAgent: { name: string; reason: null } | { name: null; reason: string };
 }
 
 /**
@@ -477,18 +527,22 @@ export function chopSessionProblem(request: Pick<RunChopRequest, "session">, cho
 }
 
 /**
- * The listed chop a run asks for and the text it runs, or why it cannot run:
- * no chop by that name, a session that does not fit it, or edited text it
- * does not take (`textToRun`).
+ * The listed chop a run asks for and the text it runs, or the answer when it
+ * cannot run: no chop by that name, one that is not what the person was shown
+ * (`changedSince`, first, so a changed kind is told as that), a session that
+ * does not fit it, or edited text it does not take (`textToRun`).
  */
-export function chopToRun(chops: readonly ListedChop[], request: RunChopRequest): { ok: true; chop: ListedChop; text: string } | { ok: false; message: string } {
+export function chopToRun(chops: readonly ListedChop[], request: RunChopRequest): { ok: true; chop: ListedChop; text: string } | { ok: false; answer: RunChopResult } {
+	const refused = (message: string) => ({ ok: false as const, answer: { outcome: "no-chop" as const, message } });
 	const chop = findListedChop(chops, request.chop);
-	if (chop === null) return { ok: false, message: `No chop called "${request.chop}" is in ${request.repository} now. Nothing was started.` };
+	if (chop === null) return refused(`No chop called "${request.chop}" is in ${request.repository} now. Nothing was started.`);
+	const changed = changedSince(request, chop);
+	if (changed !== null) return { ok: false, answer: changed };
 	const mismatch = chopSessionProblem(request, chop);
-	if (mismatch !== null) return { ok: false, message: mismatch };
+	if (mismatch !== null) return refused(mismatch);
 	// Text the person edited for this run replaces what is typed or sent, and nothing else: the approval is of the chop's own text.
 	const edited = textToRun(request, chop);
-	if (!edited.ok) return { ok: false, message: edited.message };
+	if (!edited.ok) return refused(edited.message);
 	return { ok: true, chop, text: edited.text };
 }
 
@@ -501,6 +555,8 @@ export type RunChopResult =
 	| Exclude<PasteResult, { outcome: "pasted" }>
 	/** A repository chop whose text was not approved. Nothing was started. `path` is the file it comes from. */
 	| { outcome: "needs-approval"; chop: ListedChop; path: string }
+	/** The chop is no longer what `shown` says. Nothing was started. */
+	| { outcome: "changed"; chop: ListedChop; message: string }
 	/** No chop has that name now, or `session` was given for a command chop. Nothing was started. */
 	| { outcome: "no-chop"; message: string }
 	| Exclude<OpenTerminalResult, { outcome: "opened" }>;

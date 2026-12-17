@@ -174,7 +174,7 @@ test("the demo watches nothing: watching a worktree resolves, and the live liste
 	const [repository] = await engine.listRepositories();
 	await expect(engine.watchWorktree({ repository: repository!.path, worktree: repository!.worktrees[0]!.path })).resolves.toBeUndefined();
 	await expect(engine.watchWorktree(null)).resolves.toBeUndefined();
-	for (const stop of [engine.onAgentsChanged(() => {}), engine.onPushChanged(() => {}), engine.onWorktreeEdited(() => {}), engine.onSidebarChanged(() => {}), engine.onPullRequestsChanged(() => {})]) expect(() => stop()).not.toThrow();
+	for (const stop of [engine.onAgentsChanged(() => {}), engine.onChopOptionsChanged(() => {}), engine.onChopsChanged(() => {}), engine.onPushChanged(() => {}), engine.onWorktreeEdited(() => {}), engine.onSidebarChanged(() => {}), engine.onPullRequestsChanged(() => {})]) expect(() => stop()).not.toThrow();
 });
 
 test("a change to the sidebar made in the demo is told to its listeners, as the desktop's main process would", async () => {

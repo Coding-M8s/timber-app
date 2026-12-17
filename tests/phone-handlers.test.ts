@@ -20,6 +20,8 @@ describe("the phone's handlers", () => {
 	const issuesAsked: unknown[] = [];
 	const sourcesAsked: Array<[string, unknown]> = [];
 	const filesAsked: Array<[string, unknown]> = [];
+	const chopsAsked: Array<[string, unknown]> = [];
+	let useChops = true;
 	const branches = [{ selector: "main", kind: "local" }, { selector: "feat", kind: "local" }, { selector: "origin/remote-only", kind: "remote" }] as const;
 	const sources: PhoneHandlerSources = {
 		listRepositories: async () => [listed],
@@ -62,6 +64,11 @@ describe("the phone's handlers", () => {
 			pullRequest: async request => (actionsAsked.push(["pr", request]), { outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "none", output: null } }),
 			headSubject: async request => (actionsAsked.push(["subject", request]), "Subject"),
 		},
+		chops: {
+			list: async request => (chopsAsked.push(["list", request]), { outcome: "not-listed", message: "none" }),
+			run: async request => (chopsAsked.push(["run", request]), { outcome: "no-chop", message: "none" }),
+		},
+		readChopOptions: async path => (chopsAsked.push(["options", path]), { use: useChops, arrangement: { favorites: [], rest: [] }, newAgent: { name: "Claude", reason: null } }),
 		sidebarTags: { setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }) },
 		readIssueTrackers: async path => (sourcesAsked.push(["trackers", path]), { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null }),
 		listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: [], truncated: false, sprint: null }),
@@ -82,6 +89,22 @@ describe("the phone's handlers", () => {
 		expect(await handlers.loadRepository("/home/someone/secret-project")).toBeNull();
 		expect(await handlers.loadRepository("/work")).toBeNull();
 		expect(loaded).toEqual([listed.path]);
+	});
+
+	test("chops are listed and run by the window's own functions, only for a listed repository, and none runs while Use chops is off (issue 916)", async () => {
+		const request = { repository: listed.path, worktree: listed.path, chop: "Test", cols: 80, rows: 24, shown: { kind: "command", text: "bun test", agent: null } } as const;
+		expect(await handlers.listChops({ repository: listed.path })).toEqual({ outcome: "not-listed", message: "none" });
+		expect(await handlers.readChopOptions(listed.path)).toMatchObject({ use: true });
+		expect(await handlers.readChopOptions("/elsewhere")).toBeNull();
+		expect(await handlers.runChop(request)).toEqual({ outcome: "no-chop", message: "none" });
+		expect(chopsAsked).toEqual([["list", { repository: listed.path }], ["options", listed.path], ["options", listed.path], ["run", request]]);
+		chopsAsked.length = 0;
+		expect(await handlers.runChop({ ...request, repository: "/elsewhere" })).toMatchObject({ outcome: "not-listed" });
+		expect(chopsAsked).toEqual([]);
+		useChops = false;
+		expect(await handlers.runChop(request)).toMatchObject({ outcome: "unsupported", message: expect.stringContaining("Use chops is off") });
+		expect(chopsAsked).toEqual([["options", listed.path]]);
+		useChops = true;
 	});
 
 	test("answer the window's own reads", async () => {

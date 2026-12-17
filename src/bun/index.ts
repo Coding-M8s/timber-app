@@ -31,6 +31,7 @@ import { createStatusHookFiles } from "./status-hook-files";
 import { STATUS_HOOK_NAME } from "../shared/status-hooks";
 import { createSavedForcePushes } from "./force-pushes";
 import { createChops } from "./chops";
+import { chopOptionsDiffer } from "../shared/chop-options";
 import { createSavedChopApprovals } from "./chop-approvals";
 import { createChopsWatcher } from "./chops-watcher";
 import { createFileChanges } from "./file-changes";
@@ -429,7 +430,12 @@ function heard(path: string): void {
 	refreshPolicy.changed(path);
 }
 // The chops file of each main checkout, and nothing else in it (see ./chops-watcher.ts). The window lists the chops again.
-const chopsWatcher = createChopsWatcher({ onChange: repository => tell(`a change to the chops of ${repository}`, () => rpc.send.chopsChanged({ repository })) });
+const chopsWatcher = createChopsWatcher({
+	onChange: repository => {
+		tell(`a change to the chops of ${repository}`, () => rpc.send.chopsChanged({ repository }));
+		tellPhone("chopsChanged", { repository });
+	},
+});
 
 /*
  * Fetching (see docs/architecture.md, "Fetching"). Every repository in the list is fetched in the background on the
@@ -925,7 +931,7 @@ const terminals = createTerminalSessions({
 	},
 });
 // The requests answered from these parts alone, as the engine contract suites check them (see ./engine-core.ts).
-const core = createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections });
+const core = createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences });
 // An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
 // No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
 const typedWatch = createTypedWatch({
@@ -1318,6 +1324,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listChops: ([request]) => chops.list(request),
 			// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
 			runChop: ([request]) => chops.run(request),
+			readChopOptions: ([repository]) => core.readChopOptions(repository),
 			listTerminals: () => core.listTerminals(),
 			// Answered once per run, so a reloaded window shows no sleeping chip twice. Each chip starts with openTerminal, when it is shown, which checks it.
 			takeSavedSessions: async () => {
@@ -1548,6 +1555,8 @@ function startPhoneBridgeNow(): void {
 			readSetupWait: path => readSetupWait(path),
 			worktrees: { ...worktrees, pullRequest: createdByPhone },
 			sidebarTags,
+			chops,
+			readChopOptions: repository => core.readChopOptions(repository),
 			readIssueTrackers: path => issueTrackers.read(path),
 			listIssues: request => issueLists.list(request),
 			searchIssues: request => issueSearch.search(request),
@@ -1653,6 +1662,11 @@ settings.onSaved(createSidebarChanges({
 	tellWindow: state => tell("a change of the sidebar", () => rpc.send.sidebarChanged(state)),
 	tellPhones: state => tellPhone("sidebarChanged", state),
 }));
+
+// How a phone lists or runs chops (issue 916): told whenever a save changed it. The window reads its own preferences.
+settings.onSaved((before, after) => {
+	if (chopOptionsDiffer(before, after)) tellPhone("chopOptionsChanged", {});
+});
 
 // A repository that left the list ends the watches of its worktrees (issue 867). Nothing while TIMBER_APP_REPOS names the list.
 settings.onSaved((before, after) => {

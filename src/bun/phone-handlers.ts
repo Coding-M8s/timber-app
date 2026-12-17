@@ -1,5 +1,6 @@
 import type { Engine } from "../shared/engine";
 import type { BranchSuggestion, OpenWorktreeRequest, Repository, Worktree, WorktreeCommandResult } from "../shared/model";
+import type { RunChopRequest, RunChopResult } from "../shared/chops";
 import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
@@ -7,6 +8,7 @@ import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/f
 import type { WorktreeFileRequest, WorktreeFileResult } from "../shared/worktree-files";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
+import type { Chops } from "./chops";
 import type { PhoneHandlers } from "./phone-bridge";
 import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
@@ -21,7 +23,7 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
+export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -54,6 +56,8 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	textSearch: Pick<WorktreeTextSearch, "search">;
 	/** The window's own new worktree, open, rebase, pull request, and head subject (see ./worktree-commands.ts). */
 	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "pullRequest" | "headSubject">;
+	/** The window's own chops: the list, and running one (see ./chops.ts). */
+	chops: Pick<Chops, "list" | "run">;
 	/** The window's own tag for a worktree (see ./sidebar-tags.ts). */
 	sidebarTags: Pick<SidebarTagStore, "setWorktreeTag">;
 }
@@ -107,6 +111,14 @@ async function listedStamp(sources: Pick<PhoneHandlerSources, "files" | "find">,
 	if (!listed.ok) return "not-listed";
 	const stamp = await sources.files.stamp(request);
 	return stamp.startsWith("outside:") ? "outside" : stamp;
+}
+
+/** Runs a chop unless "Use chops" is off, which the window's own store refuses before it asks. */
+async function runChopInUse(sources: PhoneHandlerSources, request: RunChopRequest): Promise<RunChopResult> {
+	if (!await sources.includes(request.repository)) return { outcome: "not-listed", message: `${notListed(request.repository)} Nothing was started.` };
+	const settings = await sources.readChopOptions(request.repository);
+	if (settings?.use !== true) return { outcome: "unsupported", message: "Use chops is off in Settings, Chops on the desktop. Nothing was started." };
+	return sources.chops.run(request);
 }
 
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
@@ -180,5 +192,9 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		searchIssues: async request => await sources.includes(request.repository) ? sources.searchIssues(request) : { ok: false, unsupported: false, message: notListed(request.repository) },
 		listBranches: async repository => await sources.includes(repository) ? sources.readBranches(repository) : null,
 		openWorktree: request => openListedBranch(sources, request),
+		// Issue 916. The chops refuse a repository or worktree that is not listed, and run a chop only while it is still the one the phone showed.
+		listChops: request => sources.chops.list(request),
+		readChopOptions: async repository => await sources.includes(repository) ? sources.readChopOptions(repository) : null,
+		runChop: request => runChopInUse(sources, request),
 	};
 }

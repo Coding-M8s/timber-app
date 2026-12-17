@@ -278,6 +278,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		reportUnsavedFiles: () => {},
 		listChops: async () => ({ outcome: "listed", file: { state: "missing" }, path: "/work/app/.timber/chops.json", chops: [], overridden: [] }),
 		onChopsChanged: () => () => {},
+		readChopOptions: async () => null,
 		runChop: async () => ({ outcome: "no-chop", message: "No chops here." }),
 		readPullSetting: async () => ({ ask: true, skip: [] }),
 		readShowIgnoredFiles: async () => false,

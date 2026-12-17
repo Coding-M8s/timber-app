@@ -195,6 +195,27 @@ describe.skipIf(windows)("reading a worktree's chops from real repositories", ()
 			}
 		});
 
+		test("a chop as shown runs only while it is still that, and what was shown counts as the approval (issue 916)", async () => {
+			personal = [{ name: "Mine", kind: "command", text: "make", description: "", agent: null, repository: null, sound: null }, { name: "Ask", kind: "prompt", text: "Write tests", description: "", agent: null, repository: null, sound: null }];
+			const { runner, opened, approvals } = setUp();
+			const test = { kind: "command", text: "bun test", agent: null } as const;
+			expect(await runner.run({ ...request, chop: "Test", shown: { ...test, text: "bun test --old" } })).toMatchObject({ outcome: "changed", chop: { name: "Test", text: "bun test" } });
+			// A personal chop, which never asks for approval, is held to what was shown too: its text, its kind, and its agent.
+			expect(await runner.run({ ...request, chop: "Mine", shown: { ...test, text: "make old" } })).toMatchObject({ outcome: "changed", chop: { text: "make" } });
+			expect(await runner.run({ ...request, chop: "Mine", shown: { kind: "prompt", text: "make", agent: null } })).toMatchObject({ outcome: "changed" });
+			expect(await runner.run({ ...request, chop: "Ask", shown: { kind: "prompt", text: "Write tests", agent: "Codex" } })).toMatchObject({ outcome: "changed", chop: { agent: null } });
+			// A prompt that became a command is told as changed, not as a session that does not fit.
+			expect(await runner.run({ ...request, chop: "Mine", session: "s1", shown: { kind: "prompt", text: "make", agent: null } })).toMatchObject({ outcome: "changed", chop: { kind: "command" } });
+			// The default agent the person was told is held to as well.
+			expect(await runner.run({ ...request, chop: "Ask", shown: { kind: "prompt", text: "Write tests", agent: null, newAgent: "Somebody else" } })).toMatchObject({ outcome: "changed", message: expect.stringContaining("not Somebody else") });
+			expect(opened).toEqual([]);
+			expect(approvals()).toEqual({});
+			await runner.run({ ...request, chop: "Test", shown: test });
+			await runner.run({ ...request, chop: "Mine", shown: { ...test, text: "make" } });
+			expect(opened.map(run => run.chop)).toEqual([{ kind: "command", name: "Test", text: "bun test" }, { kind: "command", name: "Mine", text: "make" }]);
+			expect(approvals()[primary]).toEqual([chopDigest({ kind: "command", text: "bun test" })]);
+		});
+
 		test("text edited for one run is typed or sent in place of the chop's, and the approval is still of the chop's own text", async () => {
 			personal = [{ name: "Ask", kind: "prompt", text: "Write tests", description: "", agent: "Codex", repository: null, sound: null }];
 			const { runner, opened, prompts, approvals } = setUp();

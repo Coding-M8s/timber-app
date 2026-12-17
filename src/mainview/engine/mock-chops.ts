@@ -1,6 +1,6 @@
 import {
 	CHOPS_FILE, type ChopApprovals, type ChopList, type ChopsFileState, type Chop, type PersonalChop, type RunChopRequest, type RunChopResult,
-	chopDigestInput, chopSessionProblem, chopToRun, findListedChop, isChopApproved, listedChops, mergeChops, noPromptAgent, parseChopsFile, withChopApproval,
+	approvesChop, changedAgent, chopDigestInput, chopSessionProblem, chopToRun, findListedChop, isChopApproved, listedChops, mergeChops, noPromptAgent, parseChopsFile, withChopApproval,
 } from "../../shared/chops";
 import { type AgentSetting, findAgent } from "../../shared/agent";
 import { type AgentLocation, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
@@ -86,14 +86,16 @@ export function chopAgent(chop: Chop, request: Pick<RunChopRequest, "session">, 
 async function startChop(state: ChopsState, request: RunChopRequest, listed: ChopList, terminals: ChopTerminals, agents: readonly AgentSetting[], locations: readonly AgentLocation[], pick: string | null): Promise<RunChopResult> {
 	if (listed.outcome !== "listed") return { outcome: listed.outcome === "not-listed" ? "not-listed" : "failed", message: listed.message };
 	const picked = chopToRun(listedChops(listed), request);
-	if (!picked.ok) return { outcome: "no-chop", message: picked.message };
+	if (!picked.ok) return structuredClone(picked.answer);
 	const { chop } = picked;
 	const agent = chopAgent(chop, request, agents, locations, pick);
 	if (!agent.ok) return { outcome: "not-configured", message: agent.message };
+	const changed = changedAgent(request, chop, agent.agent);
+	if (changed !== null) return structuredClone(changed);
 	// The browser has no SHA-256 to call at once; the digest input stands in, in memory only.
 	const digest = chopDigestInput(chop);
 	if (!isChopApproved(state.approvals, request.repository, chop, digest)) {
-		if (request.approve !== chop.text) return { outcome: "needs-approval", chop: structuredClone(chop), path: listed.path };
+		if (!approvesChop(request, chop)) return { outcome: "needs-approval", chop: structuredClone(chop), path: listed.path };
 		state.approvals = withChopApproval(state.approvals, request.repository, digest);
 	}
 	return openChop(request, chop, picked.text, agent.agent, terminals);

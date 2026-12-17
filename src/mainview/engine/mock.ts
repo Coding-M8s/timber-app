@@ -96,6 +96,7 @@ import { createMockPortAddresses } from "./mock-port-addresses";
 import { createMockSidebarTags } from "./mock-sidebar-tags";
 import { type SidebarState, sameSidebarState } from "../../shared/sidebar-state";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
+import { chopOptionsOf } from "../../shared/chop-options";
 import type { ChopList } from "../../shared/chops";
 import type { WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { ShownFileNews, ShownFileWatch } from "../../shared/shown-files";
@@ -2289,6 +2290,10 @@ export function createMockEngine(
 		changeWorktreeFolder,
 		async listChops(request) {
 			return listMockChops(request.repository);
+		},
+		async readChopOptions(repository) {
+			if (!current.some(candidate => candidate.path === repository)) return null;
+			return chopOptionsOf(preferences, repository, preferences.agents, await terminals.locateAgents(), pickOf(repositoryAgents, repository));
 		},
 		async runChop(request) {
 			// The pretend terminals check the worktree is listed, with its folder there, as the main process does.
