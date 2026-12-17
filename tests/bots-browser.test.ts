@@ -273,6 +273,17 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 			await showTheme(theme);
 			const failure = await page.evaluate<Record<string, number>>(CONTRAST(`{ failure: '.slack-connect-failure' }`));
 			expect({ theme, readable: failure.failure! >= 4.5 }).toEqual({ theme, readable: true });
+			// The failure is red, the theme's error color, over the dialog note's own color (issue 962).
+			const colors = await page.evaluate<{ failure: string; error: string }>(`(() => {
+				const failure = document.querySelector(".slack-connect-failure");
+				const probe = document.createElement("span");
+				probe.style.color = "var(--error)";
+				failure.parentElement.append(probe);
+				const error = getComputedStyle(probe).color;
+				probe.remove();
+				return { failure: getComputedStyle(failure).color, error };
+			})()`);
+			expect({ theme, color: colors.failure }).toEqual({ theme, color: colors.error });
 		}
 	}, 30_000);
 });

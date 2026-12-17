@@ -37,9 +37,9 @@ interface OperationDialogProps {
 	reserveLabels?: readonly string[];
 	/**
 	 * Set for a dialog that keeps one height across its steps or modes, so its
-	 * footer never moves: "steady" and a class of its own that sets
-	 * `--steady-height` in styles.css. The fields scroll when taller, and the
-	 * header and footer stay.
+	 * footer never moves: "steady" (`.dialog.steady` in OperationDialog.css)
+	 * and a class of its own that sets `--steady-height`. The fields scroll
+	 * when taller, and the header and footer stay.
 	 */
 	className?: string;
 	/** Beside the progress bar while the command runs, for example "Creating the worktree". */
@@ -141,7 +141,7 @@ const RUNNING_LABEL = "Running";
 /**
  * The `data-reserve` of a button that can show any of `labels`: each label
  * once, one per line, in a fixed order, so it is the same at every step.
- * styles.css makes the button as wide as the widest line.
+ * controls.css makes the button as wide as the widest line.
  */
 export function reservedLabels(labels: readonly string[]): string {
 	return [...new Set(labels)].sort().join("\n");

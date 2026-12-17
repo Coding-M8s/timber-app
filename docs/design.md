@@ -4835,9 +4835,14 @@ component's file to the `@import` list in `src/mainview/styles.css`, with
 equal specificity, as a later rule does. The file itself declares no layer
 and imports nothing; it takes its layer from that line. `styles.css` keeps
 only the layer order, that list, the tokens (the fonts on `:root`), and the
-resets in the `reset` layer, below every component. The rules that have no
-file of their own yet wait in its `components` block, in their old order,
-until their area moves out (issue 931).
+resets in the `reset` layer, below every component. The shared controls,
+which no one component owns (buttons, the filter box, fields and checkboxes,
+the progress bar, a path, the error note), live in `src/mainview/controls.css`;
+the frame every dialog shares lives in `components/Dialogs.css`, and what
+OperationDialog adds to it in `components/OperationDialog.css`. A rule of
+another part that changes a shared control stays in that part's file. The
+rules that have no file of their own yet wait in its `components` block, in
+their old order, until their area moves out (issue 931).
 
 A rule outside the layers beats every rule inside them, whatever its
 specificity, so every rule in the desktop's stylesheets sits in a layer.
