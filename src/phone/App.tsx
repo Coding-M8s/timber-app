@@ -6,6 +6,7 @@ import { messageOf } from "../shared/error-message";
 import { withWaitingOrder } from "../mainview/waiting";
 import { THEME_STYLE_ID } from "../shared/theme";
 import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
+import { type WorktreeColors, readWorktreeColors } from "./worktree-colors";
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
 import { type Folds, changedFolds, openFolded, readFolded, toggleFolded } from "./folded";
@@ -137,14 +138,29 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
 	useBadge(platform, push, phone.workspace.sessions, phone.connection.state === "connected", phone.demoActive);
 	const home = useHomeScreen(platform, () => engineOf(phone), desktopConnected(phone));
-	const appearance = useAppearance(platform, hasHeader(phone.screen.name));
+	const { appearance, colors } = usePhoneLooks(platform, hasHeader(phone.screen.name));
 	const log = useConnectionLog(phone.log, phone.screen);
 	return (
 		<ConnectionLogContext value={log}>
-			{screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, push, home, looked })}
+			{screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance, colors, push, home, looked })}
 			{log.shown && <ConnectionLogScreen lines={log.lines} build={build} protocol={location.protocol} clipboard={platform.clipboard} onClose={log.close} />}
 		</ConnectionLogContext>
 	);
+}
+
+/** The theme and the Worktree colors (issue 912), both kept on this phone only. */
+function usePhoneLooks(platform: PhonePlatform, header: boolean) {
+	return { appearance: useAppearance(platform, header), colors: useWorktreeColors(platform) };
+}
+
+/** How the Workspace list draws tags and header colors (issue 912), kept through the platform. It is this phone's own: nothing is sent to the desktop. */
+function useWorktreeColors(platform: PhonePlatform) {
+	const [colors, setColors] = useState<WorktreeColors>(() => readWorktreeColors(platform.worktreeColors.get()));
+	const change = useCallback((next: WorktreeColors) => {
+		platform.worktreeColors.set(next);
+		setColors(next);
+	}, [platform]);
+	return { colors, change };
 }
 
 /**
@@ -815,6 +831,7 @@ interface ScreenView {
 	openLink: OpenLink;
 	startDemo: () => Promise<void>;
 	appearance: { appearance: PhoneAppearance; change: () => void };
+	colors: { colors: WorktreeColors; change: (colors: WorktreeColors) => void };
 	push: PushView | null;
 	home: HomeView | null;
 	/** The page has looked for a tapped notification since it opened. */
@@ -842,11 +859,13 @@ function deeperScreen(view: ScreenView, screen: Screen) {
 }
 
 /** The phone's Settings screen. Disconnect forgets the desktop, or leaves the demo. */
-function settingsScreen({ phone, platform, push }: ScreenView) {
+function settingsScreen({ phone, platform, push, colors }: ScreenView) {
 	return (
 		<SettingsScreen
 			status={statusOf(phone)}
 			push={push}
+			colors={colors.colors}
+			onChangeColors={colors.change}
 			dictation={platform.dictation}
 			onBack={() => phone.setScreen({ name: "workspace" })}
 			onDisconnect={() => {
@@ -1001,7 +1020,7 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 	phone.setScreen({ name: "welcome", reason: null });
 }
 
-function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance, home }: ScreenView) {
+function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance, colors, home }: ScreenView) {
 	const { workspace, connection, setScreen, reveal, setReveal } = phone;
 	const status = statusOf(phone);
 	const engine = engineOf(phone);
@@ -1073,6 +1092,7 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 			appearance={appearance.appearance}
 			onChangeAppearance={appearance.change}
 			home={home}
+			colors={colors.colors}
 		/>
 	);
 }

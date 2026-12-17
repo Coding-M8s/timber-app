@@ -91,6 +91,7 @@ const answers: Record<string, unknown> = {
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
 	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
 	watchWorktree: null,
+	setHeaderColor: { outcome: "saved", tags: { worktrees: {}, repositories: {}, groups: {} } },
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -356,6 +357,25 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.fetchNow("/work/sample")).toEqual({ outcome: "not-listed", message: "none" });
 		expect(asked).toEqual(["/work/sample", undefined, undefined, "/work/sample"]);
 		engine.close();
+	});
+
+	test("a header color goes over the socket as one record of the target and the color (issue 912)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		expect(await engine.setHeaderColor({ kind: "group", id: "g-1" }, null)).toMatchObject({ outcome: "saved" });
+		expect(await engine.setHeaderColor({ kind: "repository", path: "/work/sample" }, "#0a1b2c")).toMatchObject({ outcome: "saved" });
+		expect(asked).toEqual([{ target: { kind: "group", id: "g-1" }, color: null }, { target: { kind: "repository", path: "/work/sample" }, color: "#0a1b2c" }]);
+		engine.close();
+
+		// A tag or a color is a quick save: it waits for timeoutMs, not writeTimeoutMs, then says it may still have run.
+		const slowDesktop = fakeDesktop("pair", desktop, true);
+		const slow = engineFor(slowDesktop.origin, { timeoutMs: 100, writeTimeoutMs: 50_000 });
+		await slow.connect();
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.setHeaderColor({ kind: "group", id: "g-1" }, 1));
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.setWorktreeTag({ repository: "/r", worktree: "/w", tag: "work" }));
+		slow.close();
 	});
 
 	test("the pull request comments go over the socket with the repository and worktree asked", async () => {

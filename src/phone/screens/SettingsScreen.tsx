@@ -3,6 +3,8 @@ import type { BrowserDictation } from "../platform";
 import type { PushView } from "../push-state";
 import { useKeepPlace } from "../use-keep-place";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
+import type { WorktreeColors } from "../worktree-colors";
+import { ColorsRow } from "./ColorsRow";
 import { DictationRows } from "./DictationRows";
 import { PushRow } from "./PushRow";
 
@@ -12,14 +14,17 @@ export interface SettingsScreenProps {
 	push: PushView | null;
 	/** The phone's dictation (issue 461): its rows show where it is available. Absent means none. */
 	dictation?: BrowserDictation | undefined;
+	/** How the Workspace list draws tags and header colors (issue 912), and its change. */
+	colors: WorktreeColors;
+	onChangeColors: (colors: WorktreeColors) => void;
 	onBack: () => void;
 	onDisconnect: () => void;
 }
 
 /**
- * The phone's Settings screen (issue 808): Notify this phone, the only place notifications are turned on, the dictation settings, and Disconnect.
+ * The phone's Settings screen (issue 808): Notify this phone, the only place notifications are turned on, the worktree colors (issue 912), the dictation settings, and Disconnect.
  */
-export function SettingsScreen({ status, push, dictation, onBack, onDisconnect }: SettingsScreenProps) {
+export function SettingsScreen({ status, push, dictation, colors, onChangeColors, onBack, onDisconnect }: SettingsScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeepPlace(scroller);
 	return (
@@ -33,6 +38,7 @@ export function SettingsScreen({ status, push, dictation, onBack, onDisconnect }
 			</header>
 			<div ref={scroller} className="scroller settings-rows">
 				{push !== null && <PushRow row={push.row} busy={push.busy} error={push.error} onToggle={push.onToggle} />}
+				<ColorsRow colors={colors} onChange={onChangeColors} />
 				<DictationRows dictation={dictation} />
 				<section className="push-row">
 					<div className="push-line">

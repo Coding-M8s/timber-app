@@ -13102,7 +13102,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   phone's back gesture close it, unless something runs in it.
   `listStartableAgents`, `listSessionStarts`, `readSetupWait`, and
   `readHeadSubject` are reads; `newWorktree`, `setWorktreeTag`, `openTerminal`,
-  `rebaseWorktree`, and `createPullRequest` are writes. Their `params` are
+  `rebaseWorktree`, and `createPullRequest` are writes, and so is
+  `setHeaderColor` (issue 912, one record of the target and the color,
+  `readHeaderColorParams`). Their `params` are
   the readers of `src/shared/phone/action-params.ts`, which accept exactly one
   shape of each request: every field a phone never fills is fixed (`base`,
   `onto`, `reviewers`, a terminal's size), and a key not named there is
@@ -13110,8 +13112,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `openTerminal` takes a shell, or one of `agent`, `multiplexer`, `command`
   (a typed command, see "A typed command"), `timberWorktreeSetup`, or
   `workflowAgent` (issue 918), and never `arenaAttempt`. `phoneHandlers` passes
-  each call to the window's own function, and refuses `setWorktreeTag` for a
-  repository not listed. `listStartableAgents` and `readSetupWait` share one
+  each call to the window's own function, and refuses `setWorktreeTag` and
+  `setHeaderColor` for a repository not listed. `listStartableAgents` and `readSetupWait` share one
   implementation with the window's handlers, and answer names and a boolean
   rule, never a command, a path, or a setting. The page's pure plan is
   `src/phone/action-plan.ts` (`runNewWorktree`, `runRebase`, `runPullRequest`),

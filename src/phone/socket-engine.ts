@@ -409,7 +409,9 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		updateIssue: (repository, key, update) => write("updateIssue", { repository, key, update }) as ReturnType<PhoneEngine["updateIssue"]>,
 		listBranches: repository => call("listBranches", repository, readTimeoutMs) as ReturnType<PhoneEngine["listBranches"]>,
 		openWorktree: request => write("openWorktree", request) as ReturnType<PhoneEngine["openWorktree"]>,
-		setWorktreeTag: request => write("setWorktreeTag", request) as ReturnType<PhoneEngine["setWorktreeTag"]>,
+		// A tag or a color is a quick save, and its sheet cannot be closed while it waits: it waits as a read does, not as long as a commit.
+		setWorktreeTag: request => write("setWorktreeTag", request, timeoutMs) as ReturnType<PhoneEngine["setWorktreeTag"]>,
+		setHeaderColor: (target, color) => write("setHeaderColor", { target, color }, timeoutMs) as ReturnType<PhoneEngine["setHeaderColor"]>,
 		openTerminal: request => write("openTerminal", request) as ReturnType<PhoneEngine["openTerminal"]>,
 		// Issue 813: a close takes about 2 seconds, so it waits a short while, not a Pull's; no answer says it may have run.
 		closeTerminal: id => write("closeTerminal", id, timeoutMs) as ReturnType<PhoneEngine["closeTerminal"]>,

@@ -61,7 +61,7 @@ export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "l
 	/** The window's own chops: the list, and running one (see ./chops.ts). */
 	chops: Pick<Chops, "list" | "run">;
 	/** The window's own tag for a worktree (see ./sidebar-tags.ts). */
-	sidebarTags: Pick<SidebarTagStore, "setWorktreeTag">;
+	sidebarTags: Pick<SidebarTagStore, "setWorktreeTag" | "setHeaderColor">;
 }
 
 /** The worktrees of a repository in the app's list as Timber lists them now, or none for any other path, which is never read. */
@@ -189,6 +189,8 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		readHeadSubject: request => sources.worktrees.headSubject(request),
 		newWorktree: request => sources.worktrees.create(request),
 		setWorktreeTag: async request => await sources.includes(request.repository) ? sources.sidebarTags.setWorktreeTag(request) : { outcome: "unknown" },
+		// Issue 912: a repository not in the app's list answers `unknown` without asking the source. A group goes to the source, which answers `unknown` itself for an id it does not have.
+		setHeaderColor: async ({ target, color }) => target.kind === "repository" && !await sources.includes(target.path) ? { outcome: "unknown" } : sources.sidebarTags.setHeaderColor(target, color),
 		openTerminal: request => sources.terminals.open(request),
 		// Issue 813: the window's own close. An id that is gone is a no-op.
 		closeTerminal: id => sources.terminals.close(id),

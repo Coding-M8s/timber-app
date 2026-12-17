@@ -16,8 +16,12 @@ import { LIST_PLACES, useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { usePull } from "../use-pull";
 import { useSyncActions } from "../use-sync-actions";
-import { type PhoneAppearance, appearanceLabel } from "../appearance";
+import { type PhoneAppearance, appearanceLabel, appearanceTheme } from "../appearance";
+import { useMedia } from "../use-media";
+import { usePressedPart } from "../use-pressed-part";
+import type { WorktreeColors } from "../worktree-colors";
 import { ConnectionStatus, GearIcon, PullStrip, type Status, SunIcon, logo } from "./parts";
+import { ColorSheetHost } from "./ColorSheet";
 import { SyncSheet } from "./SyncSheet";
 import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
 
@@ -69,6 +73,8 @@ export interface WorkspaceScreenProps {
 	onChangeAppearance: () => void;
 	/** The hint about adding Timber to the home screen (issue 860), or null where it does not apply or was closed. */
 	home?: HomeView | null;
+	/** How the list draws tags and header colors, as chosen on the Settings screen (issue 912). */
+	colors: WorktreeColors;
 }
 
 /** The hint, and what its buttons do. */
@@ -79,7 +85,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, spot, appearance, onChangeAppearance, home = null } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -93,7 +99,10 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 		}).finally(() => setFetchAsked(before => new Set([...before].filter(each => each !== path))));
 	};
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
-	const { pull, touch } = usePull(scroller, onRefresh);
+	const { pull, touch, cancel: cancelPull } = usePull(scroller, onRefresh);
+	// A press and hold on a row or header opens the sheet for its tag or color (issue 912). The rest of that touch must not pull the list.
+	const pressed = usePressedPart(scroller, repositories, groups, cancelPull);
+	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 	// A tag, a group, or a repository told by the desktop changes the rows above the view: the row at the top stays there.
 	useSpot(scroller, spot ?? null, repositories !== null, LIST_PLACES);
 	const note = useHoldPlace(scroller);
@@ -124,7 +133,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				</button>
 				<ConnectionStatus status={status} />
 			</header>
-			<div ref={scroller} className="scroller workspace-list" {...touch}>
+			<div ref={scroller} className="scroller workspace-list" data-colors={colors} {...touch}>
 				<PullStrip refreshing={refreshing} pull={pull} />
 				<AgentsSummaryLine summary={summary} connected={connected} onOpen={onOpen} onMarkAllRead={() => {
 					for (const id of summary?.unread ?? []) engine?.seeTerminal(id);
@@ -135,10 +144,11 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} folded={folded} onToggleFold={onToggleFold}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} onPress={pressed.open} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} folded={folded} onToggleFold={onToggleFold}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 			</div>
+			<ColorSheetHost part={pressed.part} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} onClose={pressed.close} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 		</main>
 	);

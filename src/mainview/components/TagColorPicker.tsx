@@ -19,7 +19,7 @@ import {
 	squareBackground,
 	stepSv,
 } from "../color-picker-format";
-import { TagSwatch } from "./TagField";
+import { TagSwatch } from "./TagSwatch";
 
 interface ColorPickerProps {
 	value: CustomTagColor;

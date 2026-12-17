@@ -16,6 +16,7 @@ import { PushSheetHost, WorkspaceScreen } from "../src/phone/screens/WorkspaceSc
 import { WorktreeScreen } from "../src/phone/screens/WorktreeScreen";
 import { emptyGroups } from "../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
+import { withMatchMedia } from "./support/match-media";
 
 /**
  * The Commit screen and the Changes tab as they first draw, in Bun, so the
@@ -136,7 +137,7 @@ describe("the Changes tab and the worktree", () => {
 		const row = (status: "connected" | "not-connected") =>
 			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWaiting={ignore} onNewWorktree={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
 		const all = (status: "connected" | "not-connected") =>
-			renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} />).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
+			withMatchMedia(() => renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" />)).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
 		for (const button of [row("not-connected"), all("not-connected")]) {
 			expect(button).toContain('aria-disabled="true"');
 			expect(button).toContain('title="Not connected to Timber, so nothing can be marked read."');
@@ -201,12 +202,12 @@ describe("the Changes tab and the worktree", () => {
 });
 
 describe("the Workspace list's screen and Push sheet", () => {
-	const listProps = { repositories: sampleRepositories, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, groups: emptyGroups(), engine, waitingOrder: [], problem: null, status: "connected" as const, notice: [], refreshing: false, appearance: "light" as const };
+	const listProps = { repositories: sampleRepositories, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, groups: emptyGroups(), engine, waitingOrder: [], problem: null, status: "connected" as const, notice: [], refreshing: false, appearance: "light" as const, colors: "full" as const };
 
 	test("draws a row for every worktree, the repository's header with Fetch, and no sheet until a box is pressed", () => {
-		const markup = renderToStaticMarkup(
+		const markup = withMatchMedia(() => renderToStaticMarkup(
 			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
-		);
+		));
 		expect(markup).toContain('data-screen="workspace"');
 		expect(markup).toContain(`data-fetch="${repository.path}"`);
 		expect(markup.match(/data-worktree="/g)).toHaveLength(sampleRepositories.reduce((total, each) => total + each.worktrees.length, 0));
@@ -215,7 +216,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("Notify this phone in Settings is a switch where it can work, and a reason and steps where it cannot", () => {
 		const row = (push: PushView | null) => {
-			const markup = renderToStaticMarkup(<SettingsScreen status="connected" push={push} onBack={ignore} onDisconnect={ignore} />);
+			const markup = renderToStaticMarkup(<SettingsScreen status="connected" push={push} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
 			return /<section class="push-row" data-push.*?<\/section>/.exec(markup)?.[0] ?? null;
 		};
 		const view = (shown: PushRow, change: Partial<PushView> = {}): PushView => ({ row: shown, busy: false, error: null, onToggle: ignore, ...change });
@@ -247,9 +248,9 @@ describe("the Workspace list's screen and Push sheet", () => {
 	});
 
 	test("Workspace has the Settings gear, no notification row and no footer, and neither Disconnect nor the dictation rows", () => {
-		const markup = renderToStaticMarkup(
+		const markup = withMatchMedia(() => renderToStaticMarkup(
 			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
-		);
+		));
 		expect(markup).toContain('class="settings-open" aria-label="Settings"');
 		expect(markup).toContain('data-open="settings"');
 		expect(markup).not.toContain("data-push");
@@ -261,7 +262,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 	});
 
 	test("Settings always has the Notify this phone row and Disconnect, and no Not now; the demo has no row", () => {
-		const settings = (push: PushView | null) => renderToStaticMarkup(<SettingsScreen status="connected" push={push} onBack={ignore} onDisconnect={ignore} />);
+		const settings = (push: PushView | null) => renderToStaticMarkup(<SettingsScreen status="connected" push={push} colors="full" onChangeColors={ignore} onBack={ignore} onDisconnect={ignore} />);
 		const view = (row: PushRow): PushView => ({ row, busy: false, error: null, onToggle: ignore });
 		const rows: PushRow[] = [{ kind: "unavailable", reason: "Why not.", steps: ["First."] }, { kind: "desktop-off", reason: "Turn it on there.", steps: [] }, { kind: "switch", on: true, ready: true }, { kind: "switch", on: false, ready: false }];
 		for (const row of rows) {

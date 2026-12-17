@@ -15,7 +15,7 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
  * repositories, with a few sample sessions open. It is held in memory only,
  * so no socket is opened and nothing is saved (see docs/phone.md). It is
  * imported when the demo starts, so the page a phone loads from a desktop does
- * not carry it until then.
+ * not carry it until then. It has the browser build's sample tags and header colors, so Worktree colors show.
  *
  * It answers as the whole mock engine, typed as the phone's `PhoneEngine`, so
  * a later phone issue that adds an Engine call to PHONE_METHODS needs no
@@ -25,8 +25,9 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
  * from the mock engine's own read, output, and sizes.
  */
 export async function createDemoEngine(): Promise<PhoneEngine> {
-	const [{ createMockEngine, sampleRepositories }, { conflictedSample, modifiedSample }] = await Promise.all([import("../mainview/engine/mock"), import("../mainview/engine/mock-file-changes")]);
-	const engine = createMockEngine(sampleRepositories);
+	const [{ browserSampleTags, createMockEngine, sampleRepositories }, { conflictedSample, modifiedSample }] = await Promise.all([import("../mainview/engine/mock"), import("../mainview/engine/mock-file-changes")]);
+	// The browser build's own tags, a colored header, and a colored group (issue 912), so the demo shows the list in color.
+	const engine = createMockEngine(sampleRepositories, undefined, { sidebar: browserSampleTags });
 	// One worktree is in the middle of a merge with a conflict, for its Changes tab (issue 817).
 	engine.setFileChanges(DEMO_CONFLICT_WORKTREE, [conflictedSample("src/limits.ts"), modifiedSample("src/headers.ts")]);
 	engine.setOperation(DEMO_CONFLICT_WORKTREE, "merge");

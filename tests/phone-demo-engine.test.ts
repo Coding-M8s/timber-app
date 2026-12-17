@@ -183,7 +183,8 @@ test("a change to the sidebar made in the demo is told to its listeners, as the 
 	engine.onSidebarChanged(state => heard.push(state));
 	const whole = engine as unknown as Pick<Engine, "setHeaderColor">;
 	const [repository] = await engine.listRepositories();
-	await whole.setHeaderColor({ kind: "repository", path: repository!.path }, 3);
+	// The sample timber header is color 3 already, so another color is a change.
+	await whole.setHeaderColor({ kind: "repository", path: repository!.path }, 2);
 	expect(heard).toHaveLength(1);
 });
 
@@ -231,4 +232,24 @@ test("the demo edits its own pretend files, and refuses a save over a text it di
 	expect((await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest("other") })).outcome).toBe("changed");
 	expect(await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest(file!.text) })).toEqual({ outcome: "saved", path: file!.path });
 	expect(await engine.readWorktreeFile(request)).toMatchObject({ content: { text: "mine\n" } });
+});
+
+test("the demo has the browser build's tags, a colored header, and a colored group, on repositories and worktrees it lists (issue 912)", async () => {
+	const engine = await createDemoEngine();
+	const [repositories, tags, groups, preferences] = await Promise.all([engine.listRepositories(), engine.listSidebarTags(), engine.listRepositoryGroups(), engine.listTags()]);
+	const timber = repositories.find(repository => repository.name === "timber")!;
+	expect(tags.repositories[timber.path]).toBe(3);
+	expect(tags.groups[groups.groups[0]!.id]).toBe(2);
+	expect(preferences.length).toBeGreaterThan(2);
+	// The sample tags of a repository the demo does not list (billing) draw nothing.
+	const tagged = Object.entries(tags.worktrees).filter(([path]) => repositories.some(repository => repository.path === path)).flatMap(([path, own]) => Object.entries(own).map(([worktree, tag]) => ({ path, worktree, tag })));
+	expect(tagged.length).toBe(4);
+	for (const { path, worktree, tag } of tagged) {
+		expect(repositories.find(repository => repository.path === path)?.worktrees.some(listed => listed.path === worktree)).toBe(true);
+		expect(preferences.some(each => each.id === tag)).toBe(true);
+	}
+	// A color set from the phone shows in what the demo lists, as the desktop's own would.
+	const set = engine.setHeaderColor({ kind: "group", id: groups.groups[0]!.id }, null);
+	expect(await set).toMatchObject({ outcome: "saved" });
+	expect((await engine.listSidebarTags()).groups).toEqual({});
 });

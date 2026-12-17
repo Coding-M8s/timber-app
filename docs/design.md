@@ -4382,7 +4382,7 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 822, and 919, see
+The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 822, 912, and 919, see
 [docs/phone.md](phone.md)) has twelve screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
@@ -4532,8 +4532,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   36px icon button in `text2` with the desktop's 11px plus, and while the
   finger is down a `line` fill behind it, over the header's `bgApp`, with
   the icon in `text`. Then a row per worktree as the desktop draws it
-  (`describeWorktreeRow`): a 3px stripe in its tag's color (the tag's name
-  and the branch line are gone), its folder name, under it the pull request
+  (`describeWorktreeRow`): a 3px stripe in its tag's color and, in Full color
+  (issue 912, the default), the row tinted in it as on the desktop (the tag's
+  name and the branch line are gone from the row, and the tag's name is read
+  out as "Tag: Review" after the row's name), its folder name, under it the pull request
   or issue leading it, the progress mark, and the markers (base counts,
   checks, review, "local only", "upstream gone"); on the right the
   uncommitted counts, one mark per agent session (opening its Terminal
@@ -4546,8 +4548,30 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   8px plus `--safe-bottom` clear of the home indicator, so the last row is not under
   it. In the demo the connection is an amber `behind` dot with "Demo" (here,
   on Worktree, and on the diff); the page says nothing else about samples.
-  Which repositories are folded is kept on the phone only (never on the
-  desktop), and Disconnect forgets it. On a phone narrower than 441px a
+  Worktree colors (issue 912): in Full color a row and a repository or
+  group header that has a color are tinted with it, at the strength the
+  theme gives it (`--tag-tint`, or a custom color's own), over `--surface`,
+  where every word and status color keeps 4.5:1 in both themes; a colored
+  header also has a 3px bar in the color at its left edge, beside the notch
+  turned sideways. Left edge only draws the stripe of a row and the bar of a
+  header, and no tint. A header with no color is as before. A group's name is
+  a button at least 44px high (the header is 44px at least). A press and
+  hold (500 ms, a finger that stays within 10px; also the context menu: the
+  keyboard's menu key, a screen reader, a mouse's right button) on a row, a
+  repository's header, or a group's header opens a bottom sheet (`sheet`,
+  dimmed backdrop; a tap on the backdrop, Cancel, or the phone's back gesture
+  closes it): "Tag of <worktree>" with a 44px chip for each saved tag, a
+  color mark and its name, the current one pressed; or "Color of <name>"
+  with Color 1 to 5, Custom..., and No color, where Custom... shows the
+  desktop's color picker with Save (the hue strip and the square are 44px
+  and 180px high and take touch) and the notes on how it shows in the themes.
+  A choice saves at once and closes the sheet; a refusal or a failure stays in
+  the sheet in the desktop's words. A press on a button in a row opens the
+  sheet and the release does not press the button. Not connected, the choices
+  are off and the sheet says so. Which repositories are folded, and this
+  choice of colors, are kept on the phone only (never on the
+  desktop), and Disconnect forgets the folds; the choice of colors stays, as
+  the theme does. On a phone narrower than 441px a
   folded header with a summary hides the words "fetch failed" and "PRs
   unknown", whose sentences stay under the header; narrower than 390px every
   header does.
@@ -4578,6 +4602,12 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   open Timber from the icon and pair with a new code; the https link comes
   first only when the page is not on it). Notifications are turned on only
   here.
+  Then "Worktree colors" (issue 912): the title in 14px `text`, a two option
+  switch (the New worktree screen's, options of 44px: "Full color", the
+  default, and "Left edge only"), and under it in 12px `text2` "Press and hold
+  a worktree or a header in the list to pick its tag or color. This choice
+  stays on this phone." It changes the list at once and nothing on the
+  desktop or on another phone, and is shown in the demo too.
   Only where dictation is available (a secure context and a speech
   recognizer in the browser), the dictation rows (issue 461), in the same
   style, kept on the phone: a switch, "Send dictated words after a pause",

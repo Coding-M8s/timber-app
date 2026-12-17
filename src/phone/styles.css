@@ -2738,6 +2738,105 @@ button.status {
 	border-color: var(--text);
 }
 
+/* The color sheet (issue 912): a chip is a tag or a color with its words, at least 44px high. */
+.color-chips .chip {
+	min-width: 44px;
+}
+
+.tag-swatch {
+	flex: none;
+	display: inline-block;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+}
+
+.tag-swatch.none {
+	box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+.color-custom {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+/* The desktop's color picker, for a thumb: the square takes the touch whole, and the hue strip is 44px high. */
+.color-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.color-picker-square {
+	position: relative;
+	height: 180px;
+	border-radius: 10px;
+	touch-action: none;
+}
+
+.color-picker-square:focus-visible,
+.color-picker-hue:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.color-picker-thumb {
+	position: absolute;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--text);
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+}
+
+.color-picker-hue {
+	width: 100%;
+	height: 44px;
+	margin: 0;
+	border-radius: 10px;
+	appearance: none;
+	touch-action: none;
+}
+
+.color-picker-hue::-webkit-slider-thumb {
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	background: transparent;
+	box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--text);
+	appearance: none;
+}
+
+.color-picker-hex {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.color-picker-hex .field-input {
+	flex: 1;
+	min-width: 0;
+	height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: inherit;
+	font-family: var(--mono);
+	font-size: 16px;
+}
+
+/* Worktree colors on the Settings screen: the switch under its title, and its note under that. */
+.colors-row .mode-switch {
+	margin-top: 8px;
+}
+
+.colors-row .push-note {
+	margin-top: 8px;
+}
+
 .chip-dot {
 	flex: none;
 	width: 10px;
@@ -3118,16 +3217,25 @@ select.field-input {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 18px 20px 4px;
+	min-height: 44px;
+	padding: 4px 20px 0;
 	font-size: 13px;
 	font-weight: 600;
 	color: var(--text);
 }
 
+/* The group's name is a button, at least 44px high: a tap opens the sheet that picks the color of its header (issue 912). */
 .repository-group-name {
 	flex: 1 1 auto;
 	min-width: 0;
+	min-height: 44px;
+	padding: 0;
 	overflow: hidden;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -3148,6 +3256,54 @@ select.field-input {
 
 .repository-row[aria-disabled="true"] {
 	color: var(--text-2);
+}
+
+/*
+ * Worktree colors (issue 912). Each tagged row and each colored header has its color as --tag, and its own --tag-tint
+ * for a custom color, from the desktop's tagStyle. Full color tints it as the desktop does, over --surface, the
+ * ground the phone's rows are drawn on, where every word and status color keeps the contrast the theme holds on the
+ * tint. Left edge only keeps the 3px bar: the stripe of a row, and the bar of a colored header, which has no other
+ * sign of its color. A press and hold must not select text or open the browser's own callout.
+ */
+.worktree-item,
+.repository-head,
+.repository-group-header {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.worktree-row .stripe {
+	background: var(--tag);
+}
+
+.workspace-list[data-colors="full"] .worktree-item .row {
+	background: transparent;
+}
+
+.repository-head.colored,
+.repository-group-header.colored {
+	position: relative;
+}
+
+.repository-head.colored::before,
+.repository-group-header.colored::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 3px;
+	background: var(--tag);
+	pointer-events: none;
+}
+
+/* The desktop's own tint (--row-tint there too), laid over the surface the rows are drawn on. */
+.workspace-list[data-colors="full"] .worktree-item,
+.workspace-list[data-colors="full"] .repository-head.colored,
+.workspace-list[data-colors="full"] .repository-group-header.colored {
+	--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
+	background: linear-gradient(var(--row-tint), var(--row-tint)), var(--surface);
 }
 
 /* A worktree's item: its row, the second line, and the Push box beside them. */
@@ -4022,9 +4178,14 @@ select.sheet-input {
 		padding-right: calc(var(--safe-right) + 20px);
 	}
 
-	/* The tag's stripe stands beside the notch, not under it. */
+	/* The tag's stripe stands beside the notch, not under it, and so does the bar of a colored header. */
 	.worktree-row {
 		padding-left: var(--safe-left);
+	}
+
+	.repository-head.colored::before,
+	.repository-group-header.colored::before {
+		left: var(--safe-left);
 	}
 
 	.worktree-item.has-push .row {

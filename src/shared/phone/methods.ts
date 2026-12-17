@@ -4,7 +4,7 @@ import type { SidebarState } from "../sidebar-state";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
-import { readHeadSubjectParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
 import type { AppCode } from "./offer";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
@@ -68,6 +68,10 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * a session's id (see ./action-params.ts for the other terminal calls). A
  * session that is gone closes nothing. It writes, so it is answered only on an
  * encrypted connection, and never for a phone that was removed.
+ *
+ * Issue 912: setHeaderColor is the window's own color for a repository's or
+ * group's header, taken only as one target and one color (./action-params.ts).
+ * Over the phone it carries both in one request, as a record.
  *
  * Issue 821: readIssueTrackers, listIssues, searchIssues, listBranches, and
  * openWorktree are the window's own calls for its New worktree dialog, taken
@@ -223,6 +227,8 @@ export const PHONE_METHODS = {
 	readHeadSubject: { kind: "engine", writes: false, params: (params: unknown) => checked(readHeadSubjectParams, params) },
 	newWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readNewWorktreeParams, params) },
 	setWorktreeTag: { kind: "engine", writes: true, params: (params: unknown) => checked(readWorktreeTagParams, params) },
+	// Issue 912: a color for a repository's or group's header, as the sidebar's color menu sets it. The request is the target and the color together.
+	setHeaderColor: { kind: "engine", writes: true, params: (params: unknown) => checked(readHeaderColorParams, params) },
 	openTerminal: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenTerminalParams, params) },
 	// Issue 813: close a session, as the window's x does. An id that is gone closes nothing.
 	closeTerminal: { kind: "engine", writes: true, params: sessionId },

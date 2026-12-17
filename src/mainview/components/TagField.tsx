@@ -1,13 +1,9 @@
 import { useEffect, useId, useRef } from "react";
-import { type Tag, type TagColor, describeTag, tagColorVariable, tagOf, worktreeTagId } from "../../shared/worktree-tags";
+import { type Tag, describeTag, tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
 import { useDialogDismiss } from "./dialog-dismiss";
-
-/** A tag color as a small mark, or an empty ring for none. Always beside words that name it: a color is never told alone. */
-export function TagSwatch({ color }: { color: TagColor | null }) {
-	return <span className={color === null ? "tag-swatch none" : "tag-swatch"} style={color === null ? undefined : { background: tagColorVariable(color) }} aria-hidden="true" />;
-}
+import { TagSwatch } from "./TagSwatch";
 
 /** What the Tag field of the worktree dialogs says under its choices. */
 export const TAG_FIELD_HINT = "Tints the worktree's row in the sidebar. Change it later from the row's menu.";

@@ -11,6 +11,7 @@ import { describeRepositoryHead } from "../src/mainview/repository-head-format";
 import { type RowLook, describeWorktreeRow, markersAt, withRowDefaults } from "../src/mainview/components/WorktreeRow";
 import { describeRepositoryPullRequestProblem, describeWorktreePullRequestProblem } from "../src/mainview/pull-request-format";
 import { pullRequestStateWord } from "../src/mainview/row-progress-format";
+import { appearanceTheme } from "../src/phone/appearance";
 import { WorkspaceList, type WorkspaceListProps } from "../src/phone/screens/WorkspaceRows";
 import { phoneRowLook, phonePullLine } from "../src/phone/workspace-rows";
 import type { Repository, Worktree } from "../src/shared/model";
@@ -126,7 +127,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, groups: emptyGroups(),
-		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, folded: [], onToggleFold: () => undefined, ...over,
+		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, folded: [], onToggleFold: () => undefined, theme: appearanceTheme("light", false), onPress: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
 	const rowMarkup = (markup: string, worktree: Worktree) => {
@@ -378,7 +379,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 			const markup = renderToStaticMarkup(<WorkspaceList {...props({ groups, folded: ["g1"] })} />);
 			expect(markup).toContain("data-worktree-path=");
 			// The group's header is a plain row, not a button.
-			expect(markup).toContain('<div class="repository-group-header"><span class="repository-group-name">Work</span>');
+			expect(markup).toContain('<div class="repository-group-header" data-press="group" data-press-group="g1"><button type="button" class="repository-group-name" data-group-color="g1" aria-label="Work, no color. Press to change it.">Work</button>');
 		});
 	});
 
@@ -388,8 +389,8 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		const markup = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [repository, other], groups })} />);
 		expect(attributes(markup, "data-group")).toEqual(["g1", "g2"]);
 		// The count is the repositories inside at any depth, as the sidebar's header says.
-		expect(markup).toContain('<span class="repository-group-name">Work</span><span class="repository-group-count">2</span>');
-		expect(markup).toContain('<span class="repository-group-name">Inner</span><span class="repository-group-count">1</span>');
+		expect(markup).toContain('>Work</button><span class="repository-group-count">2</span>');
+		expect(markup).toContain('>Inner</button><span class="repository-group-count">1</span>');
 		expect(markup.indexOf('data-group="g2"')).toBeGreaterThan(markup.indexOf(`data-repository="${mine}"`));
 	});
 
