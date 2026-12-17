@@ -91,7 +91,7 @@ import { createHostClient } from "./kept-sessions";
 import { findHostPaths, keptSessionsUnavailable } from "./host-paths";
 import type { HostLaunch } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
-import { claudeConfigFolder, conversationExists, conversationFinders, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
+import { claudeConfigFolder, conversationExists, conversationFinders, conversationLists, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
 import { createForegroundWatch, readForeground } from "./foreground";
 import { createTypedWatch } from "./typed-watch";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
@@ -266,6 +266,7 @@ const sessionLayout = createSessionLayout({
 	agents: () => terminals.knownAgents(),
 	byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
 	findTyped: (store, options) => typedConversationFinders[store]?.(options) ?? null,
+	list: (store, options) => conversationLists[store]?.(options) ?? null,
 });
 await sessionLayout.load();
 const preferences = createSavedPreferences(settings);

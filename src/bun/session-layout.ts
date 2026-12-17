@@ -14,6 +14,7 @@ import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
 import { type ConversationProcess, type ConversationSearch, conversationFolder } from "./agent-conversations";
+import { type StartWindow, type Started, matchByStart } from "./conversation-matching";
 import { type HeldBackOptions, createHeldBack } from "./held-back";
 import type { SessionsOwner } from "./sessions-owner";
 import type { RunningSession } from "./terminals";
@@ -54,8 +55,10 @@ import type { RunningSession } from "./terminals";
  *   the agent's own files (see ./agent-conversations.ts), in the folder it
  *   started with, only for a session that ran in its worktree with no other
  *   session of the same agent since it started, running with the same
- *   folder, or ended. Otherwise nothing tells their conversations apart, so
- *   it keeps the id it was opened with, if any.
+ *   folder, or ended. Several Codex sessions there are told apart by when
+ *   each started (issue 952, see ./conversation-matching.ts, and its one
+ *   case that cannot be seen). Otherwise nothing tells their
+ *   conversations apart, so each keeps the id it was opened with, if any.
  * - The id of an agent that was given one (Claude Code, Grok Build, Qwen Code, Pi) is saved
  *   only when the agent wrote that conversation, so one that never got a
  *   message, or never got that far, starts fresh, without a note that it was
@@ -71,7 +74,8 @@ import type { RunningSession } from "./terminals";
  *   running Claude Code's own file for its process), else from the words
  *   of its recipe and a UUID among its arguments, else by the search at
  *   quit when it is the only session of that agent in its worktree and
- *   folder and only one conversation fits. From its row, it must use the
+ *   folder and only one conversation fits, or, for Codex, when its group
+ *   there is told apart by when each started. From its row, it must use the
  *   folder the row gives it. By its name, a folder other than the app's,
  *   as a wrapper such as `claude-personal` sets, is saved with it and set
  *   again when it starts. Otherwise the chip is saved as a shell, so it
@@ -115,7 +119,7 @@ const CONVERSATION_SEARCH_MILLISECONDS = 300;
 const RUNNING_SEARCH_MILLISECONDS = 50;
 /** A file larger than this is not one the app wrote (see `savedSessionsText`). */
 export const SESSIONS_FILE_LIMIT = SAVED_SESSIONS_FILE_LIMIT;
-/** How long after a typed agent's process started its conversation may begin, for the search at quit to take it. */
+/** How long after a typed agent's process started its conversation may begin, for the search at quit to take it; also the window of each session of a group told apart by start (issue 952). */
 const TYPED_START_MILLISECONDS = 30_000;
 /** An agent can write its conversation a moment before the app learns the session started. */
 const START_SLACK_MILLISECONDS = 2000;
@@ -143,6 +147,8 @@ export interface SessionLayoutDependencies {
 	byProcess?: (store: ConversationStore, process: ConversationProcess, folder: string) => string | null;
 	/** The search at quit for a typed agent, which may not find the newest of several. Null when left out. */
 	findTyped?: (store: ConversationStore, options: ConversationSearch & { budget: number }) => string | null;
+	/** Every conversation that fits a search, with its start, for a layout whose sessions of one worktree are told apart by when they started (see ./conversation-matching.ts). Null when none can be listed, or the time ran out. Null when left out. */
+	list?: (store: ConversationStore, options: ConversationSearch & { budget: number }) => Started[] | null;
 	/** The app's environment and home folder, for where an agent started again keeps its conversations. */
 	environment?: Record<string, string | undefined>;
 	home?: string;
@@ -231,10 +237,6 @@ function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * The sessions of agents whose conversations are found at quit that are
- * alone in their group, in order.
- */
 /** A running session as `sleep` reads it: as it would be saved, and why it could not sleep, or null. */
 interface Inspected {
 	id: string;
@@ -247,8 +249,17 @@ function isShell(session: RunningSession | null): boolean {
 	return session?.kind === "terminal" && !(session.typed != null && session.conversation !== null);
 }
 
+/**
+ * The sessions of agents whose conversations are found at quit that are
+ * alone in their group, in order.
+ */
 export function loneSessions(live: RunningSession[]): RunningSession[] {
-	// Every session of an agent found at quit, by agent, worktree, and folder, however it was started, so one started as typed is never taken for another. Sessions with different folders keep their conversations apart.
+	return agentGroups(live).flatMap(sessions => sessions.length === 1 ? sessions : []);
+}
+
+/** The sessions of agents whose conversations are found at quit, by agent, worktree, and folder, in order. */
+function agentGroups(live: RunningSession[]): RunningSession[][] {
+	// Every session of an agent found at quit, however it was started, so one started as typed is never taken for another. Sessions with different folders keep their conversations apart.
 	const groups = new Map<string, RunningSession[]>();
 	for (const session of live) {
 		if (session.program === null) continue;
@@ -257,7 +268,7 @@ export function loneSessions(live: RunningSession[]): RunningSession[] {
 		const key = JSON.stringify([session.program, session.worktree, session.conversationFolder]);
 		groups.set(key, [...groups.get(key) ?? [], session]);
 	}
-	return [...groups.values()].flatMap(sessions => sessions.length === 1 ? sessions : []);
+	return [...groups.values()];
 }
 
 /**
@@ -279,7 +290,7 @@ const isFilledText = (value: unknown): value is string => typeof value === "stri
 
 export function createSessionLayout(dependencies: SessionLayoutDependencies): SessionLayout {
 	const { file, running, find, endedAgents = () => new Map<string, number>(), exists = () => true, warn = console.warn, now = Date.now } = dependencies;
-	const { foreground = () => new Map<number, ForegroundProcess[]>(), agents = () => [], byProcess = () => null, findTyped = () => null, environment = process.env } = dependencies;
+	const { foreground = () => new Map<number, ForegroundProcess[]>(), agents = () => [], byProcess = () => null, findTyped = () => null, list = () => null, environment = process.env } = dependencies;
 	const home = dependencies.home ?? (environment.HOME || homedir());
 	/** The typed agents already handed out, by `${index}\0${worktree}`. */
 	const typedTaken = new Set<string>();
@@ -459,8 +470,11 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const launched = live.filter(session => !typed.has(session.id));
 		for (const [id, conversation] of movedConversations(launched, deadline, found)) found.set(id, conversation);
 		const taken = new Set(launched.flatMap(session => heldBy(session, found) ?? []));
+		// Lone sessions first, as before groups were told apart, so a group's longer list never takes their time.
 		findAtQuit(live, deadline, taken, found);
-		const typedIds = typedConversations(live, typed, deadline, taken);
+		const matched = matchGroups(live, typed, deadline, taken, found);
+		for (const [id, conversation] of matched) if (!typed.has(id)) found.set(id, conversation);
+		const typedIds = typedConversations(live, typed, deadline, taken, matched);
 		return live.map(session => {
 			const agent = typed.get(session.id);
 			if (agent !== undefined) {
@@ -474,7 +488,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	/** Each typed agent's conversation, by session id: exactly by its process, else by its arguments, else by the search when nothing else could have its conversation. */
-	function typedConversations(live: RunningSession[], typed: ReadonlyMap<string, Typed>, deadline: number, taken: ReadonlySet<string>): Map<string, string> {
+	function typedConversations(live: RunningSession[], typed: ReadonlyMap<string, Typed>, deadline: number, taken: ReadonlySet<string>, matched: ReadonlyMap<string, string>): Map<string, string> {
 		const groupSizes = new Map<string, number>();
 		for (const session of live) {
 			if (session.program === null) continue;
@@ -489,7 +503,9 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			const alone = groupSizes.get(JSON.stringify([agent.program, session.worktree, agent.folder])) === 1;
 			let id: string | null = null;
 			try {
-				id = typedConversationOf(session, agent, { alone, deadline, taken, ended });
+				// One told apart from the others of its group by its start is in `taken` already, as its own; the group is never searched one by one.
+				const own = matched.get(session.id);
+				id = own === undefined ? typedConversationOf(session, agent, { alone, deadline, taken, ended }) : writtenOrNull(agent, own);
 			} catch {
 				id = null;
 			}
@@ -502,9 +518,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	function typedConversationOf(session: RunningSession, agent: Typed, context: { alone: boolean; deadline: number; taken: ReadonlySet<string>; ended: ReadonlyMap<string, number> }): string | null {
 		const store = agentById(agent.program).resume!.conversations.store;
 		const { process: program } = agent;
-		let id: string | null = null;
-		if (program.startTicks !== null && program.cwd !== null) id = byProcess(store, { pid: program.pid, startTicks: program.startTicks, cwd: program.cwd }, agent.folder);
-		id ??= idInArguments(agent.program, program.argv);
+		let id = knownTypedId(agent);
 		const budget = context.deadline - now();
 		const since = program.startedAt === null ? null : program.startedAt - START_SLACK_MILLISECONDS;
 		// Another session of the same agent ran here meanwhile and ended: its conversation could be the one found.
@@ -515,6 +529,81 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		}
 		// One found for two typed sessions is kept for neither (by the caller).
 		return id !== null && (context.taken.has(id) || !exists(store, id, agent.folder)) ? null : id;
+	}
+
+	/** A conversation of a typed agent's, when it is there. */
+	function writtenOrNull(agent: Typed, id: string): string | null {
+		return exists(agentById(agent.program).resume!.conversations.store, id, agent.folder) ? id : null;
+	}
+
+	/** A typed agent's conversation known for certain: exactly by its process, else by its arguments. Null when neither tells it. */
+	function knownTypedId(agent: Typed): string | null {
+		const { process: program } = agent;
+		const store = agentById(agent.program).resume!.conversations.store;
+		const exact = program.startTicks !== null && program.cwd !== null ? byProcess(store, { pid: program.pid, startTicks: program.startTicks, cwd: program.cwd }, agent.folder) : null;
+		return exact ?? idInArguments(agent.program, program.argv);
+	}
+
+	/**
+	 * The conversation of each session in a group of two or more of one
+	 * agent, worktree, and folder, by session id, told apart by when each
+	 * started (issue 952, see ./conversation-matching.ts), and each added to
+	 * `taken`. A group is told apart only when every one of its sessions has
+	 * no known conversation, can be searched for, and runs in the same
+	 * folder, and no other session of its agent ended there since the
+	 * earliest started.
+	 */
+	function matchGroups(live: RunningSession[], typed: ReadonlyMap<string, Typed>, deadline: number, taken: Set<string>, found: ReadonlyMap<string, string | null>): Map<string, string> {
+		const matched = new Map<string, string>();
+		const ended = endedAgents();
+		for (const members of agentGroups(live)) {
+			if (members.length < 2) continue;
+			const budget = deadline - now();
+			if (budget <= 0) break;
+			for (const [id, conversation] of matchGroup(members, { typed, found, ended, budget, taken })) {
+				matched.set(id, conversation);
+				taken.add(conversation);
+			}
+		}
+		return matched;
+	}
+
+	/** The conversations of one group's sessions told apart by their starts, or none. */
+	function matchGroup(members: RunningSession[], context: { typed: ReadonlyMap<string, Typed>; found: ReadonlyMap<string, string | null>; ended: ReadonlyMap<string, number>; budget: number; taken: ReadonlySet<string> }): Map<string, string> {
+		const none = new Map<string, string>();
+		const first = members[0]!;
+		const store = agentById(first.program!).resume!.conversations.store;
+		const places: { cwd: string; window: StartWindow }[] = [];
+		for (const member of members) {
+			const place = memberPlace(member, context.typed.get(member.id), context.found);
+			if (place === null) return none;
+			places.push(place);
+		}
+		const cwd = places[0]!.cwd;
+		if (places.some(place => place.cwd !== cwd)) return none;
+		const since = Math.min(...places.map(place => place.window.since));
+		// Another session of the same agent ran here meanwhile and ended: its conversation would be counted.
+		const rival = context.ended.get(endedKey(first.program!, first.worktree));
+		if (rival !== undefined && rival >= since) return none;
+		let conversations: Started[] | null = null;
+		try {
+			conversations = list(store, { folder: first.conversationFolder!, cwd, since, taken: context.taken, budget: context.budget });
+		} catch {
+			// Then none is told apart.
+		}
+		return conversations === null ? none : matchByStart(places.map(place => place.window), conversations);
+	}
+
+	/** Where a group's session runs and the window its first conversation began in, or null when it has a known conversation or cannot be searched for. */
+	function memberPlace(session: RunningSession, agent: Typed | undefined, found: ReadonlyMap<string, string | null>): { cwd: string; window: StartWindow } | null {
+		if (agent === undefined) {
+			// A session with a conversation may have gone to a new one, which could fall in another's window: then none is told apart.
+			const since = heldBy(session, found) === null ? searchSince(session, new Map()) : null;
+			return since === null ? null : { cwd: session.path, window: { key: session.id, since, until: session.startedAt + TYPED_START_MILLISECONDS } };
+		}
+		const { process: program } = agent;
+		if (program.startedAt === null || program.cwd === null || typedPicks(agent) || knownTypedId(agent) !== null) return null;
+		return { cwd: program.cwd, window: { key: session.id, since: program.startedAt - START_SLACK_MILLISECONDS, until: program.startedAt + TYPED_START_MILLISECONDS } };
 	}
 
 	/** Mark in `found`, as null, each id the app gave that the agent never wrote, until the deadline. */

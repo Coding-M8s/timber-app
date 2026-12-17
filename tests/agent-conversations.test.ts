@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	claudeConfigFolder, claudeConversationExists, claudeConversationOfProcess, codexConversationExists, codexHomeFolder, conversationExists, conversationFinders, conversationFolder,
-	cursorConversationExists, findCodexConversation, findCursorConversation, findGrokConversation, grokConversationExists, piConversationExists, qwenConversationExists,
+	cursorConversationExists, conversationLists, findCodexConversation, listCodexConversations, findCursorConversation, findGrokConversation, grokConversationExists, piConversationExists, qwenConversationExists,
 } from "../src/bun/agent-conversations";
 import { agentById } from "../src/shared/agent-registry";
 
@@ -23,20 +23,42 @@ afterEach(() => {
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
-/** A Codex session file as Codex writes it: a first line of session_meta with a long `base_instructions`, then more lines. */
-function rollout(home: string, options: { id: string; cwd: string; at: number; source?: unknown; parent?: string | null; filler?: number; dayOf?: number }): string {
-	const at = new Date(options.at);
-	const day = new Date(options.dayOf ?? options.at);
+/** Where Codex writes a session file started at `at`: `sessions/YYYY/MM/DD/rollout-<local time>-<id>.jsonl` in the folder of `day`, which is made. */
+function rolloutFile(home: string, at: Date, day: Date, id: string): string {
 	const folder = join(home, "sessions", String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate()));
 	mkdirSync(folder, { recursive: true });
 	const stamp = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}`;
-	const file = join(folder, `rollout-${stamp}-${options.id}.jsonl`);
+	return join(folder, `rollout-${stamp}-${id}.jsonl`);
+}
+
+/** A Codex session file as Codex writes it: a first line of session_meta with a long `base_instructions`, then more lines. */
+function rollout(home: string, options: { id: string; cwd: string; at: number; source?: unknown; parent?: string | null; filler?: number; dayOf?: number }): string {
+	const at = new Date(options.at);
+	const file = rolloutFile(home, at, new Date(options.dayOf ?? options.at), options.id);
 	const payload = {
 		id: options.id, timestamp: at.toISOString(), cwd: options.cwd, source: options.source ?? "cli",
 		...(options.parent === undefined ? {} : { parent_thread_id: options.parent }),
 		base_instructions: { text: "x".repeat(options.filler ?? 20_000) },
 	};
 	writeFileSync(file, `${JSON.stringify({ timestamp: at.toISOString(), type: "session_meta", payload })}\n{"type":"event_msg"}\n`);
+	return file;
+}
+
+/**
+ * A Codex session file whose first line is a real one from a Codex
+ * terminal (tests/fixtures/codex-sessions, private values removed), with
+ * its id, folder, and start set, and its source, originator, or parent
+ * changed when given.
+ */
+function realRollout(home: string, fixture: string, options: { id: string; cwd: string; at: number; source?: unknown; originator?: string; parent?: string }): string {
+	const line = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "codex-sessions", fixture), "utf8")) as { timestamp: string; payload: Record<string, unknown> };
+	const at = new Date(options.at);
+	const payload: Record<string, unknown> = { ...line.payload, id: options.id, session_id: options.id, cwd: options.cwd, runtime_workspace_roots: [options.cwd], timestamp: at.toISOString() };
+	if (options.source !== undefined) payload.source = options.source;
+	if (options.originator !== undefined) payload.originator = options.originator;
+	if (options.parent !== undefined) payload.parent_thread_id = options.parent;
+	const file = rolloutFile(home, at, at, options.id);
+	writeFileSync(file, `${JSON.stringify({ ...line, timestamp: at.toISOString(), payload })}\n{"type":"event_msg"}\n`);
 	return file;
 }
 
@@ -67,6 +89,8 @@ describe("where the agents keep their conversations", () => {
 	test("every layout has its check, and the agents found at quit have their search", () => {
 		expect(Object.keys(conversationExists).sort()).toEqual(["claude-projects", "codex-sessions", "cursor-chats", "grok-sessions", "pi-sessions", "qwen-projects"]);
 		expect(Object.keys(conversationFinders).sort()).toEqual(["codex-sessions", "cursor-chats"]);
+		// Only Codex sessions are told apart by when they started: a Cursor chat counts only once it has a message.
+		expect(Object.keys(conversationLists)).toEqual(["codex-sessions"]);
 	});
 });
 
@@ -302,6 +326,35 @@ describe("the Codex conversation of a folder since a session started", () => {
 		expect(find()).toBe("33333333-3333-4333-8333-333333333333");
 		expect(find({ taken: new Set(["33333333-3333-4333-8333-333333333333"]) })).toBe(TWO);
 		expect(find({ taken: new Set(["33333333-3333-4333-8333-333333333333", TWO]) })).toBeNull();
+	});
+
+	test("a current terminal's (source vscode, originator codex-tui) and an older one's (source cli) are found, from real first lines", () => {
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: TWO, cwd: "/w/feat", at: since + 5_000 });
+		expect(find()).toBe(TWO);
+		realRollout(root, "tui-0.169.0-first-line.jsonl", { id: THREE, cwd: "/w/feat", at: since + 6_000 });
+		expect(find()).toBe(THREE);
+	});
+
+	test("the editor's and the desktop app's (source vscode, another originator), exec runs, and subagents are passed over, also in the current shape", () => {
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: ONE, cwd: "/w/feat", at: since + 1_000 });
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: TWO, cwd: "/w/feat", at: since + 2_000, originator: "Codex Desktop" });
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: THREE, cwd: "/w/feat", at: since + 3_000, originator: "Claude Code" });
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: "22222222-2222-4222-8222-222222222222", cwd: "/w/feat", at: since + 4_000, source: "exec", originator: "codex_exec" });
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: "33333333-3333-4333-8333-333333333333", cwd: "/w/feat", at: since + 5_000, source: { subagent: { other: "guardian" } }, parent: ONE });
+		expect(find()).toBe(ONE);
+	});
+
+	test("the list has every one that fits, with its start, and none when the time ran out", () => {
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: ONE, cwd: "/w/feat", at: since + 1_000 });
+		realRollout(root, "tui-0.169.0-first-line.jsonl", { id: TWO, cwd: "/w/feat", at: since + 90_000 });
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: THREE, cwd: "/w/feat", at: since - 1_000 });
+		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: "22222222-2222-4222-8222-222222222222", cwd: "/w/other", at: since + 2_000 });
+		const list = (extra: Partial<Parameters<typeof listCodexConversations>[0]> = {}) => listCodexConversations({ folder: root, cwd: "/w/feat", since, taken: new Set(), ...extra });
+		expect(list()?.sort((one, other) => one.startedAt - other.startedAt)).toEqual([{ id: ONE, startedAt: since + 1_000 }, { id: TWO, startedAt: since + 90_000 }]);
+		expect(list({ taken: new Set([ONE]) })).toEqual([{ id: TWO, startedAt: since + 90_000 }]);
+		let clock = 0;
+		expect(list({ budget: 1, now: () => clock++ })).toBeNull();
+		expect(listCodexConversations({ folder: join(root, "nowhere"), cwd: "/w/feat", since, taken: new Set() })).toEqual([]);
 	});
 
 	test("none gives null", () => {
