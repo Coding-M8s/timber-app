@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { COMMAND_TEXT_LIMIT } from "../src/shared/terminal";
-import { MAX_BODY_LENGTH, MAX_COMMAND_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
+import { MAX_BODY_LENGTH, MAX_COMMAND_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
 import { SEARCH_TEXT_LIMIT } from "../src/shared/issue-search";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 
@@ -150,6 +150,31 @@ describe("what a phone may send for the Actions", () => {
 	test("closeTerminal takes only a session's id (issue 813)", () => {
 		expect(PHONE_METHODS.closeTerminal.params("s1")).toEqual({ ok: true, value: "s1" });
 		for (const bad of [undefined, null, "", 3, {}, { id: "s1" }, ["s1"]]) expect(PHONE_METHODS.closeTerminal.params(bad)).toEqual({ ok: false });
+	});
+
+	test("a header color takes one repository or group and one color or null, and nothing else (issue 912)", () => {
+		const repository = { kind: "repository", path: "/r" } as const;
+		const group = { kind: "group", id: "g-1" } as const;
+		for (const color of [1, 2, 3, 4, 5, "#0a1b2c", null] as const) expect(readHeaderColorParams({ target: repository, color })).toEqual({ target: repository, color });
+		expect(readHeaderColorParams({ target: group, color: 4 })).toEqual({ target: group, color: 4 });
+		for (const color of [0, 6, 1.5, "1", "#0A1B2C", "#abc", "#12345g", "red", undefined, [], {}, true]) expect(reason(readHeaderColorParams, { target: repository, color })).toContain("color");
+		expect(reason(readHeaderColorParams, { target: repository })).toContain("color");
+		expect(reason(readHeaderColorParams, { target: repository, color: 1, extra: 1 })).toContain("extra");
+		expect(reason(readHeaderColorParams, { target: { ...repository, id: "g" }, color: 1 })).toContain("id");
+		expect(reason(readHeaderColorParams, { target: { ...group, path: "/r" }, color: 1 })).toContain("path");
+		expect(reason(readHeaderColorParams, { target: { kind: "worktree", path: "/r" }, color: 1 })).toContain("repository or a group");
+		expect(reason(readHeaderColorParams, { target: { path: "/r" }, color: 1 })).toContain("repository or a group");
+		// An arena's header has a color on the desktop (issue 891), but never from a phone.
+		expect(reason(readHeaderColorParams, { target: { kind: "arena", repository: "/r", name: "a" }, color: 1 })).toContain("repository or a group");
+		expect(reason(readHeaderColorParams, { target: { kind: "repository", path: "" }, color: 1 })).toContain("path");
+		expect(reason(readHeaderColorParams, { target: { kind: "repository", path: "x".repeat(MAX_PATH_LENGTH + 1) }, color: 1 })).toContain("path");
+		expect(reason(readHeaderColorParams, { target: { kind: "group", id: "" }, color: 1 })).toContain("id");
+		expect(reason(readHeaderColorParams, { target: { kind: "group", id: "x".repeat(MAX_NAME_LENGTH + 1) }, color: 1 })).toContain("id");
+		expect(reason(readHeaderColorParams, { target: "/r", color: 1 })).toContain("fields");
+		expect(reason(readHeaderColorParams, null)).toContain("fields");
+		expect(PHONE_METHODS.setHeaderColor).toMatchObject({ kind: "engine", writes: true });
+		expect(PHONE_METHODS.setHeaderColor.params({ target: repository, color: 2 })).toEqual({ ok: true, value: { target: repository, color: 2 } });
+		expect(PHONE_METHODS.setHeaderColor.params({ target: repository, color: 9 })).toMatchObject({ ok: false });
 	});
 
 	test("the allowlist lists them as reads and writes, and its params keep the reasons", () => {

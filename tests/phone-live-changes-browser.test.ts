@@ -23,6 +23,7 @@ import type { SidebarState } from "../src/shared/sidebar-state";
 import type { WatchedWorktree } from "../src/shared/phone/watch-params";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { noSyncSources, noTerminals } from "./support/phone";
+import { pressAndHold } from "./support/phone-press";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
 
 /*
@@ -320,6 +321,38 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page hea
 		await repositories.remove(extra);
 		await gone("the removed repository left", shown(worktreeRow(extra)));
 		expect(await phone!.evaluate(`Boolean(${shown(worktreeRow(linked))})`)).toBe(true);
+		expect(seen.listReads).toBe(reads);
+		expect(await connection()).toBe("Live");
+	});
+
+	test("a header color set on the desktop shows on the phone at once, and one picked on the phone is saved and reaches the window, with no list read (issue 912)", async () => {
+		startDesktop();
+		await openWorkspace();
+		const head = `section[data-repository=${JSON.stringify(primary)}] .repository-head`;
+		const colorOf = `${shown(head)}.style.getPropertyValue("--tag")`;
+		await arrives(shown(head), "the header showed");
+		expect(await phone!.evaluate(`${shown(head)}.classList.contains("colored")`)).toBe(false);
+		const reads = seen.listReads;
+
+		// Set on the desktop, through the settings holder: the phone's header takes the color.
+		expect((await sidebarTags.setHeaderColor({ kind: "repository", path: primary }, 3)).outcome).toBe("saved");
+		const heardMs = await arrives(`${colorOf} === "var(--tag-3)" && ${shown(head)}.classList.contains("colored")`, "the color showed");
+		console.log(`header color saved to the Workspace header: ${Math.round(heardMs)} ms`);
+
+		// Picked on the phone, by a press and hold: saved by the main process's own store, told to the window, and drawn again from the event.
+		const before = seen.windowStates.length;
+		await pressAndHold(phone!, `${head} .repository-name`);
+		await arrives(shown("[data-sheet=color]"), "the sheet opened");
+		await phone!.tap(`[data-sheet=color] [data-choice="color-5"]`);
+		await gone("the sheet closed", shown("[data-sheet=color]"));
+		await arrives(`${colorOf} === "var(--tag-5)"`, "the picked color showed");
+		expect((await sidebarTags.list()).repositories[primary]).toBe(5);
+		expect(seen.windowStates.length).toBe(before + 1);
+		expect(seen.windowStates.at(-1)?.sidebarTags.repositories[primary]).toBe(5);
+
+		// A color taken away on the desktop leaves the phone's header as it was.
+		expect((await sidebarTags.setHeaderColor({ kind: "repository", path: primary }, null)).outcome).toBe("saved");
+		await gone("the header lost its color", `${shown(head)}.classList.contains("colored")`);
 		expect(seen.listReads).toBe(reads);
 		expect(await connection()).toBe("Live");
 	});

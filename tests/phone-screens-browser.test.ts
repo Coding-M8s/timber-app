@@ -166,12 +166,15 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect((await style(".welcome-note")).color).toBe(colors[1]!);
 
 		// Try the demo: Workspace on the sample repositories, an amber Demo badge, and no footer.
-		const { sampleRepositories } = await import("../src/mainview/engine/mock");
+		const { browserSampleTags, sampleRepositories } = await import("../src/mainview/engine/mock");
+		// The demo has the browser build's sample groups (issue 912): a repository in a group comes first, as in the sidebar.
+		const grouped = (repository: { path: string }) => Object.hasOwn(browserSampleTags.membership, repository.path);
+		const shownOrder = [...sampleRepositories.filter(grouped), ...sampleRepositories.filter(repository => !grouped(repository))];
 		await phone!.tap(".button-second");
 		await onScreen("workspace");
 		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
-		expect(await phone!.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(sampleRepositories.map(repository => repository.name));
-		expect((await shownRows()).map(row => row.id)).toEqual(sampleRepositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+		expect(await phone!.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(shownOrder.map(repository => repository.name));
+		expect((await shownRows()).map(row => row.id)).toEqual(shownOrder.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
 		const rows = Object.fromEntries((await shownRows()).map(row => [row.name, row]));
 		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "2", behind: "" });
 		expect(rows["fix/macos-portability"]).toMatchObject({ ahead: "3", behind: "3" });

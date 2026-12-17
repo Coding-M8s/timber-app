@@ -19,6 +19,11 @@ export function usePull(scroller: RefObject<HTMLElement | null>, onRefresh: () =
 	};
 	return {
 		pull,
+		/** Forget the pull under way: a press and hold took the touch, so the rest of it must not pull the list (issue 912). */
+		cancel() {
+			start.current = null;
+			setPull(0);
+		},
 		touch: {
 			onTouchStart(event: TouchEvent) {
 				start.current = pullStart(scroller.current?.scrollTop, event.touches[0]?.clientY);

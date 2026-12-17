@@ -305,7 +305,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -745,6 +745,25 @@ describe("the encrypted session", () => {
 		expect(calls).toHaveLength(2);
 		expect(client.closed()).toBeNull();
 		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
+	});
+
+	test("setHeaderColor answers a bad shape as an error without calling its handler, and a revoked phone is refused its next connection", async () => {
+		const calls: unknown[] = [];
+		const started = start({ handlers: { ...handlers, setHeaderColor: async params => (calls.push(params), { outcome: "unknown" }) } });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const target = { kind: "repository", path: "/r" };
+		expect(await client.ask("setHeaderColor", { target, color: 3 })).toMatchObject({ result: { outcome: "unknown" } });
+		expect(calls).toEqual([{ target, color: 3 }]);
+		for (const bad of [{ target, color: 6 }, { target, color: "#ABCDEF" }, { target, color: "red" }, { target, color: 3, extra: 1 }, { target: { kind: "worktree", path: "/r" }, color: 1 }, { target: { kind: "group", id: "g", path: "/r" }, color: 1 }, { target: "/r", color: 1 }, { target }, "/r"]) {
+			expect(await client.ask("setHeaderColor", bad)).toMatchObject({ error: expect.any(String) });
+		}
+		expect(calls).toHaveLength(1);
+		expect(client.closed()).toBeNull();
+		expect(started.bridge.revoke(held.deviceId)).toBe(true);
+		const again = await connect(started.socketUrl, held);
+		expect(again.welcome).toEqual({ t: "refused", revoked: true });
+		expect(calls).toHaveLength(1);
 	});
 
 	test("a phone with too many reads running is told to wait, the handler is not called, and the socket stays, also after it connects again", async () => {

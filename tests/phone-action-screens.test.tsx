@@ -18,6 +18,7 @@ import { BranchButton, BranchIcon } from "../src/phone/screens/parts";
 import { NO_AGENT_FOUND, branchSheetRows, startRows } from "../src/phone/action-plan";
 import { NewWorktreeScreen } from "../src/phone/screens/NewWorktreeScreen";
 import { WorkspaceScreen } from "../src/phone/screens/WorkspaceScreen";
+import { withMatchMedia } from "./support/match-media";
 
 /**
  * Start a session, the Branch sheet and the sheets in it, and the New worktree screen as they first draw, in Bun, so the functions the browser
@@ -172,9 +173,9 @@ describe("the New worktree screen", () => {
 
 describe("Workspace after a new worktree", () => {
 	test("says what did not start, one line each", () => {
-		const markup = renderToStaticMarkup(
-			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={null} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={() => {}} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} />,
-		);
+		const markup = withMatchMedia(() => renderToStaticMarkup(
+			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={null} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={() => {}} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" />,
+		));
 		expect(markup).toContain('data-note="new-worktree"');
 		expect(markup).toContain("Codex did not start.");
 	});

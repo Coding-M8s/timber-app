@@ -345,6 +345,7 @@ lets `openTerminal` take one saved multiplexer by name or a typed command (see
 "Issue 950" below). A typed command is text the desktop types into a new shell
 of the person's and runs with Enter, as `writeTerminal` already lets a phone
 type into a shell; it is never an executable the main process starts itself.
+Issue 912 adds the write `setHeaderColor`, in one exact shape (see "Issue 912").
 Issue 821 adds the reads `readIssueTrackers`, `listIssues`, `searchIssues`, and
 `listBranches`, and the write `openWorktree`, each in one exact shape (see
 "Issue 821" below).
@@ -542,7 +543,8 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
   same. An issue ("Issue #41") is still a link that opens in a new tab through
   `webLink`, plain text when the address is not a web link. The old
   row's tag name and branch line are gone, as on the desktop: the tag stays
-  as the stripe at the row's left edge. Pull requests that
+  as the stripe at the row's left edge and, since issue 912, as the row's
+  tint in Full color (see "Issue 912"), and its name is read out. Pull requests that
   cannot be read show the desktop's problem text on the repository's header
   and on each row.
 - On the right: the uncommitted counts ("1M 1U"), one mark per agent session
@@ -2200,6 +2202,7 @@ demo too); Back returns to Workspace. It holds, in order:
   can work, else the reason and the steps. While the desktop
   has not answered, the switch cannot be tapped and says "Waiting for the
   desktop to say whether it is on."
+- "Worktree colors" (issue 912): Full color or Left edge only, kept on the phone.
 - The dictation settings (issue 461), only where dictation is available.
 - "Disconnect this phone from the desktop" ("Leave the demo" in the demo),
   with Disconnect, which forgets the desktop and goes to Welcome, or leaves
@@ -2207,6 +2210,123 @@ demo too); Back returns to Workspace. It holds, in order:
 
 Workspace has no notification row and no footer: its list runs to the bottom
 of the screen and ends clear of the home indicator (`--safe-bottom`).
+
+## Issue 912: the Workspace list's full colors, and changing them
+
+On the desktop a worktree's row is tinted in its tag's color, and a
+repository's or group's header can have a color. The phone's list drew only
+the 3px stripe of a tag, and no header color. Now it draws what the desktop
+draws, from the desktop's own helpers (`tagStyle`, `headerColor`,
+`tagMenuItems`, `colorMenuItem`, `describeTag`, `describeTagsProblem`, and the
+color picker; none is copied into `src/phone`).
+
+### The setting
+
+"Worktree colors" on the Settings screen has two choices: **Full color**, the
+default, and **Left edge only**. It is kept on the phone in `localStorage`
+(`timber-phone-worktree-colors`, through `PhonePlatform.worktreeColors`, read
+by `readWorktreeColors` in `src/phone/worktree-colors.ts`: any value that is
+not a choice is Full color), changes the list at once, and is never sent to the
+desktop or to another phone. Disconnect does not forget it, as it does not
+forget the theme, and the demo keeps it too. The list's scroller has
+`data-colors="full"` or `"edge"`, and the stylesheet does the rest.
+
+### What is drawn
+
+A row and a colored header get `style={tagStyle(color, theme)}`: the color as
+`--tag` and, for a custom color, its own `--tag-tint`, worked out for the theme
+that shows (`appearanceTheme`, which follows the phone's light or dark
+setting). A theme's five colors take the tint from the theme's stylesheet. In
+Full color the tint is `color-mix(in srgb, var(--tag) var(--tag-tint, 16%),
+transparent)`, as the desktop's, laid over `--surface`, the ground the phone's
+rows are drawn on, and the row's own button is transparent over it. It is laid
+over `--surface` and not over `bgApp` because the tint strength is chosen so
+words stay readable on `bgApp`, and over the light theme's white surface they
+are, with room. `tests/phone-appearance.test.ts` measures every word and status
+color on every tag color's tint and on custom colors' tints over the surface,
+in both themes, at 4.5:1. A colored header has the same tint and a 3px bar at
+its left edge (beside the notch turned sideways). Left edge only draws the
+stripe of a row and the bar of a header, and no tint; a header's bar is how a
+color picked in that mode shows. A header with no color is as it was.
+
+Color is never the only sign. A row's button is read out as "feat-login
+Worktree, Tag: Review" (`describeTag`), and a group's name button says its
+color in words. A repository's name button is described by "Color: Color 3."
+when its header has one, and the sheet says "Color: Color 2 now.".
+
+### Changing a tag or a color
+
+A **press and hold** on a row, a repository's header, or a group's header opens
+a sheet. A tap does something else on these (a tap on a row opens the worktree,
+a tap on a repository's name folds it), so the press is a finger held still for
+500 ms, within 10px (`src/phone/press.ts`, `src/phone/use-press.ts`), or the
+`contextmenu` event, which Android sends for its own long press and a mouse's
+right button, the keyboard's menu key, and TalkBack send too. One set of
+listeners on the list's scroller finds the part pressed from the `data-press`
+attributes its rows and headers carry (`pressTarget`), so rows hold no state. A
+press on a button in a row (an agent's mark, the pull request, Push, Fetch, +)
+or on a link opens the sheet of its row or header, and the click that the
+release makes is swallowed, once, so nothing else runs: not the button, not the
+worktree opening, not a chip of the sheet. A click from the keyboard
+(`detail` 0) is let through. A scroll, a finger that moves, or a second finger
+ends the wait, and the rest of a touch that opened the sheet does not pull the
+list to refresh. The sheet opens once when the browser's own menu comes with
+the press. A group's name is a button as well, and a tap on it opens its sheet,
+since a press and hold on a name is hard to find.
+
+The sheet (`src/phone/screens/ColorSheet.tsx`, a bottom sheet that the phone's
+back gesture closes, with a tap on the backdrop or Cancel) offers:
+
+- On a worktree, "Tag of <name>": a 44px chip for each saved tag, with its
+  color and its name, the current one pressed (`tagMenuItems`). A choice calls
+  `setWorktreeTag`.
+- On a header, "Color of <name>": Color 1 to 5, Custom..., and No color
+  (`colorMenuItem`). Custom... shows the desktop's `ColorPicker`, with the
+  notes on how the color shows in the built-in themes, and Save. A choice
+  calls `setHeaderColor`.
+
+A choice saves at once and closes the sheet. The list is not changed by the
+page: the desktop's `sidebarChanged` event draws it, so a change from the
+desktop shows the same way (see [What updates by itself](#what-updates-by-itself-issue-867)),
+and the sheet follows the list while it is open. A refusal or a failure stays in
+the sheet in the words of `describeTagsProblem`. While the phone is not
+connected the choices are off and the sheet says why. A choice waits 15 seconds
+(`timeoutMs`), not as long as a commit, since the sheet stays open while it waits. When its worktree,
+repository, or group leaves the list, the sheet closes.
+
+### The call `setHeaderColor`
+
+The allowlist gains `setHeaderColor`, a write, which carries one record:
+`{ target, color }`. `readHeaderColorParams`
+(`src/shared/phone/action-params.ts`) takes exactly that: a `target` that is
+exactly `{ kind: "repository", path }` or `{ kind: "group", id }`, with
+the path or id not empty and not too long, and a `color` that is one of the five
+theme colors, a custom `#rrggbb` in lowercase, or `null` for none. Any other
+key or shape is refused before the handler runs, and a revoked phone is
+refused every call, as for every other. The handler
+(`src/bun/phone-handlers.ts`) answers `unknown` for a repository that is not in
+the app's list without asking the store; a group goes to the store, which
+answers `unknown` for an id it does not have. The store is the window's own
+(`src/bun/sidebar-tags.ts`).
+
+### The demo
+
+The demo's mock engine starts from the browser build's sample tags, a colored
+header (timber), and a colored group (Clients), so the demo shows the list in
+color and a change in the sheet shows at once.
+
+### Not checked on a real phone
+
+The press and hold, the context menu, the swallowed click, and the pull that
+must not start are checked in headless Chrome with real touch events
+(`tests/phone-colors-browser.test.ts`) and have not been tried on an iPhone or
+an Android phone. Android's own long press fires `contextmenu` and cancels the
+touch; iOS Safari does neither, and its text selection and callout are turned
+off on the list's rows and headers (`user-select`, `-webkit-touch-callout`).
+The back gesture is checked in Chrome on a sheet opened by a tap. A sheet opened
+by a press and hold adds its history entry while the finger is still down, and a
+browser may skip an entry added without a tap, so there a back gesture may leave
+the page. VoiceOver and TalkBack have not been tried either.
 
 ## Issue 807: the actions moved out of the tabs
 

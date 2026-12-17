@@ -79,7 +79,10 @@ describe("the phone's handlers", () => {
 			run: async request => (chopsAsked.push(["run", request]), { outcome: "no-chop", message: "none" }),
 		},
 		readChopOptions: async path => (chopsAsked.push(["options", path]), { use: useChops, arrangement: { favorites: [], rest: [] }, newAgent: { name: "Claude", reason: null } }),
-		sidebarTags: { setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }) },
+		sidebarTags: {
+			setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }),
+			setHeaderColor: async (target, color) => (actionsAsked.push(["color", { target, color }]), { outcome: "saved", tags: emptySidebarTags() }),
+		},
 		readIssueTrackers: async path => (sourcesAsked.push(["trackers", path]), { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null }),
 		listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: tracked, truncated: false, sprint: null }),
 		searchIssues: async request => (sourcesAsked.push(["search", request]), { ok: true, outcome: "found", issues: [], truncated: false }),
@@ -191,6 +194,18 @@ describe("the phone's handlers", () => {
 		const own = { repository: listed.path, worktree: `${listed.path}-feat`, tag: "work" };
 		expect(await handlers.setWorktreeTag(own)).toMatchObject({ outcome: "saved" });
 		expect(actionsAsked.at(-1)).toEqual(["tag", own]);
+	});
+
+	test("a header color is set only for a repository in the app's list, and is `unknown` for any other without asking; a group goes to the source", async () => {
+		const before = actionsAsked.length;
+		expect(await handlers.setHeaderColor({ target: { kind: "repository", path: "/home/someone/secret" }, color: 2 })).toEqual({ outcome: "unknown" });
+		expect(actionsAsked.length).toBe(before);
+		const own = { target: { kind: "repository", path: listed.path }, color: "#12ab34" } as const;
+		expect(await handlers.setHeaderColor(own)).toMatchObject({ outcome: "saved" });
+		expect(actionsAsked.at(-1)).toEqual(["color", own]);
+		const group = { target: { kind: "group", id: "g-1" }, color: null } as const;
+		expect(await handlers.setHeaderColor(group)).toMatchObject({ outcome: "saved" });
+		expect(actionsAsked.at(-1)).toEqual(["color", group]);
 	});
 
 	test("the file browser's reads run the window's own readers with the request as checked, and the ignored setting is the saved one", async () => {

@@ -8,7 +8,7 @@ import { ISSUE_TRACKERS } from "../issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../model";
 import { type OpenTerminalRequest, COMMAND_TEXT_LIMIT, typedCommandProblem } from "../terminal";
 import type { RebaseRequest } from "../timber-rebase";
-import type { SetWorktreeTagRequest } from "../worktree-tags";
+import { type HeaderTarget, type SetWorktreeTagRequest, type TagColor, isTagColor } from "../worktree-tags";
 import { isWorkflowName } from "../workflows";
 
 /**
@@ -163,6 +163,34 @@ export function readWorktreeTagParams(params: unknown): SetWorktreeTagRequest {
 	const record = asRecord(params, "a tag");
 	only(record, ["repository", "worktree", "tag"], "a tag");
 	return { repository: path(record, "repository"), worktree: path(record, "worktree"), tag: limited(record, "tag", MAX_NAME_LENGTH) };
+}
+
+/** What a phone sends to color a header: the repository or group, and a color or null for none. Never an arena's header (issue 891), which the phone does not show. */
+export interface HeaderColorRequest {
+	target: Extract<HeaderTarget, { kind: "repository" | "group" }>;
+	color: TagColor | null;
+}
+
+/**
+ * A color for a repository's or group's header (issue 912): exactly a target and a color, the target exactly a
+ * repository by its path or a group by its id, and the color one of the five theme colors, a custom `#rrggbb`, or
+ * null for none. Throws when it is not exactly that.
+ */
+export function readHeaderColorParams(params: unknown): HeaderColorRequest {
+	const record = asRecord(params, "a header color");
+	only(record, ["target", "color"], "a header color");
+	const target = asRecord(record.target, "a header color's target");
+	const color = record.color;
+	if (color !== null && !isTagColor(color)) throw new Error("The request needs color as one of the theme colors, a custom color like #12ab34, or null.");
+	if (target.kind === "repository") {
+		only(target, ["kind", "path"], "a header color's target");
+		return { target: { kind: "repository", path: path(target, "path") }, color };
+	}
+	if (target.kind === "group") {
+		only(target, ["kind", "id"], "a header color's target");
+		return { target: { kind: "group", id: limited(target, "id", MAX_NAME_LENGTH) }, color };
+	}
+	throw new Error("The request needs target as a repository or a group.");
 }
 
 /** What a phone may start in place of a plain shell: at most one of these, each read by its own rule. */

@@ -296,8 +296,9 @@ test.skipIf(browserPath === null)("New worktree shows its command as you type, t
 	await page.tap("[data-start=none]");
 	await page.tap("[data-action=create]");
 	await screen("workspace");
-	await page.until(`document.querySelector("[data-tag=review][data-worktree]")`, "the new worktree showed with its tag");
-	expect(await phone!.evaluate(`document.querySelectorAll("[data-tag=review][data-worktree]").length`)).toBe(1);
+	// The demo's sample rows have tags of their own (issue 912), so the new row is found by its path.
+	await page.until(`document.querySelector("[data-worktree][data-path*='fix-the-login']")`, "the new worktree showed");
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-worktree][data-path*='fix-the-login']")].map(row => row.dataset.tag)`)).toEqual(["review"]);
 });
 
 test.skipIf(browserPath === null)("Cancel and Create sit side by side in a bar at the bottom, at least 44px high and inside the 390 by 844 screen, while the form scrolls above", async () => {

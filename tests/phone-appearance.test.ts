@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "../src/shared/builtin-themes";
-import { contrastRatio } from "../src/shared/color";
-import { CONTRAST_MINIMUMS, type Theme, type UiColor, UI_COLOR_PROPERTIES, themeVariables } from "../src/shared/theme";
+import { contrastRatio, formatColor, over, parseColor, withAlpha } from "../src/shared/color";
+import { CONTRAST_MINIMUMS, type Theme, type UiColor, UI_COLOR_PROPERTIES, customTagTintStrength, tagTintStrength, themeVariables } from "../src/shared/theme";
 import {
 	PHONE_APPEARANCES, appearanceLabel, appearanceTheme, nextAppearance, phoneSurface, phoneTerminalColors, phoneThemeStyleSheet, readAppearance, themeColor,
 } from "../src/phone/appearance";
@@ -303,8 +303,8 @@ describe("every color pair the phone draws", () => {
 		];
 		const byProperty = new Map<string, UiColor>(Object.entries(UI_COLOR_PROPERTIES).map(([color, property]) => [property, color as UiColor]));
 		const listed = new Set<string>(PAIRS.flatMap(pair => [pair.color, pair.on]));
-		// Not colors, or decoration: the safe-area insets, the Files tree's indent and the File screen's line height and gutter width, the mono stack, the diff's sizes and counts, and the hairline dividers. `--line` is also the pressed +'s fill, which is listed above and checked by its own test.
-		const exempt = new Set(["--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised", "--diff-font", "--diff-leading", "--diff-row", "--diff-pad", "--lines", "--columns", "--tree-indent", "--file-line", "--file-gutter"]);
+		// Not colors, or decoration: the safe-area insets, the Files tree's indent and the File screen's line height and gutter width, the mono stack, the diff's sizes and counts, and the hairline dividers. `--line` is also the pressed +'s fill, which is listed above and checked by its own test. `--tag` is a row's or a header's tag color and `--row-tint` that color at the theme's tint, drawn over the surface, which the tests of issue 912 below check.
+		const exempt = new Set(["--tag", "--row-tint", "--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised", "--diff-font", "--diff-leading", "--diff-row", "--diff-pad", "--lines", "--columns", "--tree-indent", "--file-line", "--file-gutter"]);
 		const unlisted: string[] = [];
 		for (const file of files) {
 			const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -316,6 +316,46 @@ describe("every color pair the phone draws", () => {
 			}
 		}
 		expect(unlisted).toEqual([]);
+	});
+});
+
+/** What a tint is drawn as over the phone's surface: the color at the strength, laid over what the rows are drawn on. */
+const tintedSurface = (theme: Theme, color: string, strength: number): string =>
+	formatColor(over(parseColor(withAlpha(color, strength))!, { ...parseColor(theme.ui[phoneSurface(theme)])!, a: 1 }));
+
+describe("the Workspace list's full colors (issue 912)", () => {
+	// The words and the status colors a row and a header are drawn in. Over the surface every one keeps the text minimum, in both themes and for every tag color.
+	const WORDS: readonly UiColor[] = ["text", "text2", "text3", "behind", "ahead", "modified", "untracked", "error", "merged", "snoozed"];
+	const TAGS: readonly UiColor[] = ["tag1", "tag2", "tag3", "tag4", "tag5"];
+	// Colors a person may pick: the extremes and a mid color of each hue family.
+	const CUSTOM = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#808080", "#00ee55", "#ff7a00"];
+
+	for (const theme of [DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]) {
+		test(`every word and status color is readable at ${CONTRAST_MINIMUMS.text}:1 on each theme tag color's tint over the surface in ${theme.name}`, () => {
+			const strength = tagTintStrength(theme.ui);
+			for (const tag of TAGS) {
+				const ground = tintedSurface(theme, theme.ui[tag], strength);
+				for (const word of WORDS) expect({ tag, word, ratio: contrastRatio(theme.ui[word], ground) >= CONTRAST_MINIMUMS.text }).toEqual({ tag, word, ratio: true });
+			}
+		});
+
+		test(`and on a custom color's own tint over the surface in ${theme.name}`, () => {
+			for (const custom of CUSTOM) {
+				const strength = customTagTintStrength(theme.ui, custom);
+				const ground = tintedSurface(theme, custom, strength);
+				for (const word of WORDS) expect({ custom, word, ratio: contrastRatio(theme.ui[word], ground) >= CONTRAST_MINIMUMS.text }).toEqual({ custom, word, ratio: true });
+			}
+		});
+	}
+
+	test("the page's stylesheet tints a row and a colored header over --surface in Full color, and the bar stays in both choices", () => {
+		const css = readFileSync(resolve(import.meta.dirname, "../src/phone/styles.css"), "utf8");
+		const full = css.match(/\.workspace-list\[data-colors="full"\] \.worktree-item,\s*\.workspace-list\[data-colors="full"\] \.repository-head\.colored,\s*\.workspace-list\[data-colors="full"\] \.repository-group-header\.colored \{([^}]*)\}/);
+		expect(full?.[1]).toContain("--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
+		expect(full?.[1]).toContain("background: linear-gradient(var(--row-tint), var(--row-tint)), var(--surface);");
+		// The bar and the stripe are not under a choice: they draw in both.
+		expect(css).toMatch(/\.worktree-row \.stripe \{[^}]*background: var\(--tag\);/);
+		expect(css).toMatch(/\.repository-head\.colored::before,\s*\.repository-group-header\.colored::before \{[^}]*width: 3px;[^}]*background: var\(--tag\);/);
 	});
 });
 
