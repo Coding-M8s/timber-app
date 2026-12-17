@@ -817,15 +817,43 @@ button {
 	font-family: var(--mono);
 }
 
-.tabs {
+.tabs-row {
 	display: flex;
 	flex: none;
-	gap: 4px;
-	padding: 0 16px;
-	/* Four tabs may not fit a narrow phone: the row scrolls sideways then, and the page does not. */
-	overflow-x: auto;
 	border-bottom: 1px solid var(--line);
 	background: var(--surface);
+}
+
+.tabs {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	gap: 2px;
+	padding: 0 4px 0 12px;
+	/* Four tabs may not fit a narrow phone: the row scrolls sideways then, and the page does not. */
+	overflow-x: auto;
+	scrollbar-width: none;
+	background: var(--surface);
+}
+
+/* More (issue 916) stays at the end while the tabs scroll. It is underlined like a tab while a view it opened shows. */
+.tabs-more {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
+	padding: 12px 16px 12px 10px;
+	border: none;
+	border-bottom: 2px solid transparent;
+	border-left: 1px solid var(--line);
+	background: transparent;
+	font-size: 14px;
+	color: var(--text-3);
+}
+
+.tabs-more[data-shown="true"] {
+	font-weight: 500;
+	color: var(--text);
+	border-bottom-color: var(--text);
 }
 
 .tab {
@@ -2105,6 +2133,28 @@ button {
 	background: var(--bg-app);
 }
 
+/* Chops (issue 916): the name with where it comes from beside it, and what it does under them. */
+.chop-row {
+	min-height: 56px;
+}
+
+.chop-row-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
+.chop-row-head .row-name {
+	min-width: 0;
+}
+
+.chop-source {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
 /* The Branch sheet's rows run to the sheet's edges, like the list they are. */
 .sheet-rows {
 	display: flex;
@@ -3112,7 +3162,11 @@ select.field-input {
 	}
 
 	.tabs {
-		padding: 0 calc(var(--safe-right) + 16px) 0 calc(var(--safe-left) + 16px);
+		padding-left: calc(var(--safe-left) + 16px);
+	}
+
+	.tabs-more {
+		padding-right: calc(var(--safe-right) + 16px);
 	}
 
 	/* Rows and lines of text: the surface to the edge, the words inside it. */

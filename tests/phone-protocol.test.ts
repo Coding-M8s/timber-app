@@ -27,7 +27,7 @@ describe("the messages between the phone and the desktop", () => {
 });
 
 describe("the allowlist", () => {
-	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, a sideways phone's lent columns (issue 862), the issue and branch reads and open of issue 821, the reads and Fetch now of issue 464, the pull request comments of issue 819, the file browser's reads (issue 822), and this phone's push (issue 460), saying whether it shows a session (issue 826), seeing a session (issue 827), and the files of issue 866, and only typing, those writes, Fetch now, seeing a session, setPush, and the four upload calls write", () => {
+	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, a sideways phone's lent columns (issue 862), the issue and branch reads and open of issue 821, the reads and Fetch now of issue 464, the pull request comments of issue 819, the file browser's reads (issue 822), and this phone's push (issue 460), saying whether it shows a session (issue 826), seeing a session (issue 827), the files of issue 866, and the chops of issue 916, and only typing, those writes, running a chop, Fetch now, seeing a session, setPush, and the four upload calls write", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
 			"answerShown",
 			"closeTerminal",
@@ -38,6 +38,7 @@ describe("the allowlist", () => {
 			"fetchStatuses",
 			"hello",
 			"listBranches",
+			"listChops",
 			"listIssues",
 			"listRepositories",
 			"listRepositoryGroups",
@@ -52,6 +53,7 @@ describe("the allowlist", () => {
 			"openTerminal",
 			"openWorktree",
 			"readChangedFile",
+			"readChopOptions",
 			"readFileChanges",
 			"readFileDiff",
 			"readHeadSubject",
@@ -68,6 +70,7 @@ describe("the allowlist", () => {
 			"readTerminal",
 			"readWorktreeFile",
 			"rebaseWorktree",
+			"runChop",
 			"runSyncAction",
 			"searchIssues",
 			"seeTerminal",
@@ -95,6 +98,7 @@ describe("the allowlist", () => {
 			"openTerminal",
 			"openWorktree",
 			"rebaseWorktree",
+			"runChop",
 			"runSyncAction",
 			"seeTerminal",
 			"sendUploads",

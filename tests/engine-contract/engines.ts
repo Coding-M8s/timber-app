@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { type EngineCore, createEngineCore } from "../../src/bun/engine-core";
 import { createFileChanges } from "../../src/bun/file-changes";
 import { createGitWrites } from "../../src/bun/git-writes";
+import { createSavedPreferences } from "../../src/bun/preferences";
 import { createRecentListings } from "../../src/bun/recent-listings";
 import { createRepositoryList } from "../../src/bun/repository-list";
 import { createRepositoryReader } from "../../src/bun/repository-reader";
 import { createRepositoryTurns } from "../../src/bun/repository-turns";
+import { createSettingsHolder } from "../../src/bun/settings";
 import { createTerminalSessions } from "../../src/bun/terminals";
 import { findTimber } from "../../src/bun/timber";
 import { createMockEngine } from "../../src/mainview/engine/mock";
@@ -107,8 +109,12 @@ export const bunEngine: EngineFactory = async scene => {
 	const timber = await findTimber(environment);
 	if (timber.state !== "ready") throw new Error(`Timber is not ready: ${JSON.stringify(timber)}`);
 	const listings = createRecentListings(createRepositoryReader(async () => timber, environment));
+	const settingsFile = join(scene.app, "config", "timber-app", "settings.json");
+	const settings = createSettingsHolder(settingsFile);
+	const preferences = createSavedPreferences(settings, environment);
 	const repositories = createRepositoryList({
-		settingsFile: join(scene.app, "config", "timber-app", "settings.json"),
+		settingsFile,
+		settings,
 		pickFolder: async () => scene.primary,
 		reader: listings,
 		environment,
@@ -131,7 +137,7 @@ export const bunEngine: EngineFactory = async scene => {
 		closeMilliseconds: 500,
 	});
 	return {
-		engine: createEngineCore({ repositories, fileChanges, terminals }),
+		engine: createEngineCore({ repositories, fileChanges, terminals, preferences }),
 		async close() {
 			await terminals.closeAll();
 		},

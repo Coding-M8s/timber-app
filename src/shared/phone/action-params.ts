@@ -33,25 +33,25 @@ export const PHONE_COLS = 80;
 export const PHONE_ROWS = 24;
 
 /** Refuses a record that holds a key outside `allowed`. */
-function only(record: Record<string, unknown>, allowed: readonly string[], what: string): void {
+export function only(record: Record<string, unknown>, allowed: readonly string[], what: string): void {
 	const extra = Object.keys(record).find(key => !allowed.includes(key));
 	if (extra !== undefined) throw new Error(`A phone may not send ${extra} with ${what}.`);
 }
 
-function asRecord(params: unknown, what: string): Record<string, unknown> {
+export function asRecord(params: unknown, what: string): Record<string, unknown> {
 	if (!isRecord(params)) throw new Error(`The request for ${what} needs its fields.`);
 	return params;
 }
 
 /** A non-empty text of at most `limit` code units. */
-function limited(record: Record<string, unknown>, key: string, limit: number): string {
+export function limited(record: Record<string, unknown>, key: string, limit: number): string {
 	const value = text(record, key);
 	if (value.trim() === "") throw new Error(`The request needs ${key} as text that is not empty.`);
 	if (value.length > limit) throw new Error(`The request needs ${key} of at most ${limit} characters.`);
 	return value;
 }
 
-const path = (record: Record<string, unknown>, key: string): string => limited(record, key, MAX_PATH_LENGTH);
+export const path = (record: Record<string, unknown>, key: string): string => limited(record, key, MAX_PATH_LENGTH);
 
 /** The path of a repository, as readSetupWait takes it. */
 export function readRepositoryParam(params: unknown): string {

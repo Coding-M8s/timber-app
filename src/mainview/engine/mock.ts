@@ -90,6 +90,7 @@ import { createMockPortAddresses } from "./mock-port-addresses";
 import { createMockSidebarTags } from "./mock-sidebar-tags";
 import { type SidebarState, sameSidebarState } from "../../shared/sidebar-state";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
+import { chopOptionsOf } from "../../shared/chop-options";
 import type { ChopList } from "../../shared/chops";
 import type { WorktreeFolderChange, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
@@ -2204,6 +2205,10 @@ export function createMockEngine(
 			return listMockChops(request.repository);
 		},
 		onChopsChanged: listener => chopFiles.onChopsChanged(listener),
+		async readChopOptions(repository) {
+			if (!current.some(candidate => candidate.path === repository)) return null;
+			return chopOptionsOf(preferences, repository, preferences.agents, await terminals.locateAgents(), pickOf(repositoryAgents, repository));
+		},
 		async runChop(request) {
 			// The pretend terminals check the worktree is listed, with its folder there, as the main process does.
 			// The default agent is looked for as the pretend terminals look (their `missing` executables), with the agents as saved now.

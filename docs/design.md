@@ -4386,7 +4386,12 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   `text`, its markers in 12px `text2`, and a `text3` chevron, or the quiet word
   in `error` in place of the number and markers; it is on every tab and
   chooses the Pull request tab; the Sessions, Changes, Files, and
-  Pull request tabs (the row scrolls sideways when they do not fit); the selected tab has a 2px `text` underline. Sessions has a 60px
+  Pull request tabs (the row scrolls sideways when they do not fit); the selected tab has a 2px `text` underline.
+  After them "More" (issue 916) in `text3`, at least 44px square, behind a 1px `line` on its left, which
+  stays in view while the tabs scroll. It opens a bottom sheet titled "Views", with a row for each view of the
+  desktop's side panel that the phone has, in that panel's order, between 1px `line` rules, then Cancel. While a
+  view without a tab of its own shows, the button has its name ("Chops") in weight 500 `text` with the 2px
+  underline, and no tab is selected. Sessions has a 60px
   row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
@@ -4404,6 +4409,20 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the
   text color); an agent the registry does not know has a generic agent icon
   in the outgoing color, and a shell the shell icon in `text2`.
+- **Chops** (issue 916), a view opened with More: Commands and Prompts with
+  their counts, the same control as Base and Uncommitted on Changes; then the
+  chops under "Favorites" and "Other chops" group headings, or with no heading
+  when none of the kind is a favorite. A row is at least 56px: the name, where
+  it comes from beside it in 12px `text3` in the panel's few words, under them
+  its description or the first line of its text, and a `text3` chevron. An empty
+  kind, chops turned off, and a damaged file each say so in the panel's place.
+  A tap opens a bottom sheet like the other sheets: the chop's name, its
+  description, for a chop from the repository whose text it is, then the whole
+  text in mono on `bgPane`, under "Runs on the desktop" for a command and
+  "Prompt" for a prompt. A prompt has "Send to" chips of 44px above its text, the
+  running agents and "A new <agent>", the chosen one with a 2px `text` border.
+  The main button is Run or Send, "Running…" or "Sending…" while it waits. A
+  chop that changed meanwhile shows its new text and why nothing started.
 - **Pull request** (issue 819), the Worktree screen's fourth tab, read-only,
   on a scrolling panel with 8px plus `--safe-bottom` below it: a block on the
   surface with the title in 18px weight 600, the state (weight 500, `text`),

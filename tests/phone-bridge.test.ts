@@ -251,7 +251,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -1909,6 +1909,25 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		while (client.frames.length > 0) got.push(await client.read());
 		return got;
 	}
+
+	test("chops are told to a paired phone, and a removed phone is refused every chops call, even one behind a removal (issue 916)", async () => {
+		const ran: unknown[] = [];
+		const started = start({ handlers: { ...handlers, runChop: async request => (ran.push(request), { outcome: "no-chop", message: "none" }) } });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		started.bridge.send("chopsChanged", { repository: "/work/sample" });
+		started.bridge.send("chopOptionsChanged", {});
+		expect(await heard(client, 2)).toEqual([{ event: "chopsChanged", data: { repository: "/work/sample" } }, { event: "chopOptionsChanged", data: {} }]);
+		const run = { repository: "/work/sample", worktree: "/work/sample", chop: "Test", cols: 80, rows: 24, shown: { kind: "command", text: "bun test", agent: null } };
+		expect(await client.ask("runChop", run)).toMatchObject({ result: { outcome: "no-chop" } });
+		expect(await client.ask("runChop", { ...run, shown: undefined })).toMatchObject({ error: expect.stringContaining("shown") });
+		expect(ran).toEqual([run]);
+		started.pairing.revoke(held.deviceId);
+		for (const [method, params] of [["listChops", { repository: "/work/sample" }], ["readChopOptions", "/work/sample"], ["runChop", run]] as const) {
+			expect(await client.ask(method, params)).toMatchObject({ error: expect.stringContaining("not connected") });
+		}
+		expect(ran).toHaveLength(1);
+	});
 
 	test("a sidebar change, pull requests, agents, and push go sealed to every paired phone", async () => {
 		const started = start();

@@ -113,7 +113,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
 		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(), noticeCleared: new Set(),
-		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), pushChanged: new Set(), worktreeEdited: new Set(),
+		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), pushChanged: new Set(), worktreeEdited: new Set(), chopsChanged: new Set(), chopOptionsChanged: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -395,6 +395,11 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onSidebarChanged: listener => listen("sidebarChanged", listener),
 		onPullRequestsChanged: listener => listen("pullRequestsChanged", ({ repository }) => listener(repository)),
 		onAgentsChanged: listener => listen("agentsChanged", () => listener()),
+		onChopsChanged: listener => listen("chopsChanged", ({ repository }) => listener(repository)),
+		onChopOptionsChanged: listener => listen("chopOptionsChanged", () => listener()),
+		listChops: request => call("listChops", request) as ReturnType<PhoneEngine["listChops"]>,
+		readChopOptions: repository => call("readChopOptions", repository) as ReturnType<PhoneEngine["readChopOptions"]>,
+		runChop: request => write("runChop", request) as ReturnType<PhoneEngine["runChop"]>,
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
 		watchWorktree: place => call("watchWorktree", place).then(() => undefined),
@@ -409,6 +414,15 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		sendUploads: request => write("sendUploads", request, Math.min(timeoutMs * 2, writeTimeoutMs)) as ReturnType<PhoneEngine["sendUploads"]>,
 	};
 }
+
+/** An event that only names a repository. Anything else is null. */
+function readRepositoryNamed(data: unknown): { repository: string } | null {
+	const repository = (data as { repository?: unknown } | null)?.repository;
+	return typeof repository === "string" && repository !== "" ? { repository } : null;
+}
+
+/** An event that says only that something changed: an object, whatever it holds. Anything else is null. */
+const readNothing = (data: unknown): Record<string, never> | null => (typeof data === "object" && data !== null && !Array.isArray(data) ? {} : null);
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
@@ -449,11 +463,10 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 		return typeof session === "string" && session !== "" ? { session } : null;
 	},
 	sidebarChanged: data => readSidebarState(data),
-	pullRequestsChanged: data => {
-		const repository = (data as { repository?: unknown } | null)?.repository;
-		return typeof repository === "string" && repository !== "" ? { repository } : null;
-	},
-	agentsChanged: data => (typeof data === "object" && data !== null && !Array.isArray(data) ? {} : null),
+	pullRequestsChanged: data => readRepositoryNamed(data),
+	chopsChanged: data => readRepositoryNamed(data),
+	agentsChanged: data => readNothing(data),
+	chopOptionsChanged: data => readNothing(data),
 	pushChanged: data => {
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;

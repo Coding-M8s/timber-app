@@ -1,6 +1,8 @@
+import { chopOptionsOf } from "../shared/chop-options";
 import type { Engine } from "../shared/engine";
 import { readBranches } from "./git-engine";
 import type { FileChanges } from "./file-changes";
+import type { SavedPreferences } from "./preferences";
 import type { RepositoryList } from "./repository-list";
 import type { TerminalSessions } from "./terminals";
 
@@ -29,15 +31,17 @@ export type EngineCore = Pick<Engine,
 	| "readTerminal"
 	| "renameTerminal"
 	| "closeTerminal"
+	| "readChopOptions"
 >;
 
 export interface EngineCoreParts {
-	repositories: Pick<RepositoryList, "list" | "reload" | "includes">;
+	repositories: Pick<RepositoryList, "list" | "reload" | "includes" | "agentOf">;
 	fileChanges: Pick<FileChanges, "read" | "stage" | "unstage">;
-	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close">;
+	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close" | "locateAgents">;
+	preferences: Pick<SavedPreferences, "load">;
 }
 
-export function createEngineCore({ repositories, fileChanges, terminals }: EngineCoreParts): EngineCore {
+export function createEngineCore({ repositories, fileChanges, terminals, preferences }: EngineCoreParts): EngineCore {
 	return {
 		listRepositories: () => repositories.list(),
 		// Only a repository in the list, so a request cannot read Git, or run Timber, anywhere else.
@@ -51,5 +55,11 @@ export function createEngineCore({ repositories, fileChanges, terminals }: Engin
 		readTerminal: async id => terminals.read(id),
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),
+		// The default agent is looked for as a prompt chop looks for it when it runs (see ./chops.ts).
+		readChopOptions: async repository => {
+			if (!await repositories.includes(repository)) return null;
+			const [saved, locations, pick] = await Promise.all([preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
+			return chopOptionsOf(saved, repository, saved.agents, locations, pick);
+		},
 	};
 }

@@ -220,7 +220,8 @@ process's engine. Each suite makes its own scene, since some cases write.
 - **Read-only.** Every read is checked to leave the files, refs, index, and
   worktree list of each checkout as they were (`sceneFingerprint`).
 - **Covered so far.** Repository and worktree reads (`listRepositories`,
-  `loadRepository`, `listBranches`), the Changes view's list and its index
+  `loadRepository`, `listBranches`), what the settings say about a
+  repository's chops (`readChopOptions`), the Changes view's list and its index
   writes (`readFileChanges`, `stageFiles`, `unstageFiles`), and a shell
   session's records (`openTerminal`, `listTerminals`, `readTerminal`,
   `renameTerminal`, `closeTerminal`).
@@ -3387,7 +3388,10 @@ every machine agrees. The rules are pure, in
   chop as read and the file's path, and the window shows the exact text and
   where it comes from, with Cancel first; Run asks again with `approve` set
   to the text shown, which approves it only if it is still the chop's text,
-  so a file changed meanwhile asks again. A run with edited `text` asks
+  so a file changed meanwhile asks again. A phone sends `shown` instead, the
+  kind, text, and agent its sheet showed (issue 916): any chop, the person's
+  own too, runs only while it is still that, otherwise the answer is `changed`
+  with the chop as it is now, and the text shown counts as approved. A run with edited `text` asks
   the same, for the file's own text: the `approve-chop` dialog carries the
   edited text, shows it under the file's as what runs once approved, and
   Run passes both. The `send-prompt` dialog carries it too. The question never replaces a
@@ -12018,6 +12022,17 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   what shows is worked out in `src/phone/pull-comments.ts` and
   `src/phone/pull-issue.ts`, and `src/phone/use-pull-tab.ts` holds the reads and
   the folded sections while the worktree is open.
+- **Chops and the other views (issue 916).** The phone's More button opens the
+  views of the side panel, from the one list in `src/phone/worktree-views.ts`.
+  Chops is the first. It reads the window's `listChops` and
+  `readChopOptions` (`src/shared/chop-options.ts`), which exists so a phone
+  does not need the preferences, and runs a chop with the window's `runChop`
+  and `shown`, through `PHONE_METHODS` (`src/shared/phone/chop-params.ts`).
+  `chopsChanged` goes to every phone beside the window's message, and
+  `chopOptionsChanged` after a save that changes what `chopOptionsDiffer`
+  compares. What the view shows is worked out in `src/phone/chops-view.ts` with
+  the desktop panel's own rules. See
+  [Issue 916](phone.md#issue-916-chops-and-the-other-views).
 - **Push to phones (issue 460).** `phoneAlerts` in `src/bun/index.ts` is a
   second `createAlertRunner` (`src/shared/status-notices.ts`) for Needs you
   only, with no sound. It calls `src/bun/phone-push.ts`, which reads each

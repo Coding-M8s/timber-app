@@ -12,13 +12,17 @@ import { baseFellBack, compareView } from "../changes-compare";
 import { SESSION_CLOSED_NOTE, isRead, isUnread, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { TAB_LABELS } from "../../mainview/shell";
 import { closeTerminalLabel } from "../../mainview/terminal-format";
+import { useBackCloses } from "../use-back-closes";
+import { type Chops, useChops } from "../use-chops";
 import { useCloseSession } from "../use-close-session";
 import { useFiles } from "../use-files";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { useRead, useReadAgain } from "../use-read";
+import { type WorktreeTab, moreButton } from "../worktree-views";
 import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
+import { ChopsPanel } from "./ChopsPanel";
 import { CloseSheet } from "./CloseSheet";
 import { CommitScreen } from "./CommitScreen";
 import { DiffScreen } from "./DiffScreen";
@@ -27,6 +31,7 @@ import { FilesPanel } from "./FilesPanel";
 import { StartSession } from "./StartSession";
 import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
+import { ViewsSheet } from "./ViewsSheet";
 import { BranchButton, Chevron, ClearIcon, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
@@ -54,31 +59,35 @@ export interface WorktreeScreenProps {
 	initialTab?: "pull-request" | undefined;
 }
 
-type Tab = "sessions" | "changes" | "files" | "pull-request";
-
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
  * read-only diff of each file, and Commit with Pull and Push (issue 454), and Files, a read-only tree with a search by
  * name and a preview of each file (issue 822). The Sessions tab ends with Open a shell, Run setup, and the saved agents, and the header's
  * Branch button opens Rebase and Open pull request (issue 807), over the Terminal screen too. Each session has an x
  * that closes it, after a question when it runs (issue 813). A session closed while open here goes back to the list
- * with a note.
+ * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
 	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, pullRequests, initialTab } = props;
-	const [tab, setTab] = useState<Tab>(initialTab ?? "sessions");
+	const [tab, setTab] = useState<WorktreeTab>(initialTab ?? "sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick);
 	const { commit } = changes;
 	const files = useFiles(engine, repository.path, worktree.path, tab === "files", reloadTick);
+	const chops = useChops(engine, repository.path, tab === "chops", reloadTick);
 	const started = startedBy(onSession, open);
 	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
 
 	const branch = useBranchSheet();
+	const [viewsOpen, setViewsOpen] = useState(false);
+	useBackCloses(viewsOpen, () => {
+		setViewsOpen(false);
+		return true;
+	});
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch: branch.open });
-	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, files, commit, started, onReload, pullRequests, pull }) : null;
+	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, files, commit, started, onReload, pullRequests, pull, chops }) : null;
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -86,8 +95,12 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 				<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
 					<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} onBranch={branch.open} />
 					<PullLine worktree={worktree} list={pullRequests} sessions={sessions} onOpen={() => setTab("pull-request")} />
-					<Tabs tab={tab} onTab={setTab} />
+					<Tabs tab={tab} onTab={setTab} onMore={() => setViewsOpen(true)} />
 					{panels?.[tab]}
+					{viewsOpen && <ViewsSheet onClose={() => setViewsOpen(false)} onChoose={view => {
+						setViewsOpen(false);
+						setTab(view);
+					}} />}
 				</main>
 			)}
 			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={started} onReload={onReload} />
@@ -111,12 +124,14 @@ function tabPanels(view: {
 	onReload: () => void;
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
-}): Record<Tab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, files, commit, started, onReload, pullRequests, pull } = view;
+	chops: Chops;
+}): Record<WorktreeTab, ReactNode> {
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, files, commit, started, onReload, pullRequests, pull, chops } = view;
 	return {
 		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} />,
 		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} compare={changes.compare} />,
 		files: <FilesPanel files={files} />,
+		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={started} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 	};
 }
@@ -282,18 +297,23 @@ function useCommit(result: FileChangesResult | null) {
 	};
 }
 
-function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
+/** The four tabs, which scroll sideways when they do not fit, and More after them, which never scrolls away. */
+function Tabs({ tab, onTab, onMore }: { tab: WorktreeTab; onTab: (tab: WorktreeTab) => void; onMore: () => void }) {
+	const more = moreButton(tab);
 	const row = useRef<HTMLDivElement>(null);
 	// On a narrow phone the row scrolls, and the pull request's tab can be chosen from the line above it or a row: its name is brought into view.
 	useEffect(() => {
 		row.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
 	}, [tab]);
 	return (
-		<div ref={row} className="tabs" role="tablist">
-			<button type="button" role="tab" className="tab" aria-selected={tab === "sessions"} onClick={() => onTab("sessions")}>Sessions</button>
-			<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
-			<button type="button" role="tab" className="tab" aria-selected={tab === "files"} onClick={() => onTab("files")}>Files</button>
-			<button type="button" role="tab" className="tab" data-tab="pull-request" aria-selected={tab === "pull-request"} onClick={() => onTab("pull-request")}>{TAB_LABELS["pull-request"]}</button>
+		<div className="tabs-row">
+			<div ref={row} className="tabs" role="tablist">
+				<button type="button" role="tab" className="tab" aria-selected={tab === "sessions"} onClick={() => onTab("sessions")}>Sessions</button>
+				<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
+				<button type="button" role="tab" className="tab" aria-selected={tab === "files"} onClick={() => onTab("files")}>Files</button>
+				<button type="button" role="tab" className="tab" data-tab="pull-request" aria-selected={tab === "pull-request"} onClick={() => onTab("pull-request")}>{TAB_LABELS["pull-request"]}</button>
+			</div>
+			<button type="button" className="tabs-more" data-action="views" data-shown={more.shown} aria-haspopup="dialog" aria-label={more.shown ? `${more.label}, more views` : "More views"} onClick={onMore}>{more.label}</button>
 		</div>
 	);
 }

@@ -12,7 +12,7 @@ import type { BotNotice } from "./status-notices";
 import type { SlackActivity, SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackMembersResult, SlackState } from "./slack";
 import type { SlackCall } from "./slack-events";
 import type { SlackItem, SlackReplyResult } from "./slack-items";
-import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
+import type { ChopList, ChopOptions, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupCreateRequest, BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
 import type { ShownStatusKind } from "./session-status";
@@ -1516,6 +1516,14 @@ export interface Engine {
 	 * again. Returns a function that stops listening.
 	 */
 	onChopsChanged(listener: (repository: string) => void): () => void;
+	/**
+	 * What the settings say about the chops of a repository in the list:
+	 * whether chops are in use, the person's order and favorites, and the
+	 * default agent's name, looked for now. Null for a repository not in the
+	 * list. Nothing starts and no command leaves. The phone reads this instead
+	 * of the whole preferences, so it lists the chops as the panel does.
+	 */
+	readChopOptions(repository: string): Promise<ChopOptions | null>;
 	/**
 	 * Run a chop in a worktree of a repository in the list. A command chop:
 	 * the person's shell starts there as a new session named after the chop

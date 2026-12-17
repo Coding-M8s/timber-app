@@ -350,6 +350,9 @@ marked `writes: true`, and the bridge answers them for the asking phone only,
 on its own live, paired socket. They change the desktop only in the folder
 `phone-uploads/` (see "Issue 866" below), and `sendUploads` types into a
 session, as `writeTerminal` does.
+Issue 916 adds the reads `listChops` and `readChopOptions` and the write
+`runChop`, each in one exact shape (see "Issue 916" below). A phone never sends
+the text to run as its own: it says which chop, and what it showed of it.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -400,7 +403,7 @@ for the screens.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. Issue 916 adds `chopsChanged` and `chopOptionsChanged`. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -432,6 +435,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Open diff | The same as the Changes list | Read again quietly. |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
 | New worktree: the agents to pick from | `agentsChanged` | Read again. |
+| Chops, while that view is open: the list, its groups, and its order | `chopsChanged` for that repository, `chopOptionsChanged`, and `agentsChanged` | Read again quietly. A chop sheet that is open keeps the text it shows. |
 | Settings: the "Notify this phone" switch | `pushChanged` | At once. |
 
 ### Not instant, on purpose
@@ -1179,7 +1183,7 @@ only read: nothing on the tab replies, resolves, approves, merges, or comments.
   stays on every tab, so the tabs do not move, and chooses the Pull request
   tab. A worktree with no pull request has no line, and its tab says "No pull
   request yet", in the desktop's words, as do the waiting and unreadable
-  states (`describePullRequestTab`). The five tabs scroll sideways on a phone
+  states (`describePullRequestTab`). The tabs scroll sideways on a phone
   too narrow for them.
 - **What it shows.** The title, state, number, and base, and Open in browser;
   then Checks (the failing first, then pending, passing, and skipped, each
@@ -1512,7 +1516,7 @@ the screen and what was typed. The looks are in [design](design.md#phone).
 - **The keyboard.** With it open sideways, the Terminal's header hides, so
   the last lines and the field stay in sight. Back and Stop are back when the
   keyboard closes; ^C in the key row sends what Stop does.
-- **The place in a list.** Workspace, Settings, a worktree's five tabs,
+- **The place in a list.** Workspace, Settings, a worktree's tabs and views,
   File, Diff, Commit, and New worktree put the row that was at the top back there
   after a turn
   (`src/phone/use-keep-place.ts`).
@@ -2042,6 +2046,7 @@ of the screen and ends clear of the home indicator (`--safe-bottom`).
 ## Issue 807: the actions moved out of the tabs
 
 The Worktree screen has four tabs: Sessions, Changes, Files, and Pull request.
+(More, after them, came with [issue 916](#issue-916-chops-and-the-other-views).)
 The Actions tab of issue 455 is gone, and each action lives where it fits what
 it does:
 
@@ -2256,6 +2261,76 @@ view.
 - **The demo** answers the five calls from the mock engine's sample worktree:
   folders with an ignored `node_modules`, a long TypeScript file to color,
   Markdown, and pictures (a PNG and an SVG). A binary file is not in the sample.
+
+## Issue 916: chops and the other views
+
+The desktop's side panel opens Files, Changes, Chops, Bots, and Workflows. On
+the phone one button opens them all: **More**, at the end of the Worktree
+screen's tabs. It opens the Views sheet, with a row for each view the phone has,
+in the order and words of the desktop's side panel. Today these are Files,
+Changes, and Chops. Files and Changes keep their tabs, so they stay one tap
+away. While a view without a tab shows, the button has that view's name and the
+underline of a chosen tab.
+
+**Adding a view**, such as Bots or Workflows, takes its name in `ON_PHONE` in
+`src/phone/worktree-views.ts`, which gives it its row, and its panel in
+`tabPanels` in `src/phone/screens/WorktreeScreen.tsx`, which the type then asks
+for. Nothing else of the navigation changes.
+
+**The Chops view** lists the repository's chops as the desktop's panel does:
+Commands and Prompts with their counts, then Favorites and Other chops, each in
+the person's order. The phone reads two things. `listChops` is the window's own
+list. `readChopOptions` is what the settings say about them: whether Use chops
+is on, the order and favorites of this repository, and the default agent's name
+or why there is none. The phone does not get the whole preferences, which hold
+commands. The rules and words come from `src/shared/chop-order.ts` and
+`src/mainview/chops-panel-format.ts`, so both lists are made by the same code.
+With Use chops off the view says so and lists nothing. Making, editing, and
+ordering chops stay on the desktop.
+
+**Running one.** A tap on a chop opens a sheet with its whole text, before
+anything runs. For a chop from the repository's file it also says which file,
+and that anyone who can change the repository can change it.
+
+- A command chop has Run. The desktop starts it in a new session in the
+  worktree, as the window does, and the phone opens that session.
+- A prompt chop has "Send to": the agents running in the worktree, and a new
+  one. The first choice follows the desktop's rule (`promptTarget`): the one
+  agent that runs, or a new one when none does. With two or more, or when the
+  agent needs the person, Send waits for a choice. The choice never moves to
+  another agent by itself. The phone opens the session the prompt went to.
+- When nothing starts, the sheet stays and says why.
+
+**What was shown is what runs.** `runChop` from a phone carries `shown`: the
+kind, the text, and the agent the sheet showed, and, for a prompt that names no
+agent and goes to a new session, the default agent the sheet named (`newAgent`).
+The main process compares them with the chop and the default agent as they are
+now (`changedSince` and `changedAgent` in `src/shared/chops.ts`). When they
+differ it starts nothing and answers `changed`, and the sheet shows the new text
+and waits for another press. Run on the sheet also approves a chop from the
+repository, for exactly that text, as Run in the window's question does. So the
+phone needs no second question.
+
+**What a phone may send.** `src/shared/phone/chop-params.ts` takes `listChops`
+with a repository only, and `runChop` with a repository, a worktree, the chop's
+name, 80 by 24, `shown`, and, for a prompt, perhaps a session. `approve` and an
+edited `text` are refused, as is any other key. The handler refuses a repository
+that is not in the app's list, and refuses to run while Use chops is off. A
+removed phone is refused all three calls, also one that waited behind the
+removal.
+
+The tests are `tests/phone-chops-browser.test.ts` (live updates, both kinds, the
+changed chop, the demo, 44px targets, upright and sideways),
+`tests/phone-chops-view.test.ts` (the list against the desktop's panel, and where
+a prompt goes), `tests/phone-chop-params.test.ts`, `tests/chop-options.test.ts`,
+`tests/chops.test.ts`, `tests/phone-handlers.test.ts`, and
+`tests/phone-bridge.test.ts`.
+
+### Not checked on a real phone
+
+Checked in headless Chrome only. A person with a phone still has to check that
+More is easy to reach beside tabs that scroll sideways, and the back gesture on
+the Views and chop sheets.
 
 ## Notifications (issue 460)
 

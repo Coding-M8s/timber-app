@@ -153,6 +153,7 @@ export function demoUploads(): PhoneUploads {
 export function demoLive(): PhoneLive {
 	return {
 		onAgentsChanged: () => () => undefined,
+		onChopOptionsChanged: () => () => undefined,
 		onPushChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { messageOf } from "../shared/error-message";
 import {
 	CHOPS_FILE, CHOPS_FILE_BYTES, type ChopApprovals, type ChopList, type ChopsFileState, type ChopsRequest, type Chop, type ListedChop, type PersonalChop, type RunChopRequest, type RunChopResult,
-	chopDigestInput, chopToRun, noPromptAgent, isChopApproved, listedChops, mergeChops, parseChopsFile,
+	approvesChop, changedAgent, chopDigestInput, chopToRun, noPromptAgent, isChopApproved, listedChops, mergeChops, parseChopsFile,
 } from "../shared/chops";
 import { type AgentSetting, findAgent } from "../shared/agent";
 import { type AgentLookup, defaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
@@ -236,7 +236,8 @@ export function createChops({
 		// A chop that names an agent gets that one, found or not, or none, never another. One that names none gets the default agent: the repository's, or the first saved one found.
 		const agent = chop.agent === null ? defaultAgent(saved, locations, pick) : findAgent(saved, chop.agent);
 		if (agent === null) return { ok: false, answer: { outcome: "not-configured", message: noPromptAgent(chop, whyNoDefaultAgent(saved, locations, pick)) } };
-		return { ok: true, agent };
+		const changed = changedAgent(request, chop, agent);
+		return changed === null ? { ok: true, agent } : { ok: false, answer: changed };
 	}
 
 	/**
@@ -254,7 +255,7 @@ export function createChops({
 			saved = {};
 		}
 		if (isChopApproved(saved, checkout, chop, digest)) return null;
-		if (request.approve !== chop.text) return { outcome: "needs-approval", chop, path };
+		if (!approvesChop(request, chop)) return { outcome: "needs-approval", chop, path };
 		try {
 			await approve(checkout, digest);
 		} catch (error) {
@@ -273,7 +274,7 @@ export function createChops({
 			const { list: listed, checkout, play } = await read({ repository: request.repository });
 			if (listed.outcome !== "listed") return { outcome: listed.outcome === "not-listed" ? "not-listed" : "failed", message: listed.message };
 			const picked = chopToRun(listedChops(listed), request);
-			if (!picked.ok) return { outcome: "no-chop", message: picked.message };
+			if (!picked.ok) return picked.answer;
 			const { chop, text } = picked;
 			// The agent a new session starts is found before asking for approval, so a prompt that cannot go asks nothing.
 			const agent = await agentToStart(request, chop, checkout);

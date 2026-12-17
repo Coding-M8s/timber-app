@@ -1,4 +1,5 @@
 import type { FileChangesResult } from "../../src/shared/file-changes";
+import type { ChopOptions } from "../../src/shared/chops";
 import type { BranchSuggestion, Repository } from "../../src/shared/model";
 import type { TerminalSession } from "../../src/shared/terminal";
 
@@ -20,6 +21,8 @@ import type { TerminalSession } from "../../src/shared/terminal";
  * - A session's `id`, `shell`, and `command`: what runs differs on
  *   purpose (docs/decisions/0002-terminal-session-lifecycle.md), and so does
  *   what it prints, which no suite reads.
+ * - The chop options' `newAgent`, beyond that it is a name or a reason: which
+ *   agents are installed is the machine's.
  */
 export function repositoryPart(repository: Repository) {
 	return {
@@ -50,6 +53,12 @@ export function fileChangesPart(result: FileChangesResult) {
 	if (result.outcome !== "read") return { outcome: result.outcome };
 	const files = result.files.map(file => `${file.area} ${file.kind} ${file.path}`).sort();
 	return { outcome: result.outcome, files, more: result.more, compared: result.compared, hasCommit: result.hasCommit, operation: result.operation, detached: result.detached };
+}
+
+export function chopOptionsPart(options: ChopOptions | null) {
+	if (options === null) return null;
+	const { use, arrangement, newAgent } = options;
+	return { use, arrangement, newAgent: (newAgent.name === null) !== (newAgent.reason === null) };
 }
 
 export function sessionPart(session: TerminalSession) {

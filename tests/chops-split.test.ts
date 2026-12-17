@@ -39,8 +39,8 @@ describe("chopToRun", () => {
 	});
 
 	test("refuses a chop not listed, a session that does not fit, and edited text it does not take, in that order", () => {
-		expect(chopToRun(chops, request({ chop: "Lint", session: "s1" }))).toEqual({ ok: false, message: "No chop called \"Lint\" is in /repo now. Nothing was started." });
-		expect(chopToRun(chops, request({ session: "s1", text: " " }))).toEqual({ ok: false, message: "Build is a command, which runs in a new session only. Nothing was started." });
-		expect(chopToRun(chops, request({ chop: "Review", text: " " }))).toEqual({ ok: false, message: "The edited prompt is empty. Nothing was started." });
+		expect(chopToRun(chops, request({ chop: "Lint", session: "s1" }))).toEqual({ ok: false, answer: { outcome: "no-chop", message: "No chop called \"Lint\" is in /repo now. Nothing was started." } });
+		expect(chopToRun(chops, request({ session: "s1", text: " " }))).toEqual({ ok: false, answer: { outcome: "no-chop", message: "Build is a command, which runs in a new session only. Nothing was started." } });
+		expect(chopToRun(chops, request({ chop: "Review", text: " " }))).toEqual({ ok: false, answer: { outcome: "no-chop", message: "The edited prompt is empty. Nothing was started." } });
 	});
 });

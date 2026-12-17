@@ -102,6 +102,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Settle.** A stage, unstage, or discard in the Changes view settles at the
   first read of the list that began after it ended; that read says which
   paths the write moved. src/mainview/store/changes-view.ts.
+- **Shown chop.** A chop's kind, text, and agent as a phone's sheet showed them
+  before Run, with the default agent it named. The chop runs only while it is
+  still exactly that. `ShownChop`
+  in src/shared/chops.ts.
 - **Sidebar state.** What the sidebar draws that only the settings file
   holds: the repository list and order, each worktree order, the groups, the
   tags, and the header colors. Sent as `sidebarChanged` to the window and the

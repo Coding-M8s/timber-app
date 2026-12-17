@@ -5,6 +5,7 @@ import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readFileListParams, readFileParams, readFolderParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readChopsParams, readRunChopParams } from "./chop-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
 import { type WatchedWorktree, readWatchWorktreeParams } from "./watch-params";
@@ -208,6 +209,10 @@ export const PHONE_METHODS = {
 	sendUploads: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadSendParams, params) },
 	// Issue 867: the worktree this phone shows, so the desktop tells it of edits there. Null stops. The bridge answers it itself, per connection.
 	watchWorktree: { kind: "socket", writes: false, params: (params: unknown) => checked(readWatchWorktreeParams, params) },
+	// Issue 916: a repository's chops, what the settings say about them, and running one exactly as the phone showed it (./chop-params.ts).
+	listChops: { kind: "engine", writes: false, params: (params: unknown) => checked(readChopsParams, params) },
+	readChopOptions: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	runChop: { kind: "engine", writes: true, params: (params: unknown) => checked(readRunChopParams, params) },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
@@ -266,6 +271,10 @@ export interface PhoneEvents {
 	pullRequestsChanged: { repository: string };
 	/** The saved agents changed in Settings. To every paired phone. */
 	agentsChanged: Record<string, never>;
+	/** The chops file of a repository may have changed, as `Engine.onChopsChanged`. To every paired phone. */
+	chopsChanged: { repository: string };
+	/** The person's chops, their order, "Use chops", or a repository's default agent changed (issue 916). To every paired phone. */
+	chopOptionsChanged: Record<string, never>;
 	/** The desktop's switch for notifying phones changed: what `readPush` answers as `enabled`. To every paired phone. */
 	pushChanged: { enabled: boolean };
 	/** Files of the worktree this phone watches changed (see `watchWorktree`). Only to a phone that watches that worktree. */
@@ -281,10 +290,10 @@ export interface PhoneShownAsked {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "pushChanged" | "noticeCleared";
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "pushChanged" | "noticeCleared" | "chopsChanged" | "chopOptionsChanged";
 
 /** The Engine's listeners for those events, which the phone page answers too. */
-export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged";
+export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onChopsChanged";
 
 /**
  * The calls the bridge answers itself, as the page sees them: following a
@@ -329,6 +338,8 @@ export interface PhonePush {
 export interface PhoneLive {
 	/** The saved agents changed in Settings: read `listStartableAgents` again where a screen shows them. */
 	onAgentsChanged(listener: () => void): () => void;
+	/** What the settings say about chops changed (issue 916): read `listChops` and `readChopOptions` again where a screen shows them. */
+	onChopOptionsChanged(listener: () => void): () => void;
 	/** The desktop's switch for notifying phones changed. `enabled` is what `readPush` answers as `enabled`. */
 	onPushChanged(listener: (enabled: boolean) => void): () => void;
 	/**
