@@ -136,6 +136,9 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		engine,
 		// The pane layouts have tests of their own (tests/pane-saves.test.ts).
 		panes: { restore: () => undefined, slept: () => undefined },
+		// The kept file and diff tabs too (tests/doc-restore.test.ts): none here.
+		restoreDocs: () => ({ patch: {}, idOf: () => null, opened: [] }),
+		readRestoredFiles: () => undefined,
 		state: () => state,
 		// As the store does: every change makes a new state, so a value read before it stays as it was.
 		update,

@@ -1608,9 +1608,10 @@ export interface Engine {
 	/**
 	 * The pane layout of a worktree's Workspace (`Worktree.id`), for the
 	 * saves of the sessions (issue 840), or null when it has none: each tab a
-	 * running session by its id or a sleeping chip by its saved index (see
-	 * src/shared/saved-panes.ts). File and diff tabs are left out. Starts
-	 * and closes nothing.
+	 * running session by its id, a sleeping chip by its saved index, or a
+	 * kept file or diff tab by what it shows (issue 909; see
+	 * src/shared/saved-panes.ts). Preview tabs are left out. Starts and
+	 * closes nothing.
 	 */
 	reportPanes(worktree: string, panes: SavedPanes<PaneRef> | null): Promise<void>;
 	/**

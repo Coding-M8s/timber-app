@@ -1,5 +1,5 @@
 import type { Repository } from "../../shared/model";
-import type { SavedPanes } from "../../shared/saved-panes";
+import type { SavedPanes, SavedTab } from "../../shared/saved-panes";
 import type { SavedSession, SavedSessions } from "../../shared/saved-sessions";
 import type { SavedChip } from "./state";
 import type { OpenTerminalRequest } from "../../shared/terminal";
@@ -27,8 +27,8 @@ export interface RestoreJob {
 	/** The index into `sessions` of the chip that showed. */
 	shown: number;
 	sessions: readonly SavedSession[];
-	/** Its pane layout, each tab an index into `sessions` (issue 840), when one was saved. */
-	panes?: SavedPanes<number>;
+	/** Its pane layout, each tab an index into `sessions` (issue 840) or a kept file or diff tab (issue 909), when one was saved. */
+	panes?: SavedPanes<SavedTab>;
 }
 
 /**

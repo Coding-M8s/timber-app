@@ -92,7 +92,8 @@ and resize only inside it, never into the sidebar or other tabs.
 - **Kept across a restart.** The layout, the pins, and the expanded pane are
   kept in memory, per worktree, and since issue 840 saved with the sessions
   issue 137 brings back, in `sessions.json`: after a restart they come back
-  in their panes. File and diff tabs are not saved. See "After a restart" in
+  in their panes. Since issue 909 kept file and diff tabs are saved there
+  too, by path; preview tabs are not. See "After a restart" in
   docs/architecture.md.
 
 ### How multiplexers work

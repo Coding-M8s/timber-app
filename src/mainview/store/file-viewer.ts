@@ -19,6 +19,9 @@ import type { AppState, FileView } from "./state";
  * and calls `follow` at the end of every update, and when the panes change.
  */
 
+/** How many file tabs opened from a save are read at once (issue 909). */
+const KEPT_READS_AT_ONCE = 4;
+
 /** How long after the last check of the shown file answered it is checked on disk again, at least. */
 export const FILE_CHECK_MILLISECONDS = 2000;
 
@@ -130,6 +133,23 @@ export function createFileViewer(host: FileViewerHost) {
 		// A draft of a file that now leads out goes with the editor.
 		if (step.kind === "leads-out") forgetEditMemory(id);
 		if (step.kind === "leads-out" || step.kind === "show") host.update({ files: { ...host.state().files, [id]: step.view } });
+	}
+
+	/**
+	 * Read the files of file tabs opened from a save (issue 909), a few at a
+	 * time, in order. `gone` is told each one whose file is missing now, to
+	 * close it with no word of it. A read that failed, or a worktree not
+	 * listed for a moment, says nothing about the file: its tab stays.
+	 */
+	async function readKept(ids: readonly string[], gone: (id: string) => void): Promise<void> {
+		const queue = [...ids];
+		const next = async (): Promise<void> => {
+			for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+				await read(id);
+				if (host.state().files[id]?.result?.outcome === "missing") gone(id);
+			}
+		};
+		await Promise.all(Array.from({ length: KEPT_READS_AT_ONCE }, next));
 	}
 
 	/** The stamp before the read, so the first check of the file finds it unchanged since, or reads it once more. */
@@ -373,5 +393,5 @@ export function createFileViewer(host: FileViewerHost) {
 		host.update({ files: { ...host.state().files, [id]: { ...afterSave(now, answer), ...also(now) } } });
 	}
 
-	return { read, change, editMemory, forgetGoneMemories, follow, stop, load, discardEdits, changeDraft, discarded, save, toggleTask };
+	return { read, readKept, change, editMemory, forgetGoneMemories, follow, stop, load, discardEdits, changeDraft, discarded, save, toggleTask };
 }
