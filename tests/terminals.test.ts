@@ -1849,6 +1849,37 @@ sleep 5
 				expect(sessions.list()).toEqual([]);
 				expect(timber.args()).toEqual([]);
 			});
+
+			/** A pretend Timber that runs this script body, in a folder of its own. */
+			function scriptedTimber(body: string): string {
+				const path = join(mkdtempSync(join(root, "resolve bin ")), "timber");
+				writeFileSync(path, `#!/bin/sh\n${body}\n`);
+				chmodSync(path, 0o755);
+				return path;
+			}
+
+			test("says at once that Timber backs up first, while Timber has printed nothing yet (issue 1004)", async () => {
+				const path = scriptedTimber("sleep 30");
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path, version: "0.5.3" }), rebasePaused: async () => true });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				await seen(result.session.id, `Timber backs up ${worktree} first, ignored files too`);
+				expect(printed(result.session.id)).toContain("It can print nothing until the backup is made");
+				expect(sessions.list()[0]!.state.kind).toBe("running");
+			});
+
+			test("one that ends keeps Timber's message and says how it ended below it, and stays ended (issue 1004)", async () => {
+				const path = scriptedTimber("echo 'error: The rebase is still paused with unmerged paths' >&2\nexit 1");
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path, version: "0.5.3" }), rebasePaused: async () => true });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(await until(() => sessions.list()[0]?.state.kind === "exited")).toBe(true);
+				const text = printed(result.session.id);
+				expect(text).toContain("Timber exited with code 1. Its message is above.");
+				expect(text.indexOf("error: The rebase is still paused")).toBeGreaterThan(text.indexOf("Timber backs up"));
+				expect(text.indexOf("Timber exited with code 1")).toBeGreaterThan(text.indexOf("error: The rebase is still paused"));
+				expect(sessions.list()[0]).toMatchObject({ kind: "timber", name: "Resolve", state: { kind: "exited", exitCode: 1 } });
+			});
 		});
 
 		describe("arena attempts", () => {

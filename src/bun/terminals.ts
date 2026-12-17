@@ -14,7 +14,7 @@ import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
-	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste,
+	pickWindowsShell, agentEndedNote, resolveStartNote, timberEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark, bracketedPaste,
 } from "../shared/terminal";
 import { shellQuote } from "../shared/shell-quote";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../shared/session-status";
@@ -1479,11 +1479,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			noteEnded(live);
 			if (await goesOnAsShell(live, child, keptChild, end, notSent)) return;
 			if (sessions.get(live.session.id) !== live) return;
+			noteTimberEnded(live, end);
 			live.pasteMode.reset();
 			releaseStatusFile(live);
 			const ending = endedRecord(live);
 			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
 		});
+	}
+
+	/** A Timber command that stays ended, such as resolving a rebase, says how it ended below its own message (issue 1004). */
+	function noteTimberEnded(live: Live, end: { exitCode: number | null; signal: string | null }): void {
+		if (live.session.kind !== "timber") return;
+		live.pending += timberEndedNote(end);
+		flush(live);
 	}
 
 	/**
@@ -1814,6 +1822,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored);
 		live = liveOf(plan, start, saved, { session, child: started.child, ended: started.ended, environment: baseEnvironment, cols, rows, kept: false });
 		keep(live, plan, start.missing, start.shellInstead === true);
+		// Timber can print nothing while it makes its backup: the note goes now, before anything the program prints (issue 1004).
+		if (start.kind === "timber" && start.base === REBASE_RESOLVE_SESSION_NAME) {
+			live.pending = resolveStartNote(request.worktree) + live.pending;
+			flush(live);
+		}
 		return { outcome: "opened", session: { ...session } };
 	}
 

@@ -3671,7 +3671,9 @@ the private login stores stay Timber's.
   (`useTimberRead`), save (`saveTimberSettings`), and form
   (`TimberGroupForm` with the group `rebase-conflicts`):
   `withResolveHandoff` changes it alone, and `handoffFieldOf` says when the
-  scope has no `[agent]` of its own. Timber takes `[agent]` whole from one
+  scope has no `[agent]` of its own. A handoff that does not match the
+  scope's own `[agent]` command gets a note at the field (`handoffMismatch`,
+  issue 1004; see the Rebase dialog below). Timber takes `[agent]` whole from one
   scope, so a repository without its own table shows the machine's handoff
   and cannot set one.
 - **Sprint source and tracker scope.** Issue tracking also draws
@@ -9930,11 +9932,38 @@ notice instead.
   worktree, a second click shows it, with a toast, instead of starting
   another backup and agent. The session
   is a `timber` session named Resolve, never saved at quit, and the
-  repositories are read again when it stops, as after setup. The mock engine
-  acts it out (`setupOf` in `src/mainview/engine/mock-terminals.ts`): only
-  while its pretend rebase is paused, printing what would run and adding
-  Timber's protected recovery backup to the pretend backups. Its sample
-  machine `[agent]` has `resolve_handoff = "claude"`.
+  repositories are read again when it stops, as after setup. Timber makes
+  its recovery backup first, ignored files included, and prints nothing until
+  it is made: with a 283 MB `node_modules` that was 48 seconds of an empty
+  pane (issue 1004). So the main process writes one dim line into the session
+  as it starts, before anything Timber prints (`resolveStartNote` in
+  `src/shared/terminal.ts`), saying that Timber backs up first and can print
+  nothing until then. When the session ends, Timber's own message stays above,
+  and the main process writes how Timber ended below it (`timberEndedNote`:
+  first a reset of the input and cursor modes an agent may have left on,
+  then "Timber exited with code 1. Its message is above."). Unlike
+  `agentEndedNote` it leaves the alternate screen as it is, since an agent
+  that died on it had Timber print its message there. Beside the button, the conflicts view says how Timber hands the
+  conflicts over ("Timber hands the conflicts over as Codex.") and, when
+  that handoff does not match the coding assistant (`handoffMismatch` in
+  `src/mainview/timber-settings-format.ts`, for an agent the app knows by its
+  executable), a note: Wrapper, to which Timber 0.5.3 passes no task on the
+  command line, may leave the agent with nothing to do; another agent's
+  handoff is handed over the same way today, so the note says it works and
+  only names the matching one. Either note comes with
+  a link to Settings, Agents' Rebase conflicts group
+  (`handoffSettingsRequest`). The button still starts Timber. A command the
+  app does not know by name, such as a script that starts Claude Code under
+  another name, gets no warning. Settings, Agents shows the same words at the
+  handoff field, tied to it with `aria-describedby`, from the scope's own
+  `[agent]` command and the handoff as chosen. The mock engine acts it out
+  (`setupOf` in `src/mainview/engine/mock-terminals.ts`): only while its
+  pretend rebase is paused, printing the start note and what would run and
+  adding Timber's protected recovery backup to the pretend backups.
+  `endRebaseResolves(1)` makes it end at once with Timber's message and the
+  end note. Its sample machine `[agent]` has `resolve_handoff = "claude"`,
+  and `/work/storefront-admin` has Claude Code with Codex's handoff, a
+  mismatch.
 - **Send to agent (issue 779).** With no handoff, the conflicts view opens
   the `send-rebase-conflicts` dialog, which is `SendReviewDialog` with the
   source `rebase` (`src/mainview/components/ReviewNotes.tsx`). The prompt

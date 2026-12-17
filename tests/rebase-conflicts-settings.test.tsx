@@ -86,6 +86,20 @@ describe("the Rebase conflicts group, drawn", () => {
 		expect(markup).toContain(REBASE_CONFLICTS_TEXT.shared.replaceAll("'", "&#x27;"));
 	});
 
+	test("a handoff that does not match the scope's own coding assistant says so at the field, tied to it (issue 1004)", async () => {
+		const mismatch = "The handoff is Codex, but the coding assistant is Claude Code. Timber hands these over the same way today, so this works; pick Claude so they match if that changes.";
+		const markup = await drawn({ settings: snapshot({ agent: { command: "claude", args: [], enabled: true, resolve_handoff: "codex" } }) });
+		const id = /<p id="([^"]+)" class="field-hint" role="note">([^<]+)<\/p>/.exec(markup);
+		expect(id?.[2]).toBe(mismatch);
+		expect(markup).toMatch(new RegExp(`<select[^>]*aria-describedby="${id![1]}"`));
+		// A match, or a command the app does not know by name, such as a script that starts Claude Code, says nothing.
+		expect(await drawn({ settings: snapshot({ agent: { command: "claude", args: [], enabled: true, resolve_handoff: "claude" } }) })).not.toContain('role="note"');
+		expect(await drawn({ settings: snapshot({ agent: { command: "claude-personal", args: [], enabled: true, resolve_handoff: "codex" } }) })).not.toContain('role="note"');
+		// A repository that takes the machine's coding assistant has its field off, and the off hint says where to set it instead.
+		const inherited = { scope: "repository" as const, path: "/work/storefront/.timber.toml", exists: false, tracked: false, revision: null, values: {}, effective: { agent: { command: "claude", args: [], enabled: true, resolve_handoff: "codex" } } as TimberValues, credentials: {} as never };
+		expect(await drawn({ settings: inherited })).not.toContain('role="note"');
+	});
+
 	test("the machine with no coding assistant draws the field off, with why", async () => {
 		const markup = await drawn({ scope: "machine", repository: null, name: null, title: "Rebase conflicts", settings: snapshot({}) });
 		expect(markup).toContain(REBASE_CONFLICTS_TEXT.machine.replaceAll("'", "&#x27;"));

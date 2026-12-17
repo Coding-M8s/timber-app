@@ -570,9 +570,35 @@ export function describeAgentExit(ended: Pick<EndedAgent, "exitCode" | "signal">
  * so the note and the prompt would print over the agent's output.
  */
 export function agentEndedNote(name: string, ended: Pick<EndedAgent, "exitCode" | "signal">, path: string): string {
-	const reset = "\x1b[?1047l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[<u\x1b[0m";
 	const how = ended.exitCode !== null ? `exited with code ${ended.exitCode}` : `was stopped by ${ended.signal ?? "a signal"}`;
-	return `${reset}\r\n\x1b[2m${name} ${how}. This is now a shell in ${path}.\x1b[0m\r\n`;
+	return `\x1b[?1047l${MODES_RESET}\r\n\x1b[2m${name} ${how}. This is now a shell in ${path}.\x1b[0m\r\n`;
+}
+
+/** Turns off the input and cursor modes a program may have left on (mouse, focus, paste, cursor, keyboard), keeping what it printed. The screen is not changed here: see `agentEndedNote`. */
+const MODES_RESET = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[<u\x1b[0m";
+
+/**
+ * The dim line a Resolve session (`timber rebase --resolve`) starts with,
+ * before Timber prints anything (issue 1004). Timber makes its recovery
+ * backup first, ignored files included, and can print nothing until it is
+ * made: in a big worktree the pane would look dead for a long while.
+ */
+export function resolveStartNote(path: string): string {
+	return `\x1b[2mTimber backs up ${path} first, ignored files too, then starts the coding assistant here. It can print nothing until the backup is made, which can take a while in a big worktree.\x1b[0m\r\n`;
+}
+
+/**
+ * What is written into a Timber command's session when it ended and stays
+ * ended (issue 1004): a reset of the input and cursor modes an agent Timber
+ * ran may have left on, then one dim line with how Timber ended. Unlike
+ * `agentEndedNote` it does not leave the alternate screen: an agent that
+ * died with it on had Timber print its message there, and leaving it would
+ * hide that message. Timber's own message is above the line.
+ */
+export function timberEndedNote(state: Pick<Extract<TerminalState, { kind: "exited" }>, "exitCode" | "signal">): string {
+	const how = state.exitCode !== null ? `exited with code ${state.exitCode}` : `was stopped by ${state.signal ?? "a signal"}`;
+	const above = state.exitCode !== null && state.exitCode !== 0 ? " Its message is above." : "";
+	return `${MODES_RESET}\r\n\x1b[2mTimber ${how}.${above}\x1b[0m\r\n`;
 }
 
 /** Whether sessions can be kept running when the app quits (see `Engine.keptSessionsPlan`). */

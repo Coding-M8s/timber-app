@@ -71,6 +71,10 @@ export const sampleRepositoryValues: Readonly<Record<string, TimberValues>> = {
 	"/work/storefront": {
 		agent: { command: "claude", args: [], enabled: false },
 	},
+	// Its own coding assistant, Claude Code, with Codex's handoff, so the Rebase dialog and Settings, Agents say they do not match (issue 1004).
+	"/work/storefront-admin": {
+		agent: { command: "claude", args: [], enabled: true, resolve_handoff: "codex" },
+	},
 };
 
 /** Repositories whose `.timber.toml` the sample treats as tracked by Git. */

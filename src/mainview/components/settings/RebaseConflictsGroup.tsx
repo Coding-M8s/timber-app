@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { REPOSITORY_CONFIG_FILE, type TimberConfigScope, type TimberSettingsSnapshot, invalidFieldsAt } from "../../../shared/timber-config";
-import { type GroupOutcome, IDLE_OUTCOME, type HandoffField, groupMessages, handoffFieldOf, outcomeOfSave, withResolveHandoff } from "../../timber-settings-format";
+import { type GroupOutcome, IDLE_OUTCOME, type HandoffField, groupMessages, handoffFieldOf, handoffMismatch, outcomeOfSave, withResolveHandoff } from "../../timber-settings-format";
 import { useAppState, useStore } from "../../store/react";
 import { TimberGroupForm, useTimberRead } from "./TimberSections";
 
@@ -89,6 +89,8 @@ export function HandoffForm({ scope, repository, name, title, focus, settings, r
 		setOutcome(outcomeOfSave(answer));
 	};
 	const messages = handoffMessages(outcome);
+	// Timber takes [agent] whole from one scope, so the handoff goes with this scope's own command, as it would be saved (issue 1004).
+	const mismatch = field.off === null ? handoffMismatch(ownCommand(settings.values.agent), value) : null;
 	return (
 		<TimberGroupForm
 			group="rebase-conflicts"
@@ -107,13 +109,18 @@ export function HandoffForm({ scope, repository, name, title, focus, settings, r
 			{...(messages.rest === null ? {} : { rest: messages.rest })}
 			description={name === null ? REBASE_CONFLICTS_TEXT.machine : `${name}. ${REBASE_CONFLICTS_TEXT.repository}`}
 		>
-			<HandoffSelect field={field} value={value} messages={messages.field} onChange={next => {
+			<HandoffSelect field={field} value={value} messages={messages.field} mismatch={mismatch} onChange={next => {
 				setChoice(next);
 				if (outcome.state !== "saving") setOutcome(IDLE_OUTCOME);
 			}} />
 			{trackedParts(scope, settings.tracked, changed, editTracked, setEditTracked)}
 		</TimberGroupForm>
 	);
+}
+
+/** The command of a scope's own `[agent]` table, or undefined when it has none. */
+function ownCommand(agent: unknown): unknown {
+	return typeof agent === "object" && agent !== null ? (agent as { command?: unknown }).command : undefined;
 }
 
 /** A ref for a group's title that gives it the focus once, when first drawn, when the group was asked for. */
@@ -150,12 +157,17 @@ function trackedParts(scope: TimberConfigScope, tracked: boolean, changed: boole
 	);
 }
 
-/** The handoff choice, off with its reason where the scope has no coding assistant of its own. */
-export function HandoffSelect({ field, value, messages, onChange }: { field: HandoffField; value: string; messages: readonly string[]; onChange: (value: string) => void }) {
+/**
+ * The handoff choice, off with its reason where the scope has no coding
+ * assistant of its own, and with why it does not match the coding assistant
+ * when it does not (issue 1004), tied to it.
+ */
+export function HandoffSelect({ field, value, messages, mismatch = null, onChange }: { field: HandoffField; value: string; messages: readonly string[]; mismatch?: string | null; onChange: (value: string) => void }) {
 	const id = useId();
 	const hintId = useId();
 	const errorId = useId();
-	const described = [field.off === null ? null : hintId, messages.length > 0 ? errorId : null].filter(Boolean).join(" ") || undefined;
+	const mismatchId = useId();
+	const described = [field.off === null ? null : hintId, mismatch === null ? null : mismatchId, messages.length > 0 ? errorId : null].filter(Boolean).join(" ") || undefined;
 	return (
 		<div className="field">
 			<label className="field-label" htmlFor={id}>{REBASE_CONFLICTS_TEXT.label}</label>
@@ -163,6 +175,7 @@ export function HandoffSelect({ field, value, messages, onChange }: { field: Han
 				{field.choices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
 			</select>
 			{field.off !== null && <p id={hintId} className="field-hint">{field.off}</p>}
+			{mismatch !== null && <p id={mismatchId} className="field-hint" role="note">{mismatch}</p>}
 			{messages.length > 0 && <p id={errorId} className="field-hint error" role="alert">{messages.join("; ")}</p>}
 		</div>
 	);
