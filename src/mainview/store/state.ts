@@ -1647,6 +1647,22 @@ export function shownChip(state: Pick<AppState, "terminals" | "savedChips" | "se
 	return found ?? chips[0] ?? null;
 }
 
+/** What puts a worktree's chosen chip back on screen in place of a file or diff tab: nothing when none showed. */
+export function chipOverDocs(state: Pick<AppState, "shownDocs">, worktreeId: string): Partial<Pick<AppState, "shownDocs">> {
+	if (state.shownDocs[worktreeId] === undefined) return {};
+	const { [worktreeId]: _shown, ...shownDocs } = state.shownDocs;
+	return { shownDocs };
+}
+
+/** A session put on screen in its worktree, and what it printed so far counted as seen. */
+export function shownNow(state: Pick<AppState, "shownSessions" | "shownDocs" | "unseenSessions">, session: TerminalSession): Pick<AppState, "shownSessions" | "unseenSessions"> & Partial<Pick<AppState, "shownDocs">> {
+	return {
+		shownSessions: { ...state.shownSessions, [session.worktree]: session.id },
+		...chipOverDocs(state, session.worktree),
+		unseenSessions: state.unseenSessions.filter(id => id !== session.id),
+	};
+}
+
 /** The sessions of a worktree, named by its identity, running or exited, in the order they started. */
 export function sessionsOf(state: Pick<AppState, "terminals">, worktreeId: string): TerminalSession[] {
 	return state.terminals.filter(session => session.worktree === worktreeId);
