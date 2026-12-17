@@ -47,6 +47,12 @@ export interface SlackBotsOptions {
 	onAnswerCall?: (call: SlackCall, bot: AnswerBot) => void;
 	/** What a bot did, for its log in the window: who called or was refused, by name, and replies. Never message text. */
 	onActivity?: (activity: SlackActivity) => void;
+	/**
+	 * A bot of the repository lost or found Slack, so what `lost` answers for
+	 * it changed (issue 921). Not for a socket that is only tried again with
+	 * the same reason, and not at quit.
+	 */
+	onStateChanged?: (repository: string) => void;
 	openSocket?: (options: SlackSocketOptions) => SlackSocket;
 	log?: (line: string) => void;
 	now?: () => number;
@@ -121,13 +127,28 @@ const keyOf = (repository: string, bot: string) => `${repository}\0${bot}`;
 const answeringOf = (bot: ListedBot): AnswerBot => ({ agent: bot.settings?.agent ?? null, instructions: bot.settings?.instructions ?? "" });
 
 export function createSlackBots(options: SlackBotsOptions): SlackBots {
-	const { tokens, api, slackOf, ownerName, relist, onIssueCall, onAnswerCall, onActivity } = options;
+	const { tokens, api, slackOf, ownerName, relist, onIssueCall, onAnswerCall, onActivity, onStateChanged } = options;
 	const openSocket = options.openSocket ?? createSlackSocket;
 	const log = options.log ?? (line => console.log(line));
 	const now = options.now ?? Date.now;
 	const running = new Map<string, Running>();
 	/** Bots left without a socket because another bot already listens for their app, logged once each. */
 	const sharing = new Set<string>();
+
+	/** The reasons a repository's sockets are lost, by bot. */
+	function lostOf(repository: string): Map<string, string> {
+		const reasons = new Map<string, string>();
+		for (const entry of running.values()) if (entry.repository === repository && entry.lost !== null) reasons.set(entry.bot, entry.lost);
+		return reasons;
+	}
+
+	/** Run a change to a repository's sockets, and tell once if what `lost` answers for any of its bots changed. */
+	function tellIfLostChanged(repository: string, change: () => void): void {
+		const before = lostOf(repository);
+		change();
+		const after = lostOf(repository);
+		if (before.size !== after.size || [...before].some(([bot, reason]) => after.get(bot) !== reason)) onStateChanged?.(repository);
+	}
 
 	function close(entry: Running): void {
 		entry.closed = true;
@@ -277,7 +298,9 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 				entry.gaveUp = !state.connected && !state.retrying;
 				const lost = state.connected ? null : state.reason;
 				if (lost !== entry.lost) log(lost === null ? `Slack: ${bot} is connected.` : `Slack: ${bot} cannot reach Slack: ${lost}`);
+				const changed = lost !== entry.lost;
 				entry.lost = lost;
+				if (changed) onStateChanged?.(repository);
 			},
 		});
 	}
@@ -309,7 +332,10 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 	}
 
 	function sync(repository: string, list: BotList): void {
-		if (list.state === "failed") return;
+		if (list.state !== "failed") tellIfLostChanged(repository, () => syncNow(repository, list));
+	}
+
+	function syncNow(repository: string, list: Exclude<BotList, { state: "failed" }>): void {
 		const wants = wantsOf(repository, list);
 		const gaveUp = new Map<string, string | null>();
 		for (const entry of [...running.values()].filter(candidate => candidate.repository === repository)) {
@@ -374,10 +400,12 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 		sync,
 		drop(repository, bot) {
 			const entry = running.get(keyOf(repository, bot));
-			if (entry !== undefined) close(entry);
+			if (entry !== undefined) tellIfLostChanged(repository, () => close(entry));
 		},
 		forget(repository) {
-			for (const entry of [...running.values()]) if (entry.repository === repository) close(entry);
+			tellIfLostChanged(repository, () => {
+				for (const entry of [...running.values()]) if (entry.repository === repository) close(entry);
+			});
 		},
 		stopAll() {
 			for (const entry of [...running.values()]) close(entry);

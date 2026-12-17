@@ -22,7 +22,7 @@ import type { AppState, FileView } from "./state";
 /** How many file tabs opened from a save are read at once (issue 909). */
 const KEPT_READS_AT_ONCE = 4;
 
-/** How long after the last check of the shown file answered it is checked on disk again, at least. */
+/** How long after the last check of the shown file answered it is checked on disk again, at least. A timer, since no watch hears an ignored file or one outside the worktree yet (issue 923). */
 export const FILE_CHECK_MILLISECONDS = 2000;
 
 /** What the module asks of the engine. */

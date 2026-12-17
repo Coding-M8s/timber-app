@@ -62,6 +62,7 @@ export function createTypedWatch(deps: TypedWatchDependencies): TypedWatch {
 		for (const session of sessions) update(session.id, markOf(programs.get(session.pid) ?? [], rows));
 	}
 
+	// A timer for now: no event says which program a shell runs in front. Issue 732 replaces it with the shell's own output.
 	function start(intervalMs = 1500): () => void {
 		const timer = setInterval(check, intervalMs);
 		timer.unref?.();

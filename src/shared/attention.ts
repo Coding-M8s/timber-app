@@ -6,14 +6,15 @@
  * The main process watches every repository in the list all the time, but it
  * reports changes only while the window shows, and it checks the selected
  * worktree, and the worktrees where an agent's turn runs, for edits that
- * leave Git's own files alone.
+ * leave Git's own files alone. The selected one is checked every few
+ * seconds, or every half minute while a watch of its files covers it.
  */
 export interface Attention {
 	/** False while the window is minimized or otherwise hidden. Nothing is refreshed then. */
 	visible: boolean;
 	/** Whether the window has the keyboard focus. Getting it back refreshes the selected worktree's repository. */
 	focused: boolean;
-	/** The selected worktree, checked now and then for edits, or null when nothing is selected. */
+	/** The selected worktree, checked every few seconds (less often while its files are watched) for edits, or null when nothing is selected. */
 	selected: AttendedWorktree | null;
 	/**
 	 * The session whose chip shows in the selected worktree, or null. Chips

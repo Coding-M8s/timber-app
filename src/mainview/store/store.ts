@@ -1970,6 +1970,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		listIssues: request => engine.listIssues(request),
 	});
+	/** A timer: issues change on the tracker, and nothing tells the app. */
 	const SUGGESTION_REFRESH_MS = 60_000;
 	const SUGGESTION_SETTLE_MS = 1000;
 	let stopSettling: (() => void) | null = null;
@@ -6236,6 +6237,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
 				// What a Slack bot did goes in its log: who called it or was refused, and its replies. Never a message's text.
 				engine.onSlackActivity(activity => noteBot(activity.repository, activity.bot, describeSlackActivity(activity))),
+				// A Slack bot lost or found Slack: read the states again (issue 921).
+				engine.onSlackStateChanged(repository => void readSlackStates(repository)),
 				engine.onWorktreeHandedOff(handoff => void takeHandoff(handoff)),
 				// A newer Timber release came out: ask for the status again, so the banner shows.
 				engine.onTimberChanged(() => void findTimber(() => engine.timberStatus())),

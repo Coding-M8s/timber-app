@@ -69,9 +69,6 @@ export function slackBotsOf(bots: readonly ListedBot[]): { name: string; slack: 
 	return bots.flatMap(bot => bot.settings?.slack == null ? [] : [{ name: bot.name, slack: bot.settings.slack }]);
 }
 
-/** Whether a Slack state may change by itself (a socket that drops or comes back), so the view reads it again now and then. Connecting changes only by the person's hand. */
-export const slackStateMoves = (state: SlackState | undefined) => state !== undefined && (state.state === "connected" || state.state === "lost");
-
 // ---------------------------------------------------------------------------
 // A Slack bot's log
 

@@ -134,7 +134,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   a change in them shows at once: the window's selected worktree while the
   window is visible, and a phone's worktree while its Changes tab is open.
   `WatchedPlace` and `createWorktreeEdits` in src/bun/worktree-edits.ts;
-  `WatchedWorktree` in src/shared/phone/watch-params.ts.
+  `WatchedWorktree` in src/shared/phone/watch-params.ts. It is **covered**
+  while its watches are known to hear every change its Git status would show,
+  so the timed check of it runs every 30 seconds, not every 4: `onCoverage`
+  there, and `cover` in src/bun/refresh-policy.ts.
 - **Workflow.** A named workflow Timber offers for a repository: a name, a
   description, and an agent command, from the machine's defaults and the
   repository's `.timber.toml`. src/shared/workflows.ts, src/bun/workflows.ts.

@@ -2,8 +2,19 @@ import { type Attention, type AttendedWorktree, assumedAttention, sameAttention 
 import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 import type { ReadStamp } from "./worktree-stamp";
 
-/** How often the selected worktree, and one busy worktree in turn, is checked for edits that leave Git's own files alone. */
+/**
+ * How often the selected worktree, and one busy worktree in turn, is checked for edits that leave Git's own files alone.
+ * It is the pace of a selected worktree no watch covers: with the window hidden and a phone connected the window's own
+ * watch is off (`editPlaceOf`), so the fast check stays.
+ */
 export const POLL_MILLISECONDS = 4000;
+/**
+ * The pace of the selected worktree while a watch covers it (`RefreshPolicy.cover`): a safety net only, for what a
+ * covering watch still misses. A change of `.git/info/exclude` or of the global ignore file, a write through a memory
+ * map or through a hard link elsewhere, events the system dropped when its queue overflowed, and another file system
+ * mounted inside the worktree.
+ */
+export const COVERED_POLL_MILLISECONDS = 30_000;
 /** A check is never repeated sooner than this many times its own duration, so a slow status cannot keep the machine busy. */
 const POLL_BACKOFF = 10;
 /**
@@ -24,6 +35,7 @@ export interface RefreshPolicyOptions {
 	schedule?: Schedule;
 	now?: () => number;
 	pollMilliseconds?: number;
+	coveredPollMilliseconds?: number;
 	returnMilliseconds?: number;
 	stampLimitMilliseconds?: number;
 }
@@ -34,14 +46,18 @@ export interface RefreshPolicyOptions {
  * - A change from the watcher is passed on while the window shows. While it
  *   is hidden, changed repositories are only noted, and are passed on once
  *   when it shows again.
- * - While the window shows, the selected worktree is checked every few
- *   seconds (see ./worktree-stamp.ts), and a different answer is passed on as
- *   a change of its repository. Nothing is checked while it is hidden.
+ * - While the window shows, the selected worktree is checked (see
+ *   ./worktree-stamp.ts) every few seconds, or every half minute while a
+ *   watch covers it (`cover`), and a different answer is passed on as a
+ *   change of its repository. A change of whether it is covered checks at
+ *   once. Nothing is checked while it is hidden.
  * - While the window shows, the worktrees where an agent's turn runs
  *   (`Attention.busy`, issue 559) are checked too, one at a time in turn on
  *   a timer of their own, so the editing mark on their rows keeps up when
  *   they are not selected. Each check of one is paced by its own duration,
- *   as the selected one's is.
+ *   as the selected one's is. They stay on a timer because most agents
+ *   report only the start and end of a turn, so no event says a file was
+ *   edited (issue 730), and it runs only while an agent works.
  * - Getting the focus back passes on a change of the selected worktree's
  *   repository, for edits made elsewhere in the meantime.
  *
@@ -54,10 +70,12 @@ export interface RefreshPolicy {
 	changed(path: string): void;
 	/** The window says how it is. Safe to call with the same value again. */
 	attend(attention: Attention): void;
+	/** Whether a watch now hears every change of this worktree (see ./worktree-edits.ts). Only the selected worktree's answer acts. */
+	cover(place: { repository: string; worktree: string }, covered: boolean): void;
 	stop(): void;
 }
 
-const keyOf = (worktree: AttendedWorktree | null) => worktree === null ? null : `${worktree.repository}\0${worktree.worktree}`;
+const keyOf = (worktree: { repository: string; worktree: string } | null) => worktree === null ? null : `${worktree.repository}\0${worktree.worktree}`;
 
 export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolicy {
 	const {
@@ -67,6 +85,7 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 		schedule = scheduleWithTimer,
 		now = Date.now,
 		pollMilliseconds = POLL_MILLISECONDS,
+		coveredPollMilliseconds = COVERED_POLL_MILLISECONDS,
 		returnMilliseconds = RETURN_MILLISECONDS,
 		stampLimitMilliseconds = STAMP_LIMIT_MILLISECONDS,
 	} = options;
@@ -78,6 +97,13 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 	/** The last stamp of the selected worktree, by its key. */
 	let baseline: { key: string; stamp: string | null } | null = null;
 	let cancelPoll: (() => void) | null = null;
+	/** How many checks of the selected worktree are under way or wait their turn, and whether a change of coverage came meanwhile. */
+	let checks = 0;
+	let recheck = false;
+	/** When the last check may be repeated, by its own duration. */
+	let restedAt = Number.NEGATIVE_INFINITY;
+	/** The worktrees a watch covers, by key. */
+	const covered = new Set<string>();
 	let lastReturn = Number.NEGATIVE_INFINITY;
 	/** The last stamp of each busy worktree, by its key. A worktree that leaves `busy` is forgotten. */
 	const busyStamps = new Map<string, string>();
@@ -152,22 +178,36 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 		cancelPoll = schedule(check, delay);
 	}
 
+	/** The pace of the selected worktree's checks. */
+	function pace(): number {
+		const key = keyOf(attention.selected);
+		return key !== null && covered.has(key) ? coveredPollMilliseconds : pollMilliseconds;
+	}
+
+	/** How long until the last check may be repeated. */
+	const rest = () => Math.max(0, restedAt - now());
+
 	function check(): void {
 		cancelPoll = null;
-		let next = pollMilliseconds;
+		checks++;
 		void inTurn(async () => {
 			if (stopped || !attention.visible || attention.selected === null) return;
 			const selected = attention.selected;
 			const started = now();
 			const read = await readBaseline();
-			next = Math.max(pollMilliseconds, (now() - started) * POLL_BACKOFF);
+			restedAt = now() + (now() - started) * POLL_BACKOFF;
 			if (stopped || read === null || !attention.visible) return;
 			const before = baseline?.key === read.key ? baseline.stamp : null;
 			baseline = nextBaseline(read);
 			if (before !== null && read.stamp !== null && read.stamp !== before) announce(selected.repository);
 		}).then(() => {
-			// Another poll may have been started meanwhile, by a new selection or by the window coming back.
-			if (cancelPoll === null) startPoll(next);
+			checks--;
+			// Another check follows already, of a new selection: it starts the next poll.
+			if (checks > 0 || cancelPoll !== null) return;
+			// A change of coverage meanwhile asks for one more check, paced by this one's duration only.
+			const again = recheck;
+			recheck = false;
+			startPoll(Math.max(again ? 0 : pace(), rest()));
 		});
 	}
 
@@ -255,7 +295,12 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 			const shown = !previous.visible;
 			const focused = next.focused && !previous.focused;
 			const moved = keyOf(previous.selected) !== keyOf(next.selected);
-			if (moved) baseline = null;
+			if (moved) {
+				baseline = null;
+				// These were about the worktree selected before.
+				recheck = false;
+				restedAt = Number.NEGATIVE_INFINITY;
+			}
 
 			const paths = [...missed];
 			missed.clear();
@@ -267,9 +312,21 @@ export function createRefreshPolicy(options: RefreshPolicyOptions): RefreshPolic
 			report(paths);
 
 			// A new selection takes its first stamp at once, which is only the baseline for later checks.
+			// Otherwise a check under way starts the next one itself.
 			if (moved) startPoll(0);
-			else if (shown || cancelPoll === null) startPoll(pollMilliseconds);
+			else if (checks === 0 && (shown || cancelPoll === null)) startPoll(pace());
 			followBusy();
+		},
+
+		cover(place, isCovered) {
+			const key = keyOf(place)!;
+			if (covered.has(key) === isCovered) return;
+			if (isCovered) covered.add(key);
+			else covered.delete(key);
+			if (stopped || !attention.visible || key !== keyOf(attention.selected)) return;
+			// Check against the baseline as soon as the last check allows: an edit made before the watches ran, or after they ended, is announced then.
+			if (checks > 0) recheck = true;
+			else startPoll(rest());
 		},
 
 		stop() {
