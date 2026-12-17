@@ -12,7 +12,7 @@ import {
 import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
 import { OFFER_PATH, offerLink, publicOffer, formatCode } from "../shared/phone/offer";
 import {
-	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, type PhoneAnswer, type PhoneRequest, parseRequest,
+	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, READS_BUSY, type PhoneAnswer, type PhoneRequest, parseRequest,
 } from "../shared/phone/protocol";
 import {
 	type Channel, type HelloFrame, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
@@ -846,7 +846,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (!stillConnected(socket)) return reply({ id: request.id, error: NOT_CONNECTED_AGAIN });
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
-		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });
+		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: READS_BUSY });
 		reads += 1;
 		await settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		reads -= 1;

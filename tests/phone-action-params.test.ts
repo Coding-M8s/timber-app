@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { COMMAND_TEXT_LIMIT } from "../src/shared/terminal";
-import { MAX_BODY_LENGTH, MAX_COMMAND_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
+import { MAX_BODY_LENGTH, MAX_COMMAND_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
 import { SEARCH_TEXT_LIMIT } from "../src/shared/issue-search";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 
@@ -168,16 +168,42 @@ describe("what a phone may send for the Actions", () => {
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "n", base: null } });
 	});
 
-	test("an issue list takes a repository, a tracker, and one of the suggestion lists, and refuses every other key of the window's request", () => {
-		for (const list of ["open", "assigned", "my-sprint"] as const) expect(readIssueListParams({ repository: "/r", tracker: "jira", list })).toEqual({ repository: "/r", tracker: "jira", list });
+	test("an issue list takes a repository, a tracker, and one of the board's lists, a label only with the open issues (issue 919), and refuses every other key of the window's request", () => {
+		for (const list of ["open", "assigned", "my-sprint", "sprint"] as const) expect(readIssueListParams({ repository: "/r", tracker: "jira", list })).toEqual({ repository: "/r", tracker: "jira", list });
 		for (const tracker of ["github", "jira", "linear"] as const) expect(readIssueListParams({ repository: "/r", tracker, list: "open" }).tracker).toBe(tracker);
-		for (const extra of ["boardFilters", "savedFilters", "label", "milestone", "sprint", "assignee"]) expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "open", [extra]: ["1"] })).toContain(extra);
-		expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "sprint" })).toContain("list");
+		for (const extra of ["boardFilters", "savedFilters", "milestone", "sprint", "assignee"]) expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "open", [extra]: ["1"] })).toContain(extra);
+		expect(readIssueListParams({ repository: "/r", tracker: "github", list: "open", label: "bug" })).toEqual({ repository: "/r", tracker: "github", list: "open", label: "bug" });
+		expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "sprint", label: "bug" })).toBe("A phone asks for a label only with the open issues.");
+		for (const label of ["", 7, null, ["bug"], "a\nb", "x".repeat(1000)]) expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "open", label })).toContain("label");
+		expect(reason(readIssueListParams, { repository: "/r", tracker: "github", list: "closed" })).toContain("list");
 		expect(reason(readIssueListParams, { repository: "/r", tracker: "github" })).toContain("list");
 		expect(reason(readIssueListParams, { repository: "/r", tracker: "gitlab", list: "open" })).toContain("tracker");
 		expect(reason(readIssueListParams, { repository: "/r", list: "open" })).toContain("tracker");
 		expect(reason(readIssueListParams, { tracker: "github", list: "open" })).toContain("repository");
 		expect(reason(readIssueListParams, "/r")).toContain("fields");
+	});
+
+	test("which moves Timber makes is asked with a repository and a tracker, and nothing else (issue 919)", () => {
+		expect(readMoveSupportParams({ repository: "/r", tracker: "jira" })).toEqual({ repository: "/r", tracker: "jira" });
+		expect(reason(readMoveSupportParams, { repository: "/r", tracker: "gitlab" })).toContain("tracker");
+		expect(reason(readMoveSupportParams, { tracker: "jira" })).toContain("repository");
+		expect(reason(readMoveSupportParams, { repository: "/r", tracker: "jira", key: "ENG-1" })).toContain("key");
+		expect(reason(readMoveSupportParams, null)).toContain("fields");
+	});
+
+	test("a phone's issue update is a move and no other write: an assignee, a comment, or a field is refused (issue 919)", () => {
+		const update = { tracker: "jira", status: "In Review", anyDirection: true };
+		const move = { repository: "/r", key: "ENG-1", update };
+		expect(readIssueMoveParams(move)).toEqual(move as ReturnType<typeof readIssueMoveParams>);
+		for (const extra of ["comment", "assign", "labels", "priority", "sprint", "milestone"]) expect(reason(readIssueMoveParams, { ...move, update: { ...update, [extra]: "x" } })).toContain(extra);
+		for (const status of ["", 3, null, "a\nb", "x".repeat(101)]) expect(reason(readIssueMoveParams, { ...move, update: { ...update, status } })).toContain("status");
+		for (const key of ["", "--help", "../x", "12", 12, "ENG-1; rm"]) expect(reason(readIssueMoveParams, { ...move, key })).toContain("key");
+		for (const anyDirection of [undefined, "true", 1]) expect(reason(readIssueMoveParams, { ...move, update: { ...update, anyDirection } })).toContain("anyDirection");
+		expect(reason(readIssueMoveParams, { ...move, update: { status: "Done", anyDirection: true } })).toContain("tracker");
+		expect(reason(readIssueMoveParams, { ...move, update: "Done" })).toBeTruthy();
+		expect(reason(readIssueMoveParams, { ...move, repository: "" })).toContain("repository");
+		expect(reason(readIssueMoveParams, { ...move, force: true })).toContain("force");
+		expect(PHONE_METHODS.updateIssue).toMatchObject({ kind: "engine", writes: true });
 	});
 
 	test("an issue search takes a repository, a tracker, and text of 1 to SEARCH_TEXT_LIMIT characters, counted as characters", () => {
@@ -206,7 +232,7 @@ describe("what a phone may send for the Actions", () => {
 		expect(PHONE_METHODS.openWorktree).toMatchObject({ kind: "engine", writes: true });
 		expect(PHONE_METHODS.readIssueTrackers.params("/r")).toEqual({ ok: true, value: "/r" });
 		expect(PHONE_METHODS.listBranches.params("")).toMatchObject({ ok: false });
-		expect(PHONE_METHODS.listIssues.params({ repository: "/r", tracker: "github", list: "open", label: "bug" })).toMatchObject({ ok: false, reason: expect.stringContaining("label") });
+		expect(PHONE_METHODS.listIssues.params({ repository: "/r", tracker: "github", list: "assigned", label: "bug" })).toMatchObject({ ok: false, reason: expect.stringContaining("label") });
 		expect(PHONE_METHODS.openWorktree.params({ repository: "/r", selector: "foo", base: "main" })).toMatchObject({ ok: false, reason: expect.stringContaining("base") });
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "github:42", base: null } });
 		for (const extra of ["branch", "assign", "allowClosed", "issue"]) expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null, [extra]: "x" })).toMatchObject({ ok: false });

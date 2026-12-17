@@ -403,6 +403,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		readIssueTrackers: repository => call("readIssueTrackers", repository, readTimeoutMs) as ReturnType<PhoneEngine["readIssueTrackers"]>,
 		listIssues: request => call("listIssues", request, readTimeoutMs) as ReturnType<PhoneEngine["listIssues"]>,
 		searchIssues: request => call("searchIssues", request, readTimeoutMs) as ReturnType<PhoneEngine["searchIssues"]>,
+		// Issue 919. The window's calls take their parts one by one; a request carries one thing.
+		readMoveSupport: (repository, tracker) => call("readMoveSupport", { repository, tracker }, readTimeoutMs) as ReturnType<PhoneEngine["readMoveSupport"]>,
+		readIssueStatuses: request => call("readIssueStatuses", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssueStatuses"]>,
+		updateIssue: (repository, key, update) => write("updateIssue", { repository, key, update }) as ReturnType<PhoneEngine["updateIssue"]>,
 		listBranches: repository => call("listBranches", repository, readTimeoutMs) as ReturnType<PhoneEngine["listBranches"]>,
 		openWorktree: request => write("openWorktree", request) as ReturnType<PhoneEngine["openWorktree"]>,
 		setWorktreeTag: request => write("setWorktreeTag", request) as ReturnType<PhoneEngine["setWorktreeTag"]>,

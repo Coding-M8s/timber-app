@@ -32,6 +32,8 @@ import { WelcomeScreen } from "./screens/WelcomeScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { WorkspaceScreen } from "./screens/WorkspaceScreen";
 import { createSetupWaits } from "./setup-waits";
+import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
+import { IssuesScreen } from "./screens/IssuesScreen";
 import { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
 import { WorktreeScreen } from "./screens/WorktreeScreen";
 
@@ -103,8 +105,14 @@ type Screen =
 	| { name: "workspace" }
 	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list, or a tapped notification). */
 	| { name: "worktree"; id: string; session?: string | undefined; tab?: OpeningTab | undefined }
-	/** New worktree in a repository, by path, opened from the + on its header on Workspace. With `workflow`, opened from the Workflows view of the worktree `from`, by id: that workflow is picked, and Back goes there (issue 918). */
-	| { name: "new-worktree"; repository: string; workflow?: string; from?: string }
+	/**
+	 * New worktree in a repository, by path, opened from the + on its header on Workspace. With `workflow`, opened from
+	 * the Workflows view of the worktree `from`, by id: that workflow is picked, and Back goes there (issue 918).
+	 * `issue` is the selector of the issue Start work chose: Name starts with it, and Back goes to the issues (issue 919).
+	 */
+	| { name: "new-worktree"; repository: string; workflow?: string; from?: string; issue?: string | undefined }
+	/** A repository's issues (issue 919), by path, opened from its header on Workspace. */
+	| { name: "issues"; repository: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
 	| { name: "settings" };
 
@@ -179,8 +187,7 @@ function usePhoneState(platform: PhonePlatform) {
 	const { notice, setupWaits, reveal, setReveal } = useSetupWaits();
 	const { startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, fileDrafts } = useDemoAndFolds(platform);
 	const recentFiles = useRecentFiles(platform, demoActive);
-	const engine = useRef<SocketEngine | null>(null);
-	const demo = useRef<PhoneEngine | null>(null);
+	const { engine, demo, issueBoards } = useEngines();
 	const generation = useRef(0);
 	/** Disconnect is running, so a second tap does nothing. */
 	const disconnecting = useRef(false);
@@ -188,7 +195,15 @@ function usePhoneState(platform: PhonePlatform) {
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, fileDrafts, engine, demo, generation, disconnecting, screenName };
+	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, fileDrafts, engine, demo, issueBoards, generation, disconnecting, screenName };
+}
+
+/** The engine of the desktop, the demo's, and the issues boards opened over them (issue 919), by repository path: those go with the desktop, or the demo. */
+function useEngines() {
+	const engine = useRef<SocketEngine | null>(null);
+	const demo = useRef<PhoneEngine | null>(null);
+	const issueBoards = useRef(new Map<string, PhoneIssueBoard>());
+	return { engine, demo, issueBoards };
 }
 
 /**
@@ -263,6 +278,8 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		// A desktop wins over the demo.
 		leaveDemo(phone);
 		phone.setupWaits.dropAll();
+		// Another desktop may hold another repository at the same path.
+		if (pairing !== null) phone.issueBoards.current.clear();
 		engine.current?.close();
 		const next = createSocketEngine({
 			origin: saved.origin,
@@ -341,6 +358,7 @@ function dropEngine(phone: PhoneState) {
 	phone.setupWaits.dropAll();
 	engine.current?.close();
 	engine.current = null;
+	phone.issueBoards.current.clear();
 	setConnection({ state: "lost", replaced: false });
 	setWorkspace(EMPTY);
 	setWaitingOrder([]);
@@ -382,6 +400,7 @@ function leaveDemo(phone: PhoneState) {
 	if (demo.current === null) return;
 	phone.setupWaits.dropAll();
 	demo.current = null;
+	phone.issueBoards.current.clear();
 	setDemoActive(false);
 	keepFolds({ demo: [] });
 	phone.recentFiles.leaveDemo();
@@ -680,9 +699,10 @@ function screenOf(view: ScreenView) {
 	return deeperScreen(view, screen) ?? workspaceScreen(view);
 }
 
-/** A screen below Workspace: New worktree or a worktree, or null when its repository or worktree is not in the list. */
+/** A screen below Workspace: New worktree, the issues, Settings, or a worktree, or null when its repository or worktree is not in the list. */
 function deeperScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "new-worktree") return newWorktreeScreen(view, screen);
+	if (screen.name === "issues") return issuesScreen(view, screen);
 	if (screen.name === "settings") return settingsScreen(view);
 	return worktreeScreen(view, screen);
 }
@@ -717,19 +737,58 @@ function applySession({ setWorkspace }: PhoneState, session: TerminalSession) {
 	setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, { id: session.id, session }) }));
 }
 
+/** Where Back from New worktree goes: the Workflows view it came from (issue 918), the issues Start work came from (issue 919), or Workspace. */
+function newWorktreeBack(screen: Extract<Screen, { name: "new-worktree" }>): Screen {
+	if (screen.from !== undefined) return { name: "worktree", id: screen.from, tab: "workflows" };
+	if (screen.issue !== undefined) return { name: "issues", repository: screen.repository };
+	return { name: "workspace" };
+}
+
 /** New worktree for the repository the screen names, or null when the list no longer has it. Done goes to Workspace, with a note for what did not start. */
 function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extract<Screen, { name: "new-worktree" }>) {
 	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository);
 	const engine = engineOf(phone);
 	if (repository === undefined || engine === null) return null;
 	const { setScreen, setReveal, setupWaits, workspace } = phone;
-	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} onBack={() => setScreen(screen.from === undefined ? { name: "workspace" } : { name: "worktree", id: screen.from, tab: "workflows" })} onChanged={() => void reload(engine, repository.path)} onDone={run => {
+	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} startName={screen.issue} onBack={() => setScreen(newWorktreeBack(screen))} onChanged={() => void reload(engine, repository.path)} onDone={run => {
 		// A folded repository opens for the new row, which is saved like a tap.
 		if (run.made !== null) changeFolds(phone, platform, paths => openFolded(paths, repository.path));
 		setReveal(run.made);
 		setScreen({ name: "workspace" });
 		setupWaits.run(engine, () => engineOf(phone), run);
 	}} />;
+}
+
+/**
+ * The issues of the repository the screen names, or null when the list no longer has it. Its board is kept until the
+ * desktop changes, so Back from New worktree shows the same issue.
+ */
+function issuesScreen({ phone }: ScreenView, screen: Extract<Screen, { name: "issues" }>) {
+	const repository = phone.workspace.repositories?.find(each => each.path === screen.repository);
+	if (repository === undefined) return null;
+	const { setScreen } = phone;
+	return (
+		<IssuesScreen
+			key={repository.path}
+			repository={repository}
+			issues={issueBoardOf(phone, repository.path)}
+			engine={engineOf(phone)}
+			status={statusOf(phone)}
+			onBack={() => setScreen({ name: "workspace" })}
+			onStart={issue => setScreen({ name: "new-worktree", repository: repository.path, issue })}
+			onOpenWorktree={id => setScreen({ name: "worktree", id })}
+		/>
+	);
+}
+
+/** The board of a repository's issues, made the first time it is opened. */
+function issueBoardOf(phone: PhoneState, repository: string): PhoneIssueBoard {
+	const boards = phone.issueBoards.current;
+	const kept = boards.get(repository);
+	if (kept !== undefined) return kept;
+	const made = createPhoneIssueBoard(repository, () => engineOf(phone));
+	boards.set(repository, made);
+	return made;
 }
 
 function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {
@@ -843,6 +902,13 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				phone.setupWaits.seen();
 				setReveal(null);
 				setScreen({ name: "new-worktree", repository: path });
+			}}
+			onIssues={path => {
+				phone.setupWaits.seen();
+				setReveal(null);
+				// From here the list shows, also when an issue was left open by Open worktree or Create. Only Back from New worktree returns to it.
+				phone.issueBoards.current.get(path)?.closeIssue();
+				setScreen({ name: "issues", repository: path });
 			}}
 			folded={phone.folded}
 			onToggleFold={path => {

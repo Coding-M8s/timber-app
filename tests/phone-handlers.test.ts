@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { type PhoneHandlerSources, phoneHandlers } from "../src/bun/phone-handlers";
+import { NOT_LISTED_ISSUE, type PhoneHandlerSources, phoneHandlers } from "../src/bun/phone-handlers";
 import { sampleRepositories } from "../src/mainview/engine/mock";
-import type { Repository } from "../src/shared/model";
+import type { SuggestedIssue } from "../src/shared/issue-search";
+import type { IssueTracker, Repository } from "../src/shared/model";
 import { emptyGroups } from "../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
+
+const suggested = (tracker: IssueTracker, key: string, url: string): SuggestedIssue => ({
+	tracker, key, url, title: "An issue", status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: null, assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null,
+});
 
 /** The phone's handler table as src/bun/index.ts builds it, over stand-ins that count what they are asked. */
 describe("the phone's handlers", () => {
@@ -20,6 +25,9 @@ describe("the phone's handlers", () => {
 	const commentsAsked: unknown[] = [];
 	const issuesAsked: unknown[] = [];
 	const sourcesAsked: Array<[string, unknown]> = [];
+	const movesAsked: Array<[string, unknown]> = [];
+	/** What the tracker lists to the next `listIssues`. */
+	let tracked: SuggestedIssue[] = [];
 	const filesAsked: Array<[string, unknown]> = [];
 	const chopsAsked: Array<[string, unknown]> = [];
 	let useChops = true;
@@ -73,7 +81,7 @@ describe("the phone's handlers", () => {
 		readChopOptions: async path => (chopsAsked.push(["options", path]), { use: useChops, arrangement: { favorites: [], rest: [] }, newAgent: { name: "Claude", reason: null } }),
 		sidebarTags: { setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }) },
 		readIssueTrackers: async path => (sourcesAsked.push(["trackers", path]), { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null }),
-		listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: [], truncated: false, sprint: null }),
+		listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: tracked, truncated: false, sprint: null }),
 		searchIssues: async request => (sourcesAsked.push(["search", request]), { ok: true, outcome: "found", issues: [], truncated: false }),
 		readBranches: async path => (sourcesAsked.push(["branches", path]), path === listed.path ? [...branches] : null),
 		listRepositoryGroups: async () => emptyGroups(),
@@ -81,6 +89,9 @@ describe("the phone's handlers", () => {
 		readPullRequestComments: async request => (commentsAsked.push(request), { ok: true, outcome: "none", branch: "feat/login" }),
 		readIssue: async request => (issuesAsked.push(request), { ok: true, outcome: "none" }),
 		readIssueDetails: async request => (issuesAsked.push(request), { ok: false, unsupported: true, message: "none" }),
+		readMoveSupport: async (repository, tracker) => (movesAsked.push(["support", [repository, tracker]]), { ok: true, support: "any-direction" }),
+		readIssueStatuses: async request => (movesAsked.push(["statuses", request]), { ok: true, outcome: "found", statuses: [] }),
+		updateIssue: async (repository, key, update) => (movesAsked.push(["update", [repository, key, update]]), { outcome: "failed", reason: "failed", message: "none", detail: null }),
 		fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
 		fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
 	};
@@ -225,7 +236,7 @@ describe("the phone's handlers", () => {
 		expect(issuesAsked).toEqual([worktree, issue]);
 	});
 
-	test("a phone reads only the issue a listed worktree links to: any other worktree, repository, tracker, or key never reaches the tracker", async () => {
+	test("before any list is read, a phone reads only the issue a listed worktree links to: any other worktree, repository, tracker, or key never reaches the tracker", async () => {
 		issuesAsked.length = 0;
 		expect(await handlers.readIssue({ repository: listed.path, worktree: "/home/someone/secret-project" })).toMatchObject({ ok: false });
 		expect(await handlers.readIssue({ repository: "/home/someone/secret-project", worktree: `${listed.path}-feat` })).toMatchObject({ ok: false });
@@ -234,6 +245,47 @@ describe("the phone's handlers", () => {
 			expect(await handlers.readIssueDetails(other)).toMatchObject({ ok: false, unsupported: false });
 		}
 		expect(issuesAsked).toEqual([]);
+	});
+
+	test("an issue a phone has listed can be read, have its statuses read, and be moved, and no other can (issue 919)", async () => {
+		const asks = { repository: listed.path, tracker: "jira" as const, key: "ENG-7" };
+		const update = { tracker: "jira" as const, status: "Done", anyDirection: true };
+		expect(await handlers.readIssueStatuses(asks)).toMatchObject({ ok: false, unsupported: false, message: NOT_LISTED_ISSUE });
+		expect(await handlers.updateIssue({ repository: listed.path, key: "ENG-7", update })).toMatchObject({ outcome: "failed", message: `${NOT_LISTED_ISSUE} Nothing was changed.` });
+		expect(movesAsked).toEqual([]);
+		tracked = [suggested("jira", "ENG-7", "https://example.atlassian.net/browse/ENG-7")];
+		await handlers.listIssues({ repository: listed.path, tracker: "jira", list: "sprint" });
+		issuesAsked.length = 0;
+		await handlers.readIssueDetails(asks);
+		expect(issuesAsked).toEqual([asks]);
+		expect(await handlers.readIssueStatuses(asks)).toMatchObject({ ok: true });
+		await handlers.updateIssue({ repository: listed.path, key: "ENG-7", update });
+		expect(movesAsked).toEqual([["statuses", asks], ["update", [listed.path, "ENG-7", update]]]);
+		// Neither another tracker's issue of that key, nor another repository's.
+		for (const other of [{ ...asks, tracker: "linear" as const }, { ...asks, repository: "/home/someone/secret-project" }, { ...asks, key: "ENG-8" }]) expect(await handlers.readIssueStatuses(other)).toMatchObject({ ok: false });
+		expect(movesAsked).toHaveLength(2);
+	});
+
+	test("a GitHub issue of another repository on the Project never stands for this repository's issue of the same number", async () => {
+		movesAsked.length = 0;
+		const update = { tracker: "github" as const, status: "Done", anyDirection: true };
+		tracked = [suggested("github", "12", "https://github.com/other/place/issues/12")];
+		await handlers.listIssues({ repository: listed.path, tracker: "github", list: "sprint" });
+		expect(await handlers.updateIssue({ repository: listed.path, key: "12", update })).toMatchObject({ outcome: "failed" });
+		expect(await handlers.readIssueStatuses({ repository: listed.path, tracker: "github", key: "12" })).toMatchObject({ ok: false });
+		expect(movesAsked).toEqual([]);
+		tracked = [suggested("github", "12", "https://github.com/o/r/issues/12")];
+		await handlers.listIssues({ repository: listed.path, tracker: "github", list: "sprint" });
+		await handlers.updateIssue({ repository: listed.path, key: "12", update });
+		expect(movesAsked).toHaveLength(1);
+		tracked = [];
+	});
+
+	test("which moves Timber makes is read only for a repository in the app's list", async () => {
+		movesAsked.length = 0;
+		expect(await handlers.readMoveSupport({ repository: "/home/someone/secret-project", tracker: "jira" })).toMatchObject({ ok: false });
+		expect(movesAsked).toEqual([]);
+		expect(await handlers.readMoveSupport({ repository: listed.path, tracker: "jira" })).toEqual({ ok: true, support: "any-direction" });
 	});
 
 	test("the issue reads and the branch list reach a source only for a repository in the app's list, and answer in their own failure shape for any other", async () => {

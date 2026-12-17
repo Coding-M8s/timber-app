@@ -34,6 +34,9 @@ const FIELDS = {
 	terminal: ["terminal-field", "xterm-helper-textarea"],
 	copyByHand: ["copy-box"],
 	settings: ["dictation-seconds"],
+	// The issues board's search, and its Filters sheet's Tracker (the sample repository has two) and Label (issue 919).
+	issues: ["issue-search"],
+	issueFilters: ["issue-tracker", "issue-label"],
 	// Find and Go to line share the one field of the editor's bar, open one at a time (issue 823).
 	// CodeMirror's text, by the accessible name the editor gives it, and its bar's one field.
 	editor: ["Text of README.md", "edit-field"],
@@ -149,6 +152,17 @@ test.skipIf(browserPath === null)("New worktree's fields are 16px in both modes"
 	await page.tap(".mode-option:nth-child(2)");
 	await page.until(`document.querySelector("#branch-filter")`, "Existing branch's field showed");
 	await expectFields(FIELDS.existingBranch);
+});
+
+test.skipIf(browserPath === null)("the issues board's search and its Filters' fields are 16px", async () => {
+	const page = await openWorkspace();
+	await page.tap(`[data-issues="${timber.path}"]`);
+	await screen("issues");
+	await page.until(`document.querySelector("#issue-search")`, "the issues board showed");
+	await expectFields(FIELDS.issues);
+	await page.tap("[data-action=filters]");
+	await page.until(`document.querySelector("#issue-tracker") && document.querySelector("#issue-label")`, "the Filters sheet showed its fields");
+	await expectFields(FIELDS.issueFilters);
 });
 
 test.skipIf(browserPath === null)("the Files tab's search is 16px", async () => {

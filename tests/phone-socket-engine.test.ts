@@ -83,6 +83,9 @@ const answers: Record<string, unknown> = {
 	listBranches: [{ selector: "origin/foo", kind: "remote" }],
 	openWorktree: { outcome: "cancelled" },
 	closeTerminal: null,
+	readMoveSupport: { ok: true, support: "any-direction" },
+	readIssueStatuses: { ok: true, outcome: "found", statuses: [] },
+	updateIssue: { outcome: "failed", reason: "failed", message: "none", detail: null },
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
 	readPermissions: { conflicts: false, edit: true },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
@@ -492,6 +495,24 @@ describe("the page's Engine over the secure socket", () => {
 		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
 		await slow.connect();
 		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.runChop(request));
+		slow.close();
+	});
+
+	test("where an issue can move, and moving it as a write that says it may still have run, each send one request (issue 919)", async () => {
+		const engine = engineFor(fakeDesktop("pair").origin);
+		await engine.connect();
+		asked.length = 0;
+		const issue = { repository: "/r", tracker: "jira" as const, key: "ENG-1" };
+		const update = { tracker: "jira" as const, status: "Done", anyDirection: true };
+		expect(await engine.readMoveSupport("/r", "jira")).toEqual({ ok: true, support: "any-direction" });
+		expect(await engine.readIssueStatuses(issue)).toMatchObject({ ok: true });
+		expect(await engine.updateIssue("/r", "ENG-1", update)).toMatchObject({ outcome: "failed" });
+		expect(asked).toEqual([{ repository: "/r", tracker: "jira" }, issue, { repository: "/r", key: "ENG-1", update }]);
+		engine.close();
+		const slowDesktop = fakeDesktop("pair", desktop, true);
+		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
+		await slow.connect();
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.updateIssue("/r", "ENG-1", update));
 		slow.close();
 	});
 

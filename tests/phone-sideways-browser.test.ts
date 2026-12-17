@@ -158,7 +158,7 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		}
 	});
 
-	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Workspace, Settings, the four tabs of a worktree, a file, the Branch and Rebase sheets, Terminal, Diff, Commit and New worktree stay clear of the notch and the home bar", async (_size, small) => {
+	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Workspace, Settings, the four tabs of a worktree, a file, the Branch and Rebase sheets, Terminal, Diff, Commit, New worktree, and the issues with their sheets stay clear of the notch and the home bar", async (_size, small) => {
 		await openDemo(small);
 		await fits("workspace");
 		await tap("[data-open=settings]");
@@ -213,6 +213,28 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await screen("new-worktree");
 		await fits("new worktree");
 		await tap("button[aria-label=Back]");
+		await screen("workspace");
+		await tap(`[data-issues="${timber.path}"]`);
+		await screen("issues");
+		await phone!.until(`document.querySelector("[data-issue]")`, "the issues showed");
+		await fits("issues");
+		await tap("[data-action=filters]");
+		await phone!.until(`document.querySelector("[data-sheet=issue-filters]")`, "the Filters sheet opened");
+		await fits("the Filters sheet");
+		await tap("[data-action=done]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the Filters sheet closed");
+		await tap("[data-issue]");
+		await screen("issue");
+		await phone!.until(`document.querySelector(".issue-comment, [aria-label=Description]")`, "the issue was read");
+		await fits("an issue");
+		await tap("[data-action=move]");
+		await phone!.until(`document.querySelector("[data-sheet=issue-statuses]")`, "the Move to sheet opened");
+		await fits("the Move to sheet");
+		await tap("[data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the Move to sheet closed");
+		await tap("[data-screen=issue] button[aria-label=Back]");
+		await phone!.until(`!document.querySelector("[data-screen=issue]")`, "the issue closed");
+		await tap("[data-screen=issues] button[aria-label=Back]");
 		await screen("workspace");
 		await tap(`button[data-path="${worktreeAt(BRANCH).path}"]`);
 		await screen("worktree");

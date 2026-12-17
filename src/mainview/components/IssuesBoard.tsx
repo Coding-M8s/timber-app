@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { type IssueList, type IssueListResult, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
+import { type IssueList, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import { allRefused, checkOutChoice } from "../check-out-format";
@@ -7,19 +7,19 @@ import { describeAgo } from "../fetch-format";
 import { TRACKER_NAMES } from "../issue-format";
 import { NEW_ISSUE_LABEL } from "../new-issue-format";
 import {
-	ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
-	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeGoneFilters, describeGoneSavedFilters, describeHiddenList, describeListCommand, describeSavedFiltersNotRead, emptyFiltered, describeListFailure,
-	describeFiltersNotRead, describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
+	ISSUES_ROW_LABEL, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
+	boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeGoneFilters, describeGoneSavedFilters, describeListCommand, describeSavedFiltersNotRead,
+	describeFiltersNotRead, describePartial, describeTruncated, shownList, sprintLabel,
 } from "../issue-board-format";
-import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns, trackerColumns } from "../issue-view-format";
+import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectStatusesFor, shownIssueView, sprintProgress } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
-import { type BoardToggle, type BoardView, type FilterGroup, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardKey, boardToggles, fieldKey, boardView, emptyBoard, filterIds, filterMenu, hiddenDiagnostic, labelRead, milestoneMenu, shownIssues } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type FilterGroup, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardKey, boardToggles, fieldKey, boardView, emptyBoard, filterIds, filterMenu, labelRead, milestoneMenu, shownIssues } from "../store/issue-board";
 import { type QuickFilters, hasQuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { QUICK_FILTERS_TEXT, describeLabelRead, describeShown } from "../quick-filter-format";
 import { QuickFiltersBar } from "./QuickFiltersBar";
 import { MilestoneSelect } from "./MilestoneSelect";
-import { describeGoneMilestone, describeMilestonesNotRead, emptyInMilestone } from "../milestone-format";
+import { describeGoneMilestone, describeMilestonesNotRead } from "../milestone-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
 import { boardShown, onScreen } from "../on-screen";
@@ -33,8 +33,8 @@ import { type SprintState, describeSprint, labelsMenu, milestoneFieldMenu, prior
 import { IssueDetailsPanel, focusDetailsTitle } from "./IssueDetailsPanel";
 import { type DetailsPanel, type DetailsTarget, showsListed } from "../store/issue-details";
 import { detailsHere } from "../issue-details-format";
+import { type BoardHint, boardBodyOf, boardColumnsOf, boardHints, projectStatusesOf } from "../issue-board-body";
 import { boardSummary, boardWord } from "./issues-board-parts";
-import type { AllowedStatus } from "../../shared/issue-statuses";
 import { moveChoices } from "../issue-move-format";
 import { boardStatuses, moveInputs, withMovesShown } from "../store/issue-moves";
 
@@ -168,50 +168,10 @@ function startWork({ store, repository, githubRepository }: BoardParts, issue: S
 	return { open: () => store.openDialog({ kind: "start-work", repository, issue }), title: "Create a worktree for this issue, linked to it, and assign it to you" };
 }
 
-/** The board's body while no tracker applies: the trackers are read, could not be, or none is set up. */
-function noTrackerBody({ board, openTrackingSettings }: BoardParts) {
-	const { trackers } = board;
-	if (trackers === undefined) return <BoardLoading />;
-	if (!trackers.ok) return <Quiet title="The issue trackers could not be read." detail={trackers.message} />;
-	return <Quiet title={NO_TRACKER.title} text={NO_TRACKER.text} onSettings={openTrackingSettings} />;
-}
-
-function unsupportedBody({ state }: BoardParts) {
-	const version = state.timber?.known && state.timber.status.state === "ready" ? state.timber.status.version : null;
-	return <Quiet title="The issues board needs a Timber built from its main branch." text={version === null ? undefined : `This Timber is ${version}. No Timber release has timber __app-issues yet.`} />;
-}
-
-function noListBody({ view, openTrackingSettings }: BoardParts, tracker: IssueTracker) {
-	const { latest } = view;
-	const reason = latest?.result.ok && latest.result.outcome === "failed" ? latest.result.diagnostic : null;
-	return <Quiet title={`No list is set up for ${TRACKER_NAMES[tracker]}.`} detail={reason} onSettings={openTrackingSettings} />;
-}
-
-/** The board's body for the last good list: its columns, or why it is empty. */
-function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
-	const filtered = parts.view.filters.length > 0 || parts.view.savedFilters.length > 0;
-	if (good.result.outcome === "none") {
-		return isSprintList(list) ? <Quiet title={NO_CURRENT_SPRINT.title} text={NO_CURRENT_SPRINT.text} /> : <Quiet {...describeEmptyList(list, tracker)} />;
-	}
-	if (good.result.issues.length === 0) {
-		const { milestone } = parts.view;
-		const empty = filtered ? emptyFiltered(parts.view.savedFilters.length > 0) : milestone !== null ? emptyInMilestone(milestone) : describeEmptyList(list, tracker);
-		// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
-		return <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
-	}
-	return issuesBody(parts, good, list, tracker);
-}
-
 /** Open an issue in the details panel, with the keyboard on its title. */
 function showDetails({ store, repository }: BoardParts, target: DetailsTarget): void {
 	void store.openIssueDetails(repository, target);
 	focusDetailsTitle();
-}
-
-/** The GitHub Project's Status options the Board is laid out by, when it is. */
-function projectStatusesOf({ view, board }: BoardParts): readonly AllowedStatus[] | null {
-	const listed = view.good?.result.outcome === "found" ? view.good.result.issues : [];
-	return view.tracker === "github" ? projectStatusesFor(listed, board.foundStatuses) : null;
 }
 
 /** Where each issue can move, getting ready to, and moving it (issue 631). */
@@ -296,18 +256,6 @@ function assignActions({ store, board, repository, githubRepository }: BoardPart
 	};
 }
 
-/**
- * The Board's columns: one per Project Status option; one per status of a
- * Jira or Linear board (`trackerStatuses`), so a drop on a column moves
- * the issue there; else, for GitHub without a Project, Open and Done.
- */
-function boardColumnsOf(parts: BoardParts, issues: readonly SuggestedIssue[], list: IssueList, tracker: IssueTracker, projectStatuses: readonly AllowedStatus[] | null) {
-	if (projectStatuses !== null) return projectColumns(issues, projectStatuses);
-	if (tracker === "github") return statusGroupColumns(boardColumns(issues, list, tracker));
-	const listed = parts.view.good?.result.outcome === "found" ? parts.view.good.result.issues : issues;
-	return trackerColumns(issues, boardStatuses(parts.board, tracker, listed) ?? []);
-}
-
 /** The issues of a list that found some, under the quick filters, as a Board or a List. */
 function issuesBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
 	const shown = shownIssues(good, parts.label, parts.quick);
@@ -318,8 +266,8 @@ function issuesBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker:
 	const listed = good.result.outcome === "found" ? good.result : null;
 	const actions = issueActions(parts);
 	// The columns are of the whole list and the statuses learned, so a filter or a move never takes a column away.
-	const statuses = projectStatusesOf(parts);
-	const columns = boardColumnsOf(parts, issues, list, tracker, statuses);
+	const statuses = projectStatusesOf(parts.view, parts.board);
+	const columns = boardColumnsOf(parts.board, parts.view, issues, list, tracker);
 	return (
 		<>
 			{parts.issueView === "list"
@@ -331,37 +279,14 @@ function issuesBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker:
 	);
 }
 
-function failedBody({ openTrackingSettings }: BoardParts, result: Extract<IssueListResult, { ok: true; outcome: "failed" }>, tracker: IssueTracker) {
-	const failure = describeListFailure(result.reason, tracker);
-	const links = offersTrackingSettings(result.reason);
-	const body = <Quiet title={failure.title} text={failure.text} detail={result.diagnostic} command={failure.command} onSettings={links ? openTrackingSettings : null} />;
-	return { body, bodyLinks: links };
-}
-
 /** The board's body, and whether it offers Issue tracking itself, so the hints do not offer it a second time. */
 function boardBody(parts: BoardParts): { body: ReactNode; bodyLinks: boolean } {
-	const { tracker, list, latest, good } = parts.view;
-	if (tracker === null) return { body: noTrackerBody(parts), bodyLinks: false };
-	if (latest !== null && !latest.result.ok && latest.result.unsupported) return { body: unsupportedBody(parts), bodyLinks: false };
-	if (list === null) return { body: noListBody(parts, tracker), bodyLinks: true };
-	if (good !== null) return { body: goodBody(parts, good, list, tracker), bodyLinks: false };
-	if (latest !== null && latest.result.ok && latest.result.outcome === "failed") return failedBody(parts, latest.result, tracker);
-	if (latest !== null && !latest.result.ok) return { body: <Quiet title="Timber could not list the issues." detail={latest.result.message} />, bodyLinks: false };
-	return { body: <BoardLoading />, bodyLinks: false };
-}
-
-/** A hint per list that is not set up. */
-interface BoardHint { list: IssueList; id: string; text: string }
-
-/** Each list that is not set up, in Timber's words on what adds it. The sprint's hint stands for both sprint lists. */
-function boardHints({ view, board }: BoardParts): BoardHint[] {
-	const { tracker, hidden } = view;
-	if (tracker === null) return [];
-	return hidden.filter(one => one !== "my-sprint").map(one => ({
-		list: one,
-		id: `board-hint-${one}`,
-		text: describeHiddenList(one, tracker, hiddenDiagnostic(board, tracker, one)),
-	}));
+	const { state, view, board, openTrackingSettings } = parts;
+	const version = state.timber?.known && state.timber.status.state === "ready" ? state.timber.status.version : null;
+	const body = boardBodyOf(view, board.trackers, version);
+	if (body.kind === "loading") return { body: <BoardLoading />, bodyLinks: false };
+	if (body.kind === "issues") return { body: issuesBody(parts, body.good, body.list, body.tracker), bodyLinks: false };
+	return { body: <Quiet {...body} onSettings={body.settings ? openTrackingSettings : null} />, bodyLinks: body.settings };
 }
 
 /** The custom filters ticked for the repository, as remembered. */
@@ -555,7 +480,7 @@ export function IssuesBoard({ repository }: { repository: string }) {
 	const now = useNow();
 	const parts = boardParts(store, state, repository, view, now);
 	const { body, bodyLinks } = boardBody(parts);
-	const hints = boardHints(parts);
+	const hints = boardHints(view, parts.board);
 	return (
 		<main className="workspace issues-board" aria-label={`Issues of ${parts.listed?.name ?? repository}`}>
 			<header className="board-header">

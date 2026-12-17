@@ -5469,6 +5469,9 @@ Each repository's board lists issues that Timber reads with its own logins.
   (`repository`), the board's repository, and the group (`tracking`), so
   Settings opens on that repository, not the selected worktree's, and
   Issue tracking scrolls into view and takes the focus once read.
+  What the body holds (the columns, or why there is nothing to show) and the
+  hints are decided in `src/mainview/issue-board-body.ts`, which is pure and
+  which the phone's board uses too (issue 919).
   Columns come from `boardColumns` in `src/mainview/issue-board-format.ts`,
   which never drops an issue. Cards are keyed by address, since a GitHub
   project can hold issues of several repositories. Cards use
@@ -12753,7 +12756,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `readIssueDetailsParams` in `src/shared/phone/changes-params.ts`), answered by
   the desktop's own readers, which refuse a repository that is not listed;
   `src/bun/phone-handlers.ts` lets a phone read only an issue that a listed
-  worktree links to.
+  worktree links to, or that `listIssues` answered to a phone (issue 919).
   Their words come from `src/mainview` (`pull-request-tab-format.ts`,
   `review-comments-format.ts`, `issue-format.ts`, `issue-details-format.ts`),
   what shows is worked out in `src/phone/pull-comments.ts` and
@@ -12870,6 +12873,19 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   answered yet, shared ones included, over every socket, since a read runs on
   after its socket closes; one over `MAX_READS_IN_FLIGHT` (8) is answered with an error without calling
   the handler and the socket stays open.
+- **The issues board (issue 919).** `src/phone/issue-board.ts` holds one
+  repository's board with no React: the window's own `IssueBoard` and its
+  functions, filled by the phone's calls one after another, since the bridge
+  answers `READS_BUSY` past its reads in flight. `App.tsx` keeps one for each
+  repository opened, until the desktop or the demo is left. An engine replaced
+  while a read runs drops that answer, and the refresh for the new engine reads
+  everything again. `boardBodyOf`, `boardColumnsOf`, and `boardHints`
+  (`src/mainview/issue-board-body.ts`) decide what both boards show.
+  `readMoveSupport` and `readIssueStatuses` are reads and `updateIssue` is a
+  write, answered by the window's own functions; `readIssueMoveParams` takes a
+  change of status alone, and `createListedIssues` (`src/bun/phone-issues.ts`)
+  refuses an issue no list answered to a phone held. Rules are in
+  [docs/phone.md](phone.md#issue-919-the-issues-board).
 - **The Workspace list as the sidebar (issue 464).** `readPullRequests`,
   `fetchStatuses`, and `listRepositoryGroups` are reads and `fetchNow` is a
   write (a fetch moves remote-tracking refs, so the page waits for it as for
