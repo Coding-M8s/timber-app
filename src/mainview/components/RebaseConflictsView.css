@@ -1,0 +1,68 @@
+/* The conflicts view's two ways on, each a box with its own button. */
+.rebase-way {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 12px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+}
+
+.rebase-way > .field,
+.rebase-way-command {
+	width: 100%;
+}
+
+.rebase-way > .button {
+	margin-top: 0;
+}
+
+.rebase-way-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.rebase-way-command .dialog-command {
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.rebase-note {
+	height: auto;
+	padding: 6px 9px;
+	font: inherit;
+	resize: vertical;
+}
+
+.rebase-conflicts-count {
+	margin: 0;
+}
+
+/* It takes the keyboard when the view shows, only so that no button has it. */
+.rebase-conflicts-title:focus {
+	outline: none;
+}
+
+/* Rebase dialog (issue 18): the files a rebase stopped on, as Git names them. */
+.rebase-conflicts {
+	position: relative;
+	margin: 0;
+	padding: 8px 10px;
+	list-style: none;
+	max-height: 140px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--bg-pane);
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+}
+
+/* The Git commands in the conflicts view stay on one line each, so `--continue` never breaks at its dashes. */
+.rebase-advice code {
+	font-family: var(--font-mono);
+	white-space: nowrap;
+}

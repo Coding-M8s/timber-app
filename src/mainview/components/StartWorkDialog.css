@@ -1,0 +1,21 @@
+/* Start work dialog (issue 156): the issue it starts, and what must be agreed to first. */
+.start-work-issue {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.start-work-title {
+	overflow-wrap: anywhere;
+}
+
+.start-work-question {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}

@@ -1,0 +1,36 @@
+/* Timber's label beside an arena model: quiet text that gives way first, as a quick open result's folder does. */
+.model-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+/* Model suggestions show under the group's fields, the group's full width, since Timber's labels are long. In the flow, so the dialog's scrolling body never cuts them off; the fields above do not move. */
+.arena-group .model-list {
+	order: 1;
+	flex: 1 1 100%;
+	min-width: 0;
+	max-height: 188px;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+	overflow-y: auto;
+	border: 1px solid var(--line-raised);
+	border-radius: 7px;
+	background: var(--bg-main);
+}
+
+.model-value {
+	flex: none;
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+.model-note {
+	padding: 4px 7px;
+	font-size: 12px;
+	color: var(--text-3);
+}

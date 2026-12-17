@@ -1,0 +1,5 @@
+/* Saved base metadata Timber cannot use. The words say so; the color only marks it. The Rebase dialog, the workspace, and an issue's summary show it too. */
+.saved-base-warning,
+.dialog-note.saved-base-warning {
+	color: var(--error);
+}

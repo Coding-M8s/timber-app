@@ -1,0 +1,14 @@
+/* Clean up merged for a group (issue 690): one section per repository, its name over its rows. */
+.clean-up-repository {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 10px;
+}
+
+.clean-up-repository-name {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
