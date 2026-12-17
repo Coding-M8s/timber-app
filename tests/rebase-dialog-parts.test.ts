@@ -3,6 +3,11 @@ import { rebaseFailureWords } from "../src/mainview/components/rebase-dialog-par
 import {
 	REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_BLOCKED, rebaseResolveCommandFor, resolveNoteBlocked,
 } from "../src/mainview/rebase-format";
+import { handoffSettingsRequest } from "../src/mainview/rebase-format";
+import type { RebaseWorktreeRequest } from "../src/mainview/store/state";
+import { handoffMismatch } from "../src/mainview/timber-settings-format";
+import { resolveStartNote, timberEndedNote } from "../src/shared/terminal";
+import type { TimberSettingsReadResult, TimberValues } from "../src/shared/timber-config";
 import { RESOLVE_NOTE_LIMIT, rebaseResolveArguments, resolveNoteOf } from "../src/shared/timber-rebase";
 
 describe("the words above a rebase's failure", () => {
@@ -50,5 +55,57 @@ describe("the command Resolve runs (issue 718)", () => {
 	test("the command shown quotes a hostile note whole, so it reads as the one argument Timber gets", () => {
 		expect(rebaseResolveCommandFor(WORKTREE, "it's $(x)")).toBe("timber rebase --resolve '--resolve-note=it'\\''s $(x)' -- '/work/my repo-worktrees/feat'");
 		expect(rebaseResolveCommandFor("/w", "Keep tests")).toBe("timber rebase --resolve '--resolve-note=Keep tests' -- /w");
+	});
+});
+
+describe("a handoff that does not match the coding assistant (issue 1004)", () => {
+	test("another agent's handoff on a known agent names both, and the one to pick", () => {
+		expect(handoffMismatch("claude", "codex")).toBe("The handoff is Codex, but the coding assistant is Claude Code. Timber hands these over the same way today, so this works; pick Claude so they match if that changes.");
+		expect(handoffMismatch("/usr/local/bin/codex", "claude")).toBe("The handoff is Claude, but the coding assistant is Codex. Timber hands these over the same way today, so this works; pick Codex so they match if that changes.");
+		expect(handoffMismatch("cursor-agent", "claude")).toBe("The handoff is Claude, but the coding assistant is Cursor CLI. Timber hands these over the same way today, so this works; pick Cursor so they match if that changes.");
+	});
+
+	test("Wrapper on a known agent says Timber passes no task on the command line", () => {
+		expect(handoffMismatch("claude", "wrapper")).toBe("With the Wrapper handoff, Timber passes no task on the command line, so Claude Code may start with nothing to do. Pick Claude to match Claude Code.");
+	});
+
+	test("a match, a command the app does not know by name, an agent with no handoff of its own, or no handoff says nothing", () => {
+		expect(handoffMismatch("claude", "claude")).toBeNull();
+		expect(handoffMismatch("C:\\Tools\\codex.exe", "codex")).toBeNull();
+		// The issue's own setup: a script that starts Claude Code under another name could be any wrapper.
+		expect(handoffMismatch("claude-personal", "codex")).toBeNull();
+		expect(handoffMismatch("/opt/bin/my-wrapper", "wrapper")).toBeNull();
+		expect(handoffMismatch("gemini", "claude")).toBeNull();
+		expect(handoffMismatch("claude", "")).toBeNull();
+		expect(handoffMismatch("claude", "auto")).toBeNull();
+		expect(handoffMismatch(undefined, "codex")).toBeNull();
+		expect(handoffMismatch("claude", 7)).toBeNull();
+	});
+
+	test("the link opens Settings, Agents at the scope whose [agent] is in effect", () => {
+		const back: RebaseWorktreeRequest = { kind: "rebase-worktree", repository: "/r", worktree: "w" };
+		const read = (values: TimberValues): TimberSettingsReadResult => ({
+			outcome: "read", command: "timber __app-config read",
+			settings: { scope: "repository", path: "/r/.timber.toml", exists: true, tracked: false, revision: null, values, effective: values, credentials: {} as never },
+		});
+		expect(handoffSettingsRequest(read({ agent: { command: "claude", args: [], enabled: true } }), "/r", back)).toEqual({ kind: "settings", section: "agents", repository: "/r", group: "rebase-conflicts-repository", back });
+		expect(handoffSettingsRequest(read({}), "/r", back)).toEqual({ kind: "settings", section: "agents", repository: "/r", group: "rebase-conflicts", back });
+		expect(handoffSettingsRequest(null, "/r", back)).toEqual({ kind: "settings", section: "agents", repository: "/r", group: "rebase-conflicts", back });
+	});
+});
+
+describe("what the Resolve session says in its terminal (issue 1004)", () => {
+	test("at the start, that Timber backs up first and can print nothing until then, dim, on its own line", () => {
+		expect(resolveStartNote("/work/feat")).toBe("\x1b[2mTimber backs up /work/feat first, ignored files too, then starts the coding assistant here. It can print nothing until the backup is made, which can take a while in a big worktree.\x1b[0m\r\n");
+	});
+
+	test("at the end, how Timber ended after a reset of the input modes its agent may have left on, pointing to its message only when it failed", () => {
+		const failed = timberEndedNote({ exitCode: 1, signal: null });
+		expect(failed.startsWith("\x1b[?1000l")).toBe(true);
+		// The alternate screen stays as it is: an agent that died on it had Timber print its message there.
+		expect(failed).not.toContain("\x1b[?1047l");
+		expect(failed).toEndWith("\r\n\x1b[2mTimber exited with code 1. Its message is above.\x1b[0m\r\n");
+		expect(timberEndedNote({ exitCode: 0, signal: null })).toEndWith("Timber exited with code 0.\x1b[0m\r\n");
+		expect(timberEndedNote({ exitCode: null, signal: "SIGKILL" })).toEndWith("Timber was stopped by SIGKILL.\x1b[0m\r\n");
 	});
 });

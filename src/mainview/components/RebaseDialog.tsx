@@ -8,7 +8,7 @@ import { describeInvalidBase } from "../base-format";
 import { worktreeLabel } from "../format";
 import {
 	type RebaseConflicts, type RebaseFailureKind, type RebasePlan, REBASE_MORE, REBASE_MORE_TITLE, type ResolveChoice, type SendReason,
-	describeDirty, describeOnto, describeRewrites, ontoBases, presentRebase, rebasePlan, resolveChoice, sendSettingsRequest,
+	describeDirty, describeOnto, describeRewrites, ontoBases, presentRebase, rebasePlan, resolveChoice, handoffSettingsRequest, sendSettingsRequest,
 } from "../rebase-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type DialogRequest, type RebaseWorktreeRequest, timberReady } from "../store/state";
@@ -52,6 +52,8 @@ export interface RebaseDialogViewProps {
 	onSend?: () => void;
 	/** Opens Settings where what Timber's own resolve needs is set. Used by the conflicts view in send mode. */
 	onSettings?: (reason: SendReason) => void;
+	/** Opens Settings, Agents at the handoff, from the conflicts view's note that it does not match the coding assistant (issue 1004). */
+	onHandoffSettings?: () => void;
 	/** The worktree as the list has it, or null when it left the list. */
 	worktree: Worktree | null;
 	/** The registered path the dialog was opened for, kept for when the worktree left the list. */
@@ -71,14 +73,14 @@ export interface RebaseDialogViewProps {
  * anything about how a rebase went.
  */
 export function RebaseDialogView(props: RebaseDialogViewProps) {
-	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, onSend, onSettings, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
+	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, onSend, onSettings, onHandoffSettings, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
 	const label = worktree ? worktreeLabel(worktree) : path;
 	const target = worktree?.path ?? path;
 	if (conflicts) {
 		return (
 			<RebaseConflictsView
 				label={conflictsLabel ?? label} path={target} conflicts={conflicts} onOpenTerminal={onOpenTerminal} resolve={resolve} note={note} onNote={onNote}
-				onResolve={resolve.send === null ? onResolve : onSend} onSettings={onSettings} onClose={onClose}
+				onResolve={resolve.send === null ? onResolve : onSend} onSettings={onSettings} onHandoffSettings={onHandoffSettings} onClose={onClose}
 			/>
 		);
 	}
@@ -157,7 +159,8 @@ function RebasePlanView({ label, plan }: { label: string; plan: RebasePlan }) {
 }
 
 /**
- * Send to agent's button and its Settings link (issue 779). Each dialog they
+ * Send to agent's button and its Settings link (issue 779), and the link to
+ * the handoff when it does not match the coding assistant (issue 1004). Each dialog they
  * open takes this one's place, with the conflicts and the note as they are
  * now, and gives it back when it closes.
  */
@@ -177,6 +180,9 @@ function sendHandlers(store: AppStore, request: RebaseWorktreeRequest, now: {
 		},
 		onSettings: (reason: SendReason) => {
 			if (conflicts) store.openDialog(sendSettingsRequest(reason, settings, request.repository, pausedBack(request, conflicts, label, note)));
+		},
+		onHandoffSettings: () => {
+			if (conflicts) store.openDialog(handoffSettingsRequest(settings, request.repository, pausedBack(request, conflicts, label, note)));
 		},
 	};
 }

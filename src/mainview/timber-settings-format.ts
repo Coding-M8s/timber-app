@@ -1,4 +1,4 @@
-import { AGENTS } from "../shared/agent-registry";
+import { AGENTS, agentByExecutable } from "../shared/agent-registry";
 import { describeCommandLine } from "../shared/command-line";
 import type { TimberFailure } from "../shared/model";
 import {
@@ -660,6 +660,25 @@ const agentTable = (agent: unknown): Record<string, unknown> | null => typeof ag
 export function describeHandoff(value: unknown): string {
 	if (typeof value !== "string" || value === "") return HANDOFF_LABELS[""]!;
 	return HANDOFF_LABELS[value] ?? value;
+}
+
+/**
+ * Why a handoff does not match the coding assistant it hands to (issue
+ * 1004), or null when it does, or when that cannot be told: a command the
+ * app does not know by its executable, such as a script that starts Claude
+ * Code under another name, or an agent with no handoff of its own. Says only
+ * what is known: another agent's handoff names another agent, which Timber
+ * 0.5.3 hands over the same way, so it is said as a mismatch, not a fault;
+ * and with Wrapper Timber passes no task on the command line.
+ */
+export function handoffMismatch(command: unknown, handoff: unknown): string | null {
+	if (typeof command !== "string" || typeof handoff !== "string" || handoff === "") return null;
+	const agent = agentByExecutable(command);
+	if (agent === null || !(RESOLVE_HANDOFFS as readonly string[]).includes(agent.id) || handoff === agent.id) return null;
+	const own = HANDOFF_LABELS[agent.id]!;
+	if (handoff === "wrapper") return `With the Wrapper handoff, Timber passes no task on the command line, so ${agent.name} may start with nothing to do. Pick ${own} to match ${agent.name}.`;
+	if (!(RESOLVE_HANDOFFS as readonly string[]).includes(handoff)) return null;
+	return `The handoff is ${describeHandoff(handoff)}, but the coding assistant is ${agent.name}. Timber hands these over the same way today, so this works; pick ${own} so they match if that changes.`;
 }
 
 /**

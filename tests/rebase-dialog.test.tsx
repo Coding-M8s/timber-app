@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { RebaseDialogView, type RebaseDialogViewProps, rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
-import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleMergedAdminRepository, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
+import { MOCK_RESOLVE_FAILURE } from "../src/mainview/engine/mock-terminals";
 import {
-	RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, SEND_NOTE_HINT, SEND_TO_AGENT, SEND_TO_AGENT_TITLE, SEND_TO_AGENT_WHY,
+	RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, HANDOFF_SETTINGS_LINK, SEND_NOTE_HINT, SEND_TO_AGENT, SEND_TO_AGENT_TITLE, SEND_TO_AGENT_WHY,
 	type RebaseConflicts, type SendReason, describeDirty, describeOnto, describeRewrites, ontoBases, rebasePlan, resolveChoice,
 } from "../src/mainview/rebase-format";
 import { sessionsOf } from "../src/mainview/store/state";
@@ -214,12 +215,12 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 	});
 
 	test("the button names Timber's [agent], by the agent its command is, or else by its executable", () => {
-		expect(resolveChoice(true, read({ command: "claude", args: [], enabled: false, resolve_handoff: "claude" }))).toEqual({ label: "Resolve with Claude Code", blocked: null, send: null });
-		expect(resolveChoice(true, read({ command: "/opt/bin/my-wrapper", args: [], resolve_handoff: "wrapper" }))).toEqual({ label: "Resolve with my-wrapper", blocked: null, send: null });
+		expect(resolveChoice(true, read({ command: "claude", args: [], enabled: false, resolve_handoff: "claude" }))).toEqual({ label: "Resolve with Claude Code", blocked: null, send: null, handoff: "Timber hands the conflicts over as Claude.", mismatch: null });
+		expect(resolveChoice(true, read({ command: "/opt/bin/my-wrapper", args: [], resolve_handoff: "wrapper" }))).toEqual({ label: "Resolve with my-wrapper", blocked: null, send: null, handoff: "Timber hands the conflicts over as Wrapper.", mismatch: null });
 	});
 
 	test("the button is off, with the reason, when Timber cannot resolve", () => {
-		const off = (blocked: string) => ({ label: RESOLVE_WITH_AI, blocked, send: null });
+		const off = (blocked: string) => ({ label: RESOLVE_WITH_AI, blocked, send: null, handoff: null, mismatch: null });
 		expect(resolveChoice(false, read({ command: "claude", resolve_handoff: "claude" }))).toEqual(off(RESOLVE_BLOCKED.timber));
 		expect(resolveChoice(true, null)).toEqual(off(RESOLVE_BLOCKED.reading));
 		const failed: TimberSettingsReadResult = { outcome: "failed", failure: { command: null, diagnostic: "Timber did not answer.", output: null } };
@@ -227,7 +228,7 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 	});
 
 	test("with no handoff, or no [agent] at all, the button is Send to agent, with why", () => {
-		const send = (reason: SendReason) => ({ label: SEND_TO_AGENT, blocked: null, send: reason });
+		const send = (reason: SendReason) => ({ label: SEND_TO_AGENT, blocked: null, send: reason, handoff: null, mismatch: null });
 		expect(resolveChoice(true, read(undefined))).toEqual(send("no-agent"));
 		expect(resolveChoice(true, read(false))).toEqual(send("no-agent"));
 		expect(resolveChoice(true, read({ command: "" }))).toEqual(send("no-agent"));
@@ -235,12 +236,21 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 		expect(resolveChoice(true, read({ command: "claude", resolve_handoff: "auto" }))).toEqual(send("no-handoff"));
 	});
 
+	test("beside the button, how Timber hands the conflicts over, and why that does not match the coding assistant when it provably does not (issue 1004)", () => {
+		const choice = resolveChoice(true, read({ command: "claude", args: [], enabled: true, resolve_handoff: "codex" }));
+		expect(choice.handoff).toBe("Timber hands the conflicts over as Codex.");
+		expect(choice.mismatch).toBe("The handoff is Codex, but the coding assistant is Claude Code. Timber hands these over the same way today, so this works; pick Claude so they match if that changes.");
+		// A script that starts Claude Code under another name cannot be told apart from any wrapper: the handoff is said, with no warning.
+		const unknown = resolveChoice(true, read({ command: "claude-personal", args: [], enabled: true, resolve_handoff: "codex" }));
+		expect(unknown).toEqual({ label: "Resolve with claude-personal", blocked: null, send: null, handoff: "Timber hands the conflicts over as Codex.", mismatch: null });
+	});
+
 	const view = (change: Partial<RebaseDialogViewProps>) => renderToStaticMarkup(
 		<RebaseDialogView worktree={feature} path={FEATURE} bases={[]} onto="" onOnto={() => {}} submission={{ running: false, failure: null }} onSubmit={() => {}} onClose={() => {}} conflicts={conflicts} {...change} />,
 	);
 
 	test("the conflicts view shows the optional note, the command it runs, and the agent button apart from Open a terminal here", () => {
-		const markup = view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null } });
+		const markup = view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null, handoff: null, mismatch: null } });
 		expect(markup).toContain(RESOLVE_NOTE_LABEL);
 		expect(markup).toContain(`<textarea`);
 		expect(markup).toContain(`maxLength="${RESOLVE_NOTE_LIMIT}"`);
@@ -252,29 +262,41 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 		expect(between).not.toContain("Resolve with Claude Code");
 		expect(markup.slice(agent)).toContain(">Resolve with Claude Code</button>");
 		expect(markup).toContain(`aria-disabled="false" title="${RESOLVE_WITH_AGENT_TITLE}"`);
-		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null }, note: "Keep the tests" })).toContain(`timber rebase --resolve &#x27;--resolve-note=Keep the tests&#x27; -- ${FEATURE}`);
+		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null, handoff: null, mismatch: null }, note: "Keep the tests" })).toContain(`timber rebase --resolve &#x27;--resolve-note=Keep the tests&#x27; -- ${FEATURE}`);
 	});
 
 	test("an agent button that is off stays focusable, with its reason as the tooltip and in the open, and Open a terminal here still works", () => {
-		const markup = view({ resolve: { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.timber, send: null } });
+		const markup = view({ resolve: { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.timber, send: null, handoff: null, mismatch: null } });
 		expect(markup).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.timber}">Resolve with AI</button>`);
 		expect(markup).toContain('<button type="button" class="button primary">Open a terminal here</button>');
 		expect(markup).toContain(`role="note">${RESOLVE_BLOCKED.timber}</p>`);
 		// Before the dialog has read Timber's settings, it is off too.
 		expect(view({})).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.reading.replaceAll("'", "&#x27;")}">Resolve with AI</button>`);
 		// A note Timber would refuse keeps it off.
-		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) })).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.note}"`);
+		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null, handoff: null, mismatch: null }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) })).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.note}"`);
 	});
 
 	test("in send mode the view shows Timber's backup command instead of the resolve, why, and the link, with no note limit", () => {
-		const markup = view({ resolve: { label: SEND_TO_AGENT, blocked: null, send: "no-handoff" }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) });
+		const markup = view({ resolve: { label: SEND_TO_AGENT, blocked: null, send: "no-handoff", handoff: null, mismatch: null }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) });
 		expect(markup).toContain(`timber backup create --paused-rebase --result-file &lt;temporary file&gt; -- ${FEATURE}`);
 		expect(markup).not.toContain("timber rebase --resolve");
 		expect(markup).not.toContain("maxLength=");
 		expect(markup).toContain(SEND_NOTE_HINT);
 		expect(markup).toContain(SEND_TO_AGENT_WHY["no-handoff"].link);
 		expect(markup).toContain(`aria-disabled="false" title="${SEND_TO_AGENT_TITLE.replaceAll("'", "&#x27;")}">${SEND_TO_AGENT}</button>`);
-		expect(view({ resolve: { label: SEND_TO_AGENT, blocked: null, send: "no-agent" } })).toContain(SEND_TO_AGENT_WHY["no-agent"].link);
+		expect(view({ resolve: { label: SEND_TO_AGENT, blocked: null, send: "no-agent", handoff: null, mismatch: null } })).toContain(SEND_TO_AGENT_WHY["no-agent"].link);
+	});
+
+	test("the conflicts view says the handoff under the button, and a mismatch with a link to the handoff in Settings (issue 1004)", () => {
+		const mismatch = "The handoff is Codex, but the coding assistant is Claude Code. Timber hands these over the same way today, so this works; pick Claude so they match if that changes.";
+		const markup = view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null, handoff: "Timber hands the conflicts over as Codex.", mismatch } });
+		expect(markup).toContain(">Timber hands the conflicts over as Codex.</p>");
+		expect(markup).toContain(`role="note">${mismatch} <button type="button" class="text-button">${HANDOFF_SETTINGS_LINK}</button></p>`);
+		// The button still starts Timber: the handoff may still work, so only the words warn.
+		expect(markup).toContain(`aria-disabled="false" title="${RESOLVE_WITH_AGENT_TITLE}">Resolve with Claude Code</button>`);
+		const matching = view({ resolve: { label: "Resolve with Claude Code", blocked: null, send: null, handoff: "Timber hands the conflicts over as Claude.", mismatch: null } });
+		expect(matching).toContain("Timber hands the conflicts over as Claude.");
+		expect(matching).not.toContain(HANDOFF_SETTINGS_LINK);
 	});
 
 	/** The sample repositories, with the feature worktree clean, so the pretend rebase runs and stops on conflicts. */
@@ -291,7 +313,7 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 
 	test("the sample repository's [agent] can resolve, so the button names it", async () => {
 		const { store } = await pausedStore();
-		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: TIMBER }))).toEqual({ label: "Resolve with Claude Code", blocked: null, send: null });
+		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: TIMBER }))).toEqual({ label: "Resolve with Claude Code", blocked: null, send: null, handoff: "Timber hands the conflicts over as Claude.", mismatch: null });
 	});
 
 	test("Resolve opens a terminal running timber rebase --resolve in the worktree, and Timber's backup is listed after", async () => {
@@ -308,6 +330,26 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 		if (before.state !== "listed" || after.state !== "listed") throw new Error("expected backup lists");
 		expect(after.backups.length).toBe(before.backups.length + 1);
 		expect(after.backups.at(-1)).toMatchObject({ worktreePath: FEATURE, protection: { protected: true } });
+	});
+
+	test("the pane says Timber backs up first, and a Resolve that ends early keeps Timber's message, its exit code below it, and stays ended (issue 1004)", async () => {
+		const { store, engine } = await pausedStore();
+		engine.endRebaseResolves(1);
+		await store.resolveRebaseConflicts(TIMBER, FEATURE, "");
+		await settle();
+		const [session] = sessionsOf(store.getState(), feature.id);
+		expect(session).toMatchObject({ kind: "timber", name: "Resolve", state: { kind: "exited", exitCode: 1 } });
+		const text = (await engine.readTerminal(session!.id))!.data;
+		expect(text).toContain(`Timber backs up ${FEATURE} first, ignored files too`);
+		expect(text.indexOf("Timber backs up")).toBeLessThan(text.indexOf(MOCK_RESOLVE_FAILURE));
+		expect(text.indexOf(MOCK_RESOLVE_FAILURE)).toBeLessThan(text.indexOf("Timber exited with code 1. Its message is above."));
+	});
+
+	test("the sample repository with Claude Code and Codex's handoff says they do not match (issue 1004)", async () => {
+		const { store } = await startedStore(createMockEngine([...structuredClone(sampleRepositories), structuredClone(sampleMergedAdminRepository)], sampleTimberStatuses.ready));
+		const choice = resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: sampleMergedAdminRepository.path }));
+		expect(choice).toMatchObject({ label: "Resolve with Claude Code", send: null, handoff: "Timber hands the conflicts over as Codex." });
+		expect(choice.mismatch).toContain("but the coding assistant is Claude Code");
 	});
 
 	test("a filled note goes to Timber as --resolve-note, as typed, and a blank one is left out", async () => {

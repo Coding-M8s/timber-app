@@ -3,7 +3,7 @@ import { backupPausedRebaseArguments } from "../../shared/backups";
 import { RESOLVE_NOTE_LIMIT } from "../../shared/timber-rebase";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import {
-	CONFLICTS_OUTPUT_TITLE, CONFLICTS_SEND_TEXT, type RebaseConflicts, RESOLVE_BLOCKED, RESOLVE_BY_AGENT_STEPS, RESOLVE_BY_AGENT_TITLE, RESOLVE_NOTE_HINT, RESOLVE_NOTE_LABEL,
+	CONFLICTS_OUTPUT_TITLE, CONFLICTS_SEND_TEXT, HANDOFF_SETTINGS_LINK, type RebaseConflicts, RESOLVE_BLOCKED, RESOLVE_BY_AGENT_STEPS, RESOLVE_BY_AGENT_TITLE, RESOLVE_NOTE_HINT, RESOLVE_NOTE_LABEL,
 	RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, RESOLVE_YOURSELF_TITLE, type ResolveChoice, SEND_NOTE_HINT, SEND_TO_AGENT_STEPS, SEND_TO_AGENT_TITLE, SEND_TO_AGENT_WHY, type SendReason,
 	describeConflictCount, describeConflictsLead, describeConflictsTitle, rebaseResolveCommandFor, resolveNoteBlocked,
 } from "../rebase-format";
@@ -11,7 +11,7 @@ import { TimberRunOutput } from "./TimberFailureDetails";
 import { useDialogDismiss } from "./dialog-dismiss";
 
 /** Until the dialog has read Timber's settings, the button names no agent and is off. */
-export const NO_RESOLVE: ResolveChoice = { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.reading, send: null };
+export const NO_RESOLVE: ResolveChoice = { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.reading, send: null, handoff: null, mismatch: null };
 
 interface RebaseConflictsViewProps {
 	label: string;
@@ -25,6 +25,8 @@ interface RebaseConflictsViewProps {
 	/** Starts Timber's resolve, or in send mode opens the Send dialog. */
 	onResolve: (() => void) | undefined;
 	onSettings: ((reason: SendReason) => void) | undefined;
+	/** Opens Settings, Agents at the handoff, from the note that it does not match the coding assistant. */
+	onHandoffSettings: (() => void) | undefined;
 	onClose: () => void;
 }
 
@@ -69,7 +71,7 @@ function sendWhy(reason: SendReason | null, onSettings: ((reason: SendReason) =>
  * left it. The keyboard starts on the title, so an Enter meant for the form
  * before it starts nothing.
  */
-export function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, note, onNote, onResolve, onSettings, onClose }: RebaseConflictsViewProps) {
+export function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, note, onNote, onResolve, onSettings, onHandoffSettings, onClose }: RebaseConflictsViewProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const title = useRef<HTMLHeadingElement>(null);
 	const titleId = useId();
@@ -101,7 +103,7 @@ export function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, re
 					</p>
 					<button type="button" className="button primary" onClick={onOpenTerminal}>Open a terminal here</button>
 				</section>
-				<AgentWay path={path} resolve={resolve} note={note} onNote={onNote} onResolve={onResolve} onSettings={onSettings} />
+				<AgentWay path={path} resolve={resolve} note={note} onNote={onNote} onResolve={onResolve} onSettings={onSettings} onHandoffSettings={onHandoffSettings} />
 				<details className="failure-details">
 					<summary>{CONFLICTS_OUTPUT_TITLE}</summary>
 					<p className="failure-diagnostic">{failure.diagnostic}</p>
@@ -117,11 +119,26 @@ export function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, re
 	);
 }
 
+/** Under the button: how Timber hands the conflicts over, and, when that does not match the coding assistant, why, with a link to the handoff (issue 1004). */
+function handoffParts(resolve: ResolveChoice, onHandoffSettings: (() => void) | undefined) {
+	if (resolve.handoff === null) return null;
+	return (
+		<>
+			<p className="dialog-note">{resolve.handoff}</p>
+			{resolve.mismatch !== null && (
+				<p className="dialog-note" role="note">
+					{resolve.mismatch} <button type="button" className="text-button" onClick={() => onHandoffSettings?.()}>{HANDOFF_SETTINGS_LINK}</button>
+				</p>
+			)}
+		</>
+	);
+}
+
 /**
  * The way on with an agent. Its button stays focusable while off, with why as
  * its tooltip and, unless it is only a moment's wait, in the open under it.
  */
-function AgentWay({ path, resolve, note, onNote, onResolve, onSettings }: Pick<RebaseConflictsViewProps, "path" | "resolve" | "note" | "onNote" | "onResolve" | "onSettings">) {
+function AgentWay({ path, resolve, note, onNote, onResolve, onSettings, onHandoffSettings }: Pick<RebaseConflictsViewProps, "path" | "resolve" | "note" | "onNote" | "onResolve" | "onSettings" | "onHandoffSettings">) {
 	const noteId = useId();
 	const { command, commandLabel, steps, hint, limit, blocked, title } = resolveParts(resolve, path, note);
 	return (
@@ -155,6 +172,7 @@ function AgentWay({ path, resolve, note, onNote, onResolve, onSettings }: Pick<R
 				{resolve.label}
 			</button>
 			{blocked !== null && blocked !== RESOLVE_BLOCKED.reading && <p className="dialog-note" role="note">{blocked}</p>}
+			{handoffParts(resolve, onHandoffSettings)}
 		</section>
 	);
 }

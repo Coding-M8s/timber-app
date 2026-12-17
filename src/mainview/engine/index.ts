@@ -35,6 +35,9 @@ export async function createEngine(): Promise<Engine> {
 	// timberMock.endCommands("setup-fails") to choose how timber new and timber open end.
 	// For the Rebase dialog: timberMock.endRebaseResults("conflicts") chooses how timber rebase ends: "rebased", "up-to-date",
 	// "conflicts", "refused", "failed", or "no-result".
+	// timberMock.endRebaseResolves(1) makes Resolve with AI end at once with Timber's message and exit code 1 (null keeps it running).
+	// timberMock.setTimberConfig("/work/timber", { agent: { command: "claude", args: [], enabled: true, resolve_handoff: "codex" } }) acts out a handoff
+	// that does not match the coding assistant, which the Rebase dialog and Settings, Agents point out.
 	// For Pull: timberMock.endSyncActions("diverged") chooses how a pull ends: "pulled", "fetch-failed", "diverged",
 	// "local-changes", or "failed". For Push: timberMock.endSyncActions("remote-moved") chooses how a push ends: "pushed",
 	// "push-up-to-date", "remote-moved", "offline", "sign-in", or "failed".

@@ -14,7 +14,7 @@ import type { Engine } from "../../shared/engine";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
 	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
-	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
+	agentEndedNote, resolveStartNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
@@ -122,6 +122,13 @@ export interface TerminalControls {
 	 * nonzero code prints a failing setup script first.
 	 */
 	endWorktreeSetups(exitCode: number | null): void;
+	/**
+	 * Make every later pretend `timber rebase --resolve` end by itself with
+	 * this exit code, or keep running when null (at first). A nonzero code
+	 * prints Timber's message about the rebase still being paused first, as
+	 * Timber does when its agent ends early (issue 1004).
+	 */
+	endRebaseResolves(exitCode: number | null): void;
 	/** Act out the save at quit without quitting. */
 	saveSessionsNow(): void;
 	/**
@@ -249,6 +256,9 @@ function conversationId(): string {
 	const hex = [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+/** What a pretend Timber prints when its agent ended and the rebase is still paused, as Timber 0.5.3 does (issue 1004). */
+export const MOCK_RESOLVE_FAILURE = "The assistant exited with status 1.\r\nerror: The rebase is still paused with unmerged paths:\r\n  \"src/app.ts\"\r\nResolve and stage them, or rerun timber rebase --resolve to ask the assistant again.\r\n";
 
 /** What a pretend setup script prints when it fails. */
 export const MOCK_SETUP_FAILURE = "bun install v1.4.2\r\nerror: lockfile had changes, but lockfile is frozen\r\nerror: Setup post_create step 1 failed (exit code 1).\r\n";
@@ -631,6 +641,7 @@ export function createMockTerminals(
 	let missing: readonly string[] = [];
 	let confirmed = false;
 	let worktreeSetupExit: number | null = 0;
+	let rebaseResolveExit: number | null = null;
 	let clipboard = "";
 	const links: string[] = [];
 	const storage = options.savedSessions ?? memorySessionStorage();
@@ -761,6 +772,8 @@ export function createMockTerminals(
 			goOnAsShell(acted, exitCode, dropped);
 			return;
 		}
+		// A Timber command that stays ended says how it ended below its message, as the main process has it do.
+		if (acted.session.kind === "timber") print(acted, timberEndedNote({ exitCode, signal: null }));
 		// What nobody runs cannot be lent columns.
 		acted.lent = null;
 		const { typed: _typedMark, phoneColumns: _lent, ...ending } = acted.session;
@@ -959,7 +972,10 @@ export function createMockTerminals(
 		if (request.timberRebaseResolve) {
 			// Timber backs the worktree up before its agent starts, so the backup is listed from now on.
 			options.resolveStarted?.(session.repository, session.path);
-			print(acted, `A pretend Timber resolving the paused rebase in ${session.path}, started as ${session.command}. Timber made a recovery backup of the worktree, and would start its agent here and ask before continuing. Nothing runs in the browser.\r\n`);
+			print(acted, resolveStartNote(session.path));
+			const exitCode = rebaseResolveExit;
+			print(acted, `A pretend Timber resolving the paused rebase in ${session.path}, started as ${session.command}. Timber made a recovery backup of the worktree, and would start its agent here and ask before continuing. Nothing runs in the browser.\r\n${exitCode ? MOCK_RESOLVE_FAILURE : ""}`);
+			if (exitCode !== null) later(() => end(acted, exitCode));
 			return;
 		}
 		if (parts.editor) {
@@ -1176,6 +1192,9 @@ export function createMockTerminals(
 		drawnUpTo: id => sessions.get(id)?.drawn ?? 0,
 		endWorktreeSetups(exitCode) {
 			worktreeSetupExit = exitCode;
+		},
+		endRebaseResolves(exitCode) {
+			rebaseResolveExit = exitCode;
 		},
 		writeTerminal(id, data) {
 			const acted = sessions.get(id);

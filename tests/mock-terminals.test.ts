@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type MockLaunch, type MockSessionParts, actedOf, agentOf, agentStartOf, attemptOf, commandOf, greetingOf, launchOf, launchWhat,
-	createMockTerminals, launchedShell, notStartedOf, restoredNamesOf, resumeNoteOf, sessionBaseNameOf, sessionKindOf, sessionOf, setupOf, workflowLaunchOf,
+	MOCK_RESOLVE_FAILURE, createMockTerminals, launchedShell, notStartedOf, restoredNamesOf, resumeNoteOf, sessionBaseNameOf, sessionKindOf, sessionOf, setupOf, workflowLaunchOf,
 } from "../src/mainview/engine/mock-terminals";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { AgentSetting } from "../src/shared/agent";
@@ -446,5 +446,24 @@ describe("a worktree's setup that ends by itself goes on as a shell (issue 885)"
 		mock.endTerminal(result.session.id, 2);
 		await Bun.sleep(20);
 		expect(await listed(mock, result.session.id)).toMatchObject({ kind: "timber", state: { kind: "exited", exitCode: 2 } });
+		expect((await mock.readTerminal(result.session.id))!.data).toContain("Timber exited with code 2. Its message is above.");
+	});
+
+	test("Resolve says first that Timber backs up, and acts out one that ends early with Timber's message and its exit code (issue 1004)", async () => {
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, ready, undefined, undefined, undefined, { rebasePaused: () => true });
+		const running = await mock.openTerminal(asked({ timberRebaseResolve: {} }));
+		if (running.outcome !== "opened") throw new Error("not opened");
+		await Bun.sleep(20);
+		// It keeps running until told otherwise, as before.
+		expect(await listed(mock, running.session.id)).toMatchObject({ state: { kind: "running" } });
+		expect((await mock.readTerminal(running.session.id))!.data.startsWith(`\x1b[2mTimber backs up ${worktree.path} first`)).toBe(true);
+		mock.endRebaseResolves(1);
+		const ended = await mock.openTerminal(asked({ timberRebaseResolve: {} }));
+		if (ended.outcome !== "opened") throw new Error("not opened");
+		await Bun.sleep(20);
+		expect(await listed(mock, ended.session.id)).toMatchObject({ kind: "timber", name: "Resolve 2", state: { kind: "exited", exitCode: 1 } });
+		const printed = (await mock.readTerminal(ended.session.id))!.data;
+		expect(printed.indexOf(MOCK_RESOLVE_FAILURE)).toBeGreaterThan(printed.indexOf("Timber backs up"));
+		expect(printed.indexOf("Timber exited with code 1. Its message is above.")).toBeGreaterThan(printed.indexOf(MOCK_RESOLVE_FAILURE));
 	});
 });

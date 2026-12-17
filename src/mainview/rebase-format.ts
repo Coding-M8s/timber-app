@@ -7,6 +7,7 @@ import { RESOLVE_NOTE_LIMIT, type RebaseResult, rebaseResolveArguments, resolveN
 import { describeTimberCommand } from "../shared/timber-result";
 import { PASTE_TEXT_LIMIT } from "../shared/terminal";
 import type { SubmissionOutcome } from "./store/submission";
+import { describeHandoff, handoffMismatch } from "./timber-settings-format";
 import type { DialogRequest, RebaseWorktreeRequest } from "./store/state";
 
 /**
@@ -187,7 +188,14 @@ export interface ResolveChoice {
 	blocked: string | null;
 	/** Set when the button sends the conflicts to an agent instead of Timber resolving, with why. */
 	send: SendReason | null;
+	/** How Timber hands the conflicts over, said beside the button when it starts Timber (issue 1004), such as "Timber hands the conflicts over as Codex." */
+	handoff: string | null;
+	/** Why that handoff does not match the coding assistant (`handoffMismatch`), or null. */
+	mismatch: string | null;
 }
+
+/** Under a mismatch in the Rebase dialog: where the handoff is set. */
+export const HANDOFF_SETTINGS_LINK = "Set the handoff in Settings, Agents";
 
 /**
  * The button for Timber's `[agent]` as it applies to the repository
@@ -200,8 +208,8 @@ export interface ResolveChoice {
  * instead (issue 779). Its `enabled` does not matter to Timber here.
  */
 export function resolveChoice(timberReady: boolean, settings: TimberSettingsReadResult | null): ResolveChoice {
-	const off = (blocked: string): ResolveChoice => ({ label: RESOLVE_WITH_AI, blocked, send: null });
-	const send = (reason: SendReason): ResolveChoice => ({ label: SEND_TO_AGENT, blocked: null, send: reason });
+	const off = (blocked: string): ResolveChoice => ({ label: RESOLVE_WITH_AI, blocked, send: null, handoff: null, mismatch: null });
+	const send = (reason: SendReason): ResolveChoice => ({ label: SEND_TO_AGENT, blocked: null, send: reason, handoff: null, mismatch: null });
 	if (!timberReady) return off(RESOLVE_BLOCKED.timber);
 	if (settings === null) return off(RESOLVE_BLOCKED.reading);
 	if (settings.outcome !== "read") return off(`Timber's settings for this repository could not be read: ${settings.failure.diagnostic}`);
@@ -210,7 +218,10 @@ export function resolveChoice(timberReady: boolean, settings: TimberSettingsRead
 	const { command, resolve_handoff: handoff } = agent as { command?: unknown; resolve_handoff?: unknown };
 	if (typeof command !== "string" || command === "") return send("no-agent");
 	if (!(RESOLVE_HANDOFFS as readonly unknown[]).includes(handoff)) return send("no-handoff");
-	return { label: `Resolve with ${agentByExecutable(command)?.name ?? executableName(command)}`, blocked: null, send: null };
+	return {
+		label: `Resolve with ${agentByExecutable(command)?.name ?? executableName(command)}`, blocked: null, send: null,
+		handoff: `Timber hands the conflicts over as ${describeHandoff(handoff)}.`, mismatch: handoffMismatch(command, handoff),
+	};
 }
 
 /**
@@ -409,10 +420,19 @@ export function presentRebase(label: string, result: RebaseResult): RebaseShown 
  * `back` is the paused Rebase dialog, given back when Settings closes.
  */
 export function sendSettingsRequest(reason: SendReason, settings: TimberSettingsReadResult | null, repository: string, back: RebaseWorktreeRequest): DialogRequest {
-	const own = settings?.outcome === "read" ? settings.settings.values.agent : undefined;
-	const repositoryOwn = own === false || (typeof own === "object" && own !== null);
-	if (reason === "no-handoff") return { kind: "settings", section: "agents", repository, group: repositoryOwn ? "rebase-conflicts-repository" : "rebase-conflicts", back };
-	return repositoryOwn
+	if (reason === "no-handoff") return handoffSettingsRequest(settings, repository, back);
+	return ownsAgent(settings)
 		? { kind: "settings", section: "repository", repository, group: "agent", back }
 		: { kind: "settings", section: "machine", group: "agent", back };
+}
+
+/** Whether the repository has an `[agent]` of its own, turned off included, which takes the machine's place. */
+function ownsAgent(settings: TimberSettingsReadResult | null): boolean {
+	const own = settings?.outcome === "read" ? settings.settings.values.agent : undefined;
+	return own === false || (typeof own === "object" && own !== null);
+}
+
+/** Settings, Agents, at the Rebase conflicts group of the scope whose `[agent]` is in effect for the repository: where its handoff is set. */
+export function handoffSettingsRequest(settings: TimberSettingsReadResult | null, repository: string, back: RebaseWorktreeRequest): DialogRequest {
+	return { kind: "settings", section: "agents", repository, group: ownsAgent(settings) ? "rebase-conflicts-repository" : "rebase-conflicts", back };
 }

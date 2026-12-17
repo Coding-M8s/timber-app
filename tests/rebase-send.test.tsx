@@ -62,7 +62,7 @@ describe("Send to agent", () => {
 		const store = createAppStore(engine, () => () => {});
 		store.start();
 		await settle();
-		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: "/work/storefront" }))).toEqual({ label: SEND_TO_AGENT, blocked: null, send: "no-handoff" });
+		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: "/work/storefront" }))).toEqual({ label: SEND_TO_AGENT, blocked: null, send: "no-handoff", handoff: null, mismatch: null });
 	});
 
 	test("Timber backs the worktree up first, then the prompt is pasted with no Enter, and the backup is listed", async () => {
