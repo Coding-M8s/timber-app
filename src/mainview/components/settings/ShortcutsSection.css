@@ -1,0 +1,44 @@
+/*
+ * Settings, Shortcuts: a row per shortcut in its group. The field keeps its
+ * width, so Reset showing beside it moves nothing. Fixed keys is a list in
+ * a panel, a row per key.
+ */
+.shortcut-row {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+
+/* The field's width follows the panel's, never Reset, with room kept beside it for Reset. */
+.shortcut-row .field-input {
+	flex: none;
+	width: min(16em, calc(100% - 6em));
+	cursor: pointer;
+}
+
+/* Reset takes the field's height and top, so the row does not grow when it shows. */
+.shortcut-row .button {
+	align-self: stretch;
+	height: auto;
+	margin-top: 0;
+}
+
+.shortcut-fixed-list {
+	margin: 0;
+}
+
+.shortcut-fixed-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+
+.shortcut-fixed-row dt {
+	min-width: 18em;
+	color: var(--text);
+}
+
+.shortcut-fixed-row dd {
+	margin: 0;
+	color: var(--text-3);
+}

@@ -1,0 +1,115 @@
+/* The maker needs room for its colors and its previews side by side. */
+.settings-dialog:has(.theme-maker) {
+	width: min(1080px, calc(100% - 32px));
+}
+
+.theme-maker {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 470px);
+	gap: 18px;
+	align-items: start;
+}
+
+.theme-maker-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 28px;
+	min-width: 0;
+}
+
+.theme-maker-preview {
+	position: sticky;
+	top: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+@media (max-width: 900px) {
+	.theme-maker {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.theme-maker-preview {
+		position: static;
+		order: -1;
+	}
+}
+
+.theme-check {
+	margin: 0;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--modified);
+	border-radius: 7px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.theme-check.clear {
+	border-left-color: var(--untracked);
+}
+
+.theme-check-title {
+	margin: 0 0 4px;
+	font-weight: 500;
+	color: var(--text);
+}
+
+.theme-check-text {
+	margin: 0 0 6px;
+}
+
+.theme-check-list {
+	margin: 0;
+	padding-left: 18px;
+}
+
+.theme-colors {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.theme-color {
+	display: grid;
+	grid-template-columns: 28px minmax(0, 1fr) minmax(0, 168px) 74px;
+	align-items: center;
+	gap: 8px;
+}
+
+.theme-color-picker {
+	width: 28px;
+	height: 24px;
+	padding: 0;
+	border: 1px solid var(--line-raised);
+	border-radius: 5px;
+	background: none;
+	cursor: pointer;
+}
+
+.theme-color-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.theme-color-text {
+	height: 26px;
+	font-size: 12px;
+}
+
+.theme-color-note {
+	font-size: 11px;
+	color: var(--modified);
+}
+
+.theme-color-note.error {
+	color: var(--error);
+}

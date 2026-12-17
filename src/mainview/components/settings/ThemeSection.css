@@ -1,0 +1,114 @@
+/* Settings, Theme: each theme as a card with a small picture of the app drawn in it. */
+.theme-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.theme-grid legend {
+	margin-bottom: 6px;
+	padding: 0;
+}
+
+.theme-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 6px;
+	border-radius: 9px;
+	cursor: pointer;
+}
+
+.theme-card:hover {
+	background: var(--fill-hover);
+}
+
+.theme-card.chosen {
+	background: var(--fill-selected);
+}
+
+/* The radio button is there for the keyboard and screen readers; the card shows the choice. */
+.theme-card-input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.theme-card:has(.theme-card-input:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.theme-card-name {
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.theme-card.chosen .theme-card-name {
+	color: var(--text);
+	font-weight: 500;
+}
+
+.theme-card.chosen .theme-preview {
+	border-color: var(--focus);
+}
+
+/* Settings, Theme: the person's own themes, a card each, its colors, name, and actions on one line. */
+.custom-theme {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.custom-theme-swatches {
+	display: flex;
+	overflow: hidden;
+	border: 1px solid var(--line-raised);
+	border-radius: 4px;
+}
+
+.custom-theme-swatch {
+	width: 10px;
+	height: 18px;
+}
+
+.custom-theme-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.custom-theme-question {
+	flex: 1 1 260px;
+	color: var(--text-2);
+}
+
+.custom-theme-tag {
+	margin-left: 8px;
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.custom-theme-actions {
+	display: flex;
+	gap: 4px;
+}
+
+.custom-theme-new {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.custom-theme-new .field-input {
+	flex: 1 1 160px;
+	min-width: 0;
+}

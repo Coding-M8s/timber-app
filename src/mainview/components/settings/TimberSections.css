@@ -1,0 +1,193 @@
+.settings-section-head > .preset-row {
+	margin-top: 10px;
+}
+
+/*
+ * Settings, Machine and Repository (issue 603): Timber's groups, each its
+ * own form with its own Save, drawn as every other group, its fields in a
+ * panel or cards, then the save command and Save under them.
+ */
+.settings-section .timber-group-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.settings-section .timber-group-fields:disabled {
+	opacity: 0.55;
+}
+
+.settings-section .timber-file-path {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.settings-section-head > .settings-scope-picker {
+	max-width: 360px;
+	margin-top: 12px;
+}
+
+.settings-section .settings-card-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+/* A workflow's name, tags, and what it does beside its buttons; a card Timber refused is edged in the error color. */
+.settings-section .workflow-card-line {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.settings-section .workflow-cards > .settings-card.refused {
+	border-color: var(--error);
+}
+
+/* The setup wizard's issue tracking step: a heading per tracker. */
+.wizard-subtitle {
+	margin: 6px 0 0;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-2);
+}
+
+.list-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.list-field legend {
+	margin-bottom: 4px;
+	padding: 0;
+}
+
+.list-field-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.list-field-entry {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.list-field-entry textarea.field-input {
+	height: auto;
+	min-height: 32px;
+	padding: 7px 9px;
+	resize: vertical;
+}
+
+/* Settings, Workflows: New workflow or the form for a new or edited one, then a card per named workflow. */
+.workflow-card-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 8px;
+	min-width: 0;
+}
+
+.workflow-name {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.workflow-tag,
+.workflow-details {
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.workflow-description,
+.workflow-details,
+.workflow-card-text .field-error {
+	flex-basis: 100%;
+	overflow-wrap: anywhere;
+}
+
+.workflow-card-actions {
+	display: flex;
+	flex: 0 0 auto;
+	gap: 6px;
+}
+
+.workflow-form {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	min-width: 0;
+}
+
+.workflow-form-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.preset-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.preset-row .field-label {
+	margin-right: 4px;
+}
+
+.connection-test {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.connection-test-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.connection-test-row .dialog-command {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+}
+
+.connection-result {
+	margin: 0;
+	font-size: 12px;
+	color: var(--error);
+}
+
+.connection-result.ok {
+	color: var(--untracked);
+}
+
+@media (max-width: 560px) {
+	.connection-test-row {
+		flex-direction: column;
+		align-items: stretch;
+	}
+}

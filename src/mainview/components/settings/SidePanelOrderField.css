@@ -1,0 +1,36 @@
+/* Settings, Layout: the order of the rail's buttons (issue 832), one row for each view with its icon and its two buttons. */
+.settings-panel-order {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 220px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.settings-panel-order li {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.settings-panel-order li > svg {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	color: var(--text-3);
+}
+
+.settings-panel-order li > span {
+	flex: 1;
+}
+
+.settings-panel-order [aria-disabled="true"] {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.settings-panel-order-reset {
+	width: fit-content;
+}

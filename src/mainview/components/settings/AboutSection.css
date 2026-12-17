@@ -1,0 +1,66 @@
+/* About: the versions beside the logo, then the licenses. */
+.about-head {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+}
+
+.about-logo {
+	flex: none;
+	display: block;
+}
+
+.about-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	margin: 0;
+}
+
+.about-row {
+	display: flex;
+	gap: 12px;
+}
+
+.about-label {
+	flex: none;
+	width: 84px;
+	color: var(--text-3);
+}
+
+.about-value {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	margin: 0;
+}
+
+.about-note {
+	color: var(--text-3);
+}
+
+.about-text {
+	margin: 0;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+/* A license's card in About: what it covers, then what it says. */
+.about-license {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.about-license-name {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 500;
+}
+
+/* Uninstall, a danger zone at the end of About: its panel is edged in the error color. */
+.settings-group.danger-zone > .settings-rows {
+	border-color: var(--error);
+}

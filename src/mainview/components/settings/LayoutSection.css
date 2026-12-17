@@ -1,0 +1,35 @@
+/* Settings, Layout: a small drawing of the window's arrangement, under Side panel side. */
+.settings-arrangement {
+	display: flex;
+	gap: 2px;
+	width: 120px;
+	height: 44px;
+	margin-top: 4px;
+	padding: 3px;
+	border: 1px solid var(--line-raised);
+	border-radius: 6px;
+}
+
+.settings-arrangement > span {
+	border-radius: 3px;
+}
+
+.settings-arrangement-workspace {
+	flex: 1;
+	background: var(--fill-field);
+}
+
+.settings-arrangement-sidebar {
+	width: 22px;
+	background: color-mix(in srgb, var(--ahead) 45%, transparent);
+}
+
+.settings-arrangement-panel {
+	width: 26px;
+	background: color-mix(in srgb, var(--behind) 45%, transparent);
+}
+
+.settings-arrangement-rail {
+	width: 5px;
+	background: color-mix(in srgb, var(--behind) 80%, transparent);
+}

@@ -1,0 +1,29 @@
+/*
+ * Settings, Tags: Add tag above a card per tag. In a card, the tag's
+ * colors, its name, and Default or Remove on one line, and the color
+ * picker on a line of its own after the name.
+ */
+.tag-actions,
+.tag-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.tag-row .tag-color-choice {
+	display: contents;
+}
+
+.tag-name {
+	flex: 1 1 160px;
+	min-width: 0;
+}
+
+.tag-default {
+	min-width: 60px;
+}
+
+.tag-problem {
+	flex-basis: 100%;
+}
