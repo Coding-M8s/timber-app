@@ -293,6 +293,100 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		}
 	}, 30_000);
 
+	/**
+	 * How the verification table lays out after the first row's Step, Command,
+	 * and Result are replaced by STEP, `command`, and `result`. The text is set
+	 * and measured in one step, so no render comes between. A word is a run
+	 * of letters: a line may end after a hyphen or a slash, as browsers allow,
+	 * but not inside the run. A command with no spaces is left out of the
+	 * words that must stay whole.
+	 */
+	const VERIFICATION = (result: string, command: string) => `(() => {
+		const scroll = document.querySelector(".report-table-scroll");
+		const rows = [...scroll.querySelectorAll("tbody tr")];
+		const [first] = rows;
+		first.querySelector(".report-verify-step").textContent = ${JSON.stringify(STEP)};
+		first.querySelector(".report-verify-command").textContent = ${JSON.stringify(command)};
+		first.cells[2].textContent = ${JSON.stringify(result)};
+		// The lines a range covers: WebKit adds empty boxes at line ends and tops a fraction apart, so those do not count.
+		const linesOf = range => {
+			const tops = [...range.getClientRects()].filter(rect => rect.width > 0).map(rect => rect.top).sort((a, b) => a - b);
+			return tops.filter((top, index) => index === 0 || top - tops[index - 1] > 4).length;
+		};
+		const lines = node => {
+			const range = document.createRange();
+			range.selectNodeContents(node);
+			return linesOf(range);
+		};
+		const brokenWords = [];
+		for (const cell of rows.flatMap(row => [row.cells[0], row.cells[1]])) {
+			const text = cell.textContent;
+			const node = cell.querySelector("div").firstChild;
+			if (node === null || !/\\s/.test(text.trim())) continue;
+			for (const match of text.matchAll(/[^\\s/-]+/g)) {
+				const range = document.createRange();
+				range.setStart(node, match.index);
+				range.setEnd(node, match.index + match[0].length);
+				if (linesOf(range) > 1) brokenWords.push(match[0]);
+			}
+		}
+		const box = scroll.getBoundingClientRect();
+		const states = rows.map(row => row.cells[3]);
+		const panel = document.querySelector(".report-tab");
+		return {
+			brokenWords,
+			stateLines: states.map(lines),
+			statesInView: states.every(cell => cell.getBoundingClientRect().right <= box.right + 0.5),
+			statesReachable: states.every(cell => cell.getBoundingClientRect().right - box.left + scroll.scrollLeft <= scroll.scrollWidth + 0.5),
+			commandLines: lines(first.querySelector(".report-verify-command")),
+			columnsLineUp: rows.every(row => [...row.cells].every((cell, index) => Math.abs(cell.getBoundingClientRect().left - first.cells[index].getBoundingClientRect().left) < 0.5)),
+			tableScrolls: scroll.scrollWidth > scroll.clientWidth,
+			overflowX: getComputedStyle(scroll).overflowX,
+			position: getComputedStyle(scroll).position,
+			panelStill: panel.scrollWidth <= panel.clientWidth,
+			windowStill: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+		};
+	})()`;
+	type VerificationLayout = { brokenWords: string[]; stateLines: number[]; statesInView: boolean; statesReachable: boolean; commandLines: number; columnsLineUp: boolean; tableScrolls: boolean; overflowX: string; position: string; panelStill: boolean; windowStill: boolean };
+	const STEP = "Check the configuration synchronization script";
+	const COMMAND = "bunx --no-install fallow audit --base origin/main";
+	const LONG_RESULT = "18 pass, 0 fail, after the lookup waited on the slow remote three times and then answered with the cached issue, which the test compared with the one GitHub gave before. ".repeat(3);
+
+	test("the verification table keeps Step and Command words whole beside a long Result, with State on one line in view (issue 957)", async () => {
+		const layout = await page.evaluate<VerificationLayout>(VERIFICATION(LONG_RESULT, COMMAND));
+		expect(layout.brokenWords).toEqual([]);
+		expect(layout.stateLines).toEqual([1, 1, 1]);
+		expect(layout.statesInView).toBe(true);
+		// The second row has no command, and its cells still line up with the first's.
+		expect(layout.columnsLineUp).toBe(true);
+		expect(layout.tableScrolls).toBe(false);
+		expect(layout.panelStill).toBe(true);
+	}, 30_000);
+
+	test("a command with no spaces wraps inside its column and leaves State in view (issue 957)", async () => {
+		const layout = await page.evaluate<VerificationLayout>(VERIFICATION(LONG_RESULT, "tests/" + "a-very-long-path-without-any-spaces/".repeat(4) + "lookup.test.ts"));
+		expect(layout.commandLines).toBeGreaterThan(1);
+		expect(layout.brokenWords).toEqual([]);
+		expect(layout.stateLines).toEqual([1, 1, 1]);
+		expect(layout.statesInView).toBe(true);
+		expect(layout.tableScrolls).toBe(false);
+	}, 30_000);
+
+	test("in a narrow pane the verification table scrolls sideways in its own box, and the window does not scroll (issue 957)", async () => {
+		// The section is made narrower than the four columns need. WebKit's window cannot be made that narrow, and the
+		// rest of the tab's footer would not fit, so the section stands in for a narrow pane.
+		await page.evaluate(`document.querySelector(".report-table-scroll").parentElement.style.width = "300px"`);
+		const layout = await page.evaluate<VerificationLayout>(VERIFICATION(LONG_RESULT, COMMAND));
+		expect(layout.tableScrolls).toBe(true);
+		expect(layout.statesReachable).toBe(true);
+		expect(layout.overflowX).toBe("auto");
+		expect(layout.position).toBe("relative");
+		expect(layout.brokenWords).toEqual([]);
+		expect(layout.stateLines).toEqual([1, 1, 1]);
+		expect(layout.panelStill).toBe(true);
+		expect(layout.windowStill).toBe(true);
+	}, 30_000);
+
 	test("a Timber without __app-review shows no tab", async () => {
 		await page.evaluate(`${ENGINE}.setReviewSupport(false)`);
 		await select("/work/timber");

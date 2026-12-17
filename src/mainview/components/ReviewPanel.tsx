@@ -182,19 +182,21 @@ function Evidence({ parts }: { parts: PanelParts }) {
 function Verification({ review }: { review: ReviewDocument }) {
 	return (
 		<Section title="Verification" count={review.verification.length}>
-			<table className="report-table">
-				<thead><tr><th scope="col">Step</th><th scope="col">Command</th><th scope="col">Result</th><th scope="col">State</th></tr></thead>
-				<tbody>
-					{review.verification.map((step, index) => (
-						<tr key={index}>
-							<td className="report-text">{step.step}</td>
-							<td className="report-mono report-text">{step.command ?? ""}</td>
-							<td className="report-text">{step.result}</td>
-							<td className={`report-state state-${step.state}`}>{VERIFICATION_LABELS[step.state]}</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
+			<div className="report-table-scroll">
+				<table className="report-table">
+					<thead><tr><th scope="col">Step</th><th scope="col">Command</th><th scope="col">Result</th><th scope="col" className="report-verify-state">State</th></tr></thead>
+					<tbody>
+						{review.verification.map((step, index) => (
+							<tr key={index}>
+								<td className="report-text"><div className="report-verify-step">{step.step}</div></td>
+								<td className="report-mono report-text"><div className="report-verify-command">{step.command ?? ""}</div></td>
+								<td className="report-text">{step.result}</td>
+								<td className={`report-verify-state report-state state-${step.state}`}>{VERIFICATION_LABELS[step.state]}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
 		</Section>
 	);
 }

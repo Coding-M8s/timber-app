@@ -11631,6 +11631,39 @@ button {
 	font-weight: 500;
 }
 
+/*
+ * The verification table keeps words whole (issue 957): its cells wrap only
+ * between words, so no column is squeezed letter by letter, and State stays
+ * on one line. Step and Command hold a block whose widths set their column's
+ * smallest width; a command with no spaces longer than its column breaks
+ * inside it rather than pushing State out of view. A pane too narrow for
+ * all four columns scrolls the table sideways in its own box, positioned as
+ * every scrolling panel is (docs/decision-window-never-scrolls.md).
+ */
+.report-table-scroll {
+	position: relative;
+	overflow-x: auto;
+}
+
+.report-table .report-text {
+	overflow-wrap: normal;
+	word-break: normal;
+}
+
+.report-table .report-verify-state {
+	white-space: nowrap;
+}
+
+.report-verify-step {
+	min-width: 8em;
+}
+
+.report-table .report-verify-command {
+	min-width: 10em;
+	max-width: 24em;
+	overflow-wrap: break-word;
+}
+
 .report-state.state-passed,
 .report-state.state-met {
 	color: var(--untracked);
