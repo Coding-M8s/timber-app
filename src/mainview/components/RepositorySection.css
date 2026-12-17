@@ -1,0 +1,323 @@
+.group {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+/* A hairline and more room than between rows mark where one repository ends and the next begins. */
+.group + .group {
+	padding-top: 6px;
+	border-top: 1px solid var(--line);
+}
+
+.group-header {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 28px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-3);
+	font-size: 12px;
+	font-weight: 600;
+	text-align: left;
+}
+
+.group-header:hover {
+	background: var(--fill-hover);
+	color: var(--text-2);
+}
+
+/* Under the pointer the header's faint words take the secondary color, so they stay readable on the deeper tint. */
+.group-header:hover .group-flag.fetch-failed,
+.group-header:hover .group-flag.pulls-failed,
+.group-header:hover .group-flag.backups-failed,
+.group-head.unavailable .group-header:hover .group-name {
+	color: var(--text-2);
+}
+
+/* Moving a group: the dragged one fades, and a line shows where it will land. */
+.group.dragging {
+	opacity: 0.5;
+}
+
+.group.dragging .group-header {
+	cursor: grabbing;
+}
+
+.group.drop-before,
+.group.drop-after {
+	position: relative;
+}
+
+.group.drop-before::before,
+.group.drop-after::after {
+	content: "";
+	position: absolute;
+	left: 4px;
+	right: 4px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--focus);
+	pointer-events: none;
+}
+
+/*
+ * In the middle of the gap between groups. A group after the first starts
+ * with its hairline, and a line before it is placed from inside that, so it
+ * sits 1px further up than a line after a group sits down. The list scrolls,
+ * so the first line stays inside it.
+ */
+.group.drop-before::before {
+	top: -8px;
+}
+
+.group.drop-before:first-child::before {
+	top: 0;
+}
+
+.group.drop-after::after {
+	bottom: -7px;
+}
+
+/*
+ * A repository's header row sits on its own quiet surface, the whole row with
+ * its controls, so it stands apart from the worktree rows on the sidebar
+ * below it. The fill is a light tint over the sidebar, so it differs from it
+ * in every theme and stays quieter than a selected row; pointing at the
+ * header or a control tints it one step more.
+ */
+.group-head {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding-right: 2px;
+	border-radius: 6px;
+	background: var(--fill-field);
+}
+
+.group-head .group-header {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.group-head.unavailable .group-name {
+	color: var(--text-3);
+}
+
+.group-flag {
+	flex: none;
+	font-weight: 400;
+	color: var(--error);
+}
+
+/* Timber's diagnostic for one repository sits under its header, in line with its rows. */
+.sidebar-error.group-failure {
+	margin: 2px 8px 6px 23px;
+}
+
+.group-missing {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 3px;
+	padding: 4px 10px 6px 23px;
+	font-size: 12px;
+}
+
+.group-missing-text {
+	margin: 0;
+	color: var(--text-3);
+	overflow-wrap: anywhere;
+}
+
+.group-missing-text.path {
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+/* The repository's name is a step larger and heavier than a worktree's, in the main text color. */
+.group-name {
+	min-width: 0;
+	color: var(--text);
+	font-size: 13.5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.group-count {
+	font-weight: 400;
+}
+
+/* A collapsed repository's agents, summed up beside its name, such as "1 needs you, 2 working". */
+.group-status {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 400;
+	font-size: 11px;
+}
+
+/* New worktree (issue 6): the "+" on a repository's header, which opens its dialog. */
+.icon-button.group-new {
+	width: 24px;
+	height: 24px;
+}
+
+.group-header .group-count,
+.group-header .group-flag {
+	flex: none;
+}
+
+/* What Timber said about a removal that did not finish, beside the row's other controls. */
+.text-button.row-removal-details {
+	align-self: center;
+	margin: 0 4px 0 0;
+}
+
+.removal-failure-actions {
+	display: flex;
+	gap: 6px;
+}
+
+/* Clean up merged (issue 162): shown only while the repository has merged worktrees, with how many. */
+.icon-button.group-clean-up {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	width: auto;
+	min-width: 24px;
+	height: 24px;
+	padding: 0 4px;
+}
+
+.group-clean-up-count {
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Fetching (issue 25): Fetch now on each repository, always shown, the quiet marker of a failed fetch, and a rewritten upstream. */
+.icon-button.group-fetch {
+	width: 24px;
+	height: 24px;
+}
+
+.group-fetch[aria-disabled="true"] {
+	cursor: default;
+	color: var(--text-3);
+}
+
+.group-fetch.fetching svg {
+	animation: fetch-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes fetch-pulse {
+	0%,
+	100% {
+		transform: translateY(-1px);
+	}
+	50% {
+		transform: translateY(1px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.group-fetch.fetching svg {
+		animation: none;
+	}
+}
+
+:root[data-away] .group-fetch.fetching svg {
+	animation: none;
+}
+
+/* Quiet: grey words beside the name, not the red of errors. Pull requests that could not be read are said the same way. */
+.group-flag.fetch-failed,
+.group-flag.pulls-failed,
+.group-flag.backups-failed {
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+/* Words for a screen reader only, such as the number of review notes beside a count. */
+
+/* Arenas (beta). In the sidebar, an arena's attempts sit together under a header that shows the arena's dashboard. */
+.arena-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 2px 0 2px 8px;
+	padding-left: 6px;
+	border-left: 1px solid var(--line);
+}
+
+.arena-head {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 0 6px;
+	min-height: 24px;
+	padding: 3px 6px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 12px;
+	text-align: left;
+}
+
+.arena-head:hover {
+	background: var(--fill-hover);
+}
+
+.arena-name {
+	font-weight: 600;
+}
+
+/* The arena dashboard's header (ArenaDashboard.tsx) borrows .arena-beta and .arena-detail. */
+.arena-beta {
+	padding: 0 5px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	color: var(--text-3);
+	font-size: 10.5px;
+}
+
+.arena-detail {
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+.arena-head.selected {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/* A colored header takes the same tint and the same bar in its color. */
+.group-head.colored {
+	position: relative;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
+}
+
+.group-head.colored::before {
+	content: "";
+	position: absolute;
+	top: 6px;
+	bottom: 6px;
+	left: 0;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--tag);
+	pointer-events: none;
+}
+
+/* The header's chevron moves over so the bar has room. */
+.group-head.colored .group-header {
+	padding-left: 10px;
+}

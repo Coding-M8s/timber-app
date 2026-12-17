@@ -691,7 +691,7 @@ export function WorktreeRow(props: WorktreeRowProps) {
 	const parts: RowParts = { p, look, descriptionId, button, menuAt, setMenuAt, openedByKey, onSyncControl, title };
 	return (
 		// A right-click anywhere on the row, its actions included, opens its menu.
-		// A removal that failed keeps its Details in view (see styles.css).
+		// A removal that failed keeps its Details in view (see WorktreeRow.css).
 		<div className={look.itemClass} data-worktree-path={p.worktree.path} data-tag={p.tag.id} style={tagStyle} onContextMenu={event => onContextMenu(parts, event)}>
 			{rowButton(parts)}
 			{rowMeta(parts)}

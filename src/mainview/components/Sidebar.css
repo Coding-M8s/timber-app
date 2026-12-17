@@ -1,0 +1,277 @@
+.sidebar {
+	flex: none;
+	/* Set on .body from the saved layout. Half the window at most, so the workspace keeps its room. */
+	width: var(--sidebar-width, 272px);
+	max-width: 50%;
+	display: flex;
+	flex-direction: column;
+	background: var(--bg-app);
+	overflow-y: auto;
+}
+
+.sidebar-tools {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 10px 8px 5px 10px;
+}
+
+/* A quiet line under the tools; RepositorySection's notes in a repository use it too. */
+.sidebar-note {
+	margin: 0;
+	padding: 6px 16px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+/* The list scrolls on its own, so what sits below it stays in view however long it gets. */
+.groups {
+	flex: 0 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	/* Room above the first header for a control's whole focus ring, which the scrolling list would clip. */
+	padding: 3px 6px 8px;
+}
+
+/* More always shows on repository and group headers, so it can be seen and reached without pointing first. */
+.icon-button.group-more,
+.icon-button.repository-group-more {
+	width: 24px;
+	height: 24px;
+}
+
+/*
+ * Repository groups (issue 130): a header one step more prominent than a
+ * repository's, and its repositories indented under it. Moving a group uses
+ * the same marks as moving a repository.
+ */
+.repository-group {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	border-radius: 7px;
+}
+
+.repository-group-head {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.repository-group-header {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 30px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 12.5px;
+	font-weight: 700;
+	text-align: left;
+}
+
+.repository-group-header:hover {
+	background: var(--fill-hover);
+}
+
+.repository-group-name {
+	min-width: 0;
+	color: var(--text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.repository-group-count {
+	flex: none;
+	font-weight: 400;
+	color: var(--text-3);
+}
+
+.repository-group-header .group-flag,
+.repository-group-header .group-status {
+	flex: none;
+}
+
+.repository-group-members {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding-left: 10px;
+}
+
+.repository-group.dragging {
+	opacity: 0.5;
+}
+
+.repository-group.dragging .repository-group-header {
+	cursor: grabbing;
+}
+
+.repository-group.drop-before,
+.repository-group.drop-after {
+	position: relative;
+}
+
+.repository-group.drop-before::before,
+.repository-group.drop-after::after {
+	content: "";
+	position: absolute;
+	left: 4px;
+	right: 4px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--focus);
+	pointer-events: none;
+}
+
+.repository-group.drop-before::before {
+	top: -5px;
+}
+
+.repository-group.drop-before:first-child::before {
+	top: 0;
+}
+
+.repository-group.drop-after::after {
+	bottom: -5px;
+}
+
+/* A repository dragged to the end of a group: the whole group is outlined, so a folded or empty one shows it too. */
+.repository-group.drop-into {
+	box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+/* A group dragged where it cannot go, such as inside itself or too deep: the group under the pointer is outlined in the error color. */
+.repository-group.drop-refused {
+	box-shadow: inset 0 0 0 2px var(--error);
+}
+
+.sidebar-foot {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	padding: 0 6px 12px;
+}
+
+.sidebar-foot .sidebar-error {
+	align-items: flex-start;
+	margin: 0 2px 8px 4px;
+}
+
+.add-repository {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 28px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 12px;
+	font-weight: 500;
+	text-align: left;
+}
+
+.add-repository:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.add-repository:disabled {
+	color: var(--text-3);
+	cursor: default;
+}
+
+/* The open-or-closed mark of a group's header; RepositorySection and AgentWorktreeList borrow it. */
+.chevron {
+	flex: none;
+	transition: transform 0.12s ease;
+}
+
+.chevron.open {
+	transform: rotate(90deg);
+}
+
+.sidebar-bottom {
+	flex: none;
+	margin-top: auto;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	padding: 8px;
+	border-top: 1px solid var(--line);
+}
+
+/* Settings, and the plan limits when Settings, Layout puts them here. */
+.sidebar-bottom-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	min-width: 0;
+}
+
+.sidebar-bottom-row .limits-anchor {
+	margin-left: auto;
+}
+
+.sidebar-bottom .sidebar-error {
+	align-items: flex-start;
+	margin: 0 0 2px 2px;
+}
+
+@media (max-width: 640px) {
+	.sidebar {
+		width: auto;
+		max-width: none;
+		max-height: 45%;
+		border-bottom: 1px solid var(--line);
+	}
+
+	/* With the sidebar on the right it comes after the workspace, so stacked it sits below it. */
+	.body.sidebar-right .sidebar {
+		border-top: 1px solid var(--line);
+		border-bottom: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chevron {
+		transition: none;
+	}
+}
+
+/* A colored header takes the same tint and the same bar in its color, as a repository's does (RepositorySection.css). */
+.repository-group-head.colored {
+	position: relative;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
+}
+
+.repository-group-head.colored::before {
+	content: "";
+	position: absolute;
+	top: 6px;
+	bottom: 6px;
+	left: 0;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--tag);
+	pointer-events: none;
+}
+
+/* The header's chevron moves over so the bar has room. */
+.repository-group-head.colored .repository-group-header {
+	padding-left: 10px;
+}

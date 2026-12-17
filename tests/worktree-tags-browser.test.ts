@@ -152,6 +152,32 @@ describe.skipIf(browserPath === null || process.platform === "win32")("worktree 
 		expect(await page.evaluate<boolean>(`${item(MAC)}.contains(document.activeElement)`)).toBe(true);
 	});
 
+	// The choices are buttons too: their rules name .button, so they beat it from TagField.css, before the components block (issue 961).
+	test("Set tag's choices keep their own padding, and the current one keeps its fill under the pointer", async () => {
+		await page.hover("main.workspace");
+		await page.evaluate(`(() => {
+			const store = window.timberTestStore;
+			const repository = store.getState().repositories.find(repository => repository.worktrees.some(worktree => worktree.path === ${JSON.stringify(LOOKUP)}));
+			const worktree = repository.worktrees.find(worktree => worktree.path === ${JSON.stringify(LOOKUP)});
+			store.openDialog({ kind: "set-tag", repository: repository.path, worktree: worktree.id });
+		})()`);
+		const current = `document.querySelector('.set-tag-dialog .tag-choice[aria-pressed="true"]')`;
+		await page.until(`${current} !== null`, "Set tag opened");
+		expect(await page.evaluate<string>(`getComputedStyle(document.querySelector(".set-tag-dialog .tag-choice")).padding`)).toBe("4px 9px");
+		await page.hover('.set-tag-dialog .tag-choice[aria-pressed="true"]');
+		await page.until(`${current}.matches(":hover") && ${current}.getAnimations().length === 0`, "the pointer rested on the current tag");
+		const selected = await page.evaluate<string>(`(() => {
+			const probe = document.body.appendChild(document.createElement("div"));
+			probe.style.background = "var(--fill-selected)";
+			const color = getComputedStyle(probe).backgroundColor;
+			probe.remove();
+			return color;
+		})()`);
+		expect(await page.evaluate<string>(`getComputedStyle(${current}).backgroundColor`)).toBe(selected);
+		await page.press("Escape");
+		await page.until(`document.querySelector(".set-tag-dialog") === null`, "Set tag closed");
+	});
+
 	test("a row's menu and a colored group's menu paint over the rows below them, so a click reaches every entry", async () => {
 		const first = "/work/timber";
 		const at = await page.middle(`[data-worktree-path="${first}"] .row`);

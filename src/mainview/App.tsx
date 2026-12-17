@@ -93,7 +93,7 @@ function ReadyBody() {
 	const shown = sidePanelShown(state);
 	const { sidebarSide, sidePanelSide } = state.preferences;
 	const stacked = windowWidth <= STACKED_WIDTH;
-	// The sidebar is never drawn wider than half of what is beside the rail (see styles.css).
+	// The sidebar is never drawn wider than half of what is beside the rail (see components/Sidebar.css).
 	const sidebarWidth = Math.min(state.layout.sidebarWidth, Math.floor((windowWidth - RAIL_WIDTH) / 2));
 	const place = panelGeometry(windowWidth, sidebarWidth, state.layout.chopsWidth, stacked);
 	const panel = shown ? sidePanel(sidePanelView(state)) : null;

@@ -1,0 +1,42 @@
+/*
+ * A Done, Error, or crash the person has seen turns quiet: the same shape in
+ * the theme's quietest text color, which themes keep readable on every
+ * surface (see seen-status.ts). A row's agent mark does the same
+ * (WorktreeRow.css).
+ */
+.status-glyph.seen {
+	color: var(--text-3);
+}
+
+/* An agent not started (issue 554): a moon in the theme's quietest text color, as on a row's agent mark (WorktreeRow.css). */
+.status-glyph.not-started {
+	color: var(--text-3);
+}
+
+.status-glyph {
+	flex: none;
+	display: block;
+}
+
+/* The open ring turns while working, unless the person asked for less motion. */
+.status-glyph.status-working {
+	animation: status-turn 1.2s linear infinite;
+}
+
+@keyframes status-turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	/* Still: the open ring stays, without turning. The Changes view's spinner is the same ring. */
+	.status-glyph.status-working {
+		animation: none;
+	}
+}
+
+/* Still too while the window is hidden or not focused, so WebKit does not draw every frame for it (issue 606). */
+:root[data-away] .status-glyph.status-working {
+	animation: none;
+}

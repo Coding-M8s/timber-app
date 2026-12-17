@@ -1,0 +1,61 @@
+/* A tag color as a small mark beside the words that name it. */
+.tag-swatch {
+	flex: none;
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+}
+
+.tag-swatch.none {
+	box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+/* The Tag field of the worktree dialogs, and the tags of Set tag... */
+.tag-field {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.tag-field legend {
+	padding: 0;
+	margin-bottom: 5px;
+}
+
+.tag-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.tag-choice,
+.button.tag-choice {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 9px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	font-size: 12.5px;
+	color: var(--text);
+	cursor: pointer;
+}
+
+.tag-choice:has(input:checked),
+.button.tag-choice[aria-pressed="true"] {
+	border-color: var(--text-3);
+	background: var(--fill-selected);
+}
+
+.tag-choice:has(input:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.tag-choice input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}

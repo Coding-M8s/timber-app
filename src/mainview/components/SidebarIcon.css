@@ -1,0 +1,18 @@
+/* A repository's or group's icon, before its name in the sidebar and beside it in the palette. */
+.sidebar-icon,
+.palette-repository-icon,
+.sidebar-icon-preview {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-2);
+}
+
+.sidebar-icon img,
+.palette-repository-icon img,
+.sidebar-icon-preview img {
+	display: block;
+	object-fit: cover;
+	border-radius: 3px;
+}

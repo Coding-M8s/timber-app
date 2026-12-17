@@ -1,0 +1,37 @@
+/*
+ * A worktree's progress at a glance (issue 241): one small mark leading the
+ * second line. Each state has its own shape as well as its color (see
+ * ProgressMark.tsx), and its word stays on the row, so none is told by color
+ * alone.
+ */
+.row-progress {
+	flex: none;
+	align-self: flex-start;
+	display: inline-flex;
+	margin-top: 2px;
+}
+
+.row-progress svg {
+	display: block;
+}
+
+.progress-open {
+	color: var(--untracked);
+}
+
+.progress-draft,
+.progress-upstream-gone {
+	color: var(--text-3);
+}
+
+.progress-merged {
+	color: var(--merged);
+}
+
+.progress-closed {
+	color: var(--error);
+}
+
+.progress-force-pushed {
+	color: var(--behind);
+}

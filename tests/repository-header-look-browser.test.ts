@@ -16,6 +16,8 @@ const head = `document.querySelector('section.group[aria-label="${REPOSITORY}"] 
 const header = `${head}.querySelector(".group-header")`;
 const background = (element: string) => `getComputedStyle(${element}).backgroundColor`;
 const opacity = (element: string) => `Number(getComputedStyle(${element}).opacity)`;
+/** A box's width and height, as "24x24". */
+const size = (element: string) => `(() => { const box = ${element}.getBoundingClientRect(); return box.width + "x" + box.height; })()`;
 
 // Not tried on Windows yet, so it does not run there.
 describe.skipIf(browserPath === null || process.platform === "win32")("a repository's header row in a real browser", () => {
@@ -66,6 +68,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a reposit
 		});
 	}
 
+	// Each names .icon-button in its selector, so it beats that rule from its own file before the components block (issue 961).
+	test("Fetch now, New, and More in a repository's header are 24 by 24, not an icon button's 30 by 30", async () => {
+		for (const button of [".group-fetch", ".group-new", ".group-more"]) {
+			expect(await page.evaluate<string>(size(`${head}.querySelector("${button}")`))).toBe("24x24");
+		}
+	});
+
 	test("a group's More shows without its header being pointed at or focused", async () => {
 		await page.click('[aria-label="New group"]');
 		await page.until(`document.activeElement?.classList.contains("repository-group-name-input")`, "the name field took the keyboard");
@@ -76,5 +85,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a reposit
 		await page.evaluate(`document.activeElement?.blur()`);
 		expect(await page.evaluate<boolean>(`document.querySelector(".repository-group-head").matches(":hover, :focus-within")`)).toBe(false);
 		expect(await page.evaluate<number>(opacity(`document.querySelector(".repository-group-more")`))).toBe(1);
+		expect(await page.evaluate<string>(size(`document.querySelector(".repository-group-more")`))).toBe("24x24");
 	});
 });
