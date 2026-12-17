@@ -1,0 +1,20 @@
+/* The letter of a changed file's kind (KindLetter.tsx), in the Changes view, a diff's title, and the Files panel. */
+
+.change-letter {
+	flex: none;
+	margin-left: auto;
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+.change-letter.modified {
+	color: var(--modified);
+}
+
+.change-letter.untracked {
+	color: var(--untracked);
+}
+
+.change-letter.removed {
+	color: var(--error);
+}

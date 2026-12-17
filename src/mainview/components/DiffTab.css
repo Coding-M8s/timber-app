@@ -1,0 +1,48 @@
+/* A diff tab's own buttons (DiffTab.tsx): the steps between files, Viewed, and Review. */
+
+.diff-steps {
+	flex: none;
+	display: inline-flex;
+	gap: 2px;
+}
+
+.diff-viewed {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 4px;
+	border-radius: 5px;
+	color: var(--text-2);
+	cursor: pointer;
+}
+
+.diff-viewed input {
+	margin: 0;
+	accent-color: var(--focus);
+}
+
+.diff-viewed:focus-within {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+/* A diff tab's Review button, while the Changes view is not on screen: it shows the view. */
+.review-toggle {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	margin-left: auto;
+	padding: 0 10px;
+	font-size: 12px;
+}
+
+.review-toggle + .diff-editor {
+	margin-left: 0;
+}
+
+.review-toggle .change-group-count {
+	margin: 0;
+}

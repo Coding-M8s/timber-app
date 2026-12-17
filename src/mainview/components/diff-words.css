@@ -5,7 +5,7 @@
  * A changed word's span also carries its code color's class, which style-mod
  * puts on the page outside every layer (codeHighlightStyle), so styles.css
  * imports this file without one: in a layer the code color would win.
- * The tints are in the components layer, with the rest of the diff.
+ * The tints are in the components layer, in DiffText.css.
  */
 .diff-line .diff-word {
 	border-radius: 2px;
