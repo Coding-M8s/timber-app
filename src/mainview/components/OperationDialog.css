@@ -29,7 +29,7 @@
 	margin-top: -8px;
 }
 
-/* Done's preview shows its commands the same way (styles.css, until Done's rules move out). */
+/* Done's preview shows its commands the same way (DoneDialog.css). */
 .dialog-foot.labelled .dialog-command {
 	font-size: 11px;
 	color: var(--text-3);

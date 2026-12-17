@@ -4853,9 +4853,12 @@ Settings' own frame, its list of sections, and what it changes in the
 shared controls live in `components/SettingsDialog.css`; the parts every
 section is built from (a section, its groups, cards and rows, and
 `.settings-choice`, which the setup wizard draws too) live in
-`components/settings/SettingsSection.css`. The rules that have no file of
-their own yet wait in its `components` block, in their old order, until
-their area moves out (issue 931).
+`components/settings/SettingsSection.css`. The mode switch lives in
+`components/worktree-modes/ModeSwitch.css`, and what Changes, the diff, or
+the file viewer change in it stays in their own rules; the `done-*` lines and
+checkbox that other dialogs borrow live in `components/DoneDialog.css`. The
+rules that have no file of their own yet wait in its `components` block, in
+their old order, until their area moves out (issue 931).
 
 A rule outside the layers beats every rule inside them, whatever its
 specificity, so every rule in the desktop's stylesheets sits in a layer.

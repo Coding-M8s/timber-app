@@ -38,7 +38,7 @@ function usePressed(listening: boolean): { readonly current: boolean } {
 /**
  * An arena group's Model field. While it has the keyboard, the models
  * Timber knows for the group's tool are listed under the group's fields, the
- * full width of the group (see .model-list in styles.css), narrowed by
+ * full width of the group (see .model-list in model-field.css), narrowed by
  * fuzzy search as the person types (see ../../arena-models-format.ts).
  * The list is only a help: whatever is typed goes to Timber as it is.
  * Nothing is marked until an arrow key moves there, so Enter on typed text

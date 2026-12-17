@@ -1,0 +1,47 @@
+/* The mode switch, first drawn for the New worktree dialog (issue 6). Changes, the diff, and the file viewer draw it too; what they change in it stays in their own rules. */
+
+/* In a narrow window its options wrap onto a second line rather than passing the dialog's edge. */
+.mode-switch {
+	flex: none;
+	display: inline-flex;
+	flex-wrap: wrap;
+	max-width: 100%;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-pane);
+}
+
+.mode-option {
+	position: relative;
+	padding: 4px 10px;
+	white-space: nowrap;
+	border-radius: 6px;
+	font-size: 12px;
+	color: var(--text-2);
+	cursor: pointer;
+}
+
+.mode-option.selected {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/* The radio button itself is not drawn, but it stays focusable and takes the click. */
+.mode-radio {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: inherit;
+}
+
+.mode-option:has(.mode-radio:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.mode-option:has(.mode-radio:disabled) {
+	opacity: 0.55;
+	cursor: default;
+}

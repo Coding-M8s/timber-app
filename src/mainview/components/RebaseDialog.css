@@ -1,0 +1,60 @@
+/* Rebase dialog: what Timber will refuse, said first, with the color of the files it is about. */
+.rebase-warning {
+	padding: 2px 0 2px 10px;
+	border-left: 2px solid var(--modified);
+	color: var(--text);
+}
+
+/* What the rebase would do: the branch, an arrow, and the base, over the same in a sentence. */
+.rebase-plan {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--bg-pane);
+}
+
+.rebase-plan-picture {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+/* Long names are cut short rather than wrapped, each with its tooltip. */
+.rebase-plan-end {
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+/* The base keeps its room: a long branch gives way first. */
+.rebase-plan-end:last-child {
+	flex: none;
+	max-width: 50%;
+}
+
+.rebase-plan-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rebase-plan-arrow {
+	flex: none;
+	color: var(--text-3);
+}
+
+.rebase-plan-ahead {
+	flex: none;
+	color: var(--ahead);
+}
+
+.rebase-plan-behind {
+	flex: none;
+	color: var(--behind);
+}

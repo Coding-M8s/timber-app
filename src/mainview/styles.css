@@ -77,6 +77,21 @@
 @import "./components/settings/PhoneSection.css" layer(components);
 @import "./components/settings/LayoutSection.css" layer(components);
 @import "./components/settings/SidePanelOrderField.css" layer(components);
+@import "./components/SetBaseDialog.css" layer(components);
+@import "./components/worktree-modes/ModeSwitch.css" layer(components);
+@import "./components/NewWorktreeDialog.css" layer(components);
+@import "./components/BranchField.css" layer(components);
+@import "./components/ReviewersField.css" layer(components);
+@import "./components/worktree-modes/name-field.css" layer(components);
+@import "./components/worktree-modes/model-field.css" layer(components);
+@import "./components/DoneDialog.css" layer(components);
+@import "./components/CleanUpMergedDialog.css" layer(components);
+@import "./components/CleanUpMergedGroupDialog.css" layer(components);
+@import "./components/RebaseDialog.css" layer(components);
+@import "./components/RebaseConflictsView.css" layer(components);
+@import "./components/worktree-modes/arena.css" layer(components);
+@import "./components/StartWorkDialog.css" layer(components);
+@import "./components/DiscardFilesDialog.css" layer(components);
 @import "./components/codemirror.css";
 @import "./components/diff-words.css";
 
@@ -278,12 +293,6 @@ button {
 	color: var(--text-3);
 }
 
-/* Saved base metadata Timber cannot use. The words say so; the color only marks it. */
-.saved-base-warning,
-.dialog-note.saved-base-warning {
-	color: var(--error);
-}
-
 .empty {
 	flex: 1 1 auto;
 	display: flex;
@@ -316,72 +325,12 @@ button {
 	margin: 0;
 }
 
-/* New worktree dialog (issue 6): its mode switch and its outcome text. The header is the frame's (Dialogs.css). */
-
-/* In a narrow window its options wrap onto a second line rather than passing the dialog's edge. */
-.mode-switch {
-	flex: none;
-	display: inline-flex;
-	flex-wrap: wrap;
-	max-width: 100%;
-	padding: 2px;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	background: var(--bg-pane);
-}
-
-.mode-option {
-	position: relative;
-	padding: 4px 10px;
-	white-space: nowrap;
-	border-radius: 6px;
-	font-size: 12px;
-	color: var(--text-2);
-	cursor: pointer;
-}
-
-.mode-option.selected {
-	background: var(--fill-selected);
-	color: var(--text);
-}
-
-/* The radio button itself is not drawn, but it stays focusable and takes the click. */
-.mode-radio {
-	position: absolute;
-	inset: 0;
-	margin: 0;
-	opacity: 0;
-	cursor: inherit;
-}
-
-.mode-option:has(.mode-radio:focus-visible) {
-	outline: 2px solid var(--focus);
-	outline-offset: 1px;
-}
-
-.mode-option:has(.mode-radio:disabled) {
-	opacity: 0.55;
-	cursor: default;
-}
-
-.dialog-outcome,
+/* Open review link's places, laid out as the worktree dialog's outcome text is (NewWorktreeDialog.css). */
 .review-link-place {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 6px;
-}
-
-.dialog-outcome-text {
-	margin: 0;
-	overflow-wrap: anywhere;
-}
-
-.dialog-outcome-text.path {
-	font-family: var(--font-mono);
-	font-size: 12px;
-	color: var(--text-2);
-	user-select: all;
 }
 
 /*
@@ -539,255 +488,6 @@ button {
 	}
 }
 
-/* The "Existing branch" mode of the worktree dialog (issue 7): the branches to pick from. Its checkbox and note are shared (controls.css, Dialogs.css). */
-
-/* The branches to pick from. The box keeps its height, so the dialog does not jump while the list narrows. */
-.branch-box {
-	height: 138px;
-	border: 1px solid var(--line);
-	border-radius: 7px;
-	overflow: hidden;
-}
-
-.branch-list {
-	height: 100%;
-	margin: 0;
-	padding: 4px;
-	list-style: none;
-	overflow-y: auto;
-}
-
-/* The Reviewers box, under which the list opens over the fields below, so opening and closing it moves nothing. */
-.reviewer-box {
-	position: relative;
-}
-
-.reviewer-box > .field-input {
-	width: 100%;
-}
-
-.reviewer-popup {
-	position: absolute;
-	top: calc(100% + 4px);
-	left: 0;
-	right: 0;
-	z-index: 2;
-	border: 1px solid var(--line-raised);
-	border-radius: 7px;
-	background: var(--bg-main);
-	box-shadow: 0 8px 24px var(--shadow-strong);
-}
-
-/* Who can review: only as tall as it needs, up to about eight entries. */
-.reviewer-list {
-	max-height: 220px;
-	margin: 0;
-	padding: 4px;
-	list-style: none;
-	overflow-y: auto;
-}
-
-.branch-option.reviewer-option {
-	justify-content: flex-start;
-	align-items: center;
-	gap: 8px;
-}
-
-.reviewer-option .branch-kind {
-	margin-left: auto;
-}
-
-/* The checkbox is drawn, so an option's text is only its name and its quiet word. */
-.reviewer-check {
-	flex: none;
-	width: 14px;
-	height: 14px;
-	border: 1px solid var(--line-raised);
-	border-radius: 3px;
-	background: var(--bg-main);
-	position: relative;
-}
-
-.reviewer-option[aria-selected="true"] .reviewer-check {
-	border-color: var(--ahead);
-	background: var(--ahead);
-}
-
-/* The tick, drawn as two borders of a turned box in the pane's color. */
-.reviewer-option[aria-selected="true"] .reviewer-check::after {
-	content: "";
-	position: absolute;
-	left: 4px;
-	top: 1px;
-	width: 4px;
-	height: 8px;
-	border: solid var(--bg-pane);
-	border-width: 0 2px 2px 0;
-	transform: rotate(45deg);
-}
-
-.reviewer-list-note {
-	margin: 0;
-	padding: 8px 10px;
-	font-size: 12px;
-	color: var(--text-3);
-}
-
-.reviewer-list + .reviewer-list-note {
-	border-top: 1px solid var(--line);
-}
-
-/* The reviewers chosen, by name, above the box where the next is looked for. */
-.reviewer-chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.reviewer-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-	max-width: 100%;
-	padding: 1px 2px 1px 8px;
-	border: 1px solid var(--line);
-	border-radius: 999px;
-}
-
-.reviewer-chip-name {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.branch-option {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 12px;
-	padding: 4px 7px;
-	border-radius: 5px;
-	cursor: default;
-}
-
-.branch-option:hover {
-	background: var(--fill-hover);
-}
-
-.branch-option.active {
-	background: var(--fill-selected);
-}
-
-.branch-name {
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
-.branch-kind {
-	flex: none;
-	font-size: 11.5px;
-	color: var(--text-3);
-}
-
-.branch-note {
-	margin: 0;
-	padding: 8px 10px;
-	font-size: 12px;
-	color: var(--text-3);
-}
-
-/* Issue suggestions under the Name field: over the fields below it, so the dialog does not jump while typing. */
-.name-field {
-	position: relative;
-}
-
-.suggestion-list {
-	position: absolute;
-	top: 56px;
-	left: 0;
-	right: 0;
-	z-index: 2;
-	max-height: 220px;
-	margin: 0;
-	padding: 4px;
-	list-style: none;
-	overflow-y: auto;
-	border: 1px solid var(--line-raised);
-	border-radius: 7px;
-	background: var(--bg-main);
-	box-shadow: 0 8px 24px var(--shadow-strong);
-}
-
-.suggestion {
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-	padding: 4px 7px;
-	border-radius: 5px;
-	cursor: default;
-}
-
-/* The line above the opening list of an empty Name, saying which issues it holds. */
-.suggestion-caption {
-	position: sticky;
-	top: -4px;
-	background: var(--bg-main);
-	padding: 3px 7px 5px;
-	font-size: 11.5px;
-	color: var(--text-3);
-}
-
-.suggestion:hover {
-	background: var(--fill-hover);
-}
-
-.suggestion.active {
-	background: var(--fill-selected);
-}
-
-.suggestion-key {
-	flex: none;
-	font-family: var(--font-mono);
-	font-size: 12px;
-	color: var(--text-2);
-}
-
-.suggestion-title {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.suggestion-mark,
-.suggestion-status {
-	flex: none;
-	font-size: 11.5px;
-	color: var(--text-3);
-}
-
-.suggestion-mark {
-	padding: 0 5px;
-	border: 1px solid var(--line);
-	border-radius: 4px;
-}
-
-.suggestion-status.in-progress {
-	color: var(--ahead);
-}
-
-.suggestion-hint {
-	color: var(--text-3);
-}
-
-/*
- * Done dialog (issue 8): the Done control in the workspace header, the
- * destructive button, and the preview of what a removal deletes.
- */
 /* In a narrow pane the row wraps instead of squeezing the buttons, whose labels would spill out of their fixed height. */
 /*
  * The workspace header's title line (issue 245): the name, a quiet label for
@@ -835,186 +535,6 @@ button {
 	margin: 2px 0 0;
 	font-size: 12px;
 	color: var(--text-3);
-}
-
-.done-target {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-}
-
-.done-label,
-.done-sub,
-.done-hint {
-	margin: 0;
-	font-size: 12px;
-	color: var(--text-3);
-}
-
-.done-options,
-.done-preview {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
-.done-preview {
-	padding-top: 12px;
-	border-top: 1px solid var(--line);
-}
-
-/* Clean up merged (issue 162): one row per merged worktree, Ready or Skipped with the reason, in the Done dialog's words. */
-.clean-up-list {
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	max-height: 260px;
-	overflow-y: auto;
-}
-
-.clean-up-row {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 2px;
-	padding: 6px 8px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-}
-
-.clean-up-name {
-	font-weight: 600;
-}
-
-/* The Ready title with Select all and Select none beside it (issue 532). They wrap under it when the dialog is narrow. */
-.clean-up-ready-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 4px 12px;
-}
-
-.clean-up-select {
-	display: flex;
-	gap: 12px;
-}
-
-/* Clean up merged for a group (issue 690): one section per repository, its name over its rows. */
-.clean-up-repository {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	margin-top: 10px;
-}
-
-.clean-up-repository-name {
-	margin: 0;
-	font-size: 13px;
-	font-weight: 600;
-	overflow-wrap: anywhere;
-}
-
-.clean-up-reason {
-	font-size: 12px;
-	color: var(--text-2);
-}
-
-.done-check {
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-}
-
-/* The author's "Delete the review for everyone" switch, with its hint (issue 688). */
-.done-review {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-}
-
-.done-review .done-hint {
-	margin: 0 0 0 24px;
-}
-
-.done-line,
-.done-warning,
-.done-note {
-	margin: 0;
-	overflow-wrap: anywhere;
-}
-
-.done-warning {
-	color: var(--error);
-}
-
-.done-note {
-	font-size: 12px;
-	color: var(--text-2);
-}
-
-.done-files {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-}
-
-.done-files-title {
-	margin: 0;
-	font-size: 12px;
-	color: var(--text-2);
-}
-
-.done-files-title.modified {
-	color: var(--modified);
-}
-
-.done-files-title.untracked {
-	color: var(--untracked);
-}
-
-.done-files-list {
-	max-height: 132px;
-	margin: 0;
-	padding: 6px 10px;
-	border: 1px solid var(--line);
-	border-radius: 7px;
-	background: var(--bg-pane);
-	font-family: var(--font-mono);
-	font-size: 11.5px;
-	list-style: none;
-	overflow-y: auto;
-	overflow-wrap: anywhere;
-}
-
-.done-preview-foot {
-	display: flex;
-	align-items: flex-end;
-	justify-content: space-between;
-	gap: 10px;
-}
-
-.done-lead {
-	margin: 0;
-}
-
-.done-preview-command {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-.done-preview-command .dialog-command {
-	font-size: 11px;
-	color: var(--text-3);
-}
-
-.done-refresh {
-	flex: none;
-	margin-top: 0;
 }
 
 .row-editor {
@@ -1074,16 +594,6 @@ button {
 /* Level with the sentence: a button's usual space above would make the line taller. */
 .setup-prompt-actions .button {
 	margin-top: 0;
-}
-
-/*
- * New worktree and Start work: one height for every mode and step, tall and wide enough that Existing branch with a
- * workflow that sets an agent, its Agent field, and the footer's setup and agent lines all show unscrolled where the
- * window has room. A shorter window still caps it (`.dialog.steady`).
- */
-.worktree-dialog {
-	--steady-height: 900px;
-	width: min(600px, calc(100% - 32px));
 }
 
 /* Terminal sessions: any number per worktree, in the Workspace tab, one chip each. */
@@ -2636,142 +2146,6 @@ button {
 	margin-top: 6px;
 }
 
-/* The branch in the field, checked in a list that shows the others too. */
-.branch-option.chosen .branch-name::after {
-	content: " \2713";
-	color: var(--ahead);
-}
-
-/* Rebase dialog: what Timber will refuse, said first, with the color of the files it is about. */
-.rebase-warning {
-	padding: 2px 0 2px 10px;
-	border-left: 2px solid var(--modified);
-	color: var(--text);
-}
-
-/* What the rebase would do: the branch, an arrow, and the base, over the same in a sentence. */
-.rebase-plan {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding: 10px 12px;
-	border: 1px solid var(--line);
-	border-radius: 7px;
-	background: var(--bg-pane);
-}
-
-.rebase-plan-picture {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-width: 0;
-}
-
-/* Long names are cut short rather than wrapped, each with its tooltip. */
-.rebase-plan-end {
-	display: flex;
-	gap: 8px;
-	min-width: 0;
-	font-family: var(--font-mono);
-	font-size: 12px;
-}
-
-/* The base keeps its room: a long branch gives way first. */
-.rebase-plan-end:last-child {
-	flex: none;
-	max-width: 50%;
-}
-
-.rebase-plan-name {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.rebase-plan-arrow {
-	flex: none;
-	color: var(--text-3);
-}
-
-.rebase-plan-ahead {
-	flex: none;
-	color: var(--ahead);
-}
-
-.rebase-plan-behind {
-	flex: none;
-	color: var(--behind);
-}
-
-/* The conflicts view's two ways on, each a box with its own button. */
-.rebase-way {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 8px;
-	padding: 12px;
-	border: 1px solid var(--line);
-	border-radius: 7px;
-}
-
-.rebase-way > .field,
-.rebase-way-command {
-	width: 100%;
-}
-
-.rebase-way > .button {
-	margin-top: 0;
-}
-
-.rebase-way-title {
-	margin: 0;
-	font-size: 13px;
-	font-weight: 600;
-}
-
-.rebase-way-command .dialog-command {
-	font-size: 11px;
-	color: var(--text-3);
-}
-
-.rebase-note {
-	height: auto;
-	padding: 6px 9px;
-	font: inherit;
-	resize: vertical;
-}
-
-.rebase-conflicts-count {
-	margin: 0;
-}
-
-/* It takes the keyboard when the view shows, only so that no button has it. */
-.rebase-conflicts-title:focus {
-	outline: none;
-}
-
-/* Rebase dialog (issue 18): the files a rebase stopped on, as Git names them. */
-.rebase-conflicts {
-	position: relative;
-	margin: 0;
-	padding: 8px 10px;
-	list-style: none;
-	max-height: 140px;
-	border: 1px solid var(--line);
-	border-radius: 7px;
-	background: var(--bg-pane);
-	font-family: var(--font-mono);
-	font-size: 11.5px;
-	overflow-y: auto;
-	overflow-wrap: anywhere;
-}
-
-/* The Git commands in the conflicts view stay on one line each, so `--continue` never breaks at its dashes. */
-.rebase-advice code {
-	font-family: var(--font-mono);
-	white-space: nowrap;
-}
-
 /*
  * The command palette: a dialog near the top, a box to type in with the
  * repository it is scoped to, the entries in sections, and a line under them
@@ -3115,9 +2489,8 @@ button {
 	white-space: nowrap;
 }
 
-/* Quiet text that gives way first: a quick open result's folder, and Timber's label beside an arena model. */
-.quick-open-folder,
-.model-label {
+/* Quiet text that gives way first: a quick open result's folder. Timber's label beside an arena model looks the same (model-field.css). */
+.quick-open-folder {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -4425,123 +3798,6 @@ button {
 	display: flex;
 	gap: 10px;
 	margin-left: auto;
-}
-
-/*
- * The Arena mode of the New worktree dialog: the task is a few lines, and
- * each group of attempts fits the dialog's width (issue 248). The tool or
- * preset takes a line of its own, since its name can be long; Model, Effort,
- * Runs, and Remove share the next, and wrap onto more lines when the window
- * is too narrow for them. Nothing in a group is wider than the dialog.
- */
-.arena-task,
-.workflow-prompt {
-	height: auto;
-	padding: 7px 9px;
-	resize: vertical;
-	font: inherit;
-	line-height: 1.45;
-}
-
-.arena-groups {
-	min-width: 0;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-
-.arena-group {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-end;
-	gap: 8px;
-}
-
-.arena-group + .arena-group {
-	padding-top: 10px;
-	border-top: 1px solid var(--line);
-}
-
-/* Without min-width a field is as wide as its control would like, and the group spills past the dialog. 140px holds a model name such as claude-opus-5-5. */
-.arena-group .field {
-	min-width: 0;
-	flex: 1 1 140px;
-}
-
-.arena-group .field-input {
-	width: 100%;
-	min-width: 0;
-}
-
-/* How the group's tool takes a model, or that it ends after its task: a line of its own, under the fields. */
-.arena-group-note {
-	flex-basis: 100%;
-	margin: 0;
-}
-
-.arena-group .field:first-child {
-	flex-basis: 100%;
-}
-
-/* A tool's mark sits before the select, inside its field, so the group's layout is unchanged. */
-.arena-tool-choice {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-}
-
-.arena-tool-choice .field-input {
-	flex: 1 1 auto;
-}
-
-/* Model suggestions show under the group's fields, the group's full width, since Timber's labels are long. In the flow, so the dialog's scrolling body never cuts them off; the fields above do not move. */
-.arena-group .model-list {
-	order: 1;
-	flex: 1 1 100%;
-	min-width: 0;
-	max-height: 188px;
-	margin: 0;
-	padding: 4px;
-	list-style: none;
-	overflow-y: auto;
-	border: 1px solid var(--line-raised);
-	border-radius: 7px;
-	background: var(--bg-main);
-}
-
-.model-value {
-	flex: none;
-	font-family: var(--font-mono);
-	font-size: 12px;
-}
-
-.model-note {
-	padding: 4px 7px;
-	font-size: 12px;
-	color: var(--text-3);
-}
-
-.arena-group .arena-runs {
-	flex: 0 0 64px;
-}
-
-.arena-group > .text-button {
-	flex: none;
-}
-
-.arena-group .field-input:disabled {
-	opacity: 0.55;
-}
-
-.arena-reserved-list {
-	margin: 4px 0 0;
-	padding-left: 18px;
-	font-size: 12px;
-	color: var(--text-2);
 }
 
 /* The Compare dialog has a table, so it is wider than the others. */
@@ -6141,28 +5397,6 @@ button {
 	color: var(--text);
 }
 
-/* Start work dialog (issue 156): the issue it starts, and what must be agreed to first. */
-.start-work-issue {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-.start-work-title {
-	overflow-wrap: anywhere;
-}
-
-.start-work-question {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 6px;
-	padding: 8px 10px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-}
-
 /* A quiet line with its Issue tracking button below it, outside the status. */
 .board-quiet-with-action {
 	display: flex;
@@ -6670,20 +5904,6 @@ button {
 
 .sidebar-icon-problem {
 	color: var(--error);
-}
-
-/* The files a Discard dialog names, scrolling when there are many. */
-.discard-files {
-	max-height: 160px;
-	margin: 0;
-	padding: 6px 10px;
-	overflow-y: auto;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	list-style: none;
-	font-family: var(--font-mono);
-	font-size: 12px;
-	overflow-wrap: anywhere;
 }
 
 .worktree-menu-item .tag-swatch {

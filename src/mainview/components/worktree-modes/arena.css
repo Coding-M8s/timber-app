@@ -1,0 +1,88 @@
+/*
+ * The Arena mode of the New worktree dialog: the task is a few lines, and
+ * each group of attempts fits the dialog's width (issue 248). The tool or
+ * preset takes a line of its own, since its name can be long; Model, Effort,
+ * Runs, and Remove share the next, and wrap onto more lines when the window
+ * is too narrow for them. Nothing in a group is wider than the dialog.
+ */
+.arena-task {
+	height: auto;
+	padding: 7px 9px;
+	resize: vertical;
+	font: inherit;
+	line-height: 1.45;
+}
+
+.arena-groups {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.arena-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+}
+
+.arena-group + .arena-group {
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+}
+
+/* Without min-width a field is as wide as its control would like, and the group spills past the dialog. 140px holds a model name such as claude-opus-5-5. */
+.arena-group .field {
+	min-width: 0;
+	flex: 1 1 140px;
+}
+
+.arena-group .field-input {
+	width: 100%;
+	min-width: 0;
+}
+
+/* How the group's tool takes a model, or that it ends after its task: a line of its own, under the fields. */
+.arena-group-note {
+	flex-basis: 100%;
+	margin: 0;
+}
+
+.arena-group .field:first-child {
+	flex-basis: 100%;
+}
+
+/* A tool's mark sits before the select, inside its field, so the group's layout is unchanged. */
+.arena-tool-choice {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.arena-tool-choice .field-input {
+	flex: 1 1 auto;
+}
+
+.arena-group .arena-runs {
+	flex: 0 0 64px;
+}
+
+.arena-group > .text-button {
+	flex: none;
+}
+
+.arena-group .field-input:disabled {
+	opacity: 0.55;
+}
+
+.arena-reserved-list {
+	margin: 4px 0 0;
+	padding-left: 18px;
+	font-size: 12px;
+	color: var(--text-2);
+}
