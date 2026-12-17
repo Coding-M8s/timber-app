@@ -66,6 +66,40 @@ test("each platform builds on its own runner, after the checks", () => {
 	}
 });
 
+/** The checks each build runs before it builds a release. CI runs them on every pull request (issue 973). */
+const tagOnlyChecks = {
+	"build-linux": ["bun run typecheck", "bun run typecheck:desktop", "bun run test"],
+	"build-windows": ["bun run typecheck", "bun run test"],
+} as const;
+
+test("on a pull request the builds skip the typechecks and tests, and a tag runs them after install and before the build (issue 973)", () => {
+	const onTag = "startsWith(github.ref, 'refs/tags/')";
+	for (const name of builds) {
+		const steps = release.jobs[name]!.steps;
+		const index = (run: string) => {
+			const found = steps.filter(step => step.run?.trim() === run);
+			expect(found).toHaveLength(1);
+			return steps.indexOf(found[0]!);
+		};
+		const checks = steps.filter(step => step.run !== undefined && /^bun run (typecheck|test)\b/.test(step.run.trim()));
+		expect(checks.map(step => step.run!.trim())).toEqual([...tagOnlyChecks[name]]);
+		for (const run of tagOnlyChecks[name]) {
+			expect(steps[index(run)]!.if).toBe(onTag);
+			expect(index(run)).toBeGreaterThan(index("bun install --frozen-lockfile"));
+			expect(index(run)).toBeLessThan(index("bun run build"));
+		}
+		// What a pull request is there to catch still runs on it: install, Timber, the build, and its files.
+		const always = [
+			steps[index("bun install --frozen-lockfile")]!,
+			steps[index("bun run build")]!,
+			steps.find(step => step.name === "Check the update files")!,
+			steps.find(step => step.uses?.startsWith("actions/upload-artifact@"))!,
+		];
+		if (name === "build-linux") always.push(steps.find(step => step.name === "Install Timber")!);
+		for (const step of always) expect(step.if).toBeUndefined();
+	}
+});
+
 test("the tag check reads the tag from the environment through bash on every platform", () => {
 	// On Windows a run step is PowerShell by default, where "$TAG" is an empty
 	// PowerShell variable, not the environment variable.

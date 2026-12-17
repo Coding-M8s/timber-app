@@ -46,7 +46,8 @@ apps update to it once it is published (see
   (`scripts/check-release-tag.ts`), runs `bun run typecheck` and `bun run test`,
   then `bun run build`. Linux also runs `bun run typecheck:desktop` and
   puts the pinned Timber on PATH, as CI does, so the tests that need Timber
-  run there; on Windows they are skipped, as in CI.
+  run there; on Windows they are skipped, as in CI. The tag check, the
+  typechecks, and the tests run on a tag only.
 - **Ships Timber inside the app.** `bun run build` downloads the Timber
   release pinned in `timber-pin.json` for the platform, checks each file's
   SHA-256 against the pin, and stops when one does not match, so no draft
@@ -69,8 +70,12 @@ apps update to it once it is published (see
 - **Actions are pinned to commits**, as in CI. A test checks this for every
   workflow, and that CI and the release test with the pinned Timber.
 - **A pull request that changes the workflow, `package.json`, `bun.lock`,
-  `timber-pin.json`, or `scripts/fetch-timber.ts` runs the builds** without the release job, so a version or a
-  dependency that breaks a build shows before a tag does.
+  `timber-pin.json`, `electrobun.config.ts`, or one of the scripts it runs
+  (`scripts/check-release-tag.ts`, `scripts/fetch-timber.ts`,
+  `scripts/bundled-timber-copy.ts`) runs the builds** without the release
+  job, so a version or a dependency that breaks a build shows before a tag
+  does. A pull request runs the builds and checks the update files, without
+  the typechecks and tests: CI already runs those on every pull request.
 
 ## Raising the bundled Timber
 
