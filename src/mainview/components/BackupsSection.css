@@ -1,0 +1,80 @@
+/* Backups sit below a repository's worktrees, quieter than its rows: hairline above, small grey words. */
+.backups {
+	margin: 4px 8px 6px 23px;
+	padding-top: 6px;
+	border-top: 1px solid var(--line);
+	font-size: 12px;
+}
+
+.backups-title {
+	margin: 0 0 4px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-3);
+}
+
+.backups-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.backup {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+.backup-text {
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 6px;
+}
+
+.backup-branch {
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.backup.quiet .backup-branch {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.backup-detail,
+.backup-flag {
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.backup-reason {
+	flex-basis: 100%;
+	font-size: 11px;
+	color: var(--text-3);
+	overflow-wrap: anywhere;
+}
+
+.backup-actions {
+	flex: none;
+	display: flex;
+	gap: 4px;
+}
+
+.backup-actions .text-button {
+	margin-top: 0;
+	padding: 1px 6px;
+	font-size: 11px;
+}
+
+.backups-note {
+	margin: 6px 0 0;
+	font-size: 11px;
+	color: var(--text-3);
+}

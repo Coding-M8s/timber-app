@@ -4864,20 +4864,28 @@ section is built from (a section, its groups, cards and rows, and
 `components/worktree-modes/ModeSwitch.css`, and what Changes, the diff, or
 the file viewer change in it stays in their own rules; the `done-*` lines and
 checkbox that other dialogs borrow live in `components/DoneDialog.css`. The
-rules that have no file of their own yet wait in its `components` block, in
-their old order, until their area moves out (issue 931).
+sessions' "+" menu lives in `components/TerminalPanel.css`; FieldMenu,
+AssigneeMenu, WorkingAgents, SidePanelStates, and WorktreeMenu draw their
+menus with its `session-menu` classes. The rules that have no file of their
+own yet wait in the `components` block of `styles.css`, in their old order,
+until their area moves out (issue 931).
 
 A rule outside the layers beats every rule inside them, whatever its
 specificity, so every rule in the desktop's stylesheets sits in a layer.
 The exceptions restyle what a library puts on the page outside any layer:
 CodeMirror's editor (`components/codemirror.css`), and the code colors of
 `codeHighlightStyle`, which a changed word in a diff covers with the text
-color (`components/diff-words.css`). Such a rule goes in a file imported
-without `layer(...)`; inside a layer it would lose to the library. A layer
-also turns `!important` around, so a layered file never uses it. The two
-rules on xterm.js's `.xterm-viewport`, still in the `components` block, win
-over `@xterm/xterm/css/xterm.css` only because they are `!important`; when
-the terminal's rules move out, they go to a file without a layer.
+color (`components/diff-words.css`), and the terminal's rules over xterm.js's
+own (`components/terminal-xterm.css`). Such a rule goes in a file imported
+without `layer(...)`; inside a layer it would lose to the library. Outside
+the layers it still ties with the library's rule of equal specificity, and
+the order the bundle loads the two files in is not ours to rely on, so it
+names one class more than the library's rule instead of using `!important`.
+A layer also turns `!important` around, so a layered file never uses it. The
+arena's rule on xterm.js's `.xterm-viewport`, still in the `components`
+block, wins over `@xterm/xterm/css/xterm.css` only because it is
+`!important`; when the arena's rules move out, it goes to a file without a
+layer.
 
 Two more style sheets stay outside the layers, and so beat every rule in
 them: the theme's `:root` colors (`src/mainview/theme-apply.ts`) and the

@@ -1,0 +1,16 @@
+/*
+ * The terminal's look (terminal-view.ts) over xterm.js's own styles, which
+ * @xterm/xterm/css/xterm.css puts on the page outside every layer. A rule in a
+ * layer would lose to them whatever its specificity, so styles.css imports this
+ * file without one. The session's rules are in TerminalPanel.css.
+ */
+
+/* A lent terminal is as wide as its columns; the pane scrolls sideways (TerminalPanel.css). */
+.terminal-host.lent .xterm {
+	width: max-content;
+}
+
+/* The pane's color behind the rows. One class more than xterm.css's .xterm .xterm-viewport, so it wins whichever loads first. */
+.terminal-host .xterm .xterm-viewport {
+	background-color: var(--bg-pane);
+}
