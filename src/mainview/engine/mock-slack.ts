@@ -7,7 +7,7 @@ import type { SlackCall } from "../../shared/slack-events";
 import { type SlackItem, type SlackItemsByRepository, readSlackItem, withSlackItem, withoutSlackItem } from "../../shared/slack-items";
 
 /** The part of the engine about Slack: connecting bots, issue mode's calls, replies, and items, the Callers picker, and what bots did. */
-export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "slackMembers" | "slackAddCallers" | "onSlackCall" | "onSlackActivity" | "slackReply" | "slackItems" | "putSlackItem" | "removeSlackItem">;
+export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "slackMembers" | "slackAddCallers" | "onSlackCall" | "onSlackActivity" | "onSlackStateChanged" | "slackReply" | "slackItems" | "putSlackItem" | "removeSlackItem">;
 
 /** A step of Connect Slack the mock can make fail. */
 export type SlackStep = "start" | "finish";
@@ -69,6 +69,7 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 	const lost = new Map<string, string>();
 	const listeners = new Set<(call: SlackCall) => void>();
 	const activityListeners = new Set<(activity: SlackActivity) => void>();
+	const stateListeners = new Set<(repository: string) => void>();
 	let members: SlackMembersResult = { outcome: "listed", people: [...SAMPLE_SLACK_PEOPLE], cut: false };
 	/** Only a bot whose tokens are held here reads its workspace or writes its callers. */
 	const notConnected = (repository: string, bot: string) => held.get(keyOf(repository, bot))?.connected === true ? null : `${bot} is not connected to Slack on this machine. Only its owner's machine can do this.`;
@@ -163,6 +164,10 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 			activityListeners.add(listener);
 			return () => activityListeners.delete(listener);
 		},
+		onSlackStateChanged(listener) {
+			stateListeners.add(listener);
+			return () => stateListeners.delete(listener);
+		},
 		onSlackCall(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -176,8 +181,10 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 		},
 		slackCalls: () => calls.map(call => ({ ...call })),
 		setSlackLost: (repository, bot, reason) => {
+			const before = lost.get(keyOf(repository, bot)) ?? null;
 			if (reason === null) lost.delete(keyOf(repository, bot));
 			else lost.set(keyOf(repository, bot), reason);
+			if (reason !== before) for (const listener of [...stateListeners]) listener(repository);
 		},
 		callSlackBot: call => {
 			relayed.add(threadKey(call.repository, call.bot, call.channel, call.threadTs));

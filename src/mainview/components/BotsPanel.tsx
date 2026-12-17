@@ -3,7 +3,7 @@ import {
 	BOTS_CLOSE_LABEL, type BotsPanelModel, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_FILTER_FROM, BOTS_NEW_LABEL, NEEDS_YOU_SHOWN, BOTS_SKIP_HEADING, type BotRow,
 	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, botMenuEntries, filterBotRows, newBotBlockedReason, BOTS_NO_WORKTREE,
 } from "../bots-format";
-import { SLACK_ACTION_WORDS, type SlackLine, slackStateMoves } from "../slack-format";
+import { SLACK_ACTION_WORDS, type SlackLine } from "../slack-format";
 import type { BotItem, BotsView } from "../store/bots-state";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, selectedWorktree } from "../store/state";
@@ -19,9 +19,6 @@ import { estimateTerminalSize } from "../terminal-look";
  * bot items that need the person; then one row per bot with its state and
  * its switch, its log, and its skip list; New bot in the header.
  */
-
-/** While the view shows and a Slack bot may lose or find Slack by itself, its state is read again this often. */
-const SLACK_STATE_EVERY_MS = 10_000;
 
 const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -180,19 +177,12 @@ function BotRowView({ store, repository, row, first }: { store: AppStore; reposi
 	);
 }
 
-/** Read the bots as the view shows and when another repository is selected, and a moving Slack state now and then. */
-function useBotsReading(store: AppStore, repository: string | null, view: BotsView | undefined): void {
+/** Read the bots as the view shows and when another repository is selected; a Slack state that moves comes as an event. */
+function useBotsReading(store: AppStore, repository: string | null): void {
 	// Read as the view shows, and again when another repository is selected; later reads come with reloads and changes.
 	useEffect(() => {
 		if (repository !== null) void store.readBots(repository);
 	}, [store, repository]);
-	// A Slack socket drops or comes back by itself: while one may, its state is read again now and then.
-	const slackMoves = Object.values(view?.slack ?? {}).some(slackStateMoves);
-	useEffect(() => {
-		if (repository === null || !slackMoves) return;
-		const timer = setInterval(() => void store.readSlackStates(repository), SLACK_STATE_EVERY_MS);
-		return () => clearInterval(timer);
-	}, [store, repository, slackMoves]);
 }
 
 interface BotsBodyProps {
@@ -291,7 +281,7 @@ export function BotsPanel() {
 	const [filter, setFilter] = useState("");
 	useSidePanelFocus("bots");
 	const { repository, view, model, newBlocked, repositoryName } = botsPanelFacts(state);
-	useBotsReading(store, repository, view);
+	useBotsReading(store, repository);
 	const filtering = model.kind === "listed" && model.rows.length > BOTS_FILTER_FROM;
 
 	return (

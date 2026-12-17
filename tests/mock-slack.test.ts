@@ -27,4 +27,19 @@ describe("the mock's Slack sockets", () => {
 		slack.setSlackLost("/work/project", "ticket-bot", null);
 		expect((await slack.slackState("/work/project", "ticket-bot", app, null)).state).toBe("connected");
 	});
+
+	test("a change of the lost answer is heard as an event, and the same answer again is not", () => {
+		const slack = createMockSlack();
+		const heard: string[] = [];
+		const stop = slack.onSlackStateChanged(repository => heard.push(repository));
+		slack.setSlackLost("/work/project", "ticket-bot", "network down");
+		slack.setSlackLost("/work/project", "ticket-bot", "network down");
+		expect(heard).toEqual(["/work/project"]);
+		slack.setSlackLost("/work/project", "ticket-bot", null);
+		slack.setSlackLost("/work/project", "ticket-bot", null);
+		expect(heard).toEqual(["/work/project", "/work/project"]);
+		stop();
+		slack.setSlackLost("/work/project", "ticket-bot", "again");
+		expect(heard).toHaveLength(2);
+	});
 });

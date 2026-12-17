@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { readGit } from "../src/bun/read-git";
-import type { WatchDirectory } from "../src/bun/repository-watcher";
+import { type WatchDirectory, watchWithNode } from "../src/bun/repository-watcher";
 import { type WatchedPlace, type WorktreeEdits, createWorktreeEdits, editPlaceOf, foldersOfListing } from "../src/bun/worktree-edits";
 import type { Repository } from "../src/shared/model";
 import { windows } from "./support/runtime";
@@ -125,7 +125,7 @@ function edits(extra: Partial<Parameters<typeof createWorktreeEdits>[0]> = {}) {
 	const fake = fakes();
 	const made = createWorktreeEdits({
 		find: finders, onEdited: each => void reports.push(each), watchDirectory: fake.watchDirectory, schedule: fake.schedule,
-		quietMilliseconds: 100, mostMilliseconds: 500, warn: message => void warnings.push(message), ...extra,
+		quietMilliseconds: 100, mostMilliseconds: 500, warn: message => void warnings.push(message), hearsEveryChange: async () => true, ...extra,
 	});
 	return { ...fake, edits: made, reports, warnings };
 }
@@ -491,7 +491,7 @@ describe.skipIf(windows)("watching a real worktree", () => {
 	function real() {
 		makeTree();
 		const reports: WatchedPlace[] = [];
-		const made = createWorktreeEdits({ find: finders, onEdited: each => void reports.push(each), quietMilliseconds: 30, mostMilliseconds: 150, warn: () => {} });
+		const made = createWorktreeEdits({ find: finders, onEdited: each => void reports.push(each), quietMilliseconds: 30, mostMilliseconds: 150, warn: () => {}, hearsEveryChange: async () => true });
 		current = made;
 		return { made, reports };
 	}
@@ -559,7 +559,8 @@ describe.skipIf(windows)("watching a real worktree", () => {
 		const before = fingerprint(linked);
 		const status = await readGit(["-c", "core.fsmonitor=false", "status", "--porcelain"], { cwd: linked, timeoutMs: 20_000 });
 		expect(status.started && status.exitCode).toBe(0);
-		await readGit(["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: linked, timeoutMs: 20_000 });
+		await readGit(["-c", "core.fsmonitor=false", "ls-files", "--stage", "-z"], { cwd: linked, timeoutMs: 20_000 });
+		await readGit(["-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--exclude-standard", "--directory"], { cwd: linked, timeoutMs: 20_000 });
 		await readGit(["-c", "core.fsmonitor=false", "check-ignore", "--stdin", "-z"], { cwd: linked, input: "debug.log\0", timeoutMs: 20_000 });
 		await settle();
 		expect(reports).toEqual([]);
@@ -632,5 +633,385 @@ describe.skipIf(windows)("watching a real worktree", () => {
 		writeFileSync(join(linked, "src", "app.ts"), "export const b = 2;\n");
 		await settle();
 		expect(reports).toEqual([]);
+	});
+});
+
+/** Fake watches whose failures the test can cause, and the answers of `onCoverage` in order. */
+function covering(extra: Partial<Parameters<typeof createWorktreeEdits>[0]> = {}) {
+	const fake = fakes();
+	const answers: boolean[] = [];
+	const reports: WatchedPlace[] = [];
+	const errors = new Map<string, (error: unknown) => void>();
+	const watchDirectory: WatchDirectory = (folder, recursive, onEvent, onError) => {
+		errors.set(folder, onError);
+		return fake.watchDirectory(folder, recursive, onEvent, onError);
+	};
+	const made = createWorktreeEdits({
+		find: finders, onEdited: each => void reports.push(each), watchDirectory, schedule: fake.schedule, quietMilliseconds: 100, mostMilliseconds: 500,
+		warn: () => {}, onCoverage: (each, covered) => {
+			expect(each).toEqual(place);
+			answers.push(covered);
+		}, hearsEveryChange: async () => true, ...extra,
+	});
+	current = made;
+	/** Run the check that an event of the worktree's folder makes. */
+	const rescan = async () => {
+		const before = reports.length;
+		fake.emit("", null);
+		fake.advance(100);
+		// The coverage is judged in the same turn as the report.
+		await until(() => reports.length > before);
+	};
+	return { ...fake, made, answers, reports, errors, rescan };
+}
+
+/** A Git that fails the given subcommand while `flag` exists, once (`once`) or always. */
+function failingGit(subcommand: string, flag: string | null, once: boolean): string {
+	const script = join(root, `git-${subcommand}-${cases}-${once ? "once" : "always"}.sh`);
+	const test = flag === null ? "true" : `[ -e "${flag}" ]`;
+	writeFileSync(script, `#!/bin/sh\nif [ "$3" = "${subcommand}" ] && ${test}; then ${once && flag !== null ? `rm "${flag}"; ` : ""}exit 1; fi\nexec git "$@"\n`);
+	chmodSync(script, 0o755);
+	return script;
+}
+
+describe("the folders Git collapses are watched too", () => {
+	test("empty folders, nested ones, and ones with only ignored files are watched, node_modules and ignored folders never", async () => {
+		makeTree();
+		mkdirSync(join(linked, "late"));
+		mkdirSync(join(linked, "new", "deep", "deeper"), { recursive: true });
+		mkdirSync(join(linked, "src", "empty"));
+		mkdirSync(join(linked, "out"));
+		writeFileSync(join(linked, "out", "build.log"), "noise\n");
+		mkdirSync(join(linked, "node_modules", "pkg", "empty"));
+		mkdirSync(join(linked, "inside", "cache"), { recursive: true });
+		writeFileSync(join(linked, ".gitignore"), "node_modules/\n*.log\ncache/\n");
+		const { made, watched } = covering();
+		await made.want("window", place);
+		expect(watched()).toEqual(["", "docs", "docs/deep", "inside", "late", "new", "new/deep", "new/deep/deeper", "out", "src", "src/empty"]);
+	});
+
+	test("a nested repository is watched itself and not entered", async () => {
+		makeTree();
+		mkdirSync(join(linked, "vendored", "sub"), { recursive: true });
+		git(join(linked, "vendored"), "init", "--initial-branch=main");
+		mkdirSync(join(linked, "vendored", "sub", "more"));
+		const { made, watched } = covering();
+		await made.want("window", place);
+		expect(watched()).toContain("vendored");
+		expect(watched().some(folder => folder.startsWith("vendored/"))).toBe(false);
+	});
+
+	test.skipIf(windows)("a folder with a link to a folder is not entered through it", async () => {
+		makeTree();
+		mkdirSync(join(linked, "holder"));
+		symlinkSync(join(linked, "docs"), join(linked, "holder", "link"));
+		const { made, watched } = covering();
+		await made.want("window", place);
+		expect(watched()).toContain("holder");
+		expect(watched()).not.toContain("holder/link");
+	});
+
+	test("a folder kept this way stays watched through a rescan", async () => {
+		makeTree();
+		mkdirSync(join(linked, "late"));
+		const { made, watched, rescan } = covering();
+		await made.want("window", place);
+		await rescan();
+		expect(watched()).toContain("late");
+	});
+});
+
+describe("coverage of a worktree by its watches", () => {
+	test("is true once every folder and the Git directory are watched", async () => {
+		makeTree();
+		const { made, answers } = covering();
+		await made.want("window", place);
+		expect(answers).toEqual([true]);
+	});
+
+	test("is not true past the cap", async () => {
+		makeTree();
+		const { made, answers } = covering({ maxFolders: 2 });
+		await made.want("window", place);
+		expect(answers).toEqual([]);
+	});
+
+	test.skipIf(windows)("is not true when the listing failed", async () => {
+		makeTree();
+		const { made, answers } = covering({ git: failingGit("ls-files", null, false) });
+		await made.want("window", place);
+		expect(answers).toEqual([]);
+	});
+
+	test.skipIf(windows)("is not true without a Git directory to watch", async () => {
+		makeTree();
+		const { made, answers } = covering({ git: failingGit("rev-parse", null, false) });
+		await made.want("window", place);
+		expect(answers).toEqual([]);
+	});
+
+	test("is not true when a folder cannot be watched, and still is when it is gone", async () => {
+		makeTree();
+		const refuse = (code: string): WatchDirectory => {
+			const fake = fakes();
+			return (folder, recursive, onEvent, onError) => {
+				if (folder === join(linked, "docs", "deep")) throw Object.assign(new Error(code), { code });
+				return fake.watchDirectory(folder, recursive, onEvent, onError);
+			};
+		};
+		const denied = covering({ watchDirectory: refuse("EACCES") });
+		await denied.made.want("window", place);
+		expect(denied.answers).toEqual([]);
+		denied.made.stop();
+		const gone = covering({ watchDirectory: refuse("ENOENT") });
+		await gone.made.want("window", place);
+		expect(gone.answers).toEqual([true]);
+	});
+
+	test("ends at once when a folder's watch breaks", async () => {
+		makeTree();
+		const { made, answers, errors } = covering();
+		await made.want("window", place);
+		errors.get(join(linked, "src"))!(new Error("gone"));
+		expect(answers).toEqual([true, false]);
+	});
+
+	test("ends at once when the Git directory's watch breaks, and stays off", async () => {
+		makeTree();
+		const { made, answers, errors, gitDirectory, rescan } = covering();
+		await made.want("window", place);
+		errors.get(gitDirectory())!(new Error("gone"));
+		expect(answers).toEqual([true, false]);
+		await rescan();
+		expect(answers).toEqual([true, false]);
+	});
+
+	test("is not true with a submodule, which Git status looks inside and the watch does not", async () => {
+		makeTree();
+		const other = join(root, `submodule-${cases}`);
+		git(root, "init", "--initial-branch=main", other);
+		writeFileSync(join(other, "f.txt"), "x\n");
+		git(other, "add", "--all");
+		git(other, "commit", "-m", "One");
+		git(linked, "-c", "protocol.file.allow=always", "submodule", "add", other, "sm");
+		const { made, answers } = covering();
+		await made.want("window", place);
+		expect(answers).toEqual([]);
+	});
+
+	test("is not true on a file system that may miss changes, of the worktree or of its Git directory", async () => {
+		makeTree();
+		const worktree = covering({ hearsEveryChange: async path => path !== linked });
+		await worktree.made.want("window", place);
+		expect(worktree.answers).toEqual([]);
+		worktree.made.stop();
+		const gitFolder = covering({ hearsEveryChange: async path => path === linked });
+		await gitFolder.made.want("window", place);
+		expect(gitFolder.answers).toEqual([]);
+	});
+
+	test("ends when the owner leaves", async () => {
+		makeTree();
+		const { made, answers } = covering();
+		await made.want("window", place);
+		await made.want("window", null);
+		expect(answers).toEqual([true, false]);
+	});
+
+	test("does not flip when the folders are listed again, as after a branch switch", async () => {
+		makeTree();
+		const { made, answers, rescan, emit } = covering();
+		await made.want("window", place);
+		rmSync(join(linked, "docs"), { recursive: true });
+		emit("", "docs");
+		await rescan();
+		mkdirSync(join(linked, "docs", "deep"), { recursive: true });
+		writeFileSync(join(linked, "docs", "deep", "x.md"), "# X\n");
+		emit("", "docs");
+		await rescan();
+		expect(answers).toEqual([true]);
+	});
+
+	test.skipIf(windows)("ends at once when a listing fails again, and returns after a good one", async () => {
+		makeTree();
+		const flag = join(root, `fail-list-${cases}`);
+		const { made, answers, rescan } = covering({ git: failingGit("ls-files", flag, true) });
+		await made.want("window", place);
+		writeFileSync(flag, "");
+		await rescan();
+		expect(answers).toEqual([true, false]);
+		await rescan();
+		expect(answers).toEqual([true, false, true]);
+	});
+
+	test("ends when a listing is capped, and returns when it is not", async () => {
+		makeTree();
+		const { made, answers, rescan, advance } = covering({ maxFolders: 4 });
+		await made.want("window", place);
+		expect(answers).toEqual([true]);
+		mkdirSync(join(linked, "more"));
+		await rescan();
+		expect(answers).toEqual([true, false]);
+		rmSync(join(linked, "more"), { recursive: true });
+		await rescan();
+		// The folder the cap left out is watched again, so the folders are listed once more before the answer.
+		expect(answers).toEqual([true, false]);
+		advance(100);
+		await until(() => answers.length > 2);
+		expect(answers).toEqual([true, false, true]);
+	});
+
+	test("a folder made between the listing and its parent's watch is found by listing again, and only then is the worktree covered", async () => {
+		makeTree();
+		mkdirSync(join(linked, "late"));
+		const fake = fakes();
+		const answers: boolean[] = [];
+		const made = createWorktreeEdits({
+			find: finders, onEdited: () => {}, schedule: fake.schedule, quietMilliseconds: 100, mostMilliseconds: 500, warn: () => {},
+			onCoverage: (_, covered) => void answers.push(covered), hearsEveryChange: async () => true,
+			watchDirectory: (folder, recursive, onEvent, onError) => {
+				// Just before its watch runs, so no event ever names it.
+				if (folder === join(linked, "late")) mkdirSync(join(folder, "missed"), { recursive: true });
+				return fake.watchDirectory(folder, recursive, onEvent, onError);
+			},
+		});
+		current = made;
+		await made.want("window", place);
+		expect(fake.watched()).toContain("late/missed");
+		expect(answers).toEqual([]);
+		fake.advance(100);
+		await until(() => answers.length > 0);
+		expect(answers).toEqual([true]);
+	});
+
+	test("a folder the start missed is reported, since a file may already be in it", async () => {
+		makeTree();
+		mkdirSync(join(linked, "late"));
+		const fake = fakes();
+		const { made, reports, answers } = covering({
+			schedule: fake.schedule,
+			watchDirectory: (folder, recursive, onEvent, onError) => {
+				// Just before its watch runs, so no event ever names it.
+				if (folder === join(linked, "late")) mkdirSync(join(folder, "missed"), { recursive: true });
+				return fake.watchDirectory(folder, recursive, onEvent, onError);
+			},
+		});
+		await made.want("window", place);
+		expect(fake.watched()).toContain("late/missed");
+		expect(reports).toEqual([place]);
+		expect(answers).toEqual([]);
+		fake.advance(100);
+		await until(() => answers.length > 0);
+		expect(answers).toEqual([true]);
+	});
+
+	test("an event while the start still asks about the file system waits for the start: one check at a time, and no coverage before", async () => {
+		makeTree();
+		let answer: (hears: boolean) => void = () => {};
+		let asked = false;
+		const { made, answers, emit, advance, reports, watched } = covering({
+			hearsEveryChange: () => {
+				if (asked) return Promise.resolve(true);
+				asked = true;
+				return new Promise<boolean>(resolve => void (answer = resolve));
+			},
+		});
+		const wanted = made.want("window", place);
+		await until(() => asked);
+		mkdirSync(join(linked, "during"));
+		emit("", "during");
+		advance(100);
+		expect(watched()).not.toContain("during");
+		expect(answers).toEqual([]);
+		answer(true);
+		await wanted;
+		// The start's own check took the event with it, and found the folder.
+		expect(watched()).toContain("during");
+		expect(reports).toEqual([place]);
+		expect(answers).toEqual([]);
+		advance(100);
+		await until(() => answers.length > 0);
+		expect(answers).toEqual([true]);
+	});
+
+	test("a file that becomes tracked in an ignored folder puts that folder under watch", async () => {
+		makeTree();
+		const { made, answers, open, gitDirectory, advance, watched, reports } = covering();
+		await made.want("window", place);
+		expect(watched()).not.toContain("node_modules/pkg");
+		writeFileSync(join(linked, "node_modules", "pkg", "kept.js"), "1\n");
+		git(linked, "add", "--force", "node_modules/pkg/kept.js");
+		open.get(gitDirectory())!("index");
+		advance(100);
+		await until(() => reports.length > 0);
+		expect(watched()).toContain("node_modules/pkg");
+		expect(answers).toEqual([true]);
+	});
+
+	test.skipIf(windows)("an ignored folder made again does not list the folders again", async () => {
+		makeTree();
+		const calls = join(root, `calls-${cases}`);
+		const script = join(root, `git-calls-${cases}.sh`);
+		writeFileSync(script, `#!/bin/sh\necho "$3" >> "${calls}"\nexec git "$@"\n`);
+		chmodSync(script, 0o755);
+		const { made, emit, advance } = covering({ git: script });
+		await made.want("window", place);
+		const of = (name: string) => readFileSync(calls, "utf8").split("\n").filter(line => line === name).length;
+		const [lists, checks] = [of("ls-files"), of("check-ignore")];
+		emit("", "node_modules");
+		advance(100);
+		await until(() => of("check-ignore") > checks);
+		// A second event is looked at only after the first, so the first is over once it asks Git.
+		emit("", "node_modules");
+		advance(100);
+		await until(() => of("check-ignore") > checks + 1);
+		expect(of("check-ignore")).toBe(checks + 2);
+		expect(of("ls-files")).toBe(lists);
+	});
+});
+
+describe.skipIf(windows)("collapsed folders in a real worktree", () => {
+	function real(watchDirectory: WatchDirectory = watchWithNode) {
+		makeTree();
+		const reports: WatchedPlace[] = [];
+		const made = createWorktreeEdits({ find: finders, onEdited: each => void reports.push(each), quietMilliseconds: 30, mostMilliseconds: 150, warn: () => {}, watchDirectory, hearsEveryChange: async () => true });
+		current = made;
+		return { made, reports };
+	}
+
+	test("a folder made empty, and written to after a pause, reports", async () => {
+		// How many reports there were when the write was heard: one after it is the write's.
+		let atWrite: number | null = null;
+		const { made, reports } = real((folder, recursive, onEvent, onError) => watchWithNode(folder, recursive, name => {
+			if (folder === join(linked, "late") && name === "f") atWrite ??= reports.length;
+			onEvent(name);
+		}, onError));
+		await made.want("window", place);
+		mkdirSync(join(linked, "late"));
+		// The folder's own report comes after its watch runs.
+		await until(() => reports.length > 0);
+		writeFileSync(join(linked, "late", "f"), "hi\n");
+		await until(() => atWrite !== null && reports.length > atWrite);
+		expect(atWrite).not.toBeNull();
+		expect(reports.length).toBeGreaterThan(atWrite!);
+	});
+
+	test("nested empty folders are watched, so a write in the deepest reports", async () => {
+		const { made, reports } = real();
+		mkdirSync(join(linked, "a", "b", "c"), { recursive: true });
+		await made.want("window", place);
+		writeFileSync(join(linked, "a", "b", "c", "f"), "hi\n");
+		await until(() => reports.length > 0);
+		expect(reports).toEqual([place]);
+	});
+
+	test("a folder with only ignored files is watched, so a normal file in it reports", async () => {
+		const { made, reports } = real();
+		mkdirSync(join(linked, "out"));
+		writeFileSync(join(linked, "out", "build.log"), "noise\n");
+		await made.want("window", place);
+		writeFileSync(join(linked, "out", "real.txt"), "hi\n");
+		await until(() => reports.length > 0);
+		expect(reports).toEqual([place]);
 	});
 });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { OLD_TIMBER_SLACK_ERROR, sampleBots } from "../src/mainview/engine/mock-bots";
 import {
-	SLACK_NEEDS_MAIN, describeSlackActivity, filterSlackPeople, slackBasicInfoUrl, slackInstallUrl, slackLine, slackLineText, slackStartShown, slackStateMoves, slackTokensProblem,
+	SLACK_NEEDS_MAIN, describeSlackActivity, filterSlackPeople, slackBasicInfoUrl, slackInstallUrl, slackLine, slackLineText, slackStartShown, slackTokensProblem,
 } from "../src/mainview/slack-format";
 import { emptyBotsView, withSlackStates } from "../src/mainview/store/bots-state";
 import type { ListedBot } from "../src/shared/bots";
@@ -67,11 +67,6 @@ describe("a bot row's Slack line", () => {
 		expect(slackLine(plain, false, null)).toBeNull();
 		// Even a state read before is not offered once the Timber reads no slack blocks.
 		expect(slackLine(triage, false, state("connected"))).toBeNull();
-	});
-
-	test("the states that may change by themselves are read again; connecting changes only by hand", () => {
-		expect((["not-connected", "connecting", "connected", "owned-elsewhere", "lost"] as const).filter(name => slackStateMoves(state(name)))).toEqual(["connected", "lost"]);
-		expect(slackStateMoves(undefined)).toBe(false);
 	});
 
 	test("a read of the Slack states keeps a bot's old state when its read failed, and drops a bot no longer listed", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createRefreshPolicy } from "../src/bun/refresh-policy";
+import { COVERED_POLL_MILLISECONDS, createRefreshPolicy } from "../src/bun/refresh-policy";
 import type { Attention, AttendedWorktree } from "../src/shared/attention";
 import { manualClock } from "./support/clock";
 
@@ -344,5 +344,214 @@ describe("createRefreshPolicy", () => {
 			await advance(0);
 			expect(announced).toEqual([]);
 		});
+	});
+});
+
+describe("the pace of the selected worktree while a watch covers it", () => {
+	test("is half a minute, and an edit the watch lost is announced by that check", async () => {
+		const { policy, announced, stamps, reads, advance } = setup();
+		expect(COVERED_POLL_MILLISECONDS).toBe(30_000);
+		policy.attend(shown(A_FEAT));
+		await advance(0);
+		policy.cover(A_FEAT, true);
+		await advance(0);
+		expect(reads).toHaveLength(2);
+		stamps.set(A_FEAT.worktree, "edited without an event");
+		await advance(29_999);
+		expect(reads).toHaveLength(2);
+		expect(announced).toEqual([]);
+		await advance(1);
+		expect(reads).toHaveLength(3);
+		expect(announced).toEqual([A]);
+	});
+
+	test("is still four seconds while nothing covers it, or only another worktree is covered", async () => {
+		const { policy, reads, advance } = setup();
+		policy.cover(B_MAIN, true);
+		policy.attend(shown(A_FEAT));
+		await advance(0);
+		await advance(4000);
+		expect(reads).toHaveLength(2);
+		policy.cover(B_MAIN, false);
+		policy.cover({ repository: A, worktree: "/work/a-worktrees/other" }, true);
+		await advance(4000);
+		expect(reads).toHaveLength(3);
+	});
+
+	test("starting to cover checks at once, and announces an edit made before the watches ran", async () => {
+		const { policy, announced, stamps, reads, advance } = setup();
+		policy.attend(shown(A_FEAT));
+		await advance(0);
+		stamps.set(A_FEAT.worktree, "edited before the watches ran");
+		policy.cover(A_FEAT, true);
+		await advance(0);
+		expect(reads).toHaveLength(2);
+		expect(announced).toEqual([A]);
+	});
+
+	test("ending to cover checks at once, and goes back to four seconds", async () => {
+		const { policy, announced, stamps, reads, advance } = setup();
+		policy.attend(shown(A_FEAT));
+		await advance(0);
+		policy.cover(A_FEAT, true);
+		await advance(0);
+		stamps.set(A_FEAT.worktree, "edited while the watch was breaking");
+		policy.cover(A_FEAT, false);
+		await advance(0);
+		expect(reads).toHaveLength(3);
+		expect(announced).toEqual([A]);
+		await advance(3999);
+		expect(reads).toHaveLength(3);
+		await advance(1);
+		expect(reads).toHaveLength(4);
+	});
+
+	test("a change of another worktree's coverage changes nothing", async () => {
+		const { policy, reads, advance } = setup();
+		policy.attend(shown(A_FEAT));
+		await advance(0);
+		policy.cover(B_MAIN, true);
+		policy.cover(B_MAIN, false);
+		policy.cover(A_MAIN, true);
+		await advance(0);
+		expect(reads).toHaveLength(1);
+		await advance(4000);
+		expect(reads).toHaveLength(2);
+	});
+
+	test("nothing is checked while the window is hidden, and the pace is the covered one once it shows", async () => {
+		const { policy, reads, advance } = setup();
+		policy.attend(hidden(A_FEAT));
+		policy.cover(A_FEAT, true);
+		await advance(60_000);
+		expect(reads).toEqual([]);
+		policy.attend(shown(A_FEAT));
+		await advance(0);
+		expect(reads).toHaveLength(1);
+		await advance(29_999);
+		expect(reads).toHaveLength(1);
+		await advance(1);
+		expect(reads).toHaveLength(2);
+	});
+
+	test("a selection that moves to a worktree already covered uses the slow pace from its first check", async () => {
+		const { policy, reads, advance } = setup();
+		policy.attend(shown(A_FEAT));
+		await advance(0);
+		policy.cover(B_MAIN, true);
+		policy.attend(shown(B_MAIN));
+		await advance(0);
+		expect(reads).toEqual([A_FEAT.worktree, B_MAIN.worktree]);
+		await advance(29_999);
+		expect(reads).toHaveLength(2);
+		await advance(1);
+		expect(reads).toHaveLength(3);
+	});
+
+	test("a change while a check is under way waits for it, then checks once more, without a second timer", async () => {
+		const clock = manualClock();
+		const announced: string[] = [];
+		let answer: ((stamp: string) => void) | null = null;
+		let reads = 0;
+		const policy = createRefreshPolicy({
+			announce: path => announced.push(path),
+			readStamp: () => {
+				reads++;
+				return reads === 1 ? Promise.resolve("clean") : new Promise<string>(resolve => void (answer = resolve));
+			},
+			schedule: clock.schedule,
+			now: clock.now,
+		});
+		policy.attend(shown(A_MAIN));
+		clock.advance(0);
+		await settle();
+		await settle();
+		clock.advance(4000);
+		await settle();
+		expect(reads).toBe(2);
+		// The second check is waiting for Git.
+		policy.cover(A_MAIN, true);
+		await settle();
+		expect(reads).toBe(2);
+		clock.advance(0);
+		await settle();
+		expect(reads).toBe(2);
+		answer!("edited");
+		await settle();
+		await settle();
+		expect(announced).toEqual([A]);
+		// One more check follows at once, since the answer may predate the watches; then every half minute.
+		clock.advance(0);
+		await settle();
+		expect(reads).toBe(3);
+		answer!("edited");
+		await settle();
+		await settle();
+		clock.advance(29_999);
+		await settle();
+		expect(reads).toBe(3);
+		policy.stop();
+		expect(clock.waiting()).toBe(0);
+	});
+
+	test("a change while a check is under way is not lost when the window's attention changes too", async () => {
+		const clock = manualClock();
+		let answer: (stamp: string) => void = () => {};
+		let reads = 0;
+		const policy = createRefreshPolicy({
+			announce: () => {}, schedule: clock.schedule, now: clock.now,
+			readStamp: () => {
+				reads++;
+				return new Promise<string>(resolve => void (answer = resolve));
+			},
+		});
+		policy.attend(shown(A_MAIN));
+		clock.advance(0);
+		await settle();
+		expect(reads).toBe(1);
+		policy.cover(A_MAIN, true);
+		policy.attend({ ...shown(A_MAIN), busy: [B_MAIN] });
+		answer("clean");
+		await settle();
+		await settle();
+		// The busy worktree is read in its turn; the selected one is checked once more at once, not in half a minute.
+		answer("clean");
+		await settle();
+		clock.advance(0);
+		await settle();
+		answer("clean");
+		await settle();
+		clock.advance(0);
+		await settle();
+		expect(reads).toBe(3);
+		policy.stop();
+	});
+
+	test("a change soon after a slow check waits ten times as long as that check took", async () => {
+		const clock = manualClock();
+		let answer: (stamp: string) => void = () => {};
+		let reads = 0;
+		const policy = createRefreshPolicy({
+			announce: () => {}, schedule: clock.schedule, now: clock.now,
+			readStamp: () => {
+				reads++;
+				return new Promise<string>(resolve => void (answer = resolve));
+			},
+		});
+		policy.attend(shown(A_MAIN));
+		clock.advance(0);
+		await settle();
+		clock.advance(200);
+		answer("clean");
+		await settle();
+		await settle();
+		policy.cover(A_MAIN, true);
+		clock.advance(1999);
+		await settle();
+		expect(reads).toBe(1);
+		clock.advance(1);
+		await settle();
+		expect(reads).toBe(2);
+		policy.stop();
 	});
 });

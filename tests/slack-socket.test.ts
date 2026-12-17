@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSlackApi } from "../src/bun/slack-api";
-import { type SlackBotsOptions, createSlackBots } from "../src/bun/slack-bots";
+import { type SlackBots, type SlackBotsOptions, createSlackBots } from "../src/bun/slack-bots";
 import { SLACK_TICK_MS, type SlackSocketLike, type SlackSocketOptions, type SlackWait, createSlackSocket } from "../src/bun/slack-socket";
 import { type SlackTokens, createSlackTokens } from "../src/bun/slack-tokens";
 import type { BotList, BotSettings, ListedBot } from "../src/shared/bots";
@@ -634,6 +634,85 @@ describe("createSlackBots", () => {
 		expect(sockets).toHaveLength(2);
 		sockets[1]!.envelope(hello);
 		expect(bots.lost(REPOSITORY, "ticket-bot")).toBeNull();
+	});
+
+	describe("onStateChanged", () => {
+		/** A manager whose socket refuses to open while `refusing.on`, with every repository it tells about, and what `lost` answered then. */
+		function watched() {
+			const refusing = { on: true, reason: "network down" };
+			const told: string[] = [];
+			const seen: (string | null)[] = [];
+			const bots: SlackBots = createSlackBots({
+				tokens, api: { ...createSlackApi(), openConnection: async () => {
+					if (refusing.on) throw new TypeError(refusing.reason);
+					return { url: "wss://wss-primary.slack.com/link/?ticket=t" };
+				} },
+				slackOf: bot => slackOf.get(bot.name) ?? null, ownerName: async () => "Sam", relist: async () => list, onIssueCall: () => {},
+				openSocket: options => createSlackSocket({ ...options, connect: url => new FakeSocket(url).withHello(), wait: clock.wait, now: clock.now }),
+				onStateChanged: repository => {
+					told.push(repository);
+					seen.push(bots.lost(repository, "ticket-bot"));
+				},
+				log: line => logged.push(line),
+			});
+			return { bots, refusing, told, seen };
+		}
+
+		test("tells once when Slack is lost, not again for the same reason, and once when it is back; the listener sees the new answer", async () => {
+			holdTokens(REPOSITORY, "ticket-bot");
+			const { bots, refusing, told, seen } = watched();
+			bots.sync(REPOSITORY, list);
+			await settle();
+			expect(told).toEqual([REPOSITORY]);
+			// The next failed try gives the same reason.
+			await clock.advance(1_000);
+			await clock.advance(2_000);
+			expect(told).toEqual([REPOSITORY]);
+			refusing.on = false;
+			await clock.advance(10_000);
+			expect(told).toEqual([REPOSITORY, REPOSITORY]);
+			expect(seen).toEqual(["network down", null]);
+		});
+
+		test("a lost socket that is closed tells; closing one that is fine does not", async () => {
+			holdTokens(REPOSITORY, "ticket-bot");
+			const { bots, refusing, told } = watched();
+			bots.sync(REPOSITORY, list);
+			await settle();
+			bots.drop(REPOSITORY, "ticket-bot");
+			expect(told).toEqual([REPOSITORY, REPOSITORY]);
+			expect(bots.lost(REPOSITORY, "ticket-bot")).toBeNull();
+			refusing.on = false;
+			bots.sync(REPOSITORY, list);
+			await settle();
+			bots.forget(REPOSITORY);
+			expect(told).toHaveLength(2);
+		});
+
+		test("a socket that gave up and is started again by the next list with the same reason tells nothing", async () => {
+			holdTokens(REPOSITORY, "ticket-bot");
+			const { bots, told } = watched();
+			bots.sync(REPOSITORY, list);
+			await settle();
+			sockets.length = 0;
+			// A refused token gives up for good: only the next list tries again.
+			const gaveUp = createSlackBots({
+				tokens, api: createSlackApi({ fetch: async () => new Response(JSON.stringify({ ok: false, error: "invalid_auth" })) }),
+				slackOf: bot => slackOf.get(bot.name) ?? null, ownerName: async () => "Sam", relist: async () => list, onIssueCall: () => {},
+				openSocket: options => createSlackSocket({ ...options, connect: url => new FakeSocket(url).withHello(), wait: clock.wait, now: clock.now }),
+				onStateChanged: repository => told.push(`given up: ${repository}`),
+				log: line => logged.push(line),
+			});
+			gaveUp.sync(REPOSITORY, list);
+			await settle();
+			const before = told.length;
+			expect(gaveUp.lost(REPOSITORY, "ticket-bot")).not.toBeNull();
+			gaveUp.sync(REPOSITORY, list);
+			await settle();
+			expect(told).toHaveLength(before);
+			gaveUp.stopAll();
+			expect(told).toHaveLength(before);
+		});
 	});
 
 	test("a second bot naming the same app gets no socket, and the log says so once", async () => {

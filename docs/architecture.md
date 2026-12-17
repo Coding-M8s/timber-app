@@ -1888,29 +1888,60 @@ repository through the path described [above](#shared-state-and-live-updates).
   and not while `TIMBER_APP_REPOS` names the list).
   - **Folders.** Each folder that holds a file Git lists as tracked, or as
     untracked and not ignored, is watched alone, with its parents and the
-    worktree's own folder. A folder that holds only ignored files is never
-    watched, so `node_modules` and build output are not. A tracked file
-    inside an ignored folder does put that folder in the list.
+    worktree's own folder. So are the folders that hold no listed file:
+    empty ones, and ones with only ignored files. Git names them collapsed
+    (`git ls-files --others --directory` prints `new/`, not `new/deep`), as it
+    does a folder with only untracked files, so each is walked one level at a
+    time, with one `git check-ignore` per level, skipping `.git`, symlinks,
+    and ignored folders. A nested repository is watched itself and not
+    entered. An ignored folder, such as `node_modules` or build output, is
+    never watched, but a tracked file inside one does put that folder in the
+    list.
   - **Cap.** At most 4,000 folders per worktree, shallowest first. Past it,
     one warning names the worktree, and edits in the rest show at the next
     check.
+  - **Coverage (`onCoverage`).** The watches "cover" a worktree while they
+    are known to hear everything its status would show: the listings
+    succeeded and were not capped, every wanted folder is watched (one that
+    is gone is fine, its parent hears it return), the Git directory is
+    watched, the index records no submodule (`git status` looks inside one and
+    the watch does not), and the worktree and its Git directory are on a
+    file system known to report every local change
+    (`src/bun/local-file-system.ts`, from `statfs`). On Linux those are
+    ext2/3/4, btrfs, xfs, tmpfs, zfs, f2fs, and bcachefs. Network folders
+    (NFS, SMB), FUSE, and 9p (WSL's `/mnt`) do not report changes made
+    elsewhere, and overlayfs may not report writes to its lower layers. On
+    macOS and Windows it is never covered, since the watch was not measured
+    there; events still show edits, and the 4 second check stays as backup.
+    Coverage is judged when a start or a check ends, not in the middle of a
+    rescan, so a branch switch does not flip it, and only once a listing added
+    no folder: one made in a new folder before its watch ran would be heard by
+    nobody, so the folders are listed again until then. The start's second
+    listing is a check like any other, one at a time, and reports a folder it
+    adds. It ends at once when a watch breaks or closes, and when a rescan's
+    listing fails or is capped. A broken Git directory watch is not started
+    again, so coverage stays off for that entry. The refresh policy reads it
+    (`cover`), to check the selected worktree less often.
   - **Git's own files.** The worktree's Git directory is watched for `index`,
     `HEAD`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, and `REVERT_HEAD`, so staging and
-    committing are heard.
+    committing are heard. A changed index also lists the folders again, since
+    a file may be tracked now in an ignored folder nobody watched.
   - **Grouping.** A burst of events is checked once it has been quiet for
     100 ms, or 500 ms after its first event. The check asks `git check-ignore`
     which of the burst's paths are ignored, and only the others report. A Git
     that fails counts as not ignored. Git runs read-only, with
     `GIT_OPTIONAL_LOCKS=0` and fsmonitor off.
-  - **New and changed folders.** A new folder, an event with no name, or a
-    changed `.gitignore` lists the folders again. A new folder reports once,
-    since files may have been written in it already. A watched folder that its
+  - **New and changed folders.** A new folder that is not ignored, an event
+    with no name, a changed `.gitignore`, or a changed index lists the folders
+    again. A new folder reports once, since files may have been written in it
+    already. A watched folder that its
     parent names again, as when a branch switch removes it and makes it again,
     is watched again, with the folders below it.
   - **A failed listing.** A failed `git ls-files` keeps the watches as they
     are, and watches again the folders just closed. At the start, a failed
     listing watches only the worktree's own folder, until a rescan. A new
-    folder, a changed `.gitignore`, or an event with no name starts one.
+    folder, a changed `.gitignore` or index, or an event with no name starts
+    one.
   - **Reports.** Each report calls `onEdited`. That tells the phones that watch
     the worktree (`worktreeEdited`) and passes the repository to the refresh
     policy, which announces it as `repositoryChanged`. Stopping at quit closes
@@ -1976,10 +2007,23 @@ repository through the path described [above](#shared-state-and-live-updates).
 - **Edits in the working tree (`src/bun/worktree-stamp.ts`).** Saving a file
   touches no Git metadata, so while the window shows, the selected worktree
   is checked every 4 seconds, never sooner than ten times as long as the last
-  check took. The worktrees where an agent's turn runs (`Attention.busy`,
+  check took. While the watch of its files covers it (see "Coverage" above),
+  the check is only a safety net and runs every 30 seconds
+  (`COVERED_POLL_MILLISECONDS`): it still finds a change of
+  `.git/info/exclude` or of the global ignore file, a write through a memory
+  map or through a hard link elsewhere, events the system dropped when its
+  queue overflowed, and another file system mounted inside the worktree. When
+  the selected worktree's coverage starts or ends, it is checked as soon as ten
+  times its last check's duration has passed, against the baseline, so an edit
+  made before the watches ran is announced, and the pace changes. A selection
+  that moves to a worktree already covered, as a phone watches it, uses the
+  slow pace from its first check.
+  The worktrees where an agent's turn runs (`Attention.busy`,
   issue 559) are checked too, on a timer of their own, one at a time in
   turn with the same pacing, so the editing mark on a row that is not
-  selected keeps up; the first stamp of one is only its baseline, and one
+  selected keeps up (they stay on a timer because most agents report only
+  the start and end of a turn, so no event says a file was edited, issue
+  730); the first stamp of one is only its baseline, and one
   whose turn ended is forgotten. A check under way is not hurried by a
   change of the window's attention. A worktree that turns selected, or
   stops being selected, starts from a new baseline, so an edit in that
@@ -6505,12 +6549,17 @@ controls; issue 673 issue mode; issue 674 answer mode.
   bots also reads `slackState` for each bot with a `slack` block, when the
   Timber found reads them; a read superseded by a later one is dropped, and
   a bot whose read failed keeps its last state (`BotsView.slack`,
-  `withSlackStates`). While the Bots view shows a bot connected or lost,
-  the states are read again every 10 seconds, since a socket drops or comes
-  back by itself; connecting changes only by the person's hand. Reconnect lists the bots again,
-  which tries a socket that gave up. Connect Slack's tokens live only in its
-  dialog's own state, passed to the engine and gone with the dialog: never
-  in the store, a toast, or a log.
+  `withSlackStates`). A socket drops or comes back by itself, and
+  that comes as an event (issue 921): `onStateChanged` of the Slack bots
+  fires when what `lost` answers for a bot of a repository changed (not for
+  a socket given up and tried again with the same reason, and not at quit),
+  the `slackStateChanged` message carries it (`onSlackStateChanged`), and
+  the store reads the repository's states again. A read that failed, or an event
+  sent before the window listened, is made good by the next event or the next
+  read of the list. Connecting changes only by the person's hand. Reconnect
+  lists the bots again, which tries a socket that gave up. Connect Slack's
+  tokens live only in its dialog's own state, passed to the engine and gone
+  with the dialog: never in the store, a toast, or a log.
 - **The mock engine.** `src/mainview/engine/mock-slack.ts` acts out the same
   steps with the shared checks and messages, keeps no token text, and has
   controls for a saved configuration token (`setSlackConfigSaved`), a
@@ -6518,7 +6567,8 @@ controls; issue 673 issue mode; issue 674 answer mode.
   socket (`setSlackLost`), a call to hand to `onSlackCall` listeners
   (`callSlackBot`, whose thread may then be replied in), the lines posted
   (`slackReplies`), failing replies (`failSlackReplies`), the workspace's
-  people (`setSlackMembers`), and what a bot did (`emitSlackActivity`); it
+  people (`setSlackMembers`), and what a bot did (`emitSlackActivity`);
+  `setSlackLost` also tells the `onSlackStateChanged` listeners. It
   keeps issue mode's items with the same thread rule as the main process.
   The sample's `slack-fixer` is held here, connected, from
   the start, and finishing Connect Slack writes the app and owner into the
@@ -12567,8 +12617,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   window's attention, shown while the window shows or a phone is connected.
   So with the window hidden and a phone connected, changes the watcher hears
   are passed on, the ones missed while nobody watched are passed on when a
-  phone connects, the selected worktree is still checked every few seconds,
-  and background fetches run. Each change then costs a reload for the window
+  phone connects, the selected worktree is still checked every few seconds
+  (the window's own edits watch is off then, and only a phone's open
+  Changes tab can cover it), and background fetches run. Each change then costs a reload for the window
   and one for the phones, still paced by `./listing-pace.ts`. Desktop
   notifications, ports, and the session save at quit keep the window's own
   attention, so a phone never counts as someone looking at the desktop.

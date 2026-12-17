@@ -456,12 +456,16 @@ describe("Slack in the Bots view (issue 672)", () => {
 
 	test("a lost connection says why and offers Reconnect; Disconnect forgets the tokens", async () => {
 		const { engine, store } = await botsShown();
+		// The event alone brings the state, without a read from the view.
 		engine.setSlackLost(TIMBER, "slack-fixer", "Slack could not be reached.");
-		await store.readSlackStates(TIMBER);
+		await settle();
+		expect(slackLineOf(render(store), "slack-fixer")?.[0]).toBe("lost");
 		const markup = render(store);
 		expect(rowOf(markup, "slack-fixer")).toContain('<span class="bots-slack-text" title="Slack: connection lost: Slack could not be reached.">Slack: connection lost: <span class="bots-slack-reason">Slack could not be reached.</span></span>');
 		expect(rowOf(markup, "slack-fixer")).toContain('aria-label="Reconnect for slack-fixer"');
 		engine.setSlackLost(TIMBER, "slack-fixer", null);
+		await settle();
+		expect(slackLineOf(render(store), "slack-fixer")?.[0]).toBe("connected");
 		await store.disconnectSlack(TIMBER, "slack-fixer");
 		expect(slackLineOf(render(store), "slack-fixer")).toEqual(["not-connected", "Slack: not connected"]);
 		expect(store.getState().toasts.at(-1)?.text).toContain("slack-fixer is disconnected from Slack on this machine.");

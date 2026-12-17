@@ -1231,6 +1231,11 @@ export interface Engine {
 	 */
 	onSlackActivity(listener: (activity: SlackActivity) => void): () => void;
 	/**
+	 * Hear that some Slack bot of a repository lost or found Slack (issue 921):
+	 * read `slackState` again. Returns a function that stops listening.
+	 */
+	onSlackStateChanged(listener: (repository: string) => void): () => void;
+	/**
 	 * Hear a Slack message that called an issue-mode bot (issue 671): its
 	 * socket runs in the main process on the machine holding its app's
 	 * tokens, the caller was the owner or listed, and the bot was on and

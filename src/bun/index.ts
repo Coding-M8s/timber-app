@@ -213,7 +213,7 @@ console.log(`Settings at ${settingsFile}`);
 const settings = createSettingsHolder(settingsFile);
 // The phone bridge's keys, devices, and offer (see ./phone-pairing.ts).
 const phonePairing = createPhonePairing({ file: phoneFilePath(settingsFile) });
-// The files phones attach (issue 866, see ./phone-uploads.ts). Made once: the start wipes what an earlier run left unsent and sweeps old sent files, and a daily timer sweeps again.
+// The files phones attach (issue 866, see ./phone-uploads.ts). Made once: the start wipes what an earlier run left unsent and sweeps old sent files, and a daily timer sweeps again: only time makes a sent file old, and no event says so.
 const phoneUploads = createPhoneUploads({
 	folder: phoneUploadsFolder(settingsFile),
 	deliver: (session, paths, text) => terminals.sendAttachments(session, paths, text),
@@ -363,6 +363,7 @@ const slackBots = createSlackBots({
 	// Answer mode stays in this process: a read-only agent answers in the thread (./slack-answer.ts).
 	onAnswerCall: (call, bot) => void slackAnswers.answer(call, bot),
 	onActivity: activity => tell("a Slack bot's activity", () => rpc.send.slackActivity(activity)),
+	onStateChanged: repository => tell("a Slack bot's state", () => rpc.send.slackStateChanged({ repository })),
 });
 /** The agents an answer bot may run, read as a bot's agent is (./slack-answer.ts). */
 const answerAgents = {
@@ -546,6 +547,7 @@ const worktreeEdits = createWorktreeEdits({
 		tellPhoneTerminal("an edit of a worktree", bridge => bridge.edited(place));
 		refreshPolicy.changed(place.repository);
 	},
+	onCoverage: (place, covered) => refreshPolicy.cover(place, covered),
 });
 // Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
@@ -1422,13 +1424,14 @@ async function lookForTimberAgain(): Promise<void> {
 }
 const checkTimberRelease = (check: Promise<boolean>) => void check.then(changed => changed ? lookForTimberAgain() : undefined);
 checkTimberRelease(releaseAtStart);
+// A timer: a new Timber release is published elsewhere and nothing tells this app, so it asks now and then.
 setInterval(() => checkTimberRelease(timberRelease.check()), TIMBER_RELEASE_INTERVAL_MS);
-// Agents idle for longer than Settings allow are put to sleep (issue 533). Off unless chosen in Settings, Agents.
+// Agents idle for longer than Settings allow are put to sleep (issue 533). Off unless chosen in Settings, Agents. A timer: time passing is what it waits for, and with Never the tick returns at once.
 setInterval(() => void sessionSleep.tick().catch(error => console.warn(`Could not put idle sessions to sleep: ${messageOf(error)}`)), IDLE_CHECK_MILLISECONDS);
 
 /*
  * A newer release of the app is looked for a little after start, so it never competes with the first listing, and
- * then every six hours. A look that fails, for example offline, only says so in Settings, About.
+ * then every six hours: a timer, since nothing tells the app that one was published. A look that fails, for example offline, only says so in Settings, About.
  */
 const APP_UPDATE_FIRST_LOOK_MS = 30_000;
 const APP_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;

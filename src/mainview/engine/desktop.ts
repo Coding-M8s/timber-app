@@ -50,6 +50,7 @@ export function createDesktopEngine(): Engine {
 	const folderChanges = listeners<WorktreeFolderChange>();
 	const slackCalls = listeners<SlackCall>();
 	const slackActivities = listeners<SlackActivity>();
+	const slackStateChanges = listeners<string>();
 	const rpc = Electroview.defineRPC<AppRPC>({
 		maxRequestTime: 15_000,
 		handlers: {
@@ -81,6 +82,7 @@ export function createDesktopEngine(): Engine {
 				phoneStatusChanged: status => phoneStatusChanges.call(status),
 				slackCall: call => slackCalls.call(call),
 				slackActivity: activity => slackActivities.call(activity),
+				slackStateChanged: ({ repository }) => slackStateChanges.call(repository),
 			},
 		},
 	});
@@ -105,6 +107,7 @@ export function createDesktopEngine(): Engine {
 		reviewSeen: seen => rpc.send.reviewSeen(seen),
 		onSlackCall: slackCalls.add,
 		onSlackActivity: slackActivities.add,
+		onSlackStateChanged: slackStateChanges.add,
 		stopWorktreeTextSearch: () => rpc.send.stopWorktreeTextSearch({}),
 		watchWorktreeFolders: folders => rpc.send.watchWorktreeFolders({ folders }),
 		onWorktreeFolderChanged: folderChanges.add,

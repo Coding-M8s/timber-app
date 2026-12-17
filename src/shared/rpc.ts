@@ -96,6 +96,8 @@ export type AppRPC = {
 			sidebarChanged: SidebarState;
 			/** A phone created a pull request or pushed: read the repository's pull requests again (see `Engine.onPullRequestsChanged`). */
 			pullRequestsChanged: { repository: string };
+			/** A Slack bot of the repository lost or found Slack: read its Slack states again (see `Engine.onSlackStateChanged`). */
+			slackStateChanged: { repository: string };
 			/** The Timber status changed without being asked, for example a newer release came out. Ask `timberStatus` for it. */
 			timberChanged: {};
 			/** A review link from the operating system waits: take it with `takeReviewLink`. */

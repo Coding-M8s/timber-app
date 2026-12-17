@@ -257,10 +257,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		await page.until(`document.querySelector('[data-bot="slack-triage"] [data-bot-slack="connecting"]') !== null`, "slack-triage is connecting");
 		for (const theme of ["timber-light", "timber-dark"]) {
 			await showTheme(theme);
-			await page.evaluate(`(async () => { ${engine}.setSlackLost(${JSON.stringify(TIMBER)}, "slack-fixer", null); await ${STORE}.readSlackStates(${JSON.stringify(TIMBER)}); })()`);
+			await page.evaluate(`${engine}.setSlackLost(${JSON.stringify(TIMBER)}, "slack-fixer", null)`);
 			await page.until(`document.querySelector('[data-bot="slack-fixer"] [data-bot-slack="connected"]') !== null`, "slack-fixer is connected");
 			const first = await page.evaluate<Record<string, number>>(CONTRAST(`{ connected: '[data-bot-slack="connected"] .bots-slack-text', ownedElsewhere: '[data-bot-slack="owned-elsewhere"] .bots-slack-text', notConnected: '[data-bot-slack="not-connected"] .bots-slack-text', connecting: '[data-bot-slack="connecting"] .bots-slack-text' }`));
-			await page.evaluate(`(async () => { ${engine}.setSlackLost(${JSON.stringify(TIMBER)}, "slack-fixer", "Slack could not be reached."); await ${STORE}.readSlackStates(${JSON.stringify(TIMBER)}); })()`);
+			await page.evaluate(`${engine}.setSlackLost(${JSON.stringify(TIMBER)}, "slack-fixer", "Slack could not be reached.")`);
 			await page.until(`document.querySelector('[data-bot-slack="lost"] .bots-slack-reason') !== null`, "slack-fixer lost Slack");
 			const second = await page.evaluate<Record<string, number>>(CONTRAST(`{ lost: '[data-bot-slack="lost"] .bots-slack-text', reason: '[data-bot-slack="lost"] .bots-slack-reason' }`));
 			for (const [name, ratio] of Object.entries({ ...first, ...second })) expect({ theme, name, readable: ratio >= 4.5 }).toEqual({ theme, name, readable: true });

@@ -1,8 +1,10 @@
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Attention } from "../shared/attention";
 import { messageOf } from "../shared/error-message";
 import { type Schedule, scheduleWithTimer } from "../shared/schedule";
+import { type FolderContents, walkFolders } from "./folder-walk";
+import { hearsEveryChange } from "./local-file-system";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { readGit } from "./read-git";
 import { type DirectoryWatch, type WatchDirectory, watchWithNode } from "./repository-watcher";
@@ -45,6 +47,13 @@ export interface WorktreeEditsDependencies {
 	quietMilliseconds?: number;
 	mostMilliseconds?: number;
 	maxFolders?: number;
+	/**
+	 * Called when the answer for a place changes: whether its watches hear every change a Git status would see
+	 * (they "cover" it). True once they run and nothing is known to be missed; false when a watch breaks or closes.
+	 */
+	onCoverage?: (place: WatchedPlace, covered: boolean) => void;
+	/** Whether a watch of a path hears every local change. Tests may pass another (see ./local-file-system.ts). */
+	hearsEveryChange?: (path: string) => Promise<boolean>;
 	warn?: (message: string) => void;
 }
 
@@ -75,11 +84,27 @@ interface Burst {
 	paths: Set<string>;
 	/** Something that always reports: a change of the index or HEAD, or an event with no name. */
 	forced: boolean;
-	/** The folders may have changed: an event with no name, or a changed .gitignore. */
+	/** The folders may have changed: an event with no name, a changed .gitignore, or a changed index. */
 	rescan: boolean;
 	/** Watched folders an event of their parent named: each came, went, or was replaced, so its watch and those below it are dead or stale. */
 	replaced: Set<string>;
 }
+
+/** What decides whether the watches of an entry cover its worktree, besides the watches themselves. */
+interface CoverageFacts {
+	/** The last listing of the folders succeeded and was not capped. */
+	listed: boolean;
+	/** The index records a submodule: `git status` looks inside one that is checked out, and the watch does not. */
+	submodule: boolean;
+	/** The folders wanted at the last listing. */
+	wanted: string[];
+	/** Wanted folders that were gone when watched: their parent hears them return. */
+	gone: Set<string>;
+	/** The worktree and its Git directory are on a file system that reports every local change. */
+	fileSystem: boolean;
+}
+
+const emptyFacts = (): CoverageFacts => ({ listed: false, submodule: false, wanted: [], gone: new Set(), fileSystem: false });
 
 const emptyBurst = (): Burst => ({ paths: new Set(), forced: false, rescan: false, replaced: new Set() });
 
@@ -94,10 +119,14 @@ interface Entry {
 	ready: Promise<void>;
 	folders: Map<string, DirectoryWatch>;
 	gitWatch: DirectoryWatch | null;
+	/** What the last listing and start found, for coverage. */
+	coverage: CoverageFacts;
+	/** Whether `onCoverage` last said true. */
+	covered: boolean;
 	burst: Burst;
 	cancelQuiet: (() => void) | null;
 	cancelMost: (() => void) | null;
-	/** One check at a time: events meanwhile make the next burst. */
+	/** One check at a time, and none until the start is done: events meanwhile make the next burst. */
 	checking: boolean;
 	/** A burst came due while one was checked. */
 	due: boolean;
@@ -116,14 +145,28 @@ const depthOf = (folder: string) => folder === "" ? 0 : folder.split("/").length
  * first, so a cap keeps the folders nearest the top.
  */
 export function foldersOfListing(listing: string, maxFolders: number): { folders: string[]; capped: boolean } {
+	return cappedFolders(foldersIn(listing), maxFolders);
+}
+
+/** The folders of a listing's entries, with their parents. A name with a slash at its end is a folder, as a nested repository is. */
+function foldersIn(listing: string): Set<string> {
 	const found = new Set<string>([""]);
 	for (const entry of listing.split("\0")) {
 		if (entry === "") continue;
-		// A nested repository is listed as its folder, with a slash.
 		const folder = entry.endsWith("/") ? entry.slice(0, -1) : entry.slice(0, Math.max(entry.lastIndexOf("/"), 0));
 		const parts = folder === "" ? [] : folder.split("/");
 		for (let length = 1; length <= parts.length; length++) found.add(parts.slice(0, length).join("/"));
 	}
+	return found;
+}
+
+/** The folders of `listing` that end in a slash: Git's collapsed folders, which hold no listed file or only part of one. */
+function collapsedFolders(listing: string): string[] {
+	return listing.split("\0").filter(entry => entry.endsWith("/")).map(entry => entry.slice(0, -1));
+}
+
+/** The shallowest `maxFolders` of `found`, and whether some were left out. */
+function cappedFolders(found: ReadonlySet<string>, maxFolders: number): { folders: string[]; capped: boolean } {
 	const sorted = [...found].sort((one, other) => depthOf(one) - depthOf(other) || (one < other ? -1 : one > other ? 1 : 0));
 	return sorted.length > maxFolders ? { folders: sorted.slice(0, maxFolders), capped: true } : { folders: sorted, capped: false };
 }
@@ -133,16 +176,23 @@ export function foldersOfListing(listing: string, maxFolders: number): { folders
  *
  * - Only a worktree Timber lists in a repository of the app's list is watched.
  * - Each folder is watched alone, never what is below it: the folders that
- *   hold a file Git lists as tracked or as untracked and not ignored, so
- *   `node_modules` and build output are never watched. At most `maxFolders`
- *   of them, shallowest first. The worktree's own Git directory is watched
+ *   hold a file Git lists as tracked or as untracked and not ignored, and the
+ *   folders Git collapses (empty ones, or with only ignored files) with their
+ *   subfolders that it does not ignore, so `node_modules` and build output are
+ *   never watched. At most `maxFolders` of them, shallowest first. The worktree's own Git directory is watched
  *   too, for its index and HEAD, so staging and committing are heard.
  * - A burst of events becomes one report. Before it, Git is asked which of
  *   the burst's paths it ignores, and only a path that is not ignored reports.
  *   Git that fails counts as not ignored.
- * - A folder that appeared, an event with no name, or a changed .gitignore
- *   lists the folders again. When folders were added, it reports once more,
+ * - A folder that appeared, an event with no name, a changed .gitignore, or
+ *   a changed index lists the folders again. When folders were added, it reports once more,
  *   since files may have been written in them before the watch ran.
+ * - Coverage: while every wanted folder and the Git directory are watched, no
+ *   submodule is recorded, the listings were whole, and the file systems
+ *   report every local change, `onCoverage` says true, and the periodic
+ *   check of the worktree can slow down (see ./refresh-policy.ts). A broken
+ *   watch ends it at once. It is judged when a start or a check ends, not
+ *   in the middle of a rescan.
  * - Every Git run is read-only: no optional locks and no file system
  *   monitor, so reading never rewrites the index and never reports itself.
  * - Git is stopped with the watch: closing a worktree's watch stops the Git it
@@ -154,13 +204,28 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 	const {
 		find, onEdited, git = "git", watchDirectory = watchWithNode, schedule = scheduleWithTimer,
 		quietMilliseconds = EDIT_QUIET_MILLISECONDS, mostMilliseconds = EDIT_MOST_MILLISECONDS, maxFolders = MAX_EDIT_FOLDERS,
-		warn = message => console.warn(message),
+		onCoverage = () => {}, hearsEveryChange: hears = hearsEveryChange, warn = message => console.warn(message),
 	} = dependencies;
 	const entries = new Map<string, Entry>();
 	/** The key of each owner's worktree. A newer `want` of an owner replaces its older one, so it wins whenever the older one finishes starting. */
 	const owners = new Map<string, string>();
 
+	/** Say that the entry's coverage is `covered`, when that is news. */
+	function setCovered(entry: Entry, covered: boolean): void {
+		if (entry.covered === covered) return;
+		entry.covered = covered;
+		onCoverage({ ...entry.place }, covered);
+	}
+
+	/** Whether the watches of the entry cover its worktree now. */
+	function covers(entry: Entry): boolean {
+		const { listed, submodule, wanted, gone, fileSystem } = entry.coverage;
+		if (!listed || submodule || !fileSystem || entry.gitWatch === null) return false;
+		return wanted.every(folder => entry.folders.has(folder) || gone.has(folder));
+	}
+
 	function closeEntry(entry: Entry): void {
+		setCovered(entry, false);
 		entry.closed = true;
 		entry.abort.abort();
 		entry.cancelQuiet?.();
@@ -190,16 +255,50 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 		});
 	}
 
-	/** The folders Git says hold files, or null when Git could not say. */
-	async function listFolders(entry: Entry): Promise<string[] | null> {
-		const run = await runGit(entry, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], undefined, LIST_BYTES);
-		if (!run.started || run.timedOut || run.exitCode !== 0) return null;
-		const { folders, capped } = foldersOfListing(run.stdout, maxFolders);
+	/** The folders Git does not ignore among `folders`, or null when Git could not say. */
+	async function unignored(entry: Entry, folders: string[]): Promise<string[] | null> {
+		if (folders.length === 0) return [];
+		const run = await runGit(entry, ["check-ignore", "--stdin", "-z"], folders.map(folder => `${folder}/\0`).join(""));
+		if (!run.started || run.timedOut || (run.exitCode !== 0 && run.exitCode !== 1)) return null;
+		const ignored = new Set(run.stdout.split("\0").filter(path => path !== ""));
+		return folders.filter(folder => !ignored.has(`${folder}/`));
+	}
+
+	/** A folder's subfolders, not through symlinks, and whether it is a repository of its own. Null when it cannot be read. */
+	async function readFolder(entry: Entry, folder: string): Promise<FolderContents | null> {
+		try {
+			const names = await readdir(join(entry.place.worktree, folder), { withFileTypes: true });
+			const nested = names.some(each => each.name === ".git");
+			return { nested, subfolders: names.filter(each => each.isDirectory() && each.name !== ".git").map(each => each.name) };
+		} catch {
+			return null;
+		}
+	}
+
+	/** The folders to watch, whether they were capped, and whether the index records a submodule; null when Git could not say. */
+	async function listFolders(entry: Entry): Promise<{ folders: string[]; capped: boolean; submodule: boolean } | null> {
+		const [staged, others] = await Promise.all([
+			// The tracked files, with their modes: a submodule is an entry of mode 160000.
+			runGit(entry, ["ls-files", "--stage", "-z"], undefined, LIST_BYTES),
+			// The untracked ones. A folder with nothing tracked in it, also an empty one or one with only ignored files, is named alone, so what is below it is walked.
+			runGit(entry, ["ls-files", "-z", "--others", "--exclude-standard", "--directory"], undefined, LIST_BYTES),
+		]);
+		if (!staged.started || !others.started) return null;
+		for (const run of [staged, others]) {
+			if (run.timedOut || run.truncated || run.exitCode !== 0) return null;
+		}
+		const tracked = staged.stdout.split("\0").filter(each => each !== "");
+		const found = foldersIn(tracked.map(each => each.slice(each.indexOf("\t") + 1)).join("\0") + "\0" + others.stdout);
+		const walked = await walkFolders(collapsedFolders(others.stdout), found, maxFolders, {
+			read: folder => readFolder(entry, folder), notIgnored: folders => unignored(entry, folders),
+		});
+		if (!walked) return null;
+		const { folders, capped } = cappedFolders(found, maxFolders);
 		if (capped && !entry.warned) {
 			entry.warned = true;
 			warn(`Timber watches only ${maxFolders} folders of ${entry.place.worktree}, so edits in the rest show at the next check.`);
 		}
-		return folders;
+		return { folders, capped, submodule: tracked.some(each => each.startsWith("160000 ")) };
 	}
 
 	function note(entry: Entry, folder: string, name: string | null): void {
@@ -240,12 +339,13 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 		void flush(entry);
 	}
 
-	/** Start watching one folder of the worktree. Answers whether it runs. */
-	function watchFolder(entry: Entry, folder: string): boolean {
+	/** Start watching one folder of the worktree. Answers whether it runs, or is gone, or could not be watched. */
+	function watchFolder(entry: Entry, folder: string): "watching" | "gone" | "failed" {
 		const real = join(entry.place.worktree, folder);
 		try {
 			const watch = watchDirectory(real, false, name => note(entry, folder, name), error => {
 				warn(`Stopped watching ${real}: ${messageOf(error)}`);
+				setCovered(entry, false);
 				if (entry.folders.get(folder) === watch) {
 					watch.close();
 					entry.folders.delete(folder);
@@ -254,15 +354,39 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 				note(entry, folder, null);
 			});
 			entry.folders.set(folder, watch);
-			return true;
+			return "watching";
 		} catch (error) {
-			// A folder that is gone by now is a rescan's business; any other reason is told once.
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !entry.warned) {
+			// A folder that is gone by now is a rescan's business, and its parent hears it return; any other reason is told once.
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return "gone";
+			if (!entry.warned) {
 				entry.warned = true;
 				warn(`Could not watch ${real}: ${messageOf(error)}`);
 			}
-			return false;
+			return "failed";
 		}
+	}
+
+	/** Watch each of `wanted` that is not watched yet. Answers how many were added, and keeps for coverage which are gone. */
+	function watchWanted(entry: Entry, wanted: Iterable<string>): number {
+		let added = 0;
+		const gone = new Set<string>();
+		for (const folder of wanted) {
+			if (entry.folders.has(folder)) continue;
+			const result = watchFolder(entry, folder);
+			if (result === "watching") added++;
+			else if (result === "gone") gone.add(folder);
+		}
+		entry.coverage.gone = gone;
+		return added;
+	}
+
+	/** Keep what a listing says for coverage. A listing that failed, or was capped, ends coverage at once. */
+	function keepListing(entry: Entry, listing: { capped: boolean; submodule: boolean } | null, wanted: ReadonlySet<string>): void {
+		const facts = entry.coverage;
+		facts.listed = listing !== null && !listing.capped;
+		facts.submodule = listing?.submodule ?? facts.submodule;
+		facts.wanted = [...wanted];
+		if (!facts.listed) setCovered(entry, false);
 	}
 
 	/** List the folders again: watch what is new, close what is gone. Answers how many were added. */
@@ -270,7 +394,8 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 		const listing = await listFolders(entry);
 		if (entry.closed) return 0;
 		// Git could not say: keep what is watched, and watch again what was just closed, if it is there.
-		const wanted = new Set(listing ?? [...entry.folders.keys(), ...closed]);
+		const wanted = new Set(listing?.folders ?? [...entry.folders.keys(), ...closed]);
+		keepListing(entry, listing, wanted);
 		if (listing !== null) {
 			for (const [folder, watch] of [...entry.folders]) {
 				if (wanted.has(folder)) continue;
@@ -278,31 +403,41 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 				entry.folders.delete(folder);
 			}
 		}
-		let added = 0;
-		for (const folder of wanted) {
-			if (!entry.folders.has(folder) && watchFolder(entry, folder)) added++;
-		}
-		return added;
+		return watchWanted(entry, wanted);
+	}
+
+	/**
+	 * Folders were added: one made in them between the listing and their watch was heard by nobody, so the folders are
+	 * listed once more, until a listing adds none. Coverage waits for that.
+	 */
+	function listAgain(entry: Entry): void {
+		entry.burst.rescan = true;
+		bump(entry);
 	}
 
 	/** Watch the worktree's own Git directory, alone, for the files that say what the worktree holds. */
-	async function watchGitDirectory(entry: Entry): Promise<void> {
+	async function watchGitDirectory(entry: Entry): Promise<string | null> {
 		const run = await runGit(entry, ["rev-parse", "--absolute-git-dir"]);
-		if (entry.closed || !run.started || run.timedOut || run.exitCode !== 0) return;
+		if (entry.closed || !run.started || run.timedOut || run.exitCode !== 0) return null;
 		const directory = run.stdout.trim();
-		if (directory === "") return;
+		if (directory === "") return null;
 		try {
 			entry.gitWatch = watchDirectory(directory, false, name => {
 				if (entry.closed || (name !== null && !GIT_NAMES.includes(name))) return;
 				entry.burst.forced = true;
+				// A file may be tracked now in an ignored folder, which was not watched until then.
+				if (name === null || name === "index") entry.burst.rescan = true;
 				bump(entry);
 			}, error => {
 				warn(`Stopped watching ${directory}: ${messageOf(error)}`);
 				entry.gitWatch?.close();
 				entry.gitWatch = null;
+				setCovered(entry, false);
 			});
+			return directory;
 		} catch (error) {
 			warn(`Could not watch ${directory}: ${messageOf(error)}`);
+			return null;
 		}
 	}
 
@@ -326,9 +461,13 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 		}
 	}
 
-	/** Whether any path of a burst is a folder nobody watches yet. */
-	async function hasNewFolder(entry: Entry, paths: readonly string[]): Promise<boolean> {
-		for (const path of paths) {
+	/**
+	 * Whether a burst names a folder to watch that nobody watches yet. Among its paths that are not ignored, so a build
+	 * that makes its output folder again lists nothing, and among the wanted folders that were gone, which may hold a
+	 * tracked file inside an ignored folder.
+	 */
+	async function hasNewFolder(entry: Entry, paths: readonly string[], kept: readonly string[]): Promise<boolean> {
+		for (const path of new Set([...kept, ...paths.filter(each => entry.coverage.gone.has(each))])) {
 			if (await isNewFolder(entry, path)) return true;
 		}
 		return false;
@@ -353,13 +492,15 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 		const burst = entry.burst;
 		entry.burst = emptyBurst();
 		const paths = [...burst.paths];
-		const rescanNeeded = burst.rescan || await hasNewFolder(entry, paths);
+		const kept = await notIgnored(entry, paths);
+		const rescanNeeded = burst.rescan || await hasNewFolder(entry, paths, kept);
 		if (entry.closed) return false;
 		// A watched folder that an event of its parent names was removed or made again: its watch, and those below, are stale.
 		const closed = closeReplaced(entry, burst.replaced);
 		const added = rescanNeeded ? await rescan(entry, closed) : 0;
 		if (entry.closed) return false;
-		return burst.forced || added > 0 || (await notIgnored(entry, paths)).length > 0;
+		if (added > 0) listAgain(entry);
+		return burst.forced || added > 0 || kept.length > 0;
 	}
 
 	async function flush(entry: Entry): Promise<void> {
@@ -373,6 +514,9 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 			if (entry.due && !entry.closed) {
 				entry.due = false;
 				void flush(entry);
+			} else if (!entry.closed && entry.cancelQuiet === null) {
+				// Nothing more is due: the watches are as they will stay until the next burst.
+				setCovered(entry, covers(entry));
 			}
 		}
 	}
@@ -385,11 +529,25 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 			return;
 		}
 		if (entry.closed) return;
-		const folders = await listFolders(entry);
+		const listing = await listFolders(entry);
 		if (entry.closed) return;
-		for (const folder of folders ?? [""]) watchFolder(entry, folder);
-		await watchGitDirectory(entry);
-		if (entry.closed) closeEntry(entry);
+		const wanted = listing?.folders ?? [""];
+		keepListing(entry, listing, new Set(wanted));
+		watchWanted(entry, wanted);
+		const directory = await watchGitDirectory(entry);
+		if (entry.closed) {
+			closeEntry(entry);
+			return;
+		}
+		entry.coverage.fileSystem = directory !== null && await hears(entry.place.worktree) && await hears(directory);
+		if (entry.closed) return;
+		// As `listAgain`, at once: only a listing that adds nothing says every folder is watched. It is a check like any other, so it reports what it finds.
+		const verify = entry.coverage.fileSystem && entry.coverage.listed;
+		if (verify) entry.burst.rescan = true;
+		entry.checking = false;
+		if (!verify && !entry.due) return;
+		entry.due = false;
+		await flush(entry);
 	}
 
 	return {
@@ -407,7 +565,7 @@ export function createWorktreeEdits(dependencies: WorktreeEditsDependencies): Wo
 			if (!entry) {
 				entry = {
 					key, place: { repository: place.repository, worktree: place.worktree }, owners: new Set(), closed: false, abort: new AbortController(), ready: Promise.resolve(),
-					folders: new Map(), gitWatch: null, burst: emptyBurst(), cancelQuiet: null, cancelMost: null, checking: false, due: false, warned: false,
+					folders: new Map(), gitWatch: null, coverage: emptyFacts(), covered: false, burst: emptyBurst(), cancelQuiet: null, cancelMost: null, checking: true, due: false, warned: false,
 				};
 				entries.set(key, entry);
 				const made = entry;
