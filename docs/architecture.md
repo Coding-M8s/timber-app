@@ -1135,8 +1135,9 @@ switch between modes sits beside the title. Switching puts a failure away,
 keeps what was typed in each mode, and is not possible while a command runs.
 Each mode lists every label its submit button can show (`submitLabels`), and
 the frame reserves room for all of them across modes, so the button keeps one
-width; the frame also keeps one height (`steady` in styles.css), so the
-footer buttons never move between modes and steps.
+width; the frame also keeps one height (`.dialog.steady` in
+`components/OperationDialog.css`), so the footer buttons never move between
+modes and steps.
 
 "New branch" is the first mode, with a name and an optional start point.
 

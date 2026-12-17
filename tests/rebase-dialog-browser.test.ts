@@ -54,6 +54,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Rebas
 		expect((await page.evaluate<string[]>(OPTIONS)).length).toBeGreaterThan(1);
 	}, 30_000);
 
+	test("the notes under More sit as the dialog's other notes do, with no space of the failure details' own", async () => {
+		await page.evaluate(`document.querySelector("dialog[open] details.failure-details").open = true`);
+		const margins = await page.evaluate<string[]>(`[...document.querySelectorAll("dialog[open] details.failure-details > .dialog-note")].map(note => getComputedStyle(note).marginTop)`);
+		await page.evaluate(`document.querySelector("dialog[open] details.failure-details").open = false`);
+		expect(margins.length).toBeGreaterThan(1);
+		expect(margins).toEqual(margins.map(() => "0px"));
+	}, 30_000);
+
 	test("typing narrows the list", async () => {
 		await page.evaluate(`document.querySelector(${JSON.stringify(INPUT)}).select()`);
 		await page.type("spike");

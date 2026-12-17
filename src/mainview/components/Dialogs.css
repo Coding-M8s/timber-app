@@ -1,0 +1,115 @@
+/*
+ * The frame every dialog shares, whether it runs a Timber command through
+ * OperationDialog or draws its own <dialog className="dialog ...">: the box,
+ * its header and title, the fields, the note, and the footer with the command
+ * and the buttons. What OperationDialog adds is in OperationDialog.css.
+ */
+.dialog {
+	width: min(520px, calc(100% - 32px));
+	max-height: calc(100% - 48px);
+	padding: 0;
+	border: 1px solid var(--line-raised);
+	border-radius: 12px;
+	background: var(--bg-main);
+	color: var(--text);
+	box-shadow: 0 24px 64px var(--shadow-strong);
+	overflow-y: auto;
+}
+
+.dialog::backdrop {
+	background: var(--scrim);
+}
+
+.dialog-form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 18px 18px 0;
+}
+
+.dialog-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	/* A title can name a long branch, such as "<branch> has 1 commit not on <upstream>". */
+	overflow-wrap: anywhere;
+}
+
+.dialog-fields {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.dialog-fields:disabled {
+	opacity: 0.55;
+}
+
+.dialog-foot {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0 -18px;
+	padding: 12px 18px 14px;
+	border-top: 1px solid var(--line);
+}
+
+/* The failure's command and output look the same (TimberFailureDetails.css). */
+.dialog-command {
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--text-2);
+	user-select: all;
+}
+
+.dialog-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.dialog-buttons .button {
+	margin-top: 0;
+}
+
+/* A dialog's header: its title, and at the right what goes with it, such as New worktree's mode switch (issue 6). */
+.dialog-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.dialog-head .dialog-title {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.dialog-note {
+	margin: 0;
+	font-size: 12px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+/* A footer that lists many commands, as Clean up merged's lists one per Ready worktree, scrolls rather than covering the rows. */
+.dialog-foot .dialog-command {
+	max-height: 9.5em;
+	overflow-y: auto;
+}
+
+/* A long body, such as Done's preview, scrolls inside the dialog, and the command and the buttons stay in view. */
+.dialog-foot {
+	position: sticky;
+	bottom: 0;
+	background: var(--bg-main);
+}
