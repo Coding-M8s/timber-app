@@ -5,10 +5,10 @@ import type { Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { TerminalSession } from "../shared/terminal";
 import { pickTakesArenaName } from "../mainview/arena-format";
-import { type KeepOutcome, type KeepText, KEEP_OFF, keepBlocker, keepOutcomeOf, keepText, keepTextKey, keepUnknownOf } from "./arena-view";
-import type { FileDrafts } from "./file-drafts";
+import { type KeepOutcome, type KeepText, KEEP_OFF, foldersGoing, keepBlocker, keepOutcomeOf, keepText, keepTextKey, keepUnknownOf } from "./arena-view";
 import { runTooSoon } from "./run-guard";
 import { useBackCloses } from "./use-back-closes";
+import { type HeldDrafts, type HeldEdits, useHeldEdits } from "./use-held-edits";
 
 export interface UseKeepOptions {
 	engine: PhoneEngine;
@@ -21,7 +21,7 @@ export interface UseKeepOptions {
 	/** Whether the desktop can be asked now. */
 	connected: boolean;
 	/** The edits of files this phone keeps and has not saved (issue 823). */
-	drafts: Pick<FileDrafts, "worktreesIn">;
+	drafts: HeldDrafts;
 	/** The comparison as last read, and a read of it again that answers what it read. */
 	inspection: ArenaInspection | null;
 	readInspection: () => Promise<ArenaInspection>;
@@ -38,6 +38,13 @@ interface OpenSheet {
 /** Whether a press of Keep at `now` runs: none runs already, it is not too soon after what the sheet says was drawn, and nothing blocks it. */
 export const mayKeep = ({ busy, blocker, drawnAt, now }: { busy: boolean; blocker: string | null; drawnAt: number; now: number }): boolean =>
 	!busy && blocker === null && !runTooSoon(drawnAt, now);
+
+/** Why Keep is off, or null, and whether this phone's edits (`held`) are the only reason, so that the sheet offers to discard them. */
+export function whyKeepOff({ connected, inspection }: Pick<UseKeepOptions, "connected" | "inspection">, winner: string, fresh: boolean, held: readonly HeldEdits[]): { blocker: string | null; onlyEdits: boolean } {
+	if (!connected) return { blocker: KEEP_OFF, onlyEdits: false };
+	const blocker = keepBlocker(inspection, winner, fresh, held);
+	return { blocker, onlyEdits: blocker !== null && keepBlocker(inspection, winner, fresh, []) === null };
+}
 
 /** Ask the desktop to keep the attempt, and what it came to. The command the sheet shows is the one that runs: whether it takes the arena's name is read from the same comparison. */
 export async function askKeep({ engine, repository, arena, inspection }: Pick<UseKeepOptions, "engine" | "repository" | "arena" | "inspection">, winner: string): Promise<KeepOutcome> {
@@ -57,8 +64,8 @@ export async function askKeep({ engine, repository, arena, inspection }: Pick<Us
  * arena that is no longer listed only after that.
  */
 export function useKeep(options: UseKeepOptions) {
-	const { engine, repository, arena, connected, inspection, readInspection, readAgain } = options;
-	const { sheet, fresh, setSheet } = useSheet(connected, readInspection);
+	const { engine, repository, arena, inspection, readInspection, readAgain } = options;
+	const { sheet, fresh, setSheet } = useSheet(options.connected, readInspection);
 	const [outcome, setOutcome] = useState<KeepOutcome | null>(null);
 	const [running, setRunning] = useState(false);
 	/** What the sheet said when Keep was pressed: it stays shown while Keep runs and after it, since the comparison read afterwards describes another pick. */
@@ -77,10 +84,7 @@ export function useKeep(options: UseKeepOptions) {
 		alive.current = false;
 	}, []);
 
-	/** Read as it is asked, since a draft may have been kept or dropped since the sheet drew. */
-	const blockerOf = (winner: string) => (connected ? keepBlocker(inspection, winner, fresh, options.drafts.worktreesIn(repository)) : KEEP_OFF);
-	const shown = sheet === null ? null : { winner: sheet.winner, pick: ran ?? keepText({ ...options, winner: sheet.winner }), blocker: blockerOf(sheet.winner) };
-	const drawnAt = useDrawnAt(shown === null ? null : keepTextKey(shown.winner, shown.pick));
+	const { shown, edits, drawnAt } = useShownKeep(options, sheet, fresh, ran);
 
 	const open = useCallback((winner: string) => {
 		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -115,12 +119,16 @@ export function useKeep(options: UseKeepOptions) {
 
 	const keep = () => {
 		if (shown === null) return;
-		if (mayKeep({ busy: busy.current, blocker: blockerOf(shown.winner), drawnAt: drawnAt.current, now: performance.now() })) return void run(shown.winner, shown.pick);
-		// Drawn again, so a reason that was not there when the sheet drew shows.
-		setSheet(before => (before === null ? before : { ...before }));
+		// The edits are looked up again, since one may have been kept since the sheet drew: then the reason shows.
+		if (mayKeep({ busy: busy.current, blocker: whyKeepOff(options, shown.winner, fresh, edits.look()).blocker, drawnAt: drawnAt.current, now: performance.now() })) void run(shown.winner, shown.pick);
 	};
 
-	return { shown, outcome, running, settled, open, close, keep };
+	/** Drop this phone's edits in the attempts that go, under the same guard as Keep. Keep's own starts again with them gone. */
+	const discardEdits = () => {
+		if (mayKeep({ busy: busy.current, blocker: null, drawnAt: drawnAt.current, now: performance.now() })) edits.discard();
+	};
+
+	return { shown, outcome, running, settled, open, close, keep, discardEdits };
 }
 
 /**
@@ -142,6 +150,18 @@ function useSheet(connected: boolean, readInspection: UseKeepOptions["readInspec
 		};
 	}, [winner, connection]);
 	return { sheet, fresh: sheet !== null && sheet.readIn === connection, setSheet };
+}
+
+/**
+ * What the open sheet says: what it ran (`ran`) or would run, and why Keep is off. With it this phone's edits in the
+ * attempts that go, and when any of this last changed on the screen.
+ */
+function useShownKeep(options: UseKeepOptions, sheet: OpenSheet | null, fresh: boolean, ran: KeepText | null) {
+	const winner = sheet?.winner ?? null;
+	const edits = useHeldEdits(options.drafts, options.repository, winner === null ? [] : foldersGoing(options.inspection, winner));
+	const shown = winner === null ? null : { winner, pick: ran ?? keepText({ ...options, winner }), ...whyKeepOff(options, winner, fresh, edits.held) };
+	const drawnAt = useDrawnAt(shown === null ? null : keepTextKey(shown.winner, shown.pick, edits.held));
+	return { shown, edits, drawnAt };
 }
 
 /** When what the sheet says last changed on the screen (`key`), by `performance.now()`: a tap that was on its way to the old text comes too soon after it. */

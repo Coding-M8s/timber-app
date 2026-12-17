@@ -91,6 +91,8 @@ export interface TimberRun {
 	command: string;
 	result: TimberResult;
 	output: CapturedOutput;
+	/** Why `whyNot` stopped the run right before Timber started, so nothing ran. Absent for every other run. */
+	stopped?: string;
 }
 
 const PLAIN_ARGUMENT = /^[A-Za-z0-9_@%+=:,./-]+$/;

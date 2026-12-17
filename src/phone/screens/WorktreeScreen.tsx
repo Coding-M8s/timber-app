@@ -76,6 +76,8 @@ export interface WorktreeScreenProps {
 	onNewBranch: (session: string | undefined) => void;
 	/** Open a session of another worktree, in that worktree: one a bot started (issue 917). */
 	onOpenElsewhere: (session: TerminalSession) => void;
+	/** Done removed this worktree (issue 458): go to Workspace, whatever this screen was opened from, and read the repository again. Called also when the list lost the worktree first, and this screen is gone. */
+	onRemoved: () => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
 	pullRequests?: PullRequestList | undefined;
 	/** An agent that waits for setup started here (issue 918): the page keeps the wait. */
@@ -96,12 +98,12 @@ export interface WorktreeScreenProps {
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
  * read-only diff of each file, and Commit with Pull and Push (issue 454), and Files, a tree with a search by
  * name and a preview of each file (issue 822), which can be edited and saved (issue 823). The Sessions tab's plus opens the start sheet (issue 950), and the header's
- * Branch button opens Rebase, New branch (issue 820), and Open pull request (issue 807), over the Terminal screen too. Each session has an x
+ * Branch button opens Rebase, New branch (issue 820), Open pull request (issue 807), and Done (issue 458), over the Terminal screen too. Each session has an x
  * that closes it, after a question when it runs (issue 813). A session closed while open here goes back to the list
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onNewBranch, onWaiting, onNewWorktree, onOpenElsewhere, pullRequests, recentFiles, drafts } = props;
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, onNewBranch, onRemoved, onWaiting, onNewWorktree, onOpenElsewhere, pullRequests, recentFiles, drafts } = props;
 	const { place, start } = useStart(props);
 	const [tab, setTab] = useState<WorktreeTab>(start.tab);
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(sessions, start.session, onSession, place);
@@ -124,7 +126,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const views = useViewsSheet(setTab);
 
 	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
-	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWaiting, onNewWorktree, onOpenElsewhere, place });
+	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWaiting, onNewWorktree, onOpenElsewhere, place, drafts });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -137,7 +139,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 					{views.sheet}
 				</main>
 			)}
-			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} />
+			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} sessions={sessions} permissions={conflicts.permissions} drafts={drafts} connected={status !== "not-connected"} onRemoved={onRemoved} />
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);
@@ -230,8 +232,9 @@ function tabPanels(view: {
 	onNewWorktree: (workflow: string) => void;
 	onOpenElsewhere: (session: TerminalSession) => void;
 	place: PlaceKeeper;
+	drafts: FileDrafts;
 }): Record<WorktreeTab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWaiting, onNewWorktree, onOpenElsewhere, place: kept } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWaiting, onNewWorktree, onOpenElsewhere, place: kept, drafts } = view;
 	const place = { repository: repository.path, worktree: worktree.path };
 	const conflictActions = {
 		allowed: conflicts.allowed,
@@ -239,9 +242,15 @@ function tabPanels(view: {
 		onSide: (...[operation, file, side]: Parameters<ConflictActions["onSide"]>) => conflicts.open(resolveSheet(place, operation, file, side)),
 		onFinish: (...[operation, action]: Parameters<ConflictActions["onFinish"]>) => conflicts.open(finishSheet(place, operation, action)),
 	};
+	// The desktop tells of its own write too; this reads at once, also when it cannot watch the worktree.
+	const discarded = () => {
+		changes.load();
+		onReload();
+	};
+	const discard = { engine, place, drafts, allowed: conflicts.permissions?.removal ?? null, onDiscarded: discarded };
 	return {
 		sessions: <SessionsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} connected={connected} onOpen={open} onSession={started} onReload={onReload} place={kept} />,
-		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} spot={changes.spot} compare={changes.compare} conflicts={conflictActions} />,
+		changes: <ChangesPanel key={changes.compare.shown} read={changes.read} onRefresh={changes.load} onOpen={changes.setOpened} onCommit={commit.start} note={commit.note} spot={changes.spot} compare={changes.compare} conflicts={conflictActions} discard={discard} />,
 		files: <FilesPanel files={files} icons={icons} />,
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
 		bots: <BotsPanel bots={bots} sessions={sessions.filter(session => repository.worktrees.some(each => each.id === session.worktree))} onOpenSession={session => session.worktree === worktree.id ? open(session.id) : onOpenElsewhere(session)} />,

@@ -171,7 +171,13 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await fits("sessions");
 		await tap(".tab:nth-child(2)");
 		await phone!.until(`document.querySelector("[data-file-path]")`, "the changes showed");
+		await phone!.until(`document.querySelector("[data-discard]")`, "the Discard buttons showed");
 		await fits("changes");
+		await tap("[data-discard]");
+		await phone!.until(`document.querySelector("[data-sheet=discard]")`, "the Discard sheet opened");
+		await fits("the Discard sheet");
+		await tap("[data-sheet=discard] [data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the Discard sheet closed");
 		await tap(".tab:nth-child(3)");
 		await phone!.until(`document.querySelector("[data-tree-path=src]")`, "the files showed");
 		await tap("[data-tree-path=src]");
@@ -206,6 +212,13 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await fits("the rebase sheet");
 		await tap("[data-action=cancel]");
 		await phone!.until(`!document.querySelector("[data-sheet]")`, "the sheet closed");
+		await tap("[data-screen=worktree] .branch-button");
+		await phone!.until(`document.querySelector("[data-sheet=branch]")`, "the Branch sheet opened again");
+		await tap("[data-action-row=done]");
+		await phone!.until(`document.querySelector("[data-action=remove]")`, "the Done sheet showed its preview");
+		await fits("the Done sheet");
+		await tap("[data-sheet=done] [data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the Done sheet closed");
 
 		await tap("button[aria-label='Back to Workspace']");
 		await screen("workspace");

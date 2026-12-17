@@ -833,6 +833,11 @@ change them here first when they change.
   names of folders in your home folder, hidden ones left out, add a repository
   it finds there, and remove one from the list. It can open terminals in a
   repository it adds, so turn this on only for phones you trust."
+- Last, "Allow Done and Discard from phones" (issue 458), a checkbox of the same
+  kind, with one line: "A paired phone can remove a worktree with Done, which
+  deletes its folder, its local branch, and its uncommitted changes and ends its
+  sessions, and throw changed files away with Discard. Each shows its command
+  first."
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository, group, or arena header) has no tooltip while the menu is open, and
@@ -4731,6 +4736,43 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   request…" running to the sheet's edges between 1px `line` rules, then Cancel. A tap on the dimmed backdrop
   closes this sheet; choosing a row replaces it with that action's sheet. The
   phone's back gesture closes whichever sheet is open.
+- **Done** (issue 458): the Branch sheet's last row, "Done" in `error` with
+  "Remove this worktree through Timber" under it in 13px `text2`; not on the
+  primary checkout. While phones may not, it is off and says why in that line.
+  It opens a sheet like the other sheets, titled "Done with
+  <name>": a note in `text2` on what goes and when the preview runs out, then
+  the list of what goes (each path in mono with its kind in 12px `text2`,
+  separated by 1px `line` rules, scrolling inside the sheet when long), then
+  the desktop's cautions in `error` when they apply (commits that exist only on
+  the branch that goes, the ignored files that are deleted, and why Timber could
+  not list the changed files, each in the desktop's words), then "The review
+  stays on the remote for its author." in `text2`. Next come the checks "Keep the branch" and "Keep
+  ignored files" with a 13px `text2` line each, "Timber command for the
+  preview" with the `timber __ide-done preview` command in the mono command
+  box (shown while the preview is asked, so before it runs, and with the
+  preview), "Runs on the desktop" with the apply command in a second mono box,
+  "Remove worktree" outlined 1px in `error` with its label in `error`
+  ("Removing…" while it runs), and Cancel. Above it, when they apply, the
+  sessions that end in `behind`, and this phone's edits that are not saved, with
+  "Discard these edits" outlined in `error`: while there are some, "Remove
+  worktree" is off. A refusal or failure of the removal shows in `error` in the
+  sheet with "Preview again". A preview Timber refused
+  (for example "Keep ignored files" while there are ignored files) shows its
+  reason in `error`, both checks (changing one asks again), the preview
+  command, "Preview again", and Cancel, with no Remove worktree.
+- **Discard** (issue 458): in the Changes tab's Uncommitted list, a "Discard"
+  button outlined 1px in `error` (radius 8) with its label in `error`, at the
+  right of the Staged, Unstaged, and Untracked group headers, never Conflicted.
+  It shows once the desktop is known to allow it; while it does not, one line
+  in `text2` under the list says where it is turned on.
+  It opens a sheet, outside the list's pull-to-refresh area, titled "Discard n
+  <group> files" with its notes in `text2`, "These changes will be lost" and
+  every file (as Done's list), "Runs on the desktop" with the Git command in
+  the mono box, then the button and Cancel. The first tap of "Discard" arms it:
+  it then reads "Discard n files", above it "Tap again to discard." in `text2`,
+  and the second tap runs it; a tap in the first 400ms after the sheet drew or
+  after the button armed is ignored. A refusal shows in `error` in the sheet
+  and disarms the button.
 - **New worktree** (issues 455 and 821): a back chevron and "New worktree"
   with the repository in mono, which the form does not repeat. The desktop's
   switch (New branch, Existing branch) full width, each option 44px high. A
@@ -5122,7 +5164,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   Next file step through the joined list. **Keep** opens a sheet like the
   Commit screen's: the desktop dialog's sentences (what is removed, which
   sessions end, what happens to the name), the exact command, Keep, and
-  Cancel. Keep is off until the attempts were read again. What was done to
+  Cancel. Keep is off until the attempts were read again, and while this phone
+  has edits that are not saved in an attempt that goes: the line above Keep
+  names the files, with "Discard these edits" outlined in `error` under it (issue
+  458). What was done to
   each attempt then takes the sentences' place. When no answer came the sheet
   says that what it did is unknown. When the winner took the arena's name
   and the arena is gone, Workspace shows the outcome, with Dismiss.

@@ -53,6 +53,30 @@ export function discardPaths(files: readonly FileChangeTarget[]): string[] {
 	return [...paths];
 }
 
+/** A file a discard puts back where the worktree has another thing, or nothing, now. */
+export interface PutBack {
+	path: string;
+	/** Whether the list names what stands there as this file with another type, such as a link, so it may go. A folder never may. */
+	named: boolean;
+}
+
+/**
+ * The files a discard puts back where the worktree has no such file now: one `listed` as deleted, or with another type
+ * (as Git lists a nested repository at a file's path), and the old path of a staged rename. Whatever stands there would
+ * be cleared by `git restore`, so the main process looks first (src/bun/put-back.ts). A file HEAD does not have is not
+ * put back, and `git clean` puts nothing back.
+ */
+export function filesPutBack(files: readonly FileChange[], listed: readonly Pick<FileChange, "kind" | "path">[]): PutBack[] {
+	const listedAs = (kind: FileChange["kind"], path: string) => listed.some(file => file.kind === kind && file.path === path);
+	return files.flatMap((file): PutBack[] => {
+		const renamed = file.area === "staged" && file.kind === "renamed";
+		const path = file.area === "staged" && file.previousPath !== null ? file.previousPath : file.path;
+		if (file.area === "untracked" || file.kind === "added") return [];
+		if (renamed || listedAs("deleted", path)) return [{ path, named: false }];
+		return listedAs("type-changed", path) ? [{ path, named: true }] : [];
+	});
+}
+
 /** The command, or why the files cannot be discarded together. */
 export type DiscardPlan = { ok: true; command: GitCommand } | { ok: false; message: string };
 

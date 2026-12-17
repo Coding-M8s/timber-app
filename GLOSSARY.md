@@ -137,8 +137,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Not the chosen tab, which `state.tab` holds even while a board covers it.
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,
-  editing files (`edit`, issue 823), or adding and removing repositories
-  (`repositories`, issue 914). The
+  editing files (`edit`, issue 823), adding and removing repositories
+  (`repositories`, issue 914), or Done and Discard (`removal`, issue 458). The
   bridge checks it at each request. `PhonePermission` in
   src/shared/phone/settings.ts.
 - **Pick, winner.** Picking an arena keeps one attempt, the winner, and

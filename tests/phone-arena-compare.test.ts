@@ -5,9 +5,9 @@ import type { PhoneEngine } from "../src/shared/phone/methods";
 import type { TerminalSession } from "../src/shared/terminal";
 import { describePick, describePicked } from "../src/mainview/arena-format";
 import { attemptChoices, choosePair, describeSideChange, firstPair, joinChanges, keepPair, notChangedNote, openedIsGone, rowAt, rowNeighbors, sideListOf, sideToOpen, targetIn, uncommittedOnlyNote } from "../src/phone/arena-compare";
-import { anyWorking, canKeep, inspectionProblem, keepBlocker, keepOutcomeOf, keepText, keepTextKey, keepUnknownOf, offersKeep, timeTaken } from "../src/phone/arena-view";
+import { anyWorking, canKeep, inspectionProblem, KEEP_OFF, foldersGoing, keepBlocker, keepOutcomeOf, keepText, keepTextKey, keepUnknownOf, offersKeep, timeTaken } from "../src/phone/arena-view";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
-import { askKeep, mayKeep } from "../src/phone/use-keep";
+import { askKeep, mayKeep, whyKeepOff } from "../src/phone/use-keep";
 
 const file = (path: string, added: number | null = 1, removed: number | null = 0, area: FileChange["area"] = "base"): FileChange => ({ area, kind: "modified", path, previousPath: null, added, removed, version: "" });
 const choice = (label: string) => ({ label, worktree: `/w/${label}` });
@@ -196,14 +196,27 @@ describe("when Keep is offered", () => {
 		expect(keepBlocker(inspected("b-1"), "a-1", true, [])).toBe("b-1 was already kept in this arena, so a-1 cannot be kept.");
 	});
 
+	const held = (worktree: string, ...files: string[]) => ({ worktree, files });
+
 	test("Keep is off while this phone has an edit that is not saved in an attempt that goes, or in the one kept when its folder moves", () => {
-		const unsaved = (label: string) => `This phone has edits in ${label} that are not saved. Save or discard them first.`;
-		expect(keepBlocker(two(false), "a-1", true, ["/w/b-1"])).toBe(unsaved("b-1"));
-		expect(keepBlocker(two(false), "a-1", true, ["/w/a-1", "/elsewhere"])).toBeNull();
-		expect(keepBlocker(two(true), "a-1", true, ["/w/a-1"])).toBe(unsaved("a-1"));
-		expect(keepBlocker(two(true), "a-1", true, ["/w/a-1", "/w/b-1"])).toBe(unsaved("a-1, b-1"));
+		const unsaved = (named: string) => `This phone has edits in ${named} that are not saved. Save or discard them first.`;
+		expect(keepBlocker(two(false), "a-1", true, [held("/w/b-1", "x.ts", "y.ts")])).toBe(unsaved("b-1 (x.ts, y.ts)"));
+		expect(keepBlocker(two(false), "a-1", true, [held("/w/a-1", "x.ts"), held("/elsewhere", "x.ts")])).toBeNull();
+		expect(keepBlocker(two(true), "a-1", true, [held("/w/a-1", "x.ts")])).toBe(unsaved("a-1 (x.ts)"));
+		expect(keepBlocker(two(true), "a-1", true, [held("/w/a-1", "x.ts"), held("/w/b-1", "z.ts")])).toBe(unsaved("a-1 (x.ts), b-1 (z.ts)"));
 		// An attempt that is gone already has nothing left to lose, and its file could not be opened to discard the edit.
-		expect(keepBlocker(two(true, true), "a-1", true, ["/w/b-1"])).toBeNull();
+		expect(keepBlocker(two(true, true), "a-1", true, [held("/w/b-1", "x.ts")])).toBeNull();
+		expect(foldersGoing(two(false), "a-1")).toEqual(["/w/b-1"]);
+		expect(foldersGoing(two(true), "a-1")).toEqual(["/w/a-1", "/w/b-1"]);
+		expect([foldersGoing(two(true, true), "b-1"), foldersGoing(null, "a-1")]).toEqual([["/w/a-1"], []]);
+	});
+
+	test("the edits can be discarded in the sheet only when nothing else keeps Keep off", () => {
+		const edits = [held("/w/b-1", "x.ts")];
+		const off = (over: { connected?: boolean; inspection?: ArenaInspection }, fresh = true, kept = edits) => whyKeepOff({ connected: true, inspection: two(false), ...over }, "a-1", fresh, kept).onlyEdits;
+		expect(off({})).toBe(true);
+		expect([off({ connected: false }), off({}, false), off({ inspection: inspected("b-1") }), off({}, true, [])]).toEqual([false, false, false, false]);
+		expect(whyKeepOff({ connected: false, inspection: two(false) }, "a-1", true, edits).blocker).toBe(KEEP_OFF);
 	});
 
 	const textOf = (inspection: ArenaInspection | null, sleeping: string[] = []) => keepText({
@@ -224,12 +237,14 @@ describe("when Keep is offered", () => {
 		expect(both.notes.at(-1)).toBe("Agents sleep in a-1, b-1. They go with the worktrees, so they cannot be woken again.");
 	});
 
-	test("the sheet is a new one to the finger when its command, what is removed, or the attempt changes, and only then", () => {
-		const key = (inspection: ArenaInspection, sleeping: string[] = []) => keepTextKey("a-1", textOf(inspection, sleeping));
+	test("the sheet is a new one to the finger when its command, what is removed, the attempt, or the edits in the way change, and only then", () => {
+		const key = (inspection: ArenaInspection, sleeping: string[] = [], edits: ReturnType<typeof held>[] = []) => keepTextKey("a-1", textOf(inspection, sleeping), edits);
 		expect(key(two(false))).not.toBe(key(two(true)));
 		expect(key(two(true))).not.toBe(key(two(true, true)));
-		expect(keepTextKey("b-1", textOf(two(true)))).not.toBe(key(two(true)));
+		expect(keepTextKey("b-1", textOf(two(true)), [])).not.toBe(key(two(true)));
 		expect(key(two(true))).toBe(key(two(true), ["id-b"]));
+		expect(key(two(true), [], [held("/w/b-1", "x.ts")])).not.toBe(key(two(true)));
+		expect(key(two(true), [], [held("/w/b-1", "x.ts")])).not.toBe(key(two(true), [], [held("/w/b-1", "y.ts")]));
 	});
 });
 

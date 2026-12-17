@@ -3114,6 +3114,78 @@ select.field-input {
 	accent-color: var(--ahead);
 }
 
+/* Done and Discard (issue 458). The files of a removal scroll inside the sheet, which itself scrolls only when the rest is taller. */
+.removal-list {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	max-height: 30dvh;
+	margin: 0;
+	padding: 4px 12px;
+	overflow-y: auto;
+	list-style: none;
+	border-radius: 10px;
+	background: var(--bg-pane);
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+.removal-item {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.removal-item:last-child {
+	border-bottom: none;
+}
+
+/* The Done and Discard sheets hold a list and commands, so on a short phone they scroll: their buttons and boxes keep their height. */
+[data-sheet="done"] .sheet > *,
+[data-sheet="discard"] .sheet > * {
+	flex-shrink: 0;
+}
+
+.removal-name {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	color: var(--text);
+}
+
+.removal-kind {
+	flex: none;
+	color: var(--text-2);
+}
+
+.switch-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.group-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-right: 12px;
+}
+
+.group-discard {
+	min-width: 44px;
+	min-height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--error);
+	border-radius: 8px;
+	background: transparent;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--error);
+}
+
 .sheet-note {
 	margin: 0;
 	font-size: 13px;
@@ -4678,6 +4750,15 @@ select.sheet-input {
 		padding-right: calc(var(--safe-right) + 20px);
 	}
 
+	/* Discard, at the end of a group's heading, stays clear of it too. */
+	.group-head {
+		padding-right: calc(var(--safe-right) + 12px);
+	}
+
+	.group-head .group-name {
+		padding-right: 12px;
+	}
+
 	/* Inside a bot's block, which is clear of the notch already. */
 	.row.bot-session {
 		padding-left: 12px;
@@ -5334,8 +5415,9 @@ select.sheet-input {
 	opacity: 0.4;
 }
 
-/* Remove repository, the last row of a repository's sheet, and the sheet that asks first. */
-.remove-row .row-name {
+/* Remove repository, the last row of a repository's sheet, and the sheet that asks first; and Done, the last row of the Branch sheet. */
+.remove-row .row-name,
+.danger-row .row-name {
 	color: var(--error);
 }
 

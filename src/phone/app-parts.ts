@@ -269,6 +269,13 @@ export function shownWorktree(repositories: readonly Repository[] | null, screen
 	return { ...found, session: screen.session, tab: screen.tab, restored, key: `${found.worktree.id}\0${screen.session ?? ""}\0${screen.tab ?? ""}` };
 }
 
+/**
+ * The screen after Done removed the worktree `id` (issue 458): Workspace in place of it, also when it was opened from
+ * an arena, and any other screen as it is, since the answer can come after the person went elsewhere.
+ */
+export const afterRemoval = <Screen extends { name: string; id?: string | undefined }>(screen: Screen, id: string): Screen | { name: "workspace" } =>
+	screen.name === "worktree" && screen.id === id ? { name: "workspace" } : screen;
+
 /** Whether the screen of this name has a header, whose surface the status bar's color follows. Welcome and Confirm have none. */
 export function hasHeader(screen: string): boolean {
 	return screen !== "welcome" && screen !== "confirm";

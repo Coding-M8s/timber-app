@@ -346,6 +346,8 @@ lets `openTerminal` take one saved multiplexer by name or a typed command (see
 of the person's and runs with Enter, as `writeTerminal` already lets a phone
 type into a shell; it is never an executable the main process starts itself.
 Issue 912 adds the write `setHeaderColor`, in one exact shape (see "Issue 912").
+Issue 458 adds the writes `previewDone`, `applyDone`, and `discardFiles`, which
+need the phone permission `removal` (see "Issue 458" below).
 Issue 821 adds the reads `readIssueTrackers`, `listIssues`, `searchIssues`, and
 `listBranches`, and the write `openWorktree`, each in one exact shape (see
 "Issue 821" below).
@@ -2600,7 +2602,7 @@ sheet replaced cannot run it. A sheet closed any other way takes its entry off
 with `history.back()`, so history does not grow, and a sheet opened right after
 waits for that to finish before it pushes its own.
 
-Done joins the Branch sheet and Discard joins Changes with issue 458.
+Done joins the Branch sheet and Discard joins Changes with issue 458 (below).
 
 The tests are `tests/phone-actions-browser.test.ts` (the tabs, the rows, the
 Branch button on both headers, the back gesture, and the button's fit at 390 and
@@ -2767,6 +2769,120 @@ engines.
   text of 1 to 1000 characters that is not blank, not held to the listed
   branches, as on the desktop; Timber judges it. A removed phone's requests
   reach no handler (`tests/phone-bridge.test.ts`).
+
+## Issue 458: Done and Discard
+
+When an agent's work is merged or thrown away, the phone can finish the
+worktree or throw its changes away, without the desk. The phone copies no
+safety rule: it shows what the desktop answers, and Timber and Git decide.
+
+- **Off by default.** Settings, Phone has "Allow Done and Discard from phones",
+  last, off until turned on, and off while Let phones connect is off. It is the
+  phone permission `removal`, kept, changed, and told to the page as the others
+  are (issue 817). While it is off, the bridge answers `previewDone`,
+  `applyDone`, and `discardFiles` with "Running Done and Discard from phones is
+  off. Turn it on in Settings, Phone, on the desktop." and runs no handler, the
+  Done row is off with those words, and the Changes tab shows them once in place
+  of the Discard buttons. A removed phone is refused as for every call (issue
+  813).
+- **What it adds to a pairing.** A paired phone can already type into a shell,
+  which no permission limits, so a pairing is worth a shell on the desktop. This
+  permission does not protect against a phone in the wrong hands. It is there so
+  that nothing is removed by a wrong tap until the person asked for it, and what
+  it opens is smaller than the shell: one worktree Timber described, or the
+  listed files of one group.
+- **Done.** The Branch sheet's last row, in the error color with "Remove this
+  worktree through Timber" under it, and not on the primary checkout. Its sheet
+  runs `timber __ide-done preview` at once, as the desktop's Done does, with
+  Timber's own base and the review kept. It lists what the preview says goes: the
+  folder, the local branch unless it is kept, and each modified, untracked, and
+  ignored file. For a worktree on a detached HEAD it says so, with the commit, as
+  the desktop does: "No local branch is deleted". It does not know of commits made
+  there that are on no branch. The remote branch, the pull request, and the review stay. "Keep
+  the branch" and "Keep ignored files" each ask for a new preview when changed.
+  Both commands are shown before they run.
+- **What stays as it was shown.** The list, the note, and the command are the
+  preview's, and change only with another preview. "Remove worktree" names that
+  preview, and Timber removes exactly what it described: it refuses when the
+  worktree, its branch, or a file changed since, when another device removed it
+  first, and when another worktree was made at that path. A preview is used once
+  and for at most 10 minutes; a failure shows why and offers "Preview again".
+- **What follows the desktop while the sheet is open.** The number of sessions
+  that end with the worktree, the warning about commits that are only on the
+  branch, and this phone's unsaved edits. The button ignores a press in the first
+  400ms after it drew, and that time starts again when another preview, another
+  number of sessions, or another warning shows.
+- **Discard.** In the Uncommitted list, the Staged, Unstaged, and Untracked
+  headers each have "Discard", where the desktop offers it (`canDiscard`,
+  `fileDiscardable`): never Conflicted, and never a folder. The sheet says what
+  it does, names every file that will be lost, and shows the exact command of
+  `discardCommand`: `git restore --worktree`, `git restore --staged --worktree
+  --source=HEAD`, or `git clean -f`, one group at a time. The first tap arms the
+  button, which then reads "Discard n files", and the second sends the files with
+  the command as `shown`.
+- **The Discard sheet follows the list** until its discard runs. A file that came,
+  went, or has other contents disarms the button, and its first 400ms start
+  again, also when the command stays the same: for many files it names none of
+  them. From the second tap on, the sheet keeps what it showed until the answer
+  comes. The desktop checks the files against the changes as they are then, and
+  runs nothing when one is no longer in its group or the command would be another.
+  It does not compare contents: an edit made in the moment before the second tap,
+  not yet shown on the phone, goes with the file, as on the desktop.
+- **Nothing that is not named goes with a Discard.** To put a deleted file back,
+  `git restore` clears whatever stands at its place now: a folder with untracked or
+  ignored files or a nested repository, a file or a link where one of its folders
+  was, the file that `git rm --cached` left, or a new file at a rename's old name.
+  The list does not name those as lost, so the desktop looks right before the
+  discard, without following a link, and refuses: "A folder now stands at notes, and
+  putting notes back would remove it. Move or remove it first. Nothing was
+  discarded." The desktop's own Discard refuses them too (`src/bun/put-back.ts`).
+  A refused discard keeps its sheet, with the reason, also when the list no longer
+  has its files.
+- **Text that is not saved.** While the desktop's window has unsaved text
+  anywhere in the worktree, a phone's Done and Discard there are refused: "The
+  desktop has edits in feat-x that are not saved. Save or discard them there
+  first.", with the worktree's folder. Those are the words of a pick that is
+  refused (issue 920), from `src/shared/unsaved-text.ts`. While this phone has unsaved edits (issue 823) of files in the
+  worktree, "Remove worktree" is off, and the sheet names the files and offers
+  "Discard these edits", which drops only this phone's edits of that worktree: a
+  file that was deleted or renamed since has no screen left to do it from. The
+  Discard sheet only names those of its files, since most of them are still there
+  to open. Another phone's edits are kept on that phone, and nothing here knows of
+  them.
+- **A connection that goes** while the Done sheet is open takes the preview and
+  the button with it. When it comes back, a new preview is asked for. A removal
+  that was already sent goes on at the desktop, and the sheet says that it may
+  have run.
+- **Asked again at the last moment.** Right before Timber or Git starts, after
+  everything that waits, the desktop asks once more whether the phone is still
+  connected, the permission is still on, and the window has no unsaved text there.
+  If not, nothing runs. For Done and for a pick (issue 920) that is on the line
+  before Timber starts, once its temporary files are made
+  (`src/bun/timber-run.ts`).
+- **After a removal** the desktop closes the sessions of that worktree, as the
+  window's Done does, and never before: a removal that was refused or failed ends
+  no session. The phone goes to Workspace, also from a terminal and from a
+  worktree opened from its arena, and that is the place it opens at next.
+- **What a phone sends.** `previewDone` takes exactly `{ repository, path,
+  options: { keepBranch, keepIgnored, base: null, review: "keep" } }`
+  (`src/shared/phone/done-params.ts`): another base or another end for the review
+  is refused. `applyDone` takes exactly `{ repository, path, preview }`, and
+  `discardFiles` the request of `stageFiles`. All three are writes, so none is
+  shared with another call in flight. On the page a preview waits 60 seconds, as
+  the window's does; an apply and a discard wait as long as a Pull.
+- **Reopening the page** does not bring back either sheet: the worktree shows as
+  it was left, and what was not confirmed was not run.
+
+The tests are `tests/phone-removal.test.ts` (Done and Discard on real temporary
+repositories through the phone's handlers, the desktop doing it first, and what is
+asked again), `tests/phone-done-params.test.ts`, `tests/phone-bridge.test.ts` (the
+permission off, and a removed phone), `tests/phone-pairing.test.ts`,
+`tests/phone-section.test.tsx`, `tests/phone-done-discard.test.tsx`,
+`tests/phone-done-discard-taps.test.ts`, `tests/phone-action-plan.test.ts`,
+`tests/phone-action-screens.test.tsx`, and `tests/phone-actions-browser.test.ts`
+(the flows on the mock engine).
+
+The back gesture over the two sheets is checked only in headless Chrome.
 
 ## Issue 822: the file browser
 
@@ -3338,8 +3454,12 @@ change in an open sheet, a tap in the 400 ms after does nothing, as right after
 the sheet opened.
 
 Keep is also off while this phone holds edits that are not saved (issue 823) in
-an attempt that goes, or in the kept one when its folder moves
-(`FileDrafts.worktreesIn`). The sheet names the attempt. Edits that another phone
+an attempt that goes, or in the kept one when its folder moves. The sheet names
+the attempt and the files, and offers "Discard these edits", which drops only
+this phone's edits in those attempts: a file that was deleted or renamed since
+has no screen left to do it from. Done's sheet does the same (issue 458), with
+the same `useHeldEdits`. When the files named there change, the 400 ms start
+again, for Keep and for that button. Edits that another phone
 holds cannot be known, here or on the desktop: they stay on that phone, and a
 pick that removes their worktree leaves them with nowhere to be saved. The same
 goes for a pick made at the desktop, which does not know this phone's edits.
@@ -3983,7 +4103,7 @@ label and the tracker have not been tried on a real phone.
 
 ## Not yet
 
-Done and discard (458). Watching and typing in terminals (450),
+Done and discard (458), watching and typing in terminals (450),
 committing (454), new worktrees and actions (455), new worktrees from an issue or a branch (821), the issues board (919), Timber Light and agent
 marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in

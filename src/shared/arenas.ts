@@ -3,6 +3,7 @@ import type { TimberFailure } from "./model";
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { TASK_FILE_PLACEHOLDER, type TimberRun, failureOf } from "./timber-result";
 import { describeExit, describeFailedRun, displayText, openRecord, readEnvelope } from "./timber-record";
+import { unsavedOnDesktop } from "./unsaved-text";
 
 /**
  * Arenas: two or more attempts at the same task from the same commit, of
@@ -800,19 +801,12 @@ export interface PickArenaRequest {
  * that takes the arena's name gets another folder, and the window closes the file tabs of a folder that is gone.
  */
 export function unsavedPickRefusal(attempts: readonly Pick<ArenaAttempt, "label" | "path">[], pick: Pick<PickArenaRequest, "winner" | "takeName">, unsaved: readonly string[]): string | null {
-	const losing = attemptsLosingText(attempts, pick, unsaved);
-	return losing.length === 0 ? null : `The desktop has edits in ${losing.join(", ")} that are not saved. Save or discard them there first.`;
+	return unsavedOnDesktop(attemptsGoing(attempts, pick).filter(attempt => unsaved.includes(attempt.path)).map(attempt => attempt.label));
 }
 
-/** The same for the edits the phone itself keeps and has not saved (issue 823): its sheet says so and keeps Keep off. */
-export function unsavedOnPhoneRefusal(attempts: readonly Pick<ArenaAttempt, "label" | "path">[], pick: Pick<PickArenaRequest, "winner" | "takeName">, unsaved: readonly string[]): string | null {
-	const losing = attemptsLosingText(attempts, pick, unsaved);
-	return losing.length === 0 ? null : `This phone has edits in ${losing.join(", ")} that are not saved. Save or discard them first.`;
-}
-
-/** The attempts whose folder a pick takes away, by removing it or by giving the winner another, and that `unsaved` names. */
-const attemptsLosingText = (attempts: readonly Pick<ArenaAttempt, "label" | "path">[], pick: Pick<PickArenaRequest, "winner" | "takeName">, unsaved: readonly string[]): string[] =>
-	attempts.filter(attempt => (pick.takeName === true || attempt.label !== pick.winner) && unsaved.includes(attempt.path)).map(attempt => attempt.label);
+/** The attempts whose folder a pick takes away, by removing it or by giving the winner another. */
+export const attemptsGoing = <Attempt extends Pick<ArenaAttempt, "label">>(attempts: readonly Attempt[], pick: Pick<PickArenaRequest, "winner" | "takeName">): Attempt[] =>
+	attempts.filter(attempt => pick.takeName === true || attempt.label !== pick.winner);
 
 /**
  * Why `winner` cannot be kept in an arena that has a kept attempt already, or null: nobody kept one yet, or it is the

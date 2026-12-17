@@ -4,7 +4,9 @@ import type { BranchSuggestion, Worktree, WorktreeCommandResult } from "../src/s
 import type { CreatePullRequestResult } from "../src/shared/timber-pr";
 import type { RebaseResult } from "../src/shared/timber-rebase";
 import { STARTS_BESIDE, type SetupWait } from "../src/shared/setup-wait";
+import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import { sampleRepositories } from "../src/mainview/engine/mock";
+import { doneOff } from "../src/phone/done-format";
 import { type NewBranchFields, shownCommand } from "../src/mainview/components/worktree-modes/new-branch-model";
 import { initialOnto, NO_BASE, rebaseBases, typedBase } from "../src/shared/rebase-command";
 import { rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
@@ -392,7 +394,7 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 	test("the start sheet has Terminal, Run setup apart, and Branch has Rebase, New branch, and Open pull request", () => {
 		expect(startRows(assigned).map(row => [row.id, row.label, row.blocker, row.look])).toEqual([["shell", "Terminal", null, { kind: "shell" }]]);
 		expect(setupRow(assigned)).toEqual({ id: "setup", label: "Run setup", blocker: null });
-		expect(branchSheetRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["rebase", "Rebase…", null], ["new-branch", "New branch from this one…", null], ["pull-request", "Open pull request…", null]]);
+		expect(branchSheetRows(assigned).map(row => [row.id, row.label, row.blocker])).toEqual([["rebase", "Rebase…", null], ["new-branch", "New branch from this one…", null], ["pull-request", "Open pull request…", null], ["done", "Done", null]]);
 	});
 
 	test("a local saved base is named by its branch in Onto, or by its full ref when the name could be read as a remote branch, and Timber gets its full ref", () => {
@@ -410,6 +412,15 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 		expect(startBaseOf({ branch: "feat/x", head })).toBe("refs/heads/feat/x");
 		expect(startBaseOf({ branch: null, head })).toBe(head);
 		expect(startBaseOf({ branch: "main", head: null })).toBe("");
+	});
+
+	test("Done is the last Branch row, in the error color with what it does, the primary checkout has none, and it says when phones may not (issue 458)", () => {
+		expect(branchSheetRows(assigned).map(row => row.id)).toEqual(["rebase", "new-branch", "pull-request", "done"]);
+		expect(branchSheetRows(assigned).at(-1)).toEqual({ id: "done", label: "Done", blocker: null, detail: "Remove this worktree through Timber", danger: true });
+		expect(branchSheetRows({ ...assigned, primary: true }).map(row => row.id)).toEqual(["rebase", "new-branch", "pull-request"]);
+		const allowed = { conflicts: true, edit: true, repositories: true, removal: true };
+		expect([doneOff(null), doneOff(allowed)]).toEqual([null, null]);
+		expect(branchSheetRows(assigned, doneOff({ ...allowed, removal: false })).at(-1)).toMatchObject({ id: "done", blocker: PERMISSION_REFUSED.removal });
 	});
 
 	test("each found agent follows Terminal with its icon, in the order given, then each saved multiplexer, as the desktop's + lists them", () => {
@@ -460,7 +471,7 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 		expect(setupRow(gone).blocker).toBe(RUN_SETUP_FOLDER_MISSING);
 		expect(commandBlocker(gone)).toBe("The worktree's folder is missing.");
 		expect(commandBlocker(assigned)).toBeNull();
-		expect(branchSheetRows(gone).map(row => row.blocker)).toEqual([REBASE_FOLDER_MISSING, null, "The worktree's folder is missing."]);
+		expect(branchSheetRows(gone).map(row => row.blocker)).toEqual([REBASE_FOLDER_MISSING, null, "The worktree's folder is missing.", null]);
 	});
 
 	test("Run setup shows its command and is off without the folder", () => {
@@ -471,6 +482,8 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 
 describe("Run just after a sheet drew (issue 807)", () => {
 	test("a press in the first RUN_GUARD_MS is too soon, and one at or after it is not", () => {
+		// A finger's double tap: its second tap comes within about 300ms of the first.
+		expect(RUN_GUARD_MS).toBeGreaterThanOrEqual(300);
 		expect(RUN_GUARD_MS).toBe(400);
 		expect([runTooSoon(1000, 1000), runTooSoon(1000, 1000 + RUN_GUARD_MS - 1), runTooSoon(1000, 1000 + RUN_GUARD_MS), runTooSoon(1000, 5000)]).toEqual([true, true, false, false]);
 	});

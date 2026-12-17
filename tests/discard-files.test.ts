@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createFileChanges } from "../src/bun/file-changes";
 import { createGitWrites } from "../src/bun/git-writes";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
-import { MAX_CLEAN_CHARACTERS, TOO_MANY_TO_DELETE, alsoUnstaged, canDiscard, fileDiscardable, discardCommand, discardPaths } from "../src/shared/discard-files";
+import { MAX_CLEAN_CHARACTERS, TOO_MANY_TO_DELETE, alsoUnstaged, canDiscard, fileDiscardable, discardCommand, discardPaths, filesPutBack } from "../src/shared/discard-files";
 import type { FileChange, FileChangeTarget } from "../src/shared/file-changes";
 import { MAX_ARGUMENT_CHARACTERS, describeGitCommand } from "../src/shared/index-writes";
 import type { Repository } from "../src/shared/model";
@@ -51,6 +51,24 @@ describe("discard commands", () => {
 		// More than restore takes on the command line, fewer than clean's limit: still on it.
 		expect(discardCommand(many("untracked", 400), true)).toMatchObject({ ok: true, command: { input: null } });
 		expect(discardCommand(many("untracked", Math.ceil(MAX_CLEAN_CHARACTERS / 30)), true)).toEqual({ ok: false, message: TOO_MANY_TO_DELETE });
+	});
+
+	test("the files put back are the deleted ones, those of another type, and a staged rename's old path, never one HEAD does not have", () => {
+		const change = (area: FileChange["area"], kind: FileChange["kind"], path: string, previousPath: string | null = null): FileChange => ({ area, kind, path, previousPath, added: null, removed: null, version: "" });
+		const listed = [
+			change("unstaged", "deleted", "gone"), change("unstaged", "modified", "edited"),
+			change("staged", "modified", "edited then gone"), change("unstaged", "deleted", "edited then gone"),
+			change("staged", "added", "new then gone"), change("unstaged", "deleted", "new then gone"),
+			change("staged", "deleted", "cached"), change("untracked", "untracked", "cached"),
+			change("staged", "renamed", "to", "from"), change("unstaged", "type-changed", "now a link"),
+			// As Git lists `git add -N` of a moved file: its new name is there, and the old one is not put back.
+			change("unstaged", "renamed", "intended", "old"),
+		];
+		const of = (area: FileChange["area"]) => filesPutBack(listed.filter(file => file.area === area), listed);
+		const back = (path: string, named = false) => ({ path, named });
+		expect(of("unstaged")).toEqual([back("gone"), back("edited then gone"), back("new then gone"), back("now a link", true)]);
+		expect(of("staged")).toEqual([back("edited then gone"), back("cached"), back("from")]);
+		expect(of("untracked")).toEqual([]);
 	});
 
 	test("names the staged files whose unstaged changes are lost too", () => {
@@ -223,6 +241,89 @@ describe.skipIf(windows)("discarding in real repositories", () => {
 		expect(fileDiscardable(target("untracked", "nested/"), true)).toBe(false);
 		expect(fileDiscardable(target("untracked", "notes/other.md"), true)).toBe(true);
 		expect(text(sampled.linked, "nested/inside.txt")).toBe("inside\n");
+	});
+
+	/** A tracked folder `d` beside the sample's files. */
+	const withFolder = (linked: string) => {
+		mkdirSync(join(linked, "d", "deep"), { recursive: true });
+		writeFileSync(join(linked, "d", "deep", "x.txt"), "x\n");
+		git(linked, "add", "d");
+		git(linked, "commit", "-qm", "Folder");
+	};
+	const IN_THE_WAY: { name: string; area: "unstaged" | "staged"; path: string; says: string; setUp: (linked: string) => void }[] = [
+		{ name: "a folder with an untracked file", area: "unstaged", path: "keep.txt", says: "A folder now stands at keep.txt, and putting keep.txt back", setUp: linked => { unlinkSync(join(linked, "keep.txt")); mkdirSync(join(linked, "keep.txt")); writeFileSync(join(linked, "keep.txt", "new.ts"), "new\n"); } },
+		{ name: "a folder with only an ignored file", area: "unstaged", path: "keep.txt", says: "A folder now stands at keep.txt, and putting keep.txt back", setUp: linked => { unlinkSync(join(linked, "keep.txt")); mkdirSync(join(linked, "keep.txt")); writeFileSync(join(linked, "keep.txt", "x.log"), "ignored\n"); } },
+		{ name: "a folder with only an ignored file, the deletion staged", area: "staged", path: "keep.txt", says: "A folder now stands at keep.txt, and putting keep.txt back", setUp: linked => { git(linked, "rm", "-q", "keep.txt"); mkdirSync(join(linked, "keep.txt")); writeFileSync(join(linked, "keep.txt", "x.log"), "ignored\n"); } },
+		{ name: "a file where a folder was", area: "unstaged", path: "d/deep/x.txt", says: "A file now stands at d, and putting d/deep/x.txt back", setUp: linked => { withFolder(linked); rmSync(join(linked, "d"), { recursive: true }); writeFileSync(join(linked, "d"), "file\n"); } },
+		{ name: "a link where a folder was, to one that has the file", area: "unstaged", path: "d/deep/x.txt", says: "A link now stands at d, and putting d/deep/x.txt back", setUp: linked => { withFolder(linked); rmSync(join(linked, "d"), { recursive: true }); mkdirSync(join(linked, "elsewhere", "deep"), { recursive: true }); writeFileSync(join(linked, "elsewhere", "deep", "x.txt"), "other\n"); symlinkSync("elsewhere", join(linked, "d")); } },
+		{ name: "an edited file left by git rm --cached", area: "staged", path: "keep.txt", says: "A file now stands at keep.txt, and putting keep.txt back", setUp: linked => { writeFileSync(join(linked, "keep.txt"), "edited\n"); git(linked, "rm", "-q", "--cached", "keep.txt"); } },
+		{ name: "a new file at a rename's old name", area: "staged", path: "moved.txt", says: "A file now stands at old name.txt, and putting old name.txt back", setUp: linked => { git(linked, "mv", "old name.txt", "moved.txt"); writeFileSync(join(linked, "old name.txt"), "new\n"); } },
+	];
+	IN_THE_WAY.push({
+		name: "a link where the renamed file was that took a folder's place", area: "staged", path: "d", says: "A link now stands at d, and putting d/deep/x.txt back",
+		setUp: linked => {
+			withFolder(linked);
+			git(linked, "mv", "d/deep/x.txt", "moved");
+			rmSync(join(linked, "d"), { recursive: true, force: true });
+			git(linked, "mv", "moved", "d");
+			unlinkSync(join(linked, "d"));
+			mkdirSync(join(linked, "elsewhere", "deep"), { recursive: true });
+			writeFileSync(join(linked, "elsewhere", "deep", "x.txt"), "other\n");
+			symlinkSync("elsewhere", join(linked, "d"));
+		},
+	});
+	for (const area of ["unstaged", "staged"] as const) IN_THE_WAY.push({
+		name: `a nested repository, which Git lists as another type of the file, ${area}`, area, path: "keep.txt", says: "A folder now stands at keep.txt, and putting keep.txt back",
+		setUp: linked => {
+			const nested = join(linked, "keep.txt");
+			unlinkSync(nested);
+			git(linked, "init", "-q", nested);
+			writeFileSync(join(nested, "inside.txt"), "inside\n");
+			git(nested, "add", "--all");
+			git(nested, "commit", "-qm", "Nested");
+			if (area === "staged") git(linked, "add", "keep.txt");
+		},
+	});
+	for (const [index, { name, area, path, says, setUp }] of IN_THE_WAY.entries()) {
+		test(`refuses to put a file back over what the list does not name: ${name}`, async () => {
+			const sampled = sample(`in-the-way-${index}`, setUp);
+			const file = (await listed(sampled)).files.find(each => each.area === area && each.path === path)!;
+			const before = [snapshot(sampled.linked), git(sampled.linked, "ls-files", "--stage")];
+			expect(await discard(sampled, [target(area, file.path, file.previousPath)]))
+				.toEqual({ outcome: "refused", message: `${says} would remove it. Move or remove it first. Nothing was discarded.` });
+			expect([snapshot(sampled.linked), git(sampled.linked, "ls-files", "--stage")]).toEqual(before);
+			expect(sampled.written).toEqual([]);
+		});
+	}
+
+	test("a deleted file comes back as before: into a folder that is gone, and where a file that is discarded with it took the folder's place", async () => {
+		const gone = sample("folder-gone", linked => {
+			withFolder(linked);
+			rmSync(join(linked, "d"), { recursive: true });
+		});
+		expect((await discard(gone, [target("unstaged", "d/deep/x.txt")])).outcome).toBe("written");
+		expect([text(gone.linked, "d/deep/x.txt"), status(gone.linked)]).toEqual(["x\n", ""]);
+
+		const moved = sample("folder-to-file", linked => {
+			withFolder(linked);
+			git(linked, "mv", "d/deep/x.txt", "moved");
+			rmSync(join(linked, "d"), { recursive: true, force: true });
+			git(linked, "mv", "moved", "d");
+		});
+		const rename = (await listed(moved)).files.find(file => file.kind === "renamed")!;
+		expect([rename.previousPath, rename.path]).toEqual(["d/deep/x.txt", "d"]);
+		expect((await discard(moved, [target("staged", rename.path, rename.previousPath)])).outcome).toBe("written");
+		expect([text(moved.linked, "d/deep/x.txt"), status(moved.linked)]).toEqual(["x\n", ""]);
+	});
+
+	test("a file that became a link is listed as such, so it goes back to the file, and what the link names stays", async () => {
+		const sampled = sample("now-a-link", linked => {
+			unlinkSync(join(linked, "keep.txt"));
+			symlinkSync("edited.txt", join(linked, "keep.txt"));
+		});
+		expect((await listed(sampled)).files.map(file => file.kind)).toEqual(["type-changed"]);
+		expect((await discard(sampled, [target("unstaged", "keep.txt")])).outcome).toBe("written");
+		expect([text(sampled.linked, "keep.txt"), lstatSync(join(sampled.linked, "keep.txt")).isSymbolicLink(), status(sampled.linked)]).toEqual(["one\n", false, ""]);
 	});
 
 	test("takes a path literally: discarding star*.txt leaves star-other.txt alone", async () => {

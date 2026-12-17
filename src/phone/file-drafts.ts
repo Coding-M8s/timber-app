@@ -40,6 +40,8 @@ export interface FileDrafts {
 	remove(place: FilePlace): void;
 	/** The folders of a repository's worktrees with a draft, as kept now. */
 	worktreesIn(repository: string): string[];
+	/** The paths of the files of one worktree with a draft, as kept now, in order (issue 458). */
+	filesIn(place: Omit<FilePlace, "path">): string[];
 	/** Every draft, as when the desktop is forgotten. */
 	clear(): void;
 }
@@ -83,6 +85,10 @@ export function createFileDrafts(storage: DraftStorage, now: () => number = Date
 		worktreesIn(repository) {
 			const places = storage.names().flatMap(name => placeNamed(name) ?? []);
 			return [...new Set(places.filter(place => place.repository === repository).map(place => place.worktree))];
+		},
+		filesIn({ repository, worktree }) {
+			const places = storage.names().flatMap(name => placeNamed(name) ?? []);
+			return places.filter(place => place.repository === repository && place.worktree === worktree).map(place => place.path).sort();
 		},
 		clear() {
 			for (const name of storage.names()) storage.remove(name);

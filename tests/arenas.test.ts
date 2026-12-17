@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createArenaCommands } from "../src/bun/arenas";
@@ -263,6 +263,16 @@ describe("ArenaCommands, with a stand-in Timber", () => {
 			expect(result).toEqual({ outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic, output: null } });
 		}
 		expect(timber.runs().map(run => run.arguments[0])).toEqual(["__app-arena", "__app-arena"]);
+	});
+
+	test("what stops a phone's pick is asked as Timber starts, after its temporary folder was made (issue 458)", async () => {
+		const timber = arenaStandIn("pick-stopped-last", { list: { stdout: recordedArena.list }, pick: { result: recordedArena.pickSucceeded } });
+		const temporaryRoot = mkdtempSync(join(root, "last-"));
+		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => [], runningIn: async () => ["zsh"], temporaryRoot });
+		const result = await commands.pick({ repository: folder, arena: "demo", winner: "manual-1" }, () => (readdirSync(temporaryRoot).length > 0 ? "This phone is not connected." : null));
+		expect(result).toMatchObject({ outcome: "failed", ran: false, pick: null, failure: { diagnostic: "This phone is not connected. These sessions in the other attempts ended before that: zsh. No worktree was removed." } });
+		expect(readdirSync(temporaryRoot)).toEqual([]);
+		expect(timber.runs().map(run => run.arguments[0])).toEqual(["__app-arena"]);
 	});
 
 	test("an unknown winner ends no session", async () => {

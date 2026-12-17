@@ -8,6 +8,7 @@ import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { setupCommandFor } from "../src/phone/action-plan";
 import { RESOLVE_YOURSELF_STEPS } from "../src/mainview/rebase-format";
+import { describeDoneApply } from "../src/shared/timber-done";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
@@ -196,7 +197,7 @@ test.skipIf(browserPath === null)("with no session open the plus is large in the
 	await page.until(`document.querySelector("[data-sheet=start]")`, "the start sheet opened");
 });
 
-test.skipIf(browserPath === null)("the Branch button on the Worktree header opens the Branch sheet with exactly Rebase, New branch and Open pull request, and Cancel and a tap on the backdrop close it", async () => {
+test.skipIf(browserPath === null)("the Branch button on the Worktree header opens the Branch sheet with exactly Rebase, New branch, Open pull request and Done, and Cancel and a tap on the backdrop close it", async () => {
 	const page = await openSessions(BRANCH);
 	// The button keeps its line: the plain icon buttons have none.
 	expect(await style(".branch-button")).toMatchObject({ height: "36px", border: "1px" });
@@ -204,7 +205,7 @@ test.skipIf(browserPath === null)("the Branch button on the Worktree header open
 	expect(await text(".sheet-title")).toBe("Branch");
 	expect(await phone!.evaluate(`document.querySelector("[data-sheet=branch] .sheet").getAttribute("aria-label")`)).toBe("Branch");
 	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-sheet=branch] [data-action-row]")].map(row => [row.dataset.actionRow, row.querySelector(".row-name").textContent, row.getBoundingClientRect().height >= 44])`)).toEqual([
-		["rebase", "Rebase…", true], ["new-branch", "New branch from this one…", true], ["pull-request", "Open pull request…", true],
+		["rebase", "Rebase…", true], ["new-branch", "New branch from this one…", true], ["pull-request", "Open pull request…", true], ["done", "Done", true],
 	]);
 	await page.tap("[data-sheet=branch] [data-action=cancel]");
 	await noSheet();
@@ -645,34 +646,69 @@ test.skipIf(browserPath === null)("at 390 and 320 wide the Branch button of both
 	}
 });
 
+/** Presses the button of this selector inside the page the moment it is drawn, as the second tap of a double tap can, and sets `window.pressedEarly`. */
+const pressAsItDraws = (selector: string) => phone!.evaluate(`void new MutationObserver((_, observer) => {
+	const button = document.querySelector(${JSON.stringify(selector)});
+	if (button === null) return;
+	observer.disconnect();
+	button.click();
+	window.pressedEarly = true;
+}).observe(document.body, { childList: true, subtree: true })`);
+
 test.skipIf(browserPath === null)("a double tap on Open pull request does not run it: Run ignores a press just after its sheet drew, and works later", async () => {
 	const page = await openSessions(BRANCH);
-	const centre = (selector: string) => phone!.evaluate<{ top: number; bottom: number; x: number }>(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { top: box.top, bottom: box.bottom, x: box.left + box.width / 2 }; })()`);
-	// Where the pull request sheet puts Run, and where the Branch sheet puts its row: a point in both is where a second tap lands.
 	await openBranch(page, "worktree");
-	const row = await centre("[data-action-row=pull-request]");
+	await pressAsItDraws("[data-sheet=pull-request] [data-action=run]");
 	await page.tap("[data-action-row=pull-request]");
-	await sheetOpen("pull-request");
-	const run = await centre("[data-action=run]");
-	await page.tap("[data-sheet=pull-request] [data-action=cancel]");
-	await noSheet();
-	const top = Math.max(row.top, run.top);
-	const bottom = Math.min(row.bottom, run.bottom);
-	expect(bottom - top).toBeGreaterThan(8);
-	const point = { x: row.x, y: (top + bottom) / 2 };
-
-	await Bun.sleep(300);
-	await openBranch(page, "worktree");
-	await page.finger.down(point);
-	await page.finger.up();
-	await Bun.sleep(120);
-	await page.finger.down(point);
-	await page.finger.up();
-	await sheetOpen("pull-request");
-	await Bun.sleep(300);
+	await page.until(`window.pressedEarly`, "Run was pressed as it drew");
 	expect(await phone!.evaluate(`[document.querySelector("[data-sheet=pull-request]") !== null, document.querySelector("[data-outcome]"), document.querySelector("[data-action=run]").textContent]`)).toEqual([true, null, "Run"]);
 	await tapRun(page);
 	await page.until(`document.querySelector("[data-link=pull-request]")`, "Run worked once the sheet had been up a while");
+});
+
+test.skipIf(browserPath === null)("Remove worktree ignores a press as soon as the preview draws it, and works once it has been up a while (issue 458)", async () => {
+	const page = await openSessions(BRANCH);
+	await openBranch(page, "worktree");
+	await pressAsItDraws("[data-action=remove]");
+	await page.tap("[data-action-row=done]");
+	await page.until(`window.pressedEarly`, "Remove worktree was pressed as it drew");
+	expect(await phone!.evaluate(`(() => { const remove = document.querySelector("[data-action=remove]"); return [remove.textContent, remove.disabled]; })()`)).toEqual(["Remove worktree", false]);
+	// The sheet scrolls rather than squeezing its buttons.
+	expect(await phone!.evaluate(`document.querySelector("[data-action=remove]").getBoundingClientRect().height`)).toBe(48);
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=remove]");
+	await screen("workspace");
+});
+
+test.skipIf(browserPath === null)("Remove worktree waits while this phone has an edit there that is not saved: the sheet names the file, and Discard these edits drops it (issue 458)", async () => {
+	const page = await openSessions(BRANCH);
+	await page.tap(".tabs .tab:nth-child(3)");
+	await page.until(`document.querySelector("button[data-tree-path='README.md']")`, "the tree was read");
+	await page.tap("button[data-tree-path='README.md']");
+	await page.until(`document.querySelector(".file-edit")?.disabled === false`, "Edit could be pressed");
+	await page.tap(".file-edit");
+	await page.until(`document.querySelector(".cm-content .cm-line")`, "the editor opened");
+	await page.tap(".cm-content .cm-line");
+	await page.until(`document.activeElement?.classList.contains("cm-content")`, "the text has the keyboard");
+	await page.type("kept ");
+	await page.until(`document.querySelector("[data-label=edit-state]")?.textContent === "Unsaved edits"`, "the edit is not saved");
+	await page.tap("button[aria-label='Stop editing']");
+	await page.until(`document.querySelector("[data-label=draft]")`, "the phone kept the edit");
+	await page.tap("[data-screen=file] .back");
+	await screen("worktree");
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=done]");
+	await page.until(`document.querySelector("[data-action=remove]")`, "the preview showed");
+	expect(await text("[data-sheet=done] [data-blocker=sheet]")).toBe("This phone has edits in README.md that are not saved. Save or discard them first.");
+	expect(await phone!.evaluate(`document.querySelector("[data-action=remove]").disabled`)).toBe(true);
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=discard-edits]");
+	await page.until(`document.querySelector("[data-action=discard-edits]") === null && !document.querySelector("[data-action=remove]").disabled`, "the edit went and Remove worktree is on");
+	// Only the edit went: the sheet and its preview stay.
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet=done] [data-removals]") !== null`)).toBe(true);
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=remove]");
+	await screen("workspace");
 });
 
 /** Holds the demo's rebase open until `release` is called: its answer is a promise that waits. */
@@ -781,4 +817,137 @@ test.skipIf(browserPath === null)("the back gesture closes the close sheet and k
 	await noSheet();
 	expect(await sessionIds()).toEqual(kept);
 	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+});
+
+/** Whether the page is as tall as the window: it never scrolls, only panels inside it (docs/decision-window-never-scrolls.md). */
+const pageStaysWindowHeight = () => phone!.evaluate<boolean>(`document.documentElement.scrollHeight <= window.innerHeight`);
+const rowFor = (branch: string) => `button[data-path="${worktreeAt(branch).path}"]`;
+
+test.skipIf(browserPath === null)("Done from the Branch sheet shows Timber's preview with the keep choices and the command, a box asks again, and Remove worktree goes to Workspace with the row gone (issue 458)", async () => {
+	const page = await openSessions(BRANCH);
+	await openBranch(page, "worktree");
+	expect(await text("[data-action-row=done] .row-detail")).toBe("Remove this worktree through Timber");
+	await page.tap("[data-action-row=done]");
+	await sheetOpen("done");
+	await page.until(`document.querySelector("[data-removals]")`, "the preview showed");
+	expect(await text(".sheet-title")).toMatch(/^Done with /);
+	expect(await text("[data-commands=sheet]")).toBe(describeDoneApply(worktreeAt(BRANCH).path));
+	expect(await text("[data-commands=preview]")).toStartWith("timber __ide-done preview");
+	expect(await text("[data-note=review]")).toBe("The review stays on the remote for its author.");
+	const kinds = () => phone!.evaluate<string[]>(`[...document.querySelectorAll("[data-removal]")].map(item => item.dataset.removal)`);
+	expect(await kinds()).toContain("folder");
+	expect(await kinds()).toContain("local branch");
+	// The list scrolls inside the sheet, and the page keeps the window's height.
+	expect(await phone!.evaluate(`(() => { const list = getComputedStyle(document.querySelector(".removal-list")); return [list.position, list.overflowY]; })()`)).toEqual(["relative", "auto"]);
+	expect(await pageStaysWindowHeight()).toBe(true);
+	// A keep box asks for a new preview, which no longer lists the branch.
+	await page.tap("[data-switch=keep-branch] input");
+	await page.until(`document.querySelector("[data-removals]") && !document.querySelector("[data-removal='local branch']")`, "the new preview showed");
+	expect(await kinds()).toContain("folder");
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	// A press at once after the sheet drew is ignored; this one is later.
+	await page.tap("[data-action=remove]");
+	await screen("workspace");
+	await page.until(`!document.querySelector(${JSON.stringify(rowFor(BRANCH))})`, "the removed worktree's row went");
+	await noSheet();
+});
+
+test.skipIf(browserPath === null)("Done is not offered for the primary checkout, Cancel leaves the worktree where it is, and the back gesture closes the Done sheet (issue 458)", async () => {
+	const primary = timber.worktrees.find(worktree => worktree.primary)!;
+	const page = await openWorkspace();
+	await page.tap(`button[data-path="${primary.path}"]`);
+	await screen("worktree");
+	await openBranch(page, "worktree");
+	expect(await phone!.evaluate(`document.querySelector("[data-action-row=done]")`)).toBeNull();
+	await page.tap("[data-sheet=branch] [data-action=cancel]");
+	await noSheet();
+	await page.tap("[data-screen=worktree] .back");
+	await screen("workspace");
+	await page.tap(rowFor(BRANCH));
+	await screen("worktree");
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=done]");
+	await page.until(`document.querySelector("[data-removals]")`, "the preview showed");
+	const before = await historyLength();
+	await goBack();
+	await noSheet();
+	expect(await historyLength()).toBeLessThanOrEqual(before);
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+	await openBranch(page, "worktree");
+	await page.tap("[data-action-row=done]");
+	await page.until(`document.querySelector("[data-removals]")`, "the preview showed");
+	await page.tap("[data-sheet=done] [data-action=cancel]");
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+});
+
+test.skipIf(browserPath === null)("Discard on a Changes group lists the files and the command, arms on the first tap, and discards them on the second (issue 458)", async () => {
+	const page = await openSessions(BRANCH);
+	await page.tap("[role=tab]:nth-child(2)");
+	await page.until(`document.querySelector("[data-area]")`, "the changes showed");
+	expect(await phone!.evaluate(`document.querySelector("[data-area=conflicted] [data-discard]") === null`)).toBe(true);
+	const area = await phone!.evaluate<string | null>(`document.querySelector("[data-discard]")?.dataset.discard ?? null`);
+	expect(area).not.toBeNull();
+	const files = await phone!.evaluate<string[]>(`[...document.querySelectorAll("[data-area=${area}] [data-file-path]")].map(row => row.dataset.filePath)`);
+	await page.tap(`[data-discard=${area}]`);
+	await sheetOpen("discard");
+	expect(await text(".sheet-title")).toBe(`Discard ${files.length} ${area} ${files.length === 1 ? "file" : "files"}`);
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-lost-file]")].map(item => item.dataset.lostFile)`)).toEqual(files);
+	expect(await text("[data-commands=sheet]")).toMatch(/^git (restore|clean -f)/);
+	expect(await phone!.evaluate(`(() => { const list = getComputedStyle(document.querySelector(".removal-list")); return [list.position, list.overflowY]; })()`)).toEqual(["relative", "auto"]);
+	expect(await pageStaysWindowHeight()).toBe(true);
+	expect(await text("[data-action=discard]")).toBe("Discard");
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=discard]");
+	await page.until(`document.querySelector("[data-action=discard]")?.dataset.armed === "true"`, "the button armed");
+	expect(await text("[data-action=discard]")).toBe(`Discard ${files.length} ${files.length === 1 ? "file" : "files"}`);
+	expect(await text("[data-note=tap-again]")).toBe("Tap again to discard.");
+	// Nothing was discarded by the first tap.
+	expect(await phone!.evaluate(`document.querySelectorAll("[data-area=${area}] [data-file-path]").length`)).toBe(files.length);
+	// A tap in the first moments after the button armed is ignored, so a double tap cannot arm and fire.
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=discard]");
+	await noSheet();
+	await page.until(`document.querySelectorAll("[data-area=${area}] [data-file-path]").length === 0`, "the discarded files left the list");
+});
+
+test.skipIf(browserPath === null)("Done from an open terminal lands on Workspace, not on the terminal of the worktree that is gone, and Back does not bring it back (issue 458)", async () => {
+	const page = await openSessions(BRANCH);
+	await startFrom(page, "shell");
+	await screen("terminal");
+	await openBranch(page, "terminal");
+	await page.tap("[data-action-row=done]");
+	await page.until(`document.querySelector("[data-action=remove]")`, "the preview showed");
+	// The shell that was just started ends with the worktree, and the sheet says so.
+	expect(await text("[data-warning=sessions]")).toContain("session");
+	await Bun.sleep(RUN_GUARD_MS + 100);
+	await page.tap("[data-action=remove]");
+	await screen("workspace");
+	await page.until(`!document.querySelector(${JSON.stringify(rowFor(BRANCH))})`, "the removed worktree's row went");
+	expect(await phone!.evaluate(`[document.querySelector("[data-screen=terminal]"), document.querySelector("[data-screen=worktree]"), document.querySelector("[data-sheet]")]`)).toEqual([null, null, null]);
+});
+
+test.skipIf(browserPath === null)("at 390 and 320 wide each group's Discard is inside the screen, clear of the group's name, at least 44px, and the page does not scroll sideways (issue 458)", async () => {
+	const page = await openSessions(BRANCH);
+	await page.tap("[role=tab]:nth-child(2)");
+	await page.until(`document.querySelector("[data-discard]")`, "the Discard buttons showed");
+	for (const small of [false, true]) {
+		await page.turn("upright", small);
+		expect(await phone!.evaluate(`innerWidth`)).toBe(small ? 320 : 390);
+		const fits = await phone!.evaluate<{ size: number[]; gap: number; right: number; lines: boolean; sideways: number }[]>(`[...document.querySelectorAll(".group-head")].map(head => {
+			const range = document.createRange();
+			range.selectNodeContents(head.querySelector(".group-name"));
+			const name = range.getBoundingClientRect();
+			const button = head.querySelector("[data-discard]").getBoundingClientRect();
+			return { size: [button.width, button.height], gap: button.left - name.right, right: innerWidth - button.right, lines: name.height < 24, sideways: document.documentElement.scrollWidth - innerWidth };
+		})`);
+		expect(fits.length).toBeGreaterThan(0);
+		for (const fit of fits) {
+			expect(Math.min(...fit.size)).toBeGreaterThanOrEqual(44);
+			expect(fit.gap).toBeGreaterThanOrEqual(8);
+			expect(fit.right).toBeGreaterThanOrEqual(0);
+			expect(fit.lines).toBe(true);
+			expect(fit.sideways).toBeLessThanOrEqual(0);
+		}
+	}
 });

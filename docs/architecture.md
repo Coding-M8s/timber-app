@@ -6045,8 +6045,8 @@ run from `src/bun/arenas.ts`.
   window sends it back with the pick, so right before it ends a session and
   runs Timber the main process knows it again (`whyNot`): it stops when the
   phone is gone, its request has ended, or the attempts Timber lists then hold
-  unsaved text. It asks that again once the other attempts' sessions have
-  ended, and a refusal then names them. A pick made in the window carries none and is not stopped.
+  unsaved text. It asks that again right before Timber starts, once the other
+  attempts' sessions have ended, and a refusal then names them. A pick made in the window carries none and is not stopped.
   With no listener nothing runs. A window that does not answer in 10 minutes, or fails, is told as a
   pick whose result is unknown, never as one that did not run. A refusal says
   "Nothing was run" (`NOTHING_RUN`) only when nothing was done: once the
@@ -7503,6 +7503,14 @@ as untracked), or a folder entry such as an untracked nested repository
   runs it, as for staging: in the repository's turn, in a listed worktree,
   only when it is word for word the command shown, once, with
   `GIT_LITERAL_PATHSPECS=1`.
+- **Nothing that is not listed is cleared away.** `git restore` removes what
+  stands where it writes a file. So for each file that is put back where the
+  worktree has none (`filesPutBack`: listed as deleted or with another type, and a
+  staged rename's old path), `src/bun/put-back.ts` looks with `lstat`, from the
+  worktree down and never through a link. A folder there, or a file or a link in
+  the place of the file or of one of its folders, refuses the discard and is named.
+  Only what the list names as lost may go: the file with another type, such as a
+  link, or a renamed file that this discard names too.
 - **In the window.** Discard, Discard all, and Delete on a file open the
   Discard dialog (`DiscardFilesDialog` in
   `src/mainview/components/DiscardFilesDialog.tsx`), an `OperationDialog`
@@ -13140,6 +13148,20 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   fails is off in memory, whichever way it was being changed.
   Issue 914 adds the third, `repositories`, carried by `listHostFolders`,
   `addRepositoryFolder`, and `removeRepository`.
+  Issue 458 adds the fourth, `removal`, carried by `previewDone`, `applyDone`,
+  and `discardFiles`.
+- **Done and Discard (issue 458).** The handlers are the window's own Done
+  (`src/bun/done.ts`) and Discard (`src/bun/file-changes.ts`), wrapped by
+  `removalHandlers` (`src/bun/phone-removal.ts`). Each takes a `WhyNot`, asked
+  after everything that waits (the repository read again, its turn, the plan,
+  and the `shown` check) and right before Timber or Git starts: is the phone
+  still there (`ASKS_AGAIN` in the bridge), is `removal` still on, and does the
+  window hold unsaved text in that worktree. Sessions are closed only after
+  Timber said the worktree is removed, so a refusal has ended nothing. On the
+  page, `src/phone/use-done.ts` and `src/phone/use-discard-tap.ts` hold the
+  taps without React, and `src/phone/done-format.ts` and
+  `src/phone/discard-plan.ts` the words and requests, from the desktop's own
+  builders.
 - **Saving a file from a phone (issue 823).** The second permission, `edit`,
   is carried by `startFileSave`, `fileSavePart`, and `finishFileSave`, which
   the bridge answers itself through `PhoneFileSaves`
@@ -13162,8 +13184,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   a typed command, Terminal, each found agent with its icon, each saved
   multiplexer (`useSessionStarts` reads them with `listSessionStarts`), and,
   apart, Run setup; `startSession` sends one `openTerminal` for each. "Rebase",
-  "New branch from this one" (issue 820), and "Open pull request" are in the
-  Branch sheet (`BranchSheet`, rows from
+  "New branch from this one" (issue 820), "Open pull request", and "Done"
+  (issue 458) are in the Branch sheet (`BranchSheet`, rows from
   `branchSheetRows`), which the Worktree screen owns and draws over its own and
   the Terminal screen. Each group of sheets is one `useSheets`
   (`src/phone/use-sheets.ts`): one at a time, and `useBackCloses` lets the

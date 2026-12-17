@@ -11,6 +11,7 @@ import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderPara
 import type { AppCode } from "./offer";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
+import { readDoneApplyParams, readDonePreviewParams } from "./done-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
@@ -171,6 +172,16 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * setBotEnabled turns on only a bot the person approved on the desktop. The
  * window's other bot and Slack calls (listBots, approveBot, newBot, the
  * slack* calls) are not here.
+ *
+ * Issue 458 (Done and Discard): previewDone and applyDone are the window's own
+ * Done, in its two steps, and discardFiles its own Discard, each with the
+ * `removal` permission. previewDone takes a repository, a worktree's path, and
+ * the keep-branch and keep-ignored choices, with Timber's own base and the
+ * review kept (./done-params.ts); applyDone takes the id of a preview it was
+ * handed; discardFiles takes the request of stageFiles, with `shown`.
+ * previewDone changes nothing but is marked as a write on purpose: the bridge
+ * shares equal reads in flight, which would give two callers one single-use
+ * preview.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -269,6 +280,10 @@ export const PHONE_METHODS = {
 	closeTerminal: { kind: "engine", writes: true, params: sessionId },
 	rebaseWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readRebaseParams, params) },
 	createPullRequest: { kind: "engine", writes: true, params: (params: unknown) => checked(readPullRequestParams, params) },
+	// Issue 458: Done (a preview, then the removal it described) and Discard.
+	previewDone: { kind: "engine", writes: true, permission: "removal", params: (params: unknown) => checked(readDonePreviewParams, params) },
+	applyDone: { kind: "engine", writes: true, permission: "removal", params: (params: unknown) => checked(readDoneApplyParams, params) },
+	discardFiles: { kind: "engine", writes: true, permission: "removal", params: (params: unknown) => checked(readIndexWriteParams, params) },
 	// Issue 821: a new worktree from an issue (the trackers and issues the window's New worktree dialog reads) or from an existing branch.
 	readIssueTrackers: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
 	listIssues: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueListParams, params) },

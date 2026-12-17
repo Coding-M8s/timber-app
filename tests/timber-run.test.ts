@@ -60,6 +60,24 @@ describe("runTimberWithResultFile", () => {
 		expect(existsSync(dirname(resultFile))).toBe(false);
 	});
 
+	test("what stops a run is asked last, with everything made ready, and then Timber does not start and nothing is left behind (issue 458)", async () => {
+		const timber = standInResultTimber(root, `stand-in-${++count}`, { result: recordedResult.succeeded });
+		const ready: string[][] = [];
+		const request = { executable: timber.path, command: "done" as const, arguments: newArguments, input: { bytes: new TextEncoder().encode("{}"), shownAs: APPROVAL_FILE_PLACEHOLDER }, folder: repository, temporaryRoot: temporary };
+		const run = await runTimberWithResultFile({
+			...request,
+			whyNot: () => {
+				ready.push(readdirSync(temporary).flatMap(folder => readdirSync(join(temporary, folder))));
+				return "This phone is not connected.";
+			},
+		});
+		expect(ready).toEqual([["input.json"]]);
+		expect(run).toMatchObject({ stopped: "This phone is not connected.", result: { outcome: "failed", record: null } });
+		expect(() => timber.notes()).toThrow();
+		expect((await runTimberWithResultFile({ ...request, whyNot: () => null })).stopped).toBeUndefined();
+		expect(timber.notes().resultFileExisted).toBe(false);
+	});
+
 	// Skipped on Windows, which has no POSIX permission bits to check.
 	test.skipIf(process.platform === "win32")("the folder holding the result file is open to this user only", async () => {
 		const { notes } = await runNew({ result: recordedResult.succeeded });

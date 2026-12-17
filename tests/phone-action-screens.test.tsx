@@ -9,6 +9,7 @@ import type { ActionOutcome } from "../src/phone/action-plan";
 import { ActionOutcomeView, ActionSheet } from "../src/phone/screens/ActionSheet";
 import { PullRequestSheet, RebaseSheet, SetupSheet } from "../src/phone/screens/ActionSheets";
 import { ActionRows } from "../src/phone/screens/ActionRows";
+import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
 import { BranchSheet, useBranchSheet } from "../src/phone/screens/BranchSheet";
 import { CloseSheet } from "../src/phone/screens/CloseSheet";
 import { SessionRow } from "../src/phone/screens/WorktreeScreen";
@@ -34,6 +35,8 @@ const outcome = (rest: Partial<ActionOutcome>): ActionOutcome => ({ tone: "faile
 /** The start sheet's state, open on `sheet`, as the Sessions tab's plus leaves it. */
 const startSheet = (sheet: "start" | "setup" | null): ReturnType<typeof useStartSheet> => ({ sheet, open: ignore, close: ignore, choose: ignore, running: { current: false } });
 const drawStart = (sheet: "start" | "setup" | null, shown: Worktree = worktree) => renderToStaticMarkup(<StartSheets engine={engine} repository={repository} worktree={shown} sheet={startSheet(sheet)} onSession={ignore} onReload={ignore} />);
+
+const noDrafts = createFileDrafts(memoryDrafts());
 
 describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 	test("the start sheet has the command field with Run, Terminal, and Run setup apart, and nothing while closed", () => {
@@ -75,12 +78,12 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 		expect(renderToStaticMarkup(<BranchIcon />)).toContain('<circle cx="18" cy="6" r="3"></circle>');
 	});
 
-	test("the Branch sheet is drawn only while open, with Rebase, New branch, Open pull request and Cancel", () => {
-		const draw = (open: boolean, which: "branch" | "rebase" | "pull-request" = "branch") => {
+	test("the Branch sheet is drawn only while open, with Rebase, New branch, Open pull request, Done and Cancel", () => {
+		const draw = (open: boolean, which: "branch" | "rebase" | "pull-request" | "done" = "branch") => {
 			function Host() {
 				const branch = useBranchSheet();
 				if (open && branch.sheet === null) branch.choose(which);
-				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onNewBranch={ignore} onReload={ignore} />;
+				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onNewBranch={ignore} onReload={ignore} sessions={[]} permissions={null} drafts={noDrafts} connected={true} onRemoved={ignore} />;
 			}
 			return renderToStaticMarkup(<Host />);
 		};
@@ -91,9 +94,12 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 		expect(branch).toContain('data-action-row="rebase"');
 		expect(branch).toContain('data-action-row="new-branch"');
 		expect(branch).toContain('data-action-row="pull-request"');
+		expect(branch).toContain('data-action-row="done"');
+		expect(branch).toContain('class="row action-row danger-row"');
 		expect(branch).toContain('data-action="cancel"');
 		expect(draw(true, "rebase")).toContain('data-sheet="rebase"');
 		expect(draw(true, "pull-request")).toContain('data-sheet="pull-request"');
+		expect(draw(true, "done")).toContain('data-sheet="done"');
 	});
 });
 

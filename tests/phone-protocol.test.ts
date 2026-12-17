@@ -31,9 +31,11 @@ describe("the allowlist", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
 			"addRepositoryFolder",
 			"answerShown",
+			"applyDone",
 			"closeTerminal",
 			"commitStaged",
 			"createPullRequest",
+			"discardFiles",
 			"dropUpload",
 			"fetchNow",
 			"fetchStatuses",
@@ -66,6 +68,7 @@ describe("the allowlist", () => {
 			"openWorktree",
 			"pickArena",
 			"placeRepository",
+			"previewDone",
 			"readBotOverview",
 			"readChangedFile",
 			"readChopOptions",
@@ -118,9 +121,11 @@ describe("the allowlist", () => {
 		const writes = Object.entries(PHONE_METHODS).filter(([, method]) => method.writes).map(([name]) => name).sort();
 		expect(writes).toEqual([
 			"addRepositoryFolder",
+			"applyDone",
 			"closeTerminal",
 			"commitStaged",
 			"createPullRequest",
+			"discardFiles",
 			"dropUpload",
 			"fetchNow",
 			"fileSavePart",
@@ -133,6 +138,7 @@ describe("the allowlist", () => {
 			"openWorktree",
 			"pickArena",
 			"placeRepository",
+			"previewDone",
 			"rebaseWorktree",
 			"removeRepository",
 			"reorderRepositories",
@@ -155,6 +161,11 @@ describe("the allowlist", () => {
 			"widenTerminal",
 			"writeTerminal",
 		]);
+	});
+
+	test("Done and Discard, and only they, need the removal permission, and all three write (issue 458)", () => {
+		const needing = Object.entries(PHONE_METHODS).filter(([, method]) => "permission" in method && method.permission === "removal");
+		expect(needing.map(([name, method]) => [name, method.writes]).sort()).toEqual([["applyDone", true], ["discardFiles", true], ["previewDone", true]]);
 	});
 
 	test("nothing else is a phone method, not even what Object has", () => {

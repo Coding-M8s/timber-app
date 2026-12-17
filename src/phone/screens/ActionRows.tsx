@@ -8,13 +8,19 @@ import { Chevron } from "./parts";
  */
 export function ActionRows<Row extends ActionRow<string>>({ rows, busy, onChoose, icon }: { rows: readonly Row[]; busy: boolean; onChoose: (id: Row["id"]) => void; icon?: (row: Row) => ReactNode }) {
 	return rows.map(row => (
-		<button key={row.id} type="button" className="row action-row" data-action-row={row.id} disabled={busy || row.blocker !== null} onClick={() => onChoose(row.id)}>
+		<button key={row.id} type="button" className={row.danger === true ? "row action-row danger-row" : "row action-row"} data-action-row={row.id} disabled={busy || row.blocker !== null} onClick={() => onChoose(row.id)}>
 			{icon?.(row)}
 			<span className="row-text">
 				<span className="row-name">{row.label}</span>
-				{row.blocker !== null && <span className="row-detail">{row.blocker}</span>}
+				<RowDetail row={row} />
 			</span>
 			<Chevron />
 		</button>
 	));
+}
+
+/** Under a row's name: why it is off, or what it does when that is said. */
+function RowDetail({ row }: { row: ActionRow<string> }) {
+	const said = row.blocker ?? row.detail;
+	return said === undefined ? null : <span className="row-detail">{said}</span>;
 }

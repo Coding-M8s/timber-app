@@ -420,6 +420,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		closeTerminal: id => write("closeTerminal", id, timeoutMs) as ReturnType<PhoneEngine["closeTerminal"]>,
 		rebaseWorktree: request => write("rebaseWorktree", request) as ReturnType<PhoneEngine["rebaseWorktree"]>,
 		createPullRequest: request => write("createPullRequest", request) as ReturnType<PhoneEngine["createPullRequest"]>,
+		// Issue 458. A preview waits as the window's does (the main process stops a stuck one after 30 seconds). An apply runs scripts before deletion, so it waits as long as a Pull; no answer says it may have run.
+		previewDone: request => write("previewDone", request, 60_000) as ReturnType<PhoneEngine["previewDone"]>,
+		applyDone: request => write("applyDone", request) as ReturnType<PhoneEngine["applyDone"]>,
+		discardFiles: request => write("discardFiles", request) as ReturnType<PhoneEngine["discardFiles"]>,
 		listRepositoryGroups: () => call("listRepositoryGroups") as ReturnType<PhoneEngine["listRepositoryGroups"]>,
 		// `timber __app-pr` may take as long as a Changes read.
 		readPullRequests: path => call("readPullRequests", path, readTimeoutMs) as ReturnType<PhoneEngine["readPullRequests"]>,

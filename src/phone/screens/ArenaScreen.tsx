@@ -8,11 +8,11 @@ import { ARENA_BETA_NOTE, BETA, describeArenaHeader, groupArenaRows } from "../.
 import { StatusGlyph } from "../../mainview/components/StatusGlyph";
 import { seenIn } from "../../mainview/seen-status";
 import { TIME_TICK_MS, anyWorking, canKeep, inspectionProblem, offersKeep, timeTaken, type KeepOutcome } from "../arena-view";
-import type { FileDrafts } from "../file-drafts";
 import { sessionsIn } from "../phone-format";
 import { useArenaInspection } from "../use-arena-inspection";
 import { useKeep } from "../use-keep";
 import { useKeepPlace } from "../use-keep-place";
+import type { HeldDrafts } from "../use-held-edits";
 import { KeepSheet } from "./KeepSheet";
 import { Chevron, ConnectionStatus, SessionIcon, type Status } from "./parts";
 
@@ -26,7 +26,7 @@ export interface ArenaScreenProps {
 	/** The worktrees (`Worktree.id`) where an agent sleeps. */
 	sleeping: readonly string[];
 	/** The edits of files this phone keeps and has not saved (issue 823): Keep does not run while it would lose one. */
-	drafts: Pick<FileDrafts, "worktreesIn">;
+	drafts: HeldDrafts;
 	status: Status;
 	onBack: () => void;
 	/** Open an attempt's worktree; with a session, its Terminal screen. Back from there comes here. */
@@ -91,7 +91,7 @@ export function ArenaScreen(props: ArenaScreenProps) {
 				{left && <p className="empty" data-arena-gone="true">None of this arena's attempts are in the worktree list now.</p>}
 				{found !== null && <Attempts {...{ arena, tiles, inspection, now, status, onOpen, onCompare }} winner={winner} onKeep={keep.open} />}
 			</div>
-			{keep.shown !== null && <KeepSheet winner={keep.shown.winner} arena={arena} pick={keep.shown.pick} blocker={keep.shown.blocker} outcome={keep.outcome} running={keep.running} onKeep={keep.keep} onClose={keep.close} />}
+			{keep.shown !== null && <KeepSheet winner={keep.shown.winner} arena={arena} pick={keep.shown.pick} blocker={keep.shown.blocker} onDiscardEdits={keep.shown.onlyEdits ? keep.discardEdits : null} outcome={keep.outcome} running={keep.running} onKeep={keep.keep} onClose={keep.close} />}
 		</main>
 	);
 }

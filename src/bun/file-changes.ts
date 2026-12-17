@@ -10,8 +10,10 @@ import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared
 import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, writeRequestReadable } from "../shared/change-writes";
 import { type GenerateKind, MAX_GENERATE_LOG_BYTES, type WorktreePart, NO_COMMITS_AHEAD, commitGenerateBlocker, cutDiff } from "../shared/generate-text";
 import { type FinishOperationRequest, type FinishOperationResult, NO_EDITOR, NOT_FINISHED, NOT_RESOLVED, type OperationState, type ResolveConflictRequest, type ResolveConflictResult, planFinish, planResolve, resolveRequestReadable, settleFinish } from "../shared/conflicts";
-import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
+import { type DiscardRequest, type DiscardResult, discardPaths, filesPutBack } from "../shared/discard-files";
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
+import { putBackProblem } from "./put-back";
+import type { WhyNot } from "./repository-list";
 import type { ArenaBase } from "../shared/arenas";
 import type { Worktree } from "../shared/model";
 import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
@@ -70,7 +72,7 @@ export interface FileChanges {
 	listedFile(request: FileDiffRequest): Promise<ListedFile>;
 	stage(request: IndexWriteRequest): Promise<IndexWriteResult>;
 	unstage(request: IndexWriteRequest): Promise<IndexWriteResult>;
-	discard(request: DiscardRequest): Promise<DiscardResult>;
+	discard(request: DiscardRequest, whyNot?: WhyNot): Promise<DiscardResult>;
 	commit(request: CommitRequest): Promise<CommitResult>;
 	resolveConflict(request: ResolveConflictRequest): Promise<ResolveConflictResult>;
 	finishOperation(request: FinishOperationRequest): Promise<FinishOperationResult>;
@@ -498,18 +500,21 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		return planIndexWrite(action, request, read.listing);
 	}
 
-	/** The command that discards the files the window named, decided from what Git reports now (`planDiscard`). */
+	/** The command that discards the files the window named, decided from what Git reports now (`planDiscard`), unless something that is not named stands where a file goes back. */
 	async function discardPlan(request: DiscardRequest, worktree: string): Promise<GitWritePlan> {
 		const read = await changeListing(worktree);
 		if (!read.ok) return { ok: false, message: `${read.message} ${NOT_DISCARDED}` };
-		return planDiscard(request, read.listing);
+		const planned = planDiscard(request, read.listing);
+		if (!planned.ok) return planned;
+		const problem = await putBackProblem(worktree, filesPutBack(planned.files, read.listing.files), new Set(discardPaths(planned.files)));
+		return problem === null ? planned : { ok: false, message: problem };
 	}
 
-	async function discard(request: DiscardRequest): Promise<DiscardResult> {
+	async function discard(request: DiscardRequest, whyNot?: WhyNot): Promise<DiscardResult> {
 		if (!writeRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_DISCARDED}` };
 		const { repository, worktree, shown } = request;
 		if (!writes) return { outcome: "refused", message: `This app cannot discard changes. ${NOT_DISCARDED}` };
-		return writes.write({ repository, worktree, shown, consequence: NOT_DISCARDED, plan: listed => discardPlan(request, listed.path) });
+		return writes.write({ repository, worktree, shown, consequence: NOT_DISCARDED, whyNot, plan: listed => discardPlan(request, listed.path) });
 	}
 
 	async function writeIndex(action: IndexAction, request: IndexWriteRequest): Promise<IndexWriteResult> {

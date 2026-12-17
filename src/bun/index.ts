@@ -1043,7 +1043,7 @@ const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => 
 
 // Files with unsaved edits in a file tab, with review text and decisions not saved yet, as the window last said: each page says it as it starts, so a reload leaves nothing of the page before it. Quitting asks while there are any.
 let unsavedFiles = 0;
-// The folders of the worktrees those are in. A pick a phone asked for does not run while it would remove or move one.
+// The folders of the worktrees those are in. A pick, a Done, or a Discard a phone asked for does not run while it would remove, move, or change files in one.
 let unsavedWorktrees: readonly string[] = [];
 const quitGuard = createQuitGuard({
 	// Only the sessions that would end count: kept ones run on, so when only they run the app quits at once.
@@ -1658,6 +1658,11 @@ function startPhoneBridgeNow(): void {
 			pickArena: windowPick.pick,
 			readBotOverview: repository => core.readBotOverview(repository),
 			setBotEnabled: (repository, name, on, whyGone) => botSwitch.byPhone(repository, name, on, whyGone),
+			// Issue 458: the permission and the window's unsaved text are asked again right before Timber or Git runs.
+			done,
+			mayRemove: () => phonePairing.permissions().removal,
+			unsavedWorktrees: () => unsavedWorktrees,
+			changed: heard,
 		}),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {

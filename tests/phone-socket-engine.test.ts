@@ -92,8 +92,11 @@ const answers: Record<string, unknown> = {
 	addRepositoryFolder: { outcome: "missing", message: "none" },
 	removeRepository: { outcome: "removed" },
 	readBotOverview: { state: "listed", bots: [] }, setBotEnabled: { ok: true },
+	previewDone: { outcome: "failed", failure: { command: null, diagnostic: "none", output: null } },
+	applyDone: { outcome: "removed", review: null },
+	discardFiles: { outcome: "written", command: "git restore -- a.txt" },
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
-	readPermissions: { conflicts: false, edit: true, repositories: false },
+	readPermissions: { conflicts: false, edit: true, repositories: false, removal: true },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
 	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
 	watchWorktree: null,
@@ -289,12 +292,12 @@ describe("the page's Engine over the secure socket", () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		await engine.connect();
-		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true, repositories: false });
+		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true, repositories: false, removal: true });
 		const sent = answers.readPermissions;
 		try {
-			for (const answer of [{ conflicts: true, edit: true }, { conflicts: true, edit: "yes", repositories: false }, null]) {
+			for (const answer of [{ conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: "yes", repositories: false, removal: false }, null]) {
 				answers.readPermissions = answer;
-				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false, repositories: false });
+				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false, repositories: false, removal: false });
 			}
 		} finally {
 			answers.readPermissions = sent;
@@ -509,6 +512,27 @@ describe("the page's Engine over the secure socket", () => {
 		await slow.connect();
 		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.closeTerminal("s1"));
 		slow.close();
+	});
+
+	test("Done and Discard go over the socket as writes, a preview waiting 60 seconds, the others waiting writeTimeoutMs, and an apply with no answer says it may have run (issue 458)", async () => {
+		const request = { repository: "/r", path: "/w", options: { keepBranch: false, keepIgnored: true, base: null, review: "keep" } } as const;
+		const apply = { repository: "/r", path: "/w", preview: "p1" };
+		const discard = { repository: "/r", worktree: "/w", files: [{ area: "unstaged" as const, path: "a.txt", previousPath: null }], shown: ["restore", "--", "a.txt"] };
+		const fake = fakeDesktop("pair", desktop, true);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		asked.length = 0;
+		const preview = engine.previewDone(request);
+		expect(clockOf(engine).waits()).toEqual([60_000]);
+		await until(() => fake.held.length === 1);
+		fake.release();
+		expect(await preview).toMatchObject({ outcome: "failed" });
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.applyDone(apply))).toEqual({ outcome: "removed", review: null });
+		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.discardFiles(discard))).toMatchObject({ outcome: "written" });
+		expect(asked).toEqual([request, apply, discard]);
+		await failsAtLimit(engine, fake, 2000, writeUnknown("Timber did not answer in time."), () => engine.applyDone(apply));
+		await failsAtLimit(engine, fake, 2000, writeUnknown("Timber did not answer in time."), () => engine.discardFiles(discard));
+		engine.close();
 	});
 
 	test("the issue reads and the branch list, and opening a branch as a write that says it may still have run, each send what it carries (issue 821)", async () => {
@@ -1028,11 +1052,11 @@ describe("the events of issue 867 and the watchdog", () => {
 		const { engine, tell } = await liveConnected();
 		const heard: unknown[] = [];
 		engine.onPermissionsChanged(permissions => heard.push(permissions));
-		tell({ event: "permissionsChanged", data: { conflicts: true, edit: false, repositories: true, other: true } });
-		tell({ event: "permissionsChanged", data: { conflicts: false, edit: true, repositories: false } });
-		for (const data of [{ conflicts: "yes", edit: true, repositories: true }, { conflicts: true, edit: true }, { conflicts: true, edit: 1, repositories: true }, {}, null]) tell({ event: "permissionsChanged", data });
+		tell({ event: "permissionsChanged", data: { conflicts: true, edit: false, repositories: true, removal: false, other: true } });
+		tell({ event: "permissionsChanged", data: { conflicts: false, edit: true, repositories: false, removal: true } });
+		for (const data of [{ conflicts: "yes", edit: true, repositories: true, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, removal: 1 }, {}, null]) tell({ event: "permissionsChanged", data });
 		await engine.listTerminals();
-		expect(heard).toEqual([{ conflicts: true, edit: false, repositories: true }, { conflicts: false, edit: true, repositories: false }]);
+		expect(heard).toEqual([{ conflicts: true, edit: false, repositories: true, removal: false }, { conflicts: false, edit: true, repositories: false, removal: true }]);
 		engine.close();
 	});
 
