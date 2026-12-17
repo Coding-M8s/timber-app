@@ -9335,7 +9335,9 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
       from the recipe's own words and a UUID among the program's arguments
       (`codex resume <uuid>`, `claude --resume <uuid>`); else by the search
       at quit (Codex, Cursor CLI, and Grok Build), only when it is the only
-      session of that agent in its worktree and folder, no session of that
+      session of that agent in its worktree and folder (for Codex, several
+      there may be told apart by when each started, see
+      [going back to a conversation](#going-back-to-a-conversation)), no session of that
       agent the app started ended there since it started, its arguments
       leave room for the words that go back, by the rule the start follows
       (`startsAsTyped`: no subcommand, prompt, pick, or group of short
@@ -11043,30 +11045,75 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   keeps no id for going back to its conversation.
 - **Codex** has no such flag, so its id is read at quit from its own files:
   the newest session file whose first line has the worktree's folder as
-  `cwd`, `source` `"cli"`, no `parent_thread_id`, and a start at or after
-  the session's own start, less two seconds, in the Codex home folder the
-  session started with. The newest wins, so a `/new`
-  inside Codex is followed. Only day folders from the day before the
-  session started on are opened, at most 1 MiB of a first line is read,
-  newest file first, and the search of all worktrees together stops after
-  300 ms with what it has, after the Claude Code checks. It is made only
-  for a worktree with exactly one running Codex session with that home
-  folder, and none of the app's other Codex sessions there, whatever their
-  home folder, ended after that one started, less the two seconds. Every
-  session that runs Codex counts, picked or by its executable `codex`, also one
-  started as typed, from a workflow, or for an arena attempt: otherwise nothing
-  tells their conversations apart (open A, open B, close B, quit would
-  give A the conversation of B), so it keeps the id it was opened with, or
-  starts fresh. The same holds for Cursor CLI, counted apart from Codex.
-  When the last session of each agent of the registry ended in each
-  worktree is kept in memory (`endedAgents` in `src/bun/terminals.ts`). An
-  id is never given to two sessions, and the searches of Codex and Cursor
-  share the 300 ms. What was seen on this machine: an interactive
-  Codex has `source` `"cli"`; `codex exec` runs have `"exec"`, the editor
-  extension `"vscode"`, and a subagent an object with a parent, so none of
-  those is taken for the terminal's session. A Codex session file with
-  only its first line, from a Codex that was never spoken to, shows that
-  the file is written when Codex starts.
+  `cwd`, the source of the interactive terminal, no `parent_thread_id`,
+  and a start at or after the session's own start, less two seconds, in
+  the Codex home folder the session started with. The interactive
+  terminal writes `source` `"cli"`, or `"vscode"` with `originator`
+  `"codex-tui"` (`isTerminalSource` in `src/bun/agent-conversations.ts`);
+  the editor and the desktop app write `"vscode"` with another
+  `originator` (`"Codex Desktop"`, or `"Claude Code"` for Codex's plugin
+  there), `codex exec` runs `"exec"`, and a subagent an object with a
+  parent, so none of those is taken for the terminal's session (issue
+  952). Seen on Linux: `"cli"` from Codex 0.144.6 to 0.169.0, and
+  `"vscode"` with `"codex-tui"` in 0.159.0, 0.174.0, and 0.177.4. The newest
+  wins, so a `/new` inside Codex is followed. Only day folders from the
+  day before the session started on are opened, at most 1 MiB of a first
+  line is read, newest file first, and the search of all worktrees
+  together stops after 300 ms with what it has, after the Claude Code
+  checks (50 ms in a save while the app runs, so a slow search may find
+  only at quit). This search is made only for a worktree with exactly one
+  running Codex session with that home folder, and none of the app's
+  other Codex sessions there, whatever their home folder, ended after
+  that one started, less the two seconds. Every session that runs Codex
+  counts, picked or by its executable `codex`, also one started as typed,
+  from a workflow, or for an arena attempt: otherwise the newest file
+  would not tell their conversations apart (open A, open B, close B, quit
+  would give A the conversation of B). The same holds for Cursor CLI,
+  counted apart from Codex. When the last session of each agent of the
+  registry ended in each worktree is kept in memory (`endedAgents` in
+  `src/bun/terminals.ts`). An id is never given to two sessions, and the
+  searches of Codex and Cursor share the 300 ms.
+- **Several Codex sessions in one worktree** with the same home folder
+  (issue 952) are told apart by when each started, since nothing in
+  Codex's files names the terminal a conversation belongs to: a Codex
+  terminal talks to a shared `codex app-server` process, one for each home
+  folder, which writes and holds every terminal's session files, and its
+  `thread-writer-locks` outlive a `/new`. Every session file that fits
+  the rules above and began in the worktree's folder from the earliest
+  session's start, less two seconds, is listed (`listCodexConversations`),
+  and the list is used only when it is whole within the time left, has as
+  many conversations as there are sessions, each began in exactly one
+  session's window (from two seconds before its start to 30 seconds
+  after), and each window holds exactly one (`matchByStart` in
+  `src/bun/conversation-matching.ts`). A conversation never begins before
+  its Codex started, so when every session has exactly one conversation,
+  the only pairing that fits is the true one.
+  Codex 0.177.4 begins a conversation when its prompt is up, after any
+  question about trusting the folder or an update, and writes its file
+  only at the first message, with that start in it. The group is told
+  apart only when each of its sessions was started as Codex's own row
+  or typed into a Terminal chip with no conversation picked, runs in the
+  same folder, and has no known conversation (one it was opened with, or
+  one in its arguments): one that went back to a conversation could have
+  begun a new one with `/new` in another's window. None of the app's Codex
+  sessions may have ended there since the earliest start. Otherwise, or
+  when two started within 30 seconds of each other, when one never got a
+  message, or when one began another conversation since, none of the
+  group is given one: each keeps the id it was opened with, or starts
+  fresh, and a typed one comes back as a shell. This is checked again at
+  every save, so after a `/new` in one of them the others lose theirs
+  too. After one of a told-apart group is put to sleep or closed, it
+  counts as a session that ended there, so the others are saved with no
+  conversation from then on. A Codex the app never saw, run outside it in
+  that folder, is not counted, as for a single session. Not done for
+  Cursor CLI, whose chat counts only once it has a message.
+  One case is wrong and cannot be seen, a known gap of this rule: one
+  Codex of the group never got a message, so it has no conversation file,
+  and another began a new conversation (`/new`) inside its window, within
+  30 seconds of its start. The counts and windows fit, and the one with no
+  message comes back in the other's new conversation, which the other
+  then does not; the other comes back in its older one. Nothing in
+  Codex's files tells the two apart: no file names its terminal.
 - **A custom agent** starts as typed and fresh, and says so when a
   conversation was asked for.
 - **An agent typed into a Terminal chip** comes back only in its own

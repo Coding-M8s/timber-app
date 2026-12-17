@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findCodexConversation, findCursorConversation } from "../src/bun/agent-conversations";
+import { findCodexConversation, findCursorConversation, listCodexConversations } from "../src/bun/agent-conversations";
 import { SESSIONS_FILE_LIMIT, createSessionLayout, endedKey, sessionsFilePath, type SessionLayoutDependencies } from "../src/bun/session-layout";
 import type { RunningSession } from "../src/bun/terminals";
 import type { AgentSetting } from "../src/shared/agent";
@@ -15,6 +15,7 @@ import type { ForegroundProcess } from "../src/shared/typed-agent";
 const CLAUDE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
 const CODEX = "01a17995-a303-7160-8d6d-d7587e0d5d50";
 const FOUND = "01a17995-a303-7160-8d6d-d7587e0d5d51";
+const THIRD = "01a17995-a303-7160-8d6d-d7587e0d5d52";
 
 let root: string;
 let file: string;
@@ -570,6 +571,102 @@ describe("conversations checked at quit", () => {
 		expect((await reopened())?.worktrees.w1!.sessions[0]).toEqual({ kind: "agent", agent: "Cursor CLI", conversation: FOUND });
 	});
 
+	describe("two or more Codex sessions in one worktree and folder, told apart by when each started (issue 952)", () => {
+		const MINUTE = 60_000;
+		/** The `list` dependency over these conversations, as the real one filters them, noting each search. */
+		const listing = (conversations: { id: string; startedAt: number }[], asked: { since: number; folder: string; cwd: string }[] = []): NonNullable<SessionLayoutDependencies["list"]> => (_store, options) => {
+			asked.push({ since: options.since, folder: options.folder, cwd: options.cwd });
+			return conversations.filter(conversation => conversation.startedAt >= options.since && !options.taken.has(conversation.id));
+		};
+		const conversationsOf = async () => (await reopened())?.worktrees.w1!.sessions.map(saved => (saved as { conversation?: string }).conversation ?? null);
+
+		for (const [name, folder] of [["the default Codex home", "home/a/.codex"], ["another CODEX_HOME", "cfg/codex-work"]] as const) {
+			test(`with real current Codex files in ${name}, each comes back in its own`, async () => {
+				// Each session's folder is the one its Codex started with (`RunningSession.conversationFolder`), and the real list reads it.
+				const home = join(root, folder);
+				const write = (id: string, at: number) => {
+					const day = new Date(at);
+					const dayFolder = join(home, "sessions", String(day.getFullYear()), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0"));
+					mkdirSync(dayFolder, { recursive: true });
+					const payload = { id, session_id: id, cwd: "/r/w1", source: "vscode", originator: "codex-tui", cli_version: "0.177.4", thread_source: "user", timestamp: new Date(at).toISOString() };
+					writeFileSync(join(dayFolder, `rollout-${at}-${id}.jsonl`), `${JSON.stringify({ type: "session_meta", payload })}\n`);
+				};
+				const start = Date.UTC(2026, 11, 17, 12, 0, 0);
+				write(CODEX, start + 5_000);
+				write(FOUND, start + 2 * MINUTE + 8_000);
+				live = [codex("A", "w1", { startedAt: start, conversationFolder: home }), codex("B", "w1", { startedAt: start + 2 * MINUTE, conversationFolder: home })];
+				layout({ list: (_store, options) => listCodexConversations(options), find: () => { throw new Error("a group is not searched one by one"); } }).save();
+				expect(await conversationsOf()).toEqual([CODEX, FOUND]);
+			});
+		}
+
+		test("the search starts at the earliest start, in the group's folder and worktree", () => {
+			const asked: { since: number; folder: string; cwd: string }[] = [];
+			live = [codex("A", "w1", { startedAt: 5 * MINUTE }), codex("B", "w1", { startedAt: MINUTE })];
+			layout({ list: listing([], asked) }).save();
+			expect(asked).toEqual([{ since: MINUTE - 2_000, folder: "/home/a/.codex", cwd: "/r/w1" }]);
+		});
+
+		test("three are told apart", async () => {
+			live = [codex("A", "w1", { startedAt: MINUTE }), codex("B", "w1", { startedAt: 3 * MINUTE }), codex("C", "w1", { startedAt: 5 * MINUTE })];
+			layout({ list: listing([{ id: THIRD, startedAt: 5 * MINUTE + 1_000 }, { id: CODEX, startedAt: MINUTE + 1_000 }, { id: FOUND, startedAt: 3 * MINUTE + 29_000 }]) }).save();
+			expect(await conversationsOf()).toEqual([CODEX, FOUND, THIRD]);
+		});
+
+		test("two started within the window of each other cannot be told apart", async () => {
+			live = [codex("A", "w1", { startedAt: MINUTE }), codex("B", "w1", { startedAt: MINUTE + 10_000 })];
+			layout({ list: listing([{ id: CODEX, startedAt: MINUTE + 13_000 }, { id: FOUND, startedAt: MINUTE + 15_000 }]) }).save();
+			expect(await conversationsOf()).toEqual([null, null]);
+		});
+
+		test("one that went to a new conversation, or never got a message, gives none to either", async () => {
+			live = [codex("A", "w1", { startedAt: MINUTE }), codex("B", "w1", { startedAt: 3 * MINUTE })];
+			layout({ list: listing([{ id: CODEX, startedAt: MINUTE + 1_000 }, { id: FOUND, startedAt: 3 * MINUTE + 1_000 }, { id: THIRD, startedAt: 9 * MINUTE }]) }).save();
+			expect(await conversationsOf()).toEqual([null, null]);
+			layout({ list: listing([{ id: FOUND, startedAt: 3 * MINUTE + 1_000 }]) }).save();
+			expect(await conversationsOf()).toEqual([null, null]);
+		});
+
+		test("a session with a known conversation, whose /new could fall in another's window, stops the group: it keeps its own and the others get none", async () => {
+			// K came back in CODEX; A waits at Codex's update prompt; K's /new at 10 s would fit A's window.
+			live = [codex("K", "w1", { startedAt: 0, conversation: CODEX }), codex("A", "w1", { startedAt: 0 }), codex("B", "w1", { startedAt: MINUTE })];
+			const asked: { since: number; folder: string; cwd: string }[] = [];
+			layout({ list: listing([{ id: THIRD, startedAt: 10_000 }, { id: FOUND, startedAt: MINUTE + 5_000 }], asked) }).save();
+			expect(asked).toEqual([]);
+			expect(await conversationsOf()).toEqual([CODEX, null, null]);
+		});
+
+		test("a session of the agent that ended there since the earliest start stops the group", async () => {
+			live = [codex("A", "w1", { startedAt: MINUTE }), codex("B", "w1", { startedAt: 3 * MINUTE })];
+			const asked: { since: number; folder: string; cwd: string }[] = [];
+			const conversations = [{ id: CODEX, startedAt: MINUTE + 1_000 }, { id: FOUND, startedAt: 3 * MINUTE + 1_000 }];
+			layout({ endedAgents: () => new Map([[endedKey("codex", "w1"), 2 * MINUTE]]), list: listing(conversations, asked) }).save();
+			expect(asked).toEqual([]);
+			expect(await conversationsOf()).toEqual([null, null]);
+			// One that ended before the earliest start does not.
+			layout({ endedAgents: () => new Map([[endedKey("codex", "w1"), MINUTE - 5_000]]), list: listing(conversations) }).save();
+			expect(await conversationsOf()).toEqual([CODEX, FOUND]);
+		});
+
+		test("a session not started as Codex's own row, a list that ran out of time, or one that throws gives none", async () => {
+			const conversations = [{ id: CODEX, startedAt: MINUTE + 1_000 }, { id: FOUND, startedAt: 3 * MINUTE + 1_000 }];
+			live = [codex("A", "w1", { startedAt: MINUTE }), codex("B", "w1", { startedAt: 3 * MINUTE, resumable: null })];
+			layout({ list: listing(conversations) }).save();
+			expect(await conversationsOf()).toEqual([null, null]);
+			live = [codex("A", "w1", { startedAt: MINUTE }), codex("B", "w1", { startedAt: 3 * MINUTE })];
+			layout({ list: () => null }).save();
+			expect(await conversationsOf()).toEqual([null, null]);
+			layout({ list: () => { throw new Error("no"); } }).save();
+			expect(await conversationsOf()).toEqual([null, null]);
+		});
+
+		test("a matched session can be put to sleep, with its conversation", () => {
+			live = [codex("A", "w1", { startedAt: MINUTE }), codex("B", "w1", { startedAt: 3 * MINUTE })];
+			const sleepy = layout({ list: listing([{ id: CODEX, startedAt: MINUTE + 1_000 }, { id: FOUND, startedAt: 3 * MINUTE + 1_000 }]) });
+			expect(sleepy.sleepable(["A", "B"])).toEqual({ A: null, B: null });
+		});
+	});
+
 	test("a Claude Code check that throws keeps the id", async () => {
 		live = [claude("1", "w1")];
 		layout({ exists: () => { throw new Error("no"); } }).save();
@@ -716,6 +813,52 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 		typedLayout({ 100: [program(101, ["codex"])], 200: [program(201, ["codex"])] }, { findTyped: () => (found.push({} as never), FOUND) }).save();
 		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "terminal" }]);
 		expect(found).toEqual([]);
+	});
+
+	describe("several Codex in one worktree, told apart by when each started (issue 952)", () => {
+		const MINUTE = 60_000;
+		const listing = (conversations: { id: string; startedAt: number }[]): NonNullable<SessionLayoutDependencies["list"]> => (_store, options) =>
+			conversations.filter(conversation => conversation.startedAt >= options.since && !options.taken.has(conversation.id));
+
+		test("two typed Codex started apart each come back in their own", async () => {
+			live = [shell("1", 100), shell("2", 200)];
+			typedLayout({ 100: [program(101, ["codex"], { startedAt: MINUTE })], 200: [program(201, ["codex"], { startedAt: 3 * MINUTE })] }, {
+				list: listing([{ id: FOUND, startedAt: 3 * MINUTE + 4_000 }, { id: CODEX, startedAt: MINUTE + 4_000 }]),
+				findTyped: () => (found.push({} as never), THIRD),
+			}).save();
+			expect((await saved())?.w1!.sessions).toEqual([typed("codex", CODEX), typed("codex", FOUND)]);
+			expect(found).toEqual([]);
+		});
+
+		test("a typed Codex and one the app started are told apart too", async () => {
+			live = [shell("1", 100), codex("2", "w1", { startedAt: 3 * MINUTE, conversationFolder: `${HOME}/.codex` })];
+			typedLayout({ 100: [program(101, ["codex"], { startedAt: MINUTE })] }, { list: listing([{ id: CODEX, startedAt: MINUTE + 4_000 }, { id: FOUND, startedAt: 3 * MINUTE + 4_000 }]) }).save();
+			expect((await saved())?.w1!.sessions).toEqual([typed("codex", CODEX), { kind: "agent", agent: "Codex", conversation: FOUND }]);
+		});
+
+		test("a typed Codex that went back to a conversation, or in another folder of the worktree, gives none to either", async () => {
+			const conversations = [{ id: CODEX, startedAt: MINUTE + 4_000 }, { id: FOUND, startedAt: 3 * MINUTE + 4_000 }];
+			live = [shell("1", 100), shell("2", 200)];
+			typedLayout({ 100: [program(101, ["codex"], { startedAt: MINUTE })], 200: [program(201, ["codex", "resume", THIRD], { startedAt: 3 * MINUTE })] }, { list: listing(conversations) }).save();
+			expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, typed("codex", THIRD)]);
+			typedLayout({ 100: [program(101, ["codex"], { startedAt: MINUTE })], 200: [program(201, ["codex", "resume", "--last"], { startedAt: 3 * MINUTE })] }, { list: listing(conversations) }).save();
+			expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "terminal" }]);
+		});
+
+		test("a typed Codex and one the app started in another folder of the worktree give none to either", async () => {
+			live = [shell("1", 100), codex("2", "w1", { startedAt: 3 * MINUTE, conversationFolder: `${HOME}/.codex` })];
+			typedLayout({ 100: [program(101, ["codex"], { startedAt: MINUTE, cwd: "/r/w1/src" })] }, { list: listing([{ id: CODEX, startedAt: MINUTE + 4_000 }, { id: FOUND, startedAt: 3 * MINUTE + 4_000 }]) }).save();
+			expect((await saved())?.w1!.sessions[1]).toEqual({ kind: "agent", agent: "Codex" });
+		});
+
+		test("a conversation that is not there is not given", async () => {
+			live = [shell("1", 100), shell("2", 200)];
+			typedLayout({ 100: [program(101, ["codex"], { startedAt: MINUTE })], 200: [program(201, ["codex"], { startedAt: 3 * MINUTE })] }, {
+				list: listing([{ id: CODEX, startedAt: MINUTE + 4_000 }, { id: FOUND, startedAt: 3 * MINUTE + 4_000 }]),
+				exists: (_store, id) => id !== FOUND,
+			}).save();
+			expect((await saved())?.w1!.sessions).toEqual([typed("codex", CODEX), { kind: "terminal" }]);
+		});
 	});
 
 	test("a typed Codex beside a Codex the app started is not alone, so it is a terminal", async () => {

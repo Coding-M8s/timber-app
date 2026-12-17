@@ -3,6 +3,7 @@ import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, real
 import { isAbsolute, join, resolve } from "node:path";
 import { type AgentResume, type ConversationStore, agentById } from "../shared/agent-registry";
 import { isConversationId } from "../shared/saved-sessions";
+import type { Started } from "./conversation-matching";
 
 /**
  * Where the agents of the registry keep their own conversations (Claude
@@ -191,6 +192,18 @@ function localDay(time: number): string {
 
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
 
+/**
+ * Whether a Codex session file's `source` and `originator` are those of the
+ * interactive terminal. Codex terminals write `source` "cli" (seen from
+ * 0.144.6 to 0.169.0 on Linux), or "vscode" (seen in 0.159.0, 0.174.0, and
+ * 0.177.4), as the editor and desktop apps do, since the terminal talks to a shared app server; then
+ * only its `originator` "codex-tui" tells it apart from them ("Codex
+ * Desktop" and others).
+ */
+function isTerminalSource(source: unknown, originator: unknown): boolean {
+	return source === "cli" || (source === "vscode" && originator === "codex-tui");
+}
+
 /** What a Codex session file's first line says about it, when it is an interactive conversation of its own. */
 function interactiveConversation(line: string): { id: string; cwd: string; startedAt: number } | null {
 	let data: unknown;
@@ -202,9 +215,9 @@ function interactiveConversation(line: string): { id: string; cwd: string; start
 	if (typeof data !== "object" || data === null) return null;
 	const { type, payload } = data as { type?: unknown; payload?: unknown };
 	if (type !== "session_meta" || typeof payload !== "object" || payload === null) return null;
-	const { id, cwd, timestamp, source, parent_thread_id: parent } = payload as Record<string, unknown>;
-	// "cli" is the interactive terminal. A subagent's source is an object and it has a parent; `exec` and editor runs are not a terminal's.
-	if (source !== "cli" || (parent !== undefined && parent !== null)) return null;
+	const { id, cwd, timestamp, source, originator, parent_thread_id: parent } = payload as Record<string, unknown>;
+	// A subagent's source is an object and it has a parent; `exec` and editor runs are not a terminal's.
+	if (!isTerminalSource(source, originator) || (parent !== undefined && parent !== null)) return null;
 	if (!isConversationId(id) || typeof cwd !== "string" || typeof timestamp !== "string") return null;
 	const startedAt = Date.parse(timestamp);
 	return Number.isFinite(startedAt) ? { id, cwd, startedAt } : null;
@@ -213,24 +226,43 @@ function interactiveConversation(line: string): { id: string; cwd: string; start
 /**
  * The newest interactive Codex conversation started in `cwd` at or after
  * `since` (ms): a session file whose first line is of type session_meta,
- * with that cwd, the source of the interactive terminal (`cli`), no parent
- * thread, and an id that is a UUID and not in `taken`. Only files in day
+ * with that cwd, the source of the interactive terminal (`isTerminalSource`),
+ * no parent thread, and an id that is a UUID and not in `taken`. Only files in day
  * folders from the day before `since` on are opened. Stops, with what it
  * has, once `budget` ms passed. Null when none.
  */
 export function findCodexConversation(options: ConversationSearch): string | null {
+	const { fits, whole } = scanCodex(options);
+	// Out of time: what was found so far, except for a search that must see every rival.
+	if (!whole) return options.unique ? null : newestOf(fits, false);
+	return newestOf(fits, options.unique);
+}
+
+/**
+ * Every interactive Codex conversation started in `cwd` at or after
+ * `since` (ms), and at or before `until` when given, with an id not in
+ * `taken`, by the same rules as `findCodexConversation`, with its start.
+ * Null when `budget` ms ran out before every file was read, so a caller
+ * that must see them all never gets a part.
+ */
+export function listCodexConversations(options: ConversationSearch): Started[] | null {
+	const { fits, whole } = scanCodex(options);
+	return whole ? fits.map(({ id, time }) => ({ id, startedAt: time })) : null;
+}
+
+/** The Codex conversations that fit a search, newest file first, and whether every file was read before `budget` ms ran out. */
+function scanCodex(options: ConversationSearch): { fits: Fit[]; whole: boolean } {
 	const { folder: homeFolder, since, budget = 150, now = Date.now } = options;
 	const started = now();
 	const late = () => now() - started >= budget;
-	if (late()) return null;
 	const fits: Fit[] = [];
+	if (late()) return { fits, whole: false };
 	for (const file of codexFiles(homeFolder, localDay(since - DAY_MILLISECONDS))) {
-		// Out of time: what was found so far, except for a search that must see every rival.
-		if (late()) return options.unique ? null : newestOf(fits, false);
+		if (late()) return { fits, whole: false };
 		const found = codexFit(file, options);
 		if (found !== null) fits.push(found);
 	}
-	return newestOf(fits, options.unique);
+	return { fits, whole: true };
 }
 
 /** A Codex session file's conversation, when it fits the search. */
@@ -490,6 +522,11 @@ export const conversationFinders: Partial<Record<ConversationStore, (options: Co
 export const typedConversationFinders: Partial<Record<ConversationStore, (options: ConversationSearch) => string | null>> = {
 	...conversationFinders,
 	"grok-sessions": findGrokConversation,
+};
+
+/** Every conversation that fits a search, with its start, for each layout whose sessions of one worktree are told apart by when they started (see ./conversation-matching.ts). */
+export const conversationLists: Partial<Record<ConversationStore, (options: ConversationSearch) => Started[] | null>> = {
+	"codex-sessions": listCodexConversations,
 };
 
 /** The exact lookup of a running process's conversation, for each layout that has one. */
