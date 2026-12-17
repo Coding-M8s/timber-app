@@ -1,0 +1,155 @@
+/* The workspace (issue 9): the selected worktree's header, its title line (issue 245), and its tabs. */
+
+.workspace {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--bg-main);
+}
+
+.workspace-header {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 18px 6px;
+}
+
+.workspace-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workspace-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 12px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+/* The worktree's tabs, and at the row's end what goes with the tab that shows, such as the diff's Unified | Split switch. */
+.tabs-row {
+	container-type: inline-size;
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 8px;
+	padding-right: 8px;
+	border-bottom: 1px solid var(--line);
+}
+
+/*
+ * Where the row is too narrow for the tabs and what follows them, that wraps
+ * under the tabs. Then the file names shrink, and last the tabs wrap. Clip
+ * rather than hidden: hidden also cuts the line under the selected tab, and
+ * lets a focused tab scroll the rest away.
+ */
+.tabs {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 2px;
+	padding: 0 8px;
+	overflow-x: clip;
+}
+
+.tab {
+	flex: none;
+	position: relative;
+	height: 34px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-3);
+	font-size: 12.5px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.tab:hover,
+.tab.selected {
+	color: var(--text);
+}
+
+/* The line under the tab that shows. */
+.tab.selected::after {
+	content: "";
+	position: absolute;
+	left: 10px;
+	right: 10px;
+	bottom: -1px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--text);
+}
+
+.tab:focus-visible,
+.tabpanel:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+/*
+ * The workspace header's title line (issue 245): the name, a quiet label for
+ * a primary checkout or a removal, and one action bar at the end. The name
+ * shortens first; the label and the actions keep their place.
+ */
+.workspace-title-line {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	min-height: 30px;
+}
+
+.workspace-title-line .workspace-title {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.workspace-kind {
+	flex: none;
+	padding: 1px 6px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font-size: 11px;
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+.workspace-actions {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+}
+
+.workspace-actions .button {
+	margin-top: 0;
+	white-space: nowrap;
+}
+
+/* The Workspace tab's panel: the sessions, or a file or diff tab, fill it. */
+.workspace-panel {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--bg-pane);
+}
+
+.workspace-pull {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 0 8px;
+}

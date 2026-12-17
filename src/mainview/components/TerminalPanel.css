@@ -1,0 +1,420 @@
+/*
+ * Terminal sessions: any number per worktree, in the Workspace tab, one chip
+ * each, and the "+" menu that starts them. FieldMenu, AssigneeMenu,
+ * WorkingAgents, SidePanelStates, and WorktreeMenu draw their menus with the
+ * "+" menu's session-menu classes. xterm.js's own parts are restyled in
+ * terminal-xterm.css, outside the layers.
+ */
+
+/* On a chip, the icon takes the place of the agent's star, with the same outline in a quiet line color. */
+.session-kind.branded {
+	display: inline-flex;
+	padding: 1px;
+	border: 1px solid var(--line-raised);
+	border-radius: 4px;
+	color: var(--text);
+}
+
+.session {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/*
+ * The shown session's shell, state, Rename, and Close, at the right of the chips' first line.
+ * They keep their width, so the chips wrap onto more lines beside them instead.
+ * When they and the chips' area do not fit on one line, they move to a line of their own,
+ * where the shell and state shorten before Sleep, Rename, and Close.
+ */
+.session-controls {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+	height: 26px;
+	margin-left: auto;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 10px;
+	padding-left: 12px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.sessions {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/*
+ * The chips, "+", and the shown session's controls. Lines of chips are all one
+ * height, so the chip area can stop at three of them. The terminal below gets
+ * the height left, and fits itself again when the strip gains or loses a line.
+ */
+.session-strip {
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 4px;
+	min-height: 36px;
+	box-sizing: border-box;
+	padding: 5px 6px;
+	border-bottom: 1px solid var(--line);
+}
+
+/*
+ * The chips and "+" right after the last one wrap onto up to three lines, then
+ * scroll up and down here, never sideways. It takes the room the controls leave,
+ * and at least half the strip, or the controls move to their own line. With
+ * chips that need less than half, it claims only what they need, so the
+ * controls stay beside a few chips.
+ */
+.session-chip-area {
+	flex: 1 1 50%;
+	min-width: 0;
+	max-width: max-content;
+	/* Three 26px lines and the two 4px gaps between them. */
+	max-height: calc(3 * 26px + 2 * 4px);
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	overflow-x: hidden;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+/* The tablist holds only the chips; they lay out as the chip area's own items, so "+" follows the last one. */
+.session-chips {
+	display: contents;
+}
+
+.session-chip {
+	flex: none;
+	max-width: 100%;
+	height: 26px;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	border-radius: 6px;
+	color: var(--text-2);
+}
+
+.session-chip:hover {
+	background: var(--fill-hover);
+}
+
+.session-chip.selected {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+.session-chip-tab {
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 240px;
+	padding: 4px 4px 4px 9px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font-size: 12.5px;
+}
+
+.session-kind {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+/* A session's name, cut short to fit. */
+.session-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.session-exit {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+/* Being closed: it can take up to two seconds for its processes to end. */
+.session-chip.closing {
+	opacity: 0.5;
+}
+
+/* An ended session, or a saved one that has not started: a quiet name. */
+.session-chip.exited .session-name,
+.session-chip.sleeping .session-name {
+	color: var(--text-3);
+}
+
+.sleeping-pane {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+/* New output since the session was last on screen: a small ring beside the name. */
+.session-unseen {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	border: 2px solid var(--text);
+	box-sizing: border-box;
+}
+
+.session-chip-close {
+	width: 22px;
+	height: 22px;
+	margin-right: 2px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text-3);
+	font-size: 14px;
+	line-height: 1;
+}
+
+.session-chip-close:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.session-rename {
+	flex: none;
+	width: 160px;
+	max-width: 100%;
+	height: 26px;
+	box-sizing: border-box;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg-main);
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+}
+
+/* Drawn inside, as a tab's is: the scrolling chip area clips a ring drawn outside. */
+.session-chip:has(> button:focus-visible),
+.session-rename:focus-visible,
+.session-add:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+/* The ring goes around the whole chip, its name and its close button together, so they read as one. */
+.session-chip > button:focus-visible {
+	outline: none;
+}
+
+.session-add {
+	width: 26px;
+	height: 26px;
+	font-size: 16px;
+}
+
+.session-dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	box-sizing: border-box;
+	border: 1.5px solid var(--text-3);
+}
+
+/* Blue and filled for what runs, as for running agents. Hollow once it ended. */
+.session-chip.running .session-dot {
+	border-color: var(--ahead);
+	background: var(--ahead);
+}
+
+.session-controls > button {
+	flex: none;
+}
+
+.session-shell {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+.session-state {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.session-close {
+	width: 26px;
+	height: 26px;
+	font-size: 16px;
+}
+
+/*
+ * The height left below the chips, whatever the terminal drew. Sized from its
+ * rows instead, it would hold the stacked layout of a narrow window open, so the
+ * page scrolled and the terminal never fitted itself to a strip of more lines.
+ */
+.terminal-screen {
+	position: relative;
+	flex: 1 1 0;
+	min-height: 0;
+	padding: 8px 4px 8px 12px;
+	overflow: hidden;
+}
+
+.terminal-screen.drop-target {
+	outline: 2px dashed var(--focus);
+	outline-offset: -4px;
+}
+
+.terminal-host {
+	width: 100%;
+	height: 100%;
+}
+
+/*
+ * A phone turned sideways lends the session more columns than the pane has (issue 862). The host stays as wide as
+ * the pane, so fitting measures the pane and not the wide screen, and the pane scrolls sideways within itself with
+ * no scrollbar: rows never change, and the window never scrolls (docs/decision-window-never-scrolls.md). The terminal
+ * inside takes its width in terminal-xterm.css.
+ */
+.terminal-screen:has(.lent) {
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.session-ended {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--line);
+	background: var(--bg-main);
+}
+
+.session-ended-text {
+	flex: 1 1 auto;
+	margin: 0;
+	font-size: 12.5px;
+	color: var(--text-2);
+}
+
+.terminal-problem {
+	max-width: 440px;
+	margin-top: 8px;
+	text-align: left;
+}
+
+/* The "+" menu of a worktree's sessions: the shell and every agent, each with what it runs. */
+.session-menu-anchor {
+	position: relative;
+	flex: none;
+}
+
+.session-menu {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	z-index: 20;
+	min-width: 240px;
+	max-width: min(440px, 80vw);
+	max-height: min(360px, 60vh);
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	padding: 4px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg-main);
+	box-shadow: 0 8px 24px var(--shadow);
+}
+
+/* The "+" menu, placed on the window from where "+" is, so the chip area's scrolling never cuts it off. */
+.session-menu.placed {
+	position: fixed;
+	top: auto;
+	left: auto;
+}
+
+.session-menu-item {
+	flex: none;
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.session-menu-item:hover,
+.session-menu-item:focus {
+	background: var(--fill-hover);
+}
+
+.session-menu-item:focus-visible {
+	outline: 1px solid var(--focus);
+	outline-offset: -1px;
+}
+
+.session-menu-label {
+	flex: none;
+}
+
+.session-menu-detail {
+	min-width: 0;
+	margin-left: auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
+.session-menu-detail.mono {
+	font-family: var(--font-mono);
+}
+
+.session-menu-separator {
+	height: 1px;
+	margin: 4px 0;
+	background: var(--line);
+}
+
+/* The repository's chops in the "+" menu, under a quiet heading. */
+.session-menu [role="group"] {
+	display: flex;
+	flex-direction: column;
+}
+
+.session-menu-heading {
+	margin: 2px 8px 2px;
+	font-size: 11px;
+	color: var(--text-3);
+}

@@ -1,0 +1,29 @@
+/* The Restore and Delete backup dialogs: the facts of the backup, and the commands to remove by hand what a run left. */
+
+.backup-facts {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 3px 12px;
+	margin: 0;
+	font-size: 12px;
+}
+
+.backup-facts dt {
+	color: var(--text-3);
+}
+
+.backup-facts dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.backup-facts dd.mono {
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+}
+
+.backup-remaining {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}

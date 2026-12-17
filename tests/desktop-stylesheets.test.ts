@@ -13,7 +13,7 @@ import { cssText, DESKTOP_STYLES, importsOf } from "./support/desktop-styles";
 const MAINVIEW = join(import.meta.dir, "..", "src/mainview");
 
 /** The files imported without a layer, because they restyle a library's own styles, which are not in a layer either. */
-const UNLAYERED = ["components/codemirror.css", "components/diff-words.css"];
+const UNLAYERED = ["components/codemirror.css", "components/diff-words.css", "components/terminal-xterm.css"];
 
 const at = (file: string) => relative(MAINVIEW, file).replaceAll("\\", "/");
 
@@ -79,11 +79,17 @@ describe("the desktop's stylesheets", () => {
 		}
 	});
 
-	test("in styles.css, only the two rules over xterm.js's own are !important, until the terminal's rules move out", () => {
+	test("in styles.css, only the arena's rule over xterm.js's own is !important, until the arena's rules move out", () => {
 		const important = cssText(DESKTOP_STYLES).split("\n").filter(line => line.includes("!important")).map(line => line.trim());
-		expect(important).toEqual(Array<string>(2).fill("background-color: var(--bg-pane) !important;"));
+		expect(important).toEqual(["background-color: var(--bg-pane) !important;"]);
 		const viewports = [...cssText(DESKTOP_STYLES).matchAll(/\n([^\n{}]+) \{[^}]*!important/g)].map(match => match[1]);
-		expect(viewports).toEqual([".terminal-host .xterm-viewport", ".arena-tile-terminal .xterm-viewport"]);
+		expect(viewports).toEqual([".arena-tile-terminal .xterm-viewport"]);
+	});
+
+	test("the terminal's rules over xterm.js's own need no !important: a class more than xterm.css wins outside the layers", () => {
+		const css = cssText(join(MAINVIEW, "components/terminal-xterm.css"));
+		expect(css).not.toContain("!important");
+		expect(css).toContain("\n.terminal-host .xterm .xterm-viewport {");
 	});
 
 	test("styles.css declares the layer order first, then holds only imports, tokens, and the layers' blocks", () => {

@@ -1,0 +1,44 @@
+/* File and diff tabs (issue 746): their chips among the sessions' and the pane each shows in. */
+
+/* The small "diff" before a diff tab's file name, so it is not taken for a file tab. */
+.tab-kind {
+	flex: none;
+	margin-right: 6px;
+	padding: 0 4px;
+	border-radius: 4px;
+	background: var(--fill-field);
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	font-weight: 400;
+}
+
+/* The dot after a file tab's name while its edits are not saved. A character, so it shows in forced colors too. */
+.tab-unsaved {
+	flex: none;
+	align-self: center;
+	margin-left: 5px;
+	color: var(--modified);
+	font-size: 9px;
+	line-height: 1;
+}
+
+/* A file or diff tab's pane (issue 746): it fills the pane as a terminal does, and only its own parts scroll. */
+.doc-pane {
+	position: relative;
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* A preview tab's name is in italics: the next file opened with one click replaces it. */
+.doc-chip.preview .session-name {
+	font-style: italic;
+}
+
+.doc-chip .doc-icon {
+	width: 14px;
+	height: 14px;
+}

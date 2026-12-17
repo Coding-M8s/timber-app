@@ -1,0 +1,29 @@
+/* Open in editor: the workspace header's button, a worktree row's, and why it cannot open. */
+
+/* Why Open in editor cannot open anything, as one quiet line under the details. */
+.workspace-note {
+	margin: 2px 0 0;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.row-editor {
+	width: 24px;
+	height: 24px;
+}
+
+.row-editor:hover {
+	background: var(--fill-selected);
+}
+
+.workspace-editor {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.editor-problem {
+	align-items: flex-start;
+	margin: 8px 0 0;
+	max-width: 640px;
+}
