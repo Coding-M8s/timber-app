@@ -48,6 +48,7 @@ jobs:
         run: |
           cd spike/835/mic
           powershell -Command "Get-Service audiosrv, AudioEndpointBuilder | Format-Table; Get-CimInstance Win32_SoundDevice | Format-Table Name, Status"
+          powershell -Command "foreach (\$h in 'HKLM:','HKCU:') { foreach (\$k in '', '/NonPackaged') { \$p = \"\$h/SOFTWARE/Microsoft/Windows/CurrentVersion/CapabilityAccessManager/ConsentStore/microphone\$k\"; Write-Output \"before \$p \$((Get-ItemProperty \$p -ErrorAction SilentlyContinue).Value)\"; New-Item -Force \$p | Out-Null; Set-ItemProperty \$p Value Allow } }"
           export PROBE_CLIP=none
           echo "== granted in the config"
           PROBE_OUT="$(cygpath -m "$PWD/out-grant")" timeout 90 "$(find build-grant -name launcher.exe | head -1)" || true
