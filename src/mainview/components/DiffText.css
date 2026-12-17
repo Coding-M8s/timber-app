@@ -1,0 +1,14 @@
+/* The text of a diff's line (DiffText.tsx): the tint under a changed word, and a note line's text. */
+
+.diff-line.added .diff-word {
+	background: var(--diff-added-word);
+}
+
+.diff-line.removed .diff-word {
+	background: var(--diff-removed-word);
+}
+
+.diff-line.note .diff-text {
+	font-style: italic;
+	color: var(--text-3);
+}
