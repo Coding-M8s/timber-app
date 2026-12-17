@@ -194,19 +194,32 @@ export function waitingCount(sessions: readonly (Pick<TerminalSession, "state" |
  * A session as changed, with when it became Working (`workingSince`): kept
  * from `before` while it stays Working, the time `now` when it starts
  * Working, and left out once it stops. Working is as `alertStatus` tells it,
- * so a child that needs the person ends it. Answers `after` itself when that
- * is right already.
+ * so a child that needs the person ends it. When a spell of Working ends, its
+ * length, `now` less where it began, is added to `worked` (issue 920): the
+ * spell's start is `before`'s while that was Working, else the one `after`
+ * carries, as when a caller passes no `before` and spreads the old session
+ * into `after`. A spell is added once, since the start is left out at the
+ * same time; `worked` stays while the session is Working again. Answers
+ * `after` itself when that is right already.
  */
 export function withWorkingSince(before: TerminalSession | null, after: TerminalSession, now: number): TerminalSession {
-	if (alertStatus(after).status.kind !== "working") {
-		if (after.workingSince === undefined) return after;
-		const { workingSince: _gone, ...rest } = after;
-		return rest;
-	}
+	const worked = after.worked ?? before?.worked;
 	const kept = before !== null && alertStatus(before).status.kind === "working" ? before.workingSince : undefined;
+	if (alertStatus(after).status.kind !== "working") return withSpellEnded(after, kept ?? after.workingSince, worked, now);
 	const since = kept ?? after.workingSince ?? now;
-	return since === after.workingSince ? after : { ...after, workingSince: since };
+	return since === after.workingSince ? withWorked(after, worked) : withWorked({ ...after, workingSince: since }, worked);
 }
+
+/** A session that is not Working, with the spell that began at `began`, if one did, added to its total. */
+function withSpellEnded(session: TerminalSession, began: number | undefined, worked: number | undefined, now: number): TerminalSession {
+	if (began === undefined) return withWorked(session, worked);
+	const { workingSince: _gone, ...rest } = session;
+	return { ...rest, worked: (worked ?? 0) + Math.max(0, now - began) };
+}
+
+/** The session with this total, or itself when it has it. */
+const withWorked = (session: TerminalSession, worked: number | undefined): TerminalSession =>
+	worked === undefined || worked === session.worked ? session : { ...session, worked };
 
 /** The states that turn quiet once seen. */
 export const SEEABLE_KINDS: readonly ShownStatusKind[] = ["done", "error", "crashed"];

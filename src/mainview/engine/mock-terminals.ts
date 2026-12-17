@@ -39,7 +39,7 @@ export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions"
-	| "savedSessionsElsewhere"
+	| "listSleepingAgents" | "onPickAsked" | "savedSessionsElsewhere"
 >;
 
 
@@ -1274,6 +1274,14 @@ export function createMockTerminals(
 		async closeTerminal(id) {
 			if (!sessions.delete(id)) return;
 			announce({ id, session: null });
+		},
+		// The worktrees with a saved agent not started again yet, as the main process answers (issue 920).
+		async listSleepingAgents() {
+			return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => session.kind === "agent" || session.typed !== undefined) ? [worktree] : []).sort();
+		},
+		onPickAsked() {
+			// A pick asked by a phone reaches the window only through the desktop's bridge.
+			return () => undefined;
 		},
 		onQuitRequested(listener) {
 			quitListeners.add(listener);

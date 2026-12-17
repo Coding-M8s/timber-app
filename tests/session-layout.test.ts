@@ -1482,3 +1482,62 @@ describe("sessions the host kept, taken over at launch", () => {
 		expect((outcomes[0] as { saved: object }).saved).not.toHaveProperty("kept");
 	});
 });
+
+describe("the worktrees where an agent sleeps (issue 920)", () => {
+	const write = (worktrees: Record<string, unknown>) => writeFileSync(file, JSON.stringify({ version: 1, worktrees }));
+	const agentOf = (conversation = CLAUDE) => ({ kind: "agent", agent: "Claude Code", conversation });
+	const typedTerminal = { kind: "terminal", typed: { program: "claude", executable: "claude", conversation: CLAUDE } };
+
+	async function started() {
+		const told: string[][] = [];
+		const first = layout({ sleepingChanged: worktrees => told.push(worktrees) });
+		await first.load();
+		return { first, told };
+	}
+
+	test("lists a worktree with a saved agent or a typed agent, not one with only shells, in order", async () => {
+		write({ w3: { shown: 0, sessions: [{ kind: "terminal" }] }, w2: { shown: 0, sessions: [{ kind: "terminal" }, typedTerminal] }, w1: { shown: 0, sessions: [agentOf()] } });
+		const { first, told } = await started();
+		expect(first.sleepingAgents()).toEqual(["w1", "w2"]);
+		// What the window is handed at launch is known to nobody who listens, so it is not told.
+		expect(told).toEqual([]);
+	});
+
+	test("is empty with no file", async () => {
+		const { first } = await started();
+		expect(first.sleepingAgents()).toEqual([]);
+	});
+
+	test("tells the whole set when it changes, and only then", async () => {
+		write({ w1: { shown: 0, sessions: [agentOf()] }, w2: { shown: 0, sessions: [{ kind: "terminal" }] } });
+		const { first, told } = await started();
+		first.take();
+		// A shell that starts again changes nothing about agents.
+		first.restored({ worktree: "w2", index: 0 }, "opened");
+		first.snooze("w2", true);
+		expect(told).toEqual([]);
+		// An agent put to sleep joins, as the window slept it.
+		live = [claude("a", "w2")];
+		const outcomes = first.sleep(["a"], { snooze: "w2" });
+		expect(outcomes[0]).toMatchObject({ outcome: "asleep" });
+		expect(told).toEqual([["w1", "w2"]]);
+		first.snooze("w1", true);
+		expect(told).toHaveLength(1);
+		// It starts again: it no longer sleeps. A saved one the window found gone is forgotten.
+		first.restored({ worktree: "w1", index: 0 }, "opened");
+		expect(told.at(-1)).toEqual(["w2"]);
+		first.forget(["w2"]);
+		expect(told.at(-1)).toEqual([]);
+		expect(first.sleepingAgents()).toEqual([]);
+	});
+
+	test("a closed sleeping chip leaves the set, and a move carries it to the new worktree", async () => {
+		write({ w1: { shown: 0, sessions: [agentOf()] }, w2: { shown: 0, sessions: [agentOf(CODEX)] } });
+		const { first, told } = await started();
+		expect(first.move("w1", "w9")).toBe(true);
+		expect(told.at(-1)).toEqual(["w2", "w9"]);
+		first.drop({ worktree: "w2", index: 0 });
+		expect(told.at(-1)).toEqual(["w9"]);
+		expect(first.sleepingAgents()).toEqual(["w9"]);
+	});
+});

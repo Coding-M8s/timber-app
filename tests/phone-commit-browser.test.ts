@@ -211,8 +211,8 @@ test.skipIf(browserPath === null)("the Push box on the Workspace list opens the 
 
 test.skipIf(browserPath === null)("Fetch runs Fetch now for its repository and the pull requests show on the rows (issue 464)", async () => {
 	const page = await openWorkspace();
-	// The repository header: the sample's name, its worktree count, and Fetch. The demo shows a grouped repository first (issue 912), so it is timber's by its path.
-	expect(await text(`[data-repository="${timber.path}"] .repository-head .group-count`)).toBe(String(timber.worktrees.length));
+	// The repository header: the sample's name, its worktree count with the demo arena's three attempts (issue 920), and Fetch. The demo shows a grouped repository first (issue 912), so it is timber's by its path.
+	expect(await text(`[data-repository="${timber.path}"] .repository-head .group-count`)).toBe(String(timber.worktrees.length + 3));
 	expect(await phone!.evaluate(`document.querySelector('[data-fetch="${timber.path}"]').getAttribute("aria-label")`)).toMatch(/^Fetch .* now\./);
 	// The sample's pull requests are read after the list, so a row leads with "PR #n", which opens in the app (issue 819).
 	await page.until(`document.querySelector(".row-lead-link")`, "a pull request showed on a row");

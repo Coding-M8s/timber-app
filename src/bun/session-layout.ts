@@ -173,6 +173,8 @@ export interface SessionLayoutDependencies {
 	heldBack?: Omit<HeldBackOptions, "write">;
 	/** Heard when this copy took the saved sessions over from the copy that owned them, so `take` has them for the window. */
 	handedOver?: () => void;
+	/** Told, with the whole set (`SessionLayout.sleepingAgents`), whenever the worktrees where an agent sleeps change (issue 920). */
+	sleepingChanged?: (worktrees: string[]) => void;
 }
 
 /** The variables a typed agent's environment is read for: where each agent of the registry keeps its conversations. */
@@ -256,6 +258,11 @@ export interface SessionLayout {
 	 * those put to sleep.
 	 */
 	lost(ids: readonly string[]): { slept: SleptSession[]; unknown: string[] };
+	/**
+	 * The worktrees (`Worktree.id`, in order) with a saved session not started again yet that is an agent, or a
+	 * terminal with an agent typed into it: where the window shows an agent asleep (issue 920). Read-only.
+	 */
+	sleepingAgents(): string[];
 }
 
 function messageOf(error: unknown): string {
@@ -988,6 +995,21 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 
 	function changed(): void {
 		if (writable()) heldBack.changed();
+		tellSleeping();
+	}
+
+	function sleepingNow(): string[] {
+		return [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => session.kind === "agent" || session.typed !== undefined) ? [worktree] : []).sort();
+	}
+
+	/** The worktrees last told, as one text, so only a change is told. */
+	let toldSleeping = "[]";
+	function tellSleeping(): void {
+		const now = sleepingNow();
+		const text = JSON.stringify(now);
+		if (text === toldSleeping) return;
+		toldSleeping = text;
+		dependencies.sleepingChanged?.(now);
 	}
 
 	/**
@@ -1061,6 +1083,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			loaded = await readSaved();
 			carry = createSavedCarry(loaded);
 			panes.seed(loaded);
+			// Nobody listens before the first look, which reads the whole set.
+			toldSleeping = JSON.stringify(sleepingNow());
 			started = true;
 		},
 		changed,
@@ -1154,6 +1178,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			panes.report(worktree, reported);
 			changed();
 		},
+		sleepingAgents: sleepingNow,
 		move(from, to) {
 			if (!isFilledText(from) || !isFilledText(to) || !carry.move(from, to)) return false;
 			movedAlong(from, to);

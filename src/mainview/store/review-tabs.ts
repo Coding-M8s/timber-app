@@ -87,6 +87,8 @@ export interface ReviewTabs {
 	holdText(worktreeId: string, leave: () => void): () => void;
 	/** Save the typed text the fields of one worktree, or of every one, hold: before another round shows, and before quitting. */
 	leaveText(worktreeId?: string): void;
+	/** The worktrees whose fields hold typed text not saved yet. */
+	heldIn(): string[];
 }
 
 /** How long a review synced with success counts as fresh, so opening its tab again does not fetch it. */
@@ -337,6 +339,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	return {
 		holdText,
 		leaveText,
+		heldIn: () => [...held.keys()],
 		async look(repository, worktreeId, path, branch, background) {
 			if (state().reviewUnsupported) return;
 			if (branch === null) {

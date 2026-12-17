@@ -1,3 +1,4 @@
+import type { PickArenaRequest, PickArenaResult } from "../shared/arenas";
 import type { Engine } from "../shared/engine";
 import type { AddHostRepositoryResult, HostFoldersResult } from "../shared/host-folders";
 import type { IssueDetailsRequest } from "../shared/issue-details";
@@ -28,10 +29,12 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup"> {
+export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "listArenas" | "inspectArena" | "listSleepingAgents" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
+	/** The window's own pick (see ./window-pick.ts). `whyGone` is asked before it starts, and right before a session ends and Timber runs. */
+	pickArena(request: PickArenaRequest, whyGone: WhyNot): Promise<PickArenaResult>;
 	/** The window's own `loadRepository`. */
 	loadRepository(path: string): Promise<Repository | null>;
 	/** The window's own Changes reads, including the text of a changed file, and index writes, and its commit. */
@@ -193,6 +196,13 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		readIssueDetails: async request => await listedIssue(request) || await linkedIssue(request)
 			? sources.readIssueDetails(request)
 			: { ok: false, unsupported: false, message: NOT_LISTED_ISSUE },
+		// Issue 920. Only a repository in the app's list reaches a source, with the failure shape of each answer otherwise. The pick is the window's own (src/bun/window-pick.ts).
+		listArenas: async repository => await sources.includes(repository) ? sources.listArenas(repository) : { state: "failed", message: notListed(repository) },
+		inspectArena: async request => await sources.includes(request.repository) ? sources.inspectArena(request) : { state: "failed", message: notListed(request.repository) },
+		listSleepingAgents: () => sources.listSleepingAgents(),
+		pickArena: async (request, whyGone) => await sources.includes(request.repository)
+			? sources.pickArena(request, whyGone)
+			: { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${notListed(request.repository)} Nothing was run.`, output: null } },
 		fetchStatuses: () => sources.fetchStatuses(),
 		fetchNow: async path => await sources.includes(path) ? sources.fetchNow(path) : { outcome: "not-listed", message: `${path} is not a repository in this app's list. Nothing was fetched.` },
 		// Only a repository in the app's list, so a phone never makes Timber or Git read any other folder.

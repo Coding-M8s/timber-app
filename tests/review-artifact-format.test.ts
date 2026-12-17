@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-	actSummary, agoText, buildDecisionsMessage, decisionOnLeave, describeUnsavedReview, findingPlace, findingsToAct, noReviewText, initials, pickChoices, pickLabel, safeLink, savedPick, splitDecisions, syncLook, unsavedReview, unsavedReviewCount,
+	actSummary, agoText, buildDecisionsMessage, decisionOnLeave, describeUnsavedReview, findingPlace, findingsToAct, noReviewText, initials, pickChoices, pickLabel, safeLink, savedPick, splitDecisions, syncLook, unsavedReview, unsavedReviewCount, unsavedWorktrees,
 } from "../src/mainview/review-artifact-format";
 import { describeQuitQuestion } from "../src/mainview/file-view-format";
 import { type ReviewRecord, readReviewRecord } from "../src/shared/review-artifact";
@@ -144,6 +144,15 @@ describe("what leaving a review note or answer saves (issue 951)", () => {
 		expect(decisionOnLeave(answer("Keep it."), answer("Keep it."))).toBeNull();
 		expect(decisionOnLeave(answer("Fail fast."), answer("Keep it."))).toEqual(answer("Fail fast."));
 		expect(savedPick("slow", { pick: null, note: null })).toBeNull();
+	});
+
+	test("the folders with text that is not saved are those of a file's unsaved edits, a decision still waiting, and text typed in a field, in the app's list (issue 920)", () => {
+		const repositories = [{ worktrees: [{ id: "one", path: "/w/one" }, { id: "two", path: "/w/two" }] }, { worktrees: [{ id: "three", path: "/w/three" }, { id: "four", path: "/w/four" }] }] as never;
+		const text = { outcome: "read", path: "a.md", content: { kind: "text", text: "a\n", lines: 1 } };
+		const files = { f1: { worktree: "one", draft: "b\n", result: text }, f2: { worktree: "two", draft: "a\n", result: text }, f3: { worktree: "two", draft: null, result: text }, f4: { worktree: "gone", draft: "b\n", result: text } } as never;
+		const reviewTabs = { two: { pending: {} }, three: { pending: { slow: { decision: other("Use -x"), state: "failed", message: "offline" } } } } as never;
+		expect(unsavedWorktrees({ files, reviewTabs, repositories }, ["four"])).toEqual(["/w/one", "/w/three", "/w/four"]);
+		expect(unsavedWorktrees({ files: {}, reviewTabs: {}, repositories }, [])).toEqual([]);
 	});
 
 	test("quitting names review decisions still saving or not saved, and text not saved, after the files", () => {

@@ -195,7 +195,7 @@ describe("the New worktree screen", () => {
 describe("Workspace after a new worktree", () => {
 	test("says what did not start, one line each", () => {
 		const markup = withMatchMedia(() => renderToStaticMarkup(
-			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={null} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={() => {}} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" />,
+			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} arenas={{}} groups={emptyGroups()} engine={null} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={() => {}} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" />,
 		));
 		expect(markup).toContain('data-note="new-worktree"');
 		expect(markup).toContain("Codex did not start.");

@@ -260,6 +260,21 @@ const PAIRS: readonly Pair[] = [
 	{ what: "Mark read beside a session's row", color: "text2", on: "surface", kind: "text" },
 	{ what: "Mark read while pressed", color: "text", on: "line", kind: "text" },
 	{ what: "a read session's status, such as Done, seen", color: "text3", on: "surface", kind: "text" },
+	// Arenas (issue 920): the header over an arena's attempts on Workspace, the Arena screen, the comparison, and the Keep sheet.
+	{ what: "an arena's name on its header, and the summary line of the Arena screen", color: "text", on: "bgApp", kind: "text" },
+	{ what: "an arena's detail and Beta mark, and the command that counts its changes", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "the arena header's chevron", color: "text3", on: "bgApp", kind: "meaning" },
+	{ what: "an attempt's label on its card, and a file's path in the comparison", color: "text", on: "surface", kind: "text" },
+	{ what: "an attempt's tool, time, changes, and status words, and what each attempt did to a file", color: "text2", on: "surface", kind: "text" },
+	{ what: "an attempt whose agent is asleep or not started, and a status seen", color: "text3", on: "surface", kind: "meaning" },
+	{ what: "Keep, and Compare changes, in the button's own style", color: "text", on: "bgApp", kind: "text" },
+	{ what: "the A and B choosers", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "the A and B labels over the choosers", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "the A | B switch, the attempt shown and the other", color: "text", on: "surface", kind: "text" },
+	{ what: "what a Keep came to on Workspace, and the lines for each attempt", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "a Keep that failed or got no answer", color: "error", on: "bgApp", kind: "text" },
+	{ what: "a Keep that failed or got no answer, in its sheet", color: "error", on: "bgRaised", kind: "text" },
+	{ what: "a Keep that worked, in its sheet", color: "untracked", on: "bgRaised", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];

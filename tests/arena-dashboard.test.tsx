@@ -8,7 +8,7 @@ import { createMockEngine, sampleRepositories, sampleStatesRepository } from "..
 import { sampleArenaTools } from "../src/mainview/engine/mock-arenas";
 import { boardShown, onScreen, sessionShown, worktreeShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
-import type { ArenaAttempt, ArenaInspection } from "../src/shared/arenas";
+import type { ArenaAttempt, ArenaInspection, PickArenaRequest, PickArenaResult } from "../src/shared/arenas";
 import type { Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
 import { manualClock } from "./support/clock";
@@ -350,5 +350,142 @@ describe("showing an arena's dashboard", () => {
 		expect(store.getState().main).toBeNull();
 		store.showArena(TIMBER, "other");
 		expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
+	});
+});
+
+describe("a pick asked by a phone (issue 920)", () => {
+	const request: PickArenaRequest = { repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true };
+
+	/** A store whose engine hands out the listener the store registered for a phone's pick, and can hold the pick. */
+	async function phoneStore() {
+		const engine = createMockEngine([...sampleRepositories, sampleStatesRepository]);
+		let listener: ((asked: PickArenaRequest) => Promise<PickArenaResult>) | null = null;
+		engine.onPickAsked = asking => {
+			listener = asking;
+			return () => { listener = null; };
+		};
+		const pending: (() => void)[] = [];
+		let hold = false;
+		const real = engine.pickArena.bind(engine);
+		engine.pickArena = async asked => {
+			if (hold) await new Promise<void>(resolve => pending.push(resolve));
+			return real(asked);
+		};
+		const store = createAppStore(engine, manualClock().schedule);
+		const stop = store.start();
+		await settle();
+		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }, { kind: "tool", tool: "manual", model: null, effort: null, runs: 1 }] });
+		await settle();
+		/** Lets the pick that is held go, once it has got as far as Timber. */
+		const release = async () => {
+			for (let round = 0; round < 200 && pending.length === 0; round += 1) await Bun.sleep(5);
+			hold = false;
+			pending.splice(0).forEach(resolve => resolve());
+		};
+		return { store, engine, stop, ask: (asked: PickArenaRequest) => listener!(asked), listening: () => listener !== null, hold: () => void (hold = true), release };
+	}
+
+	const shape = (store: ReturnType<typeof createAppStore>) => {
+		const state = store.getState();
+		return {
+			worktrees: state.repositories.find(each => each.path === TIMBER)!.worktrees.map(each => each.branch ?? "").sort(),
+			sessions: state.terminals.map(each => `${each.name}@${each.path.split("/").at(-1)}:${each.state.kind}`).sort(),
+			asleep: state.savedChips.map(chip => chip.worktree).sort(),
+			selected: state.repositories.flatMap(each => each.worktrees).find(each => each.id === state.selection?.worktree)?.branch ?? null,
+		};
+	};
+
+	test("the store listens for it from the start, and stops with the store", async () => {
+		const { stop, listening } = await phoneStore();
+		expect(listening()).toBe(true);
+		stop();
+		expect(listening()).toBe(false);
+	});
+
+	test("gives the same result as a pick made in the window, the winner's sessions included", async () => {
+		const phone = await phoneStore();
+		const desk = await phoneStore();
+		// A session runs in the winner and in another attempt, as for a person who has agents working.
+		for (const each of [phone, desk]) expect(each.store.getState().terminals.some(session => session.path.endsWith("arena-demo-codex-1"))).toBe(true);
+		const byPhone = await phone.ask(request);
+		const byWindow = await desk.store.pickArena(request);
+		await settle();
+		expect(byPhone.outcome).toBe("picked");
+		expect(byPhone).toEqual(byWindow);
+		expect(shape(phone.store)).toEqual(shape(desk.store));
+		expect(shape(phone.store).worktrees).toContain("demo");
+		expect(shape(phone.store).worktrees.some(branch => branch.startsWith("arena/demo/"))).toBe(false);
+	});
+
+	/** The worktree of an attempt, as the store lists it. */
+	const attemptIn = (store: ReturnType<typeof createAppStore>, label: string) => store.getState().repositories.flatMap(each => each.worktrees).find(each => each.branch === `arena/demo/${label}`)!;
+
+	test("is refused while a file tab of an attempt holds unsaved edits, with nothing ended or run and the text kept, and runs once they are discarded", async () => {
+		// The winner counts too: it takes the arena's name, so its folder moves, and its file tabs close with the old one.
+		for (const label of ["codex-2", "codex-1"]) {
+			const { store, engine, ask } = await phoneStore();
+			const worktree = attemptIn(store, label);
+			engine.setWorktreeFile(worktree.path, "notes.md", "one\n");
+			store.openFile(worktree.id, "notes.md");
+			await settle();
+			const file = Object.values(store.getState().files).find(each => each.worktree === worktree.id)!.id;
+			store.editFile(file);
+			store.changeDraft(file, "one\ntwo\n");
+			expect(engine.unsavedWorktreesReported()).toEqual([worktree.path]);
+			const before = shape(store);
+			expect(await ask(request)).toEqual({
+				outcome: "failed", ran: false, pick: null,
+				failure: { command: null, diagnostic: `The desktop has edits in ${label} that are not saved. Save or discard them there first. Nothing was run.`, output: null },
+			});
+			await settle();
+			expect(shape(store)).toEqual(before);
+			expect(store.getState().files[file]!.draft).toBe("one\ntwo\n");
+			store.discardEdits(file);
+			expect(engine.unsavedWorktreesReported()).toEqual([]);
+			expect((await ask(request)).outcome).toBe("picked");
+		}
+	});
+
+	test("is refused while the Review tab of an attempt holds text that is not saved, and the window's own pick is not", async () => {
+		const { store, engine, ask } = await phoneStore();
+		const worktree = attemptIn(store, "codex-2");
+		const release = store.holdReviewText(worktree.id, () => {});
+		expect(engine.unsavedWorktreesReported()).toEqual([worktree.path]);
+		expect(await ask(request)).toMatchObject({ outcome: "failed", ran: false, failure: { diagnostic: expect.stringContaining("edits in codex-2 that are not saved") } });
+		expect((await store.pickArena(request)).outcome).toBe("picked");
+		release();
+	});
+
+	test("refuses a second pick of the same arena while one runs, from either, with a failure that ran nothing, and takes the next once it ended", async () => {
+		const { store, ask, hold, release } = await phoneStore();
+		hold();
+		const first = ask(request);
+		await settle();
+		const refused = (answer: PickArenaResult) => {
+			expect(answer).toMatchObject({ outcome: "failed", ran: false, pick: null });
+			expect(answer.outcome === "failed" && answer.failure.diagnostic).toBe("A pick of arena demo is running already. Nothing was run.");
+		};
+		refused(await ask({ ...request, winner: "codex-2" }));
+		refused(await store.pickArena(request));
+		await release();
+		expect((await first).outcome).toBe("picked");
+		await settle();
+		// Done: a pick of the arena is asked of Timber again, which says what it lists now.
+		const later = await ask(request);
+		expect(later.outcome === "failed" ? later.failure.diagnostic : "").not.toContain("running already");
+	});
+
+	test("another arena's pick is not held by it", async () => {
+		const { store, ask, hold, release } = await phoneStore();
+		hold();
+		const first = ask(request);
+		await settle();
+		const other = store.pickArena({ repository: TIMBER, arena: "other", winner: "codex-1", takeName: false });
+		await settle();
+		await release();
+		await release();
+		const answer = await other;
+		expect(answer.outcome === "failed" ? answer.failure.diagnostic : "").not.toContain("running already");
+		expect((await first).outcome).toBe("picked");
 	});
 });

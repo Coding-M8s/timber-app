@@ -382,6 +382,11 @@ and `removeRepository`, each in one exact shape of
 `src/shared/phone/repository-params.ts`, which carry
 `permission: "repositories"` (see
 [Issue 914](#issue-914-add-and-remove-repositories)).
+Issue 920 adds the reads `listArenas`, `inspectArena`, and
+`listSleepingAgents`, and the write `pickArena`, taken only in the shapes of
+`src/shared/phone/arena-params.ts` (see
+[Arenas](#issue-920-arenas)). The window's other arena calls are not on the
+list, so a phone cannot start an arena or an attempt's agent.
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -489,7 +494,7 @@ for the screens.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, since issue 817 `permissionsChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. Issue 916 adds `chopsChanged` and `chopOptionsChanged`. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, since issue 817 `permissionsChanged`, since issue 920 `sleepingChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. Issue 916 adds `chopsChanged` and `chopOptionsChanged`. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -527,6 +532,11 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | New worktree: the agents to pick from | `agentsChanged` | Read again. |
 | Chops, while that view is open: the list, its groups, and its order | `chopsChanged` for that repository, `chopOptionsChanged`, and `agentsChanged` | Read again quietly. A chop sheet that is open keeps the text it shows. |
 | Workflows, while that view is open: the list and the agent each starts | `agentsChanged`, `chopOptionsChanged`, and each reload of the workspace | Read again quietly. An edit of a workflow itself is not told, so it shows at the next read. A sheet that is open keeps the steps it shows. |
+| Arenas: their attempts and labels | `repositoryChanged` | That repository's arenas are read again after its worktrees. |
+| Arena screen: an attempt's status and time worked | `terminalChanged` | At once, with no read. |
+| Arena screen: an attempt that is asleep | `sleepingChanged` | At once, with no read. |
+| Arena screen: how each attempt differs from the base | `repositoryChanged` | Counted again 1.5 seconds after a commit or file count changed. |
+| Compare changes: the files and the open diff | `repositoryChanged` | Read again quietly. |
 | Settings: the "Notify this phone" switch | `pushChanged` | At once. |
 
 ### Not instant, on purpose
@@ -599,7 +609,7 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
   than the answer.
 
 What stays at the row's defaults, since the phone has no such input: snooze,
-removals, sleeping agents' chips, port clashes, bots, arena labels, and nested
+removals, sleeping agents' chips, port clashes, bots, and nested
 agents' rows. The repository header ends with + after Fetch (issue 806). The + is
 the same 36px icon button with the desktop's 11px plus, labelled and titled
 "New worktree in <repository>" from `describeRepositoryHead`. It opens the
@@ -1418,6 +1428,8 @@ what the page holds.
   `demoTerminals` in `src/phone/demo-engine.ts`, over the mock engine's
   `readTerminal`, output, and sizes; typing in the demo goes to the mock
   engine's sessions.
+  The demo also has a sample arena in timber (issue 920,
+  `src/phone/demo-arena.ts`), which can be compared and kept.
   The mock engine is loaded when the demo starts, so a phone that never taps
   Try the demo does not load it.
 - **A merge with a conflict (issue 817).** The api-server worktree
@@ -3225,7 +3237,8 @@ only.
   where the Chops and Workflows lists were scrolled to (they open at their
   top), a file's diff opened from its Diff button (the file shows), and a
   file's Previous and Next, which come back once it is opened from a list
-  again, the start sheet, the conflict sheets, and the connection log. A
+  again, the start sheet, the conflict sheets, the connection log, and an
+  arena's screen, its comparison, and its Keep sheet (issue 920). A
   screen that is not remembered opens Workspace. A search left open comes back
   open only when the worktree opens on its Files tab, so the desktop is not
   asked to search a worktree's text until the tab shows.
@@ -3278,6 +3291,95 @@ only.
 - The terminal's place after a real finger's scroll in its scrollback.
 - The terminal's scroll place on reopening: no browser test checks it (see
   docs/verification/911-phone-reopen.md).
+
+## Issue 920: arenas
+
+A phone can follow an arena, compare two of its attempts, and keep one.
+Starting an arena, or an attempt's agent, is done on the desktop.
+
+**In the list.** An arena's attempts sit together under "Arena <name>", as in
+the desktop's sidebar, each named by its label. Both pages group the rows with
+`groupArenaRows` in `src/mainview/arena-format.ts`. The header opens the arena.
+A press and hold on the header does nothing: the colors of issue 912 are for
+repositories and groups, and a color the desktop gave an arena's header is not
+drawn on the phone. An attempt's row is a worktree's row, so a press and hold
+opens its tag sheet. As in the desktop's sidebar, the plain rows move among
+each other and an attempt does not move: it is never lifted, and its sheet's
+Move up and Move down are off and say why (`whyFixed` in `src/phone/moves.ts`).
+
+**The Arena screen** has one card per attempt: its label, its agent, its
+status in the words of the desktop's dashboard
+(`src/mainview/arena-dashboard-format.ts`), how long the agent worked, and how
+the attempt differs from the arena's base. A tap opens the attempt's session,
+or its worktree when it has none, and Back returns to the arena.
+
+The time counts only while the agent reports Working, not while it waits for
+you. The desktop keeps it as `worked` on the session, so it starts again at
+zero for a new session. An agent that never reports its status shows no time.
+
+**Compare changes** shows two attempts at once as one list of every file
+either of them changed since the arena's base, with each attempt's line
+counts, or "not changed". A tap opens the phone's diff of the file, with a
+switch between the two attempts. Timber saves no base for an attempt, so the
+desktop uses the commit the arena started from; the phone never names a ref.
+When that cannot be used, the screen says that only uncommitted changes are
+listed.
+
+**Keep** opens a sheet first. It reads the comparison again, then shows the
+exact `timber arena pick` command, which attempts are removed, and which
+sessions end, in the sentences of the desktop's dialog (`describePick`).
+Nothing runs before Keep is tapped there. Besides the desktop's sentences it
+names the attempts that go with an agent asleep in them, since nothing can wake
+that agent after. Keep is off until the comparison was read for this sheet. When
+the connection goes and comes back, that answer is old: Keep is off again and the
+comparison is read once more. When the command or the attempts that are removed
+change in an open sheet, a tap in the 400 ms after does nothing, as right after
+the sheet opened.
+
+Keep is also off while this phone holds edits that are not saved (issue 823) in
+an attempt that goes, or in the kept one when its folder moves
+(`FileDrafts.worktreesIn`). The sheet names the attempt. Edits that another phone
+holds cannot be known, here or on the desktop: they stay on that phone, and a
+pick that removes their worktree leaves them with nowhere to be saved. The same
+goes for a pick made at the desktop, which does not know this phone's edits.
+
+An arena that has a kept attempt keeps it. A sheet or a desktop dialog opened
+before that cannot keep another one: the main process reads the arena again
+first and refuses, before any other attempt's session ends. The same attempt can
+be kept again, to finish a pick that could not remove everything.
+
+The desktop's window runs the pick (`store.pickArena`), because the winner's
+sessions sleep, move to the new folder, and start again there. The main
+process asks it with the `askPick` request (`src/bun/window-pick.ts`). A
+second pick of an arena is refused while one runs. When the window is not
+ready, nothing runs and the phone says so. When no answer comes, the phone
+says that what happened is unknown, and the list is read again.
+
+A phone's Keep does not run while the desktop's window holds unsaved edits or
+review text in an attempt it would remove, or in the winner when that takes the
+arena's name: its folder moves, and its file tabs close with the old one. The
+phone names the attempt and can tap Keep again. A Keep made at the desktop does
+not ask this, as before. The window looks before any session sleeps. The main
+process looks once more, after its waits and right before it ends a session and
+runs Timber, from the folders the window last reported
+(`Engine.reportUnsavedFiles`), and a third time after those sessions ended, which
+takes a while. The phone then says which sessions ended and that no worktree was
+removed. At both points it also stops a Keep whose phone
+was removed or lost its connection while it waited (`ASKS_AGAIN` in
+`src/bun/phone-bridge.ts`). The winner's sessions, which sleep before that, then
+start again where they were, and the answer says so.
+
+Each call is refused for a repository that is not in the app's list, and a
+revoked phone is refused all of them, as any call. Keep needs no permission of
+its own on the desktop, as Rebase and Chops need none.
+
+**Not reopened.** The Arena screen, the comparison, and the Keep sheet are not
+remembered (issue 911): the app opens on Workspace again.
+
+### Not checked on a real phone
+
+The screens were checked in a browser at phone sizes, upright and sideways,
+in the demo. No real phone has opened them yet.
 
 ## Notifications (issue 460)
 

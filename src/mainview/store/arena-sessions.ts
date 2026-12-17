@@ -1,4 +1,4 @@
-import { type ArenaCreation, type ArenaList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
+import { NOTHING_RUN, type ArenaAttempt, type ArenaCreation, type ArenaList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf, unsavedPickRefusal } from "../../shared/arenas";
 import type { Engine } from "../../shared/engine";
 import { messageOf, notHeard } from "../../shared/error-message";
 import type { TimberFailure, Worktree } from "../../shared/model";
@@ -75,6 +75,8 @@ export interface ArenaSessionsHost {
 	terminalTurn(request: OpenTerminalRequest): Promise<void>;
 	/** Hold the worktree's sleeping chips while Timber moves its folder, so a reload keeps them, until the handle moves or drops them. */
 	holdChips(worktreeId: string): HeldChips;
+	/** The folders of the worktrees with text in the window that is not saved. */
+	unsavedWorktrees(): readonly string[];
 	/** Keep whether a repository's agent starts by itself, as last read, or forget it (undefined) when the read failed. */
 	keepAgentStarts(repository: string, starts: boolean | undefined): void;
 }
@@ -82,6 +84,19 @@ export interface ArenaSessionsHost {
 /** A failure for an engine that did not answer, so there is no command and no output to show. */
 function notHeardFailure(what: string, error: unknown): TimberFailure {
 	return { command: null, diagnostic: notHeard(what, messageOf(error), ". What it did is unknown, so check the list before trying again."), output: null };
+}
+
+/** A pick that was refused before Timber ran. */
+const notRun = (why: string): PickArenaResult => ({ outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${why} ${NOTHING_RUN}`, output: null } });
+
+/**
+ * The result of a pick that stopped before Timber ran, though the winner's sessions (`slept`) were put to sleep for it
+ * by then: it says so in place of "Nothing was run", and whether they run again (`woken`).
+ */
+export function withSleptTold(result: PickArenaResult, winner: string, slept: readonly string[], woken: string): PickArenaResult {
+	if (result.outcome !== "failed" || result.ran || slept.length === 0) return result;
+	const why = result.failure.diagnostic.replace(NOTHING_RUN, "").trimEnd();
+	return { ...result, failure: { ...result.failure, diagnostic: `${why} Timber was not run, but these sessions in ${winner} were put to sleep first: ${slept.join(", ")}. ${woken}` } };
 }
 
 export function createArenaSessions(host: ArenaSessionsHost) {
@@ -107,6 +122,9 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		});
 	});
 	const request = spacedAsks(host.schedule, ARENA_READ_SPACING_MS, path => state().arenas[path]?.state !== "unsupported", path => void refresh(path));
+
+	/** The arenas whose pick runs now, by repository and name: a second pick of one is refused, whoever asks (issue 920). */
+	const picking = new Set<string>();
 
 	function worktreeAt(repositoryPath: string, path: string): Worktree | null {
 		return state().repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.path === path) ?? null;
@@ -170,19 +188,24 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		return isBeingRemoved(state(), repositoryPath, path) ? null : worktreeAt(repositoryPath, path);
 	}
 
+	/** An arena's attempts as the last arena list has them, none when it could not read the arena. */
+	function attemptsOf(repository: string, arena: string): readonly ArenaAttempt[] {
+		const found = arenaOf(state().arenas[repository], arena);
+		return found?.outcome === "read" ? found.attempts : [];
+	}
+
 	/** An arena attempt's worktree in the list, by what the last arena list says of its folder, or null. */
 	function attemptWorktree(repository: string, arena: string, label: string): Worktree | null {
-		const found = arenaOf(state().arenas[repository], arena);
-		const attempt = found?.outcome === "read" ? found.attempts.find(candidate => candidate.label === label) : undefined;
+		const attempt = attemptsOf(repository, arena).find(candidate => candidate.label === label);
 		return attempt === undefined ? null : worktreeAt(repository, attempt.path);
 	}
 
 	/**
 	 * Before the winner takes the arena's name (issue 530): every session in it sleeps, an attempt's agent as its agent
 	 * typed into a shell, so none runs while Timber moves its folder, and each comes back in the new one. None sleeps
-	 * unless all can. Why not, or null when they sleep, or there were none.
+	 * unless all can. Why not, or the names of those that sleep now.
 	 */
-	async function sleepWinner(worktree: Worktree, winner: string): Promise<string | null> {
+	async function sleepWinner(worktree: Worktree, winner: string): Promise<{ refused: string } | { slept: string[] }> {
 		const sessions = sessionsOf(state(), worktree.id);
 		const running = sessions.filter(session => session.state.kind === "running");
 		if (running.length > 0) {
@@ -195,22 +218,24 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 			const kept = outcomes.flatMap(outcome => outcome.outcome === "kept" ? [outcome] : []);
 			if (kept.length > 0) {
 				const named = kept.map(outcome => `${running.find(session => session.id === outcome.id)?.name ?? "A session"} (${outcome.reason})`);
-				return `These sessions in ${winner} cannot stop now and start again in the new folder: ${named.join(", ")}. Close them, then keep ${winner} again.`;
+				return { refused: `These sessions in ${winner} cannot stop now and start again in the new folder: ${named.join(", ")}. Close them, then keep ${winner} again.` };
 			}
 		}
 		// What ended has nothing to bring back: its chip goes, so every chip left sleeps.
 		for (const session of sessions) if (session.state.kind !== "running") await host.closeTerminal(session.id);
-		return null;
+		return { slept: running.map(session => session.name) };
 	}
 
 	/**
 	 * After the pick: the winner's held chips go where Timber's list now says it is, its new folder once it took the
-	 * arena's name, else where it was, and start again there. A winner the list lost has nowhere to start them.
+	 * arena's name, else where it was, and start again there. A winner the list lost has nowhere to start them. Answers
+	 * which of these it was, in words.
 	 */
-	async function releaseWinner(pick: PickArenaRequest, result: PickArenaResult, before: Worktree, held: HeldChips): Promise<void> {
+	async function releaseWinner(pick: PickArenaRequest, result: PickArenaResult, before: Worktree, held: HeldChips): Promise<string> {
 		const after = winnerWorktree(pick, result, before.id);
-		if (after === null) held.drop();
-		else await held.moveTo(after);
+		if (after !== null) return await held.moveTo(after) ?? "They were started again.";
+		held.drop();
+		return "Its worktree is not in the list now, so they were not started again.";
 	}
 
 	/** Where Timber's list says the winner is, else where the pick said it went, as when the arenas could not be read again, else the worktree it was. */
@@ -234,14 +259,38 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		else host.update({ main: null });
 	}
 
+	/**
+	 * A pick a phone asked for (issue 920): refused, before a session sleeps or Timber runs, while it would lose text that
+	 * is not saved here. The dialog does not ask that, since the person is at the window. The main process asks it once
+	 * more, after its own waits, with the attempts Timber lists then (see src/bun/window-pick.ts).
+	 */
+	async function pickAsked(pick: PickArenaRequest): Promise<PickArenaResult> {
+		const unsaved = unsavedPickRefusal(attemptsOf(pick.repository, pick.arena), pick, host.unsavedWorktrees());
+		return unsaved === null ? pickArena(pick) : notRun(unsaved);
+	}
+
 	async function pickArena(pick: PickArenaRequest): Promise<PickArenaResult> {
-		const winner = pick.takeName === true ? attemptWorktree(pick.repository, pick.arena, pick.winner) : null;
-		let held: HeldChips | null = null;
-		if (winner !== null) {
-			const refused = await sleepWinner(winner, pick.winner);
-			if (refused !== null) return { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${refused} Nothing was run.`, output: null } };
-			held = host.holdChips(winner.id);
+		const key = `${pick.repository}\n${pick.arena}`;
+		if (picking.has(key)) return notRun(`A pick of arena ${pick.arena} is running already.`);
+		picking.add(key);
+		try {
+			return await pickOnce(pick);
+		} finally {
+			picking.delete(key);
 		}
+	}
+
+	async function pickOnce(pick: PickArenaRequest): Promise<PickArenaResult> {
+		const winner = pick.takeName === true ? attemptWorktree(pick.repository, pick.arena, pick.winner) : null;
+		if (winner === null) return runPick(pick);
+		const asleep = await sleepWinner(winner, pick.winner);
+		if ("refused" in asleep) return notRun(asleep.refused);
+		const held = host.holdChips(winner.id);
+		return runPick(pick, async result => withSleptTold(result, pick.winner, asleep.slept, await releaseWinner(pick, result, winner, held)));
+	}
+
+	/** Run the pick and read the lists again. `settle` then brings back what was put away for it, and answers what is told of the pick. */
+	async function runPick(pick: PickArenaRequest, settle = async (result: PickArenaResult) => result): Promise<PickArenaResult> {
 		let result: PickArenaResult;
 		try {
 			result = await engine.pickArena(pick);
@@ -249,9 +298,9 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 			result = { outcome: "failed", ran: true, pick: null, failure: notHeardFailure("how timber arena pick ended", error) };
 		}
 		await Promise.all([host.reloadOne(pick.repository), refresh(pick.repository)]);
-		if (winner !== null && held !== null) await releaseWinner(pick, result, winner, held);
+		const told = await settle(result);
 		showWinnerAfterDashboard(pick, result);
-		return result;
+		return told;
 	}
 
 	/**
@@ -279,6 +328,7 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 	return {
 		newArena,
 		pickArena,
+		pickAsked,
 		startAttemptAgent,
 		showArena,
 		/** Read a repository's arenas at once, as Refresh does. */

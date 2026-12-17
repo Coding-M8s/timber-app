@@ -147,6 +147,7 @@ import { createTailscale, phoneTlsFolder } from "./tailscale";
 import { type PairedPhone, type PhoneBridgeStatus, type PhonePermission, type PhoneTrigger } from "../shared/phone/settings";
 import type { PhoneBroadcast, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
+import { WINDOW_PICK_TIME_LIMIT_MS, createWindowPick } from "./window-pick";
 import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
 import { createReviewLinkInbox } from "./review-link-inbox";
@@ -285,6 +286,8 @@ const sessionLayout = createSessionLayout({
 	byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
 	findTyped: (store, options) => typedConversationFinders[store]?.(options) ?? null,
 	list: (store, options) => conversationLists[store]?.(options) ?? null,
+	// Where an agent sleeps is what a phone shows an arena's attempt as asleep by (issue 920).
+	sleepingChanged: worktrees => tellPhone("sleepingChanged", { worktrees }),
 });
 await sessionLayout.load();
 const preferences = createSavedPreferences(settings);
@@ -338,6 +341,12 @@ const arenas = createArenaCommands({
 });
 // An arena's header color follows its arena: the listings say which arenas are gone (see ./sidebar-tags.ts).
 const coloredArenas = arenasWithColors(sidebarTags, arenas);
+
+// A phone's pick is run by the window, whose store knows its sessions (issue 920, see ./window-pick.ts).
+const windowPick = createWindowPick({
+	ask: request => rpc.request.askPick(request, { maxRequestTime: WINDOW_PICK_TIME_LIMIT_MS }),
+	unsavedWorktrees: () => unsavedWorktrees,
+});
 
 // Bots of a repository (see ./bots.ts), with approvals and the on switch kept in the settings file. A take runs in the
 // repository's turn, as New worktree does, and never for a bot that is off or not approved here.
@@ -574,6 +583,8 @@ const done = createDone({ timber: () => timber.current(), findRepository: path =
 const gitWrites = createGitWrites({ findRepository: path => repositories.find(path), turns, onWritten: heard });
 // A read of the changes uses the last listing, so an edit does not run `timber ls` before it (issue 867); the writes keep their own finder.
 const fileChanges = createFileChanges({
+	// An attempt has no base saved: it is compared with its arena's, from the arenas last read (issue 920).
+	attemptBase: (repository, path) => arenas.attemptBase(repository, path),
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 	writes: gitWrites,
 });
@@ -1014,8 +1025,10 @@ const readSetupWait = (repository: string) => readSetupWaitWith(request => timbe
 const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => watchTargets }), leaders: () => terminals.leaders(), attention: () => attention });
 
 
-// Files with unsaved edits in a file tab, with review text and decisions not saved yet, as the window last said. Quitting asks while there are any.
+// Files with unsaved edits in a file tab, with review text and decisions not saved yet, as the window last said: each page says it as it starts, so a reload leaves nothing of the page before it. Quitting asks while there are any.
 let unsavedFiles = 0;
+// The folders of the worktrees those are in. A pick a phone asked for does not run while it would remove or move one.
+let unsavedWorktrees: readonly string[] = [];
 const quitGuard = createQuitGuard({
 	// Only the sessions that would end count: kept ones run on, so when only they run the app quits at once.
 	liveCount: () => terminals.liveCount() - terminals.keptCount(),
@@ -1251,7 +1264,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// The request holds the task: never log it (see ./arenas.ts).
 			newArena: ([request]) => coloredArenas.create(request),
 			// Removes the attempts other than the winner, only while no session of the app runs in one (see ./arenas.ts).
-			pickArena: ([request]) => arenas.pick(request),
+			pickArena: ([request]) => arenas.pick(request, windowPick.whyNot(request)),
 			// Bots (see ./bots.ts). Records, instructions, comments, and field values are never logged.
 			listBots: ([repository]) => listBots(repository),
 			checkBot: ([repository, name, skip]) => bots.check(repository, name, skip),
@@ -1365,6 +1378,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			sleepable: async ([sessions]) => sessionSleep.sleepable(sessions),
 			// Ends only sessions that can come back in their conversations, after telling the window (see ./session-sleep.ts).
 			sleepSessions: ([request]) => sessionSleep.sleep(request),
+			// Read-only: the worktrees where an agent sleeps, for a phone (issue 920).
+			listSleepingAgents: async () => sessionLayout.sleepingAgents(),
 			// After an arena's winner took its name (issue 530): its sleeping chips go to the worktree at its new folder.
 			moveSavedSessions: async ([from, to]) => sessionLayout.move(from, to),
 			// The window's pane layout of a worktree, kept with its saved sessions (issue 840).
@@ -1467,8 +1482,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			watchWorktreeFolders: ({ folders }) => void worktreeFolders.watch(folders),
 			watchShownFiles: watch => void shownFiles.watch(watch).catch(error => console.warn(`Could not watch the files in tabs: ${messageOf(error)}`)),
 			stopWorktreeTextSearch: () => worktreeTextSearch.stop(),
-			unsavedFiles: ({ count }) => {
+			unsavedFiles: ({ count, worktrees }) => {
 				unsavedFiles = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+				unsavedWorktrees = worktrees;
 			},
 			forcePushSeen: ({ repository, branch, at }) => {
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
@@ -1621,6 +1637,11 @@ function startPhoneBridgeNow(): void {
 				return result;
 			},
 			removeRepository: (path, whyNot) => removeListedRepository(path, whyNot),
+			// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
+			listArenas: repository => arenas.list(repository),
+			inspectArena: request => arenas.inspect(request),
+			listSleepingAgents: async () => sessionLayout.sleepingAgents(),
+			pickArena: windowPick.pick,
 		}),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {

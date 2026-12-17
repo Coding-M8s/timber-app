@@ -214,6 +214,36 @@ export function pickCommandFor(arena: string, winner: string, takeName = false):
 	return describeTimberCommand(arenaPickArguments({ arena, winner, takeName }, RESULT_FILE_PLACEHOLDER));
 }
 
+/**
+ * What Keep says before it runs (issue 920), for the desktop's confirm step
+ * and a phone's sheet alike: the exact command, the sentences in the order
+ * they are shown, and the names of the app's sessions it ends (in the other
+ * attempts) and keeps (in the winner, which stop and start again in its new
+ * folder when it takes the arena's name). `sessions` may hold the sessions
+ * of other repositories: only those of `repository` count.
+ */
+export function describePick(input: { repository: string; arena: string; winner: string; inspection: ArenaInspection | null; sessions: readonly TerminalSession[] }): { command: string; notes: string[]; ending: string[]; keeping: string[] } {
+	const { repository, arena, winner, inspection, sessions } = input;
+	const takesName = pickTakesArenaName(inspection);
+	const attempts = inspection?.state === "inspected" ? inspection.attempts : [];
+	const others = attempts.filter(attempt => attempt.label !== winner && !attempt.removed).map(attempt => attempt.label);
+	// As the main process does: every session in the other attempts ends, and the chosen one's stay.
+	const chosenPath = attempts.find(attempt => attempt.label === winner)?.path;
+	const otherPaths = attempts.filter(attempt => attempt.label !== winner).map(attempt => attempt.path);
+	const inRepository = sessions.filter(session => session.repository === repository);
+	const ending = inRepository.filter(session => otherPaths.includes(session.path)).map(session => session.name);
+	const keeping = inRepository.filter(session => session.path === chosenPath).map(session => session.name);
+	const notes = [
+		takesName ? pickRenameNote(arena) : PICK_NOTE,
+		others.length > 0 ? `Removed: ${others.join(", ")}.` : "No other attempt is left to remove.",
+		ending.length > 0 ? `Ends these sessions first: ${ending.join(", ")}.` : "No session of the app is open in the other attempts.",
+	];
+	if (takesName) notes.push(describeCarried(keeping));
+	if (!takesName && keeping.length > 0) notes.push(`Keeps open: ${keeping.join(", ")}.`);
+	if (!takesName && inspection?.state === "inspected") notes.push(PICK_NO_RENAME_NOTE);
+	return { command: pickCommandFor(arena, winner, takesName), notes, ending, keeping };
+}
+
 /** What an attempt runs, in a few words: "codex, gpt-5, high effort", "stub preset (wrapper)", or "manual". */
 export function describeAttemptTool(attempt: Pick<ArenaAttempt, "tool" | "preset" | "model" | "effort">): string {
 	const tool = attempt.preset !== attempt.tool && attempt.preset !== "manual" ? `${attempt.preset} preset (${attempt.tool})` : attempt.tool;

@@ -19,6 +19,8 @@ export interface ListPressOptions {
 	scroller: RefObject<HTMLElement | null>;
 	/** Null until the first answer. */
 	repositories: readonly Repository[] | null;
+	/** Each repository's arenas (issue 920): an arena's attempts do not move. */
+	arenas: ShownList["arenas"];
 	groups: RepositoryGroups;
 	folded: readonly string[];
 	/** The engine asked for the moves, or null while there is none. */
@@ -57,8 +59,8 @@ function standIn(scroller: ParentNode, list: ShownList | null, movable: Movable)
  * keeps the sheet: it goes away on its own once its thing leaves the list, and gives the focus back to what opened it.
  */
 export function useListPress(options: ListPressOptions): ListPress {
-	const { scroller, repositories, groups, folded, engine, connected, onReadAgain } = options;
-	const list = repositories === null ? null : { repositories, groups, folded };
+	const { scroller, repositories, arenas, groups, folded, engine, connected, onReadAgain } = options;
+	const list = repositories === null ? null : { repositories, arenas, groups, folded };
 	const moves = useMoves({ engine, list, scroller, onReadAgain });
 	const [look, setLook] = useState<DragLook>(NO_DRAG);
 	const [sheet, setSheet] = useState<{ target: PressTarget; opener: HTMLElement | null } | null>(null);

@@ -1,5 +1,5 @@
 import {
-	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaLaunch, type ArenaList, type ArenaModelList, type ArenaPreset, type ArenaToolList, OLDER_ARENA_TOOLS, type InspectedAttempt, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaOf, arenaPickArguments,
+	NOTHING_RUN, otherKeptRefusal, type Arena, type ArenaAttempt, type ArenaGroup, type ArenaLaunch, type ArenaList, type ArenaModelList, type ArenaPreset, type ArenaToolList, OLDER_ARENA_TOOLS, type InspectedAttempt, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaOf, arenaPickArguments,
 	type NewArenaRequest, type PickArenaRequest, type PickArenaResult, isArenaName, isAttemptLabel, newArenaProblem, readNewArenaResult, readPickArenaResult,
 } from "../../shared/arenas";
 import { AGENTS } from "../../shared/agent-registry";
@@ -155,7 +155,7 @@ async function wait(state: ArenaState) {
 	if (milliseconds > 0) await new Promise(resolve => setTimeout(resolve, milliseconds));
 }
 
-const notRun = (diagnostic: string) => ({ outcome: "failed" as const, ran: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } });
+const notRun = (diagnostic: string) => ({ outcome: "failed" as const, ran: false, failure: { command: null, diagnostic: `${diagnostic} ${NOTHING_RUN}`, output: null } });
 const envelope = (command: "arena-new" | "arena-pick", repository: string, diagnostic: string | null, fields: object) => JSON.stringify({
 	schemaVersion: 1, command, outcome: diagnostic === null ? "succeeded" : "failed", exitCode: diagnostic === null ? 0 : 1,
 	repository: { commonGitDir: `${repository}/.git`, primaryWorktreeRoot: repository, currentWorktreeRoot: repository },
@@ -385,6 +385,8 @@ function arenaToPick(state: ArenaState, { repository, arena, winner }: PickArena
 	if (problem) return problem;
 	const found = arenaOf(listOf(state, repository), arena);
 	if (found === null || found.outcome !== "read") return `Timber lists no arena called ${arena}.`;
+	const kept = otherKeptRefusal(found.winner, winner);
+	if (kept !== null) return kept;
 	return found.attempts.some(attempt => attempt.label === winner) ? found : `Timber lists no attempt ${winner} in arena ${arena}.`;
 }
 

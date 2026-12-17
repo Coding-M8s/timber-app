@@ -1547,10 +1547,13 @@ export interface Engine extends EngineEventSubscriptions {
 	 * How many files the window holds unsaved edits of, counted with the
 	 * Review tab's text typed and not saved and its decisions still being
 	 * saved (issue 951). While there are any, quitting or closing the window
-	 * asks first, as while sessions run (see `onQuitRequested`). Safe to call
-	 * with the same number again.
+	 * asks first, as while sessions run (see `onQuitRequested`). `worktrees`
+	 * are the folders of the worktrees that hold them: a pick a phone asked
+	 * for does not run while it would remove or move one (issue 920). A page
+	 * calls it as it starts, before `windowReady`, so what the page before a
+	 * reload said is forgotten. Safe to call with the same answer again.
 	 */
-	reportUnsavedFiles(count: number): void;
+	reportUnsavedFiles(count: number, worktrees: readonly string[]): void;
 	/**
 	 * The ports a worktree of a repository in the list has open: what the
 	 * running containers of its Compose project publish (`docker ps` and
@@ -1660,6 +1663,14 @@ export interface Engine extends EngineEventSubscriptions {
 	 * reason; with `snooze`, none sleeps unless all can.
 	 */
 	sleepSessions(request: SleepRequest): Promise<SleepOutcome[]>;
+	/**
+	 * The worktrees (`Worktree.id`) where an agent sleeps: each with a saved
+	 * session, not started again yet, of an agent from Settings or of one
+	 * typed into a Terminal chip (issue 920). The window knows its own
+	 * sleeping chips; this is for a phone, which shows an arena's attempt as
+	 * asleep as the dashboard does. Read-only.
+	 */
+	listSleepingAgents(): Promise<string[]>;
 	/** Snooze a worktree, or wake it, for the save at quit. Starts and closes nothing. */
 	setSnoozed(worktree: string, snoozed: boolean): Promise<void>;
 	/**
@@ -1785,6 +1796,16 @@ export interface Engine extends EngineEventSubscriptions {
 	 * app quits. Returns a function that stops listening.
 	 */
 	onQuitRequested(listener: (request: QuitRequest) => void): () => void;
+	/**
+	 * Hear a pick that a phone asked for (issue 920). The listener runs the
+	 * window's own pick, `store.pickArena`, so the winner's sessions sleep,
+	 * move, and start again as they do for a pick made here, and answers what
+	 * it answers. Unlike a pick made here, it is refused while the window
+	 * holds unsaved text the pick would lose, since nobody may be at the desk.
+	 * With no listener the main process is told that nothing ran.
+	 * Returns a function that stops listening.
+	 */
+	onPickAsked(listener: (request: PickArenaRequest) => Promise<PickArenaResult>): () => void;
 	/**
 	 * The person agreed to quit: the open sessions are saved, so they open
 	 * again on the next launch, then the ones the app runs are ended, and the

@@ -71,8 +71,9 @@ export interface HeldChips {
 	/**
 	 * The worktree is now `after`: its saved sessions, pane layout, chips, chosen chip, snooze, and the selection
 	 * if it was selected when held go along, and its chips start again there. `after` may be the same worktree.
+	 * Answers what did not start, or null when all did.
 	 */
-	moveTo(after: Pick<Worktree, "id" | "path">): Promise<void>;
+	moveTo(after: Pick<Worktree, "id" | "path">): Promise<string | null>;
 	/** The worktree has nowhere to go: its sleeping chips and its pane layout go. */
 	drop(): void;
 }
@@ -123,7 +124,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 				}
 				// Only now: a reload while the saved sessions moved must not drop the chips still under the old worktree.
 				held.delete(worktreeId);
-				await wakeWorktree(after.id);
+				return wakeWorktree(after.id);
 			},
 			drop() {
 				held.delete(worktreeId);

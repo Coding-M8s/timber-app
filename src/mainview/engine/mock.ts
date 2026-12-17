@@ -753,6 +753,8 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	delayFileSaves(milliseconds: number): void;
 	/** How many files the window last said hold unsaved edits (`reportUnsavedFiles`). */
 	unsavedFilesReported(): number;
+	/** The folders of the worktrees the window last said hold them. */
+	unsavedWorktreesReported(): readonly string[];
 	/**
 	 * Decide how fetches end from now on: "fetches" (the start), or failing as
 	 * "offline", "authentication", or "failed". The mock fetches nothing in the
@@ -1129,6 +1131,7 @@ export function createMockEngine(
 	// The mock watches nothing: changes are acted out with `announceChange`. It only keeps what it was told.
 	let attended: Attention | null = null;
 	let unsaved = 0;
+	let unsavedIn: readonly string[] = [];
 	let ready = 0;
 	const notices: StatusNotice[] = [];
 	const alertSounds: { session: string; sound: SoundChoice }[] = [];
@@ -2039,10 +2042,12 @@ export function createMockEngine(
 			ready += 1;
 		},
 		readyCalls: () => ready,
-		reportUnsavedFiles(count) {
+		reportUnsavedFiles(count, worktrees) {
 			unsaved = count;
+			unsavedIn = [...worktrees];
 		},
 		unsavedFilesReported: () => unsaved,
+		unsavedWorktreesReported: () => unsavedIn,
 		attend(attention) {
 			attended = attention;
 			// As the main process does, for the save at quit: the selected worktree and the chip that shows there.

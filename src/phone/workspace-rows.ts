@@ -38,12 +38,13 @@ export interface PhoneRowLook {
 
 const noneReplaced: ReadonlySet<RowMarkerKind> = new Set();
 
-export function phoneRowLook(worktree: Worktree, list: PullRequestList | undefined, sessions: readonly TerminalSession[]): PhoneRowLook {
+/** `label` is the name an arena attempt's row shows in place of its branch (issue 920). */
+export function phoneRowLook(worktree: Worktree, list: PullRequestList | undefined, sessions: readonly TerminalSession[], label?: string): PhoneRowLook {
 	const entry = pullRequestOf(list, worktree.path);
 	const host = list?.ok ? list.host : undefined;
 	const mine = sessionsIn(sessions, worktree);
 	// The desktop's look, as its row asks for one with no sync controls; the push control comes from its own function.
-	const look = describeWorktreeRow(withRowDefaults({ worktree, selected: false, onSelect: () => undefined, pullRequest: entry, pullRequestHost: host, sessions: mine, seen: seenIn(mine) }));
+	const look = describeWorktreeRow(withRowDefaults({ worktree, selected: false, onSelect: () => undefined, pullRequest: entry, pullRequestHost: host, sessions: mine, seen: seenIn(mine), label }));
 	const control = describeSyncControls(worktree).find(each => each.action === "push") ?? null;
 	const button = syncButtons(worktree).find(each => each.action === "push") ?? null;
 	const push = control !== null && button !== null ? { control, button } : null;

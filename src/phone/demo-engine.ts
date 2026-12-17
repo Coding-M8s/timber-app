@@ -6,6 +6,7 @@ import { type PhoneFileEditing, textDigest } from "../shared/phone/file-saves";
 import { NOT_SAVED } from "../shared/worktree-files";
 import { fromB64 } from "../shared/phone/secure-channel";
 import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
+import { addSampleArena, demoPick } from "./demo-arena";
 
 /** The sample worktree the demo leaves in the middle of a merge. */
 export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limit-headers";
@@ -42,6 +43,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	await startSampleAgents(engine, agent.session.id, sampleRepositories, timber, worktree.path);
 	// An empty group beside the sample's own (issue 913): a repository can be moved into it, and the two groups past each other.
 	await engine.createRepositoryGroup("Tools");
+	await addSampleArena(engine, timber);
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal, see } = engine;
 	const { removeRepository, listTerminals, closeTerminal } = engine;
@@ -54,7 +56,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 			return result;
 		},
 	};
-	return Object.assign(engine, removing, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive());
+	return Object.assign(engine, removing, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive(), { pickArena: demoPick(engine) });
 }
 
 /**
@@ -189,6 +191,7 @@ export function demoLive(): PhoneLive {
 	return {
 		onAgentsChanged: () => () => undefined,
 		onChopOptionsChanged: () => () => undefined,
+		onSleepingChanged: () => () => undefined,
 		onPushChanged: () => () => undefined,
 		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true }),
 		onPermissionsChanged: () => () => undefined,

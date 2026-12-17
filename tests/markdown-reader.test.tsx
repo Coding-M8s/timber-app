@@ -254,6 +254,22 @@ describe("the Markdown reader in the File tab", () => {
 		expect(fileTabOf(store.getState(), FEATURE.id)?.draft).toBe("line 1: changed\n");
 	});
 
+	test("a page that starts with nothing unsaved says so, so the main process forgets what the page before a reload said (issue 920)", async () => {
+		const engine = createMockEngine();
+		// What the main process still holds from the page that was reloaded.
+		engine.reportUnsavedFiles(2, [FEATURE.path]);
+		const before: number[] = [];
+		const ready = engine.windowReady.bind(engine);
+		engine.windowReady = () => {
+			before.push(engine.unsavedFilesReported());
+			ready();
+		};
+		createAppStore(engine, () => () => {}).start();
+		engine.windowReady();
+		expect(before).toEqual([0]);
+		expect(engine.unsavedWorktreesReported()).toEqual([]);
+	});
+
 	test("edits the source, keeps the draft across tabs, previews it rendered, and saves only that file", async () => {
 		const engine = createMockEngine();
 		engine.setWorktreeFile(FEATURE.path, "notes.md", "# Notes\n");

@@ -24,8 +24,8 @@ const groups: RepositoryGroups = { groups: [{ id: "group-1", name: "Clients", co
 const theme = appearanceTheme("light", false);
 
 const listProps = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
-	repositories: sampleRepositories, sessions: [], tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, pullRequests: {}, fetches: {}, groups,
-	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenPullRequest: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore,
+	repositories: sampleRepositories, sessions: [], tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, pullRequests: {}, fetches: {}, arenas: {}, groups,
+	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenArena: ignore, onOpenPullRequest: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore,
 	folded: [], onToggleFold: ignore, theme, look: NO_DRAG, onPress: ignore, ...over,
 });
 

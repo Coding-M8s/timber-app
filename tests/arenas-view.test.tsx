@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
 	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, offersAttemptAgent, pickFailure, pickTakesArenaName, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
-	arenaAgentsFollowUp, arenasUnavailable, describeArenaCreated, describePicked, groupNote, newArenaCommandFor, oneTurnAgentOf, pickCommandFor, startAgainNote, takesEffort, takesModel,
+	arenaAgentsFollowUp, arenasUnavailable, PICK_NOTE, PICK_NO_RENAME_NOTE, describeCarried, pickRenameNote, describePick, describeArenaCreated, describePicked, groupNote, newArenaCommandFor, oneTurnAgentOf, pickCommandFor, startAgainNote, takesEffort, takesModel,
 } from "../src/mainview/arena-format";
 import { ArenaCompareView, type ArenaCompareViewProps, type CompareRow } from "../src/mainview/components/ArenaCompareDialog";
 import { WorktreeDialogFrame, openingMode } from "../src/mainview/components/NewWorktreeDialog";
@@ -528,10 +528,11 @@ describe("comparing and keeping an attempt", () => {
 		comparison: { commits: 2, committed: { files: 3, insertions: 40, deletions: 5 }, uncommitted: { files: 1, insertions: 4, deletions: 0 }, untracked: 2, ignored: 0 }, reason: null, ...fields,
 	});
 	const row = (label: string, fields: Partial<CompareRow> = {}): CompareRow => ({ attempt: attempt(label), worktree: worktree(`/w/${label}`), sessions: [], asleep: false, outcome: null, ...fields });
+	const at = (name: string, path: string): TerminalSession => ({ id: name, kind: "terminal", name, repository: "/r", worktree: "w", path, shell: "sh", command: "sh", state: { kind: "running" }, status: null, children: [] });
 	const props = (change: Partial<ArenaCompareViewProps> = {}): ArenaCompareViewProps => ({
 		arena: "demo",
 		inspection: { state: "inspected", arena: "demo", base: { ref: "refs/heads/main", commit: "abcdef0123456789" }, winner: null, attempts: [attempt("codex-1"), attempt("claude-1")], takesName: false },
-		rows: [row("codex-1"), row("claude-1")], choosing: null, starting: null, toolsRead: true, ending: [], keeping: [], submission: { running: false, failure: null },
+		rows: [row("codex-1"), row("claude-1")], choosing: null, starting: null, toolsRead: true, repository: "/r", sessions: [], submission: { running: false, failure: null },
 		onChoose() {}, onCompare() {}, onPick() {}, onOpenChanges() {}, onStartAgent() {}, onConfirmStart() {}, onCancelStart() {}, onClose() {}, ...change,
 	});
 
@@ -592,7 +593,7 @@ describe("comparing and keeping an attempt", () => {
 		expect(confirming).toContain("Removed: claude-1.");
 		expect(confirming).toMatch(/<button type="button" class="button danger" data-reserve="Keep codex-1\nRunning">Keep codex-1<\/button>/);
 		expect(confirming).toContain("No session of the app is open in the other attempts.");
-		const busy = renderToStaticMarkup(<ArenaCompareView {...props({ choosing: "codex-1", ending: ["claude-1", "Terminal 2"], keeping: ["codex-1"] })} />);
+		const busy = renderToStaticMarkup(<ArenaCompareView {...props({ choosing: "codex-1", sessions: [at("claude-1", "/w/claude-1"), at("Terminal 2", "/w/claude-1"), at("codex-1", "/w/codex-1")] })} />);
 		expect(busy).toContain("Ends these sessions first: claude-1, Terminal 2.");
 		expect(busy).toContain("Keeps open: codex-1.");
 		expect(busy).toMatch(/<button type="button" class="button danger" data-reserve="Keep codex-1\nRunning">Keep codex-1<\/button>/);
@@ -606,7 +607,7 @@ describe("comparing and keeping an attempt", () => {
 
 	test("a Timber with --take-name shows that command, where the winner goes, and that its sessions stop and start again there", () => {
 		const inspection = { state: "inspected" as const, arena: "demo", base: null, winner: null, attempts: [attempt("codex-1"), attempt("claude-1")], takesName: true };
-		const confirming = renderToStaticMarkup(<ArenaCompareView {...props({ inspection, choosing: "codex-1", keeping: ["codex-1", "Terminal 1"] })} />);
+		const confirming = renderToStaticMarkup(<ArenaCompareView {...props({ inspection, choosing: "codex-1", sessions: [at("codex-1", "/w/codex-1"), at("Terminal 1", "/w/codex-1")] })} />);
 		expect(confirming).toContain('aria-label="Command that will run">timber arena pick demo --winner codex-1 --take-name --result-file &lt;temporary file&gt;</pre>');
 		expect(confirming).toContain("its branch becomes demo, and its folder moves to the one timber new demo would use.");
 		expect(confirming).toContain("Stops these sessions first and starts them again in the new folder: codex-1, Terminal 1.");
@@ -614,6 +615,25 @@ describe("comparing and keeping an attempt", () => {
 		expect(confirming).not.toContain("Update Timber for that.");
 		const idle = renderToStaticMarkup(<ArenaCompareView {...props({ inspection, choosing: "codex-1" })} />);
 		expect(idle).toContain("No session of the app is open in it.");
+	});
+
+	test("describePick gives the command, the notes in the dialog's order, and the sessions it ends and keeps (issue 920)", () => {
+		const sessions = [at("claude-1", "/w/claude-1"), at("Terminal 2", "/w/claude-1"), at("codex-1", "/w/codex-1"), { ...at("elsewhere", "/w/claude-1"), repository: "/other" }];
+		const plain = describePick({ repository: "/r", arena: "demo", winner: "codex-1", inspection: props().inspection, sessions });
+		expect(plain).toEqual({
+			command: "timber arena pick demo --winner codex-1 --result-file <temporary file>",
+			notes: [PICK_NOTE, "Removed: claude-1.", "Ends these sessions first: claude-1, Terminal 2.", "Keeps open: codex-1.", PICK_NO_RENAME_NOTE],
+			ending: ["claude-1", "Terminal 2"], keeping: ["codex-1"],
+		});
+		const inspection = { state: "inspected" as const, arena: "demo", base: null, winner: null, attempts: [attempt("codex-1"), attempt("claude-1", { removed: true })], takesName: true };
+		const renaming = describePick({ repository: "/r", arena: "demo", winner: "codex-1", inspection, sessions });
+		expect(renaming.command).toBe("timber arena pick demo --winner codex-1 --take-name --result-file <temporary file>");
+		expect(renaming.notes).toEqual([pickRenameNote("demo"), "No other attempt is left to remove.", "Ends these sessions first: claude-1, Terminal 2.", describeCarried(["codex-1"])]);
+		// Before the comparison is read nothing is known of the attempts: nothing ends and nothing is kept.
+		expect(describePick({ repository: "/r", arena: "demo", winner: "codex-1", inspection: null, sessions })).toEqual({
+			command: "timber arena pick demo --winner codex-1 --result-file <temporary file>",
+			notes: [PICK_NOTE, "No other attempt is left to remove.", "No session of the app is open in the other attempts."], ending: [], keeping: [],
+		});
 	});
 
 	test("the toast says where the winner went once it took the arena's name", () => {

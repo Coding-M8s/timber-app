@@ -99,6 +99,8 @@ function setup() {
 	const tagged: { paths: readonly string[]; tag: string | undefined }[] = [];
 	const agentStarts: (boolean | undefined)[] = [];
 	// Called while a repository reloads, so a test can look at the module then.
+	/** The folders of the worktrees with text that is not saved. */
+	const unsaved: string[] = [];
 	const duringReload: { look: () => void } = { look: () => undefined };
 	let sessionCount = 0;
 	let screen: OnScreen = { kind: "none" };
@@ -111,7 +113,10 @@ function setup() {
 		sleep: (request: SleepRequest) => Promise<SleepOutcome[]>;
 		listArenas: () => Promise<ArenaList>;
 		openTerminal: (request: OpenTerminalRequest) => Promise<string | null>;
+		/** What of the winner's chips did not start again. */
+		woken: string | null;
 	} = {
+		woken: null,
 		newArena: async () => ({ outcome: "created", arena: creation(BOTH) }),
 		pickArena: async () => picked(),
 		// Every session sleeps; what it saved is the engine's, which the module never reads.
@@ -160,15 +165,16 @@ function setup() {
 			const hold: (typeof holds)[number] = { worktree: worktreeId, ended: "held" };
 			holds.push(hold);
 			return {
-				moveTo: async after => void (hold.ended = { to: after.id, path: after.path }),
+				moveTo: async after => (hold.ended = { to: after.id, path: after.path }, answers.woken),
 				drop: () => void (hold.ended = "dropped"),
 			};
 		},
 		keepAgentStarts: (_, starts) => void agentStarts.push(starts),
+		unsavedWorktrees: () => unsaved,
 	};
 	const arenas = createArenaSessions(host);
 	return {
-		arenas, state, next, clock, duringReload, settings, calls, opened, toasts, sleeps, holds, closed, tagged, agentStarts, answers,
+		arenas, state, next, clock, duringReload, unsaved, settings, calls, opened, toasts, sleeps, holds, closed, tagged, agentStarts, answers,
 		holdTurns() {
 			const held = gate();
 			turn = held.promise;
@@ -384,6 +390,59 @@ describe("keeping an attempt", () => {
 		expect(t.calls).toEqual([]);
 		expect(t.closed).toEqual([]);
 		expect(t.holds).toEqual([]);
+	});
+
+	test("a phone's pick is refused before anything sleeps while it would lose unsaved text, and runs once that is saved; the dialog's runs either way (issue 920)", async () => {
+		const t = setup();
+		t.state.terminals = [session("agent", ONE)];
+		t.unsaved.push(TWO);
+		expect(await t.arenas.pickAsked(TAKE_NAME)).toEqual({
+			outcome: "failed", ran: false, pick: null,
+			failure: { command: null, diagnostic: "The desktop has edits in codex-2 that are not saved. Save or discard them there first. Nothing was run.", output: null },
+		});
+		expect([t.sleeps, t.holds, t.calls, t.closed]).toEqual([[], [], [], []]);
+		// The winner's own text is lost only when it takes the arena's name, which moves its folder.
+		t.unsaved.splice(0, 1, ONE);
+		expect((await t.arenas.pickAsked(TAKE_NAME)).outcome).toBe("failed");
+		expect(t.calls).toEqual([]);
+		expect((await t.arenas.pickAsked({ ...TAKE_NAME, takeName: false })).outcome).toBe("picked");
+		expect((await t.arenas.pickArena(TAKE_NAME)).outcome).toBe("picked");
+		t.unsaved.length = 0;
+		expect((await t.arenas.pickAsked(TAKE_NAME)).outcome).toBe("picked");
+	});
+
+	test("with no arena list read, a phone's pick goes on to the main process, which asks with the attempts Timber lists", async () => {
+		const t = setup();
+		t.state.arenas = {};
+		t.unsaved.push(TWO);
+		await t.arenas.pickAsked(TAKE_NAME);
+		expect(t.sleeps).toEqual([]);
+		expect(t.calls[0]).toBe("pickArena codex-1");
+	});
+
+	test("a pick the main process refused after the winner's sessions slept says that they did, and whether they run again, not that nothing was run (issue 920)", async () => {
+		const refusal = (diagnostic: string): PickArenaResult => ({ outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic, output: null } });
+		const told = async (change: (t: ReturnType<typeof setup>) => void = () => undefined) => {
+			const t = setup();
+			t.state.terminals = [session("agent", ONE), session("zsh", ONE, { kind: "terminal" })];
+			t.next.repositories = [repository([ONE, TWO])];
+			t.answers.pickArena = async () => refusal("This phone is not connected. Nothing was run.");
+			change(t);
+			const result = await t.arenas.pickArena(TAKE_NAME);
+			if (result.outcome !== "failed") throw new Error("picked");
+			return { text: result.failure.diagnostic, ran: result.ran };
+		};
+		const slept = "This phone is not connected. Timber was not run, but these sessions in codex-1 were put to sleep first: agent, zsh.";
+		expect(await told()).toEqual({ text: `${slept} They were started again.`, ran: false });
+		expect((await told(t => void (t.answers.woken = "A sleeping session did not start; its pane says why."))).text).toBe(`${slept} A sleeping session did not start; its pane says why.`);
+		expect((await told(t => {
+			t.next.repositories = [repository([TWO])];
+			t.next.arenas = listOf([{ label: "codex-2", path: TWO }]);
+		})).text).toBe(`${slept} Its worktree is not in the list now, so they were not started again.`);
+		// Other sessions that ended are still told of.
+		expect((await told(t => void (t.answers.pickArena = async () => refusal("Stopped. No worktree was removed.")))).text).toStartWith("Stopped. No worktree was removed. Timber was not run, but");
+		// With nothing to put to sleep, nothing was run.
+		expect((await told(t => void (t.state.terminals = []))).text).toBe("This phone is not connected. Nothing was run.");
 	});
 
 	test("a sleep the engine did not answer refuses the pick the same way", async () => {

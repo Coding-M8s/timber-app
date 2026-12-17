@@ -183,9 +183,9 @@ one its method's arguments, as an array in order, and its method's answer.
   back (`createRepositoryGroup`, `placeRepository`, `takeBot`,
   `slackConnectStart`), or takes `null` as left out (`savePreferences`,
   `agentUsage`, `confirmQuit`).
-- **Kept by hand.** The messages the window sends, the window's `askQuit`,
-  and `onQuitRequested`, which answers it, in `src/shared/rpc.ts` and
-  `src/mainview/engine/desktop.ts`. `tests/desktop-requests.test.ts` checks
+- **Kept by hand.** The messages the window sends, the window's `askQuit` and
+  `askPick`, and `onQuitRequested` and `onPickAsked`, which answer them, in
+  `src/shared/rpc.ts` and `src/mainview/engine/desktop.ts`. `tests/desktop-requests.test.ts` checks
   that the bridge holds exactly the `Engine` requests and events and that
   only these are left out, and how the proxy sends.
 
@@ -2836,7 +2836,9 @@ cancels the event it used and is left alone.
   `src/shared/session-status.ts` runs in `changed()` of
   `src/bun/terminals.ts`, the one place a session changes, on the
   injectable clock (`now`), keeping the time while it stays Working and
-  dropping it once it stops. The mock engine stamps the same way. The field
+  dropping it once it stops. As a spell of Working ends, its length is added
+  to `worked`, so a phone can say how long an arena's attempt worked (issue
+  920). The mock engine stamps the same way. The field
   rides on `TerminalSession`, so the RPC schema needs no change. The window
   keeps no order of its own, unlike `waitingOrder`: `workingOrder` in
   `src/mainview/working-agents.ts` sorts the running agent sessions, and
@@ -6013,9 +6015,13 @@ run from `src/bun/arenas.ts`.
   they are: committed and uncommitted apart, untracked as a count. "Open in
   Changes" shows the attempt's changes in the side panel as for any worktree
   (`showSidePanel`). Timber saves
-  no base for an attempt (`timber ls` reports it unassigned), so that tab
-  compares uncommitted changes only; comparing with the arena's base commit
-  there is not done yet.
+  no base for an attempt (`timber ls` reports it unassigned), so for a
+  worktree with none saved `src/bun/file-changes.ts` asks `attemptBase` in
+  `src/bun/arenas.ts`, which answers the commit the arena pinned, for an
+  attempt Timber lists at that exact path and Git still has (issue 920). It
+  uses what was last read of the repository's arenas, and asks Timber
+  only when nothing was. Base then works for an attempt in the Changes
+  view and on a phone. A pull request is never described from it.
 - **Picking.** `pickArena` runs `timber arena pick <arena> --winner <label>
   --result-file`, in the repository's turn. Timber refuses only attempts it
   recorded as running, and it never sees the app's sessions, so the main
@@ -6026,7 +6032,36 @@ run from `src/bun/arenas.ts`.
   happened to each attempt: the winner, removed, archived under a
   `refs/timber/arena/...` ref, already removed, or kept or partly removed
   with Timber's reason, which makes the pick a failure to fix and run again.
-  The repository and its arenas are read again after every outcome.
+  The repository and its arenas are read again after every outcome. The
+  store refuses a second pick of an arena while one runs.
+- **Picking from a phone** (issue 920). A phone's `pickArena` goes to the
+  window, so the winner's sessions sleep, move, and wake by the same code:
+  `createWindowPick` in `src/bun/window-pick.ts` sends the `askPick` request
+  (`src/shared/rpc.ts`), and the store answers it through
+  `Engine.onPickAsked` with `pickAsked`, which is its own `pickArena` after a
+  look for text that is not saved (`unsavedPickRefusal` in
+  `src/shared/arenas.ts`). The request carries a number (`phonePick`), and the
+  window sends it back with the pick, so right before it ends a session and
+  runs Timber the main process knows it again (`whyNot`): it stops when the
+  phone is gone, its request has ended, or the attempts Timber lists then hold
+  unsaved text. It asks that again once the other attempts' sessions have
+  ended, and a refusal then names them. A pick made in the window carries none and is not stopped.
+  With no listener nothing runs. A window that does not answer in 10 minutes, or fails, is told as a
+  pick whose result is unknown, never as one that did not run. A refusal says
+  "Nothing was run" (`NOTHING_RUN`) only when nothing was done: once the
+  winner's sessions slept, `withSleptTold` says that instead, and whether they
+  started again. The sentences
+  shown before a pick come from `describePick` in
+  `src/mainview/arena-format.ts`, for the dialog and the phone's sheet alike.
+- **One kept attempt** (issue 920). Timber itself lets a second pick name
+  another winner, and then removes the first. So `pick` in `src/bun/arenas.ts`
+  refuses one for another attempt than the arena's winner
+  (`otherKeptRefusal`), right after it read the list and before a session
+  ends, whether the dialog or a phone asks.
+- **Where an agent sleeps** (issue 920). `listSleepingAgents` answers the
+  worktrees with a saved agent not started again yet, from
+  `sleepingAgents` in `src/bun/session-layout.ts`. The window knows its own
+  sleeping chips; a phone hears `sleepingChanged` when the set changes.
 - **The winner takes the arena's name** (issue 530). With a Timber whose
   `timber arena pick --help` lists `--take-name` (Coding-M8s/timber#262;
   Timber 0.3.0 has none, and a build since may still say 0.3.0, so the
@@ -8001,11 +8036,13 @@ edited and saved in a small editor.
   `src/mainview/components/DocTabs.tsx`): a dot that is a character, so
   forced colors keep it, beside `.session-name` rather than in it, hidden
   from assistive technology, which hears "(unsaved)" instead. The store tells the
-  main process how many files hold unsaved edits (`reportUnsavedFiles`, the
-  `unsavedFiles` message), counted with the Review tab's text and decisions
+  main process how many files hold unsaved edits, and in which worktrees
+  (`reportUnsavedFiles`, the `unsavedFiles` message), counted with the Review tab's text and decisions
   not saved yet (issue 951, `unsavedReview`); the quit guard asks while that
   is above zero as it does while sessions run, and Restart now and
   restarting into an update ask in the window, from the files alone.
+  Every page tells it as its store starts, also that nothing is unsaved, so
+  the main process keeps nothing of the page before a reload (issue 920).
 - **Keeping up with the disk.** There is no Read again: the file of each
   file tab of the selected worktree that shows, as its shown tab or in any
   pane, is watched and checked while the window and the Workspace tab
@@ -13189,7 +13226,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   The events are listed in `PhoneEvents` in `src/shared/phone/methods.ts`:
   `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464), and
   since issue 867 `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`,
-  and `pushChanged`, which go to every paired phone. `worktreeEdited` goes
+  and `pushChanged`, and since issue 920 `sleepingChanged`, which go to every
+  paired phone. `worktreeEdited` goes
   only to the sockets that watch that worktree (`bridge.edited`). Each goes
   beside the window's `tell`, each in its own `try`, so a failure on one side
   never keeps the other from it. The window hears `sidebarChanged` from

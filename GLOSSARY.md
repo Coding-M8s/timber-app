@@ -139,7 +139,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   src/shared/phone/settings.ts.
 - **Pick, winner.** Picking an arena keeps one attempt, the winner, and
   removes or archives the others under `refs/timber/arena/`. The button says
-  "Keep". `pickArena` on the `Engine`. "Picked" also means an agent
+  "Keep". `pickArena` on the `Engine`; a phone's pick is run by the window
+  (src/bun/window-pick.ts). "Picked" also means an agent
   someone chose, and picked worktrees, neither of which has anything to do
   with arenas.
 - **Picked worktrees.** Rows of one repository gathered with Ctrl-click

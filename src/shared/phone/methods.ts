@@ -5,6 +5,7 @@ import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readInspectArenaParams, readPickArenaParams } from "./arena-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
 import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
 import type { AppCode } from "./offer";
@@ -156,6 +157,13 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * against the disk: the home folder and no higher, no hidden folder, no link
  * that leads out. The window's own addRepository (a native
  * picker) is not here. removeRepository only forgets an entry of the list.
+ *
+ * Issue 920 (arenas): listArenas, inspectArena, and listSleepingAgents are the
+ * window's own reads, the first two for a repository in the list, and
+ * pickArena is the window's own Keep, run by the window itself, so the
+ * winner's sessions sleep, move, and start again as they do there. The
+ * window's other arena calls (newArena, the presets, tools, and models) are
+ * not here, and openTerminal takes no attempt from a phone.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -297,6 +305,11 @@ export const PHONE_METHODS = {
 	searchWorktreeText: { kind: "engine", writes: false, params: (params: unknown) => checked(readTextSearchParams, params) },
 	// Issue 918: a repository's named workflows.
 	listWorkflows: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	// Issue 920: the arenas of a repository, the comparison of one's attempts, the worktrees where an agent sleeps, and Keep (./arena-params.ts).
+	listArenas: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	inspectArena: { kind: "engine", writes: false, params: (params: unknown) => checked(readInspectArenaParams, params) },
+	listSleepingAgents: { kind: "engine", writes: false, params: none },
+	pickArena: { kind: "engine", writes: true, params: (params: unknown) => checked(readPickArenaParams, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, params: none },
 	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },
@@ -350,7 +363,7 @@ export const MAX_SUBSCRIPTIONS = 4;
 /**
  * The events the bridge passes on to a paired phone, by name, with what each
  * carries: the window's own `terminalChanged` and `repositoryChanged`, to
- * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; so are `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged` (issue 867); `worktreeEdited` goes only to a phone that watches that worktree; and, only to a phone that follows that terminal, each
+ * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; so are `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged` (issue 867), and `sleepingChanged` (issue 920); `worktreeEdited` goes only to a phone that watches that worktree; and, only to a phone that follows that terminal, each
  * `terminalOutput` part (with `reset` when the phone fell too far behind and
  * gets a fresh snapshot), each `terminalSize` change, and (issue 826) each
  * `shownAsked`: the desktop asking, before it pushes, whether the phone shows that
@@ -375,6 +388,8 @@ export interface PhoneEvents {
 	chopsChanged: { repository: string };
 	/** The person's chops, their order, "Use chops", or a repository's default agent changed (issue 916). To every paired phone. */
 	chopOptionsChanged: Record<string, never>;
+	/** The worktrees where an agent sleeps changed (issue 920): what `listSleepingAgents` answers now. To every paired phone. */
+	sleepingChanged: { worktrees: string[] };
 	/** The desktop's switch for notifying phones changed: what `readPush` answers as `enabled`. To every paired phone. */
 	pushChanged: { enabled: boolean };
 	/** What phones may do changed in Settings, Phone (issue 817): what `readPermissions` answers. To every paired phone. */
@@ -392,7 +407,7 @@ export interface PhoneShownAsked {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "pushChanged" | "permissionsChanged" | "noticeCleared" | "chopsChanged" | "chopOptionsChanged";
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "sleepingChanged" | "pushChanged" | "permissionsChanged" | "noticeCleared" | "chopsChanged" | "chopOptionsChanged";
 
 /** The Engine's listeners for those events, which the phone page answers too. */
 export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onChopsChanged";
@@ -442,6 +457,8 @@ export interface PhoneLive {
 	onAgentsChanged(listener: () => void): () => void;
 	/** What the settings say about chops changed (issue 916): read `listChops` and `readChopOptions` again where a screen shows them. */
 	onChopOptionsChanged(listener: () => void): () => void;
+	/** The worktrees where an agent sleeps changed (issue 920), by `Worktree.id`: what `listSleepingAgents` answers now. */
+	onSleepingChanged(listener: (worktrees: string[]) => void): () => void;
 	/** The desktop's switch for notifying phones changed. `enabled` is what `readPush` answers as `enabled`. */
 	onPushChanged(listener: (enabled: boolean) => void): () => void;
 	/** What the desktop lets phones do beyond the rest (issue 817). The bridge refuses the rest whatever the page shows. */

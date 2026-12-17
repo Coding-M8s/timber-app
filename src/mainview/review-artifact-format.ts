@@ -3,6 +3,7 @@ import type {
 	FindingSeverity, RequirementState, ReportDecision, ReviewDocument, ReviewFinding, ReviewRecord, ReviewerDecisions, VerdictState, VerificationState,
 } from "../shared/review-artifact";
 import { ownEntry } from "../shared/review-artifact";
+import { hasUnsavedEdits } from "./file-view-format";
 import type { AppState, PendingDecision, ReviewTab } from "./store/state";
 
 /**
@@ -288,6 +289,17 @@ export function unsavedReview(state: Pick<AppState, "reviewTabs" | "reviewTextHe
 
 /** How many things quitting would lose in the Review tab. */
 export const unsavedReviewCount = (unsaved: UnsavedReview): number => unsaved.saving + unsaved.failed + unsaved.typed;
+
+/**
+ * The folders of the listed worktrees with text that is not saved (issue 920): unsaved edits in a file tab, a Review tab
+ * decision still saving or not saved, or text typed there, in the worktrees `held` names.
+ */
+export function unsavedWorktrees(state: Pick<AppState, "files" | "reviewTabs" | "repositories">, held: readonly string[]): string[] {
+	const deciding = Object.entries(state.reviewTabs).filter(([, tab]) => Object.keys(tab.pending).length > 0).map(([worktree]) => worktree);
+	const ids = new Set([...held, ...deciding, ...Object.values(state.files).filter(hasUnsavedEdits).map(file => file.worktree)]);
+	if (ids.size === 0) return [];
+	return state.repositories.flatMap(repository => repository.worktrees).filter(worktree => ids.has(worktree.id)).map(worktree => worktree.path);
+}
 
 /** The quit question's line about the Review tab, or null when nothing there would be lost. */
 export function describeUnsavedReview({ saving, failed, typed }: UnsavedReview): string | null {

@@ -1,4 +1,5 @@
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import type { ArenaList } from "../../shared/arenas";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PullRequestList } from "../../shared/pull-requests";
@@ -12,6 +13,7 @@ import { ISSUES_ROW_LABEL } from "../../mainview/issue-board-format";
 import { ISSUES_TEXT, describeIssuesButton } from "../issue-screen-format";
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
+import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../../mainview/arena-format";
 import { pullRequestLabel } from "../../mainview/pull-request-format";
 import { seenIn, unseenStatuses } from "../../mainview/seen-status";
 import { tagStyle } from "../../mainview/tag-style";
@@ -22,6 +24,7 @@ import { arrangedOf, groupFoldKey } from "../moves";
 import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
 import { repositoryProblem, worktreeName, worktreeTag } from "../phone-format";
 import { type PressTarget, movableOf } from "../press";
+import { Chevron } from "./parts";
 
 /**
  * The Workspace list as the sidebar draws it (issue 464): repositories under
@@ -39,6 +42,8 @@ export interface WorkspaceListProps {
 	sidebarTags: SidebarTags;
 	pullRequests: Record<string, PullRequestList>;
 	fetches: Record<string, RepositoryFetch>;
+	/** Each repository's arenas (issue 920): an arena's attempts are drawn together under its header. */
+	arenas: Record<string, ArenaList>;
 	groups: RepositoryGroups;
 	/** The repositories Fetch was pressed for, whose answer has not come. */
 	fetchAsked: ReadonlySet<string>;
@@ -50,6 +55,8 @@ export interface WorkspaceListProps {
 	now: number;
 	/** Open a worktree where the person left off in it; with a session, its Terminal screen; with null, its list of sessions. */
 	onOpen: (worktreeId: string, sessionId?: string | null) => void;
+	/** Open an arena's screen (issue 920). */
+	onOpenArena: (repository: string, arena: string) => void;
 	/** Open a worktree's pull request in the app (issue 819): read-only, never in the browser. */
 	onOpenPullRequest: (worktreeId: string) => void;
 	onPush: (repository: Repository, worktree: Worktree) => void;
@@ -279,9 +286,36 @@ function RepositorySection({ repository, ...props }: WorkspaceListProps & { repo
 				: folded ? null : (
 					<>
 						<RepositoryRows repository={repository} {...props} />
-						{repository.worktrees.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}
+						<WorktreeRows repository={repository} {...props} />
 					</>
 				)}
+		</section>
+	);
+}
+
+/** The plain worktrees, then each arena with its attempts under its header, in the order the sidebar draws them. */
+function WorktreeRows({ repository, ...props }: WorkspaceListProps & { repository: Repository }) {
+	const grouped = groupArenaRows(repository.worktrees, props.arenas[repository.path]);
+	return (
+		<>
+			{grouped.plain.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}
+			{grouped.arenas.map(arena => <ArenaItems key={arena.name} repository={repository} arena={arena} {...props} />)}
+		</>
+	);
+}
+
+/** An arena: its header, one button that opens its screen, and its attempts, each row named by its label. */
+function ArenaItems({ repository, arena, ...props }: WorkspaceListProps & { repository: Repository; arena: ArenaRows }) {
+	const header = describeArenaHeader(arena, repository.remotes);
+	return (
+		<section className="arena-rows" data-arena={arena.name} aria-label={header.title}>
+			<button type="button" className="arena-head" data-arena-open={arena.name} title={ARENA_BETA_NOTE} onClick={() => props.onOpenArena(repository.path, arena.name)}>
+				<span className="arena-name">{header.title}</span>
+				<span className="arena-beta">{BETA}</span>
+				<span className="arena-detail">{header.detail}</span>
+				<Chevron />
+			</button>
+			{arena.rows.map(({ worktree, attempt }) => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} label={attempt.label} {...props} />)}
 		</section>
 	);
 }
@@ -397,9 +431,9 @@ function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: W
 	);
 }
 
-function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & { repository: Repository; worktree: Worktree }) {
+function WorktreeItem({ repository, worktree, label, ...props }: WorkspaceListProps & { repository: Repository; worktree: Worktree; label?: string }) {
 	const { sessions, tags, sidebarTags, pullRequests, connected, theme, onOpen, onOpenPullRequest, onPush, onPress } = props;
-	const row = phoneRowLook(worktree, pullRequests[repository.path], sessions);
+	const row = phoneRowLook(worktree, pullRequests[repository.path], sessions, label);
 	const { look, push, replaced, problem } = row;
 	const tag = worktreeTag(tags, sidebarTags, repository, worktree);
 	const open = () => onOpen(worktree.id);

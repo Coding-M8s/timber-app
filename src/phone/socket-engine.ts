@@ -122,7 +122,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
 		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(), noticeCleared: new Set(),
-		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), pushChanged: new Set(), permissionsChanged: new Set(), worktreeEdited: new Set(), chopsChanged: new Set(), chopOptionsChanged: new Set(),
+		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), sleepingChanged: new Set(), pushChanged: new Set(), permissionsChanged: new Set(), worktreeEdited: new Set(), chopsChanged: new Set(), chopOptionsChanged: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -427,6 +427,11 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		readPullRequestComments: request => call("readPullRequestComments", request, readTimeoutMs) as ReturnType<PhoneEngine["readPullRequestComments"]>,
 		readIssue: request => call("readIssue", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssue"]>,
 		readIssueDetails: request => call("readIssueDetails", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssueDetails"]>,
+		// Issue 920. Timber reads each attempt with Git, which may take as long as a Changes read. A pick is a write: one with no answer may have run.
+		listArenas: repository => call("listArenas", repository, readTimeoutMs) as ReturnType<PhoneEngine["listArenas"]>,
+		inspectArena: request => call("inspectArena", request, readTimeoutMs) as ReturnType<PhoneEngine["inspectArena"]>,
+		listSleepingAgents: () => call("listSleepingAgents") as ReturnType<PhoneEngine["listSleepingAgents"]>,
+		pickArena: request => write("pickArena", request) as ReturnType<PhoneEngine["pickArena"]>,
 		fetchStatuses: () => call("fetchStatuses") as ReturnType<PhoneEngine["fetchStatuses"]>,
 		// A fetch changes remote-tracking refs and may take as long as a Pull's: it is a write, so one with no answer says it may have run.
 		fetchNow: path => write("fetchNow", path) as ReturnType<PhoneEngine["fetchNow"]>,
@@ -448,6 +453,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		listChops: request => call("listChops", request) as ReturnType<PhoneEngine["listChops"]>,
 		readChopOptions: repository => call("readChopOptions", repository) as ReturnType<PhoneEngine["readChopOptions"]>,
 		runChop: request => write("runChop", request) as ReturnType<PhoneEngine["runChop"]>,
+		onSleepingChanged: listener => listen("sleepingChanged", ({ worktrees }) => listener(worktrees)),
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
 		watchWorktree: place => call("watchWorktree", place).then(() => undefined),
@@ -526,6 +532,10 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 	chopsChanged: data => readRepositoryNamed(data),
 	agentsChanged: data => readNothing(data),
 	chopOptionsChanged: data => readNothing(data),
+	sleepingChanged: data => {
+		const worktrees = (data as { worktrees?: unknown } | null)?.worktrees;
+		return Array.isArray(worktrees) && worktrees.every(each => typeof each === "string") ? { worktrees } : null;
+	},
 	pushChanged: data => {
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;

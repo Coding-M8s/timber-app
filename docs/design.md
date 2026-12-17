@@ -5090,6 +5090,30 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   has the first box and Close only. A link shown as other text gets the same
   sheet with its address in one box, "Open this address?".
 
+- **Arenas (Beta, issue 920).** On Workspace an arena's attempts sit under a
+  header at least 44px tall on `bgApp` with a bottom line: "Arena <name>" in
+  14px semibold, the Beta tag, the sidebar's own detail in 12px `text2`
+  cut short with an ellipsis, and a chevron. Each attempt's row shows its
+  label in place of the branch. The header opens the **Arena** screen: the
+  one-line summary of the desktop's dashboard, the command that counts the
+  changes, Compare changes, and one card per attempt on `surface`. A card is
+  one button, at least 56px tall: the agent's mark, the label in mono, the
+  status with its shape and words, the tool, the time worked ("Working, 14m",
+  "Worked 14m"; nothing for an agent that never reports), and how it differs
+  from the base. It opens the session, or the worktree. Keep is its own 44px
+  button under it, shown while an attempt can be kept. **Compare changes**
+  has two 44px native lists, A and B, over one list of every file either
+  attempt changed: the path in mono, then "A +12 -3" and "B not changed". A
+  file opens the diff screen with an "A: <label> | B: <label>" switch on its
+  own line in the header; the switch keeps the file, and Previous file and
+  Next file step through the joined list. **Keep** opens a sheet like the
+  Commit screen's: the desktop dialog's sentences (what is removed, which
+  sessions end, what happens to the name), the exact command, Keep, and
+  Cancel. Keep is off until the attempts were read again. What was done to
+  each attempt then takes the sentences' place. When no answer came the sheet
+  says that what it did is unknown. When the winner took the arena's name
+  and the arena is gone, Workspace shows the outcome, with Dismiss.
+
 Statuses take the desktop's words and colors: Working and Running in
 `ahead`, Needs you in `behind`, Done in `untracked`, Error and Crashed in
 `error`, Idle and Stopped in `text3`, from the one stylesheet both pages

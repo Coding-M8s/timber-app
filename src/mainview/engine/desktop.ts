@@ -4,6 +4,8 @@ import type { AppRPC, EngineRequestName } from "../../shared/rpc";
 import type { QuitRequest } from "../../shared/terminal";
 import { desktopEvents } from "./desktop-events";
 import { engineRequests, type SendRequest } from "./desktop-requests";
+import { askedPick } from "./pick-asked";
+import type { PickArenaRequest, PickArenaResult } from "../../shared/arenas";
 
 /** A set of listeners, and the function that adds one and returns how to take it away. */
 function listeners<Value>() {
@@ -23,6 +25,7 @@ function listeners<Value>() {
 /** The real engine: every call crosses the typed bridge to the Bun main process. */
 export function createDesktopEngine(): Engine {
 	const quitRequests = listeners<QuitRequest>();
+	const pickAsks = new Set<(request: PickArenaRequest) => Promise<PickArenaResult>>();
 	const events = desktopEvents();
 	const rpc = Electroview.defineRPC<AppRPC>({
 		maxRequestTime: 15_000,
@@ -34,6 +37,8 @@ export function createDesktopEngine(): Engine {
 					quitRequests.call(request);
 					return true;
 				},
+				// A phone asked to keep an attempt: the store's own pick answers, so the winner's sessions sleep and wake as for a pick made here. Without it nothing ran.
+				askPick: request => askedPick(pickAsks, request),
 			},
 			messages: events.messages,
 		},
@@ -48,7 +53,7 @@ export function createDesktopEngine(): Engine {
 		agentWorktreeParents: repository => requests.agentWorktreeParents(repository).catch(() => ({})),
 		attend: attention => rpc.send.attend(attention),
 		windowReady: () => rpc.send.windowReady({}),
-		reportUnsavedFiles: count => rpc.send.unsavedFiles({ count }),
+		reportUnsavedFiles: (count, worktrees) => rpc.send.unsavedFiles({ count, worktrees: [...worktrees] }),
 		forcePushSeen: seen => rpc.send.forcePushSeen(seen),
 		statusSeen: seen => rpc.send.statusSeen(seen),
 		reviewSeen: seen => rpc.send.reviewSeen(seen),
@@ -59,5 +64,9 @@ export function createDesktopEngine(): Engine {
 		writeTerminal: (id, data) => rpc.send.writeTerminal({ id, data }),
 		resizeTerminal: (id, cols, rows) => rpc.send.resizeTerminal({ id, cols, rows }),
 		onQuitRequested: quitRequests.add,
+		onPickAsked: listener => {
+			pickAsks.add(listener);
+			return () => void pickAsks.delete(listener);
+		},
 	}), send);
 }

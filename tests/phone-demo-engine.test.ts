@@ -6,17 +6,23 @@ import { sampleRepositories } from "../src/mainview/engine/mock";
 import { agentsSummary } from "../src/phone/phone-format";
 import { shownStatus } from "../src/shared/session-status";
 
-test("the demo engine lists the sample repositories, and sample agents and a shell in listed worktrees", async () => {
+/** The sessions of the sample arena's attempts, which the other tests leave out. */
+const outsideArena = <Session extends { path: string }>(sessions: readonly Session[]) => sessions.filter(session => !session.path.includes("-worktrees/arena-"));
+
+test("the demo engine lists the sample repositories, with the sample arena's attempts added to timber's, and sample agents and a shell in listed worktrees", async () => {
 	const engine = await createDemoEngine();
 	const repositories = await engine.listRepositories();
-	// The one worktree stopped in a merge on a conflict carries it (issue 839); everything else is the sample.
+	// The one worktree stopped in a merge on a conflict carries it (issue 839). Every other sample worktree is there as it was, and timber has the three attempts of the sample arena besides.
 	const conflicted = { files: 1, operation: "merge" as const };
-	expect(repositories).toEqual(sampleRepositories.map(repository => ({
+	const arenaPaths = ["codex-1", "claude-1", "manual-1"].map(label => `/work/timber-worktrees/arena-retry-backoff-${label}`);
+	const isAttempt = (repository: string, worktree: string) => repository === "/work/timber" && arenaPaths.includes(worktree);
+	expect(repositories.map(repository => ({ ...repository, worktrees: repository.worktrees.filter(worktree => !isAttempt(repository.path, worktree.path)) }))).toEqual(sampleRepositories.map(repository => ({
 		...repository,
 		worktrees: repository.worktrees.map(worktree => worktree.path === DEMO_CONFLICT_WORKTREE ? { ...worktree, conflicts: conflicted } : worktree),
 	})));
+	expect(repositories.find(repository => repository.path === "/work/timber")!.worktrees.map(worktree => worktree.path).filter(path => isAttempt("/work/timber", path)).sort()).toEqual([...arenaPaths].sort());
 
-	const sessions = await engine.listTerminals();
+	const sessions = outsideArena(await engine.listTerminals());
 	expect(sessions.map(session => [session.name, session.kind]).sort()).toEqual([["Claude Code", "agent"], ["Docs pass", "agent"], ["Tests", "agent"], ["zsh", "terminal"]]);
 	const worktrees = new Set(repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
 	for (const session of sessions) expect(worktrees.has(session.worktree)).toBe(true);
@@ -54,11 +60,11 @@ test("each demo engine is its own: closing or renaming a session in one leaves t
 	const second = await createDemoEngine();
 	// The demo is the whole mock engine at run time; the phone's type shows only what it may call.
 	const whole = first as unknown as Pick<Engine, "closeTerminal" | "renameTerminal">;
-	const [agent, shell] = await first.listTerminals();
+	const [agent, shell] = outsideArena(await first.listTerminals());
 	await whole.renameTerminal(agent!.id, "renamed in the first");
 	await whole.closeTerminal(shell!.id);
-	expect((await first.listTerminals()).map(session => session.name)).toEqual(["renamed in the first", "Tests", "Docs pass"]);
-	expect((await second.listTerminals()).map(session => session.name).sort()).toEqual(["Claude Code", "Docs pass", "Tests", "zsh"]);
+	expect(outsideArena(await first.listTerminals()).map(session => session.name)).toEqual(["renamed in the first", "Tests", "Docs pass"]);
+	expect(outsideArena(await second.listTerminals()).map(session => session.name).sort()).toEqual(["Claude Code", "Docs pass", "Tests", "zsh"]);
 });
 
 test("a demo run does not change sampleRepositories", async () => {
@@ -69,13 +75,13 @@ test("a demo run does not change sampleRepositories", async () => {
 	expect(sampleRepositories).toEqual(before);
 });
 
-test("the demo's agents show all three counts: one working, one that needs you, one done, each in a listed worktree (issue 815)", async () => {
+test("the demo's agents show all three counts, the sample arena's two among them, each in a listed worktree (issues 815 and 920)", async () => {
 	const engine = await createDemoEngine();
 	const worktrees = new Set((await engine.listRepositories()).flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
 	const agents = (await engine.listTerminals()).filter(session => session.kind === "agent");
-	expect(agents.map(session => shownStatus(session).kind).sort()).toEqual(["done", "needs-you", "working"]);
+	expect(agents.map(session => shownStatus(session).kind).sort()).toEqual(["done", "done", "needs-you", "working", "working"]);
 	for (const session of agents) expect(worktrees.has(session.worktree)).toBe(true);
-	expect(agentsSummary(await engine.listTerminals(), await engine.listRepositories(), null)!.words).toBe("1 needs you, 1 working, 1 done");
+	expect(agentsSummary(await engine.listTerminals(), await engine.listRepositories(), null)!.words).toBe("1 needs you, 2 working, 2 done");
 });
 
 test("seeing a session on the phone reads it in the demo, once, and only a Done, Error, or crash can be (issue 815)", async () => {
@@ -96,7 +102,7 @@ test("seeing a session on the phone reads it in the demo, once, and only a Done,
 	expect(changes).toHaveLength(1);
 	expect((await find("done")).seen).toBe("done");
 	expect((await engine.listTerminals()).find(session => session.id === waiting.id)!.seen).toBeUndefined();
-	expect(agentsSummary(await engine.listTerminals(), await engine.listRepositories(), null)!.words).toBe("1 needs you, 1 working");
+	expect(agentsSummary(await engine.listTerminals(), await engine.listRepositories(), null)!.words).toBe("1 needs you, 2 working, 1 done");
 });
 
 test("it opens its sessions on a page with no crypto.randomUUID, as a phone's plain http page has", async () => {
@@ -104,7 +110,7 @@ test("it opens its sessions on a page with no crypto.randomUUID, as a phone's pl
 	Object.defineProperty(globalThis, "crypto", { configurable: true, value: { getRandomValues: <T extends ArrayBufferView>(array: T) => real.getRandomValues(array) } });
 	try {
 		expect(typeof crypto.randomUUID).toBe("undefined");
-		expect(await (await createDemoEngine()).listTerminals()).toHaveLength(4);
+		expect(outsideArena(await (await createDemoEngine()).listTerminals())).toHaveLength(4);
 	} finally {
 		Object.defineProperty(globalThis, "crypto", { configurable: true, value: real });
 	}
@@ -112,7 +118,7 @@ test("it opens its sessions on a page with no crypto.randomUUID, as a phone's pl
 
 test("the demo follows a terminal as the bridge does: its scrollback and size, then what it prints, and typing reaches it", async () => {
 	const engine = await createDemoEngine();
-	const [agent] = await engine.listTerminals();
+	const [agent] = outsideArena(await engine.listTerminals());
 	const followed = await engine.subscribeTerminal(agent!.id);
 	if (followed.outcome !== "subscribed") throw new Error(`not subscribed: ${followed.outcome}`);
 	expect(followed).toMatchObject({ cols: 80, rows: 24 });
@@ -297,4 +303,58 @@ test("a move in the demo is saved and told, as the desktop does: the order chang
 	const order = [...before].reverse();
 	expect(await engine.reorderRepositories(order)).toEqual({ outcome: "saved" });
 	expect(told.at(-1)).toEqual(order);
+});
+
+const REPOSITORY = "/work/timber";
+
+async function sampleArena(engine: Awaited<ReturnType<typeof createDemoEngine>>) {
+	const list = await engine.listArenas(REPOSITORY);
+	if (list.state !== "listed") throw new Error("no arenas listed");
+	const arena = list.arenas[0]!;
+	if (arena.outcome !== "read") throw new Error("the arena was not read");
+	return arena;
+}
+
+test("the demo has a sample arena of three attempts: one agent working, one done, and a manual one", async () => {
+	const engine = await createDemoEngine();
+	const arena = await sampleArena(engine);
+	expect(arena.name).toBe("retry-backoff");
+	expect(arena.attempts.map(attempt => [attempt.label, attempt.tool])).toEqual([["codex-1", "codex"], ["claude-1", "claude"], ["manual-1", "manual"]]);
+	const sessions = await engine.listTerminals();
+	const stateIn = (path: string) => sessions.find(session => session.path === path)?.status?.state ?? null;
+	expect(arena.attempts.map(attempt => stateIn(attempt.path))).toEqual(["working", "done", null]);
+	expect(await engine.listSleepingAgents()).toEqual([]);
+});
+
+test("the sample arena's attempts changed different files since the base: some both changed, some only one", async () => {
+	const engine = await createDemoEngine();
+	const arena = await sampleArena(engine);
+	const files = await Promise.all(arena.attempts.map(async attempt => {
+		const answer = await engine.readFileChanges({ repository: REPOSITORY, worktree: attempt.path, compare: "base" });
+		if (answer.outcome !== "read") throw new Error(`not read: ${answer.message}`);
+		// The base is saved, so the list is Base's: committed work shows.
+		expect(answer.compared).toBe("base");
+		return answer.files.map(file => file.path).sort();
+	}));
+	expect(files[0]).toEqual(["README.md", "src/backoff.ts", "src/retry.ts"]);
+	expect(files[1]).toEqual(["README.md", "src/retry.ts", "tests/retry.test.ts"]);
+	expect(files[2]).toEqual(["src/retry.ts"]);
+});
+
+test("Keep in the demo takes the arena's name, and the winner's sessions stop first and start again where it is now", async () => {
+	const engine = await createDemoEngine();
+	const arena = await sampleArena(engine);
+	const winner = arena.attempts[1]!;
+	const result = await engine.pickArena({ repository: REPOSITORY, arena: arena.name, winner: winner.label, takeName: true });
+	expect(result.outcome).toBe("picked");
+	const sessions = await engine.listTerminals();
+	// The others' sessions ended; the winner's agent runs again, in the folder it moved to.
+	expect(sessions.filter(session => session.path.includes("arena-retry-backoff-codex-1"))).toEqual([]);
+	const again = sessions.filter(session => session.name === "Claude Code" && session.path !== sampleRepositories[0]!.worktrees.find(worktree => !worktree.primary)!.path);
+	expect(again).toHaveLength(1);
+	expect(again[0]!.path).toBe("/work/timber-worktrees/retry-backoff");
+	// As on a real desktop, another attempt cannot take its place after.
+	expect(await engine.pickArena({ repository: REPOSITORY, arena: arena.name, winner: arena.attempts[0]!.label, takeName: true })).toMatchObject({
+		outcome: "failed", ran: false, failure: { diagnostic: "claude-1 was already kept in this arena, so codex-1 cannot be kept. Nothing was run." },
+	});
 });

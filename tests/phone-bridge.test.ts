@@ -305,7 +305,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "placeRepository", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -971,6 +971,31 @@ describe("removing a phone", () => {
 		}
 	});
 
+	test("a Keep that waits learns that its phone was removed or the bridge stopped, and no other write is given that question (issue 920)", async () => {
+		for (const end of ["removed", "stopped"] as const) {
+			const asked = Promise.withResolvers<() => string | null>();
+			const others: number[] = [];
+			const started = start({ handlers: {
+				...handlers,
+				pickArena: async (_, whyGone) => {
+					asked.resolve(whyGone);
+					return { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: "none", output: null } };
+				},
+				closeTerminal: async (...given: unknown[]) => void others.push(given.length),
+			} });
+			const held = scan(started);
+			const client = await connect(started.socketUrl, held);
+			await client.ask("closeTerminal", "s1");
+			expect(others).toEqual([1]);
+			await client.ask("pickArena", { repository: "/r", arena: "demo", winner: "codex-1", takeName: true });
+			const whyGone = await asked.promise;
+			expect(whyGone()).toBeNull();
+			if (end === "removed") started.bridge.revoke(held.deviceId);
+			else started.bridge.stop();
+			expect([end, whyGone()]).toEqual([end, "This phone is not connected. Connect again."]);
+		}
+	});
+
 	test("closeTerminal takes only a session's id, and answers null for one", async () => {
 		const { called, table } = counting();
 		const started = start({ handlers: table });
@@ -1075,6 +1100,36 @@ describe("removing a phone", () => {
 		started.pairing.revoke(held.deviceId);
 		for (const [method, params] of moves) expect(await client.ask(method, params)).toMatchObject({ error: "This phone is not connected. Connect again." });
 		expect(moved).toHaveLength(4);
+	});
+
+	test("a removed phone is refused every arena call, and nothing reaches the main process (issue 920)", async () => {
+		const reached: string[] = [];
+		const seen = (name: string) => async () => {
+			reached.push(name);
+			return otherReads[name as "listArenas"](undefined as never) as never;
+		};
+		const watching: PhoneHandlers = { ...handlers, listArenas: seen("listArenas"), inspectArena: seen("inspectArena"), listSleepingAgents: seen("listSleepingAgents"), pickArena: seen("pickArena") };
+		const started = start({ handlers: watching });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const calls = [
+			["listArenas", "/r"], ["inspectArena", { repository: "/r", arena: "demo" }], ["listSleepingAgents", undefined],
+			["pickArena", { repository: "/r", arena: "demo", winner: "codex-1", takeName: true }],
+		] as const;
+		// Allowed while paired: each reaches the main process once.
+		for (const [method, params] of calls) expect(await client.ask(method, params)).toHaveProperty("result");
+		expect(reached).toEqual(["listArenas", "inspectArena", "listSleepingAgents", "pickArena"]);
+		// Removed: the phone is told, closed, and refused at its next hello, so no call of it gets as far as a handler.
+		expect(started.bridge.revoke(held.deviceId)).toBe(true);
+		expect(await client.read()).toEqual({ t: "revoked" });
+		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
+		const again = await connect(started.socketUrl, held);
+		expect(again.welcome).toEqual({ t: "refused", revoked: true });
+		for (const [method, params] of calls) {
+			const answer = await Promise.race([client.ask(method, params).catch(() => "closed"), again.ask(method, params).catch(() => "closed"), Bun.sleep(300).then(() => "silent")]);
+			expect(answer).not.toHaveProperty("result");
+		}
+		expect(reached).toHaveLength(4);
 	});
 
 	test("an id that is no device changes nothing", () => {
