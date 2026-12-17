@@ -1982,8 +1982,8 @@ logins. The app never reads a tracker login and never signs in.
   - Alt+1 to Alt+9, Ctrl+Tab, Ctrl+Shift+[ and ], and the pane keys work
     on them as on sessions. Their menu has the tab entries without Rename.
   - Each worktree has its own; another worktree shows none of them, and
-    coming back shows the one that showed. They are kept in memory only:
-    the layout is kept across a restart, but not its file and diff tabs.
+    coming back shows the one that showed. Kept ones come back after a
+    restart with the layout (issue 909); preview tabs do not.
   - One diff is read at a time. A second diff tab shown in another pane
     says another diff is read and offers "Show this diff". When the diff
     read goes out of sight, a diff tab still in sight is read by itself.
@@ -2161,7 +2161,15 @@ logins. The app never reads a tracker login and never signs in.
     A session that did not come back leaves its pane, and an empty pane
     closes. A worktree with no saved layout, or one that cannot be read,
     shows its sessions in one pane and says nothing of it. A removed
-    worktree's layout goes with it. File and diff tabs are not kept.
+    worktree's layout goes with it.
+  - Kept file and diff tabs come back too (issue 909), in their panes and
+    places, with the same tab showing, also in a worktree with no session,
+    up to the newest 50 of a worktree.
+    A preview tab, whose name is in italics, does not come back, and
+    unsaved edits are never kept: a file comes back as the disk has it. A
+    file that is gone is left out, and a diff whose change is gone closes
+    at the next read of the changes, with no message. An arena winner's
+    file and diff tabs do not follow it to its new folder.
 - Multiplexers (issue 131). Settings, Multiplexers lists a name and a
   command for each, with Zellij and tmux as presets; `{session}` in the
   command stands for a name made from the repository and branch, so each

@@ -8,7 +8,7 @@ import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, r
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
 import { createPaneReports } from "../shared/pane-reports";
-import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
+import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, SAVED_SESSIONS_FILE_LIMIT, savedSessionOf, savedSessionsText } from "../shared/saved-sessions";
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
@@ -113,8 +113,8 @@ export function sessionsFilePath(settingsFile: string): string {
 const CONVERSATION_SEARCH_MILLISECONDS = 300;
 /** The time they may take in a save while the app runs: a search cut short keeps the id the session had, and the quit looks again. */
 const RUNNING_SEARCH_MILLISECONDS = 50;
-/** A file larger than this is not one the app wrote: 200 worktrees of 50 sessions are well under it. */
-export const SESSIONS_FILE_LIMIT = 4 * 1024 * 1024;
+/** A file larger than this is not one the app wrote (see `savedSessionsText`). */
+export const SESSIONS_FILE_LIMIT = SAVED_SESSIONS_FILE_LIMIT;
 /** How long after a typed agent's process started its conversation may begin, for the search at quit to take it. */
 const TYPED_START_MILLISECONDS = 30_000;
 /** An agent can write its conversation a moment before the app learns the session started. */
@@ -779,7 +779,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const ids = new Set(all.map(session => session.id));
 		for (const id of [...sleeping]) if (!ids.has(id)) sleeping.delete(id);
 		const live = underLabels(withConversations(all.filter(session => !sleeping.has(session.id)), undefined, QUIT_READING, budget));
-		return serializeSavedSessions(buildSavedSessions(live, shown, selected, carry, panes.all()));
+		return savedSessionsText(buildSavedSessions(live, shown, selected, carry, panes.all()));
 	}
 
 	/** Whether this copy may write the file now: never before it read the file, whose sessions it would drop. */

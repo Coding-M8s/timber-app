@@ -1,6 +1,6 @@
 import { isFullPath } from "./agent-lookup";
 import { AGENTS, type AgentId } from "./agent-registry";
-import { type PaneRef, type SavedPanes, mapPanes, readPanes } from "./saved-panes";
+import { type PaneRef, type SavedPanes, type SavedTab, isDocRef, mapPanes, readDocRef, readPanes, savedTabKey, withDocLimit, withoutDocs } from "./saved-panes";
 import { cleanSessionName } from "./terminal";
 
 /**
@@ -24,7 +24,9 @@ import { cleanSessionName } from "./terminal";
  *
  * Each worktree also keeps its pane layout (issue 840, see ./saved-panes.ts),
  * with each tab the index of one of its sessions, so its panes, tab order,
- * pins, and expanded pane come back with them.
+ * pins, and expanded pane come back with them, and its kept file and diff
+ * tabs (issue 909) as tabs of that layout, by path. A worktree with file or
+ * diff tabs and no session is kept with no sessions.
  */
 
 export const SAVED_SESSIONS_VERSION = 1;
@@ -103,8 +105,13 @@ export interface SavedWorktree {
 	sessions: SavedSession[];
 	/** The person snoozed the worktree (issue 533): its chips stay asleep until it wakes. */
 	snoozed?: true;
-	/** Its pane layout (issue 840), each tab an index into `sessions`. Left out for none: its sessions then show in one pane. An older version reads none. */
-	panes?: SavedPanes<number>;
+	/**
+	 * Its pane layout (issue 840), each tab an index into `sessions` or a kept
+	 * file or diff tab (issue 909). Left out for none: its sessions then show
+	 * in one pane. An older version reads none, and one before issue 909
+	 * reads it without the file and diff tabs.
+	 */
+	panes?: SavedPanes<SavedTab>;
 }
 
 export interface SavedSessions {
@@ -112,7 +119,8 @@ export interface SavedSessions {
 	selected?: string;
 	/**
 	 * By worktree id (`Worktree.id`), with no prototype, so any id is only a
-	 * key. A worktree with no running session and nothing carried is not here.
+	 * key. A worktree with no running session, nothing carried, and no kept
+	 * file or diff tab is not here.
 	 */
 	worktrees: Record<string, SavedWorktree>;
 }
@@ -191,12 +199,13 @@ function readSession(value: unknown): SavedSession | null {
 }
 
 /**
- * A worktree's pane layout as read, each tab moved to where its session is
- * among those kept (`kept`, by their place in the file). One that cannot be
- * trusted is left out, so the sessions show in one pane, with no word of it.
+ * A worktree's pane layout as read, each session's tab moved to where its
+ * session is among those kept (`kept`, by their place in the file), and
+ * each file or diff tab checked. One that cannot be trusted is left out, so
+ * the sessions show in one pane, with no word of it.
  */
-function readWorktreePanes(value: unknown, kept: ReadonlyMap<number, number>): { panes?: SavedPanes<number> } {
-	const panes = readPanes(value, raw => typeof raw === "number" ? kept.get(raw) ?? null : null, String);
+function readWorktreePanes(value: unknown, kept: ReadonlyMap<number, number>): { panes?: SavedPanes<SavedTab> } {
+	const panes = readPanes<SavedTab>(value, withDocLimit(raw => (typeof raw === "number" ? kept.get(raw) ?? null : readDocRef(raw))), savedTabKey);
 	return panes === null ? {} : { panes };
 }
 
@@ -217,8 +226,13 @@ function readWorktree(value: unknown): SavedWorktree | null {
 		kept.set(index, sessions.length);
 		sessions.push(session);
 	}
-	if (sessions.length === 0) return null;
-	return { shown, sessions, ...(value.snoozed === true ? { snoozed: true as const } : {}), ...readWorktreePanes(value.panes, kept) };
+	return worktreeRead(shown, sessions, value.snoozed === true, readWorktreePanes(value.panes, kept));
+}
+
+/** A worktree as read, or null when it has nothing: with no session, only its file and diff tabs keep it (issue 909). */
+function worktreeRead(shown: number, sessions: SavedSession[], snoozed: boolean, panes: { panes?: SavedPanes<SavedTab> }): SavedWorktree | null {
+	if (sessions.length === 0 && panes.panes === undefined) return null;
+	return { shown, sessions, ...(snoozed ? { snoozed: true as const } : {}), ...panes };
 }
 
 /**
@@ -264,6 +278,29 @@ export function serializeSavedSessions(saved: SavedSessions): string {
 	if (saved.selected !== undefined) lines.push(`\t"selected": ${JSON.stringify(saved.selected)}`);
 	lines.push(`\t"worktrees": {${worktrees.length === 0 ? "" : `\n${worktrees.join(",\n")}\n\t`}}`);
 	return `{\n${lines.join(",\n")}\n}\n`;
+}
+
+/** The saved sessions without their file and diff tabs (issue 909), as when the file would grow too large with them: a worktree kept only for them goes. */
+export function savedWithoutDocs(saved: SavedSessions): SavedSessions {
+	const worktrees: Record<string, SavedWorktree> = Object.create(null);
+	for (const [id, { panes, ...worktree }] of Object.entries(saved.worktrees)) {
+		const kept = panes === undefined ? null : withoutDocs(panes, savedTabKey);
+		if (worktree.sessions.length > 0) worktrees[id] = { ...worktree, ...(kept === null ? {} : { panes: kept }) };
+	}
+	return { ...saved, worktrees };
+}
+
+/** A file larger than this is not one the app wrote: 200 worktrees of 50 sessions are well under it. */
+export const SAVED_SESSIONS_FILE_LIMIT = 4 * 1024 * 1024;
+
+/**
+ * The text of the file for `saved`: without its file and diff tabs when
+ * they would make it larger than a file is read with, so the sessions are
+ * never lost for them (issue 909).
+ */
+export function savedSessionsText(saved: SavedSessions): string {
+	const text = serializeSavedSessions(saved);
+	return new TextEncoder().encode(text).length <= SAVED_SESSIONS_FILE_LIMIT ? text : serializeSavedSessions(savedWithoutDocs(saved));
 }
 
 /** One running session, as the main process knows it at quit. In chip order. */
@@ -567,13 +604,23 @@ function shownPosition(list: readonly SavedItem[], worktree: string, shown: Read
 	return -1;
 }
 
-/** A reported layout with each tab the position of its session in `list`, or null when none of them is there. */
-function panesOfList(reported: SavedPanes<PaneRef>, list: readonly SavedItem[]): SavedPanes<number> | null {
-	const position = (ref: PaneRef): number | null => {
+/** A reported layout with each session's tab the position of its session in `list`, and its file and diff tabs as they are, or null when none of them is there. */
+function panesOfList(reported: SavedPanes<PaneRef>, list: readonly SavedItem[]): SavedPanes<SavedTab> | null {
+	const position = (ref: PaneRef): SavedTab | null => {
+		if (isDocRef(ref)) return ref;
 		const at = "session" in ref ? list.findIndex(item => item.id === ref.session) : list.findIndex(item => item.index === ref.index);
 		return at < 0 ? null : at;
 	};
-	return mapPanes(reported, position, String);
+	return mapPanes(reported, position, savedTabKey);
+}
+
+/** The worktrees with no session to save whose layout has file or diff tabs (issue 909), kept with no sessions, within what a file is read with. */
+function addDocsOnly(worktrees: Record<string, SavedWorktree>, items: ReadonlyMap<string, unknown>, panes: ReadonlyMap<string, SavedPanes<PaneRef>> = new Map()): void {
+	for (const [worktree, reported] of panes) {
+		if (Object.keys(worktrees).length >= SAVED_WORKTREE_LIMIT) return;
+		const kept = items.has(worktree) ? null : panesOfList(reported, []);
+		if (kept !== null) worktrees[worktree] = { shown: 0, sessions: [], panes: kept };
+	}
 }
 
 /**
@@ -590,7 +637,9 @@ function panesOfList(reported: SavedPanes<PaneRef>, list: readonly SavedItem[]):
  * `panes` holds each worktree's pane layout as the window reported it, or
  * as the file had it for a worktree the window has not reported (issue
  * 840). Its tabs become indexes into the worktree's saved sessions; a tab
- * of a session that is not saved leaves its pane.
+ * of a session that is not saved leaves its pane. A worktree whose layout
+ * has file or diff tabs (issue 909) is kept with them, after the others,
+ * with no sessions when it has none.
  */
 export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly<Record<string, string>>, selected: string | null, carry?: SavedCarry, panes?: ReadonlyMap<string, SavedPanes<PaneRef>>): SavedSessions {
 	const items = liveItems(live);
@@ -606,6 +655,7 @@ export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly
 		const kept = reported === undefined ? null : panesOfList(reported, list);
 		worktrees[worktree] = { shown: at < 0 ? 0 : at, sessions: list.map(item => item.session), ...(snoozed ? { snoozed: true as const } : {}), ...(kept === null ? {} : { panes: kept }) };
 	}
+	addDocsOnly(worktrees, items, panes);
 	const chosen = selected ?? previous?.selected ?? null;
 	return { ...(chosen === null ? {} : { selected: chosen }), worktrees };
 }

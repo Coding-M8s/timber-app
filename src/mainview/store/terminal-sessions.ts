@@ -13,8 +13,9 @@ import { type Draw, createTerminalFeed } from "../terminal-feed";
 import { describeOrphanTerminal } from "../terminal-format";
 import { wantTerminalFocus } from "../terminal-focus";
 import { forgetLayout } from "../tiling/layout-state";
+import type { DocsRestored } from "./doc-restore";
 import type { PaneSaves } from "./pane-saves";
-import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
+import { type RestoreJob, SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
 import { type AppState, type Operation, type SavedChip, type SessionAgent, chipsOf, isBeingRemoved, selectionFor, sessionsOf, shownChip, shownNow, staysAsleep, withSleptSessions, withTerminal, withoutSession } from "./state";
 
 /*
@@ -57,6 +58,10 @@ export interface TerminalSessionsHost {
 	isMoving(worktreeId: string): boolean;
 	/** The pane layouts kept with the saved sessions (issue 840). */
 	panes: Pick<PaneSaves, "restore" | "slept">;
+	/** The kept file and diff tabs of these saved worktrees, opened with ids of their own (issue 909), for the update that shows their chips. */
+	restoreDocs(jobs: readonly RestoreJob[]): DocsRestored;
+	/** Read the files of file tabs opened from a save: one that is gone closes with no word of it. */
+	readRestoredFiles(ids: readonly string[]): void;
 }
 
 /** The part of a request that names a new worktree's agent: a saved one, or a workflow's, with the pick it falls back to. */
@@ -201,8 +206,11 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		}
 		// A snoozed worktree's chips stay asleep, whichever shows (issue 533).
 		const snoozed = jobs.filter(job => saved.worktrees[job.worktreeId]?.snoozed === true && !state().snoozed.includes(job.worktreeId)).map(job => job.worktreeId);
-		host.update({ savedChips: [...state().savedChips, ...chips], shownSessions, snoozed: [...state().snoozed, ...snoozed] });
-		host.panes.restore(jobs);
+		// Read before the update: a worktree whose tab the person already chose keeps it.
+		const docs = host.restoreDocs(jobs);
+		host.update({ savedChips: [...state().savedChips, ...chips], shownSessions, snoozed: [...state().snoozed, ...snoozed], ...docs.patch });
+		host.panes.restore(jobs, docs.idOf);
+		host.readRestoredFiles(docs.opened);
 		if (selecting && saved.selected !== undefined && selectionFor(state().repositories, saved.selected)) {
 			host.select(saved.selected);
 			wantTerminalFocus(saved.selected);

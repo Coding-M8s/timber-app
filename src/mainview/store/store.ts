@@ -132,6 +132,7 @@ import { closedDocIn, closedDocsIn, withoutDocIn } from "./doc-tabs";
 import { focusedTabs, visibleTabs as visiblePaneTabs } from "./panes";
 import { subscribeLayouts } from "../tiling/layout-state";
 import { createPaneSaves } from "./pane-saves";
+import { restoredDocs } from "./doc-restore";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
@@ -1617,6 +1618,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		listedReported: (repository, reported) => listedReported(repository, reported),
 		keepAgentStarts: (repository, starts) => keepAgentStarts(repository, starts),
 		isMoving: worktreeId => arenaSessions.isMoving(worktreeId),
+		restoreDocs: jobs => restoredDocs(jobs, state, newDocId),
+		readRestoredFiles: ids => void fileViewer.readKept(ids, id => update(closedDoc(id))),
 	});
 	const {
 		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, settleSetupEnding,

@@ -1,9 +1,9 @@
-import { type PaneRef, type SavedPanes, indexRefs, mapPanes, readPanes, readRef, refKey } from "./saved-panes";
+import { type PaneRef, type SavedPanes, indexRefs, mapPanes, readPanes, readRef, refKey, withDocLimit, withoutDocs } from "./saved-panes";
 import { type RestoreTag, SAVED_SESSIONS_PER_WORKTREE, type SavedSessions } from "./saved-sessions";
 
 /**
  * The pane layout of each worktree as the save of the sessions keeps it
- * (issue 840): as the window last reported it, or as the file had it for a
+ * (issue 840), with its kept file and diff tabs (issue 909): as the window last reported it, or as the file had it for a
  * worktree the window has not reported. The main process and the mock
  * engine keep one each and hand `all()` to `buildSavedSessions`. Pure.
  */
@@ -18,7 +18,7 @@ export interface PaneReports {
 	dropped(tag: RestoreTag): void;
 	/** These worktrees are gone: their layouts go with them. */
 	forget(worktrees: readonly string[]): void;
-	/** The worktree `from` is now `to`: its layout goes along. */
+	/** The worktree `from` is now `to`: its layout goes along, without its file and diff tabs, which the window does not move (issue 909). */
 	move(from: string, to: string): void;
 	all(): ReadonlyMap<string, SavedPanes<PaneRef>>;
 }
@@ -42,7 +42,7 @@ export function createPaneReports(): PaneReports {
 		},
 		report(worktree, reported) {
 			if (typeof worktree !== "string" || worktree === "") return;
-			const read = readPanes(reported, raw => readRef(raw, SAVED_SESSIONS_PER_WORKTREE), refKey);
+			const read = readPanes(reported, withDocLimit(raw => readRef(raw, SAVED_SESSIONS_PER_WORKTREE)), refKey);
 			if (read === null) panes.delete(worktree);
 			else panes.set(worktree, read);
 		},
@@ -54,7 +54,8 @@ export function createPaneReports(): PaneReports {
 		move(from, to) {
 			const kept = panes.get(from);
 			panes.delete(from);
-			if (kept !== undefined) panes.set(to, kept);
+			const moved = kept === undefined ? null : withoutDocs(kept, refKey);
+			if (moved !== null) panes.set(to, moved);
 		},
 		all: () => panes,
 	};

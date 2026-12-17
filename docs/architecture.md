@@ -6816,7 +6816,8 @@ Comparing against a backup is a later step.
   [the file explorer](#the-file-explorer), "One side panel, five views").
 - **Diff tabs.** `diffs` in the store holds the open diff tabs, by tab id:
   the worktree, the file, and whether it is a preview (`DiffTab` in the
-  store's state), never saved (see [File and diff tabs](#file-and-diff-tabs)).
+  store's state). A kept one is saved with the pane layout by its file,
+  a preview never (issue 909; see [File and diff tabs](#file-and-diff-tabs)).
   `changes.selected` is the file of one diff tab of the selected worktree:
   the one whose file is read already, else the shown one, else one shown
   in a pane (`readDiffTab`), and only its diff is read; nothing is read for
@@ -9143,7 +9144,12 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     one pane included, so its tab order and pins are kept too: its pane
     layout, with each tab the index of one of its `sessions`, as
     `{"tree":{"axis":"row","sizes":[0.6,0.4],"children":[{"tabs":[0,2],"active":2},{"tabs":[1],"active":1}]},"pinned":[2],"expanded":true}`
-    (see *The pane layout* below).
+    (see *The pane layout* below). A kept file or diff tab (issue 909) is
+    a tab of that layout by what it shows, `{"file":"src/a.ts"}`,
+    `{"file":"/etc/hosts","outside":true}`, or
+    `{"diff":{"area":"unstaged","path":"src/c.ts","previousPath":null}}`,
+    and `"shownDoc"` names the one that showed. A worktree with such tabs
+    and no session is saved with `"sessions": []`.
 
     Left out, because the app works them out again at launch or they are
     not wanted: session ids (new each launch), folders, repository paths,
@@ -9164,12 +9170,18 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     moment (`PANE_REPORT_MILLISECONDS`) after it changes, so dragging a
     divider sends one report (`src/mainview/store/pane-saves.ts`), and at
     once when the person confirms a quit, before the save at quit. Each tab
-    is a running session by its id or a sleeping chip by its saved index;
-    file and diff tabs are left out. The main process keeps the last report
+    is a running session by its id, a sleeping chip by its saved index, or
+    a kept file or diff tab by what it shows (issue 909, `DocRef`): a file
+    by its path, a diff by its changed file. A preview tab is left out, and
+    so is any text being edited; at most `DOC_TABS_PER_WORKTREE` file and
+    diff tabs, the newest, are reported. The main process keeps the last report
     of each worktree (`src/shared/pane-reports.ts`), and the layout the file
     had for a worktree the window has not reported, and writes each tab as
-    the index of its session in the list it saves; a tab of a session that is
-    not saved leaves its pane, and an empty pane closes. Pane ids, the focus,
+    the index of its session in the list it saves, and a file or diff tab
+    as it came; a tab of a session that is not saved leaves its pane, and
+    an empty pane closes. A save that would grow past what a file is read
+    with (`savedSessionsText`) is written without its file and diff tabs,
+    so the sessions are never lost for them. Pane ids, the focus,
     and the order tabs were used in are not saved: the pane of the chip that
     shows takes the focus. A session put to sleep keeps its tab by its saved
     index, a closed sleeping chip's tab goes, and a forgotten or moved
@@ -9186,7 +9198,29 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     made again at its folder starts in one pane. A file without `panes`, or
     with one that cannot be read, shows the sessions in one pane, with no
     message. A reload of the window, which keeps its sessions, shows them
-    in one pane, as before this was kept, and reports that layout.
+    in one pane, as before this was kept, and reports that layout; it opens
+    no file or diff tab, so a worktree it reports loses its kept ones from
+    the save, while one it does not report keeps them for the next launch.
+    Kept file and diff tabs (issue 909) open again before the layout comes
+    back, in the same update as the sleeping chips (`restoredDocs` in
+    `src/mainview/store/doc-restore.ts`), as kept tabs with new ids. A
+    file's path goes through the same checks as a file opened by name
+    (`keptFileTarget`): a relative path that steps out, or a path not where
+    it was kept as leading, opens no tab. A file outside the worktree is
+    read by its complete path, read-only, as one opened through a link; the
+    path comes from the app's own file, so a hand-edited file can name any
+    file the person may read. A tab open already, as after a
+    hand-over from another copy, is not opened twice. The restored files
+    are read a few at a time (`readKept` in
+    `src/mainview/store/file-viewer.ts`), the selected worktree's first;
+    one whose file is missing closes with no message, while a read that
+    failed leaves its tab. A restored diff tab reads its diff as any diff
+    tab does, and `diffTabsAfterRead` closes it when its change is no
+    longer listed, which happens when the worktree's changes are read, as
+    when it shows: until then a gone diff stays in the save. A restored
+    worktree is reported again at once, so one whose tabs all failed to open
+    leaves the save. A moved worktree's layout (issue 530) goes along
+    without its file and diff tabs, as the window does not move them.
   - *The shown chip and the selected worktree.* The window's `attend`
     message names the selected worktree's id and the session whose chip
     shows there once one was chosen there (`Attention` in
@@ -10064,8 +10098,9 @@ and one diff tab per worktree.
   (`readDiffTab`). Closing a diff no
   longer goes back to the Review or Pull request tab it was opened from.
   Editor jumps (go to definition, go back) stay by worktree. The tabs are
-  in memory only: the layout is saved with the sessions (issue 840), but
-  its file and diff tabs are left out.
+  kept with the layout, saved with the sessions (issues 840, 909): a
+  kept tab by its path or changed file, never a preview tab or unsaved
+  edits (see *The pane layout* under the saved sessions).
 
 ## Agent sessions
 

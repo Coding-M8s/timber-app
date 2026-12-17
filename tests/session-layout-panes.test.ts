@@ -99,6 +99,39 @@ describe("the pane layout saved with the sessions", () => {
 		expect(warnings).toEqual([]);
 	});
 
+	test("kept file and diff tabs are written with the layout, a worktree with only them is kept, and a forgotten one loses them (issue 909)", async () => {
+		live = [session("1", "w1")];
+		const diff = { diff: { area: "unstaged", path: "src/c.ts", previousPath: null } };
+		const first = layout();
+		first.panes("w1", { tree: { tabs: [{ session: "1" }, { file: "a.md" }, diff], active: diff }, shownDoc: diff });
+		first.panes("docs", { tree: { tabs: [{ file: "/etc/hosts", outside: true }], active: { file: "/etc/hosts", outside: true } } });
+		first.save();
+		expect(saved().worktrees.w1!.panes).toEqual({ tree: { tabs: [0, { file: "a.md" }, diff], active: diff }, shownDoc: diff } as never);
+		expect(saved().worktrees.docs).toEqual({ shown: 0, sessions: [], panes: { tree: { tabs: [{ file: "/etc/hosts", outside: true }], active: { file: "/etc/hosts", outside: true } } } });
+		// The next run keeps them until the window reports, and forgets a worktree that is gone.
+		live = [];
+		const second = layout();
+		await second.load();
+		expect(second.take()!.worktrees.docs!.panes?.tree).toEqual({ tabs: [{ file: "/etc/hosts", outside: true }], active: { file: "/etc/hosts", outside: true } });
+		second.forget(["docs"]);
+		second.save();
+		expect(saved().worktrees.docs).toBeUndefined();
+		expect(warnings).toEqual([]);
+	});
+
+	test("a moved worktree's layout goes along without its file and diff tabs, which the window does not move", async () => {
+		live = [session("1", "w1")];
+		const first = layout();
+		first.panes("w1", { tree: { tabs: [{ session: "1" }, { file: "a.md" }], active: { file: "a.md" } }, shownDoc: { file: "a.md" } });
+		first.save();
+		live = [];
+		const second = layout();
+		await second.load();
+		expect(second.move("w1", "w9")).toBe(true);
+		second.save();
+		expect(saved().worktrees.w9!.panes).toEqual({ tree: { tabs: [0], active: 0 } });
+	});
+
 	test("a moved worktree's layout goes along", async () => {
 		live = [session("1", "w1"), session("2", "w1"), session("3", "w1")];
 		const first = layout();

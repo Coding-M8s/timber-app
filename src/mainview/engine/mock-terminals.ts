@@ -23,7 +23,7 @@ import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
 import {
-	type LiveSession, type RestoreTag, type SavedSessions, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions,
+	type LiveSession, type RestoreTag, type SavedSessions, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, savedSessionsText,
 } from "../../shared/saved-sessions";
 import { notFoundOnPath } from "../../shared/search-path";
 import type { WorkflowList } from "../../shared/workflows";
@@ -667,7 +667,7 @@ export function createMockTerminals(
 	function saveSessions(): void {
 		// One left out of saves still sleeps as any other does; only the save skips it. A workflow's own agent and an arena attempt's are saved as they would sleep, as the main process reads them at quit (issue 791).
 		const running = [...sessions.values()].filter(acted => !unsaved.has(acted.session.id)).flatMap(acted => savedAtQuit(acted) ?? []);
-		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry, panes.all())));
+		storage.write(savedSessionsText(buildSavedSessions(running, shown, selectedId, carry, panes.all())));
 	}
 
 	/** A session as the save at quit keeps it: as it would sleep, and an arena attempt's agent read as typed under its chip's name, its label, as the main process saves it (issue 791). */
