@@ -131,6 +131,7 @@ import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsk
 import { closedDocIn, closedDocsIn, withoutDocIn } from "./doc-tabs";
 import { focusedTabs, visibleTabs as visiblePaneTabs } from "./panes";
 import { subscribeLayouts } from "../tiling/layout-state";
+import { createPaneSaves } from "./pane-saves";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
@@ -1601,7 +1602,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * Made first, so `update` can use it; the host reaches the store's own steps,
 	 * and the arena sessions further down, only when called.
 	 */
+	/** Each worktree's pane layout, kept with the saved sessions (issue 840). */
+	const paneSaves = createPaneSaves({ engine, state: () => state, schedule });
 	const terminalSessions = createTerminalSessions({
+		panes: paneSaves,
 		engine,
 		state: () => state,
 		update: patch => update(patch),
@@ -1956,6 +1960,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (change.terminals) wakeRunningSnoozes();
 		settleTurnStarts(change);
 		markSeen(terminalsBefore, shownBefore);
+		// A chip that woke keeps its tab's place, before anything draws it.
+		paneSaves.follow(change);
 		for (const listener of [...listeners]) listener();
 		attend();
 		noteForcePush();
@@ -6227,7 +6233,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				fileViewer.follow();
 				readSeenDiff();
 			}));
+			const stopPaneSaves = paneSaves.start();
 			return () => {
+				stopPaneSaves();
 				stopPanes();
 				stopSuggestions();
 				stopSettling?.();
@@ -6948,6 +6956,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		async confirmQuit(stopKept) {
 			update({ quitRequest: null });
+			// The last change of the panes is told before the save at quit.
+			paneSaves.flush();
 			try {
 				await engine.confirmQuit(stopKept === true ? { stopKept: true } : undefined);
 			} catch {

@@ -9138,6 +9138,12 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     }
     ```
 
+    A worktree the window showed a layout for also has `panes` (issue 840),
+    one pane included, so its tab order and pins are kept too: its pane
+    layout, with each tab the index of one of its `sessions`, as
+    `{"tree":{"axis":"row","sizes":[0.6,0.4],"children":[{"tabs":[0,2],"active":2},{"tabs":[1],"active":1}]},"pinned":[2],"expanded":true}`
+    (see *The pane layout* below).
+
     Left out, because the app works them out again at launch or they are
     not wanted: session ids (new each launch), folders, repository paths,
     shells, commands (always built again from Settings; of a typed agent
@@ -9152,6 +9158,34 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     A workflow's own agent that was put to sleep is kept as a typed
     Terminal chip with its name (see *Sleep and snooze*), so it does come
     back after a restart.
+  - *The pane layout* (issue 840, `src/shared/saved-panes.ts`). The window
+    tells the main process each worktree's layout through `reportPanes`, a
+    moment (`PANE_REPORT_MILLISECONDS`) after it changes, so dragging a
+    divider sends one report (`src/mainview/store/pane-saves.ts`), and at
+    once when the person confirms a quit, before the save at quit. Each tab
+    is a running session by its id or a sleeping chip by its saved index;
+    file and diff tabs are left out. The main process keeps the last report
+    of each worktree (`src/shared/pane-reports.ts`), and the layout the file
+    had for a worktree the window has not reported, and writes each tab as
+    the index of its session in the list it saves; a tab of a session that is
+    not saved leaves its pane, and an empty pane closes. Pane ids, the focus,
+    and the order tabs were used in are not saved: the pane of the chip that
+    shows takes the focus. A session put to sleep keeps its tab by its saved
+    index, a closed sleeping chip's tab goes, and a forgotten or moved
+    worktree's layout goes or moves with its sessions, at once, so a save
+    before the window reports again is right. The report is checked as the
+    file is (`readPanes`): depth, panes, and sizes are capped, and a layout
+    that cannot be trusted is dropped. After a restart the window puts each
+    restored worktree's layout back with its sleeping chips' ids
+    (`restoreLayout` in `src/mainview/tiling/layout-state.ts`), made to
+    follow the chips there are, unless the worktree was already split in
+    this run. A chip that wakes, or a session that sleeps, keeps its tab, its
+    place, and its pin under its new id (`renameTabs`). A worktree removed
+    or lost from the list takes its layout along (`forgetLayout`), so one
+    made again at its folder starts in one pane. A file without `panes`, or
+    with one that cannot be read, shows the sessions in one pane, with no
+    message. A reload of the window, which keeps its sessions, shows them
+    in one pane, as before this was kept, and reports that layout.
   - *The shown chip and the selected worktree.* The window's `attend`
     message names the selected worktree's id and the session whose chip
     shows there once one was chosen there (`Attention` in
@@ -9900,7 +9934,11 @@ pane looks as the tab did before.
     `orderTabs` (pinned first), `othersToClose`, `paneToClose`.
   - `layout-state.ts` holds the state and what keys, clicks, and drops do to
     it: `layouts`, `pins`, and `expanded` per worktree, `commit`,
-    `handleKey`, `applyDrop`, `tabClick`, `togglePin`, `toggleExpand`.
+    `handleKey`, `applyDrop`, `tabClick`, `togglePin`, `toggleExpand`, and
+    `restoreLayout`, `renameTabs`, `forgetLayout`, and `moveLayout` for the
+    layouts kept across a restart (issue 840; `layout-saves.ts` turns a
+    layout into what is saved and back, and
+    `src/mainview/store/pane-saves.ts` reports them).
     `host` is what the mounted view lends it (the worktree, the sessions,
     and how to show a session and focus its terminal).
   - `drag.ts` is the pointer drag, `keys.ts` the key table (`tilingKeys`),
@@ -10024,8 +10062,9 @@ and one diff tab per worktree.
   after `closeDiff`), and the list's reads prefer a diff in sight
   (`readDiffTab`). Closing a diff no
   longer goes back to the Review or Pull request tab it was opened from.
-  Editor jumps (go to definition, go back) stay by worktree. Like the
-  layout, the tabs are in memory only.
+  Editor jumps (go to definition, go back) stay by worktree. The tabs are
+  in memory only: the layout is saved with the sessions (issue 840), but
+  its file and diff tabs are left out.
 
 ## Agent sessions
 

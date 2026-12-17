@@ -1,7 +1,8 @@
 // Layout of each worktree in memory, and what keys, clicks and drops do to it.
 import { useSyncExternalStore } from "react";
 import { isMac } from "../platform";
-import { activate, afterClose as afterCloseIn, dropChanges, dropOnPane as dropOnPaneIn, dropResult, equalizeAll, findLeaf, groupOf, leaves, mergeFocused, moveTab, neighbour, orderTabs, orderTree, othersToClose, paneToClose, reconcile, resizeLeaf, single as singleLayout, swapLeaves, tabAt, type Axis, type Direction, type Drop, type Ids, type Layout } from "./layout";
+import { activate, afterClose as afterCloseIn, dropChanges, dropOnPane as dropOnPaneIn, dropResult, equalizeAll, findLeaf, groupOf, leaves, mergeFocused, moveTab, neighbour, orderTabs, orderTree, othersToClose, paneToClose, reconcile, removeTab, renamedTabs, resizeLeaf, single as singleLayout, swapLeaves, tabAt, type Axis, type Direction, type Drop, type Ids, type Layout } from "./layout";
+import type { RestoredLayout } from "./layout-saves";
 
 const layouts = new Map<string, Layout>();
 const listeners = new Set<() => void>();
@@ -22,7 +23,7 @@ export function setLayout(worktree: string, layout: Layout): void {
 }
 const noLayout = (): Layout | undefined => undefined;
 
-// The expanded pane and the pinned tabs of each worktree, in memory only.
+// The expanded pane and the pinned tabs of each worktree. Saved with the sessions, with the layouts (see ../store/pane-saves.ts).
 const expanded = new Map<string, { leaf: string; count: number }>();
 const pins = new Map<string, readonly string[]>();
 const noExpanded = (): string | undefined => undefined;
@@ -37,6 +38,71 @@ export const stripOrder = (tabs: readonly string[]): string[] => orderTabs(tabs,
 /** The layout of a worktree: its tab groups as a tree. */
 export const useTabLayout = (worktree: string): Layout | undefined =>
 	useSyncExternalStore(subscribe, () => layouts.get(worktree), noLayout);
+
+/** The worktrees that have a layout. */
+export const layoutWorktrees = (): string[] => [...layouts.keys()];
+
+/** A worktree's layout, pins, and whether its focused pane is expanded, for the saves of its sessions. */
+export function layoutSaveOf(worktree: string): { layout: Layout; pinned: readonly string[]; expanded: boolean } | undefined {
+	const layout = layouts.get(worktree);
+	return layout && { layout, pinned: pinnedOf(worktree), expanded: expanded.has(worktree) };
+}
+
+/**
+ * A worktree's saved layout after a restart (issue 840), made to follow the
+ * chips it has now (`chipIds`) and the one shown: a tab with no chip leaves
+ * its pane, and a chip with no tab joins the focused pane. A worktree whose
+ * panes were already split in this run keeps them.
+ */
+export function restoreLayout(worktree: string, restored: RestoredLayout, chipIds: readonly string[], shownId: string | null): void {
+	const known = layouts.get(worktree);
+	if (known && leaves(known.tree).length >= 2) return;
+	// The shown chip's pane takes the focus first, so a chip the layout does not know joins that pane.
+	const shown = shownId !== null && groupOf(restored.layout.tree, shownId) ? activate(restored.layout, shownId) : restored.layout;
+	const followed = reconcile(shown, chipIds, shownId ?? "", null, ids);
+	const pinned = restored.pinned.filter(tab => groupOf(followed.tree, tab));
+	if (pinned.length > 0) pins.set(worktree, pinned);
+	else pins.delete(worktree);
+	const layout = { ...followed, tree: orderTree(followed.tree, pinned) };
+	setLayout(worktree, layout);
+	const count = leaves(layout.tree).length;
+	if (restored.expanded && count >= 2) {
+		expanded.set(worktree, { leaf: layout.focus, count });
+		notify();
+	}
+}
+
+/** Tabs that woke or slept under new ids (`renames`, old to new) keep their places, panes, and pins. */
+export function renameTabs(worktree: string, renames: ReadonlyMap<string, string>): void {
+	if (renames.size === 0) return;
+	const rename = (tab: string) => renames.get(tab) ?? tab;
+	const pinned = pins.get(worktree);
+	const pinsChanged = pinned?.some(tab => renames.has(tab)) === true;
+	if (pinsChanged) pins.set(worktree, pinned!.map(rename));
+	let layout = layouts.get(worktree);
+	// A tab already under a new id is a stale one, such as a sleeping chip closed while its worktree was not shown, whose id a chip took again: it goes, so no tab is there twice.
+	for (const [from, to] of renames) if (layout && groupOf(layout.tree, from) && groupOf(layout.tree, to)) layout = removeTab(layout, to);
+	const tree = layout ? renamedTabs(layout.tree, rename) : undefined;
+	if (layout && tree && (tree !== layout.tree || layout !== layouts.get(worktree))) setLayout(worktree, { ...layout, tree });
+	else if (pinsChanged) notify();
+}
+
+/** A worktree that is gone takes its layout, pins, and expanded pane along, so one made again at its folder starts in one pane. */
+export function forgetLayout(worktree: string): void {
+	const had = [layouts.delete(worktree), pins.delete(worktree), expanded.delete(worktree)].some(Boolean);
+	if (had) notify();
+}
+
+/** The worktree `from` is now `to` (issue 530): its layout, pins, and expanded pane go along. */
+export function moveLayout(from: string, to: string): void {
+	if (from === to) return;
+	for (const map of [layouts, pins, expanded] as Map<string, unknown>[]) {
+		if (!map.has(from)) continue;
+		map.set(to, map.get(from));
+		map.delete(from);
+	}
+	notify();
+}
 
 /** What the mounted tiling view lends to drops and keys. */
 export const host: {

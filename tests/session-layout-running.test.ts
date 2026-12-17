@@ -259,6 +259,24 @@ describe("two copies of the app running at once", () => {
 		});
 	});
 
+	test("a guest that took over keeps the pane layouts its window reported, and the owner's for the rest (issue 840)", async () => {
+		const { owner, free } = standInOwner(false);
+		const guest = layout({ owner });
+		await guest.load();
+		live = [session("1", "w1")];
+		guest.panes("w1", { tree: { tabs: [{ session: "1" }], active: { session: "1" } } });
+		seed({ worktrees: {
+			w0: { shown: 0, sessions: [{ kind: "terminal" }, { kind: "terminal" }], panes: { tree: { axis: "row", sizes: [0.5, 0.5], children: [{ tabs: [1], active: 1 }, { tabs: [0], active: 0 }] } } },
+			w1: { shown: 0, sessions: [{ kind: "terminal" }], panes: { tree: { tabs: [0], active: 0 } } },
+		} });
+		free();
+		await tookOver(guest);
+		tick();
+		// w1: the owner's saved session first, then the guest's own, whose tab the guest's window reported.
+		expect(onDisk()!.worktrees.w1!.panes).toEqual({ tree: { tabs: [1], active: 1 } });
+		expect(onDisk()!.worktrees.w0!.panes).toEqual({ tree: { axis: "row", sizes: [0.5, 0.5], children: [{ tabs: [1], active: 1 }, { tabs: [0], active: 0 }] } });
+	});
+
 	test("a session the host kept that the guest took over already is not carried twice", async () => {
 		const { owner, free } = standInOwner(false);
 		let handed = 0;

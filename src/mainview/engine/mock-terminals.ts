@@ -31,12 +31,13 @@ import {
 	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
 } from "../../shared/open-request";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
+import { createPaneReports } from "../../shared/pane-reports";
 
 /** The part of the engine about terminals, and how they are acted out. */
 export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
-	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "moveSavedSessions" | "onSessionsSlept"
+	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions" | "onSessionsSlept"
 	| "savedSessionsElsewhere" | "onSavedSessionsHandedOver"
 >;
 
@@ -642,6 +643,9 @@ export function createMockTerminals(
 	})();
 	// What became of those in this run, so the save keeps what did not open again, as the main process does.
 	const carry = createSavedCarry(saved);
+	// Each worktree's pane layout, as the window reported it or the last run saved it (issue 840).
+	const panes = createPaneReports();
+	panes.seed(saved);
 	let goneConversations: readonly string[] = [];
 	// The shown chip of each worktree and the selected worktree, from what the window attends to.
 	const shown: Record<string, string> = {};
@@ -663,7 +667,7 @@ export function createMockTerminals(
 	function saveSessions(): void {
 		// One left out of saves still sleeps as any other does; only the save skips it. A workflow's own agent and an arena attempt's are saved as they would sleep, as the main process reads them at quit (issue 791).
 		const running = [...sessions.values()].filter(acted => !unsaved.has(acted.session.id)).flatMap(acted => savedAtQuit(acted) ?? []);
-		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry)));
+		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry, panes.all())));
 	}
 
 	/** A session as the save at quit keeps it: as it would sleep, and an arena attempt's agent read as typed under its chip's name, its label, as the main process saves it (issue 791). */
@@ -1014,9 +1018,12 @@ export function createMockTerminals(
 		listTerminals: async () => [...sessions.values()].map(acted => structuredClone(acted.session)),
 		async forgetSavedSessions(worktrees) {
 			carry.forget(worktrees);
+			panes.forget(worktrees);
 		},
 		async dropSavedSession(tag) {
-			if (isRestoreTag(tag)) carry.free(tag);
+			if (!isRestoreTag(tag)) return;
+			carry.free(tag);
+			panes.dropped(tag);
 		},
 		async sleepable(ids) {
 			return Object.fromEntries(ids.map(id => [id, sleepRefusal(id)]));
@@ -1035,7 +1042,9 @@ export function createMockTerminals(
 				if (live === null) return { id, outcome: "kept", reason: refusal ?? SLEEP_REFUSALS.notRunning };
 				const saved = { ...savedSessionOf(live), asleep: true as const };
 				const tag = carry.put(live.worktree, saved, live.restored ?? null);
-				return tag === null ? { id, outcome: "kept", reason: SLEEP_REFUSALS.full } : { id, outcome: "asleep", tag, saved };
+				if (tag === null) return { id, outcome: "kept", reason: SLEEP_REFUSALS.full };
+				panes.slept(id, tag);
+				return { id, outcome: "asleep", tag, saved };
 			});
 			const all = outcomes.every(outcome => outcome.outcome === "asleep");
 			if (request.snooze !== undefined && all) carry.snooze(request.snooze, true);
@@ -1052,8 +1061,13 @@ export function createMockTerminals(
 		async setSnoozed(worktree, snoozed) {
 			carry.snooze(worktree, snoozed);
 		},
+		async reportPanes(worktree, reported) {
+			panes.report(worktree, reported);
+		},
 		async moveSavedSessions(from, to) {
-			return carry.move(from, to);
+			const moved = carry.move(from, to);
+			if (moved) panes.move(from, to);
+			return moved;
 		},
 		onSessionsSlept(listener) {
 			sleepListeners.add(listener);

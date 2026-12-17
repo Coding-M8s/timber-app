@@ -12,6 +12,8 @@ import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackgr
 import { type Draw, createTerminalFeed } from "../terminal-feed";
 import { describeOrphanTerminal } from "../terminal-format";
 import { wantTerminalFocus } from "../terminal-focus";
+import { forgetLayout } from "../tiling/layout-state";
+import type { PaneSaves } from "./pane-saves";
 import { SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
 import { type AppState, type Operation, type SavedChip, type SessionAgent, chipsOf, isBeingRemoved, selectionFor, sessionsOf, shownChip, shownNow, staysAsleep, withSleptSessions, withTerminal, withoutSession } from "./state";
 
@@ -53,6 +55,8 @@ export interface TerminalSessionsHost {
 	keepAgentStarts(repository: string, starts: boolean | undefined): void;
 	/** Whether this worktree is an arena winner whose sleeping chips are on their way to its new folder. */
 	isMoving(worktreeId: string): boolean;
+	/** The pane layouts kept with the saved sessions (issue 840). */
+	panes: Pick<PaneSaves, "restore" | "slept">;
 }
 
 /** The part of a request that names a new worktree's agent: a saved one, or a workflow's, with the pick it falls back to. */
@@ -89,6 +93,8 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		const sessions = worktree ? sessionsOf(state(), worktree.id) : state().terminals.filter(candidate => candidate.path === worktreePath && candidate.repository === repositoryPath);
 		for (const session of sessions) void closeTerminal(session.id);
 		dropSleepingChips(chip => chip.repository === repositoryPath && (chip.path === worktreePath || chip.worktree === worktree?.id));
+		// Its pane layout goes with it, so a worktree made again at its folder starts in one pane (issue 840).
+		for (const id of new Set([...(worktree ? [worktree.id] : []), ...sessions.map(session => session.worktree)])) forgetLayout(id);
 	}
 
 	/**
@@ -103,22 +109,30 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	function endOrphanTerminals(): void {
 		// One toast per worktree, however many of its sessions ran.
 		const ended = new Map<string, number>();
+		/** The worktrees whose sessions or chips end here: their pane layouts go too (issue 840). */
+		const gone = new Set<string>();
 		for (const session of state().terminals) {
 			const repository = state().repositories.find(candidate => candidate.path === session.repository);
 			const listed = repository !== undefined && (!repository.available || repository.failure !== null || repository.worktrees.some(worktree => worktree.id === session.worktree || worktree.path === session.path));
 			if (listed || state().operations.some(operation => operation.kind === "close-terminal" && operation.session === session.id)) continue;
 			void closeTerminal(session.id);
+			gone.add(session.worktree);
 			if (session.state.kind === "running") ended.set(session.path, (ended.get(session.path) ?? 0) + 1);
 		}
 		for (const [path, count] of ended) host.showToast(describeOrphanTerminal(path, count));
 		// A worktree the list lost has no folder to start a sleeping chip in.
-		dropSleepingChips(chip => {
-			// The winner of an arena on its way to its new folder: its chips go along once the pick ends.
-			if (host.isMoving(chip.worktree)) return false;
-			const repository = state().repositories.find(candidate => candidate.path === chip.repository);
-			return repository !== undefined && repository.available && repository.failure === null && repository.worktrees.length > 0
-				&& !repository.worktrees.some(worktree => worktree.id === chip.worktree || worktree.path === chip.path);
-		});
+		const lost = state().savedChips.filter(chipLost);
+		dropSleepingChips(chip => lost.includes(chip));
+		// An arena winner on its way to its new folder takes its layout along once the pick ends.
+		new Set([...gone, ...lost.map(chip => chip.worktree)]).forEach(worktree => host.isMoving(worktree) || forgetLayout(worktree));
+	}
+
+	/** Whether a sleeping chip's worktree is gone from a list read in full. Not the winner of an arena on its way to its new folder: its chips go along once the pick ends. */
+	function chipLost(chip: SavedChip): boolean {
+		if (host.isMoving(chip.worktree)) return false;
+		const repository = state().repositories.find(candidate => candidate.path === chip.repository);
+		return repository !== undefined && repository.available && repository.failure === null && repository.worktrees.length > 0
+			&& !repository.worktrees.some(worktree => worktree.id === chip.worktree || worktree.path === chip.path);
 	}
 
 	/** The worktree a terminal request is tracked under: its identity when the list has it, or else its path. */
@@ -188,6 +202,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		// A snoozed worktree's chips stay asleep, whichever shows (issue 533).
 		const snoozed = jobs.filter(job => saved.worktrees[job.worktreeId]?.snoozed === true && !state().snoozed.includes(job.worktreeId)).map(job => job.worktreeId);
 		host.update({ savedChips: [...state().savedChips, ...chips], shownSessions, snoozed: [...state().snoozed, ...snoozed] });
+		host.panes.restore(jobs);
 		if (selecting && saved.selected !== undefined && selectionFor(state().repositories, saved.selected)) {
 			host.select(saved.selected);
 			wantTerminalFocus(saved.selected);
@@ -264,7 +279,10 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	/** Sessions put to sleep were told by the engine, before they close: their chips sleep at once (see `withSleptSessions`). */
 	let sleptChips = 0;
 	function sessionsSlept(slept: SessionsSlept): void {
-		host.update(withSleptSessions(state(), slept, () => `slept-${sleptChips++}`));
+		const next = withSleptSessions(state(), slept, () => `slept-${sleptChips++}`);
+		// Each tab becomes its sleeping chip in its place, before the chips change, so no pane loses it.
+		host.panes.slept(slept, next);
+		host.update(next);
 	}
 
 	/** Why sessions were not put to sleep, in the pane of their worktree, as a start that failed shows. */

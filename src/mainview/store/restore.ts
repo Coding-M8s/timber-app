@@ -1,4 +1,5 @@
 import type { Repository } from "../../shared/model";
+import type { SavedPanes } from "../../shared/saved-panes";
 import type { SavedSession, SavedSessions } from "../../shared/saved-sessions";
 import type { SavedChip } from "./state";
 import type { OpenTerminalRequest } from "../../shared/terminal";
@@ -26,6 +27,8 @@ export interface RestoreJob {
 	/** The index into `sessions` of the chip that showed. */
 	shown: number;
 	sessions: readonly SavedSession[];
+	/** Its pane layout, each tab an index into `sessions` (issue 840), when one was saved. */
+	panes?: SavedPanes<number>;
 }
 
 /**
@@ -40,7 +43,7 @@ export function restoreJobs(saved: SavedSessions, repositories: readonly Reposit
 		for (const worktree of repository.worktrees) {
 			const entry = saved.worktrees[worktree.id];
 			if (entry === undefined || !worktree.pathExists) continue;
-			jobs.push({ repository: repository.path, worktreeId: worktree.id, path: worktree.path, shown: entry.shown, sessions: entry.sessions });
+			jobs.push({ repository: repository.path, worktreeId: worktree.id, path: worktree.path, shown: entry.shown, sessions: entry.sessions, ...(entry.panes === undefined ? {} : { panes: entry.panes }) });
 		}
 	}
 	const selected = jobs.findIndex(job => job.worktreeId === saved.selected);

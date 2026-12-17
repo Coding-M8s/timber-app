@@ -1296,6 +1296,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			sleepSessions: ([request]) => sessionSleep.sleep(request),
 			// After an arena's winner took its name (issue 530): its sleeping chips go to the worktree at its new folder.
 			moveSavedSessions: async ([from, to]) => sessionLayout.move(from, to),
+			// The window's pane layout of a worktree, kept with its saved sessions (issue 840).
+			reportPanes: async ([worktree, panes]) => sessionLayout.panes(worktree, panes),
 			setSnoozed: async ([worktree, snoozed]) => {
 				if (typeof worktree === "string" && worktree !== "") sessionLayout.snooze(worktree, snoozed === true);
 			},

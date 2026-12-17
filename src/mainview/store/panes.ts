@@ -1,5 +1,5 @@
 // What the store reads of the Workspace tab's panes (issue 746): which pane has the keyboard, which tabs show, and
-// what shows after a tab closes. The layouts live in ../tiling/layout-state.ts, in memory; a worktree that has none
+// what shows after a tab closes. The layouts live in ../tiling/layout-state.ts (saved with the sessions, issue 840); a worktree that has none
 // yet is one pane holding every tab.
 import { groupOf, leaves, type Leaf } from "../tiling/layout";
 import { getLayout } from "../tiling/layout-state";
