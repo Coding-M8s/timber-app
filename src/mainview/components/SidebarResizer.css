@@ -1,0 +1,36 @@
+/* The sidebar's edge: a hairline to look at, and a wider strip around it to grab. The side panel's resizer (SidePanel.tsx) borrows it. */
+.resizer {
+	flex: none;
+	position: relative;
+	z-index: 1;
+	width: 1px;
+	background: var(--line);
+	cursor: col-resize;
+	touch-action: none;
+}
+
+.resizer::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -4px;
+	right: -4px;
+}
+
+.resizer:hover,
+.resizer.dragging {
+	background: var(--text-3);
+}
+
+.resizer:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 0;
+}
+
+@media (max-width: 640px) {
+	/* Stacked, the sidebar is as wide as the window, so there is no edge to drag. */
+	.resizer {
+		display: none;
+	}
+}

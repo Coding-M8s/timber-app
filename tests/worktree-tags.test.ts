@@ -148,8 +148,11 @@ describe("the stripe, the tint, and the merged name in the stylesheet", () => {
 		expect(rule(".row-item.selected[data-tag]")).toContain("var(--row-tint)");
 		expect(rule(".row-item.selected[data-tag]::before")).toContain("display: none;");
 		expect(rule(".row-item.merged .row-name")).toContain("color: var(--merged-name, var(--merged));");
-		expect(rule(".group-head.colored,\n.repository-group-head.colored")).toContain("background: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
-		expect(rule(".group-head.colored::before,\n.repository-group-head.colored::before")).toContain("background: var(--tag);");
+		// A repository's header (RepositorySection.css) and a group's (Sidebar.css) each hold a copy; each starts a line.
+		for (const head of [".group-head", ".repository-group-head"]) {
+			expect(rule(`\n${head}.colored`)).toContain("background: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
+			expect(rule(`\n${head}.colored::before`)).toContain("background: var(--tag);");
+		}
 		// A merged row is not tinted in the merged color.
 		expect(css).not.toContain("var(--merged) var(");
 	});

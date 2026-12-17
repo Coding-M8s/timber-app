@@ -108,6 +108,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a crowded
 		await fitsSelectedOrNot();
 	});
 
+	test("Clean up merged in the repository's header is 24px tall and as wide as its mark and count, not an icon button's 30 by 30", async () => {
+		const box = await page.evaluate<{ width: number; height: number }>(`(() => {
+			const box = [...document.querySelectorAll("section.group")].find(section => section.querySelector(".group-name")?.textContent === "storefront").querySelector(".group-clean-up").getBoundingClientRect();
+			return { width: box.width, height: box.height };
+		})()`);
+		expect(box.height).toBe(24);
+		expect(box.width).toBeGreaterThanOrEqual(24);
+		expect(box.width).not.toBe(30);
+	});
+
 	test("after Timber refused to remove it, the row says so, and still nothing passes the edge", async () => {
 		await page.evaluate(`(async () => {
 			const store = ${STORE};
@@ -118,6 +128,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a crowded
 		})()`);
 		await page.until(`${ITEM}?.classList.contains("removal-failed")`, "the removal failed");
 		expect(await page.evaluate<string>(`${ITEM}.querySelector(".row-meta").textContent`)).toContain("removal failed");
+		// Details keeps its own margin, not a text button's 3px on top (issue 961).
+		expect(await page.evaluate<string>(`getComputedStyle(${ITEM}.querySelector(".row-removal-details")).margin`)).toBe("0px 4px 0px 0px");
 		await fitsSelectedOrNot();
 	});
 

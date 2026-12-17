@@ -1,0 +1,64 @@
+/* The summed-up agents on a collapsed list of agent worktrees, cut short to fit. */
+.agent-list-summary {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/*
+ * The agent worktrees a session made, under the row of the worktree it ran
+ * in (issue 503): a quiet toggle line one step in, and when open their rows
+ * a step further, joined by a hairline as an arena's attempts are.
+ */
+.agent-list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 0 0 2px 14px;
+}
+
+.agent-list-toggle {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	min-height: 24px;
+	padding: 3px 8px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--text-2);
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+}
+
+.agent-list-toggle:hover {
+	background: var(--fill-hover);
+}
+
+.agent-list-toggle:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.agent-list-label {
+	flex: none;
+}
+
+/* While collapsed, the hidden rows' agents, in the most urgent one's color and mark. */
+.agent-list-status {
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+}
+
+.agent-rows {
+	gap: 12px;
+	margin-left: 8px;
+	padding-left: 6px;
+	border-left: 1px solid var(--line);
+}

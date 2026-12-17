@@ -1,0 +1,509 @@
+/* A worktree's row. The Issues row (IssuesBoard.tsx) borrows .row, .row-line and .row-name. */
+.row {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 7px 10px 7px 23px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	text-align: left;
+}
+
+.row:hover {
+	background: var(--fill-hover);
+}
+
+.row.selected {
+	background: var(--fill-selected);
+}
+
+.row-line {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+}
+
+.row-name {
+	flex: 1 1 0;
+	/* Short of this, the markers beside it go to a line of their own instead of out of the row. */
+	min-width: min(4em, 100%);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The lines of a row wrap instead of reaching past the sidebar's edge (issue 240). */
+.row-line {
+	flex-wrap: wrap;
+	row-gap: 2px;
+}
+
+.row-meta {
+	/* When the words below wrap, everything else stays on their first line. */
+	align-items: baseline;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.row-sub {
+	flex: none;
+}
+
+/* With nothing between them, the change counts still sit at the far end. */
+.row-sub + .count,
+.row-sub + .row-sessions {
+	margin-left: auto;
+}
+
+/* What is unusual about the worktree, in words. They wrap instead of being cut off. */
+.row-flags {
+	/* Beside the kind while the widest flag fits there, else on a line of their own. */
+	flex: 1 1 min-content;
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 6px;
+}
+
+/* A flag wider than the whole row is cut short. Its sentence is in its tooltip and the row's description. */
+.row-flag {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--text-2);
+	white-space: nowrap;
+}
+
+/*
+ * How far the worktree is from its saved base (issue 337) is longer than the
+ * other flags, so in a narrow sidebar it wraps after its comma instead of
+ * being cut short. Its words keep their spaces from breaking otherwise.
+ */
+.row-flag.base-counts {
+	white-space: normal;
+}
+
+.row-flag::before {
+	content: "\00b7";
+	margin-right: 6px;
+	color: var(--text-3);
+}
+
+/*
+ * The pull request's number, or the issue's key, opens it in the browser: a
+ * quiet button in the line's own words, underlined under the pointer.
+ */
+.row-pull-link,
+.row-issue-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 0;
+	border: 0;
+	border-radius: 3px;
+	background: transparent;
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+.row-pull-link svg,
+.row-issue-link svg {
+	flex: none;
+	opacity: 0.7;
+}
+
+.row-pull-link:hover,
+.row-issue-link:hover {
+	color: var(--text);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+/*
+ * Leading the second line in place of "Worktree" (issue 477), the link takes
+ * the line's own type: it holds the words "PR" and "Issue", not code. A key
+ * too long for the narrowest sidebar breaks instead of reaching past its edge.
+ */
+.row-lead-link {
+	max-width: 100%;
+	font: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+.row-pull-state {
+	margin-left: 5px;
+}
+
+/* A flag cuts its words short, but the number's focus ring must show whole. */
+.row-flag.row-pull {
+	overflow: visible;
+}
+
+.sync,
+/* Sessions running in the worktree: blue, as for running agents, with the count. */
+.row-sessions {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--ahead);
+}
+
+.row-sessions-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--ahead);
+}
+
+/* With a child count or a shell count beside the agents, they wrap rather than pass the row's edge. */
+.row-sessions {
+	flex-wrap: wrap;
+	max-width: 100%;
+}
+
+/* The agents past the first few, as "+4". Their names and states are in its tooltip and the row's description. */
+.row-agents-more {
+	color: var(--text-2);
+}
+
+/* Running sessions with no status of their own, such as plain shells: a dot and a count. */
+.row-shells {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+/* An agent's marks, a click on which shows its session. Laid out as the marks alone, so the row looks the same. */
+.row-agent-pick {
+	display: contents;
+	cursor: pointer;
+}
+
+.row-agent-pick:hover .row-agent {
+	background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* One agent: a thin rounded outline in its state's color, around the state's shape and the agent's mark or letters. */
+.row-agent {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 1px 3px 1px 2px;
+	border: 1px solid currentColor;
+	border-radius: 4px;
+	font-weight: 500;
+	line-height: 1;
+}
+
+/* The colors of the states are in status-colors.css, which styles.css imports before this file and the phone page shares. */
+
+/*
+ * A Done, Error, or crash the person has seen turns quiet: the same shape in
+ * the theme's quietest text color, which themes keep readable on every
+ * surface (see seen-status.ts). On the row the outline turns dashed too, so
+ * seen is not told there by color alone; a chip and a palette entry say
+ * "seen" in their words.
+ */
+.row-agent.seen {
+	color: var(--text-3);
+	border-style: dashed;
+}
+
+/*
+ * An agent not started (issue 554): a sleeping chip's, after a restart or
+ * put to sleep. No state color: a moon and a dotted outline in the theme's
+ * quietest text color, and the agent's mark dimmed. "not started" is in its
+ * tooltip and the row's description, so it is not told by look alone.
+ */
+.row-agent.asleep {
+	color: var(--text-3);
+	border-style: dotted;
+}
+
+/* Letters already take --text-3, so only the icon is dimmed further. */
+.row-agent.asleep .agent-icon {
+	opacity: 0.6;
+}
+
+/* On the row, the icon sits in a thin rounded outline in the state's color, beside the state's shape. */
+.row-agent .agent-icon {
+	color: var(--text);
+}
+
+.row-agent.branded {
+	gap: 3px;
+}
+
+.count {
+	flex: none;
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+.sync {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.sync.behind {
+	color: var(--behind);
+}
+
+.sync.ahead {
+	color: var(--ahead);
+}
+
+.sync-note {
+	flex: none;
+	font-size: 11px;
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+.count.modified {
+	color: var(--modified);
+}
+
+.count.untracked {
+	color: var(--untracked);
+}
+
+/*
+ * Open in editor (issue 12): the control beside a worktree row, the one in
+ * the workspace header, the note when nothing opened, and the command field
+ * in Settings.
+ */
+.row-item {
+	position: relative;
+	border-radius: 7px;
+}
+
+/*
+ * A worktree row is its button, which holds the first line, and its second
+ * line beside it (issue 241), so the pull request's number can be a button
+ * of its own. The tints and the focus ring go around both, as one row.
+ */
+.row-item > .row {
+	padding-bottom: 0;
+	border-radius: 0;
+	background: transparent;
+}
+
+.row-item > .row-meta {
+	padding: 3px 10px 7px 23px;
+	cursor: pointer;
+}
+
+.row-item:hover {
+	background: var(--fill-hover);
+}
+
+.row-item.selected {
+	background: var(--fill-selected);
+}
+
+.row-item > .row:focus-visible {
+	outline: none;
+}
+
+.row-item:has(> .row:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+/* While the control shows, the row keeps room for it, so it never covers the branch markers. */
+.row-item:hover > .row,
+.row-item:hover > .row-meta,
+.row-item:focus-within > .row,
+.row-item:focus-within > .row-meta,
+.row-item.selected > .row,
+.row-item.selected > .row-meta {
+	padding-right: 34px;
+}
+
+.row-actions {
+	position: absolute;
+	top: 5px;
+	right: 4px;
+	display: flex;
+	opacity: 0;
+}
+
+/* Like Remove on a group: out of the way until the row is pointed at, reached by keyboard, or selected. */
+.row-item:hover .row-actions,
+.row-item:focus-within .row-actions,
+.row-item.selected .row-actions {
+	opacity: 1;
+}
+
+/*
+ * A sync action's control, Pull or Push, where its marker was: at the end of
+ * the row's first line, always shown. The row keeps room for it. It never
+ * moves: on a row with other controls it always sits left of their place,
+ * so pointing at it never turns the pointer onto one of them as they show.
+ * Both sit on the first line only, so only that line keeps room for both.
+ */
+.row-item.with-sync > .row,
+.row-item.with-sync > .row-meta {
+	padding-right: 48px;
+}
+
+.row-item.with-sync.with-actions > .row > .row-line {
+	padding-right: 26px;
+}
+
+.row-sync {
+	position: absolute;
+	top: 5px;
+	right: 6px;
+	display: flex;
+	gap: 4px;
+}
+
+.row-item.with-actions .row-sync {
+	right: 32px;
+}
+
+/* A failed removal puts the row's other controls under it, so the sync control keeps its place and room. */
+.row-item.with-sync.removal-failed > .row,
+.row-item.with-sync.removal-failed > .row-meta {
+	padding-right: 48px;
+}
+
+.row-item.with-sync.removal-failed > .row > .row-line {
+	padding-right: 0;
+}
+
+.row-item.removal-failed .row-sync {
+	right: 6px;
+}
+
+.row-sync-button {
+	height: 20px;
+	padding: 0 5px;
+	border: 1px solid currentColor;
+	border-radius: 5px;
+	background: transparent;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.row-sync-button:hover {
+	background: var(--fill-selected);
+}
+
+/*
+ * A removal that failed keeps its Details, and the row's other controls, in
+ * view without pointing at the row: on a line of their own under it, so they
+ * cover nothing in a narrow sidebar. The highlight goes around both.
+ */
+.row-item.removal-failed > .row,
+.row-item.removal-failed > .row-meta {
+	padding-right: 10px;
+}
+
+.row-item.removal-failed .row-actions {
+	position: static;
+	align-items: center;
+	padding: 0 10px 6px 23px;
+	opacity: 1;
+}
+
+/* Amber, as the design gives rewritten state (issue 241), and always with its words. Red is for closed pull requests and failing checks. */
+.sync-note.rewritten {
+	color: var(--behind);
+}
+
+/* Done in the background (issue 98): a removal that runs is said in blue, as for work that runs, one that failed in red, always with words. */
+.row-flag.removing {
+	color: var(--ahead);
+}
+
+/* Pull requests (issue 100): grey words, with red only for failing checks and requested changes, always with their words. */
+.row-flag.failing {
+	color: var(--error);
+}
+
+/*
+ * Worktree tags (issue 409): a stripe, a narrow solid bar in the worktree's
+ * tag color down the row's left edge, inside its padding, and a tint of the
+ * same color over the whole row. The tint is the color at the theme's
+ * --tag-tint, the strongest up to 16% at which the contrast check still
+ * passes every word and mark on it (tagTintStrength in src/shared/theme.ts).
+ * Hover and selection draw their fills over the tint. Neither has a shape
+ * or word of its own, so they never read as a status: the row's flags,
+ * change counts, and pull request marks are words, letters, and shapes. The
+ * tag's name is in the row's tooltip and description.
+ */
+.row-item[data-tag] {
+	--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
+	background: var(--row-tint);
+}
+
+.row-item[data-tag]:hover {
+	background: linear-gradient(var(--fill-hover), var(--fill-hover)), var(--row-tint);
+}
+
+.row-item[data-tag]::before {
+	content: "";
+	position: absolute;
+	top: 8px;
+	bottom: 8px;
+	left: 8px;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--tag);
+	pointer-events: none;
+}
+
+/*
+ * The worktree on screen keeps its tint under the selected fill and trades
+ * its stripe for a border all around in its tag color, so it stands out
+ * from the rows around it. The focus ring is outside the row, so the two
+ * never cover each other.
+ */
+.row-item.selected[data-tag] {
+	background: linear-gradient(var(--fill-selected), var(--fill-selected)), var(--row-tint);
+	box-shadow: inset 0 0 0 2px var(--tag);
+}
+
+.row-item.selected[data-tag]::before {
+	display: none;
+}
+
+/*
+ * A row whose pull request is merged has its name in the merged color, like
+ * its merged mark, or in the color chosen in Settings, Tags, which the
+ * sidebar gives as --merged-name (src/shared/merged-name.ts). The contrast
+ * check holds the merged color to the text minimum on every tag's tint.
+ */
+.row-item.merged .row-name {
+	color: var(--merged-name, var(--merged));
+}
+
+/*
+ * A snoozed worktree (issue 533) says only that: its name, and a moon with
+ * the word on the second line, in the theme's snoozed color, which the
+ * contrast check holds to the text minimum on every tag's tint.
+ */
+.row-item.snoozed .row-name,
+.row-snoozed {
+	color: var(--snoozed);
+}
+
+.row-snoozed {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
