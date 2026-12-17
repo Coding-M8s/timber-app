@@ -60,6 +60,7 @@ const answers: Record<string, unknown> = {
 	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null, answerShown: null, seeTerminal: null,
 	readPullSetting: { ask: true, skip: [] },
 	readShowIgnoredFiles: true,
+	listChops: { outcome: "not-listed", message: "none" }, readChopOptions: null, runChop: { outcome: "no-chop", message: "none" },
 	listWorktreeFolder: { outcome: "listed", folder: "", entries: [], more: 0 },
 	listWorktreeFiles: { outcome: "listed", files: [], complete: true },
 	readWorktreeFile: { outcome: "missing", path: "a.txt", message: "none" },
@@ -474,6 +475,22 @@ describe("the page's Engine over the secure socket", () => {
 		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
 		await slow.connect();
 		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.openWorktree({ repository: "/r", selector: "foo" }));
+		slow.close();
+	});
+
+	test("the chops reads, and running one as a write that says it may still have run, each send what it carries (issue 916)", async () => {
+		const engine = engineFor(fakeDesktop("pair").origin);
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		asked.length = 0;
+		const request = { repository: "/r", worktree: "/w", chop: "Test", cols: 80, rows: 24, shown: { kind: "command", text: "bun test", agent: null } } as const;
+		await engine.listChops({ repository: "/r" });
+		expect(await engine.readChopOptions("/r")).toBeNull();
+		expect(await engine.runChop(request)).toMatchObject({ outcome: "no-chop" });
+		expect(asked).toEqual([{ repository: "/r" }, "/r", request]);
+		engine.close();
+		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { writeTimeoutMs: 100 });
+		await slow.connect();
+		await expect(slow.runChop(request)).rejects.toThrow(writeUnknown("Timber did not answer in time."));
 		slow.close();
 	});
 
@@ -934,6 +951,18 @@ describe("the events of issue 867 and the watchdog", () => {
 		for (const data of [{ conflicts: "yes", edit: true }, { conflicts: true }, { conflicts: true, edit: 1 }, {}, null]) tell({ event: "permissionsChanged", data });
 		await engine.listTerminals();
 		expect(heard).toEqual([{ conflicts: true, edit: false }, { conflicts: false, edit: true }]);
+		engine.close();
+	});
+
+	test("chopsChanged names its repository, chopOptionsChanged says only that, and a malformed one is dropped (issue 916)", async () => {
+		const { engine, tell } = await liveConnected();
+		const heard: string[] = [];
+		engine.onChopsChanged(repository => heard.push(repository));
+		engine.onChopOptionsChanged(() => heard.push("options"));
+		for (const data of [{ repository: "/r" }, { repository: "" }, { repository: 3 }, null]) tell({ event: "chopsChanged", data });
+		for (const data of [{}, "x", null, []]) tell({ event: "chopOptionsChanged", data });
+		await engine.listTerminals();
+		expect(heard).toEqual(["/r", "options"]);
 		engine.close();
 	});
 

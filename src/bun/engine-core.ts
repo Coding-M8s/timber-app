@@ -1,7 +1,9 @@
+import { chopOptionsOf } from "../shared/chop-options";
 import type { Engine } from "../shared/engine";
 import { readBranches } from "./git-engine";
 import type { CommitHistory } from "./commit-history";
 import type { FileChanges } from "./file-changes";
+import type { SavedPreferences } from "./preferences";
 import type { RepositoryList } from "./repository-list";
 import type { TerminalSessions } from "./terminals";
 import type { TrialSections } from "./trial-sections";
@@ -38,17 +40,19 @@ export type EngineCore = Pick<Engine,
 	| "renameTerminal"
 	| "closeTerminal"
 	| "listSessionStarts"
+	| "readChopOptions"
 >;
 
 export interface EngineCoreParts {
-	repositories: Pick<RepositoryList, "list" | "reload" | "includes">;
+	repositories: Pick<RepositoryList, "list" | "reload" | "includes" | "agentOf">;
 	fileChanges: Pick<FileChanges, "read" | "stage" | "unstage" | "resolveConflict" | "finishOperation">;
-	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close" | "sessionStarts">;
+	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close" | "sessionStarts" | "locateAgents">;
 	commitHistory: CommitHistory;
 	trialSections: TrialSections;
+	preferences: Pick<SavedPreferences, "load">;
 }
 
-export function createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections }: EngineCoreParts): EngineCore {
+export function createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences }: EngineCoreParts): EngineCore {
 	return {
 		listRepositories: () => repositories.list(),
 		// Only a repository in the list, so a request cannot read Git, or run Timber, anywhere else.
@@ -69,5 +73,11 @@ export function createEngineCore({ repositories, fileChanges, terminals, commitH
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),
 		listSessionStarts: () => terminals.sessionStarts(),
+		// The default agent is looked for as a prompt chop looks for it when it runs (see ./chops.ts).
+		readChopOptions: async repository => {
+			if (!await repositories.includes(repository)) return null;
+			const [saved, locations, pick] = await Promise.all([preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
+			return chopOptionsOf(saved, repository, saved.agents, locations, pick);
+		},
 	};
 }

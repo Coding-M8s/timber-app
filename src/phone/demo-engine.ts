@@ -174,6 +174,7 @@ export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "write
 export function demoLive(): PhoneLive {
 	return {
 		onAgentsChanged: () => () => undefined,
+		onChopOptionsChanged: () => () => undefined,
 		onPushChanged: () => () => undefined,
 		readPermissions: async () => ({ conflicts: true, edit: true }),
 		onPermissionsChanged: () => () => undefined,

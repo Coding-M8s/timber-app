@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { type EngineFactory, onScene } from "../engines";
-import { branchesPart, repositoryPart } from "../projections";
+import { branchesPart, chopOptionsPart, repositoryPart } from "../projections";
 import { SCENE } from "../scene";
 
-/** Repository and worktree reads: `listRepositories`, `loadRepository`, and `listBranches`. Every one is read-only. */
+/** Repository and worktree reads: `listRepositories`, `loadRepository`, `listBranches`, and `readChopOptions`. Every one is read-only. */
 export function repositorySuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: repository and worktree reads`, () => {
 		const { scene, engine, readOnly } = onScene(factory);
@@ -49,6 +49,15 @@ export function repositorySuite(engineName: string, factory: EngineFactory): voi
 
 		test("listBranches of a repository not in the list answers null and reads nothing", async () => {
 			expect(await readOnly(() => engine().listBranches(scene().unlisted))).toBeNull();
+		});
+
+		test("readChopOptions answers chops in use, with nothing arranged and one new agent or the reason there is none", async () => {
+			const options = await readOnly(() => engine().readChopOptions(scene().primary));
+			expect(chopOptionsPart(options)).toEqual({ use: true, arrangement: { favorites: [], rest: [] }, newAgent: true });
+		});
+
+		test("readChopOptions of a repository not in the list answers null", async () => {
+			expect(await readOnly(() => engine().readChopOptions(scene().unlisted))).toBeNull();
 		});
 	});
 }

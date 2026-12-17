@@ -5,10 +5,12 @@ import { type EngineCore, createEngineCore } from "../../src/bun/engine-core";
 import { createCommitHistory } from "../../src/bun/commit-history";
 import { createFileChanges } from "../../src/bun/file-changes";
 import { createGitWrites } from "../../src/bun/git-writes";
+import { createSavedPreferences } from "../../src/bun/preferences";
 import { createRecentListings } from "../../src/bun/recent-listings";
 import { createRepositoryList } from "../../src/bun/repository-list";
 import { createRepositoryReader } from "../../src/bun/repository-reader";
 import { createRepositoryTurns } from "../../src/bun/repository-turns";
+import { createSettingsHolder } from "../../src/bun/settings";
 import { createTerminalSessions } from "../../src/bun/terminals";
 import { createTrialSections } from "../../src/bun/trial-sections";
 import { findTimber } from "../../src/bun/timber";
@@ -166,8 +168,12 @@ export const bunEngine: EngineFactory = async scene => {
 	const timber = await findTimber(environment);
 	if (timber.state !== "ready") throw new Error(`Timber is not ready: ${JSON.stringify(timber)}`);
 	const listings = createRecentListings(createRepositoryReader(async () => timber, environment));
+	const settingsFile = join(scene.app, "config", "timber-app", "settings.json");
+	const settings = createSettingsHolder(settingsFile);
+	const preferences = createSavedPreferences(settings, environment);
 	const repositories = createRepositoryList({
-		settingsFile: join(scene.app, "config", "timber-app", "settings.json"),
+		settingsFile,
+		settings,
 		pickFolder: async () => scene.primary,
 		reader: listings,
 		environment,
@@ -198,6 +204,7 @@ export const bunEngine: EngineFactory = async scene => {
 			repositories, fileChanges, terminals,
 			commitHistory: createCommitHistory({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
 			trialSections: createTrialSections({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
+			preferences,
 		}),
 		async close() {
 			await terminals.closeAll();

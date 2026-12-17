@@ -19,6 +19,8 @@ export interface ActionSheetProps {
 	fields?: ReactNode;
 	/** The command as the desktop shows it. */
 	command: string;
+	/** What the command is called, when it is not "Runs on the desktop". */
+	commandLabel?: string | undefined;
 	/** Why Run is off, or null. */
 	blocker: string | null;
 	/** How the last Run ended. It stays here so the person reads it. */
@@ -26,6 +28,8 @@ export interface ActionSheetProps {
 	running: boolean;
 	/** The button's word, when it is not Run. */
 	runLabel?: string | undefined;
+	/** The button's word while it runs, when it is not Running…. */
+	runningLabel?: string | undefined;
 	/** Whether the button is in the error color, for what throws work away. */
 	danger?: boolean | undefined;
 	onRun: () => void;
@@ -36,8 +40,8 @@ export interface ActionSheetProps {
 	shell?: ShellState | undefined;
 }
 
-/** A bottom sheet over the Worktree and Terminal screens: what the action would run on the desktop, and Run. One for Rebase, Run setup, and Open pull request. */
-export function ActionSheet({ name, title, notes, fields, command, blocker, outcome, running, runLabel = "Run", danger = false, onRun, onCancel, onShell, shell }: ActionSheetProps) {
+/** A bottom sheet over the Worktree and Terminal screens: what the action would run on the desktop, and Run. One for Rebase, Run setup, Open pull request, and a chop. */
+export function ActionSheet({ name, title, notes, fields, command, commandLabel = "Runs on the desktop", blocker, outcome, running, runLabel = "Run", runningLabel = "Running…", danger = false, onRun, onCancel, onShell, shell }: ActionSheetProps) {
 	const finished = outcome?.tone === "done";
 	// When the sheet first drew, so a Run pressed by a tap meant for the row under it does nothing.
 	const [drawnAt] = useState(() => performance.now());
@@ -50,19 +54,19 @@ export function ActionSheet({ name, title, notes, fields, command, blocker, outc
 				<h2 className="sheet-title">{title}</h2>
 				{notes.map((note, index) => <p key={index} className="sheet-note">{note}</p>)}
 				{fields}
-				<div className="commit-label">Runs on the desktop</div>
+				<div className="commit-label">{commandLabel}</div>
 				<pre className="commands" data-commands="sheet">{command}</pre>
 				{blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
 				{outcome !== null && <ActionOutcomeView outcome={outcome} onShell={onShell} shell={shell} />}
-				{!finished && <RunButton label={runLabel} danger={danger} running={running} blocked={blocker !== null} onRun={run} />}
+				{!finished && <RunButton label={runLabel} runningLabel={runningLabel} danger={danger} running={running} blocked={blocker !== null} onRun={run} />}
 				<button type="button" className="button-second" data-action="cancel" disabled={running} onClick={onCancel}>{finished ? "Close" : "Cancel"}</button>
 			</div>
 		</div>
 	);
 }
 
-function RunButton({ label, danger, running, blocked, onRun }: { label: string; danger: boolean; running: boolean; blocked: boolean; onRun: () => void }) {
-	return <button type="button" className={danger ? "button-main danger" : "button-main"} data-action="run" disabled={running || blocked} onClick={onRun}>{running ? "Running…" : label}</button>;
+function RunButton({ label, runningLabel, danger, running, blocked, onRun }: { label: string; runningLabel: string; danger: boolean; running: boolean; blocked: boolean; onRun: () => void }) {
+	return <button type="button" className={danger ? "button-main danger" : "button-main"} data-action="run" disabled={running || blocked} onClick={onRun}>{running ? runningLabel : label}</button>;
 }
 
 /** How an action ended: a heading, Timber's words, the conflicted files, a pull request's link, and a button for a shell. */

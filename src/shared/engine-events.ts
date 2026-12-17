@@ -90,7 +90,7 @@ export const ENGINE_EVENTS = {
 	 * Heard from a watch on those two folders only, never by polling. The
 	 * listener gets the primary checkout, to list its chops again.
 	 */
-	chopsChanged: { audience: "window", open: ({ repository }: { repository: string }) => repository },
+	chopsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
 	/**
 	 * The copy that owned the saved sessions quit, and this one took them
 	 * over (issue 903): `takeSavedSessions` answers what that copy saved,
