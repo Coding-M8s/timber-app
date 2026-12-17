@@ -1,0 +1,61 @@
+.settings-more > summary {
+	width: fit-content;
+	cursor: pointer;
+}
+
+.settings-more[open] > summary {
+	margin-bottom: 6px;
+}
+
+.settings-more > p {
+	margin: 0;
+}
+
+/* The second line of a row: which agent it runs, and where that agent keeps its conversations. */
+.agent-which {
+	flex: 0 0 280px;
+}
+
+.agent-folder {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* Signing in to an agent: its lines, which wrap anywhere. */
+.agent-sign-in p {
+	margin: 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-add {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* Settings, Agents, Per repository: a row per repository, its name and path on the left and its agent on the right. */
+.agent-default {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 220px;
+	align-items: center;
+	gap: 6px 16px;
+}
+
+.agent-default-repository {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-default > select {
+	min-width: 0;
+}
+
+@media (max-width: 720px) {
+	.agent-default {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

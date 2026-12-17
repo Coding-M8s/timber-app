@@ -4848,9 +4848,14 @@ which no one component owns (buttons, the filter box, fields and checkboxes,
 the progress bar, a path, the error note), live in `src/mainview/controls.css`;
 the frame every dialog shares lives in `components/Dialogs.css`, and what
 OperationDialog adds to it in `components/OperationDialog.css`. A rule of
-another part that changes a shared control stays in that part's file. The
-rules that have no file of their own yet wait in its `components` block, in
-their old order, until their area moves out (issue 931).
+another part that changes a shared control stays in that part's file.
+Settings' own frame, its list of sections, and what it changes in the
+shared controls live in `components/SettingsDialog.css`; the parts every
+section is built from (a section, its groups, cards and rows, and
+`.settings-choice`, which the setup wizard draws too) live in
+`components/settings/SettingsSection.css`. The rules that have no file of
+their own yet wait in its `components` block, in their old order, until
+their area moves out (issue 931).
 
 A rule outside the layers beats every rule inside them, whatever its
 specificity, so every rule in the desktop's stylesheets sits in a layer.

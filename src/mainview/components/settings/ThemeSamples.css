@@ -1,0 +1,268 @@
+.theme-preview {
+	display: flex;
+	height: 72px;
+	overflow: hidden;
+	border: 1px solid var(--line-raised);
+	border-radius: 7px;
+	background: var(--bg-main);
+}
+
+.theme-preview-sidebar {
+	display: flex;
+	flex: 0 0 38%;
+	flex-direction: column;
+	gap: 3px;
+	padding: 6px 4px;
+	border-right: 1px solid var(--line);
+	background: var(--bg-app);
+}
+
+.theme-preview-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 4px;
+	border-radius: 3px;
+}
+
+.theme-preview-row.selected {
+	background: var(--fill-selected);
+}
+
+.theme-preview-text {
+	flex: 1;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--text);
+}
+
+.theme-preview-text.faint {
+	background: var(--text-3);
+}
+
+.theme-preview-dot {
+	flex: none;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+}
+
+.theme-preview-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 3px;
+	padding: 6px;
+	min-width: 0;
+}
+
+.theme-preview-line {
+	height: 6px;
+	border-radius: 2px;
+	background: var(--fill-selected);
+}
+
+.theme-preview-line.added {
+	background: var(--diff-added);
+	box-shadow: inset 2px 0 var(--untracked);
+}
+
+.theme-preview-line.removed {
+	background: var(--diff-removed);
+	box-shadow: inset 2px 0 var(--error);
+}
+
+.theme-preview-terminal {
+	display: flex;
+	flex: 1;
+	align-items: flex-end;
+	gap: 2px;
+	margin-top: 2px;
+	padding: 4px;
+	border-radius: 3px;
+}
+
+.theme-preview-swatch {
+	flex: 1;
+	height: 5px;
+	border-radius: 1px;
+}
+
+/* The maker's preview of the interface, drawn in the draft's colors. */
+.theme-sample {
+	display: flex;
+	overflow: hidden;
+	border: 1px solid var(--line-raised);
+	border-radius: 9px;
+	background: var(--bg-main);
+	color: var(--text);
+	font-size: 12px;
+}
+
+.theme-sample p {
+	margin: 0;
+}
+
+.theme-sample-sidebar {
+	display: flex;
+	flex: 0 0 40%;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 6px;
+	border-right: 1px solid var(--line);
+	background: var(--bg-app);
+}
+
+.theme-sample-group {
+	padding: 2px 6px 4px;
+	font-weight: 500;
+	color: var(--text-2);
+}
+
+.theme-sample-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 4px 6px;
+	border-radius: 5px;
+}
+
+.theme-sample-row.selected {
+	background: var(--fill-selected);
+}
+
+.theme-sample-branch {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.theme-sample-sub {
+	color: var(--ahead);
+}
+
+.theme-sample-behind {
+	color: var(--behind);
+}
+
+.theme-sample-ahead {
+	color: var(--ahead);
+}
+
+.theme-sample-counts {
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+.theme-sample-modified {
+	color: var(--modified);
+}
+
+.theme-sample-untracked {
+	color: var(--untracked);
+}
+
+.theme-sample-error {
+	font-size: 11px;
+	color: var(--error);
+}
+
+.theme-sample-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	padding: 10px;
+}
+
+.theme-sample-title {
+	font-weight: 600;
+}
+
+.theme-sample-meta {
+	color: var(--text-2);
+}
+
+.theme-sample-faint {
+	margin-left: 6px;
+	color: var(--text-3);
+}
+
+.theme-sample-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.theme-sample-button {
+	padding: 3px 8px;
+	border-radius: 5px;
+	background: var(--fill-selected);
+	font-weight: 500;
+}
+
+.theme-sample-button.primary {
+	background: var(--text);
+	color: var(--bg-app);
+}
+
+.theme-sample-button.danger {
+	background: var(--error);
+	color: var(--bg-app);
+}
+
+.theme-sample-button.focused {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.theme-sample-diff {
+	overflow: hidden;
+	padding: 4px 0;
+	border-radius: 5px;
+	background: var(--bg-pane);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	white-space: pre;
+}
+
+.theme-sample-diff-line {
+	padding: 0 8px;
+}
+
+.theme-sample-diff-line.added {
+	background: var(--diff-added);
+}
+
+.theme-sample-diff-line.removed {
+	background: var(--diff-removed);
+}
+
+.theme-sample-diff-word {
+	border-radius: 2px;
+}
+
+.theme-sample-diff-line.added .theme-sample-diff-word {
+	background: var(--diff-added-word);
+}
+
+.theme-sample-diff-line.removed .theme-sample-diff-word {
+	background: var(--diff-removed-word);
+}
+
+.theme-sample-toast {
+	align-self: flex-start;
+	padding: 5px 9px;
+	border: 1px solid var(--line-raised);
+	border-radius: 7px;
+	background: var(--bg-raised);
+	box-shadow: 0 8px 24px var(--shadow);
+}
+
+.theme-sample-terminal {
+	overflow: hidden;
+	padding: 8px;
+	border: 1px solid var(--line-raised);
+	border-radius: 9px;
+}
