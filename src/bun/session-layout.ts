@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, rowAgent } from "../shared/agent";
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
+import { createPaneReports } from "../shared/pane-reports";
 import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
@@ -89,6 +90,13 @@ import type { RunningSession } from "./terminals";
  *   agent, under its chip's name; one not found is left out, as before.
  *   Snoozed worktrees are kept with their sessions. A session put to sleep
  *   is left out of a save until it closed, so it is never saved twice.
+ * - Each worktree's pane layout (issue 840) is saved with its sessions, as
+ *   the window last reported it (`panes`), each tab a running session's id
+ *   or a sleeping chip's saved index, written as indexes into the
+ *   worktree's saved sessions. A worktree the window has not reported keeps
+ *   the layout the file had. A session put to sleep, a sleeping chip closed,
+ *   and a worktree forgotten or moved change the layout kept for it at once,
+ *   so a save before the window reports again is right too.
  */
 
 /** The key of `endedAgents`: the agent of the registry and the worktree's id. */
@@ -215,6 +223,8 @@ export interface SessionLayout {
 	sleep(ids: readonly string[], options?: { snooze?: string; idle?: number; attempts?: boolean }): SleepOutcome[];
 	/** Snooze a worktree, or wake it. */
 	snooze(worktree: string, snoozed: boolean): void;
+	/** The window's pane layout of a worktree (issue 840), each tab a `PaneRef`, or null for none. What cannot be trusted is left out. */
+	panes(worktree: unknown, panes: unknown): void;
 }
 
 function messageOf(error: unknown): string {
@@ -294,6 +304,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	/** Sessions put to sleep that still run until they close: they are in the carry already. */
 	const sleeping = new Set<string>();
 	const heldBack = createHeldBack({ ...dependencies.heldBack, write: () => saveWhileRunning() });
+	/** The pane layout of each worktree, as the window last reported it, or as the file had it (issue 840). */
+	const panes = createPaneReports();
 
 	/** Where an agent keeps its conversations when the app starts it by its name, with the app's environment. */
 	function defaultFolder(agent: AgentId): string | null {
@@ -669,7 +681,12 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 
 	/** Sessions just put to sleep run until they close: they are left out of the saves meanwhile, as the carry has them. */
 	function slept(outcomes: SleepOutcome[]): SleepOutcome[] {
-		for (const outcome of outcomes) if (outcome.outcome === "asleep") sleeping.add(outcome.id);
+		for (const outcome of outcomes) {
+			if (outcome.outcome !== "asleep") continue;
+			sleeping.add(outcome.id);
+			// Its tab is its sleeping chip's from now on, so a save before the window reports again keeps its place.
+			panes.slept(outcome.id, outcome.tag);
+		}
 		changed();
 		return outcomes;
 	}
@@ -687,6 +704,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			delete shown[from];
 		}
 		if (selected === from) selected = to;
+		panes.move(from, to);
 	}
 
 	/** The file's text, or null when it is too large to be one the app wrote. */
@@ -761,7 +779,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const ids = new Set(all.map(session => session.id));
 		for (const id of [...sleeping]) if (!ids.has(id)) sleeping.delete(id);
 		const live = underLabels(withConversations(all.filter(session => !sleeping.has(session.id)), undefined, QUIT_READING, budget));
-		return serializeSavedSessions(buildSavedSessions(live, shown, selected, carry));
+		return serializeSavedSessions(buildSavedSessions(live, shown, selected, carry, panes.all()));
 	}
 
 	/** Whether this copy may write the file now: never before it read the file, whose sessions it would drop. */
@@ -804,6 +822,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const snoozed = carry.snoozed();
 		carry = createSavedCarry(read);
 		for (const worktree of snoozed) carry.snooze(worktree, true);
+		// A layout this copy reported already stays.
+		panes.seed(read);
 		loaded = read === null ? null : handedOf(read);
 		changed();
 		if (loaded !== null) handedOver();
@@ -852,6 +872,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			}
 			loaded = await readSaved();
 			carry = createSavedCarry(loaded);
+			panes.seed(loaded);
 			started = true;
 		},
 		changed,
@@ -891,12 +912,15 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		},
 		forget(worktrees) {
 			if (!Array.isArray(worktrees)) return;
-			carry.forget(worktrees.filter((worktree): worktree is string => typeof worktree === "string"));
+			const gone = worktrees.filter((worktree): worktree is string => typeof worktree === "string");
+			carry.forget(gone);
+			panes.forget(gone);
 			changed();
 		},
 		drop(tag) {
 			if (!isRestoreTag(tag)) return;
 			carry.free(tag);
+			panes.dropped(tag);
 			changed();
 		},
 		attend(attention) {
@@ -932,6 +956,10 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		sleep: (ids, options = {}) => guest ? refusedAsGuest(ids) : sleepOwned(ids, options),
 		snooze(worktree, on) {
 			carry.snooze(worktree, on);
+			changed();
+		},
+		panes(worktree, reported) {
+			panes.report(worktree, reported);
 			changed();
 		},
 		move(from, to) {

@@ -429,6 +429,17 @@ function joinNew(layout: Layout, id: string, wanted: { axis: Axis; from: string 
 	return { ...layout, tree: replaceLeaf(layout.tree, group.tabs.length === 0 ? addTab(group, id) : { ...group, tabs: [...group.tabs, id] }) };
 }
 
+/** Every tab renamed by `rename`, as a chip that woke or slept under a new id. The same node comes back when no tab changes. */
+export function renamedTabs(node: Node, rename: (tab: string) => string): Node {
+	if (node.kind === "leaf") {
+		const tabs = node.tabs.map(rename);
+		if (tabs.every((tab, at) => tab === node.tabs[at]) && rename(node.active) === node.active) return node;
+		return { ...node, tabs, active: rename(node.active), recent: node.recent.map(rename) };
+	}
+	const children = node.children.map(child => renamedTabs(child, rename));
+	return children.every((child, at) => child === node.children[at]) ? node : { ...node, children };
+}
+
 /**
  * Makes a layout agree with the tabs that exist, the one shown, and a split that was asked for.
  * Tabs that are gone leave their groups. A tab in no group joins the focused group, or takes the group the asked

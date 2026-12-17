@@ -8,6 +8,8 @@ import type { SavedSessions } from "../src/shared/saved-sessions";
 import type { SleepOutcome, SleepRequest } from "../src/shared/sleep";
 import type { OpenTerminalRequest, OpenTerminalResult, TerminalOutput, TerminalSession } from "../src/shared/terminal";
 import type { TimberSettingsReadResult } from "../src/shared/timber-config";
+import { single } from "../src/mainview/tiling/layout";
+import { forgetLayout, getLayout, setLayout } from "../src/mainview/tiling/layout-state";
 
 /*
  * The terminal sessions module on its own: a fake engine whose answers the
@@ -132,6 +134,8 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 	const moving = new Set<string>();
 	const host: TerminalSessionsHost = {
 		engine,
+		// The pane layouts have tests of their own (tests/pane-saves.test.ts).
+		panes: { restore: () => undefined, slept: () => undefined },
 		state: () => state,
 		// As the store does: every change makes a new state, so a value read before it stays as it was.
 		update,
@@ -263,10 +267,16 @@ describe("ending sessions whose worktree is gone", () => {
 		});
 		update({ repositories: [repository([])] });
 		moving.add(`id:${OTHER}`);
+		setLayout(`id:${FEATURE}`, single("p", ["a", "saved-0"]));
+		setLayout(`id:${OTHER}`, single("q", ["b", "saved-1"]));
 		sessions.endOrphanTerminals();
 		expect(asked.closed).toEqual(["a", "b"]);
 		expect(asked.toasts).toHaveLength(2);
 		expect(now().settledChips).toEqual(["saved-0"]);
+		// The lost worktree's pane layout goes (issue 840); the winner on the move keeps its own to take along.
+		expect(getLayout(`id:${FEATURE}`)).toBeUndefined();
+		expect(getLayout(`id:${OTHER}`)).toBeDefined();
+		forgetLayout(`id:${OTHER}`);
 	});
 
 	test("a repository Timber could not list keeps its sessions", () => {
@@ -433,9 +443,15 @@ describe("more of the module's rules", () => {
 
 	test("a removed worktree ends its sessions and drops its sleeping chips", () => {
 		const { asked, sessions, now } = setup({ terminals: [session("a", FEATURE), session("b", OTHER)], savedChips: [chip("saved-0", FEATURE)] });
+		setLayout(`id:${FEATURE}`, single("p", ["a", "saved-0"]));
+		setLayout(`id:${OTHER}`, single("q", ["b"]));
 		sessions.closeTerminalsOf(REPO, FEATURE);
 		expect(asked.closed).toEqual(["a"]);
 		expect(now().settledChips).toEqual(["saved-0"]);
+		// Its pane layout goes with it (issue 840); another worktree keeps its own.
+		expect(getLayout(`id:${FEATURE}`)).toBeUndefined();
+		expect(getLayout(`id:${OTHER}`)).toBeDefined();
+		forgetLayout(`id:${OTHER}`);
 	});
 
 	test("a rename keeps the engine's answer only while the session is known", async () => {

@@ -1982,8 +1982,8 @@ logins. The app never reads a tracker login and never signs in.
   - Alt+1 to Alt+9, Ctrl+Tab, Ctrl+Shift+[ and ], and the pane keys work
     on them as on sessions. Their menu has the tab entries without Rename.
   - Each worktree has its own; another worktree shows none of them, and
-    coming back shows the one that showed. They are kept in memory only,
-    as the layout is.
+    coming back shows the one that showed. They are kept in memory only:
+    the layout is kept across a restart, but not its file and diff tabs.
   - One diff is read at a time. A second diff tab shown in another pane
     says another diff is read and offers "Show this diff". When the diff
     read goes out of sight, a diff tab still in sight is read by itself.
@@ -2155,8 +2155,13 @@ logins. The app never reads a tracker login and never signs in.
     and ] previous or next tab; Ctrl+Tab the tab used before. They are
     listed in Settings, Shortcuts, which cannot be given to a custom
     shortcut.
-  - The layout, the pins, and an expanded pane are kept in memory: a restart
-    brings the sessions back in one pane.
+  - The layout, the tab order, the pins, and an expanded pane are kept with
+    the sessions across a restart (issue 840): each worktree's sessions come
+    back in the panes they sat in, and a chip keeps its place when it wakes.
+    A session that did not come back leaves its pane, and an empty pane
+    closes. A worktree with no saved layout, or one that cannot be read,
+    shows its sessions in one pane and says nothing of it. A removed
+    worktree's layout goes with it. File and diff tabs are not kept.
 - Multiplexers (issue 131). Settings, Multiplexers lists a name and a
   command for each, with Zellij and tmux as presets; `{session}` in the
   command stands for a name made from the repository and branch, so each

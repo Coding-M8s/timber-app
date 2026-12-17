@@ -12,6 +12,7 @@ import { wantTerminalFocus } from "../terminal-focus";
 import { mergeOverlapping } from "./merge";
 import { repositoryReads, spacedAsks } from "./repository-reads";
 import { type AppState, type SavedChip, isBeingRemoved, sessionsOf, withWorktreeMoved } from "./state";
+import { moveLayout } from "../tiling/layout-state";
 
 /*
  * Arena sessions (see docs/architecture.md, "The arena sessions module"):
@@ -218,6 +219,8 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		}
 		if (after.id !== before.id) {
 			await engine.moveSavedSessions(before.id, after.id).catch(() => false);
+			// Its pane layout goes along too (issue 840).
+			moveLayout(before.id, after.id);
 			host.update(withWorktreeMoved(state(), before.id, after.id, after.path));
 			if (selected) host.select(after.id);
 		}

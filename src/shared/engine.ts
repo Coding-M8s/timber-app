@@ -15,6 +15,7 @@ import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupCreateRequest, BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
+import type { PaneRef, SavedPanes } from "./saved-panes";
 import type { ShownStatusKind } from "./session-status";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
@@ -1604,6 +1605,14 @@ export interface Engine {
 	sleepSessions(request: SleepRequest): Promise<SleepOutcome[]>;
 	/** Snooze a worktree, or wake it, for the save at quit. Starts and closes nothing. */
 	setSnoozed(worktree: string, snoozed: boolean): Promise<void>;
+	/**
+	 * The pane layout of a worktree's Workspace (`Worktree.id`), for the
+	 * saves of the sessions (issue 840), or null when it has none: each tab a
+	 * running session by its id or a sleeping chip by its saved index (see
+	 * src/shared/saved-panes.ts). File and diff tabs are left out. Starts
+	 * and closes nothing.
+	 */
+	reportPanes(worktree: string, panes: SavedPanes<PaneRef> | null): Promise<void>;
 	/**
 	 * The worktree `from` (`Worktree.id`) is now `to`, as after an arena's
 	 * winner took its name and Timber moved its folder (issue 530): its

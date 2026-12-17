@@ -89,9 +89,11 @@ and resize only inside it, never into the sidebar or other tabs.
 | Ctrl+Shift+[ and Ctrl+Shift+] | Previous or next tab of this pane |
 | Ctrl+Tab | The tab of this pane used before |
 
-- **Memory only.** The layout, the pins, and the expanded pane are kept in
-  memory, per worktree. They are not saved across restarts: after a restart
-  the sessions that issue 137 brings back are in one pane again.
+- **Kept across a restart.** The layout, the pins, and the expanded pane are
+  kept in memory, per worktree, and since issue 840 saved with the sessions
+  issue 137 brings back, in `sessions.json`: after a restart they come back
+  in their panes. File and diff tabs are not saved. See "After a restart" in
+  docs/architecture.md.
 
 ### How multiplexers work
 
@@ -347,7 +349,7 @@ of scope. A multiplexer does exactly that part:
   `zellij attach --create <name>`, the chip comes back attached to
   everything that was running. No extra work in issue 137 is needed for
   that, only that a restored session runs the same command as before. The
-  tab layout itself is not saved (see "Memory only" above).
+  tab layout is saved with the sessions (see "Kept across a restart" above).
 - Zellij also restores its layout and commands after its own server ends
   (session resurrection). That was read in its documentation, not tested.
 
