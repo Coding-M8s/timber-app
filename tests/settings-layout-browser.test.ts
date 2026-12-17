@@ -50,11 +50,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 24; step += 1) {
+		for (let step = 0; step < 25; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", ...["Files", "Changes", "Chops", "Bots", "Workflows"].flatMap(view => [`Move ${view} up`, `Move ${view} down`]), "Reset to default", "agent-chips-place:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", ...["Files", "Changes", "Chops", "Bots", "Workflows"].flatMap(view => [`Move ${view} up`, `Move ${view} down`]), "Reset to default", "agent-chips-place:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Copy text when it is selected in file tabs", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
@@ -180,7 +180,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 	}, 30_000);
 
 	test("the copy on select switch is on, and Save keeps it off until it is turned on again (issue 415)", async () => {
-		const SWITCH = `[...${PANEL}.querySelectorAll("label.check")].find(label => label.textContent.startsWith("Copy text when it is selected")).querySelector("input")`;
+		const SWITCH = `[...${PANEL}.querySelectorAll("label.check")].find(label => label.querySelector(".check-text").firstChild.textContent === "Copy text when it is selected").querySelector("input")`;
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
 		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
 		expect(await page.evaluate<boolean>(`${SWITCH}.checked`)).toBe(true);
@@ -196,6 +196,36 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.evaluate(`${SAVE}.click()`);
 		await page.until(`${STORE}.getState().preferences.copyOnSelect === true`, "the switch was saved on");
 		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("copy on select in file tabs is off, can be changed only while copy on select is on, and Save keeps it (issue 997)", async () => {
+		const switchFor = (label: string) => `[...${PANEL}.querySelectorAll("label.check")].find(label => label.querySelector(".check-text").firstChild.textContent === ${JSON.stringify(label)}).querySelector("input")`;
+		const MAIN = switchFor("Copy text when it is selected");
+		const FILES = switchFor("Copy text when it is selected in file tabs");
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
+		expect(await page.evaluate<boolean>(`${FILES}.checked`)).toBe(false);
+		expect(await page.evaluate<boolean>(`${FILES}.disabled`)).toBe(false);
+		// Turning copy on select off, before it is saved, disables the switch under it.
+		await page.evaluate(`${MAIN}.click()`);
+		await page.until(`${FILES}.disabled === true`, "the file tabs switch was disabled");
+		await page.evaluate(`${MAIN}.click()`);
+		await page.until(`${FILES}.disabled === false`, "the file tabs switch was enabled again");
+		await page.evaluate(`${FILES}.click()`);
+		await page.until(`${SAVE}.getAttribute("aria-disabled") === "false"`, "Save was offered");
+		await page.evaluate(`${SAVE}.click()`);
+		await page.until(`${STORE}.getState().preferences.copyOnSelectInFiles === true`, "the file tabs switch was saved on");
+		expect(await page.evaluate<boolean>(`${STORE}.getState().preferences.copyOnSelect`)).toBe(true);
+		await page.evaluate(`${STORE}.closeDialog()`);
+		// Saved with copy on select off, it keeps its value and shows it, disabled.
+		await page.evaluate(`${STORE}.savePreferences({ copyOnSelect: false })`);
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed again");
+		expect(await page.evaluate<boolean>(`${FILES}.checked`)).toBe(true);
+		expect(await page.evaluate<boolean>(`${FILES}.disabled`)).toBe(true);
+		await page.evaluate(`${STORE}.closeDialog()`);
+		await page.evaluate(`${STORE}.savePreferences({ copyOnSelect: true, copyOnSelectInFiles: false })`);
+		await page.until(`${STORE}.getState().preferences.copyOnSelectInFiles === false`, "the file tabs switch was put back off");
 	}, 30_000);
 
 	test("Save keeps a zoom the zoom keys saved after the side was changed", async () => {

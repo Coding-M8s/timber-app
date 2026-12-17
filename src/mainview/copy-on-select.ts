@@ -1,5 +1,6 @@
 import type { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import type { Preferences } from "../shared/preferences";
 
 /**
  * Copy on select (issue 415): text selected with the mouse in the workspace
@@ -8,7 +9,9 @@ import { EditorView } from "@codemirror/view";
  * selecting never copies an old selection over something copied since, and a
  * selection made by search or by code copies nothing. Terminals copy through
  * `terminalCopies` in ./terminal-view.ts; everything else in the center
- * through `watchCopyOnSelect`. See docs/architecture.md, "Copy, paste, links".
+ * through `watchCopyOnSelect`. A file tab copies only while its own setting
+ * is on too (issue 997, `copiesOnSelect`). See docs/architecture.md, "Copy,
+ * paste, links".
  */
 
 /** The text to put on the clipboard, or null to leave it alone: nothing, or only white space, is never copied. */
@@ -96,9 +99,28 @@ export function copiesFromPress(target: Pick<Element, "closest">): boolean {
 	return target.closest(".cm-editor") === null || target.closest(".cm-content") !== null;
 }
 
+/** A file tab in the center: Edit, a Markdown file's Rendered and Source, and the bar above them (FileViewer.tsx). */
+const FILE_TAB = ".file-viewer";
+
+/** Whether a press on this element is in a file tab, which follows its own setting too (issue 997). */
+export function inFileTab(target: Pick<Element, "closest">): boolean {
+	return target.closest(FILE_TAB) !== null;
+}
+
+/** The settings copy on select follows. */
+type CopySettings = Pick<Preferences, "copyOnSelect" | "copyOnSelectInFiles">;
+
+/**
+ * Whether a press may copy what it selects: never with copy on select off,
+ * and in a file tab only while copying in file tabs is on too (issue 997).
+ */
+export function copiesOnSelect(settings: CopySettings, inFile: boolean): boolean {
+	return settings.copyOnSelect && (!inFile || settings.copyOnSelectInFiles);
+}
+
 interface CopyOnSelectOptions {
-	/** Whether the setting is on, asked at each press. */
-	enabled(): boolean;
+	/** The settings as they are now, read at each press, so a change takes effect at once. */
+	settings(): CopySettings;
 	copy(text: string): void;
 }
 
@@ -154,8 +176,9 @@ function beforePress(target: Element): Before {
 
 /**
  * Copy what a mouse press selects in the workspace center, outside its
- * terminals, once the button is released: a file tab (Edit, Rendered, and
- * Source), a diff tab, the Pull request tab, and the Review tab. Listens on
+ * terminals, once the button is released: a diff tab, the Pull request tab,
+ * the Review tab, and, while its own setting is on too, a file tab (Edit,
+ * Rendered, and Source). Listens on
  * the whole window, from before any part of the page handles the press to
  * after every part handled the release, so the editor and the page have set
  * their selection by then. Answers a function that stops listening.
@@ -164,7 +187,7 @@ export function watchCopyOnSelect(options: CopyOnSelectOptions): () => void {
 	let before: Before | null = null;
 	const onDown = (event: MouseEvent) => {
 		const target = pressedElement(event);
-		before = target !== null && copiesFromPress(target) && options.enabled() ? beforePress(target) : null;
+		before = target !== null && copiesFromPress(target) && copiesOnSelect(options.settings(), inFileTab(target)) ? beforePress(target) : null;
 	};
 	const onUp = (event: MouseEvent) => {
 		// Another button let go during the press leaves it as it is.

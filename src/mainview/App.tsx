@@ -238,12 +238,13 @@ function ZoomKeys() {
 
 /**
  * Copy on select in the workspace center, outside its terminals (issue 415,
- * ./copy-on-select.ts), while the setting is on. Draws nothing.
+ * ./copy-on-select.ts), while the setting is on, and in file tabs only while
+ * their own setting is on too (issue 997). Draws nothing.
  */
 function CopyOnSelect() {
 	const store = useStore();
 	useEffect(() => watchCopyOnSelect({
-		enabled: () => store.getState().preferences.copyOnSelect,
+		settings: () => store.getState().preferences,
 		copy: text => void store.copyText(text),
 	}), [store]);
 	return null;

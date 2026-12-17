@@ -4,11 +4,13 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 /**
  * Copy on select (issue 415) in a real browser, over the mock engine, whose
  * clipboard the test reads: a drag, a double click, and a triple click copy
- * on release in a terminal, the File tab (Edit, Rendered, and Source), the
- * diff tab, and the Pull request tab; nothing is copied for a selection of
+ * on release in a terminal, the File tab (Edit, Rendered, and Source, while
+ * copying in file tabs is on too, issue 997), the diff tab, the Pull
+ * request tab, and the Review tab; nothing is copied for a selection of
  * white space, one made by search, one outside the workspace center, while
  * a program in the terminal takes the mouse (unless Shift is held), or with
- * the setting off. The copy keys still copy. The rules are tested without a
+ * the setting off, nor in a file tab with copying there off, so pasting over
+ * a selected word replaces it. The copy keys still copy. The rules are tested without a
  * window in ./copy-on-select.test.ts. Skipped where no browser is installed.
  */
 
@@ -216,9 +218,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 		const MARKDOWN = "# Notes\n\nA paragraph of plain words.\n";
 		const CONTENT = `document.querySelector(".cm-content")`;
 
-		/** Open `path` of the feature worktree, holding `text`, in the File tab. */
-		const openFile = async (path: string, text: string) => {
+		/**
+		 * Open `path` of the feature worktree, holding `text`, in the File tab,
+		 * with copying in file tabs on or off. The mock engine forgets the
+		 * preferences on reload, so it is set after.
+		 */
+		const openFile = async (path: string, text: string, inFiles = true) => {
 			await reload();
+			await page.evaluate(`${STORE}.savePreferences({ copyOnSelectInFiles: ${inFiles} })`);
+			await page.until(`${STORE}.getState().preferences.copyOnSelectInFiles === ${inFiles}`, "copying in file tabs was set");
 			await page.evaluate(`(() => {
 				const feature = ${STORE}.getState().repositories[0].worktrees[1];
 				${ENGINE}.setWorktreeFile(feature.path, ${JSON.stringify(path)}, ${JSON.stringify(text)});
@@ -262,6 +270,50 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			await page.press("Enter");
 			await page.until(`${CONTENT}.cmTile.view.state.selection.main.empty === false`, "search selected a match");
 			await page.click(".cm-panels button[title^='Next match']");
+			await settle();
+			expect(await clipboard()).toBe(BEFORE);
+		}, 30_000);
+
+		test("with copying in file tabs off, a drag, a double click, and a triple click in the editor copy nothing (issue 997)", async () => {
+			await openFile("src/greeting.ts", TEXT, false);
+			await page.until(`${CONTENT} !== null`, "the editor showed");
+			await dragOver(CONTENT, "greeting = ");
+			await clickOn(CONTENT, "farewell", 2);
+			await clickOn(CONTENT, "farewell", 3);
+			await settle();
+			expect(await clipboard()).toBe(BEFORE);
+			// Turned on while the tab is open, the next press copies, with no restart.
+			await page.evaluate(`${STORE}.savePreferences({ copyOnSelectInFiles: true })`);
+			await page.until(`${STORE}.getState().preferences.copyOnSelectInFiles === true`, "copying in file tabs was turned on");
+			await dragOver(CONTENT, "greeting = ");
+			await copied("greeting = ");
+		}, 30_000);
+
+		test("with copying in file tabs off, pasting over a word selected in the editor replaces it with what was copied before (issue 997)", async () => {
+			await openFile("src/greeting.ts", TEXT, false);
+			await page.until(`${CONTENT} !== null`, "the editor showed");
+			await clickOn(CONTENT, "farewell", 2);
+			await page.until(`${CONTENT}.cmTile.view.state.sliceDoc(${CONTENT}.cmTile.view.state.selection.main.from, ${CONTENT}.cmTile.view.state.selection.main.to) === "farewell"`, "the word was selected");
+			await settle();
+			expect(await clipboard()).toBe(BEFORE);
+			// CodeMirror pastes from the paste event; the mock engine's clipboard stands in for the system's.
+			await page.evaluate(`(async () => {
+				const data = new DataTransfer();
+				data.setData("text/plain", await ${CLIPBOARD});
+				${CONTENT}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+			})()`);
+			await page.until(`${CONTENT}.cmTile.view.state.doc.toString().includes("export const ${BEFORE} = ")`, "the paste replaced the word");
+		}, 30_000);
+
+		test("with copying in file tabs off, a drag in Rendered or in Source copies nothing (issue 997)", async () => {
+			await openFile("notes.md", MARKDOWN, false);
+			await page.until(`document.querySelector(".markdown-body") !== null`, "Rendered showed");
+			await dragOver(`document.querySelector(".markdown-body")`, "plain words");
+			await settle();
+			expect(await clipboard()).toBe(BEFORE);
+			await page.evaluate(`[...document.querySelectorAll(".mode-option")].find(option => option.textContent === "Source").querySelector("input").click()`);
+			await page.until(`${CONTENT} !== null`, "Source showed");
+			await dragOver(CONTENT, "A paragraph");
 			await settle();
 			expect(await clipboard()).toBe(BEFORE);
 		}, 30_000);
@@ -334,6 +386,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 				await ${STORE}.readChanges(repository.path, feature.id);
 			})()`);
 			await page.until(`${STORE}.getState().changes?.compared != null`, "the changes were read");
+			// Only copy on select counts here, whatever copying in file tabs says.
+			expect(await page.evaluate<boolean>(`${STORE}.getState().preferences.copyOnSelectInFiles`)).toBe(false);
 			await page.evaluate(`${STORE}.compareChanges("uncommitted")`);
 			await page.until(`[...document.querySelectorAll(".change-file")].some(button => button.title === ${JSON.stringify(PATH)})`, "the file was listed");
 			await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);
@@ -354,6 +408,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 				${STORE}.showTab("pull-request");
 			})()`);
 			await page.until(`document.querySelector(".pull-tab") !== null`, "the Pull request tab showed");
+			expect(await page.evaluate<boolean>(`${STORE}.getState().preferences.copyOnSelectInFiles`)).toBe(false);
 			const words = await page.evaluate<string>(`(() => {
 				const text = [...document.querySelectorAll(".pull-tab p, .pull-tab h3, .pull-tab .pull-tab-line")].map(element => element.textContent.trim()).find(text => /^[A-Za-z]+ [A-Za-z]+/.test(text));
 				return text.match(/^[A-Za-z]+ [A-Za-z]+/)[0];
@@ -370,6 +425,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("copy on s
 			await page.until(`document.querySelector("#tab-review") != null`, "the Review tab showed");
 			await page.click("#tab-review");
 			await page.until(`document.querySelector(".report-finding-title") != null`, "the review showed");
+			expect(await page.evaluate<boolean>(`${STORE}.getState().preferences.copyOnSelectInFiles`)).toBe(false);
 			await dragOver(`document.querySelector(".report-finding-title")`, "Backoff without");
 			await copied("Backoff without");
 		}, 30_000);

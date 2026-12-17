@@ -1992,10 +1992,11 @@ logins. The app never reads a tracker login and never signs in.
     showed before.
 - Copy on select (issue 415). Text selected with the mouse anywhere in
   the workspace center is copied when the button is released, as Claude
-  Code and Codex do: a terminal or agent session, a file tab (Edit, and a
-  Markdown file's Rendered and Source), a diff tab, the Pull request
-  tab, and the Review tab. A drag copies once, on release, never while it
-  is held; a double click copies the word and a triple click the line.
+  Code and Codex do: a terminal or agent session, a diff tab, the Pull
+  request tab, and the Review tab, and, only while "Copy text when it is
+  selected in file tabs" is on too (issue 997, off by default), a file tab
+  (Edit, and a Markdown file's Rendered and Source). A drag copies once,
+  on release, never while it is held; a double click copies the word and a triple click the line.
   Only a selection the press itself made counts: a click that leaves an
   older selection where it was copies nothing, so it never writes over
   something copied since. A selection made by search, by the editor's
@@ -2009,10 +2010,14 @@ logins. The app never reads a tracker login and never signs in.
   such as Gemini CLI or Copilot CLI, Shift+drag selects and copies. On
   macOS xterm forces a selection only with Option and an option the app
   leaves off, so nothing copies there while a program takes the mouse.
-  Ctrl+Shift+C, and Cmd+C on macOS, still copy. In Edit mode, selecting a
-  word and pasting over it pastes the word itself back, since selecting
-  copied it: turn the setting off for that. The setting is Settings,
-  Layout, Workspace, "Copy text when it is selected", on by default.
+  Ctrl+Shift+C, Ctrl+C in the editor, and Cmd+C on macOS, still copy.
+  File tabs have their own setting because there, with copying on,
+  selecting a word in Edit and pasting over it pastes the word itself back;
+  off, the paste replaces the word with what was copied before. The
+  settings are Settings, Layout, Workspace, "Copy text when it is
+  selected", on by default, and under it "Copy text when it is selected in
+  file tabs", off by default and disabled while the first is off. Both
+  take effect at once.
 - A session's terminal draws only while it shows (issue 604), so agents
   working behind other chips cost the window no drawing. Shown again, it
   draws what was printed meanwhile in one go and keeps its scrollback and
@@ -3807,7 +3812,9 @@ logins. The app never reads a tracker login and never signs in.
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files),
   "Issues board" (Show the new worktree after Start work, issue 701), and
-  "Workspace" (Copy text when it is selected, issue 415, on by default). The
+  "Workspace" (Copy text when it is selected, issue 415, on by default,
+  then Copy text when it is selected in file tabs, issue 997, off by
+  default and disabled while the first is off). The
   colors take effect and save as they are picked. Restoring the defaults
   makes the ranges follow the active theme again. A custom color with too
   little contrast stays on the meter fill, and the percentage uses the

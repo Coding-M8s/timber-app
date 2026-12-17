@@ -3000,9 +3000,13 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   by default; see [the file explorer](#the-file-explorer)), the zoom
   (see [interface zoom](#interface-zoom)), "Review text size"
   (`reviewTextSize`, issue 663; see "The Review tab" under
-  [pull requests](#pull-requests)), and "Show the new worktree after
+  [pull requests](#pull-requests)), "Show the new worktree after
   Start work" (`focusAfterStartWork`, on by default, issue 701; see
-  Start work's Afterwards under the issues board). Theme: the colors (see
+  Start work's Afterwards under the issues board), "Copy text when it is
+  selected" (`copyOnSelect`, on by default, issue 415), and under it "Copy
+  text when it is selected in file tabs" (`copyOnSelectInFiles`, off by
+  default, issue 997, disabled while `copyOnSelect` is off; see "Copy,
+  paste, links"). Theme: the colors (see
   [themes](#themes)).
   Editor: the editor that "Open in editor" starts (see
   [opening a worktree in an editor](#opening-a-worktree-in-an-editor)),
@@ -8919,8 +8923,12 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   (`#workspace-panel`) is watched once from the window: the press records
   the editor's selection (CodeMirror state, read whole, not the drawn
   lines) or the page's, and the release copies only when it changed and
-  stays in the center. Presses in a terminal, a field, a dialog, a menu, or
-  the editor's search bar are left alone. Nothing is deferred: the click
+  stays in the center. A press in a file tab (inside `.file-viewer`, which
+  wraps Edit, Rendered, Source, and the file's bar) copies only while
+  `copyOnSelectInFiles` is on too (issue 997, `copiesOnSelect`); both are
+  read from the store at each press, so a change takes effect at once.
+  Terminals read only `copyOnSelect`. Presses in a terminal, a field, a
+  dialog, a menu, or the editor's search bar are left alone. Nothing is deferred: the click
   that follows a release, such as the search bar's Next, must not be
   copied. Both use `writeClipboard`. A
   link opens with Ctrl+click, or Cmd+click on macOS, and only an `http` or
