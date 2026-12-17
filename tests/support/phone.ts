@@ -2,6 +2,7 @@ import type { SessionStarts } from "../../src/shared/session-starts";
 import type { FileChanges } from "../../src/bun/file-changes";
 import type { TerminalSessions } from "../../src/bun/terminals";
 import type { PhoneHandlers } from "../../src/bun/phone-bridge";
+import type { IssueTracker } from "../../src/shared/model";
 import { defaultPullConfirmSetting } from "../../src/shared/pull-confirm-setting";
 import { emptyGroups } from "../../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
@@ -11,7 +12,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -55,6 +56,9 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	readIssueTrackers: async () => ({ ok: false, message: "not used" }),
 	listIssues: async () => ({ ok: false, unsupported: false, message: "not used" }),
 	searchIssues: async () => ({ ok: false, unsupported: false, message: "not used" }),
+	readMoveSupport: async () => ({ ok: false, message: "not used" }),
+	readIssueStatuses: async () => ({ ok: false, unsupported: false, message: "not used" }),
+	updateIssue: async () => ({ outcome: "failed", reason: "failed", message: "not used", detail: null }),
 	listBranches: async () => null,
 	openWorktree: async () => ({ outcome: "cancelled" }),
 	listChops: async () => ({ outcome: "failed", message: "not used" }),
@@ -102,6 +106,9 @@ export const noSyncSources = {
 	readIssueTrackers: otherReads.readIssueTrackers,
 	listIssues: otherReads.listIssues,
 	searchIssues: otherReads.searchIssues,
+	readMoveSupport: async (repository: string, tracker: IssueTracker) => otherReads.readMoveSupport({ repository, tracker }),
+	readIssueStatuses: otherReads.readIssueStatuses,
+	updateIssue: async (repository: string, key: string, update: unknown) => otherReads.updateIssue({ repository, key, update: update as never }),
 	readBranches: async (_path: string): Promise<null> => null,
 	worktrees: {
 		create: async (request: unknown) => otherReads.newWorktree(request as never),

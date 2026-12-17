@@ -4,7 +4,7 @@ import type { SidebarState } from "../sidebar-state";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
-import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readHeadSubjectParams, readIssueListParams, readIssueMoveParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
@@ -70,9 +70,9 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  *
  * Issue 821: readIssueTrackers, listIssues, searchIssues, listBranches, and
  * openWorktree are the window's own calls for its New worktree dialog, taken
- * only in the shapes of ./action-params.ts: the lists the dialog's suggestions
- * read (open, assigned, my-sprint) with no filter, one search text, a
- * repository's branches, and opening one branch with no base or issue. An issue worktree is the existing newWorktree request with the
+ * only in the shapes of ./action-params.ts: one list of issues (see issue 919
+ * below), one search text, a repository's branches, and opening one branch with
+ * no base or issue. An issue worktree is the existing newWorktree request with the
  * name `github:42`; it assigns and moves nothing, as the dialog does not.
  *
  * Issue 822 (the file browser): listWorktreeFolder, listWorktreeFiles,
@@ -107,7 +107,8 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * readIssue (a worktree's linked issue, by the same request) and
  * readIssueDetails (one issue's description and comments, by tracker and key)
  * are the window's own reads too, for the same tab; a phone reads
- * only an issue that a listed worktree links to (src/bun/phone-handlers.ts).
+ * only an issue that a listed worktree links to, or that listIssues answered
+ * (src/bun/phone-handlers.ts).
  *
  * Issue 817 (merge conflicts): resolveConflict and finishOperation are the
  * window's own writes, each with a `permission`: the bridge refuses it until
@@ -122,6 +123,14 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * newWorktree, openWorktree, and openTerminal take a workflow by name; its
  * agent's command always comes from Timber on the desktop, and starts only
  * while it is the one the phone says it showed.
+ *
+ * Issue 919 (the issues board): listIssues takes the board's four lists, and
+ * with the open issues one label. readMoveSupport and readIssueStatuses are
+ * the window's own reads for the board's columns and its Move to menu.
+ * updateIssue is the window's own write, taken only as a change of status
+ * (readIssueMoveParams): never a comment, a label, an assignee, or a field.
+ * readIssueStatuses and updateIssue answer only for an issue that listIssues
+ * answered (src/bun/phone-issues.ts).
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -222,6 +231,10 @@ export const PHONE_METHODS = {
 	readIssueTrackers: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
 	listIssues: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueListParams, params) },
 	searchIssues: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueSearchParams, params) },
+	// Issue 919: the issues board's columns, where its issues can move, and moving one.
+	readMoveSupport: { kind: "engine", writes: false, params: (params: unknown) => checked(readMoveSupportParams, params) },
+	readIssueStatuses: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueDetailsParams, params) },
+	updateIssue: { kind: "engine", writes: true, params: (params: unknown) => checked(readIssueMoveParams, params) },
 	listBranches: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
 	openWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenWorktreeParams, params) },
 	// Issue 464: the pull requests, the fetch status, and the groups of the repositories, and Fetch now.

@@ -13,9 +13,9 @@ import { useIssueSuggestions, useIssueTrackers, useReadOnce } from "./use-start-
  * the screen shows, as the Name's issues and the Tracker field need them,
  * and the branches the first time Existing branch is chosen.
  */
-export function useStartFrom(engine: PhoneEngine, repository: string) {
+export function useStartFrom(engine: PhoneEngine, repository: string, startName = "") {
 	const [from, setFrom] = useState<StartFrom>("name");
-	const [name, setName] = useState("");
+	const [name, setName] = useState(startName);
 	const [trackerPick, setTracker] = useState<IssueTracker | null>(null);
 	const [branchText, setText] = useState("");
 	// The branch list shows until a branch is picked, and again when the text is edited.

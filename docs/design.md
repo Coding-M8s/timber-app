@@ -4382,8 +4382,8 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, and 822, see
-[docs/phone.md](phone.md)) has ten screens, in Timber Light or Timber Dark
+The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 822, and 919, see
+[docs/phone.md](phone.md)) has twelve screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -4657,6 +4657,39 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   and Run. When the agent did not start, the sheet stays with the reason in `error`
   and the steps as they are now. A list that could not be read gives Timber's reason in `error` with
   Retry, and an empty one the desktop's words.
+- **Issues** (issue 919), from the Issues row of an open repository on
+  Workspace: the first row of its list, before the worktrees, as the desktop
+  sidebar's Issues row is, at least 44px high on the surface with the rows'
+  `line` divider, the sidebar's 13px board icon in `text2` and "Issues" in 15px.
+  The issue asked for a button in the repository's header, but the phone follows
+  the sidebar's row, which leaves the header as it is and leaves room for more
+  rows of the repository. A folded repository shows no rows, so no Issues row.
+  The screen's header has Back, "Issues",
+  and the repository's name. Under it a row of the same tabs as Worktree's, one
+  per column, the count beside its name in 12px `text2`; the row scrolls
+  sideways. The panel below scrolls: the toggles "Current sprint" and "Assigned
+  to me" as 44px chips, then a 16px search field and a "Filters" chip that says
+  how many are set ("Filters (2)"), all on one line sideways; then the board's
+  lines in 13px `text2`, a failed read's in `error`. An issue is a row on the
+  surface with a `line` divider: its key in mono at 12px with its status (only
+  where the columns do not say it), "Blocked" in `error`, and "Worktree"; its
+  title in 15px; up to three labels as dots and names, then "+n"; and its
+  assignee, or "Unassigned", in 12px; and a chevron, or the browser arrow for an
+  issue of another repository. A column with none says "No issues here." When
+  there is nothing to lay out, the title is in 16px weight 600 with the reason
+  under it, and a command to sign in is in a commands box under "Run this on the
+  desktop". Filters is a bottom sheet with Tracker (when two are set up), Label,
+  Blocked, the people as chips, "Clear filters" when any is set, and Done; each choice
+  applies at once.
+- **Issue** (issue 919), over the Issues screen: Back and the key, then the
+  title in 18px weight 600, "Open worktree" or "Start work" as the main button,
+  "Move to", and "Open in GitHub" (or Jira, or Linear) as second buttons, the
+  fields in columns at least 140px wide (12px `text2` names over 14px values),
+  the labels, "Blocked" and "Pull requests" as rows that open in the browser,
+  then "Description" and "Comments" in plain text. Why Start work is off is
+  under it in 13px `text2`. "Move to" opens a bottom sheet with a row per status,
+  off with its reason in `text2`; a choice shows the command and Run, as the
+  other action sheets do. How a move went is under the title.
 - **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
   in mono; under the header, when the worktree has a pull request or its
   pull requests could not be read (issue 819), a line at least 44px high

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PullRequestList } from "../../shared/pull-requests";
@@ -6,6 +7,8 @@ import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
 import { webLink } from "../../shared/terminal";
 import type { TerminalSession } from "../../shared/terminal";
 import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
+import { ISSUES_ROW_LABEL } from "../../mainview/issue-board-format";
+import { ISSUES_TEXT, describeIssuesButton } from "../issue-screen-format";
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
 import { pullRequestLabel } from "../../mainview/pull-request-format";
@@ -48,6 +51,8 @@ export interface WorkspaceListProps {
 	onFetch: (path: string) => void;
 	/** Open New worktree for the repository at this path. */
 	onNewWorktree: (path: string) => void;
+	/** Open the repository's issues (issue 919). */
+	onIssues: (path: string) => void;
 	/** The paths of the repositories folded: their worktrees are not drawn (issue 861). */
 	folded: readonly string[];
 	/** Fold or open the repository at this path. */
@@ -195,9 +200,66 @@ function RepositorySection({ repository, ...props }: WorkspaceListProps & { repo
 			<RepositoryHead repository={repository} isFolded={folded} {...props} />
 			{failed !== null
 				? <p className="repository-problem">{failed}</p>
-				: folded ? null : repository.worktrees.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}
+				: folded ? null : (
+					<>
+						<RepositoryRows repository={repository} {...props} />
+						{repository.worktrees.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}
+					</>
+				)}
 		</section>
 	);
+}
+
+/**
+ * A row that opens one of the repository's own screens. `id` names it in `data-repository-row`, and a row with
+ * an `id` of "issues" is also `data-issues`, the repository's path, as the tests find it.
+ */
+interface RepositoryRow {
+	id: string;
+	name: string;
+	/** What a screen reader says for it. */
+	label: string;
+	icon: ReactNode;
+	/** Why it does nothing while the phone is not connected. */
+	off: string;
+	open: (path: string) => void;
+}
+
+/** The rows an open repository shows before its worktrees, as the sidebar shows its Issues row first (issue 919). */
+function repositoryRows(repository: Repository, { onIssues }: Pick<WorkspaceListProps, "onIssues">): RepositoryRow[] {
+	return [{ id: "issues", name: ISSUES_ROW_LABEL, label: describeIssuesButton(repository.name), icon: <IssuesIcon />, off: ISSUES_TEXT.notConnected, open: onIssues }];
+}
+
+/** The sidebar's Issues icon: a board of two columns. */
+function IssuesIcon() {
+	return (
+		<svg className="repository-row-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
+			<rect x="1.5" y="1.5" width="10" height="10" rx="2" />
+			<path d="M5 1.5v10M8 1.5v6" />
+		</svg>
+	);
+}
+
+/** The repository's own rows. Each is off, with the reason, while the phone is not connected. */
+function RepositoryRows({ repository, connected, onIssues }: Pick<WorkspaceListProps, "connected" | "onIssues"> & { repository: Repository }) {
+	return repositoryRows(repository, { onIssues }).map(row => (
+		<button
+			key={row.id}
+			type="button"
+			className="row repository-row"
+			data-repository-row={row.id}
+			data-issues={row.id === "issues" ? repository.path : undefined}
+			aria-label={row.label}
+			title={connected ? row.label : row.off}
+			aria-disabled={!connected}
+			onClick={() => {
+				if (connected) row.open(repository.path);
+			}}
+		>
+			{row.icon}
+			<span className="row-name">{row.name}</span>
+		</button>
+	));
 }
 
 /**

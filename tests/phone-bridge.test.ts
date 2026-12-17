@@ -305,7 +305,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -927,6 +927,28 @@ describe("removing a phone", () => {
 		const again = await connect(started.socketUrl, held);
 		expect(again.welcome).toEqual({ t: "refused", revoked: true });
 		expect((await again.ended).code).toBe(PHONE_CLOSE.refused);
+	});
+
+	test("a removed phone's issue calls never reach a handler, nor does a bad one of a paired phone (issue 919)", async () => {
+		const reached: string[] = [];
+		const reach = (name: string) => async (): Promise<never> => {
+			reached.push(name);
+			throw new Error("reached");
+		};
+		const started = start({ handlers: { ...handlers, readMoveSupport: reach("support"), readIssueStatuses: reach("statuses"), updateIssue: reach("update") } });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		for (const method of ["readMoveSupport", "readIssueStatuses", "updateIssue"]) expect(await client.ask(method, { repository: "/r" })).toMatchObject({ error: expect.any(String) });
+		expect(reached).toEqual([]);
+		started.bridge.revoke(held.deviceId);
+		// Sent after the removal, as by a phone that has not heard of it yet. No answer ever comes.
+		const issue = { repository: "/r", tracker: "jira", key: "ENG-1" };
+		void client.ask("readMoveSupport", { repository: "/r", tracker: "jira" }).catch(() => undefined);
+		void client.ask("readIssueStatuses", issue).catch(() => undefined);
+		void client.ask("updateIssue", { repository: "/r", key: "ENG-1", update: { tracker: "jira", status: "Done", anyDirection: true } }).catch(() => undefined);
+		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
+		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
+		expect(reached).toEqual([]);
 	});
 
 	test("an id that is no device changes nothing", () => {

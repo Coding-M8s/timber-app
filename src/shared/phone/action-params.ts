@@ -1,7 +1,8 @@
 import { isRecord, text } from "./changes-params";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "../timber-pr";
-import type { IssueListRequest } from "../issue-lists";
-import { SUGGESTION_LISTS } from "../issue-lists";
+import type { IssueUpdate } from "../bots";
+import { ISSUE_LISTS, type IssueListRequest, canAskForLabel, isLabelName } from "../issue-lists";
+import { isIssueKeyOf } from "../issue-statuses";
 import { type IssueSearchRequest, SEARCH_TEXT_LIMIT } from "../issue-search";
 import { ISSUE_TRACKERS } from "../issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../model";
@@ -96,15 +97,49 @@ function trackerOf(record: Record<string, unknown>): IssueTracker {
 }
 
 /**
- * One list of a tracker's issues, as the New worktree dialog's suggestions read it (`SUGGESTION_LISTS`): no sprint, board
- * filter, saved filter, label, or milestone. Throws when it is not exactly that.
+ * One list of a tracker's issues, as the issues board reads it (issue 919): any of its four lists, and on Open issues one
+ * label the tracker takes. No board filter, saved filter, or milestone, which the phone does not offer. Throws when it is
+ * not exactly that.
  */
 export function readIssueListParams(params: unknown): IssueListRequest {
 	const record = asRecord(params, "an issue list");
-	only(record, ["repository", "tracker", "list"], "an issue list");
-	const { list } = record;
-	if (typeof list !== "string" || !(SUGGESTION_LISTS as readonly string[]).includes(list)) throw new Error(`The request needs list as ${SUGGESTION_LISTS.join(", ")}.`);
-	return { repository: path(record, "repository"), tracker: trackerOf(record), list: list as IssueListRequest["list"] };
+	only(record, ["repository", "tracker", "list", "label"], "an issue list");
+	const { list, label } = record;
+	if (typeof list !== "string" || !(ISSUE_LISTS as readonly string[]).includes(list)) throw new Error(`The request needs list as ${ISSUE_LISTS.join(", ")}.`);
+	const request: IssueListRequest = { repository: path(record, "repository"), tracker: trackerOf(record), list: list as IssueListRequest["list"] };
+	if (!Object.hasOwn(record, "label")) return request;
+	if (list !== "open") throw new Error("A phone asks for a label only with the open issues.");
+	if (!isLabelName(label) || !canAskForLabel(request.tracker, label)) throw new Error("The request needs label as a name the tracker takes.");
+	return { ...request, label };
+}
+
+/** Which moves Timber makes for a tracker's issues in a repository. Throws when it is not exactly that. */
+export function readMoveSupportParams(params: unknown): { repository: string; tracker: IssueTracker } {
+	const record = asRecord(params, "which moves Timber makes");
+	only(record, ["repository", "tracker"], "which moves Timber makes");
+	return { repository: path(record, "repository"), tracker: trackerOf(record) };
+}
+
+/** What a phone may change of an issue: its status, with the tracker always named. */
+export type PhoneIssueMove = { repository: string; key: string; update: IssueUpdate & { tracker: IssueTracker; status: string; anyDirection: boolean } };
+
+/**
+ * Moving one issue to another status (issue 919), as the issues board asks for it: never a comment, a label, an
+ * assignee, a field, or closing. Throws when it is not exactly that.
+ */
+export function readIssueMoveParams(params: unknown): PhoneIssueMove {
+	const record = asRecord(params, "an issue's status");
+	only(record, ["repository", "key", "update"], "an issue's status");
+	const update = asRecord(record.update, "an issue's status");
+	only(update, ["tracker", "status", "anyDirection"], "an issue's status");
+	const tracker = trackerOf(update);
+	const key = limited(record, "key", MAX_NAME_LENGTH);
+	if (!isIssueKeyOf(tracker, key)) throw new Error("The request needs key in the shape of that tracker's issue keys.");
+	const { status, anyDirection } = update;
+	// A status name has the limits of a label's: at most 100 characters, with none that break a line.
+	if (!isLabelName(status)) throw new Error("The request needs status as a name of at most 100 characters.");
+	if (typeof anyDirection !== "boolean") throw new Error("The request needs anyDirection as true or false.");
+	return { repository: path(record, "repository"), key, update: { tracker, status, anyDirection } };
 }
 
 /** A search of one tracker's issues for typed text of 1 to SEARCH_TEXT_LIMIT characters. Throws when it is not exactly that. */

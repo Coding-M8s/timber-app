@@ -3113,6 +3113,24 @@ select.field-input {
 	white-space: nowrap;
 }
 
+/*
+ * A repository's own rows before its worktrees, as the sidebar's Issues row (issue 919): a row of the list, 44px for
+ * a finger, its icon in the quiet text color.
+ */
+.repository-row {
+	min-height: 44px;
+	gap: 10px;
+}
+
+.repository-row-icon {
+	flex: none;
+	color: var(--text-2);
+}
+
+.repository-row[aria-disabled="true"] {
+	color: var(--text-2);
+}
+
 /* A worktree's item: its row, the second line, and the Push box beside them. */
 .worktree-item {
 	position: relative;
@@ -3635,6 +3653,237 @@ select.field-input {
 }
 
 /*
+ * The issues screen (issue 919): one column of the desktop's board at a time under tabs, and an issue over it. The
+ * list under an open issue is hidden and not taken away, so it keeps its place.
+ */
+.screen.covered {
+	visibility: hidden;
+}
+
+.issue-screen {
+	position: fixed;
+	inset: 0;
+	z-index: 3;
+}
+
+.scroller.issues-list {
+	position: relative;
+	padding-bottom: calc(8px + var(--safe-bottom));
+}
+
+.issue-count {
+	font-size: 12px;
+	font-weight: 400;
+	color: var(--text-2);
+}
+
+.issue-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 4px 20px 8px;
+}
+
+.issue-controls .chip:disabled {
+	color: var(--text-2);
+}
+
+.issue-search {
+	display: flex;
+	gap: 8px;
+}
+
+.issue-search input {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.issue-search .chip {
+	flex: none;
+}
+
+.issue-line,
+.issue-note {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.issue-line {
+	padding: 0 20px 6px;
+}
+
+.issue-line.failing,
+.issue-note.failing {
+	color: var(--error);
+}
+
+.issues-quiet {
+	padding: 16px 20px;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.issues-quiet h2 {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.issues-quiet p {
+	margin: 6px 0 0;
+}
+
+.issues-quiet .commit-label {
+	margin: 12px 0 6px;
+}
+
+/* A row off screen is not laid out, so a list of 500 stays quick to scroll. */
+.issue-row {
+	color: var(--text);
+	text-decoration: none;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 92px;
+}
+
+.issue-row > svg {
+	flex: none;
+}
+
+.issue-row-line,
+.issue-row-labels,
+.issue-body .label-chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.issue-row-labels .label-chips {
+	display: contents;
+}
+
+.issue-row-key {
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.issue-row-blocked {
+	font-size: 12px;
+	color: var(--error);
+}
+
+.issue-row-title {
+	font-size: 15px;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+.label-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	max-width: 100%;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.label-chip-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+}
+
+.label-chip-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scroller.issue-body {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 16px 20px calc(16px + var(--safe-bottom));
+}
+
+.issue-body > * {
+	flex: none;
+}
+
+.issue-body .button-second {
+	text-decoration: none;
+}
+
+.issue-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.issue-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	gap: 10px 16px;
+	margin: 0;
+}
+
+.issue-fields dt {
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.issue-fields dd {
+	margin: 0;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+
+.issue-body .group-name {
+	margin: 0;
+	padding: 4px 0 6px;
+}
+
+/* A line that opens the browser runs to the edges, as a row does elsewhere. */
+.issue-body .pull-row {
+	width: auto;
+	margin: 0 -20px;
+}
+
+.issue-comment + .issue-comment {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+
+.issue-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+select.sheet-input {
+	width: 100%;
+	font-size: 16px;
+}
+
+.issue-person {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 60vw;
+}
+
+/*
  * The phone turned sideways (issue 862). min-width keeps an upright phone out
  * of it when the keyboard leaves the page wider than tall. Surfaces run to the
  * screen's edges; only what they hold is kept clear of the notch, with the
@@ -4104,6 +4353,37 @@ select.field-input {
 		grid-area: 5 / 2;
 		align-self: end;
 		margin-top: 0;
+	}
+
+	/* The issues screen: its words clear of the notch, the toggles and search on one line. */
+	.issue-controls {
+		flex-direction: row;
+	}
+
+	.issue-controls .chips {
+		flex-wrap: nowrap;
+	}
+
+	.issue-search {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	.issue-controls,
+	.issue-line,
+	.issues-quiet,
+	.scroller.issue-body {
+		padding-left: calc(var(--safe-left) + 20px);
+		padding-right: calc(var(--safe-right) + 20px);
+	}
+
+	.issue-body .pull-row {
+		margin: 0 calc(-1 * (var(--safe-right) + 20px)) 0 calc(-1 * (var(--safe-left) + 20px));
+	}
+
+	.issue-body .group-name {
+		padding-left: 0;
+		padding-right: 0;
 	}
 }
 

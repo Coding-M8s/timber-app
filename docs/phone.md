@@ -358,7 +358,8 @@ for the branch the desktop's listing names for that worktree, never one the phon
 sends. The desktop's tracker login reaches far more issues than a phone needs,
 so `src/bun/phone-handlers.ts` narrows both issue reads: `readIssue` only for a
 worktree Timber lists, and `readIssueDetails` only for an issue one of the
-repository's listed worktrees links to. None of them writes anything.
+repository's listed worktrees links to, or one that `listIssues` answered to a
+phone (issue 919). None of them writes anything.
 Issue 817 adds the writes `resolveConflict` and `finishOperation`, and
 `readPermissions`, which answers what phones may do (`{ conflicts }`, and
 since issue 823 `{ conflicts, edit }`). The two
@@ -366,6 +367,9 @@ writes carry `permission: "conflicts"` in the allowlist. The bridge reads that
 permission at each request and, while it is off, answers with the reason and
 never calls the handler, so turning it off stops a phone that is connected
 (see [Issue 817](#issue-817-merge-conflicts)).
+Issue 919 adds the reads `readMoveSupport` and `readIssueStatuses`, and the write
+`updateIssue`, which a phone may send only as a change of status (see
+[Issue 919](#issue-919-the-issues-board)).
 Issue 826 adds `answerShown`, which a phone sends with the counter of a
 `shownAsked` event and whether it shows that session. It takes a whole
 number from 0 up and a boolean, and nothing else. The bridge answers it for
@@ -996,9 +1000,10 @@ wrap long titles and branch names rather than push the page sideways.
   of the mode it started in, and not under another one.
 - **What a phone may send.** `readIssueTrackers` and `listBranches` are the
   repository's path. `listIssues` is exactly the repository, a tracker
-  (`github`, `jira`, `linear`), and a list of the suggestions' (`open`,
-  `assigned`, `my-sprint`); it refuses `sprint`, `boardFilters`,
-  `savedFilters`, `label`, `milestone`, and any other key. `searchIssues` is
+  (`github`, `jira`, `linear`), and one of the board's four lists (`open`,
+  `assigned`, `sprint`, `my-sprint`), with a `label` only beside `open` (issue
+  919); it refuses `boardFilters`, `savedFilters`, `milestone`, and any other
+  key. `searchIssues` is
   exactly the repository, a tracker, and text of 1 to 200 characters.
   `openWorktree` is exactly the repository and the selector (at most 1000
   characters), with a `workflow` or none (issue 918); it refuses `base`,
@@ -3206,13 +3211,95 @@ sideways), `tests/phone-workflows.test.tsx`, `tests/open-request.test.ts`,
 `tests/phone-bridge.test.ts`. Checked in headless Chrome only, not on a real
 phone.
 
+## Issue 919: the issues board
+
+The desktop's issues board of a repository, one column at a time.
+
+- **How to open it.** The Issues row of an open repository on Workspace, first
+  in its list before the worktrees, as on the desktop's sidebar. It is marked
+  off, with the reason, while the phone is not connected. A folded repository,
+  and one that is unavailable or could not be read, shows no rows, so none. The
+  issue asked for a button on the repository's header; a row keeps the header as
+  it was, where a fourth button left no room for a short name on a narrow phone,
+  and it leaves room for more rows of a repository later.
+- **What it shows.** A tab per column, with its count, then the two toggles
+  (Current sprint, Assigned to me), search, and Filters. The column shown first
+  is the first with issues. There is no swipe between columns: the row of tabs
+  scrolls sideways itself, and a swipe from the edge is the phone's back
+  gesture. Pull down to read the board again.
+- **The same board as the window's.** Which list shows, its columns and counts,
+  why there is nothing to show, and every filter come from the window's own
+  functions: `src/mainview/issue-board-body.ts` (shared with `IssuesBoard.tsx`),
+  `src/mainview/store/issue-board.ts`, and `src/mainview/store/issue-moves.ts`.
+  `tests/phone-issue-screens.test.tsx` draws both and compares the names and the
+  counts. A tracker that is signed out, offline, or not set up shows the window's
+  words, Timber's reason, and the command that signs in.
+- **Filters.** The quick filters: search, label, Blocked, and people, with the
+  tracker when two are set up. What is chosen is this phone's own, kept until the
+  page is closed, the phone is disconnected, another desktop is paired, or the
+  demo is left, and it never changes the desktop's. The phone has no milestone, custom filter, or saved filter, so a
+  desktop board narrowed by one of those shows fewer issues than the phone.
+- **An issue** opens over the list, which keeps its place. Its fields, labels,
+  what blocks it, and its pull requests show at once from the list; its
+  description and comments come with `readIssueDetails`. All of it is the
+  tracker's text, drawn as plain text: no Markdown, no pictures, and a link only
+  for an address `webLink` takes. An issue of another GitHub repository on the
+  Project opens in the browser, as on the desktop.
+- **Start work** opens New worktree with Name filled with the issue
+  (`github:42`), so Create links it as a picked suggestion does, and Back returns
+  to the issue. An issue that has a worktree offers Open worktree too. **It does
+  not assign the issue**, which the desktop's Start work does: a phone's
+  `newWorktree` has no `assign`. A closed issue has no Start work, since the
+  desktop asks for an agreement first.
+- **Move to** offers the statuses of the desktop's menu, each off with its
+  reason when it cannot be reached, then shows the command before Run. After a
+  move, whether it worked or not, the board is read again.
+- **Left out**, since the phone cannot do them yet: new issue, comments,
+  assigning, labels, priority, sprint, milestone, Check out PR, and the List
+  view.
+- **What a phone may send.** `listIssues` as under Issue 821.
+  `readMoveSupport` is exactly a repository and a tracker; `readIssueStatuses` a
+  repository, a tracker, and a key of that tracker's shape. `updateIssue` is
+  exactly the repository, the key, and `{ tracker, status, anyDirection }`: a
+  comment, a label, an assignee, a field, and any other key are refused
+  (`readIssueMoveParams` in `src/shared/phone/action-params.ts`). It is a write,
+  so one that was sent and not answered says it may still have run.
+- **What the desktop checks.** Its tracker login reaches far more issues than a
+  phone needs. So `src/bun/phone-issues.ts` remembers the issues `listIssues`
+  answered to a phone, and `readIssueDetails`, `readIssueStatuses`, and
+  `updateIssue` refuse any other without asking the tracker (`readIssueDetails`
+  still answers for an issue a listed worktree links to). A GitHub number
+  must also have been listed with this repository's own address, since a Project
+  can hold the same number of another repository. The memory is shared by the
+  paired phones, holds 5,000 issues over all repositories (the ones listed
+  longest ago go first), and is empty when the bridge starts again. An issue that
+  is refused says to refresh, which lists it again. A phone that was removed
+  reaches none of these calls, as for every other.
+- **Reads.** The bridge answers at most 8 reads at once, so the board asks for
+  one thing after another, and asks again when the desktop was too busy. A
+  connection made again reads the board again and drops the answers of the one
+  before (`src/phone/issue-board.ts`).
+- **Long lists.** Only the column shown is drawn, a row draws again only when its
+  issue changed, and rows off screen are not laid out (`content-visibility`).
+- **The demo** answers every call on the mock engine.
+
+### Not checked on a real phone
+
+The board is checked in headless Chrome, upright at 390 by 844 and sideways at
+844 by 390 and 568 by 320, with a column of 500 issues. How smooth that list
+scrolls, the back gesture over an open sheet, and Safari's own pickers for the
+label and the tracker have not been tried on a real phone.
+
 ## Not yet
 
 Done and discard (458). Watching and typing in terminals (450),
-committing (454), new worktrees and actions (455), new worktrees from an issue or a branch (821), Timber Light and agent
+committing (454), new worktrees and actions (455), new worktrees from an issue or a branch (821), the issues board (919), Timber Light and agent
 marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in
 [what has been verified](verification/README.md) when it is done.
+
+Not done for the issues board (919): assigning an issue when work starts, and the rest listed under
+"Left out" in [Issue 919](#issue-919-the-issues-board).
 
 Not done for talking to agents by voice (461): a floating dictation control
 that stays on screen between screens, which needs a design mock first, and

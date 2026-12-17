@@ -46,6 +46,8 @@ export interface WorkspaceScreenProps {
 	onFetch: (path: string) => Promise<FetchAnswer | null>;
 	/** Open New worktree for the repository at this path. */
 	onNewWorktree: (path: string) => void;
+	/** Open the repository's issues. */
+	onIssues: (path: string) => void;
 	/** The paths of the repositories folded in the list, and the tap that folds or opens one (issue 861). */
 	folded: readonly string[];
 	onToggleFold: (path: string) => void;
@@ -63,7 +65,7 @@ export interface WorkspaceScreenProps {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, appearance, onChangeAppearance } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -116,7 +118,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} folded={folded} onToggleFold={onToggleFold}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} folded={folded} onToggleFold={onToggleFold}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 			</div>

@@ -25,6 +25,8 @@ export interface NewWorktreeScreenProps {
 	workflow?: string | undefined;
 	tags: readonly Tag[];
 	status: Status;
+	/** The Name to start with: an issue's selector, from Start work on the issues screen (issue 919). */
+	startName?: string | undefined;
 	onBack: () => void;
 	/** The worktree is made (or may be): read the repository again. */
 	onChanged: () => void;
@@ -134,7 +136,7 @@ function FormFoot({ label, running, ready, onCancel, onCreate }: { label: string
 }
 
 /** New worktree in one repository: the mode (New branch or Existing branch) and its field, Tag, Tracker, Workflow, Start, Run setup scripts, the command it will run on the desktop, and Cancel and Create worktree in a bar at the bottom. */
-export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflow, tags, status, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
+export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflow, tags, status, startName, onBack, onChanged, onDone }: NewWorktreeScreenProps) {
 	const { agents } = useAgents(engine);
 	const [tag, setTag] = useState(WORK_TAG_ID);
 	const workflows = useWorkflowPick(engine, repository.path, initialWorkflow);
@@ -142,7 +144,7 @@ export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflo
 	const starts = useStartChoice(agents, workflows.picked);
 	const { start } = starts;
 	const [setup, setSetup] = useState(true);
-	const sources = useStartFrom(engine, repository.path);
+	const sources = useStartFrom(engine, repository.path, startName);
 	const { picks } = sources;
 	const target = targetOf(picks);
 	const { step, ended, create } = useCreate(engine, picks.from, newWorktreeInput(repository.path, target, { tag, start, setup, workflow }), onChanged, onDone);
@@ -170,9 +172,14 @@ export function NewWorktreeScreen({ engine, repository, workflow: initialWorkflo
 				<Commands command={targetCommand(repository.path, picks, workflow)} from={picks.from} start={start} setup={setup} workflow={workflow} />
 				<Notes ended={ended} />
 			</FormScroller>
-			<FormFoot label={step === null ? createLabel(picks.from) : PROGRESS[step]} running={running} ready={target !== null && workflows.ready} onCancel={onBack} onCreate={() => void create()} />
+			<FormFoot label={footLabel(step, picks.from)} running={running} ready={target !== null && workflows.ready} onCancel={onBack} onCreate={() => void create()} />
 		</main>
 	);
+}
+
+/** The words of Create worktree: what it makes, or how far it got while it runs. */
+function footLabel(step: NewWorktreeProgress | null, from: StartFrom): string {
+	return step === null ? createLabel(from) : PROGRESS[step];
 }
 
 function SetupSwitch({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {

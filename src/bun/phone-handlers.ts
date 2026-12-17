@@ -1,4 +1,5 @@
 import type { Engine } from "../shared/engine";
+import type { IssueDetailsRequest } from "../shared/issue-details";
 import type { BranchSuggestion, OpenWorktreeRequest, Repository, Worktree, WorktreeCommandResult } from "../shared/model";
 import type { RunChopRequest, RunChopResult } from "../shared/chops";
 import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
@@ -10,6 +11,7 @@ import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { Chops } from "./chops";
 import type { PhoneHandlers } from "./phone-bridge";
+import { createListedIssues } from "./phone-issues";
 import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
 import type { WorktreeCommands } from "./worktree-commands";
@@ -23,7 +25,7 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
+export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -121,7 +123,13 @@ async function runChopInUse(sources: PhoneHandlerSources, request: RunChopReques
 	return sources.chops.run(request);
 }
 
+/** Why a phone's call about an issue was refused: no list answered to a phone holds it. */
+export const NOT_LISTED_ISSUE = "This issue is not in a list read on a phone, or is of another repository. Refresh the issues and try again.";
+
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
+	const listedIssues = createListedIssues(sources.readIssueTrackers);
+	const linkedIssue = async (request: IssueDetailsRequest) => (await listedWorktrees(sources, request.repository)).some(({ issue }) => issue?.kind === "linked" && issue.tracker === request.tracker && issue.key === request.key);
+	const listedIssue = async (issue: IssueDetailsRequest) => await sources.includes(issue.repository) && await listedIssues.allows(issue);
 	return {
 		listRepositories: () => sources.listRepositories(),
 		listTerminals: async () => sources.listTerminals(),
@@ -134,13 +142,13 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		// The reader itself refuses a repository or worktree that is not listed, and names the branch from the listing, so a phone never says which branch to ask about.
 		readPullRequestComments: request => sources.readPullRequestComments(request),
 		// The window's own reads, narrowed: the desktop's tracker login reaches far more issues than a phone needs, so a phone
-		// reads only the issue that a listed worktree links to, never one it names freely.
+		// reads only an issue that a listed worktree links to or that a list answered to a phone holds, never one it names freely.
 		readIssue: async request => (await listedWorktrees(sources, request.repository)).some(worktree => worktree.path === request.worktree)
 			? sources.readIssue(request)
 			: { ok: false, message: `${request.worktree} is not a worktree of a repository in this app's list.` },
-		readIssueDetails: async request => (await listedWorktrees(sources, request.repository)).some(({ issue }) => issue?.kind === "linked" && issue.tracker === request.tracker && issue.key === request.key)
+		readIssueDetails: async request => await listedIssue(request) || await linkedIssue(request)
 			? sources.readIssueDetails(request)
-			: { ok: false, unsupported: false, message: `No worktree of ${request.repository} is linked to this issue.` },
+			: { ok: false, unsupported: false, message: NOT_LISTED_ISSUE },
 		fetchStatuses: () => sources.fetchStatuses(),
 		fetchNow: async path => await sources.includes(path) ? sources.fetchNow(path) : { outcome: "not-listed", message: `${path} is not a repository in this app's list. Nothing was fetched.` },
 		// Only a repository in the app's list, so a phone never makes Timber or Git read any other folder.
@@ -188,8 +196,19 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		createPullRequest: request => sources.worktrees.pullRequest(request),
 		// Issue 821. Only a repository in the app's list reaches a source, with the failure shape of each answer otherwise. The issue lists and tracker names carry no secret: Timber reads the tracker with its own login.
 		readIssueTrackers: async repository => await sources.includes(repository) ? sources.readIssueTrackers(repository) : { ok: false, message: notListed(repository) },
-		listIssues: async request => await sources.includes(request.repository) ? sources.listIssues(request) : { ok: false, unsupported: false, message: notListed(request.repository) },
+		listIssues: async request => {
+			if (!await sources.includes(request.repository)) return { ok: false, unsupported: false, message: notListed(request.repository) };
+			const result = await sources.listIssues(request);
+			listedIssues.add(request.repository, result);
+			return result;
+		},
 		searchIssues: async request => await sources.includes(request.repository) ? sources.searchIssues(request) : { ok: false, unsupported: false, message: notListed(request.repository) },
+		// Issue 919. The bridge checked that updateIssue is a change of status alone (readIssueMoveParams).
+		readMoveSupport: async ({ repository, tracker }) => await sources.includes(repository) ? sources.readMoveSupport(repository, tracker) : { ok: false, message: notListed(repository) },
+		readIssueStatuses: async request => await listedIssue(request) ? sources.readIssueStatuses(request) : { ok: false, unsupported: false, message: NOT_LISTED_ISSUE },
+		updateIssue: async ({ repository, key, update }) => await listedIssue({ repository, key, tracker: update.tracker })
+			? sources.updateIssue(repository, key, update)
+			: { outcome: "failed", reason: "failed", message: `${NOT_LISTED_ISSUE} Nothing was changed.`, detail: null },
 		listBranches: async repository => await sources.includes(repository) ? sources.readBranches(repository) : null,
 		openWorktree: request => openListedBranch(sources, request),
 		// Issue 916. The chops refuse a repository or worktree that is not listed, and run a chop only while it is still the one the phone showed.
