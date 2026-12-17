@@ -340,6 +340,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		const TEXT = `document.querySelector('[data-chop-text="Long"]')`;
 		const lines = await page.evaluate<number>(`Math.round(${TEXT}.getBoundingClientRect().height / parseFloat(getComputedStyle(${TEXT}).lineHeight))`);
 		expect(lines).toBe(2);
+		// Show all keeps its own margin over the text button's, which comes later in the stylesheet (issue 960).
+		expect(await page.evaluate<string>(`getComputedStyle(${TEXT}.nextElementSibling).marginTop`)).toBe("2px");
 		await page.evaluate(`${TEXT}.nextElementSibling.click()`);
 		await page.until(`${TEXT}.nextElementSibling.getAttribute("aria-expanded") === "true"`, "Show all showed it whole");
 		expect(await page.evaluate<number>(`Math.round(${TEXT}.getBoundingClientRect().height / parseFloat(getComputedStyle(${TEXT}).lineHeight))`)).toBe(4);

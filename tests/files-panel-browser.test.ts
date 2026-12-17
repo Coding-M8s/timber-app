@@ -152,6 +152,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`${MATCHES}.includes("docs/plan.md")`, "the matching file showed");
 		expect(await page.evaluate<string[]>(MATCHES)).toEqual(["docs", "docs/plan.md"]);
 		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(ROW("docs"))}) === null`)).toBe(true);
+		// The clear button keeps its own size over the icon button's, which comes later in the stylesheet (issue 960).
+		expect(await page.evaluate<string>(`(() => { const box = document.querySelector("#chops-panel .side-panel-search-clear").getBoundingClientRect(); return box.width + "x" + box.height; })()`)).toBe("24x24");
 		// Enter on a matching file opens it in the File tab.
 		await page.evaluate(`document.querySelector('[data-filtered-row="docs/plan.md"]').focus()`);
 		await page.press("Enter");

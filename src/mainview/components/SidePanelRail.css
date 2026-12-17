@@ -1,0 +1,201 @@
+/* The rail at the window's edge on the panel's side: one button for each view. */
+.side-panel-rail {
+	flex: none;
+	position: relative;
+	z-index: 30;
+	width: 44px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 0;
+	background: var(--bg-app);
+}
+
+.side-panel-rail.at-right {
+	border-left: 1px solid var(--line);
+}
+
+.side-panel-rail.at-left {
+	border-right: 1px solid var(--line);
+}
+
+.side-panel-rail-button {
+	position: relative;
+	flex: none;
+	width: 32px;
+	height: 32px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--text-3);
+}
+
+.side-panel-rail-button svg {
+	width: 18px;
+	height: 18px;
+}
+
+.side-panel-rail-button:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.side-panel-rail-button[aria-pressed="true"] {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/* The view that shows has a bar on its button's side toward the panel. */
+.side-panel-rail-button[aria-pressed="true"]::before {
+	content: "";
+	position: absolute;
+	top: 7px;
+	bottom: 7px;
+	width: 2px;
+	border-radius: 2px;
+	background: var(--text);
+}
+
+.side-panel-rail.at-right [aria-pressed="true"]::before {
+	left: -6px;
+}
+
+.side-panel-rail.at-left [aria-pressed="true"]::before {
+	right: -6px;
+}
+
+.side-panel-rail-button:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+/* A button being dragged, and the line where it will land (issue 832), in the 6 pixel gap between the buttons. */
+.side-panel-rail-button.dragging {
+	opacity: 0.5;
+	cursor: grabbing;
+}
+
+.side-panel-rail-button.drop-before::after,
+.side-panel-rail-button.drop-after::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--focus);
+	pointer-events: none;
+}
+
+.side-panel-rail-button.drop-before::after {
+	top: -4px;
+}
+
+.side-panel-rail-button.drop-after::after {
+	bottom: -4px;
+}
+
+/* Review notes in blue, bot items that need you in amber, as the rest of the app colors them. */
+.side-panel-rail-badge {
+	position: absolute;
+	top: -4px;
+	right: -6px;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 4px;
+	border-radius: 8px;
+	background: var(--ahead);
+	box-shadow: 0 0 0 2px var(--bg-app);
+	color: var(--bg-app);
+	font-size: 10px;
+	font-weight: 650;
+	line-height: 16px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
+.side-panel-rail-badge.needs-you {
+	background: var(--behind);
+}
+
+/* A rail button's tooltip and the rail's menu open toward the inside of the window, so they never leave it. */
+.side-panel-rail-tooltip,
+.side-panel-rail-menu {
+	position: absolute;
+	z-index: 40;
+	border: 1px solid var(--line-raised);
+	background: var(--bg-raised);
+	box-shadow: 0 6px 18px var(--shadow-strong);
+}
+
+.side-panel-rail-tooltip {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 5px 8px;
+	border-radius: 6px;
+	transform: translateY(-50%);
+	font-size: 12px;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+.side-panel-rail-tooltip.at-right,
+.side-panel-rail-menu.at-right {
+	right: calc(100% + 6px);
+}
+
+.side-panel-rail-tooltip.at-left,
+.side-panel-rail-menu.at-left {
+	left: calc(100% + 6px);
+}
+
+.side-panel-rail-tooltip-keys {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--text-3);
+}
+
+.side-panel-rail-tooltip kbd {
+	padding: 1px 4px;
+	border: 1px solid var(--line-raised);
+	border-radius: 4px;
+	background: var(--fill-field);
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+.side-panel-rail-menu {
+	min-width: 210px;
+	padding: 4px;
+	border-radius: 8px;
+}
+
+.side-panel-rail-menu button {
+	display: flex;
+	width: 100%;
+	height: 28px;
+	align-items: center;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	white-space: nowrap;
+}
+
+.side-panel-rail-menu button:hover,
+.side-panel-rail-menu button:focus-visible {
+	background: var(--fill-selected);
+	outline: none;
+}

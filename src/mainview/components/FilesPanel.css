@@ -1,0 +1,102 @@
+/* The Files view of the side panel (FilesPanel.tsx), and its rows in a filtered list (FilesFilter.tsx). */
+.files-panel-body {
+	padding: 6px 0;
+}
+
+.files-panel-body > .dialog-note,
+.files-panel-body > .button {
+	margin-inline: 14px;
+}
+
+.files-tree {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.files-tree-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 24px;
+	padding-inline-end: 10px;
+	font-size: 12.5px;
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+}
+
+.files-tree-row:hover {
+	background: var(--fill-hover);
+}
+
+.files-tree-row.current {
+	background: var(--bg-raised);
+}
+
+.files-tree-row:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+/* What Git ignores is dimmed, as an editor's explorer shows it. */
+.files-tree-row.ignored {
+	color: var(--text-3);
+}
+
+.files-tree-note {
+	color: var(--text-3);
+	cursor: default;
+}
+
+.files-tree-note.failure {
+	color: var(--error);
+	white-space: normal;
+}
+
+.files-tree-mark {
+	flex: none;
+	width: 12px;
+	display: inline-flex;
+	justify-content: center;
+	color: var(--text-3);
+}
+
+/* The file's or folder's icon, a fixed box so a row never moves while it loads. */
+.files-tree-icon {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin-inline-end: 2px;
+}
+
+.files-tree-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.files-tree-tag {
+	flex: none;
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+/* A folder with changes somewhere below it: a quiet dot at the row's end, with the count in its words. */
+.files-tree-dot {
+	flex: none;
+	width: 6px;
+	height: 6px;
+	margin-left: auto;
+	margin-inline-end: 3px;
+	border-radius: 50%;
+	background: var(--text-3);
+}
+
+.files-tree-row .change-letter {
+	padding-inline-start: 4px;
+}
+
+.files-marks-note {
+	margin: 0 0 6px;
+}
