@@ -8,7 +8,7 @@ import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { otherReads } from "./support/phone";
 import { PRESS_MS } from "../src/phone/press";
-import { holdUntilSheet, pressAndHold } from "./support/phone-press";
+import { holdUntilLifted, pressAndHold } from "./support/phone-press";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 
 /*
@@ -161,10 +161,12 @@ describe.skipIf(browserPath === null)("a press and hold on the Workspace list op
 		// The row is read out with its tag's name, so the color is never the only sign.
 		expect(await evaluate(`document.querySelector(${JSON.stringify(`${row} .worktree-row`)}).getAttribute("aria-label")`)).toBe("feat/github-issue-lookup Worktree, Tag: Review");
 
-		await holdUntilSheet(phone!, `${row} .row-name`);
-		expect(await sheetTitle()).toBe("Tag of feat/github-issue-lookup");
-		// The finger is still down: lifting it must not open the worktree or press anything in the sheet.
+		await holdUntilLifted(phone!, `${row} .row-name`);
+		// Held, it could still be dragged (issue 913), so the sheet waits for the release. The release must not open the worktree or press anything in the sheet.
+		expect(await sheet()).toBe(false);
 		await phone!.finger.up();
+		await hasSheet(true);
+		expect(await sheetTitle()).toBe("Tag of feat/github-issue-lookup");
 		await Bun.sleep(700);
 		expect(await screenName()).toBe("workspace");
 		expect(await sheet()).toBe(true);
@@ -327,27 +329,28 @@ describe.skipIf(browserPath === null)("a press and hold on the Workspace list op
 		expect(await sheetTitle()).toBe("Tag of fix/macos-portability");
 	});
 
-	test("the touch that opened the sheet pulls nothing, and a click from the keyboard is let through while the release's own is swallowed", async () => {
+	test("the touch of a hold pulls nothing, and a click from the keyboard is let through while the release's own is swallowed", async () => {
 		await openDemo();
 		const first = `section[data-repository] .repository-head`;
-		const at = await holdUntilSheet(phone!, `${first} .repository-name`);
+		const at = await holdUntilLifted(phone!, `${first} .repository-name`);
 		expect(await evaluate(`document.querySelector(".workspace-list").scrollTop`)).toBe(0);
-		// The finger goes on down for 200px: with the list at its top, that would pull it.
+		// The finger goes on down for 200px: with the list at its top, that would pull it. It drags the repository instead, and back where it was it is put down with no move.
 		for (let step = 1; step <= 5; step += 1) await phone!.finger.move({ x: at.x, y: at.y + step * 40 });
 		expect(await heightOf(".pull")).toBe(0);
+		await phone!.finger.move(at);
 		await phone!.finger.up();
 		await Bun.sleep(600);
 		expect(await evaluate(`document.querySelector(".pull").textContent`)).toBe("");
-		// The release's own click went nowhere: the repository is still open.
-		expect(await evaluate(`document.querySelector(${JSON.stringify(`${timberHead} .repository-fold`)}).getAttribute("aria-expanded")`)).toBe("true");
-		await phone!.tap(`[data-sheet=color] [data-action=cancel]`);
-		await hasSheet(false);
+		// The release's own click went nowhere: the repository is still open. What was dragged opens no sheet.
+		expect(await evaluate(`document.querySelector(${JSON.stringify(`${first} .repository-fold`)}).getAttribute("aria-expanded")`)).toBe("true");
+		expect(await sheet()).toBe(false);
 		// While the release's click is waited for, one the keyboard makes has no press under it (detail 0), so it is let through.
-		await holdUntilSheet(phone!, `${timberHead} .repository-name`);
+		await holdUntilLifted(phone!, `${timberHead} .repository-name`);
 		await evaluate(`document.querySelector(${JSON.stringify(`${timberHead} .repository-fold`)}).click()`);
 		await phone!.until(`document.querySelector(${JSON.stringify(`${timberHead} .repository-fold`)}).getAttribute("aria-expanded") === "false"`, "the keyboard's click folded the repository");
 		// The release after it still does nothing: the repository stays folded.
 		await phone!.finger.up();
+		await hasSheet(true);
 		await Bun.sleep(600);
 		expect(await evaluate(`document.querySelector(${JSON.stringify(`${timberHead} .repository-fold`)}).getAttribute("aria-expanded")`)).toBe("false");
 	});
@@ -362,10 +365,10 @@ describe.skipIf(browserPath === null)("a press and hold on the Workspace list op
 			${events}
 		})()`);
 		await send(`pointer("pointerdown");`);
-		await hasSheet(true);
+		await phone!.until(`document.querySelector("[data-lifted]")`, "the hold was over");
 		await send(`pointer("pointerup"); click();`);
+		await hasSheet(true);
 		expect(await screenName()).toBe("workspace");
-		expect(await sheet()).toBe(true);
 		// The next tap's click is its own, and opens the worktree: nothing else kept the first one from it.
 		await send(`pointer("pointerdown"); pointer("pointerup"); click();`);
 		await screen("worktree");
@@ -387,8 +390,11 @@ describe.skipIf(browserPath === null)("a press and hold on the Workspace list op
 		await pressAndHold(phone!, `${item(experiment.path)} .row-name`);
 		await hasSheet(true);
 		expect(await evaluate(`document.querySelector("[data-sheet=color] [data-blocker]")`)).toBeNull();
-		// The backdrop closes it.
-		await phone!.tap("[data-sheet=color]");
+		// The backdrop closes it: a tap above the sheet, which is more than half the page high with its moves (issue 913).
+		const above = await evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector("[data-sheet=color] .sheet").getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top / 2 }; })()`);
+		expect(above.y).toBeGreaterThan(0);
+		await phone!.finger.down(above);
+		await phone!.finger.up();
 		await hasSheet(false);
 	});
 

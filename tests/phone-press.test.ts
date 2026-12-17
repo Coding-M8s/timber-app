@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PRESS_MS, PRESS_SLOP, type PressElement, movedTooFar, pressTarget, pressedPart, startsPress } from "../src/phone/press";
+import { PRESS_MS, PRESS_SLOP, type PressElement, dragsWhole, movableOf, movableOfPart, movedTooFar, pressTarget, pressedPart, startsPress } from "../src/phone/press";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { RepositoryGroups } from "../src/shared/repository-groups";
 
@@ -53,5 +53,27 @@ describe("what a press and hold is on (issue 912)", () => {
 		expect(pressedPart({ kind: "worktree", repository: timber!.path, worktree: "/work/timber-worktrees/gone" }, sampleRepositories, groups)).toBeNull();
 		expect(pressedPart({ kind: "worktree", repository: "/gone", worktree: linked.path }, sampleRepositories, groups)).toBeNull();
 		expect(pressedPart({ kind: "repository", repository: timber!.path }, null, groups)).toBeNull();
+	});
+
+	test("may drag the row or header from its own buttons and from beside every button, and not from another button or a link", () => {
+		/** An element whose nearest button or link has these classes, or none. */
+		const inside = (classes: string | null) => ({ closest: () => (classes === null ? null : { matches: (selector: string) => selector.split(", ").some(each => classes.split(" ").includes(each.slice(1))) }) });
+		expect(dragsWhole(inside(null))).toBe(true);
+		for (const own of ["repository-fold", "group-fold", "repository-group-name", "row worktree-row"]) expect(dragsWhole(inside(own))).toBe(true);
+		for (const other of ["icon-button group-fetch", "icon-button group-new", "row-agent-button", "row-sub row-issue-link", "more-button"]) expect(dragsWhole(inside(other))).toBe(false);
+	});
+
+	test("is the same thing to move, from what was pressed and from what the sheet is for", () => {
+		const [timber] = sampleRepositories;
+		const worktree = timber!.worktrees[0]!;
+		const groups: RepositoryGroups = { groups: [{ id: "g-1", name: "Clients" }], membership: {} };
+		for (const [target, movable] of [
+			[{ kind: "worktree", repository: timber!.path, worktree: worktree.path }, { kind: "worktree", repository: timber!.path, path: worktree.path }],
+			[{ kind: "repository", repository: timber!.path }, { kind: "repository", path: timber!.path }],
+			[{ kind: "group", group: "g-1" }, { kind: "group", id: "g-1" }],
+		] as const) {
+			expect(movableOf(target)).toEqual(movable);
+			expect(movableOfPart(pressedPart(target, sampleRepositories, groups)!)).toEqual(movable);
+		}
 	});
 });

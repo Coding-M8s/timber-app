@@ -19,6 +19,7 @@ import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
 import { emptyGroups } from "../src/shared/repository-groups";
 import type { TerminalSession } from "../src/shared/terminal";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
+import { NO_DRAG } from "../src/phone/move-held";
 import { windows } from "./support/runtime";
 import { git, isolatedEnvironment, ready, realTimber } from "./support/timber";
 
@@ -127,7 +128,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, groups: emptyGroups(),
-		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, folded: [], onToggleFold: () => undefined, theme: appearanceTheme("light", false), onPress: () => undefined, ...over,
+		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, folded: [], onToggleFold: () => undefined, theme: appearanceTheme("light", false), look: NO_DRAG, onPress: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
 	const rowMarkup = (markup: string, worktree: Worktree) => {
@@ -374,12 +375,98 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 			expect(opened).toEqual([mine]);
 		});
 
-		test("groups do not fold: a folded path that is a group's id changes nothing", () => {
+		test("a group folds by its header button, keyed apart from any repository path, and a folded group draws nothing inside", () => {
 			const groups = { groups: [{ id: "g1", name: "Work", parent: null }], membership: { [mine]: "g1" } } as unknown as ReturnType<typeof emptyGroups>;
-			const markup = renderToStaticMarkup(<WorkspaceList {...props({ groups, folded: ["g1"] })} />);
-			expect(markup).toContain("data-worktree-path=");
-			// The group's header is a plain row, not a button.
-			expect(markup).toContain('<div class="repository-group-header" data-press="group" data-press-group="g1"><button type="button" class="repository-group-name" data-group-color="g1" aria-label="Work, no color. Press to change it.">Work</button>');
+			const open = renderToStaticMarkup(<WorkspaceList {...props({ groups })} />);
+			expect(open).toContain('data-fold="group:g1" aria-label="Group Work" aria-expanded="true"');
+			expect(open).toContain("data-worktree-path=");
+			const toggled: string[] = [];
+			const handlers = { groups, onToggleFold: (path: string) => toggled.push(path) };
+			(findElement(WorkspaceList(props(handlers)), each => each["data-fold"] === "group:g1")!.props.onClick as () => void)();
+			expect(toggled).toEqual(["group:g1"]);
+			const folded = renderToStaticMarkup(<WorkspaceList {...props({ groups, folded: ["group:g1"] })} />);
+			expect(folded).toContain('data-fold="group:g1" aria-label="Group Work" aria-expanded="false"');
+			expect(folded).not.toContain("data-repository=");
+			expect(folded).not.toContain("data-worktree-path=");
+			// The count stays, so a folded group still says how many repositories it holds.
+			expect(folded).toContain('<span class="repository-group-count">1</span>');
+		});
+
+		test("a group's name stays a button of its own beside the arrow, which opens its sheet (issue 912)", () => {
+			const groups = { groups: [{ id: "g1", name: "Work", parent: null }], membership: { [mine]: "g1" } } as unknown as ReturnType<typeof emptyGroups>;
+			const markup = renderToStaticMarkup(<WorkspaceList {...props({ groups })} />);
+			expect(markup).toContain('<div class="repository-group-header" data-press="group" data-press-group="g1"><button type="button" class="group-fold"');
+			expect(markup).toContain('</button><button type="button" class="repository-group-name" data-group-color="g1" aria-label="Work, no color. Press to change it.">Work</button>');
+		});
+
+		test("a repository path that is a group's id does not fold the group", () => {
+			const groups = { groups: [{ id: "g1", name: "Work", parent: null }], membership: { [mine]: "g1" } } as unknown as ReturnType<typeof emptyGroups>;
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ groups, folded: ["g1"] })} />)).toContain("data-worktree-path=");
+		});
+
+		test("a folded group sums up the agents inside it at any depth, as a folded repository does, in the status color of the most urgent", () => {
+			const inner = { ...repository, path: `${mine}-inner`, name: "inner" };
+			const groups = { groups: [{ id: "g1", name: "Work" }, { id: "g2", name: "Inner", parent: "g1" }], membership: { [mine]: "g1", [inner.path]: "g2" } } as unknown as ReturnType<typeof emptyGroups>;
+			const waiting = { id: "s1", kind: "agent", name: "Claude Code", repository: inner.path, worktree: "x", path: inner.path, command: "", shell: "/usr/bin/claude", state: { kind: "running" }, status: { state: "needs-you", kind: null, progress: null, app: null, title: null, message: null }, children: [] } as unknown as TerminalSession;
+			const markup = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [repository, inner], groups, sessions: [waiting], folded: ["group:g1"] })} />);
+			expect(markup).toContain('class="group-status status-needs-you"');
+			expect(markup).toContain("1 needs you");
+			expect(markup).toContain("Agents: 1 needs you.");
+			// Open, there is no summary on the header.
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ repositories: [repository, inner], groups, sessions: [waiting] })} />)).not.toContain("group-status");
+		});
+
+		test("a folded group shows the desktop's check flag for a repository inside that is unavailable or failed, and an open one does not", () => {
+			const groups = { groups: [{ id: "g1", name: "Work" }], membership: { [mine]: "g1" } } as unknown as ReturnType<typeof emptyGroups>;
+			const broken = { ...repository, failure: "boom" };
+			const folded = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [broken], groups, folded: ["group:g1"] })} />);
+			expect(folded).toContain('class="group-flag repository-group-check"');
+			expect(folded).toContain("A repository in this group needs a look.");
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ repositories: [broken], groups })} />)).not.toContain("repository-group-check");
+			expect(renderToStaticMarkup(<WorkspaceList {...props({ groups, folded: ["group:g1"] })} />)).not.toContain("repository-group-check");
+		});
+	});
+
+	describe("More, for a screen reader and a keyboard (issue 913)", () => {
+		const groups = { groups: [{ id: "g1", name: "Work" }], membership: { [mine]: "g1" } } as unknown as ReturnType<typeof emptyGroups>;
+
+		test("every repository header, group header, and worktree row has one, named for what it opens, outside the header and any other button", () => {
+			const markup = renderToStaticMarkup(<WorkspaceList {...props({ groups })} />);
+			const buttons = [...markup.matchAll(/<button[^>]*data-move="([^"]+)"[^>]*>/g)];
+			const kinds = buttons.map(match => match[1]!.split(":")[0]);
+			expect(kinds.filter(kind => kind === "group")).toHaveLength(1);
+			expect(kinds.filter(kind => kind === "repository")).toHaveLength(1);
+			expect(kinds.filter(kind => kind === "worktree")).toHaveLength(repository.worktrees.length);
+			for (const match of buttons) expect(match[0]).toContain('class="more-button"');
+			for (const match of buttons) expect(match[0]).toContain('aria-haspopup="dialog"');
+			expect(markup).toContain('aria-label="More for Work"');
+			expect(markup).toContain(`aria-label="More for ${repository.name}"`);
+			expect(markup).toContain(` in ${repository.name}"`);
+			// No button is inside another, and a header ends before its More.
+			expect(markup).not.toMatch(/<button(?:(?!<\/button>)[\s\S])*<button/);
+			expect(markup).toMatch(new RegExp(`</div><button type="button" class="more-button" data-move="repository:${mine}"`));
+		});
+
+		test("a press opens the sheet of that thing, and says which button to give the focus back to", () => {
+			const opened: unknown[] = [];
+			const tree = WorkspaceList(props({ groups, onPress: (target, opener) => opened.push([target, opener]) }));
+			const press = (attribute: string, value: string) => (findElement(tree, each => each[attribute] === value)!.props.onClick as (event: unknown) => void)({ currentTarget: value });
+			press("data-move", "group:g1");
+			press("data-move", `worktree:${mine}`);
+			press("data-group-color", "g1");
+			expect(opened).toEqual([
+				[{ kind: "group", group: "g1" }, "group:g1"],
+				[{ kind: "worktree", repository: mine, worktree: mine }, `worktree:${mine}`],
+				[{ kind: "group", group: "g1" }, "g1"],
+			]);
+		});
+
+		test("what a drag draws: the lifted thing and the mark of where it would land are on the sections and rows, as attributes", () => {
+			const look = { lifted: { kind: "worktree" as const, repository: mine, path: mine }, mark: { on: "repository" as const, id: mine, drop: "before" as const } };
+			const markup = renderToStaticMarkup(<WorkspaceList {...props({ look })} />);
+			expect(markup).toContain(`data-repository="${mine}" data-drop="before"`);
+			expect(markup).toMatch(new RegExp(`data-worktree-path="${mine}"[^>]*data-lifted="true"`));
+			expect(renderToStaticMarkup(<WorkspaceList {...props()} />)).not.toContain("data-lifted");
 		});
 	});
 

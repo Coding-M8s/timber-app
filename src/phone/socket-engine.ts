@@ -174,6 +174,9 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		});
 	}
 
+	/** A write that only types or saves a setting: it answers at once or not at all, so it never waits as long as a Pull. */
+	const quickWrite = (method: PhoneEngineMethod | PhoneSocketMethod, params: unknown) => write(method, params, Math.min(timeoutMs * 2, writeTimeoutMs));
+
 	function connect(): Promise<Connection> {
 		socket?.close();
 		failAll();
@@ -427,6 +430,11 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		fetchStatuses: () => call("fetchStatuses") as ReturnType<PhoneEngine["fetchStatuses"]>,
 		// A fetch changes remote-tracking refs and may take as long as a Pull's: it is a write, so one with no answer says it may have run.
 		fetchNow: path => write("fetchNow", path) as ReturnType<PhoneEngine["fetchNow"]>,
+		// Issue 913. A move only writes the app's settings: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
+		reorderRepositories: order => quickWrite("reorderRepositories", { order }) as ReturnType<PhoneEngine["reorderRepositories"]>,
+		reorderWorktrees: (repository, order) => quickWrite("reorderWorktrees", { repository, order }) as ReturnType<PhoneEngine["reorderWorktrees"]>,
+		placeRepository: (path, group, order) => quickWrite("placeRepository", { path, group, order }) as ReturnType<PhoneEngine["placeRepository"]>,
+		moveRepositoryGroup: (id, parent, before) => quickWrite("moveRepositoryGroup", { id, parent, before }) as ReturnType<PhoneEngine["moveRepositoryGroup"]>,
 		onFetchChanged: listener => listen("fetchChanged", listener),
 		onSidebarChanged: listener => listen("sidebarChanged", listener),
 		onPullRequestsChanged: listener => listen("pullRequestsChanged", ({ repository }) => listener(repository)),
@@ -447,7 +455,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		uploadPart: part => call("uploadPart", part).then(() => undefined),
 		dropUpload: id => call("dropUpload", id).then(() => undefined),
 		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
-		sendUploads: request => write("sendUploads", request, Math.min(timeoutMs * 2, writeTimeoutMs)) as ReturnType<PhoneEngine["sendUploads"]>,
+		sendUploads: request => quickWrite("sendUploads", request) as ReturnType<PhoneEngine["sendUploads"]>,
 		newAppCode: () => call("newAppCode") as ReturnType<PhoneEngine["newAppCode"]>,
 	};
 }

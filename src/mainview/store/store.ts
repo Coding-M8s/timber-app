@@ -115,6 +115,8 @@ import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../wait
 import { withTurnStarts } from "../turn-edits";
 import { type Ticket, latestRead, latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
+import { sameGroups, withHeardOrders } from "./heard-sidebar";
+import type { SidebarState } from "../../shared/sidebar-state";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { isOpenAlready, movesOpenFiles, newFileView, reopened } from "./open-file";
@@ -2263,6 +2265,27 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let savedGroups: RepositoryGroups = emptyGroups();
 	// Group changes asked for that have not answered yet. A list read meanwhile keeps the groups on screen.
 	let groupChanges = 0;
+	// The states a phone's change made the engine tell this window (issue 913): how many, the last, and whether it is
+	// still to be shown. It is held while a move of this window's own is unsaved, and shown once none is. A read asked for
+	// before one was heard may answer with the older list, so it counts them, and the last one is shown over such an answer.
+	let heardStates = 0;
+	let lastHeard: SidebarState | null = null;
+	let heldHeard = false;
+	const ownMovePending = () => pendingOrder !== null || groupChanges > 0 || pendingWorktreeOrders.size > 0;
+	/** Show the last state heard, if it has not been shown and no move of this window's own is unsaved. Parts that did not change are left alone. */
+	function showHeard(): void {
+		if (!heldHeard || lastHeard === null || ownMovePending()) return;
+		heldHeard = false;
+		const repositories = withHeardOrders(state.repositories, lastHeard);
+		const groupsChanged = !sameGroups(state.repositoryGroups, lastHeard.groups);
+		// What is saved now, so a change that fails later puts these groups back and not older ones.
+		savedGroups = lastHeard.groups;
+		if (repositories === state.repositories && !groupsChanged) return;
+		update({
+			...(repositories === state.repositories ? {} : { repositories: [...repositories] }),
+			...(groupsChanged ? { repositoryGroups: lastHeard.groups } : {}),
+		});
+	}
 	// Icon changes asked for that have not answered yet, and how many have answered. A read of the icons asked for
 	// before one answered may be older than it, so it is not shown.
 	let iconChanges = 0;
@@ -2295,6 +2318,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const reload = reloads.beginEvery();
 		try {
 			const answersBefore = iconAnswers;
+			const heardBefore = heardStates;
 			const picksBefore = pickAnswers;
 			const [listed, groups, icons, picks] = await Promise.all([
 				// The tags after the list: the listing drops the tags of worktrees that are gone before it answers.
@@ -2303,7 +2327,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.listRepositoryAgents().catch(() => null),
 				readPortAddresses(),
 			]);
-			if (groups && groupChanges === 0) {
+			// A state heard while this was read is newer, and is shown over it below.
+			if (groups && groupChanges === 0 && heardStates === heardBefore) {
 				savedGroups = groups;
 				update({ repositoryGroups: groups });
 			}
@@ -2340,6 +2365,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			catchUpAgentParents();
 			restoreOnce();
 			fetchIfPushed(shownBefore, repositories);
+			if (heardStates !== heardBefore) {
+				heldHeard = true;
+				showHeard();
+			}
 			// A review link clicked before the list was read, as when the click started the app, is offered now.
 			if (!reviewLinkTaken) {
 				reviewLinkTaken = true;
@@ -2552,6 +2581,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** One reload of a repository, untracked: `reloadOne` shows it as an operation, the file watch does not. Overlapping calls merge, so reloads stay in order. */
 	const reloadMerged = mergeOverlapping<string>(async path => {
 		const reload = reloads.begin(path);
+		const heardBefore = heardStates;
 		// A full list asked for after this reload has already answered: it is the newer picture.
 		const stale = () => reload.stale() !== false;
 		try {
@@ -2579,6 +2609,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			arenaSessions.request(path);
 			void refreshAgentParents(path);
 			fetchIfPushed(shownBefore, repositories);
+			// A state heard while this was read is newer than the answer.
+			if (heardStates !== heardBefore) {
+				heldHeard = true;
+				showHeard();
+			}
 			// The main checkout's file may have changed with its branch: read the chops on screen again.
 			if (state.chops?.repository === path) void readChops(path);
 			// A pull or a save may have changed a bot file: a list read before is read again, so a changed bot shows needs approval.
@@ -4294,6 +4329,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				// Read the list again, so it shows the order that is saved.
 				await reloadAll("all");
 			}
+			showHeard();
 		};
 		orderSaves = orderSaves.then(save);
 		return orderSaves;
@@ -4318,7 +4354,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 			groupChanges--;
 			if (move?.latest()) pendingOrder = null;
-			return settleGroupChange(result, shown, onSaved, moving);
+			const settled = settleGroupChange(result, shown, onSaved, moving);
+			showHeard();
+			return settled;
 		});
 		orderSaves = run.then(() => {}, () => {});
 		return run;
@@ -4411,6 +4449,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				// Read the repository again, so it shows the order that is saved.
 				await reloadOne(repository.path);
 			}
+			showHeard();
 		};
 		orderSaves = orderSaves.then(save);
 		return orderSaves;
@@ -6113,12 +6152,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					heardFetches.add(status.repository);
 					showFetch(status);
 				}),
-				// Tags and header colors live in the settings file, which a phone changes too (issue 867): take them from the event at once,
-				// and drop a read asked for before it. The list, the groups, the order, and the saved tags are only ever changed by this window,
-				// which already shows what it changed, so the event leaves those alone.
-				engine.onSidebarChanged(({ sidebarTags }) => {
+				// The settings file holds the tags and header colors, the order of the list and of each repository's worktrees, and the
+				// groups, and a phone changes them too (issues 867, 913): take the tags at once and drop a read of them asked for before the
+				// event, and show the order and groups unless a move of this window's own is unsaved (then once it is). This window's own
+				// save fires the event as well, with what is already shown, so nothing changes then. The saved tags (`state.tags`, the
+				// preferences) are left alone: this window reads them itself.
+				engine.onSidebarChanged(heard => {
 					tagAnswers++;
-					update({ sidebarTags });
+					heardStates++;
+					lastHeard = heard;
+					heldHeard = true;
+					update({ sidebarTags: heard.sidebarTags });
+					showHeard();
 				}),
 				// A phone created a pull request or pushed: read that repository's pull requests again, as after this window's own.
 				engine.onPullRequestsChanged(repository => void refreshPullRequests(repository)),

@@ -1,6 +1,10 @@
+import { type RepositoryGroups, groupChainOf } from "../shared/repository-groups";
+import { groupFoldKey } from "./moves";
+
 /**
- * Which repositories the phone's Workspace list has folded (issue 861): the paths of the folded ones, kept on this
- * phone only. A repository not in the list is open, so a repository new to the phone starts open. Pure, so it is
+ * What the phone's Workspace list has folded (issue 861): the paths of the folded repositories and, since issue 913,
+ * the folded groups as `groupFoldKey(id)`, kept on this phone only. Nothing not in the list is folded, so a
+ * repository or group new to the phone starts open. A group's key cannot be a repository's path. Pure, so it is
  * tested without a page.
  */
 
@@ -19,13 +23,19 @@ export function readFolded(text: string | null): readonly string[] {
 /** What is saved for these folded paths. */
 export const serializeFolded = (paths: readonly string[]): string => JSON.stringify(paths);
 
-/** The folded paths after a tap on this repository: folded when it was open, open when it was folded. */
+/** The folded paths after a tap on this repository or, by its `groupFoldKey`, group: folded when it was open, open when it was folded. */
 export const toggleFolded = (paths: readonly string[], path: string): readonly string[] =>
 	paths.includes(path) ? paths.filter(each => each !== path) : [...paths, path];
 
 /** The folded paths with this repository open. The same array when it already was, so nothing needs saving. */
 export const openFolded = (paths: readonly string[], path: string): readonly string[] =>
 	paths.includes(path) ? paths.filter(each => each !== path) : paths;
+
+/** The folded paths with this repository open and every group around it, so a row new in it is drawn. The same array when none was folded. */
+export function openAround(paths: readonly string[], path: string, groups: RepositoryGroups): readonly string[] {
+	const keys = [path, ...groupChainOf(groups, path).map(groupFoldKey)];
+	return keys.reduce(openFolded, paths);
+}
 
 /** The folded repositories' paths: the desktop's, saved on this phone, and the demo's, in memory only. */
 export interface Folds {

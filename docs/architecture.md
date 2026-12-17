@@ -13164,7 +13164,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   They carry the close codes (`PHONE_CLOSE`) and the port and socket path.
   Each method of the table has a `params` reader. `loadRepository` takes a
   path, `dropUpload` an id, and `startUpload`, `uploadPart`, and `sendUploads`
-  the shapes in `src/shared/phone/uploads.ts`. A request whose params a reader
+  the shapes in `src/shared/phone/uploads.ts`. The four calls that move things in
+  the list (issue 913) take the shapes in `src/shared/phone/order-params.ts`. A request whose params a reader
   refuses gets an error without its handler being called.
 - **Live events (issues 452 and 867).** `bridge.send(event, data)` passes an
   event on, sealed, to every paired phone, never to a socket still pairing.
@@ -13176,7 +13177,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   beside the window's `tell`, each in its own `try`, so a failure on one side
   never keeps the other from it. The window hears `sidebarChanged` from
   `settings.onSaved` (`src/bun/sidebar-changes.ts`, which sends nothing when
-  the list is overridden or the sidebar draws the same), and hears
+  the list is overridden or the sidebar draws the same). Its store takes the tags
+  and colors from it at once, and since issue 913 the order and the groups too
+  (`src/mainview/store/heard-sidebar.ts`), once no move of its own waits to be
+  saved. It also hears
   `pullRequestsChanged` for a pull request a phone made. The page hears them
   through the Engine's own listeners, so `PhoneEngine` stays a part of the
   Engine. `noticeCleared` (issue 827) also goes to every paired phone, but the

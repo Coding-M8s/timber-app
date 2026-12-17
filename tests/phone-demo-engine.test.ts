@@ -253,3 +253,21 @@ test("the demo has the browser build's tags, a colored header, and a colored gro
 	expect(await set).toMatchObject({ outcome: "saved" });
 	expect((await engine.listSidebarTags()).groups).toEqual({});
 });
+
+test("the demo has a second, empty group, so a repository, a group, and a worktree can all be moved (issue 913)", async () => {
+	const engine = await createDemoEngine();
+	const { groups, membership } = await engine.listRepositoryGroups();
+	expect(groups.map(group => group.name)).toEqual(["Clients", "Tools"]);
+	expect(Object.values(membership)).toContain(groups[0]!.id);
+	expect(Object.values(membership)).not.toContain(groups[1]!.id);
+});
+
+test("a move in the demo is saved and told, as the desktop does: the order changes and sidebarChanged fires", async () => {
+	const engine = await createDemoEngine();
+	const told: string[][] = [];
+	engine.onSidebarChanged(state => void told.push(state.repositories));
+	const before = (await engine.listRepositories()).map(repository => repository.path);
+	const order = [...before].reverse();
+	expect(await engine.reorderRepositories(order)).toEqual({ outcome: "saved" });
+	expect(told.at(-1)).toEqual(order);
+});

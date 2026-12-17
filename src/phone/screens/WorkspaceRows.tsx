@@ -16,10 +16,12 @@ import { pullRequestLabel } from "../../mainview/pull-request-format";
 import { seenIn, unseenStatuses } from "../../mainview/seen-status";
 import { tagStyle } from "../../mainview/tag-style";
 import { describeRepositoryHead } from "../../mainview/repository-head-format";
-import { type ShownGroup, arrangeSidebar } from "../../mainview/sidebar-groups";
+import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, groupNeedsLook } from "../../mainview/sidebar-groups";
+import { type DragLook, dragAttributes, moveKey } from "../move-held";
+import { arrangedOf, groupFoldKey } from "../moves";
 import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
-import { repositoryProblem, worktreeTag } from "../phone-format";
-import type { PressTarget } from "../press";
+import { repositoryProblem, worktreeName, worktreeTag } from "../phone-format";
+import { type PressTarget, movableOf } from "../press";
 
 /**
  * The Workspace list as the sidebar draws it (issue 464): repositories under
@@ -58,12 +60,14 @@ export interface WorkspaceListProps {
 	onIssues: (path: string) => void;
 	/** The paths of the repositories folded: their worktrees are not drawn (issue 861). */
 	folded: readonly string[];
-	/** Fold or open the repository at this path. */
+	/** Fold or open the repository at this path, or the group by `groupFoldKey` (issue 913). */
 	onToggleFold: (path: string) => void;
 	/** The theme the page shows, which a custom color's tint follows (issue 912). */
 	theme: Pick<Theme, "ui">;
-	/** A tap on a group's name: open its color sheet. The press and hold on a row or header is heard by the list's scroller. */
-	onPress: (target: PressTarget) => void;
+	/** What a drag has lifted and where it would land (issue 913). */
+	look: DragLook;
+	/** A tap on a group's name, or a thing's More button: open its sheet, and give the focus back to that button after it. The press and hold on a row or header is heard by the list's scroller. */
+	onPress: (target: PressTarget, opener: HTMLElement) => void;
 }
 
 /**
@@ -74,10 +78,9 @@ function headerLook(color: TagColor | null, theme: Pick<Theme, "ui">, className:
 	return color === null ? { className } : { className: `${className} colored`, style: tagStyle(color, theme) };
 }
 
-/** Every repository: each group with its repositories and subgroups, then the loose ones, as the sidebar shows them. */
+/** Every repository: each group with its repositories and subgroups, then the loose ones, as the sidebar shows them. A folded group draws only its header. */
 export function WorkspaceList(props: WorkspaceListProps) {
-	const rows = props.repositories.map(repository => ({ repository, matches: [] as never[] }));
-	const { loose, grouped } = arrangeSidebar(rows, props.groups, [], "");
+	const { loose, grouped } = arrangedOf({ repositories: props.repositories, groups: props.groups, folded: props.folded });
 	return (
 		<>
 			{grouped.map(group => <GroupSection key={group.group.id} shown={group} {...props} />)}
@@ -86,18 +89,71 @@ export function WorkspaceList(props: WorkspaceListProps) {
 	);
 }
 
-/** A group: its name and how many repositories are inside it at any depth, then its repositories and subgroups. */
-function GroupSection({ shown, ...props }: WorkspaceListProps & { shown: ShownGroup<{ repository: Repository }> }) {
-	const { id, name } = shown.group;
-	const color = headerColor(props.sidebarTags, { kind: "group", id });
+/**
+ * Opens a thing's sheet without a press and hold (issue 913), for a screen reader and a keyboard. It shows only while the
+ * focus is on it, over the end of its header or row, and takes no room and no tap while it does not.
+ */
+function MoreButton({ target, name, onPress }: { target: PressTarget; name: string; onPress: WorkspaceListProps["onPress"] }) {
 	return (
-		<section className="repository-group" data-group={id} aria-label={`Group ${name}`}>
+		<button type="button" className="more-button" data-move={moveKey(movableOf(target))} aria-haspopup="dialog" aria-label={`More for ${name}`} onClick={event => onPress(target, event.currentTarget)}>
+			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+				<circle cx="3" cy="8" r="1.4" />
+				<circle cx="8" cy="8" r="1.4" />
+				<circle cx="13" cy="8" r="1.4" />
+			</svg>
+		</button>
+	);
+}
+
+/** The arrow of a fold button: it points down while open. */
+function Arrow({ open }: { open: boolean }) {
+	return (
+		<svg className={open ? "chevron open" : "chevron"} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M3.5 2 6.5 5 3.5 8" />
+		</svg>
+	);
+}
+
+/** What a folded group sums up: the agents inside it at any depth, as a folded repository does, and whether something inside needs a look. */
+function groupSummary(shown: ShownGroup<{ repository: Repository }>, props: WorkspaceListProps): { words: string; urgent: string | null; needsLook: boolean } {
+	if (shown.open) return { words: "", urgent: null, needsLook: false };
+	const inside = props.sessions.filter(session => shown.paths.includes(session.repository));
+	const statuses = unseenStatuses(inside, seenIn(inside));
+	return { words: summarizeStatuses(statuses), urgent: mostUrgent(statuses), needsLook: groupNeedsLook({ repositories: props.repositories, removals: [] }, shown.paths) };
+}
+
+/** A group's header: the arrow that folds or opens it, its name, which opens its sheet, and how many repositories are inside it at any depth. Folded, it sums up the agents inside and has a "check" flag. */
+function GroupHead({ shown, ...props }: WorkspaceListProps & { shown: ShownGroup<{ repository: Repository }> }) {
+	const { group: { id, name }, open } = shown;
+	const color = headerColor(props.sidebarTags, { kind: "group", id });
+	const { words, urgent, needsLook } = groupSummary(shown, props);
+	const summaryId = `agents-group-${id}`;
+	const checkId = `check-group-${id}`;
+	const described = [...(words === "" ? [] : [summaryId]), ...(needsLook ? [checkId] : [])].join(" ");
+	return (
+		<>
 			<div {...headerLook(color, props.theme, "repository-group-header")} data-press="group" data-press-group={id}>
-				<button type="button" className="repository-group-name" data-group-color={id} aria-label={`${name}, ${color === null ? "no color" : describeTagColor(color)}. Press to change it.`} onClick={() => props.onPress({ kind: "group", group: id })}>{name}</button>
+				<button type="button" className="group-fold" data-fold={groupFoldKey(id)} aria-label={`Group ${name}`} aria-expanded={open} aria-describedby={described === "" ? undefined : described} onClick={() => props.onToggleFold(groupFoldKey(id))}><Arrow open={open} /></button>
+				<button type="button" className="repository-group-name" data-group-color={id} aria-label={`${name}, ${color === null ? "no color" : describeTagColor(color)}. Press to change it.`} onClick={event => props.onPress({ kind: "group", group: id }, event.currentTarget)}>{name}</button>
+				{words !== "" && <span className={`group-status status-${urgent}`} aria-hidden="true">{words}</span>}
+				{needsLook && <span className="group-flag repository-group-check" title={GROUP_NEEDS_LOOK_TITLE} aria-hidden="true">check</span>}
 				<span className="repository-group-count">{shown.paths.length}</span>
 			</div>
-			{shown.items.map(row => <RepositorySection key={row.repository.path} repository={row.repository} {...props} />)}
-			{shown.children.map(child => <GroupSection key={child.group.id} shown={child} {...props} />)}
+			{words !== "" && <span id={summaryId} hidden>{`Agents: ${words}.`}</span>}
+			{needsLook && <span id={checkId} hidden>{GROUP_NEEDS_LOOK_TITLE}</span>}
+			<MoreButton target={{ kind: "group", group: id }} name={name} onPress={props.onPress} />
+		</>
+	);
+}
+
+/** A group: its header, then, unless it is folded, its repositories and subgroups. */
+function GroupSection({ shown, ...props }: WorkspaceListProps & { shown: ShownGroup<{ repository: Repository }> }) {
+	const { id, name } = shown.group;
+	return (
+		<section className="repository-group" data-group={id} aria-label={`Group ${name}`} {...dragAttributes(props.look, { kind: "group", id })}>
+			<GroupHead shown={shown} {...props} />
+			{shown.open && shown.items.map(row => <RepositorySection key={row.repository.path} repository={row.repository} {...props} />)}
+			{shown.open && shown.children.map(child => <GroupSection key={child.group.id} shown={child} {...props} />)}
 		</section>
 	);
 }
@@ -144,9 +200,7 @@ function FoldButton({ repository, color, folded, summary, urgent, onToggle }: { 
 	return (
 		<>
 			<button type="button" className="repository-fold" data-fold={repository.path} aria-expanded={!folded} aria-describedby={described === "" ? undefined : described} onClick={() => onToggle(repository.path)}>
-				<svg className={folded ? "chevron" : "chevron open"} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-					<path d="M3.5 2 6.5 5 3.5 8" />
-				</svg>
+				<Arrow open={!folded} />
 				<span className="repository-name">{repository.name}</span>
 				{summary !== "" && <span className={`group-status status-${urgent}`} aria-hidden="true">{summary}</span>}
 			</button>
@@ -208,6 +262,7 @@ function RepositoryHead({ repository, isFolded, ...props }: WorkspaceListProps &
 				: <span className="group-flag">unavailable</span>}
 			{repository.available && <HeadButtons repository={repository} head={head} connected={connected} onFetch={onFetch} onNewWorktree={onNewWorktree} />}
 		</div>
+		<MoreButton target={{ kind: "repository", repository: repository.path }} name={repository.name} onPress={props.onPress} />
 		{notes.map(note => <p key={note} className="repository-note" data-note="repository">{note}</p>)}
 		</>
 	);
@@ -217,7 +272,7 @@ function RepositorySection({ repository, ...props }: WorkspaceListProps & { repo
 	const folded = props.folded.includes(repository.path);
 	const failed = repositoryProblem(repository, folded);
 	return (
-		<section data-repository={repository.path}>
+		<section data-repository={repository.path} {...dragAttributes(props.look, { kind: "repository", id: repository.path })}>
 			<RepositoryHead repository={repository} isFolded={folded} {...props} />
 			{failed !== null
 				? <p className="repository-problem">{failed}</p>
@@ -304,7 +359,7 @@ function Lead({ row, onOpenPullRequest }: { row: PhoneRowLook; onOpenPullRequest
 	const href = lead.kind === "plain" ? null : webLink(lead.url);
 	if (lead.kind === "plain" || href === null) return <span className="row-sub">{lead.text}</span>;
 	return (
-		<a className="row-sub row-issue-link row-lead-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={lead.open} title={`${lead.open}.`} onClick={event => event.stopPropagation()}>
+		<a className="row-sub row-issue-link row-lead-link" href={href} target="_blank" rel="noopener noreferrer" draggable={false} aria-label={lead.open} title={`${lead.open}.`} onClick={event => event.stopPropagation()}>
 			{lead.text}
 			<OutArrow />
 		</a>
@@ -343,13 +398,13 @@ function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: W
 }
 
 function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & { repository: Repository; worktree: Worktree }) {
-	const { sessions, tags, sidebarTags, pullRequests, connected, theme, onOpen, onOpenPullRequest, onPush } = props;
+	const { sessions, tags, sidebarTags, pullRequests, connected, theme, onOpen, onOpenPullRequest, onPush, onPress } = props;
 	const row = phoneRowLook(worktree, pullRequests[repository.path], sessions);
 	const { look, push, replaced, problem } = row;
 	const tag = worktreeTag(tags, sidebarTags, repository, worktree);
 	const open = () => onOpen(worktree.id);
 	return (
-		<div className={`${look.itemClass} worktree-item${push === null ? "" : " has-push"}`} style={tagStyle(tag.color, theme)} data-worktree-path={worktree.path} data-tag={tag.id} data-press="worktree" data-press-repository={repository.path} data-press-worktree={worktree.path}>
+		<div className={`${look.itemClass} worktree-item${push === null ? "" : " has-push"}`} style={tagStyle(tag.color, theme)} data-worktree-path={worktree.path} data-tag={tag.id} data-press="worktree" data-press-repository={repository.path} data-press-worktree={worktree.path} {...dragAttributes(props.look, { kind: "worktree", id: worktree.path })}>
 			<button type="button" className="row worktree-row" data-worktree={worktree.id} data-path={worktree.path} data-tag={tag.id} aria-label={`${look.name} ${look.kind}, ${describeTag(tag)}`} onClick={open}>
 				<span className="stripe" aria-hidden="true" />
 				<span className="row-text">
@@ -367,6 +422,7 @@ function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & {
 				<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
 				{drawMarkers(look, "changes", row.host, undefined, replaced)}
 			</div>
+			<MoreButton target={{ kind: "worktree", repository: repository.path, worktree: worktree.path }} name={`${worktreeName(worktree)} in ${repository.name}`} onPress={onPress} />
 			{push !== null && (
 				<span className="row-sync">
 					<SyncActionButton

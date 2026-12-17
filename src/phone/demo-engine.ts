@@ -40,6 +40,8 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	if (agent.outcome !== "opened" || shell.outcome !== "opened") throw new Error("The demo could not open its sample sessions.");
 	await engine.renameTerminal(shell.session.id, "zsh");
 	await startSampleAgents(engine, agent.session.id, sampleRepositories, timber, worktree.path);
+	// An empty group beside the sample's own (issue 913): a repository can be moved into it, and the two groups past each other.
+	await engine.createRepositoryGroup("Tools");
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal, see } = engine;
 	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive());

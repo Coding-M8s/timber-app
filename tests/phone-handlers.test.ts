@@ -31,6 +31,7 @@ describe("the phone's handlers", () => {
 	const filesAsked: Array<[string, unknown]> = [];
 	const chopsAsked: Array<[string, unknown]> = [];
 	let useChops = true;
+	const placesAsked: unknown[][] = [];
 	const branches = [{ selector: "main", kind: "local" }, { selector: "feat", kind: "local" }, { selector: "origin/remote-only", kind: "remote" }] as const;
 	const sources: PhoneHandlerSources = {
 		listRepositories: async () => [listed],
@@ -97,6 +98,10 @@ describe("the phone's handlers", () => {
 		updateIssue: async (repository, key, update) => (movesAsked.push(["update", [repository, key, update]]), { outcome: "failed", reason: "failed", message: "none", detail: null }),
 		fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
 		fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
+		reorderRepositories: async (...args) => (placesAsked.push(["repositories", ...args]), { outcome: "saved" }),
+		reorderWorktrees: async (...args) => (placesAsked.push(["worktrees", ...args]), { outcome: "saved" }),
+		placeRepository: async (...args) => (placesAsked.push(["place", ...args]), { outcome: "overridden" }),
+		moveRepositoryGroup: async (...args) => (placesAsked.push(["group", ...args]), { outcome: "too-deep" }),
 	};
 	const handlers = phoneHandlers(sources);
 
@@ -121,6 +126,14 @@ describe("the phone's handlers", () => {
 		expect(await handlers.runChop(request)).toMatchObject({ outcome: "unsupported", message: expect.stringContaining("Use chops is off") });
 		expect(chopsAsked).toEqual([["options", listed.path]]);
 		useChops = true;
+	});
+
+	test("a move runs the window's own call, with what the phone sent as its arguments, and answers what it answers (issue 913)", async () => {
+		expect(await handlers.reorderRepositories({ order: ["/b", "/a"] })).toEqual({ outcome: "saved" });
+		expect(await handlers.reorderWorktrees({ repository: "/a", order: ["/a/2", "/a/1"] })).toEqual({ outcome: "saved" });
+		expect(await handlers.placeRepository({ path: "/a", group: null, order: ["/b", "/a"] })).toEqual({ outcome: "overridden" });
+		expect(await handlers.moveRepositoryGroup({ id: "g1", parent: "g2", before: null })).toEqual({ outcome: "too-deep" });
+		expect(placesAsked).toEqual([["repositories", ["/b", "/a"]], ["worktrees", "/a", ["/a/2", "/a/1"]], ["place", "/a", null, ["/b", "/a"]], ["group", "g1", "g2", null]]);
 	});
 
 	test("answer the window's own reads", async () => {

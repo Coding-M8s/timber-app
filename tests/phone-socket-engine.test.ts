@@ -1,4 +1,5 @@
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
+import { PHONE_METHODS } from "../src/shared/phone/methods";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
@@ -86,6 +87,7 @@ const answers: Record<string, unknown> = {
 	readMoveSupport: { ok: true, support: "any-direction" },
 	readIssueStatuses: { ok: true, outcome: "found", statuses: [] },
 	updateIssue: { outcome: "failed", reason: "failed", message: "none", detail: null },
+	reorderRepositories: { outcome: "saved" }, reorderWorktrees: { outcome: "saved" }, placeRepository: { outcome: "overridden" }, moveRepositoryGroup: { outcome: "inside-itself" },
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
 	readPermissions: { conflicts: false, edit: true },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
@@ -376,6 +378,21 @@ describe("the page's Engine over the secure socket", () => {
 		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.setHeaderColor({ kind: "group", id: "g-1" }, 1));
 		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.setWorktreeTag({ repository: "/r", worktree: "/w", tag: "work" }));
 		slow.close();
+	});
+
+	test("the moves go over the socket in the shapes the bridge takes, and one with no answer says it may have run (issue 913)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		expect(await engine.reorderRepositories(["/b", "/a"])).toEqual({ outcome: "saved" });
+		expect(await engine.reorderWorktrees("/a", ["/a/2", "/a/1"])).toEqual({ outcome: "saved" });
+		expect(await engine.placeRepository("/a", "g1", ["/b", "/a"])).toEqual({ outcome: "overridden" });
+		expect(await engine.moveRepositoryGroup("g1", null, "g2")).toEqual({ outcome: "inside-itself" });
+		expect(asked).toEqual([{ order: ["/b", "/a"] }, { repository: "/a", order: ["/a/2", "/a/1"] }, { path: "/a", group: "g1", order: ["/b", "/a"] }, { id: "g1", parent: null, before: "g2" }]);
+		for (const [at, method] of (["reorderRepositories", "reorderWorktrees", "placeRepository", "moveRepositoryGroup"] as const).entries()) expect(PHONE_METHODS[method].params(asked[at])).toEqual({ ok: true, value: asked[at] } as never);
+		engine.close();
+		await expect(engine.reorderRepositories(["/b", "/a"])).rejects.toThrow("Not connected to Timber.");
 	});
 
 	test("the pull request comments go over the socket with the repository and worktree asked", async () => {

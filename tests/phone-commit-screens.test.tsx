@@ -137,7 +137,7 @@ describe("the Changes tab and the worktree", () => {
 		const row = (status: "connected" | "not-connected") =>
 			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWaiting={ignore} onNewWorktree={ignore} onNewBranch={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
 		const all = (status: "connected" | "not-connected") =>
-			withMatchMedia(() => renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" />)).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
+			withMatchMedia(() => renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" />)).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
 		for (const button of [row("not-connected"), all("not-connected")]) {
 			expect(button).toContain('aria-disabled="true"');
 			expect(button).toContain('title="Not connected to Timber, so nothing can be marked read."');
@@ -206,7 +206,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("draws a row for every worktree, the repository's header with Fetch, and no sheet until a box is pressed", () => {
 		const markup = withMatchMedia(() => renderToStaticMarkup(
-			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
 		));
 		expect(markup).toContain('data-screen="workspace"');
 		expect(markup).toContain(`data-fetch="${repository.path}"`);
@@ -249,7 +249,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("Workspace has the Settings gear, no notification row and no footer, and neither Disconnect nor the dictation rows", () => {
 		const markup = withMatchMedia(() => renderToStaticMarkup(
-			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
 		));
 		expect(markup).toContain('class="settings-open" aria-label="Settings"');
 		expect(markup).toContain('data-open="settings"');

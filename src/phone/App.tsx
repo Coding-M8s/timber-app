@@ -9,7 +9,7 @@ import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppeara
 import { type WorktreeColors, readWorktreeColors } from "./worktree-colors";
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
-import { type Folds, changedFolds, openFolded, readFolded, toggleFolded } from "./folded";
+import { type Folds, changedFolds, openAround, readFolded, toggleFolded } from "./folded";
 import { useFileDrafts } from "./use-file-drafts";
 import { useRecentFiles } from "./use-recent-files";
 import { type SavedPlaces, createPlaces } from "./places";
@@ -910,8 +910,8 @@ function newWorktreeScreen({ phone, platform, reload }: ScreenView, screen: Extr
 	if (repository === undefined || engine === null) return null;
 	const { setScreen, setReveal, setupWaits, workspace } = phone;
 	return <NewWorktreeScreen key={repository.path} engine={engine} repository={repository} workflow={screen.workflow} tags={workspace.tags} status={statusOf(phone)} startName={screen.issue} startBase={screen.base} onBack={() => setScreen(newWorktreeBack(screen))} onChanged={() => void reload(engine, repository.path)} onDone={run => {
-		// A folded repository opens for the new row, which is saved like a tap.
-		if (run.made !== null) changeFolds(phone, platform, paths => openFolded(paths, repository.path));
+		// A folded repository, and every group around it, opens for the new row, which is saved like a tap.
+		if (run.made !== null) changeFolds(phone, platform, paths => openAround(paths, repository.path, workspace.groups));
 		setReveal(run.made);
 		setScreen({ name: "workspace" });
 		setupWaits.run(engine, () => engineOf(phone), run);
@@ -1076,6 +1076,8 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				phone.issueBoards.current.get(path)?.closeIssue();
 				setScreen({ name: "issues", repository: path });
 			}}
+			onReadAgain={() => void load()}
+			vibrate={milliseconds => platform.vibrate(milliseconds)}
 			folded={phone.folded}
 			onToggleFold={path => {
 				setReveal(null);

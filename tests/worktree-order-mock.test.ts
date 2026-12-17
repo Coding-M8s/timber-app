@@ -24,6 +24,15 @@ describe("the mock engine's worktree order", () => {
 		expect(paths(await engine.listRepositories(), TIMBER)).toEqual([natural[1]!, ...natural.filter(path => path !== natural[1])]);
 	});
 
+	test("keeps the saved places of those a later order leaves out, after the ones it names", async () => {
+		const engine = createMockEngine();
+		const reversed = paths(await engine.listRepositories(), TIMBER).reverse();
+		await engine.reorderWorktrees(TIMBER, reversed);
+		const last = reversed.at(-1)!;
+		await engine.reorderWorktrees(TIMBER, [last, last]);
+		expect(paths(await engine.listRepositories(), TIMBER)).toEqual([last, ...reversed.slice(0, -1)]);
+	});
+
 	test("changes nothing for a repository it does not list, and an empty order forgets it", async () => {
 		const engine = createMockEngine();
 		const natural = paths(await engine.listRepositories(), TIMBER);

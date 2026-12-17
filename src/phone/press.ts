@@ -1,9 +1,11 @@
 import type { Repository, Worktree } from "../shared/model";
 import type { RepositoryGroup, RepositoryGroups } from "../shared/repository-groups";
+import type { Movable } from "./moves";
 
 /**
  * A press and hold on the Workspace list (issue 912): which row or header it is on, read from the data attributes the
- * list draws, and what that stands for in the list now. Pure, so it is tested without a page.
+ * list draws, and what that stands for in the list now. What the press then does, a drag or the sheet, is in
+ * ./move-drag.ts (issue 913). Pure, so it is tested without a page.
  */
 
 /** How long a finger stays down, without moving, for a press and hold. */
@@ -46,6 +48,21 @@ export function pressTarget(element: PressElement | null): PressTarget | null {
 	}
 }
 
+/** The buttons that stand for their whole row or header: a hold on one may drag it, as a hold beside every button does. */
+const WHOLE = ".repository-fold, .group-fold, .repository-group-name, .worktree-row";
+
+/** Whether a hold on this element may drag its row or header. On any other button or link in it (Fetch, +, Push, an agent, a pull request) it only opens the sheet. */
+export function dragsWhole(element: { closest(selector: string): { matches(selector: string): boolean } | null }): boolean {
+	const control = element.closest("button, a");
+	return control === null || control.matches(WHOLE);
+}
+
+/** What is pressed, as a thing that can be moved in the list. */
+export function movableOf(target: PressTarget): Movable {
+	if (target.kind === "worktree") return { kind: "worktree", repository: target.repository, path: target.worktree };
+	return target.kind === "repository" ? { kind: "repository", path: target.repository } : { kind: "group", id: target.group };
+}
+
 /** Whether a finger moved far enough from where it went down to be a scroll. */
 export const movedTooFar = (from: { x: number; y: number }, to: { x: number; y: number }): boolean => Math.hypot(to.x - from.x, to.y - from.y) > PRESS_SLOP;
 
@@ -71,4 +88,10 @@ export function pressedPart(target: PressTarget, repositories: readonly Reposito
 	if (target.kind === "repository") return { kind: "repository", repository };
 	const worktree = repository.worktrees.find(each => each.path === target.worktree);
 	return worktree === undefined ? null : { kind: "worktree", repository, worktree };
+}
+
+/** What the sheet is open for, as a thing that can be moved in the list. */
+export function movableOfPart(part: PressedPart): Movable {
+	if (part.kind === "worktree") return { kind: "worktree", repository: part.repository.path, path: part.worktree.path };
+	return part.kind === "repository" ? { kind: "repository", path: part.repository.path } : { kind: "group", id: part.group.id };
 }
