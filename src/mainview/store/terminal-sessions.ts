@@ -12,11 +12,11 @@ import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackgr
 import { type Draw, createTerminalFeed } from "../terminal-feed";
 import { describeOrphanTerminal } from "../terminal-format";
 import { wantTerminalFocus } from "../terminal-focus";
-import { forgetLayout } from "../tiling/layout-state";
+import { forgetLayout, moveLayout } from "../tiling/layout-state";
 import type { DocsRestored } from "./doc-restore";
 import type { PaneSaves } from "./pane-saves";
 import { type RestoreJob, SAVED_SESSIONS_ELSEWHERE, SAVED_SESSIONS_HANDED_OVER, goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
-import { type AppState, type Operation, type SavedChip, type SessionAgent, chipsOf, isBeingRemoved, selectionFor, sessionsOf, shownChip, shownNow, staysAsleep, withSleptSessions, withTerminal, withoutSession } from "./state";
+import { type AppState, type Operation, type SavedChip, type SessionAgent, chipsOf, isBeingRemoved, selectionFor, sessionsOf, shownChip, shownNow, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession } from "./state";
 
 /*
  * Terminal sessions (see docs/architecture.md, "The terminal sessions
@@ -29,7 +29,7 @@ import { type AppState, type Operation, type SavedChip, type SessionAgent, chips
 /** What the module asks of the engine. */
 export type TerminalSessionsEngine = Pick<Engine,
 	"openTerminal" | "closeTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "onTerminalOutput" | "sleepable" | "sleepSessions" | "setSnoozed"
-	| "takeSavedSessions" | "savedSessionsElsewhere" | "forgetSavedSessions" | "dropSavedSession" | "readTimberSettings">;
+	| "takeSavedSessions" | "savedSessionsElsewhere" | "forgetSavedSessions" | "dropSavedSession" | "moveSavedSessions" | "readTimberSettings">;
 
 /** The parts of the app's state the module reads. */
 export type TerminalSessionsState = Pick<AppState,
@@ -54,14 +54,27 @@ export interface TerminalSessionsHost {
 	listedReported(repository: string, reported: ReportedWorktree): Worktree | undefined;
 	/** Keep whether a repository's agent starts by itself, as last read, or forget it (undefined) when the read failed. */
 	keepAgentStarts(repository: string, starts: boolean | undefined): void;
-	/** Whether this worktree is an arena winner whose sleeping chips are on their way to its new folder. */
-	isMoving(worktreeId: string): boolean;
 	/** The pane layouts kept with the saved sessions (issue 840). */
 	panes: Pick<PaneSaves, "restore" | "slept">;
 	/** The kept file and diff tabs of these saved worktrees, opened with ids of their own (issue 909), for the update that shows their chips. */
 	restoreDocs(jobs: readonly RestoreJob[]): DocsRestored;
 	/** Read the files of file tabs opened from a save: one that is gone closes with no word of it. */
 	readRestoredFiles(ids: readonly string[]): void;
+}
+
+/**
+ * A worktree's sleeping chips, held while Timber moves its folder, as when an
+ * arena's winner takes the arena's name (issue 530): a reload meanwhile keeps
+ * them. Call one of the two, once, when the move ended.
+ */
+export interface HeldChips {
+	/**
+	 * The worktree is now `after`: its saved sessions, pane layout, chips, chosen chip, snooze, and the selection
+	 * if it was selected when held go along, and its chips start again there. `after` may be the same worktree.
+	 */
+	moveTo(after: Pick<Worktree, "id" | "path">): Promise<void>;
+	/** The worktree has nowhere to go: its sleeping chips and its pane layout go. */
+	drop(): void;
 }
 
 /** The part of a request that names a new worktree's agent: a saved one, or a workflow's, with the pick it falls back to. */
@@ -90,6 +103,35 @@ export function timberSessionStopped(known: readonly TerminalSession[], change: 
 export function createTerminalSessions(host: TerminalSessionsHost) {
 	const { engine } = host;
 	const state = host.state;
+
+	/** Worktrees whose sleeping chips are held while Timber moves their folder (`holdChips`). */
+	const held = new Set<string>();
+
+	/** Hold a worktree's sleeping chips while Timber moves its folder: a reload keeps them until the handle moves or drops them. */
+	function holdChips(worktreeId: string): HeldChips {
+		held.add(worktreeId);
+		// Read now: the reload after the move selects another worktree in place of one the list lost.
+		const selected = state().selection?.worktree === worktreeId;
+		return {
+			async moveTo(after) {
+				if (after.id !== worktreeId) {
+					await engine.moveSavedSessions(worktreeId, after.id).catch(() => false);
+					// Its pane layout goes along too (issue 840).
+					moveLayout(worktreeId, after.id);
+					host.update(withWorktreeMoved(state(), worktreeId, after.id, after.path));
+					if (selected) host.select(after.id);
+				}
+				// Only now: a reload while the saved sessions moved must not drop the chips still under the old worktree.
+				held.delete(worktreeId);
+				await wakeWorktree(after.id);
+			},
+			drop() {
+				held.delete(worktreeId);
+				dropSleepingChips(chip => chip.worktree === worktreeId);
+				forgetLayout(worktreeId);
+			},
+		};
+	}
 
 	/** End every session of a worktree that was removed: its folder is gone, so there is nothing left to work in. */
 	function closeTerminalsOf(repositoryPath: string, worktreePath: string): void {
@@ -128,13 +170,13 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		// A worktree the list lost has no folder to start a sleeping chip in.
 		const lost = state().savedChips.filter(chipLost);
 		dropSleepingChips(chip => lost.includes(chip));
-		// An arena winner on its way to its new folder takes its layout along once the pick ends.
-		new Set([...gone, ...lost.map(chip => chip.worktree)]).forEach(worktree => host.isMoving(worktree) || forgetLayout(worktree));
+		// A worktree whose chips are held, such as an arena winner on its way to its new folder, takes its layout along once the move ends.
+		new Set([...gone, ...lost.map(chip => chip.worktree)]).forEach(worktree => held.has(worktree) || forgetLayout(worktree));
 	}
 
-	/** Whether a sleeping chip's worktree is gone from a list read in full. Not the winner of an arena on its way to its new folder: its chips go along once the pick ends. */
+	/** Whether a sleeping chip's worktree is gone from a list read in full. Not one whose chips are held (`holdChips`): they go along once the move ends. */
 	function chipLost(chip: SavedChip): boolean {
-		if (host.isMoving(chip.worktree)) return false;
+		if (held.has(chip.worktree)) return false;
 		const repository = state().repositories.find(candidate => candidate.path === chip.repository);
 		return repository !== undefined && repository.available && repository.failure === null && repository.worktrees.length > 0
 			&& !repository.worktrees.some(worktree => worktree.id === chip.worktree || worktree.path === chip.path);
@@ -680,6 +722,6 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, settleSetupEnding,
 		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
 		listed, restoreOnce, sessionsSlept, savedSessionsHandedOver,
-		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips,
+		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips, holdChips,
 	};
 }

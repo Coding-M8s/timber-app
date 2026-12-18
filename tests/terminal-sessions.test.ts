@@ -77,6 +77,7 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		drawn: [] as [string, number][],
 		sleepable: [] as string[][],
 		forgottenNow: 0,
+		moved: [] as [string, string][],
 	};
 	/** Who listens to the engine's terminal output, as `watchTerminal` asks. */
 	const outputListeners = new Set<(part: TerminalOutput) => void>();
@@ -91,6 +92,7 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		saved: null as SavedSessions | null,
 		elsewhere: false,
 		settings: settingsWaiting(false),
+		move: async (): Promise<boolean> => true,
 	};
 	const engine: TerminalSessionsEngine = {
 		openTerminal: async opened => {
@@ -126,12 +128,15 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		savedSessionsElsewhere: async () => answers.elsewhere,
 		forgetSavedSessions: async worktrees => void asked.forgotten.push([...worktrees]),
 		dropSavedSession: async dropped => void asked.dropped.push(dropped),
+		moveSavedSessions: async (from, to) => {
+			asked.moved.push([from, to]);
+			return answers.move();
+		},
 		readTimberSettings: async () => answers.settings,
 	};
 	const update = (patch: Partial<AppState>) => {
 		state = { ...state, ...patch };
 	};
-	const moving = new Set<string>();
 	const host: TerminalSessionsHost = {
 		engine,
 		// The pane layouts have tests of their own (tests/pane-saves.test.ts).
@@ -162,14 +167,13 @@ function setup(start: Partial<TerminalSessionsState> = {}) {
 		showWorkspace: () => update({ tab: "workspace" }),
 		listedReported: (repositoryPath, reported) => state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.id === reported.id || candidate.path === reported.path),
 		keepAgentStarts: () => {},
-		isMoving: worktreeId => moving.has(worktreeId),
 	};
 	const sessions = createTerminalSessions(host);
 	const print = (part: TerminalOutput) => {
 		for (const listener of [...outputListeners]) listener(part);
 		sessions.terminalOutput(part);
 	};
-	return { now: () => state, update, asked, answers, moving, sessions, print };
+	return { now: () => state, update, asked, answers, sessions, print };
 }
 
 describe("starting a session in its worktree's turn", () => {
@@ -263,23 +267,19 @@ describe("sleeping chips", () => {
 });
 
 describe("ending sessions whose worktree is gone", () => {
-	test("a worktree the list lost ends its sessions and drops its chips, but an arena winner on the move keeps its chips", () => {
-		const { asked, moving, sessions, now, update } = setup({
+	test("a worktree the list lost ends its sessions, drops its chips, and forgets its pane layout", () => {
+		const { asked, sessions, now, update } = setup({
 			terminals: [session("a", FEATURE), session("b", OTHER)],
 			savedChips: [chip("saved-0", FEATURE), chip("saved-1", OTHER)],
 		});
 		update({ repositories: [repository([])] });
-		moving.add(`id:${OTHER}`);
 		setLayout(`id:${FEATURE}`, single("p", ["a", "saved-0"]));
-		setLayout(`id:${OTHER}`, single("q", ["b", "saved-1"]));
 		sessions.endOrphanTerminals();
 		expect(asked.closed).toEqual(["a", "b"]);
 		expect(asked.toasts).toHaveLength(2);
-		expect(now().settledChips).toEqual(["saved-0"]);
-		// The lost worktree's pane layout goes (issue 840); the winner on the move keeps its own to take along.
+		expect(now().settledChips).toEqual(["saved-0", "saved-1"]);
+		// Its pane layout goes too (issue 840).
 		expect(getLayout(`id:${FEATURE}`)).toBeUndefined();
-		expect(getLayout(`id:${OTHER}`)).toBeDefined();
-		forgetLayout(`id:${OTHER}`);
 	});
 
 	test("a repository Timber could not list keeps its sessions", () => {
@@ -287,6 +287,81 @@ describe("ending sessions whose worktree is gone", () => {
 		update({ repositories: [{ ...repository([]), failure: "Timber could not list the worktrees" }] });
 		sessions.endOrphanTerminals();
 		expect(asked.closed).toEqual([]);
+	});
+});
+
+describe("chips held while Timber moves a worktree's folder", () => {
+	const MOVED = "/work/timber-worktrees/moved";
+
+	test("a reload during a move keeps the chips, and they go to the new worktree and start there", async () => {
+		const { asked, answers, sessions, now, update } = setup({
+			savedChips: [chip("saved-0", FEATURE), chip("saved-1", OTHER)],
+			shownSessions: { [`id:${FEATURE}`]: "saved-0" },
+			selection: { repository: REPO, worktree: `id:${FEATURE}` } as AppState["selection"],
+			snoozed: [`id:${FEATURE}`],
+			tab: "workspace",
+		});
+		setLayout(`id:${FEATURE}`, single("p", ["saved-0"]));
+		const held = sessions.holdChips(`id:${FEATURE}`);
+		// The reload after Timber moved the folder: the old worktree is gone, the new one is listed, and the selection went elsewhere.
+		update({ repositories: [repository([MOVED])], selection: null });
+		sessions.endOrphanTerminals();
+		expect(now().settledChips).toEqual(["saved-1"]);
+		expect(getLayout(`id:${FEATURE}`)).toBeDefined();
+		// A reload while the saved sessions move keeps them too.
+		const moving = gate();
+		answers.move = async () => (await moving.promise, true);
+		const done = held.moveTo({ id: `id:${MOVED}`, path: MOVED });
+		await settle();
+		sessions.endOrphanTerminals();
+		expect(now().settledChips).toEqual(["saved-1"]);
+		moving.open();
+		await done;
+		expect(asked.moved).toEqual([[`id:${FEATURE}`, `id:${MOVED}`]]);
+		expect(getLayout(`id:${FEATURE}`)).toBeUndefined();
+		expect(getLayout(`id:${MOVED}`)).toBeDefined();
+		expect(now().selection?.worktree).toBe(`id:${MOVED}`);
+		// The chip, its choice, and the snooze went along, and Wake started it in the new folder.
+		expect(asked.opened.map(opened => opened.worktree)).toEqual([MOVED]);
+		expect(now().settledChips).toEqual(["saved-1", "saved-0"]);
+		expect(now().shownSessions[`id:${MOVED}`]).toBe("s1");
+		// The snooze moved with them, so starting them woke the new worktree.
+		expect(asked.snoozed).toEqual([[`id:${MOVED}`, false]]);
+		expect(now().snoozed).toEqual([]);
+		forgetLayout(`id:${MOVED}`);
+	});
+
+	test("saved sessions the engine did not move still go to the new worktree and start there", async () => {
+		const { answers, sessions, now, update } = setup({ savedChips: [chip("saved-0", FEATURE)], shownSessions: { [`id:${FEATURE}`]: "saved-0" }, tab: "workspace" });
+		answers.move = async () => {
+			throw new Error("the bridge closed");
+		};
+		const held = sessions.holdChips(`id:${FEATURE}`);
+		update({ repositories: [repository([MOVED])] });
+		await held.moveTo({ id: `id:${MOVED}`, path: MOVED });
+		expect(now().savedChips[0]).toMatchObject({ worktree: `id:${MOVED}`, path: MOVED });
+		expect(now().terminals.map(known => known.path)).toEqual([MOVED]);
+		// A worktree that was not selected when held is not selected after.
+		expect(now().selection).toBeNull();
+	});
+
+	test("chips moved to the same worktree only start again, with nothing moved", async () => {
+		const { asked, sessions, now } = setup({ savedChips: [chip("saved-0", FEATURE)], shownSessions: { [`id:${FEATURE}`]: "saved-0" }, tab: "workspace" });
+		await sessions.holdChips(`id:${FEATURE}`).moveTo({ id: `id:${FEATURE}`, path: FEATURE });
+		expect(asked.moved).toEqual([]);
+		expect(now().terminals.map(known => known.path)).toEqual([FEATURE]);
+	});
+
+	test("dropped chips settle, their saved sessions and pane layout are forgotten, and a reload no longer keeps any", () => {
+		const { asked, sessions, now, update } = setup({ savedChips: [chip("saved-0", FEATURE)] });
+		setLayout(`id:${FEATURE}`, single("p", ["saved-0"]));
+		sessions.holdChips(`id:${FEATURE}`).drop();
+		expect(now().settledChips).toEqual(["saved-0"]);
+		expect(asked.forgotten).toEqual([[`id:${FEATURE}`]]);
+		expect(getLayout(`id:${FEATURE}`)).toBeUndefined();
+		update({ savedChips: [...now().savedChips, chip("saved-1", FEATURE, 1)], repositories: [repository([])] });
+		sessions.endOrphanTerminals();
+		expect(now().settledChips).toEqual(["saved-0", "saved-1"]);
 	});
 });
 
