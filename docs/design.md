@@ -2576,16 +2576,20 @@ logins. The app never reads a tracker login and never signs in.
   can be discarded, asked first as the group's Discard all is); under the
   header a full-width Base or Uncommitted switch, drawn as Chops' Commands
   and Prompts are, whose name "Compare with" is spoken but not shown, and a
-  "Filter files" box; in its body the compared
+  "Filter files" box; pinned under those, above the files, the commit box
+  in Uncommitted or Commit… in Base (issue 908), with the side panel on
+  either side of the window; in its body the compared
   base with "Change base…", the counts with the lines added and removed in
   all, and the changed files in their groups; and pinned at its foot the
-  Review section (see Review notes) and the commit box. Review's heading
+  Review section (see Review notes). Review's heading
   folds it to one line with its count, and "Send review…" sits on that
   line ("Send…" below 300 pixels); unfolded, its notes scroll within 168
-  pixels with Discard and Copy review under them, so the review gives way
-  before the commit box, which stays in sight: when the footer is short,
-  the review keeps its heading and its hint or notes scroll in what is
-  left, so nothing of it runs under the commit box or Commit…. Below 280 pixels a row's
+  pixels with Discard and Copy review under them. In a short window the
+  files and the review give way before the commit box, which stays in
+  sight: the files keep at least 72 pixels, the review keeps its heading
+  and its hint or notes scroll in what is left, and only when the window
+  is too short for those does the commit box scroll inside its place, so
+  nothing runs under anything else. Below 280 pixels a row's
   folder goes, and stays in its tooltip. Shown by its key or the palette,
   the view gives the keyboard to the selected file. With no worktree
   selected it says to pick one, and a failed read is a red note with the
@@ -2674,8 +2678,8 @@ logins. The app never reads a tracker login and never signs in.
   section's Save, follows a renamed agent, and is cleared when its agent or
   its repository is removed. One that is not found is never replaced by
   another: nothing starts on its own, and the text names it.
-- With Uncommitted, the top of the Changes view has a commit message box
-  and Commit, which commits only what is staged; it never stages anything
+- With Uncommitted, the top of the Changes view, above the files, has a
+  commit message box and Commit, which commits only what is staged; it never stages anything
   itself and never amends. Ctrl+Enter, or Cmd+Enter on macOS, commits from
   the box, and Enter is a new line. Commit's tooltip is the command it
   runs, `git commit -F -`, with the message on standard input, and while it
@@ -2692,6 +2696,14 @@ logins. The app never reads a tracker login and never signs in.
   first. The message is kept for each worktree while the window is open,
   until a commit is made. Base has Commit… in place of the box, which
   switches to Uncommitted with the box focused.
+- The message box grows as text is typed, pasted, or generated, so the
+  whole message shows: 15 lines show in full in a window 700 pixels tall
+  or more. It stops at 40% of the window's height, about 40% of the
+  panel's, and scrolls inside past that. Its grip stretches it by hand, up
+  to the same limit; a size set by hand is kept, through Base and back,
+  and the box stops growing by itself until it is emptied. Emptied, by
+  hand or by a commit, it goes back to its three lines. A size set by hand
+  is forgotten when the panel hides or another worktree is selected.
 - Each file's row shows its lines added and removed, `+12 -3`, as Git
   counts them for its diff; an untracked file counts all its lines as
   added. A binary file, and a conflict, show none. A screen reader hears

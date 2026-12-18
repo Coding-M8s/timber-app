@@ -1,5 +1,5 @@
 /*
- * The commit box at the top of Uncommitted (CommitBox.tsx). GenerateText,
+ * The commit box at the top of Uncommitted, pinned above the files (CommitBox.tsx). GenerateText,
  * GeneratePullRequestDialog, and AgentsSection print text as it was written
  * with its commit-output class.
  */
@@ -19,6 +19,11 @@
 	padding-bottom: 6px;
 }
 
+/*
+ * It grows with its text (fitted-message-box.ts) and stops at 40% of the
+ * window, about 40% of the panel, scrolling inside past that. Its grip
+ * stretches it up to the same limit.
+ */
 .commit-message {
 	width: 100%;
 	box-sizing: border-box;

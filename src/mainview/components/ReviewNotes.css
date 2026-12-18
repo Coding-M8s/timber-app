@@ -299,7 +299,7 @@
 /*
  * In the footer the review gives way first (issue 757): its heading keeps
  * its line, and its body, the hint or the notes, scrolls in what is left,
- * so nothing of it runs under the commit box.
+ * so nothing of it runs out of the panel.
  */
 .changes-panel .side-panel-footer .review-panel {
 	flex: 0 1 auto;

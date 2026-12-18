@@ -4,8 +4,9 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 /**
  * The commit box in a real browser, over the mock engine: typing and
  * Ctrl+Enter commits, Enter alone is a new line, Base's Commit… switches to
- * Uncommitted with the box focused, and Push after a commit opens the row's
- * Push dialog. The words and the store are tested without a window in
+ * Uncommitted with the box focused, Push after a commit opens the row's
+ * Push dialog, and the box sits above the files and grows with its text up
+ * to its limit, or keeps the size it was stretched to (issue 908). The words and the store are tested without a window in
  * ./commit-box.test.tsx, and Git itself in ./commit-staged.test.ts. Skipped
  * where no browser is installed.
  */
@@ -19,6 +20,13 @@ const FILES = [
 ];
 
 const BOX = `document.querySelector(".commit-message")`;
+const lines = (count: number) => Array.from({ length: count }, (_, n) => `Line ${n + 1} of the message`).join("\n");
+const setMessage = (text: string) => `${STORE}.setCommitMessage(${STORE}.getState().changes.worktree, ${JSON.stringify(text)})`;
+/** The box's height, whether its text all shows, and the window's height. */
+const MEASURE = `(() => { const box = ${BOX}; return { height: box.offsetHeight, fits: box.scrollHeight <= box.clientHeight + 1, window: window.innerHeight }; })()`;
+type Measured = { height: number; fits: boolean; window: number };
+/** The part the box is pinned in shows it all, with no scroll bar. */
+const PINNED_STILL = `(() => { const pinned = document.querySelector(".side-panel-pinned"); return pinned.scrollHeight <= pinned.clientHeight && pinned.offsetWidth === pinned.clientWidth; })()`;
 const BUTTON = `document.querySelector(".commit-button")`;
 
 // Not tried on Windows yet, so it does not run there.
@@ -87,5 +95,113 @@ describe.skipIf(browserPath === null || process.platform === "win32")("committin
 		await page.click(".commit-from-base button");
 		await page.until(`document.activeElement === ${BOX}`, "the message box took the keyboard");
 		expect(await page.evaluate<string>(`${STORE}.getState().changes.compared`)).toBe("uncommitted");
+	}, 30_000);
+
+	for (const side of ["right", "left"] as const) {
+		test(`with the panel on the ${side}, the box is above the files, grows to show 15 lines, and stops at 40% of the window past that`, async () => {
+			await page.evaluate(`${STORE}.savePreferences({ sidePanelSide: ${JSON.stringify(side)} })`);
+			await page.until(`document.querySelector(".side-panel-rail.at-${side}") !== null`, `the panel moved to the ${side}`);
+			// Pinned under the toolbar and above the files, which scroll on their own.
+			expect(await page.evaluate<boolean>(`(() => {
+				const pinned = document.querySelector(".changes-panel .side-panel-pinned");
+				return pinned.contains(${BOX}) && pinned.previousElementSibling.classList.contains("side-panel-toolbar") && pinned.nextElementSibling.classList.contains("changes-panel-body");
+			})()`)).toBe(true);
+			const small = await page.evaluate<Measured>(MEASURE);
+			await page.evaluate(`${BOX}.focus()`);
+			await page.type("One");
+			for (const word of ["Two", "Three", "Four", "Five"]) {
+				await page.press("Enter");
+				await page.type(word);
+			}
+			const typed = await page.evaluate<Measured>(MEASURE);
+			expect(typed.fits).toBe(true);
+			expect(typed.height).toBeGreaterThan(small.height);
+			// 15 lines show in full in a window 700 pixels tall, as docs/design.md says.
+			await page.resize(1400, 700);
+			await page.evaluate(setMessage(lines(15)));
+			const fifteen = await page.evaluate<Measured>(MEASURE);
+			expect(fifteen.fits).toBe(true);
+			expect(fifteen.height).toBeLessThan(fifteen.window * 0.4);
+			// Nor does the part it is pinned in scroll, or take a scroll bar, while the files have room.
+			expect(await page.evaluate<boolean>(PINNED_STILL)).toBe(true);
+			// Narrower, its lines wrap again and it grows to show them all.
+			await page.evaluate(setMessage(Array.from({ length: 4 }, () => "A long line that wraps into more lines when the panel is narrower than it is now").join("\n")));
+			const wide = await page.evaluate<Measured>(MEASURE);
+			await page.evaluate(`${STORE}.resizeChopsPanel(240)`);
+			await page.until(`${BOX}.offsetHeight > ${wide.height} && ${BOX}.scrollHeight <= ${BOX}.clientHeight + 1`, "the box grew as its lines wrapped");
+			await page.evaluate(`${STORE}.resizeChopsPanel(320)`);
+			await page.resize(1400, 900);
+			await page.evaluate(setMessage(lines(60)));
+			const long = await page.evaluate<Measured>(MEASURE);
+			expect(long.fits).toBe(false);
+			expect(Math.abs(long.height - long.window * 0.4)).toBeLessThanOrEqual(1);
+			// The files keep their room and stay usable, and the window never scrolls.
+			expect(await page.evaluate<boolean>(`(() => {
+				const body = document.querySelector(".changes-panel-body").getBoundingClientRect();
+				const file = document.querySelector(".change-file").getBoundingClientRect();
+				return body.height >= 72 && file.top >= body.top && file.bottom <= body.bottom;
+			})()`)).toBe(true);
+			expect(await page.evaluate<boolean>(`document.scrollingElement.scrollHeight <= window.innerHeight`)).toBe(true);
+			expect(await page.evaluate<boolean>(PINNED_STILL)).toBe(true);
+			await page.evaluate(setMessage(""));
+			expect((await page.evaluate<Measured>(MEASURE)).height).toBe(small.height);
+		}, 30_000);
+	}
+
+	test("in a short window the box stops at its limit, and the pinned part, not the window, scrolls", async () => {
+		await page.resize(1400, 480);
+		await page.evaluate(setMessage(lines(60)));
+		await page.evaluate(`${ENGINE}.failCommits(${JSON.stringify(lines(30))})`);
+		await page.click(".commit-button");
+		await page.until(`document.querySelector(".commit-box [role=alert]") !== null`, "the hook's output showed");
+		expect(await page.evaluate<boolean>(`document.querySelector(".changes-panel-body").getBoundingClientRect().height >= 72`)).toBe(true);
+		expect(await page.evaluate<boolean>(`document.scrollingElement.scrollHeight <= window.innerHeight`)).toBe(true);
+		expect(await page.evaluate<string>(`getComputedStyle(document.querySelector(".side-panel-pinned")).position`)).toBe("relative");
+	}, 30_000);
+
+	test("stretched by hand, the box keeps its size as text is typed and through Base, until it is emptied; a commit makes it small again", async () => {
+		const small = await page.evaluate<Measured>(MEASURE);
+		const grip = await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${BOX}.getBoundingClientRect(); return { x: Math.round(box.right - 3), y: Math.round(box.bottom - 3) }; })()`);
+		await page.dragTo(grip, { x: grip.x, y: grip.y + 120 });
+		await page.release();
+		await page.until(`${BOX}.offsetHeight > ${small.height + 100}`, "the box was stretched");
+		const stretched = (await page.evaluate<Measured>(MEASURE)).height;
+		await page.evaluate(`${BOX}.focus()`);
+		await page.type("Add the rules");
+		for (let n = 0; n < 3; n += 1) {
+			await page.press("Enter");
+			await page.type("More");
+		}
+		expect((await page.evaluate<Measured>(MEASURE)).height).toBe(stretched);
+		await page.evaluate(setMessage(lines(40)));
+		expect((await page.evaluate<Measured>(MEASURE)).height).toBe(stretched);
+		await page.evaluate(`${STORE}.compareChanges("base")`);
+		await page.until(`${BOX} === null`, "Base showed Commit…");
+		await page.evaluate(`${STORE}.compareChanges("uncommitted")`);
+		await page.until(`${BOX} !== null`, "the box came back");
+		expect((await page.evaluate<Measured>(MEASURE)).height).toBe(stretched);
+		// Emptied while Base shows, as by a commit that ends there, it lets go of the size too.
+		await page.evaluate(`${STORE}.compareChanges("base")`);
+		await page.until(`${BOX} === null`, "Base showed Commit…");
+		await page.evaluate(setMessage(""));
+		await page.evaluate(`${STORE}.compareChanges("uncommitted")`);
+		await page.until(`${BOX} !== null`, "the box came back");
+		expect((await page.evaluate<Measured>(MEASURE)).height).toBe(small.height);
+		await page.evaluate(setMessage(lines(20)));
+		expect((await page.evaluate<Measured>(MEASURE)).height).toBeGreaterThan(stretched);
+		await page.dragTo(await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${BOX}.getBoundingClientRect(); return { x: Math.round(box.right - 3), y: Math.round(box.bottom - 3) }; })()`), { x: grip.x, y: grip.y + 120 });
+		await page.release();
+		await page.until(`Math.abs(${BOX}.offsetHeight - ${stretched}) <= 2`, "the box was stretched again");
+		// Emptied, it lets go of the size, and grows with its text again.
+		await page.evaluate(setMessage(""));
+		expect((await page.evaluate<Measured>(MEASURE)).height).toBe(small.height);
+		await page.evaluate(setMessage(lines(8)));
+		expect(await page.evaluate<Measured>(MEASURE)).toMatchObject({ fits: true });
+		// A commit empties it, so it is small again after.
+		await page.dragTo(await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${BOX}.getBoundingClientRect(); return { x: Math.round(box.right - 3), y: Math.round(box.bottom - 3) }; })()`), { x: grip.x, y: grip.y + 200 });
+		await page.release();
+		await page.click(".commit-button");
+		await page.until(`document.querySelector(".commit-done") !== null`, "the commit showed");
+		expect((await page.evaluate<Measured>(MEASURE)).height).toBe(small.height);
 	}, 30_000);
 });

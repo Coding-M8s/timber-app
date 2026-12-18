@@ -15,7 +15,8 @@ import { useEdgeDrag } from "./edge-drag";
  * the chops, or the bots (see docs/architecture.md, "Side panel"), and its
  * shell, the frame every view draws in: a header with the view's title,
  * what it is about, at most two buttons of its own, and Close; an optional
- * toolbar; the body, the only part that scrolls; and an optional footer.
+ * toolbar; an optional part pinned above the body; the body, which scrolls;
+ * and an optional footer.
  * The rail at the window's edge shows, switches, and hides it
  * (./SidePanelRail.tsx). Each view keeps the panel's `id` and a `data-view`.
  *
@@ -217,6 +218,8 @@ export interface SidePanelShellProps {
 	closeLabel: string;
 	/** The row under the header: a mode switch, then a filter. */
 	toolbar?: ReactNode;
+	/** What sits pinned above the body, under the toolbar, such as Changes' commit box. It scrolls by itself only when the window leaves the body less than its smallest height. */
+	pinned?: ReactNode;
 	/** What sits pinned under the body. */
 	footer?: ReactNode;
 	/** What the panel holds outside its parts, such as a live region or a menu. */
@@ -262,7 +265,7 @@ function OverlayNote() {
  * rail, with a shadow and a line that says so; Escape, a press outside it,
  * Close, or its rail button hides it then.
  */
-export function SidePanelShell({ view, className, bodyClassName, titleId, context, actions, closeLabel, toolbar, footer, extra, children }: SidePanelShellProps) {
+export function SidePanelShell({ view, className, bodyClassName, titleId, context, actions, closeLabel, toolbar, pinned, footer, extra, children }: SidePanelShellProps) {
 	const store = useStore();
 	const { side, overlay } = useContext(SidePanelPlace);
 	useOverlayDismiss(store, overlay);
@@ -276,11 +279,21 @@ export function SidePanelShell({ view, className, bodyClassName, titleId, contex
 		<aside id={CHOPS_PANEL_ID} className={classes} data-view={view} aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
 			<SidePanelHead view={view} titleId={titleId} context={context} actions={actions} closeLabel={closeLabel} onClose={() => hideSidePanel(store)} />
 			{overlay && <OverlayNote />}
-			{toolbar && <div className="side-panel-toolbar">{toolbar}</div>}
-			<div className={["chops-panel-body", "side-panel-body", bodyClassName].filter(Boolean).join(" ")}>{children}</div>
-			{footer && <div className="side-panel-footer">{footer}</div>}
+			<SidePanelParts toolbar={toolbar} pinned={pinned} bodyClassName={bodyClassName} footer={footer}>{children}</SidePanelParts>
 			{extra}
 		</aside>
+	);
+}
+
+/** Under the header: the toolbar, the part pinned above the body, the body, and the footer, each only when the view has one. */
+function SidePanelParts({ toolbar, pinned, bodyClassName, footer, children }: { toolbar: ReactNode; pinned: ReactNode; bodyClassName: string | undefined; footer: ReactNode; children: ReactNode }) {
+	return (
+		<>
+			{toolbar && <div className="side-panel-toolbar">{toolbar}</div>}
+			{pinned && <div className="side-panel-pinned">{pinned}</div>}
+			<div className={["chops-panel-body", "side-panel-body", bodyClassName].filter(Boolean).join(" ")}>{children}</div>
+			{footer && <div className="side-panel-footer">{footer}</div>}
+		</>
 	);
 }
 

@@ -22,6 +22,7 @@ import { type ChangeRow, type ChangesListing, type WorktreeChangesLook, changeRo
 import type { AppStore } from "../store/store";
 import { StatusGlyph } from "./StatusGlyph";
 import { CommitBox, CommitFromBase } from "./CommitBox";
+import { useHandHeight } from "./fitted-message-box";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
 import { PanelEmpty, PanelError, PanelMenu } from "./SidePanelStates";
@@ -367,11 +368,15 @@ interface ChangesParts {
 	waits: boolean;
 }
 
-/** Base's Commit… asks for the message box, which takes the keyboard once Uncommitted shows. */
-function useCommitFocus() {
+/**
+ * What the commit box keeps while Base shows in its place: whether Base's
+ * Commit… asked for the message box, which takes the keyboard once
+ * Uncommitted shows, and the height the box was stretched to by hand.
+ */
+function useCommitFocus(message: string) {
 	const [wanted, setWanted] = useState(false);
 	const focused = useCallback(() => setWanted(false), []);
-	return { wanted, setWanted, focused };
+	return { wanted, setWanted, focused, hand: useHandHeight(message) };
 }
 
 function useChangesIds() {
@@ -424,7 +429,7 @@ function comparedLine({ store, repository, worktree, look }: ChangesParts) {
 function commitArea({ store, repository, worktree, commit, look }: ChangesParts) {
 	const { view, files } = look;
 	return look.commitShows && (view!.compared === "uncommitted"
-		? <CommitBox repository={repository} worktree={worktree} view={{ ...view!, files: files! }} focusWanted={commit.wanted} onFocused={commit.focused} />
+		? <CommitBox repository={repository} worktree={worktree} view={{ ...view!, files: files! }} focusWanted={commit.wanted} onFocused={commit.focused} hand={commit.hand} />
 		: (
 			<CommitFromBase
 				onChoose={() => {
@@ -602,7 +607,7 @@ function moreMenu({ store, repository, worktree, look }: ChangesParts) {
 	);
 }
 
-/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the base, the counts, and the files; and Review and the commit box at its foot. */
+/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and Review at its foot. */
 function WorktreeChanges({ repository, worktree, titleId }: { repository: Repository; worktree: Worktree; titleId: string }) {
 	const store = useStore();
 	const state = useAppState();
@@ -612,7 +617,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const listed = state.changes?.worktree === worktree.id && state.changes.files !== null;
 	const overList = useRefreshSpan(worktree.id, refreshing, listed).overList;
 	const list = useRef<HTMLDivElement>(null);
-	const commit = useCommitFocus();
+	const commit = useCommitFocus(state.commitMessages[worktree.id] ?? "");
 	const shell = { view: "changes", className: "changes-panel", bodyClassName: "changes-panel-body", titleId, context: worktreeLabel(worktree), closeLabel: CHANGES_CLOSE_LABEL } as const;
 
 	if (!worktree.pathExists) return <SidePanelShell {...shell}>{missingFolder()}</SidePanelShell>;
@@ -627,20 +632,17 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 		</>
 	);
 	const footer = (
-		<>
-			<ReviewSection
-				key={worktree.id}
-				worktree={worktree.id}
-				onGone={() => {
-					// The section goes back to its hint with its last note: the keyboard goes to the list.
-					setTimeout(() => (list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]') ?? document.getElementById(CHOPS_PANEL_ID))?.focus());
-				}}
-			/>
-			{commitArea(parts)}
-		</>
+		<ReviewSection
+			key={worktree.id}
+			worktree={worktree.id}
+			onGone={() => {
+				// The section goes back to its hint with its last note: the keyboard goes to the list.
+				setTimeout(() => (list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]') ?? document.getElementById(CHOPS_PANEL_ID))?.focus());
+			}}
+		/>
 	);
 	return (
-		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} footer={footer}>
+		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} footer={footer}>
 			<div className="changes">{changesFiles(parts)}</div>
 		</SidePanelShell>
 	);
@@ -648,7 +650,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 
 /**
  * The side panel's Changes view: what changed in the selected worktree,
- * with Stage, Unstage, Discard, and Commit in Uncommitted and the review of its notes at its foot. Choosing a file opens
+ * with Stage, Unstage, Discard, and the commit box above the files in Uncommitted, and the review of its notes at its foot. Choosing a file opens
  * its diff in a diff tab. The changes are read by `ChangesReader`.
  */
 export function ChangesList() {

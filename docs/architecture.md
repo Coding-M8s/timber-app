@@ -6873,9 +6873,10 @@ Comparing against a backup is a later step.
 - **In the window.** `src/mainview/components/ChangesList.tsx` draws the
   view in the side panel's shell (issue 757): Refresh and the ⋯ menu
   (`PanelMenu` in `SidePanelStates.tsx`) in the header, Compare with and
-  "Filter files" in the toolbar, the base, the counts with the total
+  "Filter files" in the toolbar, the commit box in the shell's pinned part
+  under the toolbar (issue 908), the base, the counts with the total
   lines, and the file list in the body, and the Review section (see
-  [review notes](#review-notes)) and the commit box in the footer. Each file shows its name, its folder, a
+  [review notes](#review-notes)) in the footer. Each file shows its name, its folder, a
   check when it is marked Viewed, its `+n -m`, and Git's letter (M, A, D,
   R, C, T, U, and ! for a conflict). The filter is `changeFilters` in the
   store, by worktree, and `filterFiles` in `src/mainview/changes-format.ts`
@@ -7276,9 +7277,19 @@ as untracked), or a folder entry such as an untracked nested repository
 
 ### Committing
 
-In Uncommitted, the top of the Changes view has a commit message box and
-Commit. Base has Commit… in its place, which switches to Uncommitted with the
-box focused.
+In Uncommitted, the top of the Changes view, above the files, has a commit
+message box and Commit. Base has Commit… in its place, which switches to
+Uncommitted with the box focused.
+
+- **Its size.** `useFittedMessageBox` (`src/mainview/components/fitted-message-box.ts`)
+  sets the box's height to its text's after every change of the message
+  and when the box gets wider or narrower, and `max-height: 40vh` in
+  `CommitBox.css` stops it. A grip drag is told apart by the inline
+  height: the browser writes its own there, and a ResizeObserver takes any
+  other than the last fitted one as the person's. That height is kept in
+  `WorktreeChanges` (`useHandHeight`, through `useCommitFocus`), so it
+  holds across Base and Uncommitted, and is let go when the message is
+  emptied, even while Base shows, as when a commit ends there.
 
 - **The capability.** `commitStaged` on the `Engine` contract,
   `{ repository, worktree, message, shown }`, answering `committed` with
@@ -8297,7 +8308,11 @@ wrote and never mentioned can be found.
   listens for the bots' and the workflows' keys on the window.
   `SidePanelShell` is every view's frame: header with the title, a quiet
   context (the worktree or repository), the view's actions, and Close;
-  then a toolbar, the scrolling body (`position: relative`), and a footer.
+  then a toolbar, a pinned part above the body (`position: relative`,
+  which keeps its height while the body and footer give way, and scrolls
+  only past the `max-height` its view gives it; Changes' commit box,
+  capped so the files keep 72 pixels and Review its heading), the scrolling body
+  (`position: relative`), and a footer.
   The preference `sidePanelSide` ("left" or "right", default "right")
   says where the panel and its rail go, independent of `sidebarSide`.
   `ReadyBody` in `App.tsx` draws `.window-body` with the rail at its edge

@@ -11,6 +11,7 @@ import type { AppStore } from "../store/store";
 import { GenerateButton, GenerationOutcome, SparkIcon } from "./GenerateText";
 import type { ChangesView, CommitRun } from "../store/state";
 import { type CommitBoxLook, commitBoxLook } from "./commit-box-parts";
+import { type HandHeight, useFittedMessageBox } from "./fitted-message-box";
 
 const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 
@@ -109,7 +110,7 @@ function commitProblem(problem: CommitRun["problem"]) {
 }
 
 /**
- * The top of the Changes view in Uncommitted: the commit message box and
+ * The top of the Changes view in Uncommitted, above the files: the commit message box and
  * Commit, which commits only what is staged (`git commit -F -`, shown in its
  * tooltip and while it runs). Ctrl+Enter, or Cmd+Enter on macOS, commits from
  * the box. Commit is disabled, with the reason beside it, while nothing is
@@ -123,14 +124,19 @@ function commitProblem(problem: CommitRun["problem"]) {
  * request's text and shows that in a dialog before anything is published:
  * the form itself is in the Pull request tab only.
  *
+ * The message box grows with its text, up to about 40% of the panel, and
+ * keeps a size set by hand until it is emptied (`useFittedMessageBox`);
+ * `hand` is that size, kept by the Changes view.
+ *
  * `focusWanted` gives the box the keyboard once, as Base's Commit… asks.
  */
-export function CommitBox({ repository, worktree, view, focusWanted, onFocused }: {
+export function CommitBox({ repository, worktree, view, focusWanted, onFocused, hand }: {
 	repository: Repository;
 	worktree: Worktree;
 	view: ChangesView & { files: readonly FileChange[] };
 	focusWanted: boolean;
 	onFocused: () => void;
+	hand: HandHeight;
 }) {
 	const store = useStore();
 	const state = useAppState();
@@ -138,6 +144,7 @@ export function CommitBox({ repository, worktree, view, focusWanted, onFocused }
 	const noteId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
 	const look = commitBoxLook(state, repository, worktree, view);
+	useFittedMessageBox(box, look.message, hand);
 
 	// Looked for once, so Generate knows which agents are there. Nothing starts.
 	const unknown = state.agentLocations === null;
