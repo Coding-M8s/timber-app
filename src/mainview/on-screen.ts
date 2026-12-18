@@ -85,3 +85,14 @@ export function workspaceShown(on: OnScreen): string | null {
 export function sessionShown(on: OnScreen): TerminalSession | null {
 	return on.kind === "session" ? on.session : null;
 }
+
+/**
+ * The selected worktree, while its Review tab draws: chosen, nothing covers
+ * it, and the worktree has a review with a round, as `visibleTabs` asks.
+ * Null otherwise, also while a Timber without `__app-review` is in use.
+ */
+export function reviewShown(state: OnScreenState & Pick<AppState, "reviewTabs" | "reviewUnsupported">): string | null {
+	const on = onScreen(state);
+	if (on.kind !== "worktree" || on.tab !== "review" || state.reviewUnsupported) return null;
+	return state.reviewTabs[on.worktree]?.record?.round != null ? on.worktree : null;
+}

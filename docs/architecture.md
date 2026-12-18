@@ -4285,7 +4285,16 @@ its Bitbucket pull requests.
   and the one after a fetch of the selected worktree's repository, review
   or not, run `timber __app-review sync` with no button, as a background
   fetch runs without one; it pushes decisions saved but not pushed, which
-  the sync bar names. A decision's answer takes a ticket, so a read
+  the sync bar names. So does the sync when the Review tab opens (issue
+  896): after every store update, `reviewShown` in `src/mainview/on-screen.ts`
+  names the worktree whose Review tab draws, and when that changes to a
+  worktree the store calls `reviewTabs.opened`, which syncs quietly unless
+  a sync of it runs or one succeeded less than `OPEN_SYNC_FRESH_MS` (30
+  seconds) ago. A `look` that follows `opened` waits for that running
+  sync instead of taking a newer ticket and dropping its answer, and a
+  dropped sync or a branch change clears the 30-second freshness window.
+  A click on the tab, the new-round chip, and another
+  worktree selected while the tab shows all reach it the same way. A decision's answer takes a ticket, so a read
   started before it is dropped. The login Timber names on a decision is kept in
   `Layout.reviewLogins` by repository. The words shown and the message
   sent come from `src/mainview/review-artifact-format.ts`; the panel is

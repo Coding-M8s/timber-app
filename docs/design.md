@@ -2468,9 +2468,19 @@ logins. The app never reads a tracker login and never signs in.
     in their tooltip before they run. A first look in a run reads the ref
     with no network and then syncs once when background fetching is on,
     and a fetch of the selected worktree's repository syncs it again,
-    with or without a review, so a round published since shows. These two
-    run with no button, as a background fetch does, and push any decision
-    the sync bar says is not pushed.
+    with or without a review, so a round published since shows. Opening
+    the Review tab syncs it too (issue 896), each time it opens: a click
+    on the tab, the new-round chip on a worktree's row, or another
+    worktree selected while the Review tab shows, with background fetching
+    on or off. The copy already read shows at once, and the tab updates
+    when the sync ends, keeping the scroll position, an older round being
+    read, and text being typed. A sync already running is used instead of
+    another, and the tab opened within 30 seconds of a sync that succeeded
+    does not sync again; Fetch always syncs when pressed. These run with
+    no button, as a background fetch does: the sync bar shows that one
+    runs, a failure such as being offline shows there with Retry and no
+    toast, the local copy stays, and they push any decision the sync bar
+    says is not pushed.
   - Findings: one raised card each, with a stripe by severity (red for
     blocking, amber for an issue, grey for a nit or a thought), the
     severity, `path:line`, the confidence and the agents, the title, the

@@ -166,6 +166,30 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		expect(await page.evaluate(`document.activeElement === ${QUESTION}.querySelector("textarea")`)).toBe(true);
 	}, 30_000);
 
+	test("the fetch that opening the tab starts (issue 896) keeps the scroll position and text being typed", async () => {
+		// A failed sync leaves nothing fresh, so the next opening fetches at once.
+		await page.evaluate(`${ENGINE}.failReviewPush(${JSON.stringify(REVIEWED)}, "offline")`);
+		await page.evaluate(`${STORE}.syncReview(${reviewedId})`);
+		await page.until(`${SYNC}?.classList.contains("failed")`, "the sync failed");
+		await page.evaluate(`${ENGINE}.failReviewPush(${JSON.stringify(REVIEWED)}, null)`);
+		const syncs = `${ENGINE}.reviewRuns().filter(run => run.action === "sync").length`;
+		const before = await page.evaluate<number>(syncs);
+		await page.click("#tab-workspace");
+		await page.evaluate(`${ENGINE}.holdReviewWrites(); ${ENGINE}.addReviewViewer(${JSON.stringify(REVIEWED)}, { login: "dee-ray", answers: { "offline-lookup": "Fail fast." } })`);
+		await page.click("#tab-review");
+		await page.until(`${SYNC}?.classList.contains("syncing")`, "the sync bar showed the fetch");
+		expect(await page.evaluate<number>(syncs)).toBe(before + 1);
+		await typeInto(`${QUESTION}.querySelector("textarea")`, "Halfway");
+		await page.evaluate(`${PANEL}.scrollTop = 120`);
+		const scrolled = await page.evaluate<number>(`${PANEL}.scrollTop`);
+		expect(scrolled).toBeGreaterThan(0);
+		await page.evaluate(`${ENGINE}.releaseReviewWrites()`);
+		await page.until(`[...${QUESTION}.querySelectorAll(".report-answers li")].some(item => item.textContent.includes("Fail fast."))`, "the fetch brought another answer");
+		expect(await page.evaluate(`${QUESTION}.querySelector("textarea").value`)).toBe("Halfway");
+		expect(await page.evaluate(`document.activeElement === ${QUESTION}.querySelector("textarea")`)).toBe(true);
+		expect(await page.evaluate<number>(`${PANEL}.scrollTop`)).toBe(scrolled);
+	}, 30_000);
+
 	test("a press inside the row on a spot that takes no focus, then a click away, saves the note", async () => {
 		await page.click(await choice("No test for a slow remote", "Other"));
 		await typeInto(`${CARD("No test for a slow remote")}.querySelector("textarea")`, "Use -x");

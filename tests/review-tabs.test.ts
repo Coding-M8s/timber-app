@@ -35,7 +35,7 @@ function heldEngine() {
 	};
 }
 
-function setUp() {
+function setUp(clock: () => number = () => 1_000) {
 	let state: AppState = initialState;
 	const toasts: string[] = [];
 	const logins: [string, string][] = [];
@@ -43,7 +43,7 @@ function setUp() {
 	const { engine, calls } = heldEngine();
 	const tabs = createReviewTabs({
 		engine: engine as never, state: () => state, update: patch => { state = { ...state, ...patch }; },
-		rememberLogin: (repository, login) => logins.push([repository, login]), showToast: text => toasts.push(text), now: () => 1_000,
+		rememberLogin: (repository, login) => logins.push([repository, login]), showToast: text => toasts.push(text), now: clock,
 		showTab: worktreeId => shown.push(worktreeId),
 	});
 	return { tabs, calls, toasts, logins, shown, state: () => state };
@@ -51,8 +51,8 @@ function setUp() {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
-async function looked(background = false) {
-	const set = setUp();
+async function looked(background = false, clock?: () => number) {
+	const set = setUp(clock);
 	const look = set.tabs.look(REPOSITORY, ID, WORKTREE, "feature/login", background);
 	await settle();
 	set.calls.shift()!.answer({ ok: true, record: found() });
@@ -294,5 +294,135 @@ describe("opening a review from a review link (issue 676)", () => {
 		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced", round: null, rounds: [], review: null } });
 		expect(await open).toBeNull();
 		expect(shown).toEqual([]);
+	});
+});
+
+describe("opening the Review tab fetches the review (issue 896)", () => {
+	test("syncs quietly with background fetching off: a failure shows on the sync bar, not as a toast, and the local copy stays", async () => {
+		const { tabs, calls, state, toasts } = await looked(false);
+		tabs.opened(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		expect(state().reviewTabs[ID]!.syncing).toBe(true);
+		calls.shift()!.answer({ ok: false, reason: "offline", message: "The remote could not be reached." });
+		await settle();
+		// The read again after a failed sync keeps the local copy.
+		calls.shift()?.answer({ ok: true, record: found() });
+		await settle();
+		expect(state().reviewTabs[ID]!.syncFailure).toBe("The remote could not be reached.");
+		expect(state().reviewTabs[ID]!.record).not.toBeNull();
+		expect(toasts).toEqual([]);
+	});
+
+	test("a sync already running is used, and one that succeeded less than 30 seconds ago is not run again", async () => {
+		let clock = 1_000;
+		const { tabs, calls } = await looked(false, () => clock);
+		tabs.opened(ID);
+		tabs.opened(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced" } });
+		await settle();
+		clock += 29_999;
+		tabs.opened(ID);
+		expect(calls).toEqual([]);
+		clock += 1;
+		tabs.opened(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+	});
+
+	test("after a failed sync, opening again fetches at once", async () => {
+		const { tabs, calls } = await looked(false);
+		tabs.opened(ID);
+		calls.shift()!.answer({ ok: false, reason: "offline", message: "The remote could not be reached." });
+		await settle();
+		calls.shift()?.answer({ ok: true, record: found() });
+		await settle();
+		tabs.opened(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+	});
+
+	test("the Fetch button is not held back by the 30 seconds", async () => {
+		const { tabs, calls } = await looked(false);
+		tabs.opened(ID);
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced" } });
+		await settle();
+		void tabs.sync(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+	});
+
+	test("a worktree with no tab is left alone", () => {
+		const { tabs, calls } = setUp();
+		tabs.opened(ID);
+		expect(calls).toEqual([]);
+	});
+
+	test("another branch, or detached HEAD and back, clears the 30 seconds", async () => {
+		let clock = 1_000;
+		const { tabs, calls } = await looked(false, () => clock);
+		tabs.opened(ID);
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced" } });
+		await settle();
+		clock += 5_000;
+		const other = tabs.look(REPOSITORY, ID, WORKTREE, "feature/other", false);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: found() });
+		await other;
+		tabs.opened(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced" } });
+		await settle();
+		clock += 5_000;
+		await tabs.look(REPOSITORY, ID, WORKTREE, null, false);
+		const back = tabs.look(REPOSITORY, ID, WORKTREE, "feature/other", false);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: found() });
+		await back;
+		tabs.opened(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+	});
+
+	test("a look that follows opening waits for the opening sync instead of dropping its answer", async () => {
+		const { tabs, calls, state } = await looked(false);
+		tabs.opened(ID);
+		const after = tabs.look(REPOSITORY, ID, WORKTREE, "feature/login", false);
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		calls.shift()!.answer({ ok: true, record: { ...twoRounds(), outcome: "synced" } });
+		await after;
+		expect(state().reviewTabs[ID]!.record!.round).toBe(2);
+		expect(state().reviewTabs[ID]!.syncing).toBe(false);
+	});
+
+	test("a sync whose answer was dropped does not start the 30 seconds", async () => {
+		let clock = 1_000;
+		const { tabs, calls } = await looked(false, () => clock);
+		const sync = tabs.sync(ID);
+		await settle();
+		const later = tabs.look(REPOSITORY, ID, WORKTREE, "feature/login", false);
+		await settle();
+		const [syncCall, readCall] = calls.splice(0);
+		readCall!.answer({ ok: true, record: found() });
+		await later;
+		syncCall!.answer({ ok: true, record: { ...found(), outcome: "synced" } });
+		await sync;
+		clock += 5_000;
+		tabs.opened(ID);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+	});
+});
+
+describe("the fetch opening the Review tab starts, as it ends (issue 896)", () => {
+	test("keeps an older round being read", async () => {
+		const { tabs, calls, state } = setUp();
+		const look = tabs.look(REPOSITORY, ID, WORKTREE, "feature/login", false);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: twoRounds() });
+		await look;
+		tabs.opened(ID);
+		const reading = tabs.showRound(ID, 1);
+		calls.shift()!.answer({ ok: true, record: { ...twoRounds(), outcome: "synced" } });
+		await reading;
+		await settle();
+		expect(state().reviewTabs[ID]!.round?.round).toBe(1);
+		expect(state().reviewTabs[ID]!.syncing).toBe(false);
 	});
 });
