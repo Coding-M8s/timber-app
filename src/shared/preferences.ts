@@ -109,6 +109,12 @@ export interface Preferences {
 	 */
 	copyOnSelectInFiles: boolean;
 	/**
+	 * Whether the Changes view shows the trial sections under its graph
+	 * (issue 836): Branches, Stashes, Remotes, and Repository, tried to learn
+	 * whether each earns a place. Off by default.
+	 */
+	changesTrialSections: boolean;
+	/**
 	 * The tags a worktree can have (issue 409), Work first: it is the default
 	 * and cannot be removed. Work and Review until a list is saved.
 	 */
@@ -391,6 +397,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	copyOnSelectInFiles: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	changesTrialSections: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,

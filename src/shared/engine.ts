@@ -31,6 +31,8 @@ import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult,
 import type { ShownFileNews, ShownFileWatch } from "./shown-files";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { LineBlameRequest, LineBlameResult } from "./line-blame";
+import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "./commit-history";
+import type { TrialSectionsRequest, TrialSectionsResult } from "./trial-sections";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { WorktreeHandoff } from "./handoff";
 import type { Layout } from "./layout";
@@ -1320,6 +1322,38 @@ export interface Engine {
 	 * cannot read the rest of the worktree. Read-only and safe to call again.
 	 */
 	readChangedFile(request: FileDiffRequest): Promise<ChangedFileTextResult>;
+	/**
+	 * One page of a worktree's history, for the Changes view's graph (issue
+	 * 836): `HISTORY_PAGE` commits with their parents, author, time, subject,
+	 * and refs, from HEAD, from every branch, remote branch, tag, and worktree,
+	 * or from one local branch. The first page answers the commits it started
+	 * from, and a later page given them goes on from the same history. A new
+	 * read of the same worktree stops the one before, which answers
+	 * `stopped`. Writes nothing; Git runs without optional locks. Safe to call
+	 * again.
+	 */
+	readCommitHistory(request: CommitHistoryRequest): Promise<CommitHistoryResult>;
+	/**
+	 * The whole message and the changed files of one commit of a listed
+	 * worktree's repository, against its first parent, with their lines added
+	 * and removed. Named only by its full hash. Writes nothing. Safe to call
+	 * again.
+	 */
+	readCommitFiles(request: CommitFilesRequest): Promise<CommitFilesResult>;
+	/**
+	 * One file's diff in a commit, against its first parent, for a commit's
+	 * diff tab. A binary file or a very large diff comes without its text, as
+	 * `readFileDiff` does. Writes nothing. Safe to call again.
+	 */
+	readCommitFileDiff(request: CommitFileDiffRequest): Promise<CommitFileDiffResult>;
+	/**
+	 * What the Changes view's trial sections show (issue 836): every local
+	 * branch with how it stands against its upstream and its commit's time,
+	 * the stashes, and the repository's branch, tag, and size counts with the
+	 * time of the last fetch. The remotes come from `listRemotes`. Writes
+	 * nothing. Safe to call again.
+	 */
+	readTrialSections(request: TrialSectionsRequest): Promise<TrialSectionsResult>;
 	/**
 	 * Stage files of the Uncommitted list: `git add -- <paths>`, which for a
 	 * conflicted file marks it resolved. Only files listed now as unstaged,

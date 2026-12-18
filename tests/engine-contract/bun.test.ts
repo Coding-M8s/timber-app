@@ -4,6 +4,7 @@ import { REAL_TIMBER_TIMEOUT_MS, realTimber } from "../support/timber";
 import { bunEngine } from "./engines";
 import { changesSuite } from "./suites/changes";
 import { conflictsSuite } from "./suites/conflicts";
+import { historySuite } from "./suites/history";
 import { repositorySuite } from "./suites/repositories";
 import { terminalSuite } from "./suites/terminals";
 
@@ -21,6 +22,7 @@ if (realTimber !== null) {
 	repositorySuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	conflictsSuite("main process's engine", bunEngine);
+	historySuite("main process's engine", bunEngine);
 	// A shell of its own, /bin/sh, as tests/editor-session.test.ts runs: not on Windows.
 	terminalSuite("main process's engine", bunEngine, { skip: windows });
 }

@@ -89,28 +89,35 @@ export function listedOnly<T>(record: Readonly<Record<string, T>>, listed: Reado
 }
 
 /**
- * The file and diff tabs after a change to the state: those of worktrees
- * that left the list are forgotten, and a worktree's shown tab that is gone
+ * The file, diff, and commits' diff tabs after a change to the state: those
+ * of worktrees that left the list are forgotten, and a worktree's shown tab that is gone
  * gives way to its chosen chip. Null when nothing needs to change.
  */
-export function settleTabs(state: Pick<AppState, "files" | "diffs" | "shownDocs" | "repositories">): Partial<Pick<AppState, "files" | "diffs" | "shownDocs">> | null {
-	const change: Partial<Pick<AppState, "files" | "diffs" | "shownDocs">> = forgetUnlisted(state);
+export function settleTabs(state: Pick<AppState, "files" | "diffs" | "commitDiffs" | "shownDocs" | "repositories">): Partial<Pick<AppState, "files" | "diffs" | "commitDiffs" | "shownDocs">> | null {
+	const change: Partial<Pick<AppState, "files" | "diffs" | "commitDiffs" | "shownDocs">> = forgetUnlisted(state);
 	const files = change.files ?? state.files;
 	const diffs = change.diffs ?? state.diffs;
-	const shown = Object.entries(state.shownDocs).filter(([worktree, id]) => (files[id]?.worktree ?? diffs[id]?.worktree) === worktree);
+	const commitDiffs = change.commitDiffs ?? state.commitDiffs;
+	const shown = Object.entries(state.shownDocs).filter(([worktree, id]) => (files[id]?.worktree ?? diffs[id]?.worktree ?? commitDiffs[id]?.worktree) === worktree);
 	if (shown.length !== Object.keys(state.shownDocs).length) change.shownDocs = Object.fromEntries(shown);
 	return Object.keys(change).length === 0 ? null : change;
 }
 
-/** The file and diff tabs without those of worktrees that left the list, each only when it changes. */
-export function forgetUnlisted(state: Pick<AppState, "files" | "diffs" | "repositories">): Partial<Pick<AppState, "files" | "diffs">> {
-	const change: Partial<Pick<AppState, "files" | "diffs">> = {};
-	if (Object.keys(state.files).length === 0 && Object.keys(state.diffs).length === 0) return change;
+/** The file, diff, and commits' diff tabs without those of worktrees that left the list, each only when it changes. */
+export function forgetUnlisted(state: Pick<AppState, "files" | "diffs" | "commitDiffs" | "repositories">): Partial<Pick<AppState, "files" | "diffs" | "commitDiffs">> {
+	const change: Partial<Pick<AppState, "files" | "diffs" | "commitDiffs">> = {};
+	if (Object.keys(state.files).length === 0 && Object.keys(state.diffs).length === 0 && Object.keys(state.commitDiffs).length === 0) return change;
 	const listed = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-	const files = Object.values(state.files).filter(view => listed.has(view.worktree));
-	const diffs = Object.values(state.diffs).filter(diff => listed.has(diff.worktree));
-	if (files.length !== Object.keys(state.files).length) change.files = Object.fromEntries(files.map(view => [view.id, view]));
-	if (diffs.length !== Object.keys(state.diffs).length) change.diffs = Object.fromEntries(diffs.map(diff => [diff.id, diff]));
+	const kept = <Tab extends { id: string; worktree: string }>(tabs: Readonly<Record<string, Tab>>): Record<string, Tab> | undefined => {
+		const left = Object.values(tabs).filter(tab => listed.has(tab.worktree));
+		return left.length === Object.keys(tabs).length ? undefined : Object.fromEntries(left.map(tab => [tab.id, tab]));
+	};
+	const files = kept(state.files);
+	const diffs = kept(state.diffs);
+	const commitDiffs = kept(state.commitDiffs);
+	if (files) change.files = files;
+	if (diffs) change.diffs = diffs;
+	if (commitDiffs) change.commitDiffs = commitDiffs;
 	return change;
 }
 

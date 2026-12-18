@@ -1,3 +1,4 @@
+import { TRIAL_SECTIONS_LABEL } from "./commit-graph-format";
 import { AGENT_REVIEWS_TEXT } from "./components/settings/agent-reviews-text";
 import { SIDE_PANEL_SIDE_LABEL } from "./side-panel-format";
 import { SIDE_PANEL_ORDER_LABEL } from "./rail-order";
@@ -69,6 +70,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: "Review text size", group: "Window" },
 		...inGroup("Plan limits", ["Where the limits show", "Usage colors", ...Object.values(PLAN_LIMITS_COLOR_LABELS)]),
 		...inGroup("Files", ["Show ignored files"]),
+		...inGroup("Changes", [TRIAL_SECTIONS_LABEL]),
 		...inGroup("Issues board", ["Show the new worktree after Start work"]),
 		...inGroup("Workspace", ["Copy text when it is selected", "Copy text when it is selected in file tabs"]),
 	],

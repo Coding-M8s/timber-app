@@ -1,0 +1,267 @@
+import {
+	type CommitFile, type CommitFileDiffResult, type CommitFilesResult, type CommitHistoryRequest, type CommitHistoryResult, type CommitRef, type CommitSummary,
+	HISTORY_PAGE, commitFileProblem, historyRequestProblem,
+} from "../../shared/commit-history";
+import type { Engine } from "../../shared/engine";
+import { isCommitHash, readDiffOutput } from "../../shared/file-changes";
+import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
+import type { Stash, TrialBranch, TrialSectionsResult } from "../../shared/trial-sections";
+
+/**
+ * The commit graph's history and the trial sections (issue 836), acted out
+ * over pretend commits. Each repository gets a sample history made from its
+ * worktrees unless a test gives one with `setHistory`: a long line of
+ * commits on the default branch, a branch from it for each linked worktree,
+ * a merged branch, a tag, and an incoming commit on the first worktree's
+ * remote branch, so every lane color and badge shows in the browser build.
+ */
+
+/** One pretend commit, newest first in its list. Its refs are by name; which branch is current depends on the worktree asking. */
+export interface MockCommit {
+	hash: string;
+	parents: string[];
+	author: string;
+	at: number;
+	subject: string;
+	message?: string;
+	branches?: string[];
+	remotes?: string[];
+	tags?: string[];
+	files?: CommitFile[];
+	/** Each file's patch as Git prints it, by path, in place of the made-up one. */
+	patches?: Record<string, string>;
+}
+
+export interface MockHistory {
+	/** Newest first: every commit after all of its children. */
+	commits: MockCommit[];
+	stashes?: Stash[];
+}
+
+export interface MockHistoryControls {
+	/** Replace a repository's pretend history, by the path of its primary checkout. */
+	setHistory(repository: string, history: MockHistory): void;
+	/** The history requests so far, oldest first. */
+	historyRequests(): CommitHistoryRequest[];
+}
+
+export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTrialSections">;
+
+type Listed = { ok: true; worktree: Worktree } | { ok: false; outcome: "not-listed" | "failed"; message: string };
+
+export interface MockHistoryDependencies {
+	/** The worktree asked about, with the same checks as the Changes view. */
+	listed(repository: string, worktree: string): Listed;
+	/** The repository of the app's list at this path. */
+	repository(path: string): Repository | undefined;
+	/** The branches the pretend Git knows, worktrees' and spare ones. */
+	branches(repository: Repository): BranchSuggestion[];
+	/** Now, for the sample's times. */
+	now?: () => number;
+}
+
+const HOUR = 60 * 60 * 1000;
+
+/** A made-up full hash, the same for the same text. */
+export function mockHash(text: string): string {
+	let hex = "";
+	let seed = 2166136261;
+	for (let round = 0; hex.length < 40; round++) {
+		for (const char of `${text}#${round}`) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;
+		hex += seed.toString(16).padStart(8, "0");
+	}
+	return hex.slice(0, 40);
+}
+
+const SUBJECTS = [
+	"Read the config once", "Show the base in the header", "Keep the filter for each worktree", "Fix the focus after a commit",
+	"Name the command before it runs", "List untracked files on their own", "Stop the spinner when the read fails", "Wrap long paths in the tooltip",
+	"Count the lines of an untracked file", "Remember the panel's side", "Close a diff tab with its file", "Speak the counts once",
+	"Refresh the row after a push", "Tidy the settings search", "Draw the merged name in purple", "Ask before discarding",
+];
+const AUTHORS = ["Ada Example", "Grace Example", "Rafal", "Sam"];
+const FILE_POOL = ["src/config.ts", "src/app.tsx", "src/list.ts", "docs/design.md", "tests/list.test.ts", "src/format.ts", "README.md"];
+
+/** A sample history for a repository, built from its worktrees and spare branches. */
+export function sampleHistory(repository: Repository, spare: readonly BranchSuggestion[], now: number): MockHistory {
+	const main = repository.worktrees.find(worktree => worktree.primary)?.branch ?? "main";
+	const commits: MockCommit[] = [];
+	const at = (hoursAgo: number) => now - hoursAgo * HOUR;
+	const line = Array.from({ length: 140 }, (_, index) => mockHash(`${repository.path} main ${index}`));
+	// Index 0 is the newest; each commit of the line has the next one as its parent.
+	const mainCommit = (index: number, extra: Partial<MockCommit> = {}): MockCommit => ({
+		hash: line[index]!, parents: index + 1 < line.length ? [line[index + 1]!] : [], author: AUTHORS[index % AUTHORS.length]!,
+		at: at(index * 5 + 1), subject: SUBJECTS[index % SUBJECTS.length]!, ...extra,
+	});
+	const byHash = new Map<string, MockCommit>();
+	for (let index = 0; index < line.length; index++) byHash.set(line[index]!, mainCommit(index));
+	byHash.get(line[0]!)!.branches = [main];
+	byHash.get(line[0]!)!.remotes = [`origin/${main}`];
+	byHash.get(line[24]!)!.tags = ["v0.3.0"];
+	// A branch merged into the default branch at index 12, made of two commits from index 18.
+	const merged = [mockHash(`${repository.path} merged 0`), mockHash(`${repository.path} merged 1`)];
+	byHash.set(merged[0]!, { hash: merged[0]!, parents: [merged[1]!], author: "Grace Example", at: at(12 * 5 + 3), subject: "Read pages of the list" });
+	byHash.set(merged[1]!, { hash: merged[1]!, parents: [line[18]!], author: "Grace Example", at: at(12 * 5 + 8), subject: "Add the list reader" });
+	byHash.get(line[12]!)!.parents.push(merged[0]!);
+	byHash.get(line[12]!)!.subject = "Merge branch 'feat/list-pages'";
+	const linked = repository.worktrees.filter(worktree => !worktree.primary && worktree.branch !== null);
+	for (const [order, worktree] of linked.entries()) {
+		const branch = worktree.branch!;
+		const fork = 3 + order * 4;
+		const count = 2 + (order % 3);
+		const hashes = Array.from({ length: count }, (_, index) => mockHash(`${repository.path} ${branch} ${index}`));
+		hashes.forEach((hash, index) => byHash.set(hash, {
+			hash, parents: [index + 1 < count ? hashes[index + 1]! : line[fork]!], author: AUTHORS[(order + index) % AUTHORS.length]!,
+			at: at(fork * 5 - 1 - (count - index) * 0.5), subject: `${SUBJECTS[(order * 3 + index + 5) % SUBJECTS.length]} (${branch})`,
+		}));
+		byHash.get(hashes[0]!)!.branches = [branch];
+		if (order === 0) {
+			// Pushed from elsewhere: one commit on the remote branch that the worktree does not have yet.
+			const incoming = mockHash(`${repository.path} ${branch} incoming`);
+			byHash.set(incoming, { hash: incoming, parents: [hashes[0]!], author: "Sam", at: at(0.2), subject: "Fix lint from the review", remotes: [`origin/${branch}`] });
+		} else if (count > 2) byHash.get(hashes[1]!)!.remotes = [`origin/${branch}`];
+	}
+	for (const [index, suggestion] of spare.filter(candidate => candidate.kind === "local").entries()) {
+		const commit = byHash.get(line[30 + index * 7]!);
+		if (commit) commit.branches = [...(commit.branches ?? []), suggestion.selector];
+	}
+	commits.push(...byHash.values());
+	commits.sort((one, other) => other.at - one.at);
+	return {
+		commits,
+		stashes: [
+			{ index: 0, message: `On ${main}: try the lanes as a canvas`, at: at(4) },
+			{ index: 1, message: `WIP on ${main}: ${line[2]!.slice(0, 7)} ${SUBJECTS[2]}`, at: at(50) },
+		],
+	};
+}
+
+/** A commit's refs as the worktree on `branch` sees them. */
+function refsOf(commit: MockCommit, branch: string | null, detachedHere: boolean): CommitRef[] {
+	return [
+		...(detachedHere ? [{ kind: "head" as const }] : []),
+		...(commit.branches ?? []).map(name => ({ kind: "branch" as const, name, current: name === branch })),
+		...(commit.remotes ?? []).map(name => ({ kind: "remote" as const, name })),
+		...(commit.tags ?? []).map(name => ({ kind: "tag" as const, name })),
+	];
+}
+
+/** Every commit reachable from `tips`, in the list's order. */
+function reachable(commits: readonly MockCommit[], tips: readonly string[]): MockCommit[] {
+	const byHash = new Map(commits.map(commit => [commit.hash, commit]));
+	const seen = new Set<string>();
+	const waiting = [...tips];
+	while (waiting.length > 0) {
+		const hash = waiting.pop()!;
+		if (seen.has(hash)) continue;
+		seen.add(hash);
+		waiting.push(...(byHash.get(hash)?.parents ?? []));
+	}
+	return commits.filter(commit => seen.has(commit.hash));
+}
+
+/** The files a commit changed: those a test gave, or some of the pool, picked by its hash. */
+function filesOf(commit: MockCommit): CommitFile[] {
+	if (commit.files) return commit.files;
+	const count = 1 + (parseInt(commit.hash.slice(0, 2), 16) % 4);
+	const start = parseInt(commit.hash.slice(2, 4), 16) % FILE_POOL.length;
+	return Array.from({ length: count }, (_, index) => FILE_POOL[(start + index) % FILE_POOL.length]!).map((path, index) => {
+		const kind = commit.parents.length === 0 ? "added" : index === 1 && count > 2 ? "added" : "modified";
+		const seed = parseInt(commit.hash.slice(4 + index * 2, 6 + index * 2), 16);
+		return { kind, path, previousPath: null, added: 1 + (seed % 40), removed: kind === "added" ? 0 : seed % 9 };
+	});
+}
+
+/** A small patch for one file of a commit, as Git would print it. */
+function patchOf(file: Pick<CommitFile, "kind" | "path">, subject: string): string {
+	const header = `diff --git a/${file.path} b/${file.path}\n`;
+	if (file.kind === "added") return `${header}new file mode 100644\n--- /dev/null\n+++ b/${file.path}\n@@ -0,0 +1,2 @@\n+// ${subject}\n+export const ready = true;\n`;
+	if (file.kind === "deleted") return `${header}deleted file mode 100644\n--- a/${file.path}\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const ready = false;\n`;
+	return `${header}--- a/${file.path}\n+++ b/${file.path}\n@@ -1,3 +1,4 @@\n // ${file.path}\n-export const ready = false;\n+// ${subject}\n+export const ready = true;\n export default ready;\n`;
+}
+
+export function createMockHistory({ listed, repository, branches, now = Date.now }: MockHistoryDependencies): MockHistoryCapabilities & MockHistoryControls {
+	const histories = new Map<string, MockHistory>();
+	const asked: CommitHistoryRequest[] = [];
+
+	const historyOf = (path: string): MockHistory => {
+		const known = histories.get(path);
+		if (known) return known;
+		const listedRepository = repository(path);
+		const made = listedRepository ? sampleHistory(listedRepository, branches(listedRepository), now()) : { commits: [] };
+		histories.set(path, made);
+		return made;
+	};
+
+	/** The commit the worktree's HEAD is on: its branch's, or the default branch's tip for a detached one. */
+	const headOf = (history: MockHistory, worktree: Worktree): MockCommit | undefined =>
+		history.commits.find(commit => worktree.branch !== null && commit.branches?.includes(worktree.branch)) ?? (worktree.head === null ? undefined : history.commits.find(commit => commit.hash === worktree.head));
+
+	function firstTips(history: MockHistory, request: CommitHistoryRequest, worktree: Worktree): string[] {
+		if (request.scope === "ref") return history.commits.filter(commit => commit.branches?.includes(request.ref ?? "")).map(commit => commit.hash).slice(0, 1);
+		const head = headOf(history, worktree);
+		if (request.scope === "branch") return head ? [head.hash] : [];
+		const refs = history.commits.filter(commit => (commit.branches?.length ?? 0) + (commit.remotes?.length ?? 0) + (commit.tags?.length ?? 0) > 0);
+		return [...new Set([...(head ? [head.hash] : []), ...refs.map(commit => commit.hash)])];
+	}
+
+	return {
+		setHistory(path, history) {
+			histories.set(path, structuredClone(history));
+		},
+		historyRequests: () => structuredClone(asked),
+		async readCommitHistory(request) {
+			asked.push(structuredClone(request));
+			const problem = historyRequestProblem(request);
+			if (problem !== null) return { outcome: "failed", message: `${problem} The history was not read.` };
+			const found = listed(request.repository, request.worktree);
+			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitHistoryResult;
+			const history = historyOf(request.repository);
+			const tips = request.tips ?? firstTips(history, request, found.worktree);
+			if (tips.length === 0) return { outcome: "empty" };
+			const head = headOf(history, found.worktree);
+			const walked = reachable(history.commits, tips);
+			const page = walked.slice(request.skip, request.skip + HISTORY_PAGE).map((commit): CommitSummary => ({
+				hash: commit.hash, parents: [...commit.parents], author: commit.author, at: commit.at, subject: commit.subject,
+				refs: refsOf(commit, found.worktree.branch, found.worktree.branch === null && commit === head),
+			}));
+			return { outcome: "read", commits: page, more: walked.length > request.skip + HISTORY_PAGE, tips: [...tips] };
+		},
+		async readCommitFiles(request) {
+			if (!isCommitHash(request.commit)) return { outcome: "failed", message: "That is not a commit's full hash. Its files were not read." };
+			const found = listed(request.repository, request.worktree);
+			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitFilesResult;
+			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
+			if (!commit) return { outcome: "failed", message: `fatal: bad object ${request.commit}` };
+			return { outcome: "read", message: commit.message ?? commit.subject, files: structuredClone(filesOf(commit)), more: false };
+		},
+		async readCommitFileDiff(request) {
+			const problem = isCommitHash(request.commit) ? commitFileProblem(request.file) : "That is not a commit's full hash.";
+			if (problem !== null) return { outcome: "failed", message: `${problem} The diff was not read.` };
+			const found = listed(request.repository, request.worktree);
+			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitFileDiffResult;
+			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
+			const file = commit && filesOf(commit).find(candidate => candidate.path === request.file.path);
+			if (!commit || !file) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
+			return { outcome: "read", file: null, diff: readDiffOutput(commit.patches?.[file.path] ?? patchOf(file, commit.subject), false) };
+		},
+		async readTrialSections(request) {
+			const found = listed(request.repository, request.worktree);
+			if (!found.ok) return { outcome: found.outcome, message: found.message } as TrialSectionsResult;
+			const listedRepository = repository(request.repository);
+			const history = historyOf(request.repository);
+			const known = listedRepository ? branches(listedRepository) : [];
+			const local = known.filter(branch => branch.kind === "local").map(branch => branch.selector);
+			const syncOf = (name: string) => listedRepository?.worktrees.find(worktree => worktree.branch === name)?.sync ?? null;
+			const tipAt = (name: string) => history.commits.find(commit => commit.branches?.includes(name))?.at ?? now();
+			const trial: TrialBranch[] = local.map(name => ({ name, sync: syncOf(name), at: tipAt(name) })).sort((one, other) => other.at - one.at);
+			const remoteBranches = known.filter(branch => branch.kind === "remote").length;
+			return {
+				outcome: "read",
+				branches: trial,
+				stashes: structuredClone(history.stashes ?? []),
+				counts: { localBranches: local.length, remoteBranches, tags: history.commits.reduce((sum, commit) => sum + (commit.tags?.length ?? 0), 0), sizeKib: 18_432, fetchedAt: now() - 6 * 60_000 },
+			};
+		},
+	};
+}

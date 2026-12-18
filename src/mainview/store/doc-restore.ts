@@ -11,7 +11,7 @@ import { type AppState, type DiffTab, type FileView, fileTabsOf } from "./state"
 /** What opening the kept file and diff tabs of the saved worktrees changes. */
 export interface DocsRestored {
 	/** The file and diff tabs with those opened, and the one each worktree shows when a file or diff tab showed there. */
-	patch: Partial<Pick<AppState, "files" | "diffs" | "shownDocs">>;
+	patch: Partial<Pick<AppState, "files" | "diffs" | "commitDiffs" | "shownDocs">>;
 	/** The id of the tab a kept tab of a worktree's layout stands for now, or null when it did not open. */
 	idOf(worktree: string, doc: DocRef): string | null;
 	/** The file tabs opened, to read, in job order: the selected worktree's first. */
@@ -31,7 +31,7 @@ export function keptFileTarget(worktree: Pick<Worktree, "path" | "canonicalPath"
 	return complete === null ? null : { path: complete, outside: true };
 }
 
-type DocsState = Pick<AppState, "repositories" | "files" | "diffs" | "shownDocs" | "shownSessions">;
+type DocsState = Pick<AppState, "repositories" | "files" | "diffs" | "commitDiffs" | "shownDocs" | "shownSessions">;
 
 /** The file and diff tabs as they are being opened, and the file tabs opened so far. */
 interface Opening {

@@ -141,7 +141,7 @@ describe("what closing a chip shows next", () => {
 });
 
 describe("a chip's tiling menu entries", () => {
-	const store = () => ({ getState: () => ({ files: {}, diffs: {} }), showSession: mock(() => {}), closeTerminal: mock(() => Promise.resolve()) });
+	const store = () => ({ getState: () => ({ files: {}, diffs: {}, commitDiffs: {} }), showSession: mock(() => {}), closeTerminal: mock(() => Promise.resolve()) });
 	const run = (name: string, session: string, shownId = "a") => {
 		const s = store();
 		const onRename = mock(() => {});

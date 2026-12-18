@@ -59,6 +59,7 @@ import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
 import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
+import { type MockHistoryControls, createMockHistory } from "./mock-history";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
 import { type MockSampleAgent, type SampleTerminals, startSampleAgents } from "./mock-sample-agents";
@@ -499,7 +500,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls {
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -1560,6 +1561,15 @@ export function createMockEngine(
 	const branchLists = new Map<string, BranchSuggestion[] | null>();
 	const listedBranches = (repository: Repository) =>
 		branchLists.has(repository.path) ? branchLists.get(repository.path)! : branchesOf(repository, options.spareBranches ?? sampleSpareBranches);
+	// The commit graph and its trial sections (issue 836), over pretend commits made from each repository's worktrees.
+	const mockHistory = createMockHistory({
+		listed: (repository, worktree) => {
+			const found = listedForChanges(repository, worktree);
+			return found.ok ? found : { ...found, message: found.message.replace("No changes were read.", "The history was not read.") };
+		},
+		repository: path => current.find(candidate => candidate.path === path),
+		branches: repository => listedBranches(repository) ?? [],
+	});
 	const { commandMilliseconds = 0 } = options;
 	// As the main process does: only with a usable Timber, and only in a repository from the list.
 	const command = async (path: string, act: (repository: Repository) => { result: WorktreeCommandResult; created: Worktree | null; replaced?: Worktree }): Promise<WorktreeCommandResult> => {
@@ -2267,6 +2277,7 @@ export function createMockEngine(
 			return mockLineBlame.blame(request, tracked && read.outcome === "read" && read.content.kind === "text" ? read.content.text : null);
 		},
 		...mockLineBlame.controls,
+		...mockHistory,
 		stopWorktreeTextSearch() {
 			textSearchStops++;
 		},

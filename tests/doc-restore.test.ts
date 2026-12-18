@@ -19,7 +19,7 @@ const counter = () => {
 	return () => `doc-${++n}`;
 };
 const job = (panes: RestoreJob["panes"]): RestoreJob => ({ repository: REPOSITORY.path, worktreeId: FEATURE.id, path: FEATURE.path, shown: 0, sessions: [], ...(panes ? { panes } : {}) });
-const empty = { repositories: sampleRepositories, files: {}, diffs: {}, shownDocs: {}, shownSessions: {} };
+const empty = { repositories: sampleRepositories, files: {}, diffs: {}, commitDiffs: {}, shownDocs: {}, shownSessions: {} };
 
 describe("where a kept file tab opens", () => {
 	test("a path in the worktree opens there, and one outside it by its complete path", () => {
@@ -77,7 +77,7 @@ describe("a saved worktree whose kept tabs did not come back", () => {
 		const tasks: (() => void)[] = [];
 		const saves = createPaneSaves({
 			engine: { reportPanes: async (worktree, panes) => void reports.push([worktree, panes]) },
-			state: () => ({ terminals: [], savedChips: [], settledChips: [], shownSessions: {}, files: {}, diffs: {}, shownDocs: {} }),
+			state: () => ({ terminals: [], savedChips: [], settledChips: [], shownSessions: {}, files: {}, diffs: {}, commitDiffs: {}, shownDocs: {} }),
 			schedule: task => (tasks.push(task), () => undefined),
 		});
 		saves.restore([job({ tree: { tabs: [{ file: "../out.txt" }], active: { file: "../out.txt" } } })], () => null);

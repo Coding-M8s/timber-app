@@ -150,8 +150,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("searching
 	}, 30_000);
 
 	test("the bar opens with the text selected in the diff", async () => {
-		// Once the code is colored, so the line is not drawn again under the selection.
+		// Once the code is colored and the diff has stopped changing, so the line is not drawn again under the selection.
 		await page.until(`document.querySelector(".diff-line.added .diff-text > span") !== null`, "the code was colored");
+		await page.evaluate(`(() => {
+			window.diffChanged = performance.now();
+			new MutationObserver(() => (window.diffChanged = performance.now())).observe(document.querySelector(".diff-body"), { subtree: true, childList: true, characterData: true });
+		})()`);
+		await page.until(`performance.now() - window.diffChanged > 200`, "the diff stopped changing");
 		await page.evaluate(`(() => {
 			const text = [...document.querySelectorAll(".diff-line.added .diff-text")][0];
 			const range = document.createRange();

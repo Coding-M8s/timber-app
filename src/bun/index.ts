@@ -50,6 +50,8 @@ import type { CreatePullRequestRequest } from "../shared/timber-pr";
 import type { SyncActionRequest } from "../shared/sync-actions";
 import { createWorktreeFileList } from "./worktree-file-list";
 import { createLineBlame } from "./line-blame";
+import { createCommitHistory } from "./commit-history";
+import { createTrialSections } from "./trial-sections";
 import { createWorktreeTextSearch } from "./worktree-text-search";
 import { createPorts } from "./ports";
 import { createWorktreePaths } from "./worktree-paths";
@@ -571,6 +573,13 @@ const phoneTextSearch = createWorktreeTextSearch({
 const lineBlame = createLineBlame({
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 });
+// The Changes view's commit graph and its trial sections (issue 836), from read-only Git with the last listing, as the changes are read.
+const commitHistory = createCommitHistory({
+	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+});
+const trialSections = createTrialSections({
+	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+});
 // Personal chops come from the saved preferences only; the repository's are read from its main checkout's file on every request.
 // A chop's text comes from that read only, never from the window; a repository chop runs once its text is approved (see ./chops.ts).
 const chopApprovals = createSavedChopApprovals(settings);
@@ -905,7 +914,7 @@ const terminals = createTerminalSessions({
 	},
 });
 // The requests answered from these parts alone, as the engine contract suites check them (see ./engine-core.ts).
-const core = createEngineCore({ repositories, fileChanges, terminals });
+const core = createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections });
 // An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
 // No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
 const typedWatch = createTypedWatch({
@@ -1264,6 +1273,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readFileDiff: ([request]) => fileChanges.diff(request),
 			// The text of a file of that list, for the unchanged lines of its diff, never any other file (see ./changed-file.ts).
 			readChangedFile: ([request]) => fileChanges.readChangedFile(request),
+			readCommitHistory: ([request]) => core.readCommitHistory(request),
+			readCommitFiles: ([request]) => core.readCommitFiles(request),
+			readCommitFileDiff: ([request]) => core.readCommitFileDiff(request),
+			readTrialSections: ([request]) => core.readTrialSections(request),
 			// The app's own index writes, only with paths from the status read again (see ./file-changes.ts and ./git-writes.ts).
 			stageFiles: ([request]) => core.stageFiles(request),
 			unstageFiles: ([request]) => core.unstageFiles(request),

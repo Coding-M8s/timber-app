@@ -22,6 +22,8 @@ import type { BotWorktree } from "../../shared/bots";
 import type { BotsView } from "./bots-state";
 import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
+import type { CommitFile, CommitFileDiffResult, CommitSummary, HistoryScope } from "../../shared/commit-history";
+import type { TrialSection } from "../../shared/trial-sections";
 import type { GenerateKind, GeneratedText, WorktreePart } from "../../shared/generate-text";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import type { ListedFile } from "../../shared/worktree-file-list";
@@ -299,6 +301,46 @@ export const viewedKey = (comparison: Comparison, file: FileChangeTarget) => `${
 /** Whether a listed file is marked Viewed in its worktree, and has not changed since. */
 export function fileViewed(state: Pick<AppState, "viewed">, worktree: string, comparison: Comparison | null, file: FileChange): boolean {
 	return comparison !== null && state.viewed[worktree]?.[viewedKey(comparison, file)] === file.version;
+}
+
+/**
+ * A commit's diff tab (issue 836): one file of a commit chosen in the
+ * Changes view's graph, against the commit's first parent. Read-only, and
+ * apart from the Changes list's diff tabs, which follow the list.
+ */
+export interface CommitDiffTab {
+	/** The tab's id, such as `doc-3`, shared with file and diff tabs. */
+	id: string;
+	/** The worktree's identity (`Worktree.id`). */
+	worktree: string;
+	/** The commit, as its row showed it. */
+	commit: Pick<CommitSummary, "hash" | "subject">;
+	/** Every file of the commit, for Previous file and Next file. */
+	files: readonly CommitFile[];
+	/** The file it shows. */
+	file: CommitFile;
+	/** A preview tab, as for `FileView.preview`. */
+	preview: boolean;
+	/** The diff, or null while it is read. */
+	diff: CommitFileDiffResult | null;
+}
+
+/** Where the Changes view's graph reads from, for one worktree (issue 836). */
+export interface GraphChoice {
+	scope: HistoryScope;
+	/** The local branch, for "ref". */
+	ref: string | null;
+}
+
+/** A part of the Changes view that folds: the graph or a trial section. */
+export type FoldingSection = "graph" | TrialSection;
+
+/** Where each worktree's graph reads from before one is chosen: the worktree's own branch. */
+export const BRANCH_GRAPH: GraphChoice = { scope: "branch", ref: null };
+
+/** Whether a part of the Changes view shows only its heading: the graph starts open, and the trial sections folded, so they read nothing until opened. */
+export function sectionFolded(state: Pick<AppState, "foldedSections">, section: FoldingSection): boolean {
+	return state.foldedSections[section] ?? section !== "graph";
 }
 
 /** A diff tab of a worktree's panes (issue 746): the changed file whose diff it shows. */
@@ -935,6 +977,12 @@ export interface AppState {
 	 * their worktree leaves the list.
 	 */
 	diffs: Readonly<Record<string, DiffTab>>;
+	/** The commits' diff tabs of every worktree, by tab id (issue 836). Kept in the window only, never saved. */
+	commitDiffs: Readonly<Record<string, CommitDiffTab>>;
+	/** Where each worktree's graph reads from, by its identity; "This branch" when it has none. Kept while the window is open. */
+	graphChoices: Readonly<Record<string, GraphChoice>>;
+	/** The parts of the Changes view folded to their heading or not, for every worktree; `sectionFolded` says it with the defaults. Kept while the window is open. */
+	foldedSections: Readonly<Partial<Record<FoldingSection, boolean>>>;
 	/**
 	 * The changed files marked Viewed in each worktree, by its identity: each
 	 * by `viewedKey`, with the version the file had when it was marked. A file
@@ -1203,6 +1251,9 @@ export const initialState: AppState = {
 	tab: "workspace",
 	changes: null,
 	diffs: {},
+	commitDiffs: {},
+	graphChoices: {},
+	foldedSections: {},
 	viewed: {},
 	changeFilters: {},
 	commitMessages: {},
@@ -1332,24 +1383,27 @@ export function workflowsPanelShown(state: AppState): boolean {
 }
 
 /** A file or diff tab of a worktree's panes (issue 746). */
-export type DocTab = { kind: "file"; view: FileView } | { kind: "diff"; diff: DiffTab };
+export type DocTab = { kind: "file"; view: FileView } | { kind: "diff"; diff: DiffTab } | { kind: "commit"; diff: CommitDiffTab };
 
 /** The id of a file or diff tab. */
 export const docId = (doc: DocTab): string => (doc.kind === "file" ? doc.view.id : doc.diff.id);
 
 /** A file or diff tab by its id, or null. */
-export function docById(state: Pick<AppState, "files" | "diffs">, id: string): DocTab | null {
+export function docById(state: Pick<AppState, "files" | "diffs" | "commitDiffs">, id: string): DocTab | null {
 	const view = state.files[id];
 	if (view) return { kind: "file", view };
 	const diff = state.diffs[id];
-	return diff ? { kind: "diff", diff } : null;
+	if (diff) return { kind: "diff", diff };
+	const commit = state.commitDiffs[id];
+	return commit ? { kind: "commit", diff: commit } : null;
 }
 
 /** The file and diff tabs of a worktree, in the order they opened. */
-export function docsOf(state: Pick<AppState, "files" | "diffs">, worktreeId: string): DocTab[] {
+export function docsOf(state: Pick<AppState, "files" | "diffs" | "commitDiffs">, worktreeId: string): DocTab[] {
 	const docs: DocTab[] = [
 		...Object.values(state.files).filter(view => view.worktree === worktreeId).map(view => ({ kind: "file" as const, view })),
 		...Object.values(state.diffs).filter(diff => diff.worktree === worktreeId).map(diff => ({ kind: "diff" as const, diff })),
+		...Object.values(state.commitDiffs).filter(diff => diff.worktree === worktreeId).map(diff => ({ kind: "commit" as const, diff })),
 	];
 	return docs.sort((a, b) => docOrder(docId(a)) - docOrder(docId(b)));
 }
@@ -1363,7 +1417,7 @@ export function fileTabsOf(state: Pick<AppState, "files">, worktreeId: string): 
 }
 
 /** The file or diff tab that shows in a worktree's Workspace tab, or null when its chosen chip does. */
-export function shownDoc(state: Pick<AppState, "files" | "diffs" | "shownDocs">, worktreeId: string): DocTab | null {
+export function shownDoc(state: Pick<AppState, "files" | "diffs" | "commitDiffs" | "shownDocs">, worktreeId: string): DocTab | null {
 	const id = state.shownDocs[worktreeId];
 	return id === undefined ? null : docById(state, id);
 }

@@ -51,7 +51,8 @@ function FileStepShortcut({ onStep }: { onStep: (by: 1 | -1) => void }) {
 	return null;
 }
 
-function StepIcon({ up }: { up: boolean }) {
+/** The arrow of Previous file (up) and Next file. */
+export function StepIcon({ up }: { up: boolean }) {
 	return (
 		<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 			<path d={up ? "m18 15-6-6-6 6" : "m6 9 6 6 6-6"} />

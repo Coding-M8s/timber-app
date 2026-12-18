@@ -2,6 +2,7 @@
 import { useId, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import { diffTabLabel, diffTabTitle } from "../changes-panel-format";
+import { commitDiffTabTitle } from "../commit-graph-format";
 import { fileTabLabel, fileTabTitle, hasUnsavedEdits } from "../file-view-format";
 import { iconFor } from "../file-icons";
 import { useStore } from "../store/react";
@@ -13,6 +14,7 @@ import { currentAppearance } from "../theme-apply";
 import { beginDrag } from "../tiling/drag";
 import { isPinned, tabClick } from "../tiling/layout-state";
 import { tabMenuItems } from "../tiling/menus";
+import { CommitDiffTab } from "./CommitDiffTab";
 import { DiffTab } from "./DiffTab";
 import { FileIcon } from "./FileIcon";
 import { FileViewer } from "./FileViewer";
@@ -21,6 +23,7 @@ import { WorktreeMenu } from "./WorktreeMenu";
 /** Closes a file or diff tab. A file with unsaved edits asks first (Save, Discard, Keep editing). */
 export function closeDoc(store: AppStore, doc: DocTab): void {
 	if (doc.kind === "file") store.closeFile(doc.view.id);
+	else if (doc.kind === "commit") store.closeCommitDiff(doc.diff.id);
 	else store.closeDiff(doc.diff.id);
 }
 
@@ -30,6 +33,7 @@ export function docChipLook(doc: DocTab): { name: string; title: string; preview
 		const { view } = doc;
 		return { name: fileTabLabel(view), title: fileTabTitle(view), preview: view.preview, unsaved: hasUnsavedEdits(view), diff: false };
 	}
+	if (doc.kind === "commit") return { name: diffTabLabel(doc.diff.file), title: commitDiffTabTitle(doc.diff), preview: doc.diff.preview, unsaved: false, diff: true };
 	return { name: diffTabLabel(doc.diff.file), title: diffTabTitle(doc.diff.file), preview: doc.diff.preview, unsaved: false, diff: true };
 }
 
@@ -130,7 +134,9 @@ export function DocPane({ doc, repository, worktree }: { doc: DocTab; repository
 			{doc.kind === "file"
 				// A preview tab that shows another file is a new viewer, from that file.
 				? <FileViewer key={`${id} ${doc.view.path}`} repository={repository.path} worktree={worktree} view={doc.view} />
-				: <DiffTab key={id} repository={repository} worktree={worktree} tab={doc.diff} />}
+				: doc.kind === "commit"
+					? <CommitDiffTab key={id} repository={repository} worktree={worktree} tab={doc.diff} />
+					: <DiffTab key={id} repository={repository} worktree={worktree} tab={doc.diff} />}
 		</section>
 	);
 }

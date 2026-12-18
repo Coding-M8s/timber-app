@@ -66,6 +66,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an issue'
 	 * ends where its last part does. A card out of view stays at its first height, so only those in view count.
 	 */
 	async function boardDrawn() {
+		// The Changes view's commit graph reads its first page as the window opens (issue 836): wait it out,
+		// so its drawing does not land between the cards' measure and the click.
+		await page.until(`document.querySelector('.graph-scroll[aria-busy="true"]') == null`, "the commit graph was read");
 		await page.evaluate(`${MANY}.querySelector(".label-chip-more").scrollIntoView({ block: "nearest" })`);
 		await page.until(`[...${BOARD}.querySelectorAll(".issue-card")].every(card => {
 			const box = card.getBoundingClientRect();

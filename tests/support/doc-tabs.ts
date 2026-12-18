@@ -1,7 +1,7 @@
 // Finding a worktree's file and diff tabs in the state, for tests (issue 746): the one that shows, else the last opened.
 import { type AppState, type DiffTab, type FileView, docsOf } from "../../src/mainview/store/state";
 
-type Tabs = Pick<AppState, "files" | "diffs" | "shownDocs">;
+type Tabs = Pick<AppState, "files" | "diffs" | "commitDiffs" | "shownDocs">;
 
 function pick<T extends { id: string }>(state: Tabs, worktree: string, kind: "file" | "diff"): T | undefined {
 	const tabs = docsOf(state, worktree).flatMap(doc => (doc.kind === kind ? [(doc.kind === "file" ? doc.view : doc.diff) as unknown as T] : []));

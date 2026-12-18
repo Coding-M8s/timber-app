@@ -303,7 +303,7 @@
  */
 .changes-panel .side-panel-footer .review-panel {
 	flex: 0 1 auto;
-	min-height: 0;
+	min-height: 36px;
 	max-height: none;
 	overflow: hidden;
 	display: flex;

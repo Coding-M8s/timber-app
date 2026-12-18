@@ -1,0 +1,122 @@
+import { describe, expect, test } from "bun:test";
+import { HISTORY_PAGE } from "../src/shared/commit-history";
+import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { BRANCH_GRAPH, docsOf, sectionFolded, shownDoc } from "../src/mainview/store/state";
+import { createAppStore } from "../src/mainview/store/store";
+
+const settle = () => Bun.sleep(0);
+const REPOSITORY = sampleRepositories[0]!;
+const FEATURE = REPOSITORY.worktrees[1]!;
+
+async function started() {
+	const engine = createMockEngine();
+	const store = createAppStore(engine, () => () => {});
+	store.start();
+	await settle();
+	store.select(FEATURE.id);
+	return { engine, store };
+}
+
+/** The feature worktree's first page, read through the store, and a commit of it with files. */
+async function firstPage(store: Awaited<ReturnType<typeof started>>["store"]) {
+	const page = await store.readHistory(FEATURE.id, BRANCH_GRAPH, null, 0);
+	if (page.outcome !== "read") throw new Error(`No history: ${page.outcome}`);
+	const commit = page.commits[0]!;
+	const files = await store.readCommitFiles(FEATURE.id, commit.hash);
+	if (files.outcome !== "read" || files.files.length < 2) throw new Error("The first commit should have two files or more");
+	return { page, commit, files: files.files };
+}
+
+describe("the commit graph in the store (issue 836)", () => {
+	test("the graph starts open on This branch, and the trial sections folded; both are kept as chosen", async () => {
+		const { store } = await started();
+		expect(store.getState().graphChoices[FEATURE.id]).toBeUndefined();
+		expect(sectionFolded(store.getState(), "graph")).toBe(false);
+		expect(sectionFolded(store.getState(), "branches")).toBe(true);
+		store.setSectionFolded("graph", true);
+		store.setSectionFolded("stashes", false);
+		expect(sectionFolded(store.getState(), "graph")).toBe(true);
+		expect(sectionFolded(store.getState(), "stashes")).toBe(false);
+		store.setGraphChoice(FEATURE.id, { scope: "ref", ref: "spare" });
+		const before = store.getState();
+		// The same choice again changes nothing.
+		store.setGraphChoice(FEATURE.id, { scope: "ref", ref: "spare" });
+		expect(store.getState()).toBe(before);
+		expect(store.getState().graphChoices[FEATURE.id]).toEqual({ scope: "ref", ref: "spare" });
+	});
+
+	test("the history is read a page at a time from the tips the first page pinned", async () => {
+		const { engine, store } = await started();
+		const { page } = await firstPage(store);
+		expect(page.commits).toHaveLength(HISTORY_PAGE);
+		expect(page.more).toBe(true);
+		const next = await store.readHistory(FEATURE.id, BRANCH_GRAPH, page.tips, page.commits.length);
+		expect(next.outcome === "read" && next.commits[0]!.hash).not.toBe(page.commits[0]!.hash);
+		expect(engine.historyRequests().at(-1)).toMatchObject({ worktree: FEATURE.path, scope: "branch", tips: page.tips, skip: HISTORY_PAGE });
+	});
+
+	test("a worktree no longer listed reads nothing", async () => {
+		const { engine, store } = await started();
+		const asked = engine.historyRequests().length;
+		expect(await store.readHistory("gone", BRANCH_GRAPH, null, 0)).toMatchObject({ outcome: "not-listed" });
+		expect(await store.readCommitFiles("gone", "a".repeat(40))).toMatchObject({ outcome: "not-listed" });
+		expect((await store.readTrialSections("gone")).sections).toMatchObject({ outcome: "not-listed" });
+		expect(engine.historyRequests()).toHaveLength(asked);
+	});
+
+	test("a file of a commit opens in a preview tab, which the next file replaces; a double click keeps it", async () => {
+		const { store } = await started();
+		const { commit, files } = await firstPage(store);
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!);
+		let state = store.getState();
+		const [tab] = Object.values(state.commitDiffs);
+		expect(tab).toMatchObject({ worktree: FEATURE.id, commit: { hash: commit.hash }, file: files[0], preview: true, diff: { outcome: "read" } });
+		expect(shownDoc(state, FEATURE.id)).toMatchObject({ kind: "commit", diff: { id: tab!.id } });
+		expect(state.tab).toBe("workspace");
+
+		await store.openCommitFile(FEATURE.id, commit, files, files[1]!);
+		state = store.getState();
+		expect(Object.keys(state.commitDiffs)).toEqual([tab!.id]);
+		expect(state.commitDiffs[tab!.id]!.file).toEqual(files[1]!);
+
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!, true);
+		state = store.getState();
+		expect(docsOf(state, FEATURE.id).filter(doc => doc.kind === "commit").map(doc => doc.diff.preview)).toEqual([true, false]);
+	});
+
+	test("a file or a changed file's diff opened over a commit's preview tab takes its place", async () => {
+		const { store } = await started();
+		const { commit, files } = await firstPage(store);
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!);
+		const id = Object.keys(store.getState().commitDiffs)[0]!;
+		await store.openFile(FEATURE.id, "README.md");
+		const state = store.getState();
+		expect(state.commitDiffs).toEqual({});
+		expect(docsOf(state, FEATURE.id).map(doc => `${doc.kind} ${doc.kind === "file" ? doc.view.id : doc.diff.id}`)).toEqual([`file ${id}`]);
+	});
+
+	test("Previous file and Next file go round the commit's files in the same tab, and Close takes the tab away", async () => {
+		const { store } = await started();
+		const { commit, files } = await firstPage(store);
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!, true);
+		const id = Object.keys(store.getState().commitDiffs)[0]!;
+		expect(await store.stepCommitFile(id, -1)).toEqual(files.at(-1)!);
+		expect(store.getState().commitDiffs[id]).toMatchObject({ file: files.at(-1), preview: false, diff: { outcome: "read" } });
+		expect(await store.stepCommitFile(id, 1)).toEqual(files[0]!);
+		expect(Object.keys(store.getState().commitDiffs)).toEqual([id]);
+		store.closeCommitDiff(id);
+		expect(store.getState().commitDiffs).toEqual({});
+		expect(shownDoc(store.getState(), FEATURE.id)).toBeNull();
+	});
+
+	test("the trial sections read the branches, stashes, counts, and remotes", async () => {
+		const { store } = await started();
+		const { sections, remotes } = await store.readTrialSections(FEATURE.id);
+		expect(sections.outcome).toBe("read");
+		if (sections.outcome !== "read") return;
+		expect(sections.branches.map(branch => branch.name)).toContain(FEATURE.branch!);
+		expect(sections.stashes.length).toBeGreaterThan(0);
+		expect(sections.counts.localBranches).toBe(sections.branches.length);
+		expect(Array.isArray(remotes)).toBe(true);
+	});
+});
