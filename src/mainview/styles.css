@@ -122,6 +122,7 @@
 @import "./components/PullRequestPanel.css" layer(components);
 @import "./components/IssueSummary.css" layer(components);
 @import "./components/ReviewNotes.css" layer(components);
+@import "./components/CommitGraph.css" layer(components);
 @import "./components/ReviewComments.css" layer(components);
 @import "./components/AgentChoices.css" layer(components);
 @import "./components/ReviewPanel.css" layer(components);

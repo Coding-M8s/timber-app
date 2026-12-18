@@ -91,3 +91,16 @@ export const DiffText = memo(function DiffText({ text, kind, spans, word, found 
 		</span>
 	);
 });
+
+/** The lines Git prints before a file's hunks, such as a mode change, one per row. */
+export function DiffSectionHeader({ lines }: { lines: readonly string[] }) {
+	if (lines.length === 0) return null;
+	return (
+		<div className="diff-header">
+			{lines.map((line, index) => <div key={index}>{line}</div>)}
+		</div>
+	);
+}
+
+/** The sign before a line: + added, - removed, nothing otherwise. */
+export const markerOf = (line: { kind: DiffLineKind }) => line.kind === "added" ? "+" : line.kind === "removed" ? "-" : "";

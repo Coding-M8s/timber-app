@@ -464,24 +464,38 @@
 
 /*
  * The commit box above the files scrolls only when the window leaves the
- * header (40 pixels), the toolbar (82), the files (72), and the Review
- * heading (36) less than their room, and 2 pixels to spare.
+ * header (40 pixels), the toolbar (82), the files (72), and the footer's
+ * Graph and Review headings (66) less than their room, and 2 pixels to spare.
  */
 .changes-panel .side-panel-pinned {
-	max-height: calc(100% - 232px);
+	max-height: calc(100% - 262px);
 }
 
 /*
- * The Changes view's footer, the Review section: it takes at most 60% of the
- * panel, and in a short window it gives way before the commit box pinned
- * above the files, down to its heading (34 pixels and two borders), so
- * Commit stays in sight.
+ * The Changes view's footer, the commit graph, the trial sections when
+ * turned on, and the Review section: it takes at most 45% of the panel, and
+ * where the panel is short of room it gives way before the files (four
+ * times as fast) and before the commit box pinned above them, down to the
+ * Graph heading (28 pixels and a border) and the Review heading (34 pixels
+ * and two borders), so the first files and Commit stay in sight. The trial
+ * sections give way first.
  */
 .changes-panel .side-panel-footer {
+	flex: 0 4 auto;
 	display: flex;
 	flex-direction: column;
-	min-height: 36px;
-	max-height: 60%;
+	min-height: 66px;
+	max-height: 45%;
+}
+
+/* The files start from 200 pixels, not from all their rows, so a long list does not push the graph down to its heading. */
+.changes-panel .changes-panel-body {
+	flex: 1 1 200px;
+}
+
+/* An open graph shares the room left over with the files, up to the footer's 45%. */
+.changes-panel .side-panel-footer:has(.graph-body:not([hidden])) {
+	flex-grow: 1;
 }
 
 /* Below 280 pixels a changed file's folder goes, and stays in its tooltip, so the name has the room. */

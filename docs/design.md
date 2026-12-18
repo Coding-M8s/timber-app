@@ -2671,13 +2671,16 @@ logins. The app never reads a tracker login and never signs in.
   either side of the window; in its body the compared
   base with "Change base…", the counts with the lines added and removed in
   all, and the changed files in their groups; and pinned at its foot the
+  commit graph (below), the trial sections when they are turned on, and the
   Review section (see Review notes). Review's heading
   folds it to one line with its count, and "Send review…" sits on that
   line ("Send…" below 300 pixels); unfolded, its notes scroll within 168
-  pixels with Discard and Copy review under them. In a short window the
-  files and the review give way before the commit box, which stays in
-  sight: the files keep at least 72 pixels, the review keeps its heading
-  and its hint or notes scroll in what is left, and only when the window
+  pixels with Discard and Copy review under them. The footer takes at most
+  45% of the panel, and the files start from 200 pixels and share what is
+  left with an open graph. In a short window the
+  footer and then the files give way before the commit box, which stays in
+  sight: the files keep at least 72 pixels, the graph and the review keep
+  their headings and their rows, hint, or notes scroll in what is left, and only when the window
   is too short for those does the commit box scroll inside its place, so
   nothing runs under anything else. Below 280 pixels a row's
   folder goes, and stays in its tooltip. Shown by its key or the palette,
@@ -2695,6 +2698,55 @@ logins. The app never reads a tracker login and never signs in.
   "Compare with" switches, since the other comparison lists other files.
   Each worktree keeps its own diff tabs. A
   layout saved before the Changes view moved here reads as it was.
+- The commit graph sits in the Changes view's footer above Review (issue
+  836), under a "Graph" heading that folds it to one line, slimmer than
+  Review's (28 pixels). Folded, it reads nothing. On that line a small
+  switch, "This branch" or "All", picks what it reads, and each worktree
+  keeps its own choice while the window is open. Each commit is one row of
+  24 pixels: its lanes, its badges, its subject, then the author's first
+  name and how long ago ("Ada · 3h"). The lanes are drawn from the
+  commits' parents, at most 8 wide: a dot per commit, hollow for a merge,
+  and a line to each parent. A lane is blue (the theme's ahead color) for
+  the worktree's own commits from HEAD, amber (behind) for the upstream's
+  commits HEAD does not have yet, a branch another worktree has checked out
+  in that worktree's tag color, and grey for the base, other branches, and
+  merged-in lines. Badges, in order: HEAD when detached, each branch (the
+  worktree's own outlined blue), that branch's pull request ("#42"), remote
+  branches, tags, and the other worktrees whose HEAD is on that commit, each
+  in its tag color, so a glance shows where every worktree stands. The
+  row's tooltip says the full hash, author, date, subject, and every badge
+  in words, and a screen reader hears the subject, the author and time, the
+  badges, and "merge". It reads 50 commits at a time, the next 50 as the
+  rows scroll near their end ("Reading more commits" while it reads), and
+  stops at 1,000 with a note that older history is in a terminal (`git
+  log`). A commit, a checkout, a push, a fetch, Refresh, or a switch reads
+  it again from the top, as does a branch moving against its upstream;
+  saving a file does not. An opened commit stays open across those reads
+  while it is still listed. A later page that
+  fails says so under the rows, with Try again. Up, Down, Home,
+  and End move between rows, and the rows are one stop for Tab.
+- A click or Enter on a row opens it under the row: its short hash, author,
+  and date, the rest of its message, and its files as the Changes list
+  draws them (icon, name, folder, counts, kind letter), against its first
+  parent. Another click closes it. A click on a file opens its diff in a
+  preview commit's diff tab of the Workspace panes, named after the file
+  with "diff" before it as a diff tab is; a double click opens a kept one.
+  The tab is read-only and one column: its title line has Previous file and
+  Next file, which go round the commit's files, the kind letter, the file,
+  the commit's short hash and subject, the counts, and Close. It has no
+  notes, Viewed, or Split, and it is not kept across a restart.
+- The trial sections, Branches, Stashes, Remotes, and Repository, sit
+  between the graph and Review when Settings, Layout, "Show trial sections
+  under the graph" is on; it is off by default. Each has a heading that
+  folds it, starts folded, and reads nothing until one is opened; together
+  they scroll in at most 40% of the footer and give way first. Branches
+  lists the local branches no worktree has checked out, with "↑2 ↓1",
+  "local", or "gone", and how long since their last commit; a click shows
+  that branch in the graph, named beside the switch with an × to go back
+  to This branch. Stashes lists each stash's line and age. Remotes lists
+  each remote and its address, without any credentials. Repository counts
+  local branches, remote branches, and tags, the size on disk, and the
+  last fetch. They are a trial: issue 836 records which earn a place.
 - With Uncommitted the groups are Merge conflicts, Staged, Unstaged, and
   Untracked; with Base, Merge conflicts, Changed, and Untracked. A group
   shows only when it has files. A new file is never listed under Unstaged,

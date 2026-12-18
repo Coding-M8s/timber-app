@@ -5,10 +5,11 @@ import { shownAfterClose, visibleTabs } from "./panes";
 import { type AppState, type DiffTab, chipId, chipsOf, docById, docId, docsOf } from "./state";
 
 /** The file and diff tabs without `id`, each the same object when it did not hold it. */
-export function withoutDocIn(from: Pick<AppState, "files" | "diffs">, id: string): Pick<AppState, "files" | "diffs"> {
+export function withoutDocIn(from: Pick<AppState, "files" | "diffs" | "commitDiffs">, id: string): Pick<AppState, "files" | "diffs" | "commitDiffs"> {
 	const { [id]: _file, ...files } = from.files;
 	const { [id]: _diff, ...diffs } = from.diffs;
-	return { files: id in from.files ? files : from.files, diffs: id in from.diffs ? diffs : from.diffs };
+	const { [id]: _commit, ...commitDiffs } = from.commitDiffs;
+	return { files: id in from.files ? files : from.files, diffs: id in from.diffs ? diffs : from.diffs, commitDiffs: id in from.commitDiffs ? commitDiffs : from.commitDiffs };
 }
 
 /** Whether the review note on its way into view is in a diff tab's file. */
@@ -26,7 +27,7 @@ function noteInDiff(from: Pick<AppState, "noteInView" | "reviews">, tab: DiffTab
  * the worktree has sessions, then its newest open tab; else nothing, and its
  * chip shows.
  */
-function nextShown(from: AppState, rest: Pick<AppState, "files" | "diffs">, worktreeId: string, shown: string, gone: readonly string[]): string | null {
+function nextShown(from: AppState, rest: Pick<AppState, "files" | "diffs" | "commitDiffs">, worktreeId: string, shown: string, gone: readonly string[]): string | null {
 	const after = shownAfterClose(worktreeId, shown, gone);
 	if (after !== null) return after;
 	const left = docsOf(rest, worktreeId).map(docId);
@@ -45,7 +46,7 @@ function nextShown(from: AppState, rest: Pick<AppState, "files" | "diffs">, work
 export function closedDocsIn(from: AppState, ids: readonly string[]): Partial<AppState> {
 	const docs = ids.flatMap(id => docById(from, id) ?? []);
 	if (docs.length === 0) return {};
-	let rest: Pick<AppState, "files" | "diffs"> = from;
+	let rest: Pick<AppState, "files" | "diffs" | "commitDiffs"> = from;
 	for (const doc of docs) rest = withoutDocIn(rest, docId(doc));
 	const noteGone = docs.some(doc => doc.kind === "diff" && noteInDiff(from, doc.diff)) ? { noteInView: null } : {};
 	let shown: Pick<AppState, "shownDocs" | "shownSessions"> = from;
@@ -54,7 +55,7 @@ export function closedDocsIn(from: AppState, ids: readonly string[]): Partial<Ap
 }
 
 /** What a worktree shows once `ids` close, from `now`: unchanged unless its shown tab is one of them. */
-function shownAfter(from: AppState, rest: Pick<AppState, "files" | "diffs">, worktreeId: string, ids: readonly string[], now: Pick<AppState, "shownDocs" | "shownSessions">): Pick<AppState, "shownDocs" | "shownSessions"> {
+function shownAfter(from: AppState, rest: Pick<AppState, "files" | "diffs" | "commitDiffs">, worktreeId: string, ids: readonly string[], now: Pick<AppState, "shownDocs" | "shownSessions">): Pick<AppState, "shownDocs" | "shownSessions"> {
 	const shown = from.shownDocs[worktreeId];
 	if (shown === undefined || !ids.includes(shown)) return now;
 	const after = nextShown(from, rest, worktreeId, shown, ids);

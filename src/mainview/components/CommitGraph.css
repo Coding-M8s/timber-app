@@ -1,0 +1,358 @@
+/*
+ * The Changes view's commit graph and trial sections (CommitGraph.tsx,
+ * TrialSections.tsx, issue 836), in the footer above Review, and a commit's
+ * diff tab (CommitDiffTab.tsx), drawn as the Changes diffs are (DiffView.css).
+ */
+
+/*
+ * The graph takes what the footer has after the trial sections and Review,
+ * not the height of its rows, so Review's notes keep their room; folded,
+ * only its heading. Its rows scroll in it, so the footer, and so the
+ * window, keeps its height (docs/decision-window-never-scrolls.md).
+ */
+.graph-panel {
+	flex: 1 1 0;
+	min-height: 29px;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	background: var(--bg-main);
+}
+
+.graph-panel:has(> .graph-body[hidden]) {
+	flex: none;
+}
+
+/* The headings fold as Review's does (ReviewNotes.css). */
+.graph-head,
+.trial-head {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 34px;
+	padding: 2px 8px 2px 12px;
+	border-bottom: 1px solid var(--line);
+}
+
+.graph-head .change-group-title,
+.trial-head .change-group-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+}
+
+.section-fold {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-transform: inherit;
+	letter-spacing: inherit;
+}
+
+.section-fold:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+/* Slimmer than Review's, so the footer's two headings leave the commit box its room. */
+.graph-head {
+	min-height: 28px;
+	padding: 0 6px 0 12px;
+}
+
+.trial-section:not(:has(> .trial-body:not([hidden]))) > .trial-head {
+	border-bottom: 0;
+}
+
+.graph-head .mode-switch {
+	flex: none;
+	flex-wrap: nowrap;
+	padding: 1px;
+	border-radius: 6px;
+}
+
+.graph-head .mode-option {
+	padding: 1px 8px;
+	font-size: 11.5px;
+}
+
+.graph-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.graph-body[hidden] {
+	display: none;
+}
+
+.graph-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	position: relative;
+	overflow-y: auto;
+	padding-bottom: 4px;
+}
+
+.graph-rows,
+.graph-files,
+.trial-rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* A row off screen is not laid out, so a thousand rows scroll as easily as fifty. */
+.graph-item:not(.opened) {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 24px;
+}
+
+.graph-row {
+	width: 100%;
+	height: 24px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 10px 0 6px;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	white-space: nowrap;
+}
+
+.graph-row:hover,
+.graph-item.opened > .graph-row {
+	background: var(--fill-hover);
+}
+
+.graph-row:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.graph-lanes {
+	flex: none;
+	align-self: stretch;
+	height: 24px;
+	overflow: hidden;
+}
+
+.graph-lanes path {
+	fill: none;
+	stroke-width: 1.5;
+}
+
+.graph-subject {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.graph-who {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
+.graph-badge {
+	flex: none;
+	max-width: 14ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	height: 17px;
+	line-height: 15px;
+	padding: 0 5px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--text-2);
+}
+
+.graph-badge.branch.current,
+.graph-badge.head {
+	border-color: var(--ahead);
+	color: var(--ahead);
+}
+
+.graph-badge.remote {
+	color: var(--text-3);
+}
+
+.graph-badge.pull-request {
+	border-color: var(--focus);
+	color: var(--focus);
+}
+
+/* The branch a click in Branches chose, beside the switch, with a way back. */
+.graph-ref {
+	flex: 0 1 auto;
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding-left: 6px;
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	font-size: 11.5px;
+}
+
+.graph-ref-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.graph-ref-clear {
+	width: 20px;
+	height: 20px;
+}
+
+.graph-opened {
+	padding: 4px 10px 8px 24px;
+	border-bottom: 1px solid var(--line);
+	font-size: 12px;
+}
+
+.graph-opened-head {
+	margin: 2px 0;
+	color: var(--text-3);
+}
+
+.graph-opened-body {
+	margin: 4px 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--text-2);
+}
+
+.graph-opened-note,
+.graph-note,
+.trial-note {
+	margin: 0;
+	padding: 6px 12px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.graph-opened-note {
+	padding: 4px 0;
+}
+
+.graph-note.problem,
+.graph-opened-note.problem,
+.trial-note.problem {
+	color: var(--error);
+}
+
+.graph-more {
+	min-height: 1px;
+	margin: 0;
+	padding: 0 12px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+/* The trial sections give way before the graph and Review: they scroll as one. */
+.trial-sections {
+	flex: 0 1 auto;
+	min-height: 0;
+	max-height: 40%;
+	position: relative;
+	overflow-y: auto;
+	background: var(--bg-main);
+}
+
+.trial-section {
+	border-top: 1px solid var(--line);
+}
+
+.trial-body[hidden] {
+	display: none;
+}
+
+.trial-row {
+	width: 100%;
+	min-height: 22px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 10px 0 28px;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	white-space: nowrap;
+}
+
+button.trial-row:hover {
+	background: var(--fill-hover);
+}
+
+button.trial-row:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.trial-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.trial-meta {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
+.trial-url {
+	flex: 0 1 auto;
+	max-width: 60%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.trial-counts {
+	margin: 0;
+	padding: 2px 10px 6px 28px;
+	font-size: 12.5px;
+}
+
+.trial-count {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 22px;
+	align-items: center;
+}
+
+.trial-count dt {
+	color: var(--text-3);
+}
+
+.trial-count dd {
+	margin: 0;
+}
+
+/* A commit's diff tab: the short hash in the title line. */
+.commit-diff .commit-hash {
+	font-family: var(--font-mono);
+}

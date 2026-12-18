@@ -15,14 +15,14 @@ import type { AppStore } from "../store/store";
 import { type ShownRange, baseCommit, bringsNoteIntoView, closeTargets, fileNotesOf, firstTabStop, forThisFile, inShownRange, layoutHunks, lineShownHere, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
 import { toggleSidePanel } from "./SidePanel";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
-import { type DiffMarks, DiffText, useDiffMarks } from "./DiffText";
+import { type DiffMarks, DiffSectionHeader, DiffText, markerOf, useDiffMarks } from "./DiffText";
 import type { CodeSpan } from "../diff-highlight";
 import { type DiffSide, MIN_SPLIT_WIDTH, SPLIT_TOO_NARROW, type SplitRow, shownLayout, splitRows, trackLines } from "../../shared/diff-split";
 import { DIFF_LAYOUTS, type DiffLayout } from "../../shared/layout";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 import type { WordRange } from "../diff-words";
 import { KindLetter, fileKey } from "./KindLetter";
-import { LineCounts } from "./ChangesList";
+import { LineCounts } from "./LineCounts";
 import { type ShownSection, type UnchangedGap, describeUnchangedLines, fillUnchanged, gapHoldsLine, shownSections } from "../diff-unchanged";
 import { speakLineCounts } from "../changes-format";
 import { type DiffMatch, drawnLineKey } from "../diff-search";
@@ -346,7 +346,6 @@ function LineThreads({ noting, line }: { noting: Noting; line: DiffLine }) {
 	));
 }
 
-const markerOf = (line: DiffLine) => line.kind === "added" ? "+" : line.kind === "removed" ? "-" : "";
 
 /** A hunk in one column: each line with its old and new numbers, removed lines above what they became. */
 function UnifiedHunk({ lines, header, section, hunkIndex, noting, marks, unchanged, found }: HunkProps) {
@@ -456,11 +455,7 @@ function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, 
 function Section({ section, index, noting, marks, layout, cramped, found }: { section: ShownSection; index: number; noting: Noting; marks: DiffMarks; layout: DiffLayout; cramped: boolean; found: FoundMarks }) {
 	return (
 		<div className="diff-section">
-			{section.header.length > 0 && (
-				<div className="diff-header">
-					{section.header.map((line, lineIndex) => <div key={lineIndex}>{line}</div>)}
-				</div>
-			)}
+			<DiffSectionHeader lines={section.header} />
 			{section.hunks.map((hunk, hunkIndex) => {
 				const gap = hunk.unchanged;
 				if (gap !== null && !gap.shown) return <UnchangedRow key={hunkIndex} count={gap.count} onExpand={() => noting.expand(gap.from, index, hunkIndex)} />;

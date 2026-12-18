@@ -20,11 +20,13 @@ import { type AppState, type DocTab, chipId, chipsOf, docId, docsOf, shownChip }
 /** How long the layouts settle before they are reported, so dragging a divider sends one report, not one per move. */
 export const PANE_REPORT_MILLISECONDS = 300;
 
-type PaneState = Pick<AppState, "terminals" | "savedChips" | "settledChips" | "shownSessions" | "files" | "diffs" | "shownDocs">;
+type PaneState = Pick<AppState, "terminals" | "savedChips" | "settledChips" | "shownSessions" | "files" | "diffs" | "commitDiffs" | "shownDocs">;
 
 /** A file or diff tab as it is kept: by what it shows. A preview tab is not kept. */
 function docRefOf(doc: DocTab): DocRef | null {
 	if (doc.kind === "diff") return doc.diff.preview ? null : { diff: doc.diff.file };
+	// A commit's diff tab is not kept over a restart: the history it came from is read again.
+	if (doc.kind === "commit") return null;
 	return doc.view.preview ? null : { file: doc.view.path, ...(doc.view.outside ? { outside: true as const } : {}) };
 }
 

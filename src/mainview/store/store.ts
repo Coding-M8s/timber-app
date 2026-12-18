@@ -123,6 +123,7 @@ import type { FileJump, JumpPlace } from "../jump-history";
 import { changesAfterRead, diffTabsAfterRead, emptyChanges, keptList, readChangedNothing, sameJson, unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
 import { createReviewTabs } from "./review-tabs";
+import { type CommitGraphStore, createCommitGraph } from "./commit-graph";
 import { createReviewLinks } from "./review-links";
 import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
 import { createFileViewer } from "./file-viewer";
@@ -239,7 +240,7 @@ type PassedReads = "listWorkflows" | "searchIssues" | "listIssues" | "readTimber
  * A failed phone call throws, with the reason.
  */
 
-export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> {
+export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged">, CommitGraphStore {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -3127,7 +3128,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const order = shown !== undefined && tabs.includes(shown) ? [shown, ...tabs.filter(tab => tab !== shown)] : tabs;
 		return order.find(id => {
 			const doc = docById(state, id);
-			return doc !== null && (doc.kind === "diff" ? doc.diff.preview : doc.view.preview && !hasUnsavedEdits(doc.view));
+			return doc !== null && (doc.kind === "file" ? doc.view.preview && !hasUnsavedEdits(doc.view) : doc.diff.preview);
 		}) ?? null;
 	}
 
@@ -3139,7 +3140,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const view = state.files[id];
 		if (view?.preview) return update({ files: { ...state.files, [id]: { ...view, preview: false } } });
 		const diff = state.diffs[id];
-		if (diff?.preview) update({ diffs: { ...state.diffs, [id]: { ...diff, preview: false } } });
+		if (diff?.preview) return update({ diffs: { ...state.diffs, [id]: { ...diff, preview: false } } });
+		const commit = state.commitDiffs[id];
+		if (commit?.preview) update({ commitDiffs: { ...state.commitDiffs, [id]: { ...commit, preview: false } } });
 	}
 
 	/**
@@ -3147,6 +3150,23 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * the tab of its pane used before it shows, or the chosen chip.
 	 */
 	const closedDoc = (id: string): Partial<AppState> => closedDocIn(state, id);
+
+	// The Changes view's commit graph, its trial sections, and the commits' diff tabs (issue 836).
+	const commitGraph = createCommitGraph({
+		engine,
+		state: () => state,
+		update: patch => update(patch),
+		worktreeOf: worktreeId => {
+			const selection = selectionFor(state.repositories, worktreeId);
+			const worktree = selection && state.repositories.find(candidate => candidate.path === selection.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
+			return selection && worktree ? { repository: selection.repository, path: worktree.path } : null;
+		},
+		newDocId,
+		docShown,
+		previewToReplace,
+		withoutDoc,
+		closedDoc,
+	});
 
 	/** Every file of a worktree, the ignored ones when asked. Never throws. */
 	async function listFilesOf(worktreeId: string, ignored: boolean): Promise<WorktreeFilesResult> {
@@ -3242,7 +3262,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const view = newFileView({ id, worktree: worktreeId, preview: !sticky, repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, place });
 		const rest = withoutDoc(id);
 		editorJumps.opened(worktreeId, jump);
-		update({ ...docShown(worktreeId, id), diffs: rest.diffs, files: { ...rest.files, [id]: view } });
+		update({ ...docShown(worktreeId, id), diffs: rest.diffs, commitDiffs: rest.commitDiffs, files: { ...rest.files, [id]: view } });
 		if (wanted !== null) void fileViewer.read(id);
 	}
 
@@ -4079,8 +4099,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const open = Object.values(state.diffs).find(candidate => candidate.worktree === worktreeId && sameFileChange(candidate.file, file));
 		const id = open?.id ?? (into !== undefined && state.diffs[into] ? into : null) ?? (sticky ? null : previewToReplace(worktreeId)) ?? newDocId();
 		const kept = sticky || (open ?? state.diffs[id])?.preview === false;
-		const { files } = withoutDoc(id);
-		return { ...docShown(worktreeId, id), files, diffs: { ...state.diffs, [id]: { id, worktree: worktreeId, file, preview: !kept } } };
+		const { files, commitDiffs } = withoutDoc(id);
+		return { ...docShown(worktreeId, id), files, commitDiffs, diffs: { ...state.diffs, [id]: { id, worktree: worktreeId, file, preview: !kept } } };
 	}
 
 	/**
@@ -6842,6 +6862,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		toggleSearchFiles,
 		searchWorktreeText,
 		blameLine,
+		...commitGraph,
 		stopWorktreeTextSearch() {
 			try {
 				engine.stopWorktreeTextSearch();

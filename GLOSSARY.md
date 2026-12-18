@@ -19,6 +19,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
+- **Commit graph.** The Changes view's list of the worktree's commits, in its
+  footer above Review, with their lanes, badges, author, and time; interface
+  text calls it "Graph". "This branch" reads from the worktree's HEAD, "All"
+  from every branch, and a branch chosen in the trial sections from that
+  branch. Read-only. A click on one of a commit's files opens it in a
+  commit's diff tab (`CommitDiffTab` in src/mainview/store/state.ts).
+  `readCommitHistory` on the `Engine`; src/mainview/components/CommitGraph.tsx.
 - **Connection log.** The phone page's list of what happened to its
   connection to the desktop: each line a time, an event (connect, lost,
   refused, revoked, retry), and a reason from a fixed table, never text the
@@ -153,6 +160,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   in a development build started with TIMBER_APP_TEST_CONTROL; never in a
   stable or canary build. `startTestControlFor` in src/bun/test-control.ts;
   the launcher in tests/support/desktop-app.ts.
+- **Trial sections.** Branches, Stashes, Remotes, and Repository, under the
+  commit graph when Settings, Layout, "Show trial sections under the graph"
+  is on (off by default). A trial, to learn which earn a place: each one is
+  kept, made default, or dropped by a later decision on issue 836.
+  `readTrialSections` on the `Engine`; src/mainview/components/TrialSections.tsx.
 - **Unheard.** An engine call that failed or never answered, so the app
   learned nothing from it, and keeps what it showed. `unheard` in
   src/mainview/store/store.ts; `unheardRead` in

@@ -7605,6 +7605,81 @@ write a file. One run each, on Linux, with what the agent itself reported:
 Gemini CLI, OpenCode, and GitHub Copilot CLI have no `generate`: they were not
 installed, and what their documentation says about it was not run.
 
+### The commit graph
+
+The Changes view's footer shows the worktree's commits above Review (issue
+836): lanes, badges, author, and time, read a page at a time. It is
+read-only: nothing in it writes to Git, so staging and committing are as
+they were.
+
+- **The capabilities.** Four reads on the `Engine` contract, each acting
+  only on a worktree Timber lists (`findListedWorktree`), with
+  `GIT_OPTIONAL_LOCKS=0` through `readGit`. The types and pure parsers are in
+  `src/shared/commit-history.ts` and `src/shared/trial-sections.ts`; the main
+  process side is `src/bun/commit-history.ts` and
+  `src/bun/trial-sections.ts`, built in `createEngineCore`; the mock is
+  `src/mainview/engine/mock-history.ts`. The contract suite
+  `tests/engine-contract/suites/history.ts` runs them against both engines.
+  - `readCommitHistory({ repository, worktree, scope, ref, tips, skip })`:
+    one page of `HISTORY_PAGE` (50) commits, `git log --stdin --skip
+    --max-count=51 --decorate=full` in Git's default order, with each
+    commit's parents, author, time, subject, and refs. The first page
+    (`tips: null`) pins the tips it read from and answers them; the next
+    pages pass them back with `skip`, so a commit or a fetch between pages
+    never shifts the rows. `scope` is "branch" (the worktree's `HEAD`),
+    "all" (`HEAD`, every worktree's `HEAD`, and every branch, remote branch,
+    and tag, from `for-each-ref`), or "ref" (one local branch, by name,
+    resolved as `refs/heads/<ref>^{commit}`). A newer read of the same
+    worktree stops the one before it (`stopped`). The graph stops at
+    `HISTORY_LIMIT` (1,000) commits, and says so.
+  - `readCommitFiles({ repository, worktree, commit })`: the message and the
+    files of one commit against its first parent, from `git diff-tree
+    --root --diff-merges=first-parent -r -z -M` with `--name-status` and
+    `--numstat` (Git 2.31 or later), and `git show --no-patch --format=%B`.
+  - `readCommitFileDiff({ ..., file })`: one file's diff in that commit, the
+    same `FileDiffResult` the Changes diffs read.
+  - `readTrialSections({ repository, worktree })`: every local branch with
+    its sync and the time of its commit, the stashes, and counts of
+    branches, remote branches, and tags, the size of the objects
+    (`count-objects -v`), and the newest `FETCH_HEAD` of the repository and its
+    worktrees. The remotes come
+    from `listRemotes`, which already takes credentials out.
+- **Lanes.** `layOutPage` in `src/mainview/commit-graph-lanes.ts` lays out
+  each page after the lanes the page before left open, so a later page goes
+  on where the last one ended. A parent already laid out opens no lane, as
+  clock skew can make Git print a parent before its child. A lane takes its
+  color from the refs it meets (`refColorFor` in
+  `src/mainview/commit-graph-format.ts`): the worktree's own commits from
+  `HEAD`, a branch another worktree has checked out in that worktree's tag
+  color, the upstream's commits ahead of `HEAD` as incoming, and anything
+  else plain.
+- **In the window.** `CommitGraph.tsx` keeps its pages and the opened commit
+  in its own state; the store keeps only what outlasts it, in
+  `src/mainview/store/commit-graph.ts`: where each worktree's graph reads
+  from (`graphChoices`) and which parts are folded (`foldedSections`, see
+  `sectionFolded`). The first page is read again when `graphReadKey`
+  changes: the choice, any worktree's branch, `HEAD`, or sync, the
+  repository's last fetch, or the count of the view's refreshes
+  (`useRefreshCount` in `ChangesList.tsx`), so a commit, a checkout, a push,
+  a fetch, or Refresh shows and a saved file does not. The trial sections
+  read again on the same key. A folded graph reads nothing. The next page is read when the
+  line under the rows comes within ten rows of sight
+  (`IntersectionObserver`), and only the newest read counts. Rows off
+  screen are not laid out (`content-visibility: auto`).
+- **Commits' diff tabs.** A click on a file of an opened commit opens it in
+  a commit's diff tab, `DocTab` kind "commit", kept in `state.commitDiffs`
+  beside file and diff tabs (see [File and diff tabs](#file-and-diff-tabs)).
+  It is read-only, one column, with Previous file and Next file through the
+  commit's files, and is not kept across a restart.
+- **Trial sections.** Branches, Stashes, Remotes, and Repository, under the
+  graph when the `changesTrialSections` preference is on (off by default).
+  Each folds and starts folded, and nothing is read until one is open. A
+  click on a branch reads it into the graph (scope "ref").
+- **Trying it.** In `bun run dev:web` each worktree has 140 sample commits
+  with a merged branch, a tag, a branch per linked worktree, an incoming
+  commit on the first worktree's upstream, and two stashes.
+  `timberMock.setHistory(path, history)` sets what a worktree reads.
+
 ## The file viewer
 
 A file tab shows one file of a worktree, such as a plan or a report an

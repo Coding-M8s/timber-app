@@ -3,6 +3,7 @@ import { AGENT_CHIPS_PLACES, type AgentChipsPlace, PLAN_LIMITS_PLACES, type Plan
 import { reviewTextSizeChoices } from "../../../shared/review-text-size";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
+import { TRIAL_SECTIONS_LABEL } from "../../commit-graph-format";
 import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState, useStore } from "../../store/react";
 import { SidePanelOrderField } from "./SidePanelOrderField";
@@ -24,7 +25,7 @@ const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
 const COPY_ON_SELECT_IN_FILES_LABEL = "Copy text when it is selected in file tabs";
 
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "copyOnSelectInFiles" | "zoom" | "reviewTextSize">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "copyOnSelectInFiles" | "zoom" | "reviewTextSize" | "changesTrialSections">;
 
 /** Whether any choice in the draft differs from what is saved, so there is something to save. */
 function differsFromSaved(draft: Partial<LayoutChoice>, saved: Preferences): boolean {
@@ -123,7 +124,7 @@ export function LayoutSection() {
 	const { draft, save, change, commit } = useDraftSection<Partial<LayoutChoice>>({});
 	const {
 		sidebarSide: side, agentChipsPlace: chipsPlace, planLimitsPlace: place, showIgnoredFiles: showIgnored,
-		focusAfterStartWork: focusAfterStart, copyOnSelect, copyOnSelectInFiles, zoom, reviewTextSize,
+		focusAfterStartWork: focusAfterStart, copyOnSelect, copyOnSelectInFiles, zoom, reviewTextSize, changesTrialSections: trialSections,
 	}: LayoutChoice = { ...saved, ...draft };
 	const chipsHintId = useId();
 	const zoomId = useId();
@@ -139,7 +140,7 @@ export function LayoutSection() {
 	return (
 		<SettingsSection
 			title="Layout"
-			description="How the window is laid out, where the plan limits show, what the Files view lists, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
+			description="How the window is laid out, where the plan limits show, what the Files view lists, what the Changes view shows under its graph, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
 			save={save}
 			canSave={differsFromSaved(draft, saved)}
 			onSave={() => void commit(draft)}
@@ -211,6 +212,19 @@ export function LayoutSection() {
 							{FILES_IGNORED_LABEL}
 							<span className="check-hint">
 								The Files view and quick open list what Git ignores, such as node_modules, dimmed and labeled Ignored. A folder is read only when you open it.
+							</span>
+						</span>
+					</label>
+				</SettingsRows>
+			</SettingsGroup>
+			<SettingsGroup title="Changes">
+				<SettingsRows>
+					<label className="check">
+						<input type="checkbox" checked={trialSections} onChange={event => choose({ changesTrialSections: event.target.checked })} />
+						<span className="check-text">
+							{TRIAL_SECTIONS_LABEL}
+							<span className="check-hint">
+								Branches, Stashes, Remotes, and Repository, each folding, under the Changes view's graph. A trial, to learn which earn a place.
 							</span>
 						</span>
 					</label>

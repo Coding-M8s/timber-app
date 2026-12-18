@@ -1,6 +1,7 @@
 import { mockEngine } from "./engines";
 import { changesSuite } from "./suites/changes";
 import { conflictsSuite } from "./suites/conflicts";
+import { historySuite } from "./suites/history";
 import { repositorySuite } from "./suites/repositories";
 import { terminalSuite } from "./suites/terminals";
 
@@ -8,4 +9,5 @@ import { terminalSuite } from "./suites/terminals";
 repositorySuite("mock engine", mockEngine);
 changesSuite("mock engine", mockEngine);
 conflictsSuite("mock engine", mockEngine);
+historySuite("mock engine", mockEngine);
 terminalSuite("mock engine", mockEngine);

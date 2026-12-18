@@ -120,6 +120,11 @@ export const REQUEST_TIME_LIMITS = {
 	readFileChanges: 60_000,
 	readFileDiff: 60_000,
 	readChangedFile: 60_000,
+	// The main process reads the list first, then stops each Git run after 15 seconds (HISTORY_MILLISECONDS).
+	readCommitHistory: 60_000,
+	readCommitFiles: 60_000,
+	readCommitFileDiff: 60_000,
+	readTrialSections: 60_000,
 	// The main process waits its turn in the repository, then stops Git after 20 seconds.
 	stageFiles: 120_000,
 	unstageFiles: 120_000,

@@ -4,7 +4,7 @@ import { CommentCount, ReviewCommentsLine } from "./ReviewComments";
 import { type FileChange, sameFileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
-	AREA_TITLES, COMPARISONS, COMPARISON_LABELS, INDEX_WRITE_FAILED, MORE_FILES_NOTE, NO_REFRESH, type RefreshSpan, describeIndexCommand, describeLineCounts, describeNoChanges, fileAfterKey,
+	AREA_TITLES, COMPARISONS, COMPARISON_LABELS, INDEX_WRITE_FAILED, MORE_FILES_NOTE, NO_REFRESH, type RefreshSpan, describeIndexCommand, describeNoChanges, fileAfterKey,
 	groupFileChanges, groupIndexAction, listedOrder, nextRefreshSpan, speakLineCounts,
 } from "../changes-format";
 import type { IndexAction } from "../../shared/index-writes";
@@ -25,6 +25,9 @@ import { CommitBox, CommitFromBase } from "./CommitBox";
 import { useHandHeight } from "./fitted-message-box";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
+import { CommitGraph } from "./CommitGraph";
+import { LineCounts } from "./LineCounts";
+import { TrialSections } from "./TrialSections";
 import { PanelEmpty, PanelError, PanelMenu } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { worktreeLabel } from "../format";
@@ -71,17 +74,6 @@ function useRefreshSpan(worktree: string, active: boolean, listShown: boolean): 
 	// Set while rendering, as React allows for state that follows props: it renders again at once with `next`.
 	if (next !== span) setSpan(next);
 	return next;
-}
-
-/** A file's `+12 -3`, colored, or nothing when Git counted none. Only for the eye: the row's label says it. */
-export function LineCounts({ file }: { file: Pick<FileChange, "added" | "removed"> }) {
-	const counts = describeLineCounts(file);
-	if (counts === null) return null;
-	return (
-		<span className="change-counts" aria-hidden="true">
-			<span className="change-added">{counts.added}</span> <span className="change-removed">{counts.removed}</span>
-		</span>
-	);
 }
 
 /** The check of a file marked Viewed. Only for the eye: the row's label says it. */
@@ -607,7 +599,19 @@ function moreMenu({ store, repository, worktree, look }: ChangesParts) {
 	);
 }
 
-/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and Review at its foot. */
+/** How many reads with a spinner, such as Refresh, ended since the view showed: the graph and the trial sections read again after each (issue 836). */
+function useRefreshCount(refreshing: boolean): number {
+	const [count, setCount] = useState(0);
+	const [was, setWas] = useState(refreshing);
+	// Set while rendering, as React allows for state that follows props.
+	if (was !== refreshing) {
+		setWas(refreshing);
+		if (!refreshing) setCount(count + 1);
+	}
+	return count;
+}
+
+/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and the commit graph, the trial sections when turned on, and Review at its foot. */
 function WorktreeChanges({ repository, worktree, titleId }: { repository: Repository; worktree: Worktree; titleId: string }) {
 	const store = useStore();
 	const state = useAppState();
@@ -616,6 +620,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const refreshing = useHeld(busy, REFRESH_HOLD_MS);
 	const listed = state.changes?.worktree === worktree.id && state.changes.files !== null;
 	const overList = useRefreshSpan(worktree.id, refreshing, listed).overList;
+	const refreshed = useRefreshCount(refreshing);
 	const list = useRef<HTMLDivElement>(null);
 	const commit = useCommitFocus(state.commitMessages[worktree.id] ?? "");
 	const shell = { view: "changes", className: "changes-panel", bodyClassName: "changes-panel-body", titleId, context: worktreeLabel(worktree), closeLabel: CHANGES_CLOSE_LABEL } as const;
@@ -632,14 +637,18 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 		</>
 	);
 	const footer = (
-		<ReviewSection
+		<>
+			<CommitGraph repository={repository} worktree={worktree} refreshed={refreshed} />
+			{state.preferences.changesTrialSections && <TrialSections repository={repository} worktree={worktree} refreshed={refreshed} />}
+			<ReviewSection
 			key={worktree.id}
 			worktree={worktree.id}
 			onGone={() => {
 				// The section goes back to its hint with its last note: the keyboard goes to the list.
 				setTimeout(() => (list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]') ?? document.getElementById(CHOPS_PANEL_ID))?.focus());
 			}}
-		/>
+			/>
+		</>
 	);
 	return (
 		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} footer={footer}>

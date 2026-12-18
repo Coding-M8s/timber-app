@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Settings, Layout in its four groups (issues 589 and 701): Window, Plan
- * limits, Files, and Issues board. Tab reaches the fields in the order
+ * Settings, Layout in its groups (issues 589, 701, and 836): Window, Plan
+ * limits, Files, Changes, Issues board, and Workspace. Tab reaches the fields in the order
  * they are drawn, and Save keeps a zoom the zoom keys saved after another
  * field was changed, as each field
  * followed what is saved until it was changed before. Focus and clicks need
@@ -42,19 +42,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows Window, Plan limits, Files, Issues board, and Workspace in order, and Tab follows them to Save", async () => {
+	test("shows Window, Plan limits, Files, Changes, Issues board, and Workspace in order, and Tab follows them to Save", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
 		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Plan limits", "Files", "Issues board", "Workspace"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Plan limits", "Files", "Changes", "Issues board", "Workspace"]);
 		// Each group is drawn below the one before it.
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 25; step += 1) {
+		for (let step = 0; step < 26; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", ...["Files", "Changes", "Chops", "Bots", "Workflows"].flatMap(view => [`Move ${view} up`, `Move ${view} down`]), "Reset to default", "agent-chips-place:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Copy text when it is selected in file tabs", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", ...["Files", "Changes", "Chops", "Bots", "Workflows"].flatMap(view => [`Move ${view} up`, `Move ${view} down`]), "Reset to default", "agent-chips-place:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show trial sections under the graph", "Show the new worktree after Start work", "Copy text when it is selected", "Copy text when it is selected in file tabs", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 

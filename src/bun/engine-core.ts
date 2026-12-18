@@ -1,8 +1,10 @@
 import type { Engine } from "../shared/engine";
 import { readBranches } from "./git-engine";
+import type { CommitHistory } from "./commit-history";
 import type { FileChanges } from "./file-changes";
 import type { RepositoryList } from "./repository-list";
 import type { TerminalSessions } from "./terminals";
+import type { TrialSections } from "./trial-sections";
 
 /**
  * The requests of the `Engine` contract that the main process answers from
@@ -26,6 +28,10 @@ export type EngineCore = Pick<Engine,
 	| "unstageFiles"
 	| "resolveConflict"
 	| "finishOperation"
+	| "readCommitHistory"
+	| "readCommitFiles"
+	| "readCommitFileDiff"
+	| "readTrialSections"
 	| "listTerminals"
 	| "openTerminal"
 	| "readTerminal"
@@ -38,9 +44,11 @@ export interface EngineCoreParts {
 	repositories: Pick<RepositoryList, "list" | "reload" | "includes">;
 	fileChanges: Pick<FileChanges, "read" | "stage" | "unstage" | "resolveConflict" | "finishOperation">;
 	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close" | "sessionStarts">;
+	commitHistory: CommitHistory;
+	trialSections: TrialSections;
 }
 
-export function createEngineCore({ repositories, fileChanges, terminals }: EngineCoreParts): EngineCore {
+export function createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections }: EngineCoreParts): EngineCore {
 	return {
 		listRepositories: () => repositories.list(),
 		// Only a repository in the list, so a request cannot read Git, or run Timber, anywhere else.
@@ -51,6 +59,10 @@ export function createEngineCore({ repositories, fileChanges, terminals }: Engin
 		unstageFiles: request => fileChanges.unstage(request),
 		resolveConflict: request => fileChanges.resolveConflict(request),
 		finishOperation: request => fileChanges.finishOperation(request),
+		readCommitHistory: request => commitHistory.read(request),
+		readCommitFiles: request => commitHistory.files(request),
+		readCommitFileDiff: request => commitHistory.fileDiff(request),
+		readTrialSections: request => trialSections.read(request),
 		listTerminals: async () => terminals.list(),
 		openTerminal: request => terminals.open(request),
 		readTerminal: async id => terminals.read(id),

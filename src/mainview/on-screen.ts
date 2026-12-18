@@ -28,7 +28,7 @@ export type OnScreen =
 
 /** The parts of the app's state that decide what is on screen. */
 export type OnScreenState = Pick<AppState,
-	"tab" | "selection" | "main" | "repositories" | "arenas" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "shownDocs" | "files" | "diffs">;
+	"tab" | "selection" | "main" | "repositories" | "arenas" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "shownDocs" | "files" | "diffs" | "commitDiffs">;
 
 /** What the main pane shows: see `OnScreen`. */
 export function onScreen(state: OnScreenState): OnScreen {
@@ -43,6 +43,7 @@ export function onScreen(state: OnScreenState): OnScreen {
 		const doc = docById(state, id);
 		if (doc?.kind === "file") return { kind: "file", worktree, view: doc.view };
 		if (doc?.kind === "diff") return { kind: "diff", worktree, diff: doc.diff };
+		// A commit's diff tab (issue 836) reads nothing that follows the screen, so it counts as the Workspace tab.
 		return { kind: "worktree", worktree, tab: "workspace" };
 	}
 	const session = shownSession(state, worktree);

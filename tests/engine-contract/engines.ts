@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { join } from "node:path";
 import { type EngineCore, createEngineCore } from "../../src/bun/engine-core";
+import { createCommitHistory } from "../../src/bun/commit-history";
 import { createFileChanges } from "../../src/bun/file-changes";
 import { createGitWrites } from "../../src/bun/git-writes";
 import { createRecentListings } from "../../src/bun/recent-listings";
@@ -8,8 +9,10 @@ import { createRepositoryList } from "../../src/bun/repository-list";
 import { createRepositoryReader } from "../../src/bun/repository-reader";
 import { createRepositoryTurns } from "../../src/bun/repository-turns";
 import { createTerminalSessions } from "../../src/bun/terminals";
+import { createTrialSections } from "../../src/bun/trial-sections";
 import { findTimber } from "../../src/bun/timber";
 import { createMockEngine } from "../../src/mainview/engine/mock";
+import { mockHash } from "../../src/mainview/engine/mock-history";
 import type { AgentSetting } from "../../src/shared/agent";
 import type { Repository, Worktree } from "../../src/shared/model";
 import type { MultiplexerSetting } from "../../src/shared/multiplexer";
@@ -106,6 +109,15 @@ export const mockEngine: EngineFactory = async scene => {
 		engine.setFileChanges(scene.linked, [{ change: { area: "conflicted", kind: "conflicted", path: MERGING.conflicted, previousPath: null, added: null, removed: null, version: "", conflict }, patch: "" }]);
 		engine.setOperation(scene.linked, MERGING.operation);
 	}
+	// One commit, "Initial commit", adding tracked.txt, with every branch on it (as `makeRepository` and `makeScene` make it).
+	engine.setHistory(scene.primary, {
+		commits: [{
+			hash: mockHash("Initial commit"), parents: [], author: "Timber Test", at: 0, subject: "Initial commit", branches: [...SCENE.branches],
+			files: [{ kind: "added", path: "tracked.txt", previousPath: null, added: 1, removed: 0 }],
+			patches: { "tracked.txt": "diff --git a/tracked.txt b/tracked.txt\nnew file mode 100644\n--- /dev/null\n+++ b/tracked.txt\n@@ -0,0 +1 @@\n+one\n" },
+		}],
+		stashes: [],
+	});
 	const saved = await engine.savePreferences({ agents: CONTRACT_AGENTS, multiplexers: CONTRACT_MULTIPLEXERS });
 	if (saved.outcome !== "saved") throw new Error(`The mock's agents were not saved: ${JSON.stringify(saved)}`);
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
@@ -159,7 +171,11 @@ export const bunEngine: EngineFactory = async scene => {
 		multiplexers: async () => CONTRACT_MULTIPLEXERS,
 	});
 	return {
-		engine: createEngineCore({ repositories, fileChanges, terminals }),
+		engine: createEngineCore({
+			repositories, fileChanges, terminals,
+			commitHistory: createCommitHistory({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
+			trialSections: createTrialSections({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
+		}),
 		async close() {
 			await terminals.closeAll();
 		},
