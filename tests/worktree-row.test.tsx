@@ -330,3 +330,15 @@ describe("a click on the new review round's chip (issue 745)", () => {
 		expect(pickableReview(chips, undefined)).toBe(chips);
 	});
 });
+
+test("the row draws files in conflict as a red merge conflicts flag on its second line, before detached HEAD, and says it in its description (issue 839)", () => {
+	const rebasing: Worktree = { ...clean, branch: null, detached: true, head: "4f9c2ab81d3e56f7a0b1c2d3e4f5a6b7c8d9e0f1", sync: null, changes: { kind: "known", modified: ["a.txt"], untracked: [] }, conflicts: { files: 1, operation: "rebase" } };
+	const sentence = "A rebase stopped on conflicts in 1 file. Resolve it in Changes, then go on with git rebase --continue, or undo the rebase with git rebase --abort.";
+	const markup = renderToStaticMarkup(<WorktreeRow worktree={rebasing} selected={false} onSelect={() => {}} />);
+	const meta = markup.slice(markup.indexOf('class="row-line row-meta"'));
+	const flag = `<span class="row-flag failing" title="${sentence}" aria-hidden="true">merge conflicts</span>`;
+	expect(meta).toContain(flag);
+	expect(meta.indexOf(flag)).toBeLessThan(meta.indexOf(">detached HEAD<"));
+	expect(markup).toContain(`${sentence} No branch is checked out here.`);
+	expect(render(clean)).not.toContain("merge conflicts");
+});

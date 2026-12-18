@@ -231,10 +231,13 @@ export const sampleStatesRepository: Repository = {
 	fallbackBase: null,
 	worktrees: [
 		worktree("billing", "main", { primary: true }),
+		// A rebase stopped on conflicts, which detaches HEAD (issue 839).
 		worktree("billing", "review-build", {
 			branch: null,
 			head: "4f9c2ab81d3e56f7a0b1c2d3e4f5a6b7c8d9e0f1",
 			sync: null,
+			changes: sampleChanges(2, 0),
+			conflicts: { files: 2, operation: "rebase" },
 		}),
 		// A record without the fields, as from a Timber before them: no base and no issue are shown.
 		worktree("billing", "release/2.4", { locked: true, base: null, issue: null }),
@@ -1406,6 +1409,27 @@ export function createMockEngine(
 	let commitFailure: string | null = null;
 	let commitDelay = 0;
 	const operations = new Map<string, GitOperation>();
+	// A worktree given with files in conflict, as the sample's stopped rebase, starts with them as pretend files and its operation, so Changes shows them and resolving them clears its flag.
+	for (const worktree of repositories.flatMap(repository => repository.worktrees)) {
+		if (worktree.conflicts === undefined || worktree.changes.kind !== "known") continue;
+		const conflict = { ours: true, theirs: true, submodule: false };
+		fileChangeLists.set(worktree.path, worktree.changes.modified.slice(0, worktree.conflicts.files).map(path => ({
+			change: { area: "conflicted", kind: "conflicted", path, previousPath: null, added: null, removed: null, version: "", conflict },
+			patch: "",
+		})));
+		if (worktree.conflicts.operation !== null) operations.set(worktree.path, worktree.conflicts.operation);
+	}
+	/** A repository as listed, with each worktree's files in conflict from its pretend files and operation, as the main process reads them from Git (issue 839). */
+	const listedWithConflicts = (repository: Repository): Repository => {
+		const read = asRead(repository);
+		return {
+			...read,
+			worktrees: read.worktrees.map(({ conflicts: _given, ...worktree }) => {
+				const files = (fileChangeLists.get(worktree.path) ?? []).filter(file => file.change.area === "conflicted").length;
+				return files === 0 ? worktree : { ...worktree, conflicts: { files, operation: operations.get(worktree.path) ?? null } };
+			}),
+		};
+	};
 	/** The worktrees with no commit yet, by path. */
 	const noCommit = new Set<string>();
 	const commitLog: { worktree: string; message: string; commit: string }[] = [];
@@ -1842,10 +1866,10 @@ export function createMockEngine(
 		announceTimberChange() {
 			for (const listener of [...timberListeners]) listener();
 		},
-		listRepositories: () => read(() => current.map(asRead)),
+		listRepositories: () => read(() => current.map(listedWithConflicts)),
 		loadRepository: path => read(() => {
 			const found = current.find(repository => repository.path === path && repository.available);
-			return found ? asRead(found) : null;
+			return found ? listedWithConflicts(found) : null;
 		}),
 		async addRepository() {
 			const result = structuredClone(add());

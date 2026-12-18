@@ -1,4 +1,7 @@
-import type { CapturedOutput, Repository, SyncState, TimberStatus, Worktree } from "../shared/model";
+import type { GitOperation } from "../shared/commit-staged";
+import { describeCommandLine } from "../shared/command-line";
+import { finishArguments } from "../shared/conflicts";
+import type { CapturedOutput, Repository, SyncState, TimberStatus, Worktree, WorktreeConflicts } from "../shared/model";
 import type { PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
 import { MAX_GROUP_DEPTH } from "../shared/repository-groups";
 import { TIMBER_LS_COMMAND } from "../shared/timber-ls";
@@ -230,6 +233,7 @@ export type RowMarkerKind =
 	| "removing"
 	| "removal-waiting"
 	| "removal-failed"
+	| "merge-conflicts"
 	| "detached"
 	| "folder-missing"
 	| "status-unknown"
@@ -309,6 +313,8 @@ export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestE
 	// First among the flags: a worktree not created with Timber (issue 324), quiet because nothing is broken.
 	if (notFromTimber(worktree)) markers.push(stateMarker("not-from-timber", NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE));
 	markers.push(...removalMarkers(removal));
+	// Files in conflict (issue 839), after the removal and before every other flag, as nothing goes on until they are resolved.
+	markers.push(...conflictMarkers(worktree.conflicts));
 	// How far the worktree is from its saved base, in words, after anything about its removal.
 	const fromBase = describeBaseCounts(worktree.base, worktree.baseCounts);
 	if (fromBase !== null) markers.push(stateMarker("base-counts", fromBase.flag, fromBase.sentence));
@@ -332,6 +338,25 @@ export function removalMarkers(removal: RemovalStatus | null): RowMarker[] {
 		default:
 			return [];
 	}
+}
+
+/** A Git command to finish an operation, as the person would type it. */
+const finishCommand = (operation: GitOperation, action: "continue" | "abort") => describeCommandLine(["git", ...finishArguments(operation, action)]);
+
+/**
+ * What to say about files in conflict, and what to do next. The words hold on
+ * the desktop, which finishes an operation in a terminal, and on the phone,
+ * which has buttons for the same commands, so they name the commands.
+ */
+function describeConflicts({ files, operation }: WorktreeConflicts): string {
+	const resolve = `Resolve ${files === 1 ? "it" : "them"} in Changes`;
+	if (operation === null) return `${files === 1 ? "1 file is" : `${files} files are`} in conflict. ${resolve}.`;
+	return `A ${operation} stopped on conflicts in ${counted(files, "file")}. ${resolve}, then go on with ${finishCommand(operation, "continue")}, or undo the ${operation} with ${finishCommand(operation, "abort")}.`;
+}
+
+/** The red "merge conflicts" flag while a file is in conflict, or nothing. */
+function conflictMarkers(conflicts: WorktreeConflicts | undefined): RowMarker[] {
+	return conflicts === undefined || conflicts.files === 0 ? [] : [stateMarker("merge-conflicts", "merge conflicts", describeConflicts(conflicts))];
 }
 
 /** The markers for the worktree's own state: a detached HEAD, its folder, a lock, a stale record, and a saved base it cannot use. */

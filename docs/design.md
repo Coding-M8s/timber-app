@@ -1193,6 +1193,24 @@ change them here first when they change.
   with their words. A merged or closed one shows only its number and state,
   so "merged" says the worktree can go. A branch with no pull request shows
   nothing.
+- A worktree with files in conflict in its index, as when a rebase or a
+  merge stopped on conflicts, shows a red "merge conflicts" flag (issue
+  839). It comes after "not from Timber" and the removal's word, and before
+  every other flag, so mid-rebase it reads "merge conflicts" then "detached
+  HEAD", and it comes before the pull request's words, such as "checks
+  fail". Its tooltip says what stopped, on how many files, and what to do
+  next, the same on the phone, which finishes with buttons, and on the
+  desktop, which finishes in a terminal: "A rebase stopped on conflicts in
+  2 files. Resolve them in Changes, then go on with git rebase --continue,
+  or undo the rebase with git rebase --abort." A merge, cherry-pick, or
+  revert names its own commands; files in conflict with nothing in progress,
+  as after a conflicting `git stash pop`, read "2 files are in conflict.
+  Resolve them in Changes." It goes on the next read of the repository once
+  no file is in conflict: when every file is marked resolved, though the
+  rebase may still wait to go on, or once it is aborted. A file fixed in an
+  editor but not marked resolved is still in conflict. A pull request that
+  conflicts with its base is not marked yet: Timber does not report it
+  (Coding-M8s/timber#334, then issue 1027).
 - Pull requests that could not be read get a quiet grey word beside the
   repository's name, once, as one lookup answers for all its branches:
   "PRs offline", "PRs need sign-in" ("PRs need Bitbucket sign-in" for a

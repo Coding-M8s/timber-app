@@ -38,6 +38,7 @@ export function repositoryPart(repository: Repository) {
 			changes: worktree.changes.kind === "known"
 				? { kind: "known", modified: [...worktree.changes.modified].sort(), untracked: [...worktree.changes.untracked].sort() }
 				: { kind: worktree.changes.kind },
+			conflicts: worktree.conflicts ?? null,
 		})),
 	};
 }

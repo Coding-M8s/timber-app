@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DELETE_GROUP_HINT, MOVE_GROUP_HINT, TIMBER_INSTALL_COMMAND, TIMBER_LIST_FAILURE_TITLE, describeChanges, describeGroupNameProblem, describeListNotice, describeReloadError, describeRow, describeRowMarkers, describeSync, describeTimberProblem, describeWorktreeKind, describeWorktreeSync, worktreeLabel } from "../src/mainview/format";
 import { browserSampleRepositories, createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import type { Worktree } from "../src/shared/model";
+import type { PullRequestEntry } from "../src/shared/pull-requests";
 
 const base: Worktree = {
 	id: "/work/app/.git\0verified\0/work/app",
@@ -126,6 +127,47 @@ describe("describeRowMarkers", () => {
 		}]);
 	});
 
+	test("merge conflicts (issue 839): a red flag whose sentence says what stopped, on how many files, and what to do next", () => {
+		const rebasing: Worktree = { ...level, branch: null, detached: true, sync: null, changes: { kind: "known", modified: ["a", "b"], untracked: [] }, conflicts: { files: 2, operation: "rebase" } };
+		expect(describeRowMarkers(rebasing)[0]).toEqual({
+			kind: "merge-conflicts",
+			place: "state",
+			text: "merge conflicts",
+			tooltip: "A rebase stopped on conflicts in 2 files. Resolve them in Changes, then go on with git rebase --continue, or undo the rebase with git rebase --abort.",
+		});
+		const one = (operation: NonNullable<Worktree["conflicts"]>["operation"]) => tooltips({ ...level, conflicts: { files: 1, operation } })[0];
+		expect(one("merge")).toBe("A merge stopped on conflicts in 1 file. Resolve it in Changes, then go on with git merge --continue, or undo the merge with git merge --abort.");
+		expect(one("cherry-pick")).toBe("A cherry-pick stopped on conflicts in 1 file. Resolve it in Changes, then go on with git cherry-pick --continue, or undo the cherry-pick with git cherry-pick --abort.");
+		expect(one("revert")).toBe("A revert stopped on conflicts in 1 file. Resolve it in Changes, then go on with git revert --continue, or undo the revert with git revert --abort.");
+		expect(one(null)).toBe("1 file is in conflict. Resolve it in Changes.");
+		expect(tooltips({ ...level, conflicts: { files: 3, operation: null } })).toEqual(["3 files are in conflict. Resolve them in Changes."]);
+	});
+
+	test("merge conflicts go once no file is in conflict", () => {
+		expect(describeRowMarkers({ ...level, conflicts: { files: 0, operation: "rebase" } })).toEqual([]);
+		expect(describeRowMarkers(level).map(marker => marker.kind)).not.toContain("merge-conflicts");
+	});
+
+	test("merge conflicts come after not from Timber and a removal, before detached HEAD and the pull request's checks", () => {
+		const pullRequest: PullRequestEntry = {
+			path: linked.path, branch: null, outcome: "found",
+			pullRequest: {
+				number: 7, url: "https://github.com/o/r/pull/7", title: "", state: "open", baseBranch: "main",
+				checks: { summary: "failing", passing: 0, failing: 1, pending: 0, runs: [] },
+				review: "none", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null,
+			},
+		};
+		const worktree: Worktree = {
+			...level, branch: null, detached: true, sync: null, base: { kind: "unassigned" },
+			changes: { kind: "known", modified: ["a"], untracked: [] }, conflicts: { files: 1, operation: "rebase" },
+		};
+		const kinds = describeRowMarkers(worktree, pullRequest, { kind: "running" }).map(marker => marker.kind);
+		expect(kinds.slice(0, 3)).toEqual(["not-from-timber", "removing", "merge-conflicts"]);
+		expect(kinds.indexOf("merge-conflicts")).toBeLessThan(kinds.indexOf("detached"));
+		expect(kinds.indexOf("merge-conflicts")).toBeLessThan(kinds.indexOf("checks-failing"));
+		expect(kinds).toContain("checks-failing");
+	});
+
 	test("detached HEAD, which has no upstream state to show or to miss", () => {
 		expect(describeRowMarkers({ ...level, branch: null, detached: true, sync: null })).toEqual([
 			{ kind: "detached", place: "state", text: "detached HEAD", tooltip: "No branch is checked out here. The folder is at commit 1234567." },
@@ -205,7 +247,7 @@ describe("sample data", () => {
 		const worktrees = browserSampleRepositories.flatMap(repository => repository.worktrees);
 		const kinds = new Set(worktrees.flatMap(worktree => describeRowMarkers(worktree)).map(marker => marker.kind));
 		expect([...kinds].sort()).toEqual([
-			"ahead", "base-counts", "base-unknown", "behind", "detached", "folder-missing", "local-only", "locked", "modified", "not-from-timber", "prunable", "status-unknown", "sync-unknown", "untracked", "upstream-gone",
+			"ahead", "base-counts", "base-unknown", "behind", "detached", "folder-missing", "local-only", "locked", "merge-conflicts", "modified", "not-from-timber", "prunable", "status-unknown", "sync-unknown", "untracked", "upstream-gone",
 		]);
 		expect(worktrees.some(worktree => describeRowMarkers(worktree).length === 0)).toBe(true);
 		expect(new Set(worktrees.map(worktree => worktree.id)).size).toBe(worktrees.length);

@@ -401,6 +401,15 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(markup.indexOf('data-group="g1"')).toBeLessThan(markup.indexOf(`data-repository="${loose.path}"`));
 	});
 
+	test("a worktree with files in conflict shows the desktop's red merge conflicts flag, with its sentence (issue 839)", () => {
+		const conflicted = { ...worktreeOf("idle"), conflicts: { files: 2, operation: "rebase" as const } };
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, worktrees: repository.worktrees.map(worktree => worktree.path === idle ? conflicted : worktree) }] })} />);
+		const flag = phoneRowLook(conflicted, found(), []).look.shown.find(marker => marker.kind === "merge-conflicts")!;
+		expect(flag.text).toBe("merge conflicts");
+		expect(rowMarkup(markup, conflicted)).toContain(`<span class="row-flag failing" title="${flag.tooltip}" aria-hidden="true">merge conflicts</span>`);
+		expect(rowMarkup(markup, worktreeOf("local"))).not.toContain("merge conflicts");
+	});
+
 	test("the primary checkout's pull request is a button that opens it in the app, with no arrow, tooltip, or browser", () => {
 		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
 		const primary = rowMarkup(markup, worktreeOf("main"));

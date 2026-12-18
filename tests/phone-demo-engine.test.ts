@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createDemoEngine } from "../src/phone/demo-engine";
+import { DEMO_CONFLICT_WORKTREE, createDemoEngine } from "../src/phone/demo-engine";
 import type { Engine } from "../src/shared/engine";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { agentsSummary } from "../src/phone/phone-format";
@@ -8,7 +8,12 @@ import { shownStatus } from "../src/shared/session-status";
 test("the demo engine lists the sample repositories, and sample agents and a shell in listed worktrees", async () => {
 	const engine = await createDemoEngine();
 	const repositories = await engine.listRepositories();
-	expect(repositories).toEqual(sampleRepositories);
+	// The one worktree stopped in a merge on a conflict carries it (issue 839); everything else is the sample.
+	const conflicted = { files: 1, operation: "merge" as const };
+	expect(repositories).toEqual(sampleRepositories.map(repository => ({
+		...repository,
+		worktrees: repository.worktrees.map(worktree => worktree.path === DEMO_CONFLICT_WORKTREE ? { ...worktree, conflicts: conflicted } : worktree),
+	})));
 
 	const sessions = await engine.listTerminals();
 	expect(sessions.map(session => [session.name, session.kind]).sort()).toEqual([["Claude Code", "agent"], ["Docs pass", "agent"], ["Tests", "agent"], ["zsh", "terminal"]]);

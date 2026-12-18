@@ -15,6 +15,10 @@ export function conflictsSuite(engineName: string, factory: EngineFactory): void
 			expect((await conflictOf(on)).conflict).toEqual({ ours: true, theirs: true, submodule: false });
 		});
 
+		test("loadRepository says the linked worktree has one file in conflict in a merge (issue 839)", async () => {
+			expect(await listedConflicts(on)).toEqual({ files: 1, operation: MERGING.operation });
+		});
+
 		test("finishOperation refuses to continue while a file is in conflict, and an operation not in progress", async () => {
 			await refused(on, () => finish(on, "continue"));
 			await refused(on, () => engine().finishOperation({ ...target(on), operation: "rebase", action: "abort", shown: finishArguments("rebase", "abort") }));
@@ -36,6 +40,7 @@ export function conflictsSuite(engineName: string, factory: EngineFactory): void
 			expect(await read(on)).toEqual(readAnswer([`staged modified ${MERGING.conflicted}`], MERGING.operation));
 			expect((await finish(on, "continue")).outcome).toBe("finished");
 			expect(await read(on)).toEqual(readAnswer([], null));
+			expect(await listedConflicts(on)).toBeNull();
 		});
 	});
 
@@ -45,6 +50,7 @@ export function conflictsSuite(engineName: string, factory: EngineFactory): void
 		test("finishOperation aborts the merge with its conflict, and then has none to abort", async () => {
 			expect((await finish(on, "abort")).outcome).toBe("finished");
 			expect(await read(on)).toEqual(readAnswer([], null));
+			expect(await listedConflicts(on)).toBeNull();
 			await refused(on, () => finish(on, "abort"));
 		});
 	});
@@ -58,6 +64,12 @@ const read = async (on: SceneEngine) => fileChangesPart(await changes(on));
 
 const readAnswer = (files: string[], operation: typeof MERGING.operation | null) =>
 	({ outcome: "read" as const, files, more: false, compared: "uncommitted" as const, hasCommit: true, operation, detached: false });
+
+/** The linked worktree's files in conflict, as the repository lists it, or null when it has none. */
+async function listedConflicts(on: SceneEngine) {
+	const repository = await on.readOnly(() => on.engine().loadRepository(on.scene().primary));
+	return repository?.worktrees.find(worktree => worktree.path === on.scene().linked)?.conflicts ?? null;
+}
 
 /** The file in conflict, as the engine lists it. */
 async function conflictOf(on: SceneEngine) {

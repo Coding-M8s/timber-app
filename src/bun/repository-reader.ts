@@ -1,9 +1,9 @@
 import { basename } from "node:path";
 import { NOTHING_CONFIGURED, fallbackBaseOf, mayFallBackToUpstream } from "../shared/fallback-base";
-import { type BaseCounts, type Repository, type SetupState, type SyncState, type TimberStatus, type Worktree, worktreeId } from "../shared/model";
+import { type BaseCounts, type Repository, type SetupState, type SyncState, type TimberStatus, type Worktree, type WorktreeConflicts, worktreeId } from "../shared/model";
 import type { ListedWorktree } from "../shared/timber-ls";
 import { type ConfiguredBaseReader, createConfiguredBaseReader } from "./configured-base";
-import { commonDirectory, readBaseCounts, readBranchUpstreams, readRemoteDefaults, readUnpushedCount } from "./git-engine";
+import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRemoteDefaults, readUnpushedCount } from "./git-engine";
 import { type ReviewRoundsReader, createReviewRoundsReader, readReviewRemote } from "./review-rounds";
 import { readSetupState } from "./setup-state";
 import { describeTimberStatus } from "./timber";
@@ -22,7 +22,8 @@ export type RepositoryRead =
  * `timber ls --json` lists, in its order. Git adds only what Timber does not
  * report: how each branch stands against its upstream, how many commits of
  * an unpublished branch no remote has, how each worktree stands against its
- * saved base, and the remotes' cached default branches.
+ * saved base, which files are in conflict in it, and the remotes' cached
+ * default branches.
  * Timber's settings are read only for `fallbackBase`. Everything is read-only.
  */
 export interface RepositoryReader {
@@ -109,6 +110,24 @@ export async function countUnpushed(
 	});
 }
 
+/**
+ * The files in conflict in every listed worktree, and the operation that
+ * stopped on them, in the order listed (issue 839). Git is asked only about a
+ * folder that is there with a modified file, since Timber lists every file in
+ * conflict as modified; at most `atOnce` asks run at the same time.
+ */
+export async function readEveryConflict(
+	listed: readonly Pick<ListedWorktree, "path" | "pathExists" | "changes">[],
+	read: typeof readConflicts = readConflicts,
+	atOnce = BASE_COUNTS_AT_ONCE,
+): Promise<(WorktreeConflicts | null)[]> {
+	const asked = (item: Pick<ListedWorktree, "pathExists" | "changes">) => item.pathExists && item.changes.kind === "known" && item.changes.modified.length > 0;
+	const toRead = listed.filter(asked);
+	const answers = await countEach(toRead, item => item.path, item => read(item.path), atOnce);
+	const byPath = new Map(toRead.map((item, index) => [item.path, answers[index] ?? null]));
+	return listed.map(item => byPath.get(item.path) ?? null);
+}
+
 /** Where the fallback base of one repository is read from. */
 export interface FallbackBaseSources {
 	commonGitDir: string;
@@ -171,22 +190,25 @@ export function createRepositoryReader(
 
 		const { commonGitDir, primaryWorktreeRoot } = listing.repository;
 		// Timber reads its settings with the same environment it lists with, so the same machine defaults count.
-		const [upstreams, setup, baseCounts] = await Promise.all([
+		const [upstreams, setup, baseCounts, conflicts] = await Promise.all([
 			readBranchUpstreams(commonGitDir),
 			readSetupState(primaryWorktreeRoot, environment),
 			countAgainstBases(commonGitDir, listing.worktrees),
+			readEveryConflict(listing.worktrees),
 		]);
 		const branches = upstreams?.sync ?? null;
 		const syncs = await countUnpushed(commonGitDir, listing.worktrees.map(listed => ({ head: listed.head, sync: syncOf(listed, branches) })));
 		const reviews = await readReviews(commonGitDir, primaryWorktreeRoot, setup, status.path, listing.worktrees);
 		const worktrees: Worktree[] = listing.worktrees.map((listed, index) => {
 			const review = listed.branch === null ? undefined : reviews?.get(listed.branch);
+			const conflict = conflicts[index] ?? null;
 			return {
 				id: worktreeId(commonGitDir, listed),
 				...listed,
 				sync: syncs[index] ?? null,
 				baseCounts: baseCounts[index] ?? null,
 				...(review === undefined ? {} : { review }),
+				...(conflict === null ? {} : { conflicts: conflict }),
 			};
 		});
 		const fallbackBase = await readFallbackBase(worktrees, { commonGitDir, primaryRoot: primaryWorktreeRoot, setup, timber: status.path, configuredBase });

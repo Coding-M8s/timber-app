@@ -115,3 +115,17 @@ export function parseLeftRightCount(output: string): { ahead: number; behind: nu
 	if (!match) return null;
 	return { behind: Number(match[1]), ahead: Number(match[2]) };
 }
+
+/**
+ * How many files `git ls-files -u -z` lists in conflict. Git gives one entry
+ * per stage of each unmerged file, `<mode> <object> <stage>`, a tab, then the
+ * path, each ended by a NUL, so a file is counted once whatever its stages.
+ */
+export function countUnmergedFiles(output: string): number {
+	const paths = new Set<string>();
+	for (const entry of output.split("\0")) {
+		const tab = entry.indexOf("\t");
+		if (tab !== -1) paths.add(entry.slice(tab + 1));
+	}
+	return paths.size;
+}
