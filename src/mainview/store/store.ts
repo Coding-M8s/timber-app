@@ -156,7 +156,7 @@ import {
 	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
-import { boardShown, onScreen, sessionShown, workspaceShown } from "../on-screen";
+import { boardShown, onScreen, reviewShown, sessionShown, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -1721,6 +1721,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		noteReviewSeen();
 	}
 
+	/**
+	 * After a change: a Review tab that opened, by a click on it, the new-round
+	 * chip, or another worktree selected while it showed, fetches its review
+	 * (issue 896), with background fetching on or off.
+	 */
+	function fetchOpenedReview(before: string | null): void {
+		const open = reviewShown(state);
+		if (open !== null && open !== before && timberReady(state)) reviewTabs.opened(open);
+	}
+
 	/** The selected worktree and its branch, while its row is marked with a new review round. */
 	function markedSelection() {
 		const selected = selectedWorktree(state);
@@ -2005,6 +2015,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	function update(change: Partial<AppState>): void {
 		const shownBefore = sessionShown(onScreen(state))?.id ?? null;
+		const reviewBefore = reviewShown(state);
 		const terminalsBefore = state.terminals;
 		state = { ...state, ...change };
 		botsHear(change);
@@ -2024,6 +2035,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		attend();
 		noteForcePush();
 		followReviewMarks(change);
+		fetchOpenedReview(reviewBefore);
 		followFileTree();
 		fileViewer.follow();
 	}

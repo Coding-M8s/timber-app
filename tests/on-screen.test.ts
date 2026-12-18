@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { ArenaAttempt, ArenaList } from "../src/shared/arenas";
 import type { Repository, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { type OnScreen, type OnScreenState, boardShown, onScreen, sessionShown, workspaceShown, worktreeShown } from "../src/mainview/on-screen";
-import { type DiffTab, type FileView, type SavedChip, initialState } from "../src/mainview/store/state";
+import { type OnScreen, type OnScreenState, boardShown, onScreen, reviewShown, sessionShown, workspaceShown, worktreeShown } from "../src/mainview/on-screen";
+import { type DiffTab, type FileView, type ReviewTab, type SavedChip, initialState } from "../src/mainview/store/state";
 
 /**
  * What the main pane shows (issue 798): one table of every kind, a board or
@@ -106,4 +106,29 @@ describe("what the helpers read from it", () => {
 			board: boardShown(on), worktree: worktreeShown(on), workspace: workspaceShown(on), session: sessionShown(on)?.id ?? null,
 		}).toEqual(expected));
 	}
+});
+
+describe("reviewShown", () => {
+	const reviewTab = (round: number | null): ReviewTab => ({
+		repository: REPO, path: "/w/feature", branch: "feature", problem: null, syncing: false, syncFailure: null, syncedAt: null, round: null, pending: {},
+		record: { round, rounds: round === null ? [] : [round] } as ReviewTab["record"],
+	});
+	const withReview = (change: Partial<OnScreenState & Pick<typeof initialState, "reviewTabs" | "reviewUnsupported">> = {}) => ({
+		...base({ tab: "review" }),
+		reviewUnsupported: false,
+		reviewTabs: { [W]: reviewTab(2) },
+		...change,
+	});
+
+	test("names the selected worktree only when its Review tab draws", () => {
+		expect(reviewShown(withReview())).toBe(W);
+		expect(reviewShown(withReview({ tab: "workspace" }))).toBeNull();
+		expect(reviewShown(withReview({ tab: "pull-request" }))).toBeNull();
+		expect(reviewShown(withReview({ selection: null }))).toBeNull();
+		expect(reviewShown(withReview({ main: { kind: "board", repository: REPO } }))).toBeNull();
+		expect(reviewShown(withReview({ main: { kind: "arena", repository: REPO, arena: "demo" } }))).toBeNull();
+		expect(reviewShown(withReview({ reviewUnsupported: true }))).toBeNull();
+		expect(reviewShown(withReview({ reviewTabs: {} }))).toBeNull();
+		expect(reviewShown(withReview({ reviewTabs: { [W]: reviewTab(null) } }))).toBeNull();
+	});
 });

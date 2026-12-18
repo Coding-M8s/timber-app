@@ -37,6 +37,12 @@ export interface ReviewTabs {
 	look(repository: string, worktreeId: string, path: string, branch: string | null, background: boolean): Promise<void>;
 	/** Fetch, merge, and push: Fetch, Push decisions, and Retry. `quiet` for one nobody pressed: its failure shows only on the sync bar. */
 	sync(worktreeId: string, quiet?: boolean): Promise<void>;
+	/**
+	 * The person opened the worktree's Review tab (issue 896): sync it quietly,
+	 * with background fetching on or off, unless a sync of it runs or one
+	 * succeeded less than `OPEN_SYNC_FRESH_MS` ago. The copy already read shows meanwhile.
+	 */
+	opened(worktreeId: string): void;
 	/** After a fetch of a repository ended: sync the shown worktree's review when it has one. */
 	fetched(repository: string): void;
 	/**
@@ -83,7 +89,12 @@ export interface ReviewTabs {
 	leaveText(worktreeId?: string): void;
 }
 
+/** How long a review synced with success counts as fresh, so opening its tab again does not fetch it. */
+export const OPEN_SYNC_FRESH_MS = 30_000;
+
 const emptyTab = (repository: string, path: string, branch: string): ReviewTab => ({ repository, path, branch, record: null, problem: null, syncing: false, syncFailure: null, syncedAt: null, round: null, pending: {} });
+const sameTab = (tab: ReviewTab, repository: string, path: string, branch: string): boolean =>
+	tab.repository === repository && tab.path === path && tab.branch === branch;
 
 export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	const { engine, state, update, showToast } = deps;
@@ -97,6 +108,10 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	const lookedOnce = new Set<string>();
 	/** The sync running for each worktree, which a second ask waits for rather than starting another. */
 	const syncs = new Map<string, Promise<void>>();
+	/** Worktrees whose running sync was started or joined by `opened`, so a `look` following the select waits instead of dropping its answer. */
+	const opening = new Set<string>();
+	/** When each worktree's latest sync that succeeded ended. */
+	const syncedOk = new Map<string, number>();
 	/**
 	 * What a review link asked for, by worktree: the round, and whether the
 	 * tab was shown yet. The tab is shown once and the round picked once, so a
@@ -203,7 +218,12 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		if (already) return already;
 		const current = tab(worktreeId);
 		if (!current || current.syncing || state().reviewUnsupported) return Promise.resolve();
-		const run = syncOnce(worktreeId, current, quiet).finally(() => syncs.delete(worktreeId));
+		const run = syncOnce(worktreeId, current, quiet).finally(() => {
+			if (syncs.get(worktreeId) === run) {
+				syncs.delete(worktreeId);
+				opening.delete(worktreeId);
+			}
+		});
 		syncs.set(worktreeId, run);
 		return run;
 	}
@@ -211,12 +231,17 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	async function syncOnce(worktreeId: string, current: ReviewTab, quiet: boolean): Promise<void> {
 		change(worktreeId, { syncing: true });
 		const { answer, current: latest } = await ask(worktreeId, () => engine.syncReview({ repository: current.repository, worktree: current.path }), "the sync");
-		if (!tab(worktreeId)) return;
+		const still = tab(worktreeId);
+		if (!still || !sameTab(still, current.repository, current.path, current.branch)) return;
 		if (answer.ok) {
-			if (latest) show(worktreeId, answer.record, { syncing: false, syncFailure: null, syncedAt: now() });
-			else change(worktreeId, { syncing: false, syncFailure: null, syncedAt: now() });
+			const at = now();
+			if (latest) {
+				syncedOk.set(worktreeId, at);
+				show(worktreeId, answer.record, { syncing: false, syncFailure: null, syncedAt: at });
+			} else change(worktreeId, { syncing: false, syncFailure: null, syncedAt: at });
 			return;
 		}
+		syncedOk.delete(worktreeId);
 		const message = failed(answer);
 		change(worktreeId, { syncing: false, syncFailure: message });
 		if (!quiet) showToast(`The review was not synced: ${message}`, true);
@@ -301,9 +326,11 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	/** The worktree's tab, started afresh when it was of another branch or place. */
 	function tabFor(repository: string, worktreeId: string, path: string, branch: string): void {
 		const current = tab(worktreeId);
-		if (current && current.path === path && current.repository === repository && current.branch === branch) return;
+		if (current && sameTab(current, repository, path, branch)) return;
 		// Decisions waiting for another branch's review are not run against this one.
 		queues.delete(worktreeId);
+		syncedOk.delete(worktreeId);
+		opening.delete(worktreeId);
 		update({ reviewTabs: { ...state().reviewTabs, [worktreeId]: emptyTab(repository, path, branch) } });
 	}
 
@@ -315,6 +342,8 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			if (branch === null) {
 				// A detached HEAD has no branch, so no review: the tab goes, with whatever waited for it.
 				queues.delete(worktreeId);
+				syncedOk.delete(worktreeId);
+				opening.delete(worktreeId);
 				if (tab(worktreeId)) {
 					const { [worktreeId]: _gone, ...rest } = state().reviewTabs;
 					update({ reviewTabs: rest });
@@ -325,10 +354,20 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			// With background fetching on, a worktree shown for the first time this run is brought up to date once, after a first read.
 			const first = background && !lookedOnce.has(worktreeId);
 			if (first) lookedOnce.add(worktreeId);
+			if (opening.has(worktreeId)) {
+				await syncs.get(worktreeId);
+				return;
+			}
 			await read(worktreeId);
 			if (first) await sync(worktreeId, true);
 		},
 		sync,
+		opened(worktreeId) {
+			const last = syncedOk.get(worktreeId);
+			if (last !== undefined && now() - last < OPEN_SYNC_FRESH_MS) return;
+			void sync(worktreeId, true);
+			if (syncs.has(worktreeId)) opening.add(worktreeId);
+		},
 		fetched(repository) {
 			const selected = state().selection;
 			if (selected === null || selected.repository !== repository) return;
