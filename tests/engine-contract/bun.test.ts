@@ -11,7 +11,8 @@ import { terminalSuite } from "./suites/terminals";
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
 // The engine contract suites over the main process's engine (src/bun/engine-core.ts). ./mock.test.ts runs the same
-// suites over the mock engine. They need the installed Timber, which the Windows job of CI does not have.
+// suites over the mock engine, and ./desktop.test.ts the events suite, since this engine only sends events. They need
+// the installed Timber, which the Windows job of CI does not have.
 describe.skipIf(windows)("the main process's engine", () => {
 	test("finds the installed Timber, so its suites are not skipped", () => {
 		expect(realTimber).not.toBeNull();

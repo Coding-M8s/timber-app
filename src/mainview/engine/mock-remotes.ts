@@ -1,8 +1,9 @@
 import type { Engine, RepositoryRemote } from "../../shared/engine";
+import type { EmitEngineEvent } from "../../shared/engine-events";
 import { parseReviewLink, withoutCredentials } from "../../shared/review-link";
 
 /** The part of the engine about remotes and review links handed over by the operating system (issue 676). */
-export type RemoteCapabilities = Pick<Engine, "listRemotes" | "takeReviewLink" | "onReviewLinkArrived">;
+export type RemoteCapabilities = Pick<Engine, "listRemotes" | "takeReviewLink">;
 
 export interface RemoteControls {
 	/** Replace a repository's remotes, by the path of its primary checkout, as `git remote -v` would list them. */
@@ -19,9 +20,8 @@ const SAMPLE_REMOTES: Record<string, RepositoryRemote[]> = {
 	"/work/storefront": [{ name: "origin", url: "https://github.com/acme/storefront.git" }, { name: "upstream", url: "https://github.com/shop-co/storefront.git" }],
 };
 
-export function createMockRemotes(options: { knows: (path: string) => boolean }): RemoteCapabilities & RemoteControls {
+export function createMockRemotes(options: { knows: (path: string) => boolean; emit: EmitEngineEvent }): RemoteCapabilities & RemoteControls {
 	const remotes = new Map(Object.entries(SAMPLE_REMOTES));
-	const listeners = new Set<() => void>();
 	let waiting: string | null = null;
 	return {
 		async listRemotes(path) {
@@ -33,17 +33,13 @@ export function createMockRemotes(options: { knows: (path: string) => boolean })
 			waiting = null;
 			return link;
 		},
-		onReviewLinkArrived(listener) {
-			listeners.add(listener);
-			return () => void listeners.delete(listener);
-		},
 		setRemotes(path, list) {
 			remotes.set(path, structuredClone(list));
 		},
 		arriveReviewLink(url) {
 			if (!parseReviewLink(url).ok) return;
 			waiting = url.trim();
-			for (const listener of [...listeners]) listener();
+			options.emit("reviewLinkArrived");
 		},
 	};
 }

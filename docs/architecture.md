@@ -154,9 +154,10 @@ one its method's arguments, as an array in order, and its method's answer.
   second default. The table says why each limit is what it is. `then` and
   symbols are not requests, so the engine can pass through `await`
   (`createEngine` is async). `src/mainview/engine/desktop.ts` writes out
-  only the `on*` subscriptions, the messages it sends, and one request
-  that does more than cross the bridge: `agentWorktreeParents`, which
-  answers no parents when it fails or runs out of time. Only those parts
+  only the messages it sends, `onQuitRequested`, and one request that does
+  more than cross the bridge: `agentWorktreeParents`, which answers no
+  parents when it fails or runs out of time. Its other `on*` subscriptions
+  come from the events map (see "The bridge's events" below). Only those parts
   are there to spread or list: `{ ...engine }` and `Object.keys` see no
   request.
 - **Unanswered reads.** A read or list that the window does not hear back
@@ -182,11 +183,54 @@ one its method's arguments, as an array in order, and its method's answer.
   back (`createRepositoryGroup`, `placeRepository`, `takeBot`,
   `slackConnectStart`), or takes `null` as left out (`savePreferences`,
   `agentUsage`, `confirmQuit`).
-- **Kept by hand.** The messages each way, the window's `askQuit`, and the
-  `on*` subscriptions, in `src/shared/rpc.ts` and
+- **Kept by hand.** The messages the window sends, the window's `askQuit`,
+  and `onQuitRequested`, which answers it, in `src/shared/rpc.ts` and
   `src/mainview/engine/desktop.ts`. `tests/desktop-requests.test.ts` checks
-  that the bridge holds exactly the `Engine` requests and that only these
-  are left out, and how the proxy sends.
+  that the bridge holds exactly the `Engine` requests and events and that
+  only these are left out, and how the proxy sends.
+
+### The bridge's events
+
+Each event the main process tells the window is one entry of the
+`EngineEvents` map, `ENGINE_EVENTS` in `src/shared/engine-events.ts`
+(issue 1033). An entry's name is its bridge message, and its doc comment
+says what the event means. It names its audience (`window`, `phones`, or
+`both`), kept as its literal type for the phone side to read (issue 1034),
+and, when the payload on
+the wire wraps the value a listener gets (`repositoryChanged` crosses as
+`{ path }` and its listener gets the path), the `open` that takes the value
+out. Payloads keep the shapes they had, so the main process's sends in
+`src/bun/index.ts` and the phone's events are unchanged.
+
+- **`Engine`.** `EngineEventSubscriptions` gives `Engine` one subscription
+  per entry, named `on` and the capitalized entry name
+  (`onRepositoryChanged`), each returning a function that stops listening.
+  `Engine` extends it, so its own body holds no event.
+- **The bridge.** `AppRPC["webview"]["messages"]` is the map's wire payloads,
+  by name.
+- **The window.** `desktopEvents` in `src/mainview/engine/desktop-events.ts`
+  builds a handler for each entry's message, which opens the payload and
+  tells the listeners, and the subscriptions, both from the map's keys, so
+  neither can leave an event out. `createDesktopEngine` hands the handlers
+  to Electrobun and spreads the subscriptions into the engine.
+- **The mock.** `createMockEngine` keeps one `createEngineEventHub`. Its
+  named controls (`tellShownFile`, `clickNotice`, `announceChange`, and the
+  rest) and the mock's parts (terminals, Slack, phones, remotes, chops) tell
+  an event with one `emit(name, value)` call, and the engine spreads the
+  hub's subscriptions. A payload is copied once where it is told, so every
+  listener of one event gets the same copy.
+- **Checked.** `tests/desktop-requests.test.ts` checks that the bridge's
+  messages are the map's events, and that the events for phones
+  (`PhoneEngineEventName`) are the ones of `PhoneBroadcast` the window
+  hears too. `tests/engine-events.test.ts` checks the hub's order and
+  stopping. The events suite (`tests/engine-contract/suites/events.ts`)
+  subscribes to every entry on the mock and on the desktop engine's side,
+  and on the desktop side hands each message in and checks its listeners
+  hear the opened value until they stop. The main process's engine only
+  sends events, so it has none to subscribe to.
+
+To add an event, add its entry to the map, its send in `src/bun/index.ts`,
+and its control in the mock.
 
 ### Engine contract suites
 

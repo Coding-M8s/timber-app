@@ -9,6 +9,7 @@ import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
 import { type AgentId, agentByExecutable } from "../../shared/agent-registry";
+import { createEngineEventHub } from "../../shared/engine-events";
 import type { Engine } from "../../shared/engine";
 import type { IndexWriteRequest, IndexWriteResult } from "../../shared/index-writes";
 import { type FinishOperationRequest, type FinishOperationResult, NOT_RESOLVED, type ResolveConflictRequest, type ResolveConflictResult } from "../../shared/conflicts";
@@ -96,7 +97,7 @@ import { createMockSidebarTags } from "./mock-sidebar-tags";
 import { type SidebarState, sameSidebarState } from "../../shared/sidebar-state";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
 import type { ChopList } from "../../shared/chops";
-import type { WorktreeFolderChange, WorktreeFolderWatch } from "../../shared/worktree-folders";
+import type { WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { ShownFileNews, ShownFileWatch } from "../../shared/shown-files";
 import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
 import { type ChopsControls, createMockChops } from "./mock-chops";
@@ -1016,6 +1017,8 @@ export function createMockEngine(
 	timber?: TimberStatus | (() => TimberStatus),
 	options: MockEngineOptions = {},
 ): MockEngine {
+	// Every event's listeners, one set per entry of the `EngineEvents` map; each control below tells its event through `emit`.
+	const { emit, subscriptions } = createEngineEventHub();
 	let current = repositories;
 	let failure: string | null = null;
 	const timberFailures = new Map<string, string>();
@@ -1061,7 +1064,7 @@ export function createMockEngine(
 		knows: target => (target.kind === "repository" ? current.some(repository => repository.path === target.path) : groups.some(group => group.id === target.id)),
 		savedTags: () => preferences.tags,
 	});
-	const remotes = createMockRemotes({ knows: path => current.some(repository => repository.path === path) });
+	const remotes = createMockRemotes({ knows: path => current.some(repository => repository.path === path), emit });
 	const { forgetIcon, ...sidebarIcons } = createMockSidebarIcons({
 		knows: target => (target.kind === "repository" ? current.some(repository => repository.path === target.path) : groups.some(group => group.id === target.id)),
 	});
@@ -1085,7 +1088,6 @@ export function createMockEngine(
 	let preferences: Preferences = options.sidebar ? { ...defaultPreferences(), tags: structuredClone(options.sidebar.tags) } : defaultPreferences();
 	let preferencesFailure: string | null = null;
 	// What the sidebar draws from the settings, told through `onSidebarChanged` whenever it differs from the last state told (issue 867).
-	const sidebarListeners = new Set<(state: SidebarState) => void>();
 	const sidebarNow = (): SidebarState => ({
 		repositories: current.map(({ path }) => path),
 		worktreeOrders: Object.fromEntries([...worktreeOrders].filter(([, order]) => order.length > 0).map(([path, order]) => [path, [...order]])),
@@ -1098,10 +1100,8 @@ export function createMockEngine(
 		const state = sidebarNow();
 		if (sameSidebarState(lastSidebar, state)) return;
 		lastSidebar = state;
-		for (const listener of [...sidebarListeners]) listener(structuredClone(state));
+		emit("sidebarChanged", structuredClone(state));
 	}
-	const pullRequestListeners = new Set<(repository: string) => void>();
-	const listeners = new Set<(path: string) => void>();
 	// The mock watches nothing: changes are acted out with `announceChange`. It only keeps what it was told.
 	let attended: Attention | null = null;
 	let unsaved = 0;
@@ -1111,13 +1111,9 @@ export function createMockEngine(
 	const previews: SoundChoice[] = [];
 	let pickedSound: string | null = "/home/me/sounds/bell.ogg";
 	let previewEnding: SoundOutcome["outcome"] = "played";
-	const showSessionListeners = new Set<(id: string) => void>();
-	const handoffListeners = new Set<(handoff: WorktreeHandoff) => void>();
 
 	// Fetching, acted out: Fetch now only, ended as `fetchEnding` says. Nothing reaches a network.
 	const fetches = new Map<string, RepositoryFetch>();
-	const fetchListeners = new Set<(status: RepositoryFetch) => void>();
-	const timberListeners = new Set<() => void>();
 	const currentTimber = (): TimberStatus => timber === undefined ? mockTimberFor(preferences.timber) : typeof timber === "function" ? timber() : timber;
 	let fetchEnding: FetchEnding = "fetches";
 	let fetchDelay = 0;
@@ -1129,11 +1125,9 @@ export function createMockEngine(
 	const fetchOf = (path: string): RepositoryFetch => fetches.get(path) ?? { repository: path, fetching: false, lastFetched: null, failure: null };
 	const tellFetch = (status: RepositoryFetch) => {
 		fetches.set(status.repository, status);
-		for (const listener of [...fetchListeners]) listener(structuredClone(status));
+		emit("fetchChanged", structuredClone(status));
 	};
-	const announce = (path: string) => {
-		for (const listener of [...listeners]) listener(path);
-	};
+	const announce = (path: string) => emit("repositoryChanged", path);
 	let changeTimer: ReturnType<typeof setInterval> | null = null;
 	let agentFiles = 0;
 	/** Change every worktree of `path` on `branch`. Answers whether one was there. */
@@ -1262,12 +1256,11 @@ export function createMockEngine(
 	let restarts = 0;
 	let appUpdateEnding: AppUpdateEnding = "up-to-date";
 	let appUpdate: AppUpdateState = { kind: "idle" };
-	const appUpdateListeners = new Set<(state: AppUpdateState) => void>();
 	const appUpdateRequests: AppUpdateInstallRequest[] = [];
 	let appUpdateInstallFailure: string | null = null;
 	const setAppUpdate = (next: AppUpdateState) => {
 		appUpdate = next;
-		for (const listener of [...appUpdateListeners]) listener(next);
+		emit("appUpdateChanged", next);
 	};
 	/** What a look finds, told the way the main process tells it: checking first, then the answer. */
 	const lookForAppUpdate = async () => {
@@ -1474,13 +1467,11 @@ export function createMockEngine(
 	};
 	let watchedFolders: WorktreeFolderWatch | null = null;
 	let watchedShown: ShownFileWatch | null = null;
-	const shownFileListeners = new Set<(news: ShownFileNews) => void>();
-	const folderListeners = new Set<(change: WorktreeFolderChange) => void>();
 	/** As the main process: only a folder the window watches is heard. */
 	const changeWorktreeFolder = (worktree: string, folder: string) => {
 		if (!watchedFolders || watchedFolders.worktree !== worktree || !watchedFolders.folders.includes(folder)) return;
 		const change = { repository: watchedFolders.repository, worktree, folder };
-		for (const listener of [...folderListeners]) listener(change);
+		emit("worktreeFolderChanged", change);
 	};
 	/**
 	 * A saved file, as Git would list it next: modified in the row's counts,
@@ -1517,7 +1508,7 @@ export function createMockEngine(
 		fileChangeLists.set(worktreePath, [...files, emptyUntracked(path)]);
 	};
 	let writeDelay = 0;
-	const chopFiles = createMockChops();
+	const chopFiles = createMockChops(emit);
 	/** As the main process: a repository in the list, its main checkout's file. The mock's main checkouts are always there. */
 	const listMockChops = (repositoryPath: string): ChopList => {
 		const repository = current.find(candidate => candidate.path === repositoryPath);
@@ -1608,6 +1599,7 @@ export function createMockEngine(
 	repository => workflows.listWorkflows(repository), {
 		...(options.savedSessions ? { savedSessions: options.savedSessions } : {}),
 		...(options.terminalMilliseconds ? { terminalMilliseconds: options.terminalMilliseconds } : {}),
+		emit,
 		unsavedFiles: () => unsaved,
 		multiplexers: () => preferences.multiplexers,
 		// Told to each new session as it starts, as the main process tells it (issue 775).
@@ -1660,7 +1652,7 @@ export function createMockEngine(
 			}
 		},
 	});
-	terminals.onTerminalChanged(change => alerts.changed(change));
+	subscriptions.onTerminalChanged(change => alerts.changed(change));
 	const timberConfig = createMockTimberConfig(path => current.some(repository => repository.path === path), () => currentTimber(), saveSetup);
 	const { workflowNames, ...workflows } = createMockWorkflows(path => current.some(repository => repository.path === path), () => currentTimber(), repository => timberConfig.effectiveWorkflows(repository));
 	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), () => timberConfig.bitbucketLoginSaved());
@@ -1749,6 +1741,7 @@ export function createMockEngine(
 	});
 	// The sample's slack-fixer is held here, connected; Connect Slack writes its app and owner into the bot's file, as the main process does.
 	const slack = createMockSlack({
+		emit,
 		held: [{ repository: "/work/timber", bot: SAMPLE_SLACK_APP.bot, app: SAMPLE_SLACK_APP.app, owner: SAMPLE_SLACK_APP.owner }],
 		writeIds: (repository, bot, app, owner) => bots.writeSlack(repository, bot, () => ({ app, owner })),
 		writeCallers: (repository, bot, members) => bots.writeSlack(repository, bot, slack => ({ callers: [...new Set([...slack.callers, ...members])] })),
@@ -1786,6 +1779,7 @@ export function createMockEngine(
 	}
 
 	const engine: MockEngine = {
+		...subscriptions,
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
 			const listed = current.find(candidate => candidate.path === repository);
@@ -1829,7 +1823,7 @@ export function createMockEngine(
 		...createMockAgentSkill(() => preferences.agents),
 		...signIns,
 		...usage,
-		...createMockPhone(),
+		...createMockPhone(emit),
 		...timberConfig,
 		...createMockThemeFiles(),
 		...sidebarIcons,
@@ -1869,13 +1863,7 @@ export function createMockEngine(
 		appInfo: async () => ({ version: APP_VERSION, rendering: { applies: true, dmabuf: true, decidedBy: "auto", choice: "auto", compositing: { on: true, decidedBy: "choice", choice: true } } }),
 		timberStatus: look,
 		recheckTimber: look,
-		onTimberChanged(listener) {
-			timberListeners.add(listener);
-			return () => void timberListeners.delete(listener);
-		},
-		announceTimberChange() {
-			for (const listener of [...timberListeners]) listener();
-		},
+		announceTimberChange: () => emit("timberChanged"),
 		listRepositories: () => read(() => current.map(listedWithConflicts)),
 		loadRepository: path => read(() => {
 			const found = current.find(repository => repository.path === path && repository.available);
@@ -2031,10 +2019,6 @@ export function createMockEngine(
 			attendSessions(attention);
 			alerts.review();
 		},
-		onRepositoryChanged(listener) {
-			listeners.add(listener);
-			return () => void listeners.delete(listener);
-		},
 		endCommands(next) {
 			// Called from the browser console too, where nothing checks the word.
 			if (!isCommandEnding(next)) throw new Error(`Unknown ending: ${String(next)}`);
@@ -2084,7 +2068,7 @@ export function createMockEngine(
 			checkSidebar();
 			alerts.review();
 			// As the main process does: another Timber is looked for at once, and the window told.
-			if (timberChanged) for (const listener of [...timberListeners]) listener();
+			if (timberChanged) emit("timberChanged");
 			return { outcome: "saved", preferences: structuredClone(preferences), ...(change.agents !== undefined || repositoryPicks !== undefined ? { repositoryAgents: structuredClone(repositoryAgents) } : {}) };
 		},
 		failPreferenceSaves(message) {
@@ -2130,10 +2114,6 @@ export function createMockEngine(
 		async checkForAppUpdate() {
 			if (appUpdate.kind !== "unavailable" && appUpdate.kind !== "checking" && appUpdate.kind !== "downloading" && appUpdate.kind !== "installing") void lookForAppUpdate();
 			return appUpdate;
-		},
-		onAppUpdateChanged(listener) {
-			appUpdateListeners.add(listener);
-			return () => void appUpdateListeners.delete(listener);
 		},
 		async installAppUpdate(request) {
 			if (appUpdate.kind !== "ready") return { outcome: "failed", message: "No update is ready to install yet." };
@@ -2292,27 +2272,16 @@ export function createMockEngine(
 		watchWorktreeFolders(folders) {
 			watchedFolders = folders === null ? null : structuredClone(folders);
 		},
-		onWorktreeFolderChanged(listener) {
-			folderListeners.add(listener);
-			return () => void folderListeners.delete(listener);
-		},
 		watchedWorktreeFolders: () => structuredClone(watchedFolders),
 		watchShownFiles(watch) {
 			watchedShown = structuredClone(watch);
 		},
-		onShownFileNews(listener) {
-			shownFileListeners.add(listener);
-			return () => void shownFileListeners.delete(listener);
-		},
 		watchedShownFiles: () => structuredClone(watchedShown),
-		tellShownFile(news) {
-			for (const listener of [...shownFileListeners]) listener(structuredClone(news));
-		},
+		tellShownFile: news => emit("shownFileNews", structuredClone(news)),
 		changeWorktreeFolder,
 		async listChops(request) {
 			return listMockChops(request.repository);
 		},
-		onChopsChanged: listener => chopFiles.onChopsChanged(listener),
 		async runChop(request) {
 			// The pretend terminals check the worktree is listed, with its folder there, as the main process does.
 			// The default agent is looked for as the pretend terminals look (their `missing` executables), with the agents as saved now.
@@ -2404,13 +2373,7 @@ export function createMockEngine(
 			previews.push(structuredClone(choice));
 			return { outcome: previewEnding };
 		},
-		clickNotice(session) {
-			for (const listener of [...showSessionListeners]) listener(session);
-		},
-		onShowSession(listener) {
-			showSessionListeners.add(listener);
-			return () => void showSessionListeners.delete(listener);
-		},
+		clickNotice: session => emit("showSession", session),
 		typeTimberNew(path, name, agent, setup) {
 			const repository = current.find(candidate => candidate.path === path && candidate.available);
 			// Timber in a terminal works in any repository, listed or not; one not in the list makes a pretend worktree beside it.
@@ -2424,12 +2387,8 @@ export function createMockEngine(
 				worktree = created.path;
 			}
 			const handoff: WorktreeHandoff = { repository: path, worktree, agent, ...(setup === undefined ? {} : { setup }) };
-			for (const listener of [...handoffListeners]) listener(structuredClone(handoff));
+			emit("worktreeHandedOff", structuredClone(handoff));
 			return handoff;
-		},
-		onWorktreeHandedOff(listener) {
-			handoffListeners.add(listener);
-			return () => void handoffListeners.delete(listener);
 		},
 		announceChange: announce,
 		announceChangesEvery(path, milliseconds, adding = false) {
@@ -2475,21 +2434,7 @@ export function createMockEngine(
 			});
 			return run;
 		},
-		onFetchChanged(listener) {
-			fetchListeners.add(listener);
-			return () => void fetchListeners.delete(listener);
-		},
-		onSidebarChanged(listener) {
-			sidebarListeners.add(listener);
-			return () => void sidebarListeners.delete(listener);
-		},
-		onPullRequestsChanged(listener) {
-			pullRequestListeners.add(listener);
-			return () => void pullRequestListeners.delete(listener);
-		},
-		announcePullRequestsChange(repository) {
-			for (const listener of [...pullRequestListeners]) listener(repository);
-		},
+		announcePullRequestsChange: repository => emit("pullRequestsChanged", repository),
 		statusSeen: ({ id, kind }) => terminals.see(id, kind),
 		forcePushSeen(next) {
 			seen.push(structuredClone(next));

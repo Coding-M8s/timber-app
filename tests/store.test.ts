@@ -8,6 +8,7 @@ import { createMockPortAddresses } from "../src/mainview/engine/mock-port-addres
 import { createMockSidebarIcons } from "../src/mainview/engine/mock-sidebar-icons";
 import { createMockThemeFiles } from "../src/mainview/engine/mock-theme-files";
 import { createMockSlack } from "../src/mainview/engine/mock-slack";
+import { createEngineEventHub } from "../src/shared/engine-events";
 import { createMockTerminals } from "../src/mainview/engine/mock-terminals";
 import { createMockTimberConfig } from "../src/mainview/engine/mock-timber-config";
 import { createMockWorkflows } from "../src/mainview/engine/mock-workflows";
@@ -91,6 +92,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 	const applies: (Pending<DoneApplyResult> & { request: DoneApplyRequest })[] = [];
 	const listeners = new Set<(path: string) => void>();
 	const engine: Engine = {
+		// Every event's subscription, heard from nobody unless a test below hears one itself.
+		...createEngineEventHub().subscriptions,
 		// Theme files as the mock acts them out. Their own tests are in theme-files.test.ts.
 		...createMockThemeFiles(),
 		// Slack as the mock acts it out. Its own tests are in slack-setup.test.ts.

@@ -1,4 +1,5 @@
 import type { SessionStarts } from "./session-starts";
+import type { EngineEventSubscriptions } from "./engine-events";
 import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
 import type { AgentId } from "./agent-registry";
@@ -10,8 +11,7 @@ import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, Arena
 import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest, TakeBotOptions } from "./bots";
 import type { IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { BotNotice } from "./status-notices";
-import type { SlackActivity, SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackMembersResult, SlackState } from "./slack";
-import type { SlackCall } from "./slack-events";
+import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackMembersResult, SlackState } from "./slack";
 import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupCreateRequest, BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
@@ -27,14 +27,13 @@ import type { GenerateTextRequest, GenerateTextResult } from "./generate-text";
 import type { DiscardRequest, DiscardResult } from "./discard-files";
 import type { WorktreeFileCreateRequest, WorktreeFileCreateResult } from "./new-file";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "./worktree-files";
-import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult, WorktreeFolderWatch } from "./worktree-folders";
-import type { ShownFileNews, ShownFileWatch } from "./shown-files";
+import type { WorktreeFolderRequest, WorktreeFolderResult, WorktreeFolderWatch } from "./worktree-folders";
+import type { ShownFileWatch } from "./shown-files";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { LineBlameRequest, LineBlameResult } from "./line-blame";
 import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "./commit-history";
 import type { TrialSectionsRequest, TrialSectionsResult } from "./trial-sections";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
-import type { WorktreeHandoff } from "./handoff";
 import type { Layout } from "./layout";
 import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ShowInFileManagerRequest, ShowInFileManagerResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
 import type { Preferences } from "./preferences";
@@ -43,7 +42,6 @@ import type { RepositoryGroups } from "./repository-groups";
 import type { PortAddressResult, PortAddresses } from "./port-addresses";
 import type { IconChoice, IconTarget, RemoteIconSource, SidebarIconResult, SidebarIcons } from "./sidebar-icons";
 import type { SetupWait } from "./setup-wait";
-import type { SidebarState } from "./sidebar-state";
 import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResult, Tag, TagColor } from "./worktree-tags";
 import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
@@ -67,10 +65,10 @@ import type { Theme } from "./theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
-import type { SessionsSlept, SleepOutcome, SleepRequest } from "./sleep";
+import type { SleepOutcome, SleepRequest } from "./sleep";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
-import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalChange, TerminalOutput, TerminalSession, TerminalReading } from "./terminal";
+import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalSession, TerminalReading } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
 import type { SyncActionRequest, SyncActionResult } from "./sync-actions";
@@ -97,17 +95,17 @@ export interface RepositoryRemote {
  * Grow it one capability at a time, and keep every method safe to call again.
  * A read of `UNANSWERED_READS` (src/mainview/engine/unanswered-reads.ts)
  * never throws from the desktop or the mock engine: an unanswered request is
- * its failure.
+ * its failure. The `on*` subscriptions, one per event, derive from the
+ * `EngineEvents` map (`ENGINE_EVENTS` in ./engine-events.ts), where each
+ * event is described.
  */
-export interface Engine {
+export interface Engine extends EngineEventSubscriptions {
 	/** What the app says about itself: its version, for About, and how WebKitGTK draws in this run, for Settings. */
 	appInfo(): Promise<AppInfo>;
 	/** Whether the Timber the app runs (bundled, chosen in Settings, or on PATH) is usable, and where it came from, as of the last look. */
 	timberStatus(): Promise<TimberStatus>;
 	/** Look for Timber again, for example after the person installed it. */
 	recheckTimber(): Promise<TimberStatus>;
-	/** Hear that the Timber status changed on its own, for example when a newer release came out or another Timber was chosen. Returns a function that stops listening. */
-	onTimberChanged(listener: () => void): () => void;
 	/**
 	 * The saved repositories, each with exactly the worktrees Timber lists, in
 	 * Timber's order. One whose folder is missing is still listed, marked
@@ -410,11 +408,6 @@ export interface Engine {
 	 */
 	applyDone(request: DoneApplyRequest): Promise<DoneApplyResult>;
 	/**
-	 * Hear when the machine reports that a repository changed. The listener gets
-	 * the path of its primary checkout. Returns a function that stops listening.
-	 */
-	onRepositoryChanged(listener: (path: string) => void): () => void;
-	/**
 	 * Say whether the window shows, whether it has the focus, and which
 	 * worktree is selected, whenever one of them changes. The machine watches
 	 * the repositories' Git metadata and checks the selected worktree for
@@ -457,26 +450,6 @@ export interface Engine {
 	 * background fetching is on (see `FETCH_TRIGGER_SPACING_MS`).
 	 */
 	fetchNow(repository: string): Promise<FetchResult>;
-	/** Hear where fetching stands for a repository whenever it changes. Returns a function that stops listening. */
-	onFetchChanged(listener: (status: RepositoryFetch) => void): () => void;
-	/**
-	 * Hear that what the sidebar draws from the settings file changed: the
-	 * list, the order of each repository's worktrees, the groups, the tags
-	 * and header colors, and the tags that can be set (issue 867). It carries
-	 * the whole new state, sent after the settings were saved, and only when
-	 * it differs from the one before, so a tag set from a phone shows in the
-	 * window at once. Nothing is sent while TIMBER_APP_REPOS names the list.
-	 * The window's own changes are told too, with what they saved. Returns a
-	 * function that stops listening.
-	 */
-	onSidebarChanged(listener: (state: SidebarState) => void): () => void;
-	/**
-	 * Hear that a repository's pull requests changed because a pull request
-	 * was created or a Push worked, named by its primary checkout (issue 867).
-	 * Told only for what a phone did: the window reads them again itself after
-	 * its own. Returns a function that stops listening.
-	 */
-	onPullRequestsChanged(listener: (repository: string) => void): () => void;
 	/**
 	 * Say that the person saw a branch marked force-pushed (`SyncState`'s
 	 * `forcePushed`), so the mark goes. Only the mark with that `at` goes, so
@@ -1243,25 +1216,6 @@ export interface Engine {
 	 */
 	slackAddCallers(repository: string, bot: string, members: readonly string[]): Promise<SlackAddCallersResult>;
 	/**
-	 * Hear what a Slack bot did on this machine, for its log (issue 672): who
-	 * called it or was refused, by name, and whether a reply was posted or
-	 * failed. Never a message's text. Returns a function that stops listening.
-	 */
-	onSlackActivity(listener: (activity: SlackActivity) => void): () => void;
-	/**
-	 * Hear that some Slack bot of a repository lost or found Slack (issue 921):
-	 * read `slackState` again. Returns a function that stops listening.
-	 */
-	onSlackStateChanged(listener: (repository: string) => void): () => void;
-	/**
-	 * Hear a Slack message that called an issue-mode bot (issue 671): its
-	 * socket runs in the main process on the machine holding its app's
-	 * tokens, the caller was the owner or listed, and the bot was on and
-	 * approved. The text becomes the issue's body (issue 673). Answer-mode
-	 * calls stay in the main process. Returns a function that stops listening.
-	 */
-	onSlackCall(listener: (call: SlackCall) => void): () => void;
-	/**
 	 * Issue mode (issue 673): post a line in a Slack thread as a bot, through
 	 * the same thread limit as every reply. Only a thread a call was handed
 	 * on for since the app started, or one a saved item holds; any other is
@@ -1562,8 +1516,6 @@ export interface Engine {
 	 * Nothing comes back. Safe to call with the same folders again.
 	 */
 	watchWorktreeFolders(folders: WorktreeFolderWatch | null): void;
-	/** Hear when an entry of a watched folder was made, changed, or removed. Returns a function that stops listening. */
-	onWorktreeFolderChanged(listener: (change: WorktreeFolderChange) => void): () => void;
 	/**
 	 * The files of the file tabs in sight, whenever they change, with the
 	 * window's number for this ask; no files when none shows, or the window is
@@ -1573,8 +1525,6 @@ export interface Engine {
 	 * Reads no file and runs no Git. Nothing comes back.
 	 */
 	watchShownFiles(watch: ShownFileWatch): void;
-	/** Hear news of a shown file (see `watchShownFiles`). Returns a function that stops listening. */
-	onShownFileNews(listener: (news: ShownFileNews) => void): () => void;
 	/**
 	 * How many files the window holds unsaved edits of, counted with the
 	 * Review tab's text typed and not saved and its decisions still being
@@ -1604,14 +1554,6 @@ export interface Engine {
 	 * created. Read-only and safe to call again.
 	 */
 	listChops(request: ChopsRequest): Promise<ChopList>;
-	/**
-	 * Hear when the chops file of a repository's main checkout may have
-	 * changed: `.timber` or `.timber/chops.json` there was written, made, or
-	 * removed. Heard from a watch on those two folders only, never by
-	 * polling. The listener gets the primary checkout, to list its chops
-	 * again. Returns a function that stops listening.
-	 */
-	onChopsChanged(listener: (repository: string) => void): () => void;
 	/**
 	 * Run a chop in a worktree of a repository in the list. A command chop:
 	 * the person's shell starts there as a new session named after the chop
@@ -1665,12 +1607,6 @@ export interface Engine {
 	 */
 	savedSessionsElsewhere(): Promise<boolean>;
 	/**
-	 * The copy that owned the saved sessions quit, and this one took them
-	 * over (issue 903): `takeSavedSessions` answers what that copy saved,
-	 * once, to show as sleeping chips without changing the selection.
-	 */
-	onSavedSessionsHandedOver(listener: () => void): () => void;
-	/**
 	 * The saved worktrees of `takeSavedSessions` that the window found gone
 	 * from the list, so the saves drop them. A saved session that was not
 	 * opened again in this run for any other reason is kept for the next
@@ -1717,12 +1653,6 @@ export interface Engine {
 	 * when `to` already has some. Starts and closes nothing.
 	 */
 	moveSavedSessions(from: string, to: string): Promise<boolean>;
-	/**
-	 * Sessions put to sleep, by the person or after a while idle (Settings,
-	 * Agents), told before they close, so each chip turns into its sleeping
-	 * chip at once.
-	 */
-	onSessionsSlept(listener: (slept: SessionsSlept) => void): () => void;
 	/**
 	 * Start the person's shell in a worktree of a repository in the list, as
 	 * a new session beside any it has. Each call starts one. `cols` and
@@ -1811,21 +1741,6 @@ export interface Engine {
 	 * if it does not end. Answers once it has ended. Safe to call again.
 	 */
 	closeTerminal(id: string): Promise<void>;
-	/** Hear each part of what any session prints, numbered per session. Returns a function that stops listening. */
-	onTerminalOutput(listener: (output: TerminalOutput) => void): () => void;
-	/** Hear when a session starts, ends, or is gone. Returns a function that stops listening. */
-	onTerminalChanged(listener: (change: TerminalChange) => void): () => void;
-	/**
-	 * Hear when the person clicked the desktop notification of a session,
-	 * such as one for an agent that needs them: the window came forward, and
-	 * the listener gets the session's id, to select its worktree and show it.
-	 * The machine sends a notification when a session's status moves to
-	 * Needs you, Done, Error, or crashed while its worktree is not on screen
-	 * in a focused window (see `attend` and ./status-notices.ts), as
-	 * `statusNotifications` and `notifyStates` choose. Returns a function
-	 * that stops listening.
-	 */
-	onShowSession(listener: (id: string) => void): () => void;
 	/**
 	 * The review link the operating system handed the app (a `timber://`
 	 * link clicked on macOS, issue 676), once: the main process forgets it
@@ -1834,19 +1749,6 @@ export interface Engine {
 	 * person agrees in the "Open review link" dialog.
 	 */
 	takeReviewLink(): Promise<string | null>;
-	/** Hear that a review link is waiting, to take with `takeReviewLink`. Returns a function that stops listening. */
-	onReviewLinkArrived(listener: () => void): () => void;
-	/**
-	 * Hear when `timber new` or `timber open`, typed in one of the app's
-	 * terminals, created a worktree and handed it to the app instead of
-	 * starting its agent in that terminal (see ./handoff.ts). The listener
-	 * opens the worktree's session, after a Setup session when Timber left
-	 * setup to the app. The handoff is a request only: the
-	 * window opens a session only in a worktree it lists, and nothing named
-	 * in it is run. Terminals outside the app never hand off. Returns a
-	 * function that stops listening.
-	 */
-	onWorktreeHandedOff(listener: (handoff: WorktreeHandoff) => void): () => void;
 	/**
 	 * Hear when the app was asked to quit, or its window to close, while
 	 * terminals run. Nothing quits until `confirmQuit`. The listener gets how
@@ -1922,8 +1824,6 @@ export interface Engine {
 	 * failed look, for example offline, is a state, never an error.
 	 */
 	checkForAppUpdate(): Promise<AppUpdateState>;
-	/** Hear where updating the app stands each time it changes. Returns a function that stops listening. */
-	onAppUpdateChanged(listener: (state: AppUpdateState) => void): () => void;
 	/**
 	 * Restart into the downloaded update. While sessions run it does nothing
 	 * and says so, unless `endSessions` says the person agreed; then which
@@ -1962,8 +1862,4 @@ export interface Engine {
 	listPhones(): Promise<PairedPhone[]>;
 	/** Remove a phone: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
-	/** Hear the paired phones each time one pairs, connects, disconnects, or is removed. Returns a function that stops listening. */
-	onPhonesChanged(listener: (phones: PairedPhone[]) => void): () => void;
-	/** Hear the bridge's status each time it changes without being asked, for example when the https address comes up. Returns a function that stops listening. */
-	onPhoneStatusChanged(listener: (status: PhoneBridgeStatus) => void): () => void;
 }

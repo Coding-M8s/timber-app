@@ -4,6 +4,7 @@ import {
 	MOCK_RESOLVE_FAILURE, createMockTerminals, launchedShell, notStartedOf, restoredNamesOf, resumeNoteOf, sessionBaseNameOf, sessionKindOf, sessionOf, setupOf, workflowLaunchOf,
 } from "../src/mainview/engine/mock-terminals";
 import { sampleRepositories } from "../src/mainview/engine/mock";
+import { createEngineEventHub } from "../src/shared/engine-events";
 import type { AgentSetting } from "../src/shared/agent";
 import type { ArenaLaunch } from "../src/shared/arenas";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../src/shared/terminal";
@@ -67,11 +68,11 @@ describe("the mock's open decides as the main process", () => {
 });
 
 describe("columns a phone lends (issue 862)", () => {
-	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
 	async function opened() {
-		const mock = terminals();
+		const { emit, subscriptions } = createEngineEventHub();
+		const mock = createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, undefined, undefined, undefined, undefined, { emit });
 		const told: Array<number | undefined> = [];
-		mock.onTerminalChanged(change => void told.push(change.session?.phoneColumns));
+		subscriptions.onTerminalChanged(change => void told.push(change.session?.phoneColumns));
 		const result = await mock.openTerminal(asked({ cols: 100, rows: 30 }));
 		if (result.outcome !== "opened") throw new Error("not opened");
 		await Bun.sleep(20);

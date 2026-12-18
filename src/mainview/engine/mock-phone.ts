@@ -1,4 +1,5 @@
 import type { Engine } from "../../shared/engine";
+import type { EmitEngineEvent } from "../../shared/engine-events";
 import { formatCode, makeCode, offerLink } from "../../shared/phone/offer";
 import type { PairedPhone, PhoneBridgeStatus, PhonePermissions, PhoneTrigger } from "../../shared/phone/settings";
 
@@ -20,7 +21,7 @@ const FINGERPRINT = "7K3Q · M9XD · 2RT8";
 const OFFER_LIFE_MS = 10 * 60 * 1000;
 
 /** The phone bridge as the mock acts it out: an in-memory switch, fake offers, and phones that pair and go by hand. Nothing listens. */
-export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> & PhoneControls {
+export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone"> & PhoneControls {
 	let enabled = false;
 	let problem: string | null = null;
 	let failure: string | null = null;
@@ -30,8 +31,6 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 	let secureProblem: string | null = null;
 	const notifies: Record<PhoneTrigger, boolean> = { "needs-you": false, "done": false, "bell": false };
 	const permissions: PhonePermissions = { conflicts: false };
-	const listeners = new Set<(phones: PairedPhone[]) => void>();
-	const statusListeners = new Set<(status: PhoneBridgeStatus) => void>();
 
 	const status = (): PhoneBridgeStatus => {
 		const running = enabled && problem === null;
@@ -42,7 +41,7 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 		};
 	};
 	const tell = () => {
-		for (const listener of [...listeners]) listener(structuredClone(phones));
+		emit("phonesChanged", structuredClone(phones));
 	};
 	const change = (next: PairedPhone[]) => {
 		phones = next;
@@ -92,18 +91,10 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 			change(phones.filter(phone => phone.id !== id));
 			return structuredClone(phones);
 		},
-		onPhonesChanged(listener) {
-			listeners.add(listener);
-			return () => void listeners.delete(listener);
-		},
-		onPhoneStatusChanged(listener) {
-			statusListeners.add(listener);
-			return () => void statusListeners.delete(listener);
-		},
 		setMockPhoneSecure(address, note = null) {
 			secureAddress = address;
 			secureProblem = note;
-			for (const listener of [...statusListeners]) listener(status());
+			emit("phoneStatusChanged", status());
 		},
 		pairMockPhone(name) {
 			const id = `mock-phone-${phones.length + 1}-${Date.now().toString(36)}`;
