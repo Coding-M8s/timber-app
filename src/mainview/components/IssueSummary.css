@@ -1,0 +1,50 @@
+/*
+ * The linked issue (IssueSummary.tsx), in the workspace's header and atop the Pull
+ * request tab, and the quiet note of a failed fetch. Workspace.tsx draws `.issue-link`
+ * and `.pull-problem` too. Imported after PullRequestPanel.css: `.issue-section`
+ * takes the padding of the `.pull-tab-section` it also is, and on the one button
+ * that is both, `.issue-link`'s color wins over `.pull-problem`'s.
+ */
+
+/* Quiet, as a failed fetch is: never a dialog. */
+.pull-problem {
+	color: var(--text-3);
+}
+
+/* The linked issue (issue 103): its key and the tracker's status name as a quiet link, color only beside the words. */
+.issue-link {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--text-2);
+	font: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--line);
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.issue-link:hover,
+.issue-link:focus-visible {
+	color: var(--text);
+	text-decoration-color: currentColor;
+}
+
+.issue-link.in-progress {
+	color: var(--ahead);
+}
+
+.issue-section {
+	padding-top: 0;
+}
+
+.issue-section-body {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+}
+
+.issue-section .quiet {
+	color: var(--text-3);
+}
