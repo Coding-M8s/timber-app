@@ -36,9 +36,10 @@
 	padding: 3px 6px 8px;
 }
 
-/* More always shows on repository and group headers, so it can be seen and reached without pointing first. */
+/* More always shows on repository, group, and arena headers, so it can be seen and reached without pointing first. */
 .icon-button.group-more,
-.icon-button.repository-group-more {
+.icon-button.repository-group-more,
+.icon-button.arena-more {
 	width: 24px;
 	height: 24px;
 }

@@ -7,7 +7,7 @@ import { useDialogDismiss } from "./dialog-dismiss";
 import { useHeaderName } from "./header-target";
 
 export interface HeaderColorDialogViewProps {
-	/** The repository's or the group's name, as the sidebar shows it. */
+	/** The repository's, the group's, or the arena's name, as the sidebar shows it. */
 	name: string;
 	/** The color chosen in the dialog, not saved yet, or null for none. */
 	color: TagColor | null;
@@ -56,11 +56,11 @@ export function HeaderColorDialogView({ name, color, saved, busy, onChange, onSa
 }
 
 /**
- * The color dialog of a repository's or a group's header (issue 531), from
+ * The color dialog of a repository's, a group's, or an arena's header (issue 531), from
  * Custom... in its Color menu: the same choice as Settings, Tags, with the
  * color picker open. Save saves the color and closes; a refusal or a failure
- * is said in a toast and changes nothing. It closes itself when its repository or
- * group leaves the list.
+ * is said in a toast and changes nothing. It closes itself when its repository,
+ * group, or arena leaves the list.
  */
 export function HeaderColorDialog({ target }: { target: HeaderTarget }) {
 	const store = useStore();

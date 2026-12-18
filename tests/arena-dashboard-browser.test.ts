@@ -26,6 +26,14 @@ const markButton = (label: string, text: string) => `(() => {
 	return button !== undefined;
 })()`;
 const QUESTION = `${tileOf("amp-1")}?.querySelector(".arena-tile-question")`;
+/**
+ * Whether a tile shows its changes compared with the base. The comparison is
+ * read again after a session in the attempt closes, and a line longer than
+ * before makes the tile taller a moment later. WebKit does not keep the
+ * scroll in place, as Chrome does, so a button pressed before then moves
+ * away from under the pointer: Start agent on amp-1 fell below the window.
+ */
+const compared = (label: string) => `(${tileOf(label)}?.querySelector(".arena-tile-changes")?.textContent ?? "").includes("Uncommitted:")`;
 const screenText = (label: string) => `[...document.querySelectorAll(".arena-tile")].find(tile => tile.querySelector(".arena-tile-label")?.textContent === ${JSON.stringify(label)})?.querySelector(".arena-tile-terminal .xterm-rows")?.textContent ?? ""`;
 
 describe.skipIf(browserPath === null || process.platform === "win32")("an arena's dashboard in a real browser", () => {
@@ -113,6 +121,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 		await page.until(`${sessionsIn("amp-1")} === 1`, "amp-1's agent started");
 		await page.evaluate(`${STORE}.closeTerminal(${STORE}.getState().terminals.find(session => session.path.endsWith("arena-demo-amp-1") && session.state.kind === "running").id)`);
 		await page.until(`${sessionsIn("amp-1")} === 0`, "amp-1's session closed");
+		await page.until(compared("amp-1"), "amp-1's changes compared");
 		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
 		await page.click("[data-under-test]");
 		await page.until(`${QUESTION} != null`, "the question on amp-1's tile");
@@ -144,6 +153,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 	});
 
 	test("Start Amp starts it and the dashboard stays", async () => {
+		await page.until(compared("amp-1"), "amp-1's changes compared");
 		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
 		await page.click("[data-under-test]");
 		await page.until(markButton("amp-1", "Start Amp"), "the Start Amp button");
@@ -162,6 +172,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 		await page.until(`document.querySelector("${BOARD}") === null`, "the dashboard put away");
 		await page.click(".arena-head");
 		await page.until(`document.querySelector("${BOARD}") !== null`, "the dashboard again");
+		await page.until(compared("amp-1"), "amp-1's changes compared");
 		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
 		await page.click("[data-under-test]");
 		await page.until(`${sessionsIn("amp-1")} === 1`, "amp-1's agent started");

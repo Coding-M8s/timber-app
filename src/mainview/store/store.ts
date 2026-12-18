@@ -318,7 +318,7 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * changes nothing shown and is a toast.
 	 */
 	setWorktreeTag(repository: string, worktree: string, tag: string): Promise<SidebarTagsResult>;
-	/** Give a repository's or group's header a tag color, or null for none (see `Engine.setHeaderColor`). As `setWorktreeTag` otherwise. */
+	/** Give a repository's, group's, or arena's header a tag color, or null for none (see `Engine.setHeaderColor`). As `setWorktreeTag` otherwise. */
 	setHeaderColor(target: HeaderTarget, color: TagColor | null): Promise<SidebarTagsResult>;
 	/**
 	 * Save the address template of a repository's ports, or with null clear it

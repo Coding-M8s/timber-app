@@ -1,6 +1,7 @@
 import {
 	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type ArenaRename, type ArenaToolList, type AttemptComparison, type AttemptState, type OfferedArenaTool,
 	type ArenaInspection, type PickArenaResult, type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
+	tookArenaName,
 } from "../shared/arenas";
 import { AGENTS, type AgentId } from "../shared/agent-registry";
 import type { TimberFailure, Worktree } from "../shared/model";
@@ -42,9 +43,6 @@ export const pickRenameNote = (arena: string) =>
 export const describeCarried = (sessions: readonly string[]) => sessions.length === 0
 	? "No session of the app is open in it."
 	: `Stops these sessions first and starts them again in the new folder: ${sessions.join(", ")}. Agents go back to their conversations; the agent Timber started for the attempt starts again by its own name, without the attempt's model or other options.`;
-
-/** Whether an attempt took the arena's name in a pick: Timber starts no agent for it then, and it opens as any worktree. */
-export const tookArenaName = (attempt: { branch: string }, arena: string) => attempt.branch === arena;
 
 /** Whether Keep gives the winner the arena's name: only when this Timber's help lists `--take-name`, so the command shown is the one that runs. */
 export const pickTakesArenaName = (inspection: ArenaInspection | null | undefined) => inspection?.state === "inspected" && inspection.takesName;

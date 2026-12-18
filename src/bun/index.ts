@@ -131,7 +131,7 @@ import { createRepositoryTurns } from "./repository-turns";
 import { createWorkflowReader } from "./workflows";
 import { createIssueTrackerReader } from "./issue-trackers";
 import { createSidebarIcons } from "./sidebar-icons";
-import { createSidebarTags } from "./sidebar-tags";
+import { arenasWithColors, createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
@@ -319,6 +319,8 @@ const arenas = createArenaCommands({
 	runningIn: async paths => terminals.list().filter(session => paths.includes(session.path) && session.state.kind === "running").map(session => session.name),
 	turns,
 });
+// An arena's header color follows its arena: the listings say which arenas are gone (see ./sidebar-tags.ts).
+const coloredArenas = arenasWithColors(sidebarTags, arenas);
 
 // Bots of a repository (see ./bots.ts), with approvals and the on switch kept in the settings file. A take runs in the
 // repository's turn, as New worktree does, and never for a bot that is off or not approved here.
@@ -1186,7 +1188,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			backupPausedRebase: ([request]) => backups.create(request),
 			// Deletes one backup, only as the person confirmed it: Timber checks its digest first.
 			deleteBackup: ([request]) => backups.remove(request),
-			listArenas: ([repository]) => arenas.list(repository),
+			// Arenas whose header can take a color are remembered, and the colors of those gone are dropped (see ./sidebar-tags.ts).
+			listArenas: ([repository]) => coloredArenas.list(repository),
 			// Read-only: the start of Claude Code's transcripts, never written (see ./agent-worktrees.ts).
 			agentWorktreeParents: ([repository]) => agentWorktreeParents(repository),
 			// Only names and tools leave the main process, never a preset's command (see ./arenas.ts).
@@ -1196,7 +1199,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listArenaModels: ([request]) => arenas.models(request),
 			inspectArena: ([request]) => arenas.inspect(request),
 			// The request holds the task: never log it (see ./arenas.ts).
-			newArena: ([request]) => arenas.create(request),
+			newArena: ([request]) => coloredArenas.create(request),
 			// Removes the attempts other than the winner, only while no session of the app runs in one (see ./arenas.ts).
 			pickArena: ([request]) => arenas.pick(request),
 			// Bots (see ./bots.ts). Records, instructions, comments, and field values are never logged.

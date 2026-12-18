@@ -28,6 +28,7 @@ export function sidebarTagsOf(settings: Settings): SidebarTags {
 		const own = Object.entries(repository.worktreeTags ?? {}).filter(([, tag]) => saved.has(tag));
 		if (own.length > 0) tags.worktrees[repository.path] = Object.fromEntries(own);
 		if (repository.color !== undefined) tags.repositories[repository.path] = repository.color;
+		if (repository.arenaColors !== undefined && Object.keys(repository.arenaColors).length > 0) tags.arenas[repository.path] = { ...repository.arenaColors };
 	}
 	for (const group of settings.groups ?? []) {
 		if (group.color !== undefined) tags.groups[group.id] = group.color;
@@ -121,7 +122,21 @@ function readSidebarTagsValue(value: unknown): SidebarTags | null {
 	}
 	const repositories = readColors(value.repositories);
 	const groups = readColors(value.groups);
-	return repositories === null || groups === null ? null : { worktrees, repositories, groups };
+	const arenas = readArenaColorsByRepository(value.arenas);
+	return repositories === null || groups === null || arenas === null ? null : { worktrees, repositories, groups, arenas };
+}
+
+/** The arenas' colors by repository (issue 891). A desktop older than arena colors sends none, which is none. */
+function readArenaColorsByRepository(value: unknown): SidebarTags["arenas"] | null {
+	if (value === undefined) return {};
+	if (!isRecord(value)) return null;
+	const arenas: SidebarTags["arenas"] = {};
+	for (const [repository, own] of Object.entries(value)) {
+		const read = readColors(own);
+		if (read === null) return null;
+		arenas[repository] = read;
+	}
+	return arenas;
 }
 
 /** A state as a phone got it, checked: its shape is never assumed. Anything malformed is null. */

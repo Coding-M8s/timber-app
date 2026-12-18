@@ -977,7 +977,7 @@ describe("what a request carries", () => {
 	test("the tags answer what their handlers answer", async () => {
 		const started = start();
 		const client = await connect(started.socketUrl, scan(started));
-		expect(await client.ask("listSidebarTags")).toEqual({ id: 1, result: { worktrees: {}, repositories: {}, groups: {} } });
+		expect(await client.ask("listSidebarTags")).toEqual({ id: 1, result: { worktrees: {}, repositories: {}, groups: {}, arenas: {} } });
 		expect(await client.ask("listTags")).toEqual({ id: 2, result: [{ id: "work", name: "Work", color: 1 }, { id: "review", name: "Review", color: 2 }] });
 	});
 });
@@ -2015,7 +2015,7 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		const started = start();
 		const one = await connect(started.socketUrl, scan(started));
 		const two = await connect(started.socketUrl, scan(started));
-		const state = { repositories: ["/work/sample"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {} }, tags: [] };
+		const state = { repositories: ["/work/sample"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [] };
 		started.bridge.send("sidebarChanged", state);
 		started.bridge.send("pullRequestsChanged", { repository: "/work/sample" });
 		started.bridge.send("agentsChanged", {});

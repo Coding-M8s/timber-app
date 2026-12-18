@@ -146,6 +146,17 @@ export function groupMenuItems(groups: readonly RepositoryGroup[], id: string, c
 	];
 }
 
+export type ArenaMenuChoice = { kind: "color"; color: TagColor | null } | { kind: "custom-color" };
+
+/**
+ * The entries of an arena header's menu (issue 891): only Color, the same
+ * menu as a repository's or a group's header, with the arena named as its
+ * header names it ("Arena login-fix").
+ */
+export function arenaMenuItems(title: string, current: TagColor | null) {
+	return [colorMenuItem<ArenaMenuChoice>(title, current, picked => ({ kind: "color", color: picked }), { kind: "custom-color" })];
+}
+
 /** What Settings... in a repository's menu does, for assistive technology. */
 export const REPOSITORY_SETTINGS_HINT = "Opens Settings, Repository, with the settings Timber keeps for this repository.";
 
@@ -154,3 +165,6 @@ export const describeRepositoryMenu = (name: string) => `Actions for ${name}`;
 
 /** The name of a group's menu, for assistive technology. */
 export const describeGroupMenu = (name: string) => `Actions for group ${name}`;
+
+/** The name of an arena's menu, for assistive technology, from the arena's title ("Arena login-fix"). */
+export const describeArenaMenu = (title: string) => `Actions for ${title}`;

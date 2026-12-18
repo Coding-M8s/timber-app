@@ -239,8 +239,8 @@ export interface Engine {
 	 */
 	setSidebarIcon(target: IconTarget, choice: IconChoice | null): Promise<SidebarIconResult>;
 	/**
-	 * The tags of worktrees and the colors of repository and group headers
-	 * (issue 409), as `SidebarTags` in ./worktree-tags.ts says. A worktree not
+	 * The tags of worktrees and the colors of repository, group, and arena
+	 * headers (issues 409 and 891), as `SidebarTags` in ./worktree-tags.ts says. A worktree not
 	 * named is Work, and a header not named has no color. None while the
 	 * development override is set. Read from the app's settings only: nothing
 	 * about tags is ever kept in a repository or in Timber's metadata.
@@ -277,10 +277,14 @@ export interface Engine {
 	 */
 	setWorktreeTag(request: SetWorktreeTagRequest): Promise<SidebarTagsResult>;
 	/**
-	 * Give the header of a repository in the list, or of a group, one of the
-	 * theme's tag colors or a custom lowercase `#rrggbb` (issue 531), or with
-	 * null take it away. A header has no tag and
-	 * no default color. Only the app's settings change.
+	 * Give the header of a repository in the list, of a group, or of an arena
+	 * (issue 891), one of the theme's tag colors or a custom lowercase
+	 * `#rrggbb` (issue 531), or with null take it away. A header has no tag
+	 * and no default color. Only the app's settings change. A repository or
+	 * group not in the list is `unknown`; so is an arena of a repository not
+	 * in the list, or one the latest `listArenas` of its repository did not
+	 * show. An arena's color goes once a listing no longer keeps the arena,
+	 * or when `newArena` creates or reserves its name again.
 	 */
 	setHeaderColor(target: HeaderTarget, color: TagColor | null): Promise<SidebarTagsResult>;
 	/**

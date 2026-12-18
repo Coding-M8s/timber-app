@@ -1785,6 +1785,30 @@ The app keeps its own list of repositories, so it is the same after a restart.
   `timber open`, or `timber arena new`, failures that still created one
   included. While `TIMBER_APP_REPOS` is set, there are none, and setting one
   answers `overridden`.
+  An arena's header color (issue 891) is kept as `arenaColors` on the saved
+  repository, by the arena's name, written only once one is set; an entry
+  that cannot be read, a name not in Timber's form or a value not a color,
+  costs only itself (`readArenaColors` in `src/shared/settings.ts`). It
+  reaches the interface as `SidebarTags.arenas`, by the repository's primary
+  checkout, then the arena's name, so two arenas of one name in two
+  repositories keep their own. A phone that hears from an older desktop
+  takes a missing `arenas` as none. The main process wraps `listArenas` and
+  `newArena` (`arenasWithColors` in `src/bun/sidebar-tags.ts`): each listing
+  tells the store which arenas it shows and which it keeps
+  (`arenaSight` in `src/shared/arenas.ts`). An arena shows while Git has an
+  attempt under its own branch; it is kept too while Timber could not read
+  it or Git could not be asked about an attempt (`unknown`), so one failed
+  check never drops a color. A pick is not wrapped: a winner that took the
+  arena's name loses the color at the next listing, which the window asks
+  for right after the pick. The colors of arenas a listing does not keep go
+  before it answers, unless set since the listing started; a listing that
+  answers after a newer one changes nothing. `setHeaderColor` with an arena
+  target answers `unknown` for a repository not in the settings, or for an
+  arena the latest listing of its repository did not show, or before any
+  listing. A create or a failed create that reserved a name drops a color
+  left under that name, so an arena made again between two listings starts
+  with none. The mock engine acts out the same rules from the same
+  `arenaSight`.
 - **No reload.** Grouping changes only the settings file, never the set of
   repositories, so no Git or Timber command runs, nothing is watched or
   fetched anew, and the interface never reads the repositories again for it.

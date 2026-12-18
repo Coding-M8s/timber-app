@@ -2,7 +2,7 @@ import { Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type 
 import { MOVE_GROUP_HINT, describeGroupNameProblem, describeListNotice, describeReloadError, worktreeLabel } from "../format";
 import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
 import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, draggingPress, dropPlace, groupDropPlace, moveStep, pressBy, sameGroupDropPlace } from "../repository-drag";
-import { type GroupMenuChoice, describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
+import { type GroupMenuChoice, arenaMenuItems, describeArenaMenu, describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
 import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, arrangeSidebar, canDragRepositories, chooseFromRepositoryMenu, dropSlotsOf, groupDropMark, groupDropSlotsOf, groupDropTarget, groupNeedsLook, repositoryDropMark } from "../sidebar-groups";
 import { type RepositoryGroup, ancestorsOf, itemsInGroup } from "../../shared/repository-groups";
 import { opensWorktreeMenu, cleanUpMenuItems, groupCleanUpMenuItem } from "../worktree-menu-format";
@@ -14,13 +14,14 @@ import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
 import { unseenStatuses } from "../seen-status";
 import type { Repository, Worktree } from "../../shared/model";
 import { SIDEBAR_ID } from "./SidebarResizer";
-import { RepositorySection, type RepositorySectionProps } from "./RepositorySection";
+import { type ArenaHeadParts, RepositorySection, type RepositorySectionProps } from "./RepositorySection";
 import { MoreIcon } from "./MoreIcon";
 import { RepositoryMenu } from "./RepositoryMenu";
 import { RepositoryGroupName } from "./RepositoryGroupName";
 import { SidebarIconView } from "./SidebarIcon";
 import { groupIcon } from "../../shared/sidebar-icons";
-import { headerColor } from "../../shared/worktree-tags";
+import { type HeaderTarget, headerColor } from "../../shared/worktree-tags";
+import { arenaTitle } from "../arena-format";
 import { tagStyle, useShownTheme } from "../tag-style";
 import { type Naming, type NamingOpener, groupSectionClass, namingOpenerOf, repositoryMarks } from "./sidebar-parts";
 import { isMac } from "../platform";
@@ -32,8 +33,8 @@ import { PlanLimits } from "./PlanLimits";
 /** Where a menu is asked to be. */
 type MenuPlace = { left: number; top: number };
 
-/** An open menu: of a repository header, or of a group header, and where it was asked to be. */
-type OpenMenu = { kind: "repository"; path: string; at: MenuPlace } | { kind: "group"; id: string; at: MenuPlace };
+/** An open menu: of a repository header, a group header, or an arena header, and where it was asked to be. */
+type OpenMenu = { kind: "repository"; path: string; at: MenuPlace } | { kind: "group"; id: string; at: MenuPlace } | { kind: "arena"; repository: string; name: string; at: MenuPlace };
 
 /** A repository's row in the list: the repository, and its worktrees that match the filter. */
 type Row = { repository: Repository; matches: Worktree[] };
@@ -63,12 +64,14 @@ function useSidebarControls() {
 	const headerButtons = useRef(new Map<string, HTMLButtonElement>());
 	const repositoryGroupHeads = useRef(new Map<string, HTMLElement>());
 	const repositoryGroupHeaders = useRef(new Map<string, HTMLButtonElement>());
+	// Arena headers, by `arenaKey`.
+	const arenaHeaders = useRef(new Map<string, HTMLButtonElement>());
 	const newGroupButton = useRef<HTMLButtonElement>(null);
 	const [naming, setNaming] = useState<Naming | null>(null);
 	const [menu, setMenu] = useState<OpenMenu | null>(null);
 	// A browser may follow Shift+F10 with a contextmenu event; the menu the key opened stays where it is (see WorktreeRow).
 	const menuByKey = useRef(false);
-	return { groupElements, headerButtons, repositoryGroupHeads, repositoryGroupHeaders, newGroupButton, naming, setNaming, menu, setMenu, menuByKey };
+	return { groupElements, headerButtons, repositoryGroupHeads, repositoryGroupHeaders, arenaHeaders, newGroupButton, naming, setNaming, menu, setMenu, menuByKey };
 }
 
 /** Everything the sidebar keeps between draws: what the store holds, and its own filter, presses, drags, fields, menus, and controls. */
@@ -316,16 +319,20 @@ function openMenuAt(view: SidebarView, next: OpenMenu, event: MouseEvent<HTMLEle
 	view.setMenu(next);
 }
 
+/** The header whose menu this is, which the keyboard goes back to when the menu closes. */
+function menuOpener(view: SidebarView, menu: OpenMenu): HTMLButtonElement | undefined {
+	if (menu.kind === "repository") return view.headerButtons.current.get(menu.path);
+	return menu.kind === "arena" ? view.arenaHeaders.current.get(arenaKey(menu.repository, menu.name)) : view.repositoryGroupHeaders.current.get(menu.id);
+}
+
 function closeMenu(view: SidebarView, backToOpener: boolean) {
 	const was = view.menu;
 	view.menuByKey.current = false;
 	view.setMenu(null);
-	if (!backToOpener || !was) return;
-	if (was.kind === "repository") view.headerButtons.current.get(was.path)?.focus();
-	else view.repositoryGroupHeaders.current.get(was.id)?.focus();
+	if (backToOpener && was) menuOpener(view, was)?.focus();
 }
 
-/** The More button of a repository's or a group's header, which opens its menu under the button. */
+/** The More button of a repository's, a group's, or an arena's header, which opens its menu under the button. */
 function moreButton(view: SidebarView, { className, label, open, menu }: { className: string; label: string; open: boolean; menu: (at: MenuPlace) => OpenMenu }) {
 	return (
 		<button
@@ -375,6 +382,47 @@ function repositoryMenu(view: SidebarView, repository: Repository, at: MenuPlace
 	);
 }
 
+/** Where an arena's header is kept among the others: its repository, then its name. */
+const arenaKey = (repository: string, name: string) => `${repository}\u0000${name}`;
+
+/** An arena header's menu (issue 891): Color, as a repository's or a group's header has it. */
+function arenaMenu(view: SidebarView, repository: string, name: string, at: MenuPlace) {
+	const target: HeaderTarget = { kind: "arena", repository, name };
+	const title = arenaTitle(name);
+	return (
+		<RepositoryMenu
+			label={describeArenaMenu(title)}
+			items={arenaMenuItems(title, headerColor(view.state.sidebarTags, target))}
+			at={at}
+			onClose={backToOpener => closeMenu(view, backToOpener)}
+			onChoose={choice => {
+				if (choice.kind === "color") void view.store.setHeaderColor(target, choice.color);
+				else view.store.openDialog({ kind: "header-color", target });
+			}}
+		/>
+	);
+}
+
+/** What an arena's header gets from the sidebar: its More button, its menu while open, and the right-click and keys that open it. */
+function arenaHead(view: SidebarView, repository: string, name: string): ArenaHeadParts {
+	const { menu } = view;
+	const menuAt = menu?.kind === "arena" && menu.repository === repository && menu.name === name ? menu.at : null;
+	const opened = (at: MenuPlace): OpenMenu => ({ kind: "arena", repository, name, at });
+	return {
+		ref: keep(view.arenaHeaders.current, arenaKey(repository, name)),
+		more: moreButton(view, { className: "icon-button arena-more", label: `More for ${arenaTitle(name)}`, open: menuAt !== null, menu: opened }),
+		menu: menuAt && arenaMenu(view, repository, name, menuAt),
+		menuOpen: menuAt !== null,
+		onContextMenu: event => openMenuAt(view, opened({ left: event.clientX, top: event.clientY }), event),
+		onKeyDown: event => {
+			if (!opensWorktreeMenu(event)) return;
+			event.preventDefault();
+			view.menuByKey.current = true;
+			view.setMenu(opened(underneath(event.currentTarget)));
+		},
+	};
+}
+
 function section(view: SidebarView, { repository, matches }: Row) {
 	const { state, store, repositories, query, menu } = view;
 	const index = repositories.indexOf(repository);
@@ -397,6 +445,7 @@ function section(view: SidebarView, { repository, matches }: Row) {
 				more: moreButton(view, { className: "icon-button group-more", label: `More for ${repository.name}`, open: menuOpen, menu: at => ({ kind: "repository", path: repository.path, at }) }),
 				onHeadContextMenu: event => openMenuAt(view, { kind: "repository", path: repository.path, at: { left: event.clientX, top: event.clientY } }, event),
 				listedIdAt: path => listedIdAt(view, repository.path, path),
+				arenaHead: name => arenaHead(view, repository.path, name),
 			})}
 			{menuAt && repositoryMenu(view, repository, menuAt)}
 		</Fragment>

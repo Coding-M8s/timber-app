@@ -500,7 +500,7 @@ export type DialogRequest =
 	| { kind: "open-review-link"; link?: string }
 	/** Set, change, or remove the icon of a repository or a group, from its menu. */
 	| { kind: "sidebar-icon"; target: IconTarget }
-	/** Pick a color of one's own for a repository's or a group's header (issue 531), from Custom... in its Color menu. */
+	/** Pick a color of one's own for a repository's, a group's, or an arena's header (issue 531), from Custom... in its Color menu. */
 	| { kind: "header-color"; target: HeaderTarget }
 	/**
 	 * Save, change, or clear the address a repository's ports open at (issue

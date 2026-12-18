@@ -2,8 +2,8 @@
  * Worktree tags (issue 409): a name and one of the theme's five tag colors,
  * or a custom color (issue 531), so the sidebar tells kinds of worktrees apart, such as the person's own
  * work and pull requests they review. Work is the default: a worktree with no
- * other tag is a Work worktree. Repository and group headers take a color of
- * their own, never a tag. Everything is kept in the app's settings, never in
+ * other tag is a Work worktree. Repository, group, and arena headers take a
+ * color of their own, never a tag. Everything is kept in the app's settings, never in
  * Timber's metadata. Everything here is pure.
  */
 
@@ -160,17 +160,19 @@ export function describeTag(tag: Pick<Tag, "name">): string {
  * The tags of worktrees and the colors of headers, as the sidebar draws
  * them. A worktree's tag is by the path of its repository's primary checkout,
  * then by the worktree's path as Git registered it; one that is not named is
- * Work. A header's color is by the repository's primary checkout or by the
- * group's id; one that is not named has none.
+ * Work. A header's color is by the repository's primary checkout, by the
+ * group's id, or for an arena (issue 891) by its repository's primary
+ * checkout, then by the arena's name; one that is not named has none.
  */
 export interface SidebarTags {
 	worktrees: Record<string, Record<string, string>>;
 	repositories: Record<string, TagColor>;
 	groups: Record<string, TagColor>;
+	arenas: Record<string, Record<string, TagColor>>;
 }
 
 export function emptySidebarTags(): SidebarTags {
-	return { worktrees: {}, repositories: {}, groups: {} };
+	return { worktrees: {}, repositories: {}, groups: {}, arenas: {} };
 }
 
 /** The id of a worktree's tag, or Work's. Safe for any path, `__proto__` too. */
@@ -179,11 +181,20 @@ export function worktreeTagId(tags: SidebarTags, repository: string, worktree: s
 	return own !== null && Object.hasOwn(own, worktree) ? own[worktree]! : WORK_TAG_ID;
 }
 
-/** What a header's color is for: a repository, by the path of its primary checkout, or a group, by its id. */
-export type HeaderTarget = { kind: "repository"; path: string } | { kind: "group"; id: string };
+/**
+ * What a header's color is for: a repository, by the path of its primary
+ * checkout, a group, by its id, or an arena (issue 891), by its repository's
+ * primary checkout and its name.
+ */
+export type HeaderTarget = { kind: "repository"; path: string } | { kind: "group"; id: string } | { kind: "arena"; repository: string; name: string };
 
-/** The color of a header, or null. */
+/** The color of a header, or null. Safe for any path or name, `__proto__` too. */
 export function headerColor(tags: SidebarTags, target: HeaderTarget): TagColor | null {
+	if (target.kind === "arena") {
+		// A phone may hear from a desktop older than arena colors, which sends no `arenas`.
+		const own = tags.arenas && Object.hasOwn(tags.arenas, target.repository) ? tags.arenas[target.repository]! : null;
+		return own !== null && Object.hasOwn(own, target.name) ? own[target.name]! : null;
+	}
 	const part = target.kind === "repository" ? tags.repositories : tags.groups;
 	const key = target.kind === "repository" ? target.path : target.id;
 	return Object.hasOwn(part, key) ? part[key]! : null;
@@ -201,7 +212,7 @@ export interface SetWorktreeTagRequest {
 /** What came of setting a tag or a color. A refusal or a failure changes nothing on disk. */
 export type SidebarTagsResult =
 	| { outcome: "saved"; tags: SidebarTags }
-	/** The repository or group is not in the list any more, or the tag is not one of the saved tags. */
+	/** The repository, group, or arena is not in the list any more, or the tag is not one of the saved tags. */
 	| { outcome: "unknown" }
 	| { outcome: "failed"; message: string }
 	/** The development override is set, so nothing is saved. */
@@ -252,7 +263,7 @@ export function withoutRemovedTags<Entry extends { worktreeTags?: Record<string,
 /** What a toast says when a tag or a color was not saved. `what` is "the tag" or "the color". */
 export function describeTagsProblem(result: Exclude<SidebarTagsResult, { outcome: "saved" }>, what: string): string {
 	switch (result.outcome) {
-		case "unknown": return `Could not set ${what}: the repository, group, or tag is no longer there.`;
+		case "unknown": return `Could not set ${what}: the repository, group, arena, or tag is no longer there.`;
 		case "overridden": return `Could not set ${what}: the repositories come from TIMBER_APP_REPOS, so nothing is saved.`;
 		case "failed": return `Could not set ${what}: ${result.message}`;
 	}

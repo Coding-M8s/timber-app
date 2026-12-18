@@ -64,7 +64,7 @@ describe("tags in the sidebar", () => {
 	test("a tag or color that is not saved is a toast, and changes nothing shown", async () => {
 		const { store } = await startedStore();
 		expect(await store.setWorktreeTag(TIMBER, LOOKUP, "tag-9")).toEqual({ outcome: "unknown" });
-		expect(store.getState().toasts.at(-1)).toMatchObject({ text: "Could not set the tag: the repository, group, or tag is no longer there.", problem: true });
+		expect(store.getState().toasts.at(-1)).toMatchObject({ text: "Could not set the tag: the repository, group, arena, or tag is no longer there.", problem: true });
 		expect(store.getState().sidebarTags).toEqual(emptySidebarTags());
 	});
 

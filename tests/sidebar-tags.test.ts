@@ -6,7 +6,8 @@ import { createSavedPreferences } from "../src/bun/preferences";
 import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { type SettingsHolder, createSettingsHolder, writeSettings } from "../src/bun/settings";
-import { createSidebarTags } from "../src/bun/sidebar-tags";
+import { arenasWithColors, createSidebarTags } from "../src/bun/sidebar-tags";
+import { type Arena, type ArenaAttempt, type ArenaList, type NewArenaResult, arenaSight } from "../src/shared/arenas";
 import type { Repository } from "../src/shared/model";
 import { parseSettings } from "../src/shared/settings";
 import { type SidebarTags, WORK_TAG_ID, worktreeTagId } from "../src/shared/worktree-tags";
@@ -51,7 +52,7 @@ const listing = (path: string, worktrees: string[], failure: string | null = nul
 describe("worktree tags in the settings file", () => {
 	test("start empty: every worktree is Work and no header has a color", async () => {
 		const tags = await createSidebarTags(holder, {}).list();
-		expect(tags).toEqual({ worktrees: {}, repositories: {}, groups: {} });
+		expect(tags).toEqual({ worktrees: {}, repositories: {}, groups: {}, arenas: {} });
 		expect(worktreeTagId(tags, primary, treeA())).toBe(WORK_TAG_ID);
 	});
 
@@ -59,7 +60,7 @@ describe("worktree tags in the settings file", () => {
 		const before = fingerprint(primary);
 		const store = createSidebarTags(holder, {});
 		const set = await store.setWorktreeTag({ repository: primary, worktree: treeA(), tag: "review" });
-		expect(set).toEqual({ outcome: "saved", tags: { worktrees: { [primary]: { [treeA()]: "review" } }, repositories: {}, groups: {} } });
+		expect(set).toEqual({ outcome: "saved", tags: { worktrees: { [primary]: { [treeA()]: "review" } }, repositories: {}, groups: {}, arenas: {} } });
 		expect(saved().repositories[0]!.worktreeTags).toEqual({ [treeA()]: "review" });
 		// Read again from the file, as after a restart.
 		expect(await createSidebarTags(createSettingsHolder(settingsFile, () => {}), {}).list()).toEqual((set as { tags: SidebarTags }).tags);
@@ -78,7 +79,7 @@ describe("worktree tags in the settings file", () => {
 
 	test("a header's color is saved beside its repository or group, and null takes it away", async () => {
 		const store = createSidebarTags(holder, {});
-		expect(await store.setHeaderColor({ kind: "repository", path: other }, 4)).toEqual({ outcome: "saved", tags: { worktrees: {}, repositories: { [other]: 4 }, groups: {} } });
+		expect(await store.setHeaderColor({ kind: "repository", path: other }, 4)).toEqual({ outcome: "saved", tags: { worktrees: {}, repositories: { [other]: 4 }, groups: {}, arenas: {} } });
 		expect((await store.setHeaderColor({ kind: "group", id: "g-1" }, 2)).outcome).toBe("saved");
 		expect(saved().repositories[1]!.color).toBe(4);
 		expect(saved().groups).toEqual([{ id: "g-1", name: "Clients", color: 2 }]);
@@ -137,7 +138,155 @@ describe("worktree tags in the settings file", () => {
 		const store = createSidebarTags(holder, { TIMBER_APP_REPOS: primary });
 		expect(await store.setWorktreeTag({ repository: primary, worktree: treeA(), tag: "review" })).toEqual({ outcome: "overridden" });
 		expect(await store.setHeaderColor({ kind: "repository", path: primary }, 1)).toEqual({ outcome: "overridden" });
-		expect(await store.list()).toEqual({ worktrees: {}, repositories: {}, groups: {} });
+		expect(await store.list()).toEqual({ worktrees: {}, repositories: {}, groups: {}, arenas: {} });
+	});
+});
+
+/** An attempt of an arena, as Timber lists it; Git still has it under its own branch unless told otherwise. */
+const attempt = (arena: string, label: string, git: ArenaAttempt["git"] = "ok", branch = `${arena}-${label}`): ArenaAttempt => ({
+	label, tool: "codex", preset: "codex", model: null, effort: null, branch, path: join(root, `${arena}-${label}`), state: "launched", stage: "launched", git, archive: null,
+});
+const arena = (name: string, attempts: ArenaAttempt[], winner: string | null = null): Arena => ({
+	name, outcome: "read", base: { ref: "refs/heads/main", commit: "1".repeat(40) }, createdAt: null, ticket: null, active: false, winner, attempts,
+});
+const listed = (...arenas: Arena[]): ArenaList => ({ state: "listed", arenas });
+
+describe("which arenas a listing shows and keeps (issue 891)", () => {
+	test("an arena shows while Git has an attempt under its own name; one Timber could not read has no header but keeps its color", () => {
+		const sight = arenaSight(listed(
+			arena("login", [attempt("login", "codex-1"), attempt("login", "codex-2", "missing")]),
+			{ name: "broken", outcome: "failed", diagnostic: "unreadable" },
+			arena("kept", [attempt("kept", "codex-1", "ok", "kept")], "codex-1"),
+			arena("picked", [attempt("picked", "codex-1"), attempt("picked", "codex-2", "missing")], "codex-1"),
+			arena("removed", [attempt("removed", "codex-1", "missing")]),
+			arena("unsure", [attempt("unsure", "codex-1", "unknown")]),
+		))!;
+		expect([...sight.shown].sort()).toEqual(["login", "picked"]);
+		// Git could not be asked about unsure's attempt: its color stays, though it has no header now.
+		expect([...sight.kept].sort()).toEqual(["broken", "login", "picked", "unsure"]);
+	});
+
+	test("no list says nothing", () => {
+		expect(arenaSight(undefined)).toBeNull();
+		expect(arenaSight({ state: "unsupported" })).toBeNull();
+		expect(arenaSight({ state: "failed", message: "no" })).toBeNull();
+	});
+});
+
+describe("arena header colors in the settings file (issue 891)", () => {
+	const target = (repository: string, name: string) => ({ kind: "arena" as const, repository, name });
+	const sees = async (store: ReturnType<typeof createSidebarTags>, repository: string, list: ArenaList) => store.seeArenas(repository, arenaSight(list), store.startArenaListing());
+
+	test("an arena the latest listing shows takes a color beside its repository, read back after a restart; No color takes it away", async () => {
+		const store = createSidebarTags(holder, {});
+		await sees(store, primary, listed(arena("login", [attempt("login", "codex-1")])));
+		const set = await store.setHeaderColor(target(primary, "login"), 3);
+		expect(set).toEqual({ outcome: "saved", tags: { worktrees: {}, repositories: {}, groups: {}, arenas: { [primary]: { login: 3 } } } });
+		expect(saved().repositories[0]!.arenaColors).toEqual({ login: 3 });
+		expect(await createSidebarTags(createSettingsHolder(settingsFile, () => {}), {}).list()).toEqual((set as { tags: SidebarTags }).tags);
+		expect((await store.setHeaderColor(target(primary, "login"), "#00ee55")).outcome).toBe("saved");
+		expect(saved().repositories[0]!.arenaColors).toEqual({ login: "#00ee55" });
+		expect((await store.setHeaderColor(target(primary, "login"), null)).outcome).toBe("saved");
+		// Written only while an arena has a color, so the file is as it was before.
+		expect(saved().repositories[0]!.arenaColors).toBeUndefined();
+		expect(readFileSync(settingsFile, "utf8")).not.toContain("arenaColors");
+	});
+
+	test("two arenas of one name in two repositories keep their own colors", async () => {
+		const store = createSidebarTags(holder, {});
+		await sees(store, primary, listed(arena("login", [attempt("login", "codex-1")])));
+		await sees(store, other, listed(arena("login", [attempt("login", "codex-1")])));
+		await store.setHeaderColor(target(primary, "login"), 2);
+		await store.setHeaderColor(target(other, "login"), 5);
+		expect((await store.list()).arenas).toEqual({ [primary]: { login: 2 }, [other]: { login: 5 } });
+	});
+
+	test("a repository not in the list, an arena no listing showed, or no listing yet, is unknown, and nothing is saved", async () => {
+		const store = createSidebarTags(holder, {});
+		expect(await store.setHeaderColor(target(primary, "login"), 1)).toEqual({ outcome: "unknown" });
+		await sees(store, primary, listed(arena("login", [attempt("login", "codex-1")]), arena("gone", [attempt("gone", "codex-1", "missing")])));
+		expect(await store.setHeaderColor(target(join(root, "elsewhere"), "login"), 1)).toEqual({ outcome: "unknown" });
+		expect(await store.setHeaderColor(target(primary, "gone"), 1)).toEqual({ outcome: "unknown" });
+		expect(await store.setHeaderColor(target(primary, "never"), 1)).toEqual({ outcome: "unknown" });
+		expect(await store.setHeaderColor(target(other, "login"), 1)).toEqual({ outcome: "unknown" });
+		// A name that is not an arena's, or a color that is not one, is not a request at all.
+		expect((await store.setHeaderColor(target(primary, "--force"), 1)).outcome).toBe("failed");
+		expect((await store.setHeaderColor(target(primary, "login"), 9 as never)).outcome).toBe("failed");
+		expect(saved().repositories.every(entry => entry.arenaColors === undefined)).toBe(true);
+	});
+
+	test("an arena that is gone loses its color, unless Git could not be asked; a failed listing changes nothing", async () => {
+		const store = createSidebarTags(holder, {});
+		await sees(store, primary, listed(arena("login", [attempt("login", "codex-1")]), arena("took", [attempt("took", "codex-1")]), arena("unsure", [attempt("unsure", "codex-1")]), arena("picked", [attempt("picked", "codex-1")])));
+		for (const name of ["login", "took", "unsure", "picked"]) await store.setHeaderColor(target(primary, name), 4);
+		await store.seeArenas(primary, null, store.startArenaListing());
+		expect(Object.keys(saved().repositories[0]!.arenaColors!).sort()).toEqual(["login", "picked", "took", "unsure"]);
+		await sees(store, primary, listed(
+			arena("took", [attempt("took", "codex-1", "ok", "took")], "codex-1"),
+			arena("unsure", [attempt("unsure", "codex-1", "unknown")]),
+			arena("picked", [attempt("picked", "codex-1"), attempt("picked", "codex-2", "missing")], "codex-1"),
+		));
+		// login's attempts are removed, and took's winner took its name: both are gone. A winner kept under its own name keeps the header.
+		expect(saved().repositories[0]!.arenaColors).toEqual({ unsure: 4, picked: 4 });
+		expect(await store.setHeaderColor(target(primary, "took"), 1)).toEqual({ outcome: "unknown" });
+	});
+
+	test("a color set while a listing ran stays, and a listing that answers after a newer one changes nothing", async () => {
+		const store = createSidebarTags(holder, {});
+		const older = store.startArenaListing();
+		await sees(store, primary, listed(arena("login", [attempt("login", "codex-1")])));
+		await store.setHeaderColor(target(primary, "login"), 2);
+		// The older listing, started before login was there or colored, answers last.
+		await store.seeArenas(primary, arenaSight(listed()), older);
+		expect(saved().repositories[0]!.arenaColors).toEqual({ login: 2 });
+		expect((await store.setHeaderColor(target(primary, "login"), 3)).outcome).toBe("saved");
+		// One started before the color was set, but newer than the last seen, keeps the color and drops nothing it should not.
+		const during = store.startArenaListing();
+		await store.setHeaderColor(target(primary, "login"), 5);
+		await store.seeArenas(primary, arenaSight(listed()), during);
+		expect(saved().repositories[0]!.arenaColors).toEqual({ login: 5 });
+	});
+
+	test("listing and creating through the main process: a listing drops a gone arena's color, and a new arena of the same name starts with none", async () => {
+		const store = createSidebarTags(holder, {});
+		let list = listed(arena("login", [attempt("login", "codex-1")]));
+		let created: NewArenaResult = { outcome: "created", arena: { name: "login", base: { ref: "refs/heads/main", commit: "1".repeat(40) }, failure: null, attempts: [] } };
+		const arenas = arenasWithColors(store, { list: async () => list, create: async () => created });
+		expect(await arenas.list(primary)).toBe(list);
+		await store.setHeaderColor(target(primary, "login"), 3);
+		// Removed and made again between two listings: the new one starts with no color.
+		expect(await arenas.create({ repository: primary, name: "login", task: "", groups: [], base: null } as never)).toBe(created);
+		expect(saved().repositories[0]!.arenaColors).toBeUndefined();
+		await store.setHeaderColor(target(primary, "login"), 3);
+		list = listed();
+		await arenas.list(primary);
+		expect(saved().repositories[0]!.arenaColors).toBeUndefined();
+		// A create that failed before reserving anything leaves colors alone.
+		await sees(store, primary, listed(arena("login", [attempt("login", "codex-1")])));
+		await store.setHeaderColor(target(primary, "login"), 3);
+		created = { outcome: "failed", ran: false, arena: null, failure: { message: "no" } as never };
+		await arenas.create({ repository: primary, name: "login", task: "", groups: [], base: null } as never);
+		expect(saved().repositories[0]!.arenaColors).toEqual({ login: 3 });
+	});
+
+	test("an unreadable arena color costs only itself", () => {
+		const withColors = (arenaColors: unknown) => {
+			const file = JSON.parse(readFileSync(settingsFile, "utf8"));
+			file.repositories[0].arenaColors = arenaColors;
+			return parseSettings(JSON.stringify(file))!.repositories[0]!;
+		};
+		expect(withColors({ login: 2, "Bad Name": 3, other: 9, custom: "#00ee55" }).arenaColors).toEqual({ login: 2, custom: "#00ee55" });
+		const none = withColors("red");
+		expect(none.arenaColors).toBeUndefined();
+		expect(none.path).toBe(primary);
+	});
+
+	test("nothing is listed, remembered, or saved while the development override is set", async () => {
+		const store = createSidebarTags(holder, { TIMBER_APP_REPOS: primary });
+		await sees(store, primary, listed(arena("login", [attempt("login", "codex-1")])));
+		expect(await store.setHeaderColor(target(primary, "login"), 1)).toEqual({ outcome: "overridden" });
+		await store.forgetArena(primary, "login");
+		expect(saved().repositories[0]!.arenaColors).toBeUndefined();
 	});
 });
 

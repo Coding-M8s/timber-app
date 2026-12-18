@@ -6,7 +6,7 @@ import { DEFAULT_TAGS } from "../src/shared/worktree-tags";
 const settings = () => ({
 	...emptySettings(),
 	repositories: [
-		{ path: "/r/one", commonDir: "/r/one/.git", group: "g-1", worktreeOrder: ["/r/one-wt/b", "/r/one-wt/a"], worktreeTags: { "/r/one-wt/a": "review", "/r/one-wt/gone": "ghost" }, color: 3 as const },
+		{ path: "/r/one", commonDir: "/r/one/.git", group: "g-1", worktreeOrder: ["/r/one-wt/b", "/r/one-wt/a"], worktreeTags: { "/r/one-wt/a": "review", "/r/one-wt/gone": "ghost" }, color: 3 as const, arenaColors: { login: 4 as const } },
 		{ path: "/r/two", commonDir: "/r/two/.git" },
 	],
 	groups: [{ id: "g-1", name: "Clients", color: 2 as const }],
@@ -19,7 +19,7 @@ describe("sidebarStateOf", () => {
 		expect(state.worktreeOrders).toEqual({ "/r/one": ["/r/one-wt/b", "/r/one-wt/a"] });
 		expect(state.groups).toEqual({ groups: [{ id: "g-1", name: "Clients", color: 2 }], membership: { "/r/one": "g-1" } });
 		// A tag that is not saved shows as Work, so it is not here.
-		expect(state.sidebarTags).toEqual({ worktrees: { "/r/one": { "/r/one-wt/a": "review" } }, repositories: { "/r/one": 3 }, groups: { "g-1": 2 } });
+		expect(state.sidebarTags).toEqual({ worktrees: { "/r/one": { "/r/one-wt/a": "review" } }, repositories: { "/r/one": 3 }, groups: { "g-1": 2 }, arenas: { "/r/one": { login: 4 } } });
 		expect(state.tags).toEqual([...DEFAULT_TAGS]);
 	});
 
@@ -53,6 +53,12 @@ describe("readSidebarState", () => {
 		expect(readSidebarState(JSON.parse(JSON.stringify(state)))).toEqual(state);
 	});
 
+	test("a desktop older than arena colors sends none, which reads as none (issue 891)", () => {
+		const state = JSON.parse(JSON.stringify(sidebarStateOf(settings())));
+		delete state.sidebarTags.arenas;
+		expect(readSidebarState(state)?.sidebarTags.arenas).toEqual({});
+	});
+
 	test("malformed is null", () => {
 		const good = JSON.parse(JSON.stringify(sidebarStateOf(settings()))) as Record<string, unknown>;
 		expect(readSidebarState(null)).toBeNull();
@@ -68,7 +74,9 @@ describe("readSidebarState", () => {
 		expect(readSidebarState({ ...good, groups: { groups: [{ id: 1, name: "x" }], membership: {} } })).toBeNull();
 		expect(readSidebarState({ ...good, groups: { groups: [], membership: { "/r/one": 4 } } })).toBeNull();
 		expect(readSidebarState({ ...good, sidebarTags: { worktrees: {}, repositories: { "/r/one": 99 }, groups: {} } })).toBeNull();
-		expect(readSidebarState({ ...good, sidebarTags: { worktrees: { "/r/one": { a: 1 } }, repositories: {}, groups: {} } })).toBeNull();
+		expect(readSidebarState({ ...good, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: "red" } })).toBeNull();
+		expect(readSidebarState({ ...good, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: { "/r/one": { login: 99 } } } })).toBeNull();
+		expect(readSidebarState({ ...good, sidebarTags: { worktrees: { "/r/one": { a: 1 } }, repositories: {}, groups: {}, arenas: {} } })).toBeNull();
 		expect(readSidebarState({ ...good, tags: [{ id: "x", name: "X", color: 1 }] })).toBeNull();
 	});
 });
