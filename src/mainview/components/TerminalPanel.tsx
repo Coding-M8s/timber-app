@@ -16,7 +16,7 @@ import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf,
 import { DocChip, DocPane, closeDoc } from "./DocTabs";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, opensWorktreeMenu } from "../worktree-menu-format";
@@ -29,7 +29,7 @@ import type { Layout } from "../tiling/layout";
 import { focusLeaf, isPinned, othersOf, paneOf, splitTab, stripOrder, tabAfterClose, tabClick, togglePin, useTabLayout } from "../tiling/layout-state";
 import { tabMenuItems } from "../tiling/menus";
 import { Tiling } from "../tiling/tiling";
-import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
+import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus, wantTerminalFocusAfter } from "../terminal-focus";
 import {
 	chipAfterClose, chipAfterKey, chipBrand, chipCommand, closeTerminalLabel, sessionKindMark, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
 } from "../terminal-format";
@@ -102,13 +102,32 @@ function takesWish(store: AppStore, session: TerminalSession): boolean {
 	return shownSession(store.getState(), session.worktree)?.id === session.id && takeTerminalFocus(session.worktree);
 }
 
-/** Whether a terminal drawn now takes the keyboard: it was asked for, or nothing else has the keyboard. */
-function takesKeyboardOnShow(store: AppStore, session: TerminalSession): boolean {
-	const active = document.activeElement;
+/** Whether a terminal drawn now takes the keyboard: it was asked for, or nothing else has the keyboard, or neither. */
+function keyboardOnShow(store: AppStore, session: TerminalSession): "asked" | "free" | null {
 	// Taken even when the keyboard is free, so an old wish does not move it later.
-	const chosen = takesWish(store, session);
-	const free = active === null || active === document.body || active.id === ADD_SESSION_ID;
-	return chosen || free;
+	if (takesWish(store, session)) return "asked";
+	return keyboardIsFree(document.activeElement, document.body, ADD_SESSION_ID) ? "free" : null;
+}
+
+/** Give a terminal drawn now the keyboard, as `keyboardOnShow` says. */
+function focusOnShow(store: AppStore, session: TerminalSession, view: { focus(): void }, container: HTMLElement): void {
+	const show = keyboardOnShow(store, session);
+	if (show === "asked") focusAsked(session, view, container);
+	else if (show === "free") view.focus();
+}
+
+/**
+ * Give a session's terminal the keyboard it was asked for. A modal dialog
+ * that holds it, such as the palette closing after a jump to this agent,
+ * keeps it until it closes: then the terminal takes it, not what opened the
+ * dialog (../terminal-focus.ts).
+ */
+function focusAsked(session: TerminalSession, view: { focus(): void }, container: HTMLElement): void {
+	view.focus();
+	if (container.contains(document.activeElement)) return;
+	// The dialog may hold no control with the keyboard, as while an operation runs with its buttons disabled.
+	const dialog = document.activeElement?.closest("dialog") ?? document.querySelector("dialog:modal");
+	if (dialog) wantTerminalFocusAfter(session.worktree, dialog);
 }
 
 /** Where a session's terminal is drawn. It borrows the session's drawn terminal while it shows. */
@@ -130,11 +149,11 @@ export function TerminalScreen({ session }: { session: TerminalSession }) {
 			// Only take the keyboard when nothing else has it, such as right after a new session or a switch from inside a terminal,
 			// or when it was asked for (./terminal-focus.ts): a click on its chip or its worktree's row, or a session the app started there.
 			// Moving through the sidebar by keyboard keeps the keyboard there, and arrows on the chips keep it on the chips.
-			if (takesKeyboardOnShow(store, session)) view.focus();
+			focusOnShow(store, session, view, container);
 			// Asked for while it shows, such as by a click on the row of the worktree already selected, or on the Workspace tab.
 			// With several panes, only the focused pane's terminal answers.
 			const stopListening = onTerminalFocusWish(() => {
-				if (takesWish(store, session)) view.focus();
+				if (takesWish(store, session)) focusAsked(session, view, container);
 			});
 			// The pane changes size with the window, the sidebar, and the header's notes. A drag would resize on every frame, so wait for it to rest.
 			let timer: ReturnType<typeof setTimeout> | undefined;

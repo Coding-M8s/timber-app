@@ -72,6 +72,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the keybo
 		await page.until(`${IN_TERMINAL} === ${JSON.stringify(first)}`, "the shown terminal took the keyboard");
 	}, 30_000);
 
+	test("choosing an agent in the palette with its terminal already on screen puts the keyboard there, not on the opener (issue 1008)", async () => {
+		const agent = await page.evaluate<string>(`(async () => {
+			const store = ${STORE};
+			await store.openTerminal({ repository: store.getState().repositories[0].path, worktree: store.getState().repositories[0].worktrees[0].path, cols: 80, rows: 24, agent: "Codex" });
+			const id = store.getState().terminals.at(-1).id;
+			${ENGINE}.agentStatus(id, "state=working");
+			return id;
+		})()`);
+		await page.until(shown(agent), "the agent showed");
+		await page.evaluate(`document.querySelector(".group-header").focus()`);
+		await page.press("P", "ctrlShift");
+		await page.until(`document.activeElement?.classList.contains("palette-input") === true`, "the palette opened");
+		await page.type("next working");
+		await page.press("Enter");
+		await page.until(`document.querySelector("dialog[open]") === null`, "the palette closed");
+		await page.until(`${IN_TERMINAL} === ${JSON.stringify(agent)}`, "the agent's terminal took the keyboard");
+		await Bun.sleep(200);
+		expect(await page.evaluate<string | null>(IN_TERMINAL)).toBe(agent);
+	}, 30_000);
+
 	test("arrows in the sidebar keep the keyboard there", async () => {
 		await page.evaluate(`document.querySelector(".row:not(.issues-row)").focus()`);
 		await page.press("ArrowDown");

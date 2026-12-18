@@ -106,6 +106,15 @@ export function refocusesNewSession(before: { worktree: string; had: boolean }, 
 	return active === null || active === body || panel?.contains(active) === true;
 }
 
+/**
+ * Whether nothing has the keyboard, so a terminal drawn now may take it: it
+ * is nowhere, on the page's body, or on the "+" button (`addId`) that just
+ * started a session.
+ */
+export function keyboardIsFree(active: { readonly id: string } | null, body: unknown, addId: string): boolean {
+	return active === null || active === body || active.id === addId;
+}
+
 /** Whether leaving a chip's name field renames the session: it was saved, with a name that is not empty and not the one it has. */
 export function savesRename(save: boolean, draft: string, name: string): boolean {
 	return save && draft.trim() !== "" && draft !== name;

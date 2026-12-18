@@ -23,6 +23,7 @@ const SIDEBAR = `document.querySelector(".sidebar .groups")`;
 const ITEM = (path: string) => `document.querySelector(${JSON.stringify(`.sidebar [data-worktree-path="${path}"]`)})`;
 const idOf = (path: string) => `${STORE}.getState().repositories.flatMap(repository => repository.worktrees).find(worktree => worktree.path === ${JSON.stringify(path)}).id`;
 const ON_SCREEN = `(() => { const state = ${STORE}.getState(); const worktree = state.selection && state.selection.worktree; return state.tab === "workspace" && worktree ? state.shownSessions[worktree] ?? null : null; })()`;
+const IN_TERMINAL = `document.activeElement?.closest(".terminal-screen")?.getAttribute("data-drop-session") ?? null`;
 const MENU = `document.querySelector('[role="menu"][aria-label="Working agents"]')`;
 const ITEMS = `[...${MENU}.querySelectorAll('[role="menuitem"]')]`;
 const FOCUSED_INDEX = `${ITEMS}.indexOf(document.activeElement)`;
@@ -175,6 +176,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the worki
 		await page.until(`${MENU} !== null && ${FOCUSED_INDEX} === 0`, "the menu opened");
 		await page.press("Enter");
 		await page.until(`${MENU} === null && ${ON_SCREEN} === ${JSON.stringify(ids.docs)}`, "Enter revealed the docs-site agent");
+		// The keyboard goes to the agent's terminal, not back to the button the menu opened from (issue 1008).
+		await page.until(`${IN_TERMINAL} === ${JSON.stringify(ids.docs)}`, "the agent's terminal took the keyboard");
 		await page.until(`${ITEM(AGENT)}?.classList.contains("selected")`, "its row showed, selected");
 		await page.until(`(() => {
 			const box = ${ITEM(AGENT)}.getBoundingClientRect();

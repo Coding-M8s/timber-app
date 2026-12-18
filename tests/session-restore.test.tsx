@@ -497,6 +497,46 @@ describe("sessions after a restart", () => {
 		expect(takeTerminalFocus(featureId)).toBe(true);
 	});
 
+	test("revealing a sleeping chip from another tab shows its worktree's Workspace tab, starts it, and asks its terminal for the keyboard (issue 1008)", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		store.select(primaryId);
+		store.showTab("pull-request");
+		await settle(20);
+		takeTerminalFocus(featureId);
+		const chip = sleeping(store, featureId)[0]!.chip.id;
+		store.revealSession(chip);
+		expect(store.getState().selection?.worktree).toBe(featureId);
+		expect(store.getState().tab).toBe("workspace");
+		expect(store.getState().shownSessions[featureId]).toBe(chip);
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+		expect(shownSession(store.getState(), featureId)?.state.kind).toBe("running");
+		expect(takeTerminalFocus(featureId)).toBe(true);
+	});
+
+	test("revealing a chip put to sleep shows it and leaves it asleep", async () => {
+		const storage = memorySessionStorage();
+		const { store } = run(storage);
+		await settle();
+		store.select(featureId);
+		await open(store, FEATURE, "Claude Code");
+		const agent = store.getState().terminals.at(-1)!.id;
+		await store.sleepSession(agent);
+		const chip = sleeping(store, featureId)[0]!.chip.id;
+		store.select(primaryId);
+		takeTerminalFocus(featureId);
+		store.revealSession(chip);
+		await settle(20);
+		// No terminal will show, so nothing is asked that a later one would take.
+		expect(takeTerminalFocus(featureId)).toBe(false);
+		expect(store.getState().selection?.worktree).toBe(featureId);
+		expect(store.getState().shownSessions[featureId]).toBe(chip);
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(0);
+	});
+
 	test("a chip never shown survives two restarts, and its miss count does not grow", async () => {
 		const storage = memorySessionStorage();
 		const saved: SavedSessions = {
