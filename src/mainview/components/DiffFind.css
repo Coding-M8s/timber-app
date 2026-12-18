@@ -1,4 +1,4 @@
-/* The diff's search (DiffFind.tsx). DiffText draws the marks of its matches. */
+/* The diff's search (DiffFind.tsx). Its bar looks like the editor's (TextEditor.css); DiffText draws the marks of its matches. */
 
 /*
  * The diff's search (Ctrl+F): every match marked as the editor marks its

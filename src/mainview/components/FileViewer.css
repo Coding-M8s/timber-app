@@ -1,0 +1,110 @@
+/*
+ * A file tab (FileViewer.tsx): its title line, borrowed from the diff's
+ * (DiffView.css), the text, the save problems, why a file cannot be edited,
+ * a rendered Markdown file, and an image. The editor's own rules are in
+ * TextEditor.css, and a rendered file's in MarkdownView.css.
+ */
+
+/* A file tab: one file, numbers beside the text. */
+.file-viewer {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+/* Only the first of the buttons in a title line is pushed to the end; the rest follow it. The button is the diff's (DiffView.css). */
+.diff-editor + .diff-editor {
+	margin-left: 0;
+}
+
+.file-viewer-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	line-height: 1.5;
+}
+
+.file-viewer-body:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+/* The switch between rendered, source, and edit sits right after the path; it is smaller than in a dialog. */
+.file-viewer-title .mode-switch {
+	padding: 1px;
+}
+
+.file-viewer-title .mode-option {
+	padding: 2px 8px;
+	font-size: 12px;
+}
+
+.file-unsaved {
+	flex: none;
+	color: var(--modified);
+	font-size: 12px;
+}
+
+.file-save-problem {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--line);
+	color: var(--error);
+	font-size: 12px;
+}
+
+.file-save-problem p {
+	margin: 0;
+}
+
+/* The file changed on disk while it holds unsaved edits: news, not an error, so in the text's own color. */
+.file-disk-change {
+	color: var(--text);
+}
+
+.file-save-choices {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	color: var(--text-2);
+}
+
+/* Why a text file cannot be edited here, quietly, under the title line. */
+.file-edit-refusal {
+	margin: 0;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--line);
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+/* A Markdown file, rendered, in the interface's font. */
+.file-viewer-rendered {
+	font-family: var(--font-ui);
+}
+
+/* An image in a file tab: fit into the panel, never larger than it is, centered on a checkerboard drawn from the theme, so a transparent one stays readable in a light or a dark theme. */
+.file-image {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	background-color: var(--bg-main);
+	background-image: conic-gradient(color-mix(in srgb, var(--text) 14%, var(--bg-main)) 25%, transparent 0 50%, color-mix(in srgb, var(--text) 14%, var(--bg-main)) 0 75%, transparent 0);
+	background-size: 16px 16px;
+}
+
+.file-image img {
+	display: block;
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+}
+
+.file-image-size {
+	font-variant-numeric: tabular-nums;
+}

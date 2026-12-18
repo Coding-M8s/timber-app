@@ -1,0 +1,70 @@
+/*
+ * The small text editor (TextEditor.tsx), around CodeMirror's editor, whose
+ * own styles it restyles in codemirror.css, outside the layers. The diff's
+ * search (DiffFind.tsx) draws the find bar's look from here.
+ */
+
+/* Edit mode: the small editor, on CodeMirror. Numbers beside the text, in the terminal's font, a search bar above, a status line below. */
+.text-editor {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.text-editor-host {
+	flex: 1 1 auto;
+	display: flex;
+	min-height: 0;
+}
+
+.text-editor-find-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--line);
+	font-size: 12px;
+}
+
+.text-editor-find-field {
+	width: 240px;
+	padding: 3px 6px;
+	border: 1px solid var(--line-raised);
+	border-radius: 4px;
+	background: var(--fill-field);
+	color: var(--text);
+	font: inherit;
+}
+
+.text-editor-find-field:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -1px;
+}
+
+.text-editor-find-count {
+	min-width: 9ch;
+	color: var(--text-2);
+}
+
+.text-editor-find-case {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--text-2);
+}
+
+.text-editor-status {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 16px;
+	padding: 3px 12px;
+	border-top: 1px solid var(--line);
+	color: var(--text-3);
+	font-size: 12px;
+}
+
+.text-editor-hint {
+	margin-left: auto;
+}
