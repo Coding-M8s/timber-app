@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	type FileChange, type LineCounts, MAX_DIFF_LINES, baseName, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, diffArguments, filePathIn, parseDiff, parseNameStatus, parseNumstat, parseNumstatPaths, parseStatus, countAddedLines, uncommittedContentArguments, withLineCounts, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, unchangedBinaryCandidate, withChangedContent, withoutUnchangedBinaries,
+	type FileChange, type LineCounts, MAX_DIFF_LINES, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, diffArguments, filePathIn, parseDiff, parseNameStatus, parseNumstat, parseNumstatPaths, parseStatus, countAddedLines, uncommittedContentArguments, withLineCounts, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, unchangedBinaryCandidate, withChangedContent, withoutUnchangedBinaries,
 } from "../src/shared/file-changes";
 
 /** Every diff of tracked files leaves the index alone (see `NO_INDEX_REFRESH`). */
@@ -394,18 +394,6 @@ describe("comparing with the base", () => {
 		for (const commit of ["9f8e7d6", "9F8E7D6C5B4A39281706F5E4D3C2B1A098765432", "--output=x", "refs/heads/main"]) {
 			expect(savedBaseRef({ kind: "commit", commit })).toEqual({ ok: false, reason: `The saved base ${commit} is not a full commit hash Git can compare with.` });
 		}
-	});
-
-	test("names a remote base by remote and branch, and a local one by its branch", () => {
-		expect(baseName("refs/remotes/origin/main")).toBe("origin/main");
-		expect(baseName("refs/heads/main")).toBe("main");
-		expect(baseName("refs/heads/release/2.4")).toBe("release/2.4");
-		expect(baseName("refs/tags/v1")).toBe("refs/tags/v1");
-	});
-
-	test("names a commit base by the first seven characters of its hash", () => {
-		expect(baseName("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")).toBe("9f8e7d6");
-		expect(baseName("refs/heads/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")).toBe("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432");
 	});
 
 	test("a commit is resolved after the end of options", () => {

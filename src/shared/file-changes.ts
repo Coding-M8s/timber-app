@@ -97,7 +97,7 @@ export const MAX_STATUS_BYTES = 8 * 1024 * 1024;
 export type BaseComparison =
 	/**
 	 * `ref` as Timber saved it, the full hash for a commit base, `name` as the
-	 * tab shows it (`baseName`), and `commit` the full hash of the branch
+	 * tab shows it (`baseName` in ./base-name.ts), and `commit` the full hash of the branch
 	 * point. For a commit base that HEAD descends from, `commit` is `ref`.
 	 */
 	| { usable: true; ref: string; name: string; commit: string }
@@ -253,19 +253,6 @@ export function savedBaseRef(base: SavedBase | null): { ok: true; ref: string } 
 			if (!isCommitHash(base.commit)) return { ok: false, reason: `The saved base ${base.commit} is not a full commit hash Git can compare with.` };
 			return { ok: true, ref: base.commit };
 	}
-}
-
-/**
- * A saved base as the Changes view names it: `origin/main` for a remote
- * branch, `main` for a local one, `a1b2c3d` for a commit, the ref itself
- * otherwise.
- */
-export function baseName(ref: string): string {
-	if (isCommitHash(ref)) return shortCommit(ref);
-	for (const prefix of ["refs/remotes/", "refs/heads/"]) {
-		if (ref.startsWith(prefix) && ref.length > prefix.length) return ref.slice(prefix.length);
-	}
-	return ref;
 }
 
 /** Resolve a revision to a commit: prints its full hash, or nothing and exits 1 when there is no such commit. */

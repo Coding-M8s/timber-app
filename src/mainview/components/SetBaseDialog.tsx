@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { BranchSuggestion, Worktree } from "../../shared/model";
-import { initialOnto } from "../../shared/rebase-command";
-import { baseFromText, setBaseResultArguments } from "../../shared/timber-base";
+import type { Worktree } from "../../shared/model";
+import { type BaseEntry, type BaseSuggestion, baseArgument, initialOnto } from "../../shared/rebase-command";
+import { setBaseResultArguments } from "../../shared/timber-base";
 import { BASE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import {
 	type BaseFailureKind, BASE_CHANGES_ONLY_METADATA, BASE_FAILED_NOTE, BASE_FAILED_TITLE, BASE_FIELD_HINT, BASE_NOT_RUN_TITLE, BASE_REFUSED_NOTE, BASE_REFUSED_TITLE,
@@ -12,17 +12,18 @@ import { worktreeLabel } from "../format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { DialogRequest } from "../store/state";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
-import { BranchField } from "./BranchField";
+import { BaseField } from "./BaseField";
 import { OperationDialog } from "./OperationDialog";
 import { useListedWorktree } from "./listed-worktree";
 import { useBaseSuggestions } from "./base-suggestions";
 
 /**
  * The command the dialog shows, worded from the same arguments the main
- * process runs. While nothing is typed, the base is a placeholder.
+ * process runs: a picked local branch by its full ref. While nothing is
+ * typed, the base is a placeholder.
  */
-export function setBaseCommandFor(worktreePath: string, baseText: string): string {
-	return describeTimberCommand(setBaseResultArguments({ worktree: worktreePath, base: baseFromText(baseText) ?? BASE_PLACEHOLDER }, RESULT_FILE_PLACEHOLDER));
+export function setBaseCommandFor(worktreePath: string, base: BaseEntry): string {
+	return describeTimberCommand(setBaseResultArguments({ worktree: worktreePath, base: baseArgument(base) ?? BASE_PLACEHOLDER }, RESULT_FILE_PLACEHOLDER));
 }
 
 export interface SetBaseDialogViewProps {
@@ -33,9 +34,9 @@ export interface SetBaseDialogViewProps {
 	/** The registered path the dialog was opened for, kept for when the worktree left the list. */
 	path: string;
 	/** The bases to offer. Undefined while they are read, null when they could not be read. */
-	bases: readonly BranchSuggestion[] | null | undefined;
-	base: string;
-	onBase: (base: string) => void;
+	bases: readonly BaseSuggestion[] | null | undefined;
+	base: BaseEntry;
+	onBase: (base: BaseEntry) => void;
 	submission: SubmissionState;
 	onSubmit: () => void;
 	onClose: () => void;
@@ -58,7 +59,7 @@ export function SetBaseDialogView(props: SetBaseDialogViewProps) {
 			failureNote={failureKind !== null && failureKind !== "not-run"
 				? <p className="dialog-note">{refused ? BASE_REFUSED_NOTE : BASE_FAILED_NOTE}</p>
 				: undefined}
-			canSubmit={worktree !== null && baseFromText(base) !== null}
+			canSubmit={worktree !== null && baseArgument(base) !== null}
 			cancelLabel={worktree ? "Cancel" : "Close"}
 			onSubmit={onSubmit}
 			onClose={onClose}
@@ -69,7 +70,7 @@ export function SetBaseDialogView(props: SetBaseDialogViewProps) {
 					{saved?.kind === "invalid" && (
 						<p className="dialog-note saved-base-warning" role="note">{describeInvalidBase(saved.reason)} Timber decides whether a base given here can replace it.</p>
 					)}
-					<BranchField label="Base" value={base} branches={bases} disabled={submission.running} onChange={onBase} />
+					<BaseField label="Base" entry={base} onEntry={onBase} bases={bases} disabled={submission.running} />
 					<p className="dialog-note">{BASE_FIELD_HINT}</p>
 				</>
 			) : (
@@ -93,7 +94,7 @@ export function SetBaseDialog({ request }: { request: Extract<DialogRequest, { k
 	const state = useAppState();
 	const { repository, worktree, path, never } = useListedWorktree(store, state, request);
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
-	const [base, setBase] = useState(() => initialOnto(worktree?.base ?? null));
+	const [base, setBase] = useState(() => initialOnto(worktree?.base ?? null, repository?.remotes));
 	const [failureKind, setFailureKind] = useState<BaseFailureKind | null>(null);
 	const bases = useBaseSuggestions(store, request.repository, repository);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
@@ -101,13 +102,13 @@ export function SetBaseDialog({ request }: { request: Extract<DialogRequest, { k
 	if (never) return null;
 
 	const run = () => {
-		const typed = baseFromText(base);
+		const typed = baseArgument(base);
 		if (!worktree || typed === null) return;
 		const setRequest = { repository: request.repository, worktree: worktree.path, base: typed };
 		const label = worktreeLabel(worktree);
 		setFailureKind(null);
 		void submission.submit(async (): Promise<SubmissionOutcome> => {
-			const shown = presentSetBase(label, await store.setWorktreeBase(setRequest));
+			const shown = presentSetBase(label, await store.setWorktreeBase(setRequest), repository?.remotes);
 			setFailureKind(shown.failureKind);
 			return shown.outcome;
 		});

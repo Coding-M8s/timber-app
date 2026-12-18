@@ -12,7 +12,7 @@ import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeCommandLine } from "../src/shared/command-line";
 import type { Worktree } from "../src/shared/model";
-import { initialOnto } from "../src/shared/rebase-command";
+import { initialOnto, pickedBase, typedBase } from "../src/shared/rebase-command";
 import type { TimberSettingsReadResult, TimberValues } from "../src/shared/timber-config";
 import { RESOLVE_NOTE_LIMIT } from "../src/shared/timber-rebase";
 import { diffTabOf } from "./support/doc-tabs";
@@ -36,8 +36,8 @@ describe("the Rebase dialog", () => {
 	const props = (change: Partial<RebaseDialogViewProps> = {}): RebaseDialogViewProps => ({
 		worktree: feature,
 		path: FEATURE,
-		bases: [{ selector: "refs/heads/main", kind: "local" }, { selector: "origin/main", kind: "remote" }],
-		onto: "",
+		bases: [{ selector: "refs/heads/main", name: "main", kind: "local" }, { selector: "origin/main", name: "origin/main", kind: "remote" }],
+		onto: typedBase(""),
 		onOnto: () => {},
 		submission: { running: false, failure: null },
 		onSubmit: () => {},
@@ -45,19 +45,45 @@ describe("the Rebase dialog", () => {
 		...change,
 	});
 	const render = (change: Partial<RebaseDialogViewProps> = {}) => renderToStaticMarkup(<RebaseDialogView {...props(change)} />);
+	const ontoValue = (markup: string) => /<input [^>]*role="combobox"[^>]*value="([^"]*)"/.exec(markup)?.[1];
 
 	test("the footer shows the exact command for what is typed, and nothing typed passes no base", () => {
 		expect(render()).toContain(`timber rebase --result-file &lt;temporary file&gt; -- ${FEATURE}`);
-		expect(rebaseResultCommandFor(FEATURE, "")).toBe(`timber rebase --result-file <temporary file> -- ${FEATURE}`);
-		expect(rebaseResultCommandFor("/work/my repo", " origin/main ")).toBe("timber rebase --base origin/main --result-file <temporary file> -- '/work/my repo'");
-		expect(render({ onto: "origin/main" })).toContain(`timber rebase --base origin/main --result-file &lt;temporary file&gt; -- ${FEATURE}`);
+		expect(rebaseResultCommandFor(FEATURE, typedBase(""))).toBe(`timber rebase --result-file <temporary file> -- ${FEATURE}`);
+		expect(rebaseResultCommandFor("/work/my repo", typedBase(" origin/main "))).toBe("timber rebase --base origin/main --result-file <temporary file> -- '/work/my repo'");
+		expect(render({ onto: typedBase("origin/main") })).toContain(`timber rebase --base origin/main --result-file &lt;temporary file&gt; -- ${FEATURE}`);
 	});
 
-	test("the picker offers local branches by full ref and remote branches by remote name", () => {
+	test("the picker offers local branches by name, marked local, and remote branches by remote name", () => {
 		const markup = render();
-		expect(markup).toContain("refs/heads/main");
-		expect(markup).toContain("origin/main");
+		expect(markup).toContain('<span class="branch-name">main</span><span class="branch-kind">local</span>');
+		expect(markup).toContain('<span class="branch-name">origin/main</span><span class="branch-kind">saved base, remote</span>');
+		expect(markup).not.toContain("refs/heads/main");
 		expect(markup).toContain("Onto");
+	});
+
+	const main = { selector: "refs/heads/main", name: "main", kind: "local" } as const;
+	const marker = (markup: string) => /<span id="[^"]*" class="branch-kind branch-input-kind"[^>]*>local<\/span>/.test(markup);
+
+	test("picking local main shows main with a local marker, and the command passes refs/heads/main", () => {
+		const markup = render({ onto: pickedBase(main) });
+		expect(ontoValue(markup)).toBe("main");
+		expect(marker(markup)).toBe(true);
+		expect(markup).toContain('title="Given to Timber as refs/heads/main"');
+		expect(markup).toContain(`timber rebase --base refs/heads/main --result-file &lt;temporary file&gt; -- ${FEATURE}`);
+		expect(rebaseResultCommandFor(FEATURE, pickedBase(main))).toBe(`timber rebase --base refs/heads/main --result-file <temporary file> -- ${FEATURE}`);
+		// The local row is the one checked.
+		expect(markup).toMatch(/class="branch-option chosen"[^>]*><span class="branch-name">main<\/span>/);
+	});
+
+	test("typed text has no marker: a plain main means the remote branch, and refs/heads/main still works", () => {
+		const plain = render({ onto: typedBase("main") });
+		expect(marker(plain)).toBe(false);
+		expect(plain).toContain(`timber rebase --base main --result-file &lt;temporary file&gt; -- ${FEATURE}`);
+		expect(plain).not.toContain("branch-option chosen");
+		const full = render({ onto: typedBase("refs/heads/main") });
+		expect(marker(full)).toBe(false);
+		expect(full).toContain(`timber rebase --base refs/heads/main --result-file &lt;temporary file&gt; -- ${FEATURE}`);
 	});
 
 	test("files the list shows get Timber's refusal named beforehand, without blocking", () => {
@@ -113,16 +139,17 @@ describe("the Rebase dialog", () => {
 		await settle();
 		return { worktree, markup: renderToStaticMarkup(<App store={store} />) };
 	}
-	const ontoValue = (markup: string) => /<input [^>]*role="combobox"[^>]*value="([^"]*)"/.exec(markup)?.[1];
 
-	test("Onto starts as the saved base: a remote one by remote and branch, a local one by its full ref", async () => {
+	test("Onto starts as the saved base: a remote one by remote and branch, a local one by its name, marked local", async () => {
 		const remote = await opened(FEATURE);
 		expect(ontoValue(remote.markup)).toBe("origin/main");
 		expect(remote.markup).toContain("Moves this branch&#x27;s 4 commits on top of origin/main, which has 1 commit this branch does not.");
 
 		const local = await opened("/work/timber-worktrees/spike-new-idea");
 		expect(local.worktree.base).toEqual({ kind: "assigned", ref: "refs/heads/main" });
-		expect(ontoValue(local.markup)).toBe("refs/heads/main");
+		expect(ontoValue(local.markup)).toBe("main");
+		expect(marker(local.markup)).toBe(true);
+		expect(marker(remote.markup)).toBe(false);
 		expect(local.markup).toContain("timber rebase --base refs/heads/main --result-file &lt;temporary file&gt; -- /work/timber-worktrees/spike-new-idea");
 	});
 
@@ -159,36 +186,47 @@ describe("the Rebase dialog", () => {
 
 describe("what the Rebase dialog says about the base", () => {
 	const saved = (change: Partial<Worktree> = {}): Worktree => ({ ...feature, ...change });
-	const bases = [{ selector: "refs/heads/main", kind: "local" }, { selector: "origin/main", kind: "remote" }, { selector: "origin/next", kind: "remote" }] as const;
+	const bases = [{ selector: "refs/heads/main", name: "main", kind: "local" }, { selector: "origin/main", name: "origin/main", kind: "remote" }, { selector: "origin/next", name: "origin/next", kind: "remote" }] as const;
 
 	test("counts show only for the saved base, which is all the list counted against", () => {
-		expect(rebasePlan(saved(), "origin/main")).toEqual({
+		expect(rebasePlan(saved(), typedBase("origin/main"))).toEqual({
 			base: "origin/main", counts: { ahead: 4, behind: 1 },
 			sentence: "Moves this branch's 4 commits on top of origin/main, which has 1 commit this branch does not. This was counted at the last fetch; Timber fetches it again first.",
 		});
-		expect(rebasePlan(saved(), "origin/next")).toEqual({ base: "origin/next", counts: null, sentence: "Moves this branch's commits on top of origin/next." });
-		expect(rebasePlan(saved(), " ")).toEqual({ base: null, counts: null, sentence: "Moves this branch's commits on top of the base Timber chooses." });
-		expect(rebasePlan(saved({ baseCounts: { kind: "unreadable" } }), "origin/main").counts).toBeNull();
+		expect(rebasePlan(saved(), typedBase("origin/next"))).toEqual({ base: "origin/next", counts: null, sentence: "Moves this branch's commits on top of origin/next." });
+		expect(rebasePlan(saved(), typedBase(" "))).toEqual({ base: null, counts: null, sentence: "Moves this branch's commits on top of the base Timber chooses." });
+		expect(rebasePlan(saved({ baseCounts: { kind: "unreadable" } }), typedBase("origin/main")).counts).toBeNull();
 	});
 
 	test("a local base makes no claim about a fetch, and one with nothing new says so", () => {
 		const local = saved({ base: { kind: "assigned", ref: "refs/heads/main" }, baseCounts: { kind: "counted", ahead: 1, behind: 0 } });
-		expect(rebasePlan(local, "refs/heads/main").sentence).toBe("This branch already has every commit of main.");
-		expect(rebasePlan({ ...local, baseCounts: { kind: "counted", ahead: 0, behind: 2 } }, "refs/heads/main").sentence).toBe("Moves this branch up to main, which has 2 commits this branch does not.");
+		const onto = initialOnto(local.base, ["origin"]);
+		expect(rebasePlan(local, onto).sentence).toBe("This branch already has every commit of main.");
+		expect(rebasePlan({ ...local, baseCounts: { kind: "counted", ahead: 0, behind: 2 } }, onto).sentence).toBe("Moves this branch up to main, which has 2 commits this branch does not.");
+		// Typed, the full ref is the same base, said as typed.
+		expect(rebasePlan(local, typedBase("refs/heads/main")).sentence).toBe("This branch already has every commit of refs/heads/main.");
+	});
+
+	test("a typed plain name is said as typed, never as the local branch of that name", () => {
+		const local = saved({ base: { kind: "assigned", ref: "refs/heads/main" }, baseCounts: { kind: "counted", ahead: 1, behind: 0 } });
+		expect(rebasePlan(local, typedBase("main"))).toEqual({ base: "main", counts: null, sentence: "Moves this branch's commits on top of main." });
+		expect(describeOnto(local.base, typedBase("main"), bases)).toBe("Timber saves it as this worktree's base for next time.");
+		expect(describeOnto(local.base, initialOnto(local.base, ["origin"]), bases)).toBeNull();
+		expect(describeOnto(local.base, typedBase(""), bases, ["origin"])).toBe("Left empty, Timber chooses, starting with the saved base, main.");
 	});
 
 	test("the line under Onto follows the field, and is left out when the list names the saved base", () => {
 		const { base } = saved();
-		expect(describeOnto(base, "origin/main", bases)).toBeNull();
-		expect(describeOnto(base, "origin/main", null)).toBe("The base saved for this worktree.");
-		expect(describeOnto(base, "origin/next", bases)).toBe("Timber fetches it first, and saves it as this worktree's base for next time.");
-		expect(describeOnto(base, "refs/heads/main", bases)).toBe("Timber saves it as this worktree's base for next time.");
-		expect(describeOnto(base, "", bases)).toBe("Left empty, Timber chooses, starting with the saved base, origin/main.");
-		expect(describeOnto(null, "", bases)).toBe("Left empty, Timber chooses the base.");
+		expect(describeOnto(base, typedBase("origin/main"), bases)).toBeNull();
+		expect(describeOnto(base, typedBase("origin/main"), null)).toBe("The base saved for this worktree.");
+		expect(describeOnto(base, typedBase("origin/next"), bases)).toBe("Timber fetches it first, and saves it as this worktree's base for next time.");
+		expect(describeOnto(base, typedBase("refs/heads/main"), bases)).toBe("Timber saves it as this worktree's base for next time.");
+		expect(describeOnto(base, typedBase(""), bases)).toBe("Left empty, Timber chooses, starting with the saved base, origin/main.");
+		expect(describeOnto(null, typedBase(""), bases)).toBe("Left empty, Timber chooses the base.");
 	});
 
 	test("a force push is named only when commits will move and some are on the upstream", () => {
-		const rewrites = (change: Partial<Worktree> = {}, onto = "origin/main") => describeRewrites(saved(change).sync, rebasePlan(saved(change), onto));
+		const rewrites = (change: Partial<Worktree> = {}, onto = "origin/main") => describeRewrites(saved(change).sync, rebasePlan(saved(change), typedBase(onto)));
 		expect(rewrites()).toContain("Some are already on origin/feat/github-issue-lookup");
 		const { sync } = saved();
 		if (sync?.kind !== "tracking") throw new Error("unreachable");
@@ -246,7 +284,7 @@ describe("resolving a paused rebase with timber rebase --resolve", () => {
 	});
 
 	const view = (change: Partial<RebaseDialogViewProps>) => renderToStaticMarkup(
-		<RebaseDialogView worktree={feature} path={FEATURE} bases={[]} onto="" onOnto={() => {}} submission={{ running: false, failure: null }} onSubmit={() => {}} onClose={() => {}} conflicts={conflicts} {...change} />,
+		<RebaseDialogView worktree={feature} path={FEATURE} bases={[]} onto={typedBase("")} onOnto={() => {}} submission={{ running: false, failure: null }} onSubmit={() => {}} onClose={() => {}} conflicts={conflicts} {...change} />,
 	);
 
 	test("the conflicts view shows the optional note, the command it runs, and the agent button apart from Open a terminal here", () => {

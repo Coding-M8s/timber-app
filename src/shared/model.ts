@@ -240,6 +240,13 @@ export interface Repository {
 	 * now is offered then.
 	 */
 	nothingToFetch?: true;
+	/**
+	 * The names of the repository's remotes, from `git remote`, as of the
+	 * latest read: what tells a local branch named `origin/main` from a remote
+	 * one when a base is shown by its short name (`baseName` in
+	 * ./base-name.ts). Absent when Git could not say.
+	 */
+	remotes?: string[];
 	worktrees: Worktree[];
 }
 
@@ -487,8 +494,10 @@ export type WorktreeCommandResult =
 /** A branch offered for picking wherever a branch is typed. Only a suggestion: any text may be typed instead. */
 export interface BranchSuggestion {
 	/**
-	 * The name as it is shown and as it is given to Timber: a local branch by
-	 * its name, a remote-tracking branch as `<remote>/<branch>`.
+	 * The branch as Git lists it: a local branch by its name, a
+	 * remote-tracking branch as `<remote>/<branch>`. A base list gives Timber
+	 * a local branch by its full ref instead (`BaseSuggestion` in
+	 * ./rebase-command.ts).
 	 */
 	selector: string;
 	kind: "local" | "remote";

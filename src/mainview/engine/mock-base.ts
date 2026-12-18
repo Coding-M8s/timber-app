@@ -1,7 +1,7 @@
 import type { BaseCounts, BranchSuggestion, Repository, SavedBase, Worktree } from "../../shared/model";
 import { type SetBaseRequest, type SetBaseResult, readSetBaseResult, setBaseResultArguments } from "../../shared/timber-base";
 import { isCommitHash, savedBaseRef } from "../../shared/file-changes";
-import { savedBaseSelector } from "../../shared/rebase-command";
+import { baseName } from "../../shared/base-name";
 import { RESULT_FILE_PLACEHOLDER, type TimberRun, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
 
 /**
@@ -84,7 +84,8 @@ export function actOutSetBase(repository: Repository, worktree: Worktree, reques
 	const chosen = savedBase(request.base, worktree, branches);
 	if (!chosen.ok) return refused(chosen.diagnostic);
 	const current = chosen.base;
-	const said = (base: SavedBase) => base.kind === "assigned" ? savedBaseSelector(base.ref) : base.kind === "commit" ? `commit ${base.commit}` : "none";
+	// As Timber says it: a branch by its name, unless that name could be misread.
+	const said = (base: SavedBase) => base.kind === "assigned" ? baseName(base.ref, repository.remotes ?? []) : base.kind === "commit" ? `commit ${base.commit}` : "none";
 	return {
 		result: written("set", current, null, `Saved base ${said(current)} for "${worktree.path}" (was ${said(previous)}).\n`),
 		saved: { ...worktree, base: current, baseCounts: sampleBaseCounts(current, worktree.head) },

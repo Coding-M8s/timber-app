@@ -7,6 +7,7 @@ import { REBASE_MORE, describeConflictsAdvice, describeConflictsLead, presentReb
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { TimberStatus, Worktree } from "../src/shared/model";
+import { typedBase } from "../src/shared/rebase-command";
 import { type RebaseResult, readRebaseResult } from "../src/shared/timber-rebase";
 import { type TimberRun, readTimberResult } from "../src/shared/timber-result";
 import { recordedRebase } from "./support/timber";
@@ -49,6 +50,12 @@ describe("how the dialog shows each recorded outcome", () => {
 	test("rebased and up to date close the dialog with distinct toasts that name the base", () => {
 		expect(shown(recordedRebase.rebased, 0).outcome).toEqual({ ok: true, toast: "Rebased feat onto main" });
 		expect(shown(recordedRebase.upToDate, 0).outcome).toEqual({ ok: true, toast: "feat is already up to date with main" });
+	});
+
+	test("a local base whose name could be read as a remote branch keeps its full ref", () => {
+		const text = JSON.stringify({ ...JSON.parse(recordedRebase.rebased), rebase: { ...JSON.parse(recordedRebase.rebased).rebase, base: "refs/heads/origin/main" } });
+		expect(presentRebase("feat", recorded(text, 0), ["origin"]).outcome).toEqual({ ok: true, toast: "Rebased feat onto refs/heads/origin/main" });
+		expect(describeConflictsLead("refs/heads/release/2.4", ["origin"])).toContain("rebase onto release/2.4 ");
 	});
 
 	test("a remote base is named as a person says it", () => {
@@ -162,7 +169,7 @@ describe("the mock engine's rebase endings", () => {
 		expect(noResult).toMatchObject({ outcome: "failed", ran: true });
 		const command = noResult.outcome === "failed" ? noResult.failure.command : null;
 		expect(command).toBe(`timber rebase --base origin/main --result-file <temporary file> -- ${FEATURE}`);
-		expect(command).toBe(rebaseResultCommandFor(FEATURE, "origin/main"));
+		expect(command).toBe(rebaseResultCommandFor(FEATURE, typedBase("origin/main")));
 	});
 
 	test("a full commit hash as Onto is reported back as that commit, in lowercase, as Timber does", async () => {
@@ -191,8 +198,8 @@ describe("the Rebase dialog's outcomes", () => {
 	const props = (change: Partial<RebaseDialogViewProps> = {}): RebaseDialogViewProps => ({
 		worktree: clean,
 		path: FEATURE,
-		bases: [{ selector: "refs/heads/main", kind: "local" }],
-		onto: "",
+		bases: [{ selector: "refs/heads/main", name: "main", kind: "local" }],
+		onto: typedBase(""),
 		onOnto: () => {},
 		submission: { running: false, failure: null },
 		onSubmit: () => {},
@@ -204,8 +211,8 @@ describe("the Rebase dialog's outcomes", () => {
 
 	test("the footer shows the exact command, with the result file named as a placeholder", () => {
 		expect(render()).toContain(`timber rebase --result-file &lt;temporary file&gt; -- ${FEATURE}`);
-		expect(render({ onto: " refs/heads/main " })).toContain(`timber rebase --base refs/heads/main --result-file &lt;temporary file&gt; -- ${FEATURE}`);
-		expect(rebaseResultCommandFor("/work/my repo", "")).toBe("timber rebase --result-file <temporary file> -- '/work/my repo'");
+		expect(render({ onto: typedBase(" refs/heads/main ") })).toContain(`timber rebase --base refs/heads/main --result-file &lt;temporary file&gt; -- ${FEATURE}`);
+		expect(rebaseResultCommandFor("/work/my repo", typedBase(""))).toBe("timber rebase --result-file <temporary file> -- '/work/my repo'");
 	});
 
 	test("it has the Onto field, and the details are there to open", () => {
@@ -234,7 +241,7 @@ describe("the Rebase dialog's outcomes", () => {
 	test("conflicts list and count every path, say the rebase is paused, and offer a terminal and Close", () => {
 		const conflicts = recorded(recordedRebase.conflicts, 1);
 		if (conflicts.outcome !== "conflicts") throw new Error("unreachable");
-		const markup = render({ conflicts, onto: "refs/heads/main" });
+		const markup = render({ conflicts, onto: typedBase("refs/heads/main") });
 		expect(markup).toContain("stopped on conflicts");
 		for (const path of ["a.txt", "my file.txt"]) expect(markup).toContain(`<li>${path}</li>`);
 		expect(markup).toContain("2 conflicted files");

@@ -69,11 +69,14 @@ describe.skipIf(realTimber === null)("saved bases, with the installed Timber on 
 		const based = byBranch(repository, "feat/based");
 		expect(based.base).toEqual({ kind: "assigned", ref: "refs/remotes/origin/main" });
 		expect(describeSavedBase(based.base)?.text).toBe("Base origin/main");
-		expect(initialOnto(based.base)).toBe("origin/main");
+		expect(initialOnto(based.base, repository.remotes)).toEqual({ text: "origin/main", local: null });
 
+		// The remotes are read with the repository, so a local base is named by its branch.
+		expect(repository.remotes).toEqual(["origin"]);
 		const local = byBranch(repository, "feat/local");
 		expect(local.base).toEqual({ kind: "assigned", ref: "refs/heads/main" });
-		expect(initialOnto(local.base)).toBe("refs/heads/main");
+		expect(describeSavedBase(local.base, null, repository.remotes)?.text).toBe("Base main");
+		expect(initialOnto(local.base, repository.remotes)).toEqual({ text: "main", local: "refs/heads/main" });
 	});
 
 	test("a worktree based on a commit no branch contains shows that commit, and the Rebase dialog would start from its full hash", async () => {
@@ -82,7 +85,7 @@ describe.skipIf(realTimber === null)("saved bases, with the installed Timber on 
 		const based = byBranch(await read(), "feat/commit");
 		expect(based.base).toEqual({ kind: "commit", commit: loose });
 		expect(describeSavedBase(based.base)?.text).toBe(`Base ${loose.slice(0, 7)}`);
-		expect(initialOnto(based.base)).toBe(loose);
+		expect(initialOnto(based.base)).toEqual({ text: loose, local: null });
 	});
 
 	test("the primary checkout and a worktree added with plain Git have no saved base", async () => {
@@ -98,7 +101,7 @@ describe.skipIf(realTimber === null)("saved bases, with the installed Timber on 
 		const broken = byBranch(repository, "feat/broken");
 		expect(broken.base).toEqual({ kind: "invalid", reason: "malformed" });
 		expect(describeSavedBase(broken.base)).toMatchObject({ text: "Base unknown", warning: true });
-		expect(initialOnto(broken.base)).toBe("");
+		expect(initialOnto(broken.base)).toEqual({ text: "", local: null });
 	});
 
 	test("reading the bases leaves every file, ref, and index untouched", async () => {

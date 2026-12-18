@@ -1,3 +1,4 @@
+import { baseName } from "../shared/base-name";
 import {
 	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type ArenaRename, type ArenaToolList, type AttemptComparison, type AttemptState, type OfferedArenaTool,
 	type ArenaInspection, type PickArenaResult, type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
@@ -360,12 +361,12 @@ export function groupArenaRows(worktrees: readonly Worktree[], list: ArenaList |
 /** An arena's name as its header, its dashboard, and the title bar say it. */
 export const arenaTitle = (name: string) => `Arena ${name}`;
 
-/** The sidebar's words for an arena's header. */
-export function describeArenaHeader(arena: ArenaRows): { title: string; detail: string } {
+/** The sidebar's words for an arena's header. Its base is named by `baseName`, with the repository's `remotes` when known. */
+export function describeArenaHeader(arena: ArenaRows, remotes?: readonly string[]): { title: string; detail: string } {
 	const { winner, base } = arena.arena;
 	const attempts = plural(arena.rows.length, "attempt");
 	return {
 		title: arenaTitle(arena.name),
-		detail: winner ? `${attempts}, ${winner} kept` : `${attempts} from ${base.ref.replace(/^refs\/heads\//, "")} @ ${base.commit.slice(0, 7)}`,
+		detail: winner ? `${attempts}, ${winner} kept` : `${attempts} from ${baseName(base.ref, remotes)} @ ${base.commit.slice(0, 7)}`,
 	};
 }

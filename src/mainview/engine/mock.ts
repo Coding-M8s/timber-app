@@ -57,7 +57,7 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
+import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
@@ -163,6 +163,7 @@ export const sampleRepositories: Repository[] = [
 		failure: null,
 		setup: "repository",
 		fallbackBase: "refs/remotes/origin/main",
+		remotes: [...MOCK_REMOTES],
 		worktrees: [
 			worktree("timber", "main", {
 				primary: true,
@@ -195,6 +196,7 @@ export const sampleRepositories: Repository[] = [
 		failure: null,
 		setup: "repository",
 		fallbackBase: "refs/remotes/origin/main",
+		remotes: [...MOCK_REMOTES],
 		worktrees: [
 			worktree("api-server", "main", { primary: true }),
 			worktree("api-server", "feat/rate-limit-headers", {
@@ -229,6 +231,7 @@ export const sampleStatesRepository: Repository = {
 	setup: "machine",
 	// As when the remote has no cached default branch: the primary checkout keeps Rebase.
 	fallbackBase: null,
+	remotes: [...MOCK_REMOTES],
 	worktrees: [
 		worktree("billing", "main", { primary: true }),
 		// A rebase stopped on conflicts, which detaches HEAD (issue 839).
@@ -288,6 +291,7 @@ export const sampleMergedRepository: Repository = {
 	failure: null,
 	setup: "repository",
 	fallbackBase: "refs/remotes/origin/main",
+	remotes: [...MOCK_REMOTES],
 	worktrees: [
 		worktree("storefront", "main", { primary: true }),
 		worktree("storefront", "feat/coupons", { sync: { kind: "gone", upstream: "origin/feat/coupons" } }),
@@ -314,6 +318,7 @@ export const sampleMergedAdminRepository: Repository = {
 	failure: null,
 	setup: "repository",
 	fallbackBase: "refs/remotes/origin/main",
+	remotes: [...MOCK_REMOTES],
 	worktrees: [
 		worktree("storefront-admin", "main", { primary: true }),
 		worktree("storefront-admin", "feat/coupons", { sync: { kind: "gone", upstream: "origin/feat/coupons" } }),
@@ -364,6 +369,7 @@ export const sampleAgentsRepository: Repository = {
 	failure: null,
 	setup: "repository",
 	fallbackBase: "refs/remotes/origin/main",
+	remotes: [...MOCK_REMOTES],
 	worktrees: [
 		worktree("docs-site", "main", { primary: true }),
 		agentWorktree("docs-site", "a1b2c3d4e5f60718"),
@@ -404,6 +410,7 @@ export const samplePickableRepository: Repository = {
 	failure: null,
 	setup: "none",
 	fallbackBase: "refs/remotes/origin/main",
+	remotes: [...MOCK_REMOTES],
 	worktrees: [
 		worktree("docs-site", "main", { primary: true }),
 		worktree("docs-site", "feat/search", {
@@ -424,6 +431,7 @@ export const sampleLocalRepository: Repository = {
 	failure: null,
 	setup: "none",
 	fallbackBase: null,
+	remotes: [],
 	nothingToFetch: true,
 	worktrees: [worktree("scratch", "main", { primary: true, sync: { kind: "unpublished", unpushed: 2 } })],
 };
@@ -1026,8 +1034,8 @@ export function createMockEngine(
 		if (saved) repository = { ...repository, worktrees: applyOrder(repository.worktrees, saved) };
 		const diagnostic = timberFailures.get(repository.path);
 		if (diagnostic === undefined || !repository.available) return repository;
-		// A failed read does not know whether there is anything to fetch.
-		const { nothingToFetch: _unknown, ...rest } = repository;
+		// A failed read does not know whether there is anything to fetch, nor the remotes.
+		const { nothingToFetch: _unknown, remotes: _unread, ...rest } = repository;
 		return { ...rest, failure: diagnostic, setup: "unknown", fallbackBase: null, worktrees: [] };
 	};
 	let picked: string | null = samplePickableRepository.path;

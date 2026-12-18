@@ -1,6 +1,6 @@
 import type { SavedBase } from "../shared/model";
 import { shortCommit } from "../shared/file-changes";
-import { savedBaseSelector } from "../shared/rebase-command";
+import { baseName } from "../shared/base-name";
 import type { SetBaseResult } from "../shared/timber-base";
 import type { SubmissionOutcome } from "./store/submission";
 
@@ -33,7 +33,7 @@ export const BASE_CHANGES_ONLY_METADATA =
 
 /** Under the Base field. */
 export const BASE_FIELD_HINT =
-	"A remote branch, such as origin/main, is checked against the remote without fetching, so it needs the network, and Changes can compare with it only once it is fetched. A local branch is given as refs/heads/<name>, and a commit by its full hash; both are checked here.";
+	"A remote branch, such as origin/main, is checked against the remote without fetching, so it needs the network, and Changes can compare with it only once it is fetched. A local branch picked from the list is marked local and given to Timber as refs/heads/<name>; typed, a plain name means the remote branch, so type refs/heads/<name> for a local one. A commit is given by its full hash. Local branches and commits are checked here.";
 
 /** Above Timber's reason when it refused. */
 export const BASE_REFUSED_TITLE = "Timber refused the base";
@@ -54,9 +54,9 @@ export const BASE_NOT_RUN_TITLE = "The base was not saved";
 /** Why the dialog was left open, to choose the words above its failure. */
 export type BaseFailureKind = "refused" | "failed" | "not-run";
 
-/** The toast once Timber saved the base: a ref in the form Timber takes, a commit by its short hash. */
-export function describeBaseSaved(label: string, base: SavedBase & { kind: "assigned" | "commit" }): string {
-	return `Saved ${base.kind === "assigned" ? savedBaseSelector(base.ref) : shortCommit(base.commit)} as the base of ${label}`;
+/** The toast once Timber saved the base: a branch by its name (`baseName`), a commit by its short hash. */
+export function describeBaseSaved(label: string, base: SavedBase & { kind: "assigned" | "commit" }, remotes?: readonly string[]): string {
+	return `Saved ${base.kind === "assigned" ? baseName(base.ref, remotes) : shortCommit(base.commit)} as the base of ${label}`;
 }
 
 /**
@@ -65,10 +65,10 @@ export function describeBaseSaved(label: string, base: SavedBase & { kind: "assi
  * reason, or the app's own words when it never ran Timber, and the field
  * keeps what was typed.
  */
-export function presentSetBase(label: string, result: SetBaseResult): { outcome: SubmissionOutcome; failureKind: BaseFailureKind | null } {
+export function presentSetBase(label: string, result: SetBaseResult, remotes?: readonly string[]): { outcome: SubmissionOutcome; failureKind: BaseFailureKind | null } {
 	switch (result.outcome) {
 		case "set":
-			return { outcome: { ok: true, toast: describeBaseSaved(label, result.current) }, failureKind: null };
+			return { outcome: { ok: true, toast: describeBaseSaved(label, result.current, remotes) }, failureKind: null };
 		case "refused":
 			return { outcome: { ok: false, failure: result.failure }, failureKind: "refused" };
 		case "failed":

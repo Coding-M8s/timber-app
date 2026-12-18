@@ -373,6 +373,7 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 			}}
 			pullRequest={pullRequestOf(pullRequests, worktree.path)}
 			pullRequestHost={pullRequests?.ok ? pullRequests.host : undefined}
+			remotes={repository.remotes}
 			onOpenLink={url => void store.openLink(url)}
 			issue={state.issues[worktree.id]}
 			removal={removal?.status ?? null}
@@ -409,7 +410,7 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
  */
 function arenaRows(props: ListProps, arena: ArenaRows) {
 	const { store, state, repository } = props;
-	const header = describeArenaHeader(arena);
+	const header = describeArenaHeader(arena, repository.remotes);
 	const shown = onScreen(state);
 	const selected = shown.kind === "arena" && shown.repository === repository.path && shown.arena === arena.name;
 	const head = props.arenaHead(arena.name);

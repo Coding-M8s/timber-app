@@ -1121,6 +1121,17 @@ change them here first when they change.
   "(PROJ-123, offline)", when the status could not be read. The second line
   shows the issue's key in place of "Worktree" when there is no pull request
   (below); the status stays in the tooltip.
+- A base is named as people say it, wherever it is shown: a local branch as
+  `main`, a remote one as `origin/main`, and a commit by its first seven
+  characters. This holds for the workspace header, the row's tooltip, the
+  ahead and behind words, the Rebase and Set base messages, the Changes
+  view, and an arena's header and comparison, as Timber's own output names
+  them. A local branch whose name could be read as something else keeps its
+  full ref, `refs/heads/origin/main`: one that starts with a remote's name
+  and a slash, one that starts with `refs/`, and one that looks like a
+  commit hash. While the remotes are not known, any local name with a slash
+  keeps its full ref. Only the command shown before it runs says the exact
+  ref Timber gets, `refs/heads/main` for a local branch.
 - How far a worktree is from its saved base is a word flag on the row's
   second line, after anything about its removal and before the other flags:
   "4 ahead, 1 behind base", "1 ahead of base", or "1 behind base", in the
@@ -3522,7 +3533,13 @@ logins. The app never reads a tracker login and never signs in.
   only while Onto is the saved base, the only one they were counted against.
   Onto starts as the base Timber saved for the worktree. Its list shows every
   branch but the worktree's own until the person types, the saved base first
-  and named "saved base", the one in the field checked. A line under it says
+  and named "saved base", the one in the field checked. Each branch is listed
+  by its name and marked "local" or "remote". A local branch picked from the
+  list, or filled in as the saved base, shows as `main` with a quiet "local"
+  marker at the field's right end, and Timber gets `refs/heads/main`, as the
+  command shows. Any edit to the text drops the marker: a typed `main` means
+  the remote branch, as Timber reads it, and a typed `refs/heads/main` is the
+  local one. Set base and Set up with Timber have the same Base field. A line under it says
   what the field does when that is not plain: Timber chooses (empty), or
   saves the base given for next time. The warning about rewritten commits
   names the upstream, and the force push it then takes, when those numbers

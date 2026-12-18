@@ -39,9 +39,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Rebas
 	const value = () => page.evaluate<string>(`document.querySelector(${JSON.stringify(INPUT)}).value`);
 	const chosen = () => page.evaluate<string>(`document.querySelector("dialog[open] .branch-option.chosen .branch-name")?.textContent ?? ""`);
 
+	const marked = () => page.evaluate<boolean>(`document.querySelector("dialog[open] .branch-input-kind") !== null`);
+	const command = () => page.evaluate<string>(`document.querySelector("dialog[open] .dialog-command").textContent`);
+
 	test("lists every branch with the saved base first and checked, and a pick changes the plan and the command", async () => {
 		expect(await value()).toBe("origin/main");
-		expect(await page.evaluate<string[]>(OPTIONS)).toContain("refs/heads/main");
+		expect(await page.evaluate<string[]>(OPTIONS)).toContain("main");
+		expect(await page.evaluate<string[]>(OPTIONS)).not.toContain("refs/heads/main");
 		expect((await page.evaluate<string[]>(OPTIONS))[0]).toBe("origin/main");
 		expect(await chosen()).toBe("origin/main");
 		// Down goes on from the checked one, and Enter takes the marked one without running the rebase.
@@ -50,8 +54,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Rebas
 		const picked = await value();
 		expect(picked).not.toBe("origin/main");
 		await page.until(`document.querySelector("dialog[open] .branch-option.chosen .branch-name")?.textContent === ${JSON.stringify(picked)}`, "the pick was checked");
-		expect(await page.evaluate<string>(`document.querySelector("dialog[open] .dialog-command").textContent`)).toContain(`--base ${picked} `);
+		// The branch after the saved base is a local one: shown by its name, marked local, given to Timber by its full ref.
+		expect(await marked()).toBe(true);
+		expect(await command()).toContain(`--base refs/heads/${picked} `);
 		expect((await page.evaluate<string[]>(OPTIONS)).length).toBeGreaterThan(1);
+	}, 30_000);
+
+	test("picking local main marks it local and passes refs/heads/main, and editing the text drops the marker", async () => {
+		await page.evaluate(`document.querySelector(${JSON.stringify(INPUT)}).select()`);
+		await page.type("main");
+		await page.until(`${OPTIONS}.includes("main")`, "local main was listed");
+		await page.evaluate(`[...document.querySelectorAll("dialog[open] .branch-option")].find(option => option.querySelector(".branch-name").textContent === "main" && option.querySelector(".branch-kind").textContent.endsWith("local")).click()`);
+		await page.until(`document.querySelector(${JSON.stringify(INPUT)}).value === "main"`, "main was picked");
+		expect(await marked()).toBe(true);
+		expect(await command()).toContain("--base refs/heads/main ");
+		// Typed, a plain name means the remote branch, as Timber reads it.
+		await page.press("Backspace");
+		await page.type("n");
+		await page.until(`document.querySelector("dialog[open] .branch-input-kind") === null`, "the marker went");
+		expect(await value()).toBe("main");
+		expect(await command()).toContain("--base main ");
 	}, 30_000);
 
 	test("the notes under More sit as the dialog's other notes do, with no space of the failure details' own", async () => {

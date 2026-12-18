@@ -534,7 +534,7 @@ describe("comparing and keeping an attempt", () => {
 		const markup = renderToStaticMarkup(<ArenaCompareView {...props()} />);
 		expect(markup).toContain("Compare attempts of arena demo (Beta)");
 		expect(markup).toContain('aria-label="Command that will run">timber arena pick demo --inspect --json</pre>');
-		expect(markup).toContain("Counted against the arena&#x27;s base, refs/heads/main @ abcdef0.");
+		expect(markup).toContain("Counted against the arena&#x27;s base, main @ abcdef0.");
 		expect(markup).toContain("<td>2 commits</td><td>3 files, +40 -5</td><td>1 file, +4 -0</td><td>2 files</td>");
 		expect(markup.match(/>Keep this one</g)).toHaveLength(2);
 		expect(markup.match(/>Open in Changes</g)).toHaveLength(2);

@@ -1438,12 +1438,17 @@ export function selectionFor(repositories: readonly Repository[], worktreeId: st
  * What to show for a repository after reading it again. A read in which
  * Timber could not list the worktrees brings its diagnostic and no worktrees,
  * so the last good list stays on screen beside the diagnostic, and with it
- * what that list said about having nothing to fetch.
+ * what that list said about having nothing to fetch and the remotes it named
+ * its bases with.
  */
 export function keepLastGood(previous: Repository | undefined, next: Repository): Repository {
 	if (next.failure === null || !previous || previous.worktrees.length === 0) return next;
-	const { nothingToFetch: _unknown, ...rest } = next;
-	return { ...rest, worktrees: previous.worktrees, ...previous.nothingToFetch ? { nothingToFetch: true as const } : {} };
+	const { nothingToFetch: _unknown, remotes: _unread, ...rest } = next;
+	return {
+		...rest, worktrees: previous.worktrees,
+		...previous.nothingToFetch ? { nothingToFetch: true as const } : {},
+		...previous.remotes ? { remotes: previous.remotes } : {},
+	};
 }
 
 /**

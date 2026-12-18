@@ -152,13 +152,20 @@ export function overrideRepositoryPaths(environment: Record<string, string | und
 /**
  * The remotes of a repository and each one's cached default branch (see
  * `parseRemoteHeads`), for telling what a worktree with no saved base is
- * rebased onto. Null when Git could not answer. Read-only, and offline.
+ * rebased onto. `known` is the remotes' names when they were read already.
+ * Null when Git could not answer. Read-only, and offline.
  */
-export async function readRemoteDefaults(commonGitDir: string): Promise<{ remotes: string[]; heads: Map<string, string> } | null> {
-	const [names, refs] = await Promise.all([
-		git(["--git-dir", commonGitDir, "remote"]),
+export async function readRemoteDefaults(commonGitDir: string, known?: readonly string[] | null): Promise<{ remotes: string[]; heads: Map<string, string> } | null> {
+	const [remotes, refs] = await Promise.all([
+		known ? [...known] : readRemoteNames(commonGitDir),
 		git(["--git-dir", commonGitDir, "for-each-ref", `--format=${REMOTE_HEADS_FORMAT}`, REMOTE_HEADS_PATTERN]),
 	]);
-	if (names === null || refs === null) return null;
-	return { remotes: parseRemoteNames(names), heads: parseRemoteHeads(refs) };
+	if (remotes === null || refs === null) return null;
+	return { remotes, heads: parseRemoteHeads(refs) };
+}
+
+/** The names of a repository's remotes, from `git remote`, or null when Git could not answer. Read-only, and offline. */
+export async function readRemoteNames(commonGitDir: string): Promise<string[] | null> {
+	const names = await git(["--git-dir", commonGitDir, "remote"]);
+	return names === null ? null : parseRemoteNames(names);
 }

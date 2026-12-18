@@ -13,6 +13,8 @@ export function repositorySuite(engineName: string, factory: EngineFactory): voi
 			name: SCENE.name,
 			available: true,
 			failure: null,
+			// The scene's repository has no remote.
+			remotes: [],
 			worktrees: SCENE.worktrees.map(worktree => ({
 				path: worktree.primary ? scene().primary : scene().linked,
 				branch: worktree.branch,

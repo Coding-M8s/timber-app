@@ -83,8 +83,8 @@ function titleLine({ repository, worktree, removing }: WorkspaceParts) {
 	);
 }
 
-function savedBase({ worktree }: WorkspaceParts) {
-	const base = describeSavedBase(worktree.base, worktree.baseCounts);
+function savedBase({ repository, worktree }: WorkspaceParts) {
+	const base = describeSavedBase(worktree.base, worktree.baseCounts, repository.remotes);
 	return base && <span className={base.warning ? "saved-base-warning" : undefined} title={base.sentence}>{base.text}</span>;
 }
 

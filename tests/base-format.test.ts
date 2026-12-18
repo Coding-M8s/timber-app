@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { BASE_COUNTS_UNREADABLE, describeBaseCounts, describeInvalidBase, describeRowTitle, describeSavedBase } from "../src/mainview/base-format";
 import { actOutNew } from "../src/mainview/engine/mock-commands";
+import { describeRowMarkers } from "../src/mainview/format";
 import { browserSampleRepositories, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
 import { MOCK_BRANCH_POINT, derivedFileChanges, mockBase } from "../src/mainview/engine/mock-file-changes";
 import type { SavedBase } from "../src/shared/model";
-import { initialOnto, rebaseBases, savedBaseSelector } from "../src/shared/rebase-command";
+import { baseArgument, initialOnto, pickedBase, rebaseBases, savedBaseArgument, typedBase } from "../src/shared/rebase-command";
 
 const remote: SavedBase = { kind: "assigned", ref: "refs/remotes/origin/main" };
 const local: SavedBase = { kind: "assigned", ref: "refs/heads/main" };
@@ -12,31 +13,51 @@ const none: SavedBase = { kind: "unassigned" };
 const stale: SavedBase = { kind: "invalid", reason: "stale" };
 const commit: SavedBase = { kind: "commit", commit: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432" };
 
-describe("savedBaseSelector", () => {
-	test("a remote-tracking ref is worded as remote and branch, which Timber takes for --base", () => {
-		expect(savedBaseSelector("refs/remotes/origin/main")).toBe("origin/main");
-		expect(savedBaseSelector("refs/remotes/fork/feat/x y")).toBe("fork/feat/x y");
+const REMOTES = ["origin"];
+
+describe("savedBaseArgument", () => {
+	test("a remote-tracking ref is given as remote and branch, which Timber takes for --base", () => {
+		expect(savedBaseArgument(remote)).toBe("origin/main");
+		expect(savedBaseArgument({ kind: "assigned", ref: "refs/remotes/fork/feat/x y" })).toBe("fork/feat/x y");
 	});
 
-	test("a local branch keeps its full ref, because Timber reads a plain name as a branch on a remote", () => {
-		expect(savedBaseSelector("refs/heads/main")).toBe("refs/heads/main");
+	test("a local branch is given by its full ref, because Timber reads a plain name as a branch on a remote", () => {
+		expect(savedBaseArgument(local)).toBe("refs/heads/main");
 	});
 
-	test("any other ref is left as it is", () => {
-		expect(savedBaseSelector("refs/tags/v1")).toBe("refs/tags/v1");
-		expect(savedBaseSelector("refs/remotes/")).toBe("refs/remotes/");
+	test("any other ref is left as it is, a commit is its full hash, and no base is empty", () => {
+		expect(savedBaseArgument({ kind: "assigned", ref: "refs/tags/v1" })).toBe("refs/tags/v1");
+		expect(savedBaseArgument({ kind: "assigned", ref: "refs/remotes/" })).toBe("refs/remotes/");
+		expect(savedBaseArgument(commit)).toBe(commit.commit);
+		expect(savedBaseArgument(none)).toBe("");
 	});
 
 	test("it is the form the Onto picker offers for the same branch", () => {
-		const offered = rebaseBases([{ selector: "main", kind: "local" }, { selector: "origin/main", kind: "remote" }]).map(branch => branch.selector);
-		expect(offered).toEqual([savedBaseSelector(local.ref), savedBaseSelector(remote.ref)]);
+		const offered = rebaseBases([{ selector: "main", kind: "local" }, { selector: "origin/main", kind: "remote" }], REMOTES).map(branch => branch.selector);
+		expect(offered).toEqual([savedBaseArgument(local), savedBaseArgument(remote)]);
 	});
 });
 
 describe("describeSavedBase", () => {
 	test("a saved base is named", () => {
 		expect(describeSavedBase(remote)).toEqual({ text: "Base origin/main", sentence: "Timber rebases this worktree onto origin/main, the base saved for it.", warning: false });
-		expect(describeSavedBase(local)?.text).toBe("Base refs/heads/main");
+		expect(describeSavedBase(local)?.text).toBe("Base main");
+		expect(describeSavedBase(local, null, REMOTES)?.sentence).toBe("Timber rebases this worktree onto main, the base saved for it.");
+	});
+
+	test("a local base is named by its branch, unless that name could be read as a remote branch", () => {
+		expect(describeSavedBase({ kind: "assigned", ref: "refs/heads/release/2.4" }, null, REMOTES)?.text).toBe("Base release/2.4");
+		expect(describeSavedBase({ kind: "assigned", ref: "refs/heads/origin/main" }, null, REMOTES)?.text).toBe("Base refs/heads/origin/main");
+		// With the remotes unknown, any name with a slash could be one.
+		expect(describeSavedBase({ kind: "assigned", ref: "refs/heads/release/2.4" })?.text).toBe("Base refs/heads/release/2.4");
+	});
+
+	test("the header's form names a local base by its branch beside the counts", () => {
+		expect(describeSavedBase(local, { kind: "counted", ahead: 2, behind: 1 }, REMOTES)).toEqual({
+			text: "Base main · 2 ahead, 1 behind",
+			sentence: "Timber rebases this worktree onto main, the base saved for it. 2 commits ahead of main and 1 behind.",
+			warning: false,
+		});
 	});
 
 	test("a commit base is named by the first seven characters of its hash", () => {
@@ -71,23 +92,59 @@ describe("describeRowTitle", () => {
 		expect(describeRowTitle({ path: "/work/app-worktrees/odd", base: stale })).toBe("/work/app-worktrees/odd (Base unknown)");
 		expect(describeRowTitle({ path: "/work/app", base: null })).toBe("/work/app");
 		expect(describeRowTitle({ path: "/work/app-worktrees/hotfix", base: commit })).toBe("/work/app-worktrees/hotfix (Base 9f8e7d6)");
+		expect(describeRowTitle({ path: "/work/app-worktrees/local", base: local }, null, REMOTES)).toBe("/work/app-worktrees/local (Base main)");
 	});
 });
 
 describe("the Rebase dialog's start", () => {
-	test("Onto starts as the saved base, in the form Timber takes", () => {
-		expect(initialOnto(remote)).toBe("origin/main");
-		expect(initialOnto(local)).toBe("refs/heads/main");
+	test("Onto starts as a saved remote base, as Timber takes it", () => {
+		expect(initialOnto(remote, REMOTES)).toEqual({ text: "origin/main", local: null });
+	});
+
+	test("Onto starts as a saved local base by its name, marked local, and Timber gets its full ref", () => {
+		expect(initialOnto(local, REMOTES)).toEqual({ text: "main", local: "refs/heads/main" });
+		expect(baseArgument(initialOnto(local, REMOTES))).toBe("refs/heads/main");
+		// A name that could be misread shows its full ref, still marked local.
+		expect(initialOnto({ kind: "assigned", ref: "refs/heads/origin/main" }, REMOTES)).toEqual({ text: "refs/heads/origin/main", local: "refs/heads/origin/main" });
 	});
 
 	test("Onto starts as a commit base's full hash, because Timber refuses an abbreviated one", () => {
-		expect(initialOnto(commit)).toBe("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432");
+		expect(initialOnto(commit)).toEqual({ text: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432", local: null });
 	});
 
 	test("Onto starts empty without a saved base, with invalid metadata, and on a Timber that reports none", () => {
-		expect(initialOnto(none)).toBe("");
-		expect(initialOnto(stale)).toBe("");
-		expect(initialOnto(null)).toBe("");
+		expect(initialOnto(none)).toEqual({ text: "", local: null });
+		expect(initialOnto(stale)).toEqual({ text: "", local: null });
+		expect(initialOnto(null)).toEqual({ text: "", local: null });
+	});
+});
+
+describe("a base field", () => {
+	const [main, originMain] = rebaseBases([{ selector: "main", kind: "local" }, { selector: "origin/main", kind: "remote" }], REMOTES);
+
+	test("lists a local branch by its name, given to Timber by its full ref, and a remote one as remote and branch", () => {
+		expect(main).toEqual({ selector: "refs/heads/main", name: "main", kind: "local" });
+		expect(originMain).toEqual({ selector: "origin/main", name: "origin/main", kind: "remote" });
+	});
+
+	test("lists a local branch whose name could be read as a remote branch by its full ref", () => {
+		expect(rebaseBases([{ selector: "origin/main", kind: "local" }], REMOTES)).toEqual([{ selector: "refs/heads/origin/main", name: "refs/heads/origin/main", kind: "local" }]);
+	});
+
+	test("picking local main shows main, marked local, and passes refs/heads/main", () => {
+		const picked = pickedBase(main!);
+		expect(picked).toEqual({ text: "main", local: "refs/heads/main" });
+		expect(baseArgument(picked)).toBe("refs/heads/main");
+	});
+
+	test("picking a remote branch holds its text, with no marker", () => {
+		expect(pickedBase(originMain!)).toEqual({ text: "origin/main", local: null });
+	});
+
+	test("typed text is what Timber gets: a plain main means the remote branch, and refs/heads/main still works", () => {
+		expect(baseArgument(typedBase(" main "))).toBe("main");
+		expect(baseArgument(typedBase("refs/heads/main"))).toBe("refs/heads/main");
+		expect(baseArgument(typedBase("  "))).toBeNull();
 	});
 });
 
@@ -129,8 +186,15 @@ describe("how far a worktree is from its base", () => {
 	test("the sentence names the base, and says a remote-tracking base is as of the last fetch", () => {
 		expect(describeBaseCounts(remote, counted(4, 1))?.sentence).toBe("4 commits ahead of origin/main and 1 behind, as of the last fetch.");
 		expect(describeBaseCounts(remote, counted(1, 0))?.sentence).toBe("1 commit ahead of origin/main, as of the last fetch.");
-		expect(describeBaseCounts(local, counted(0, 1))?.sentence).toBe("1 commit behind refs/heads/main.");
+		expect(describeBaseCounts(local, counted(0, 1))?.sentence).toBe("1 commit behind main.");
+		expect(describeBaseCounts({ kind: "assigned", ref: "refs/heads/origin/main" }, counted(0, 1), ["origin"])?.sentence).toBe("1 commit behind refs/heads/origin/main.");
 		expect(describeBaseCounts(commit, counted(2, 5))?.sentence).toBe("2 commits ahead of commit 9f8e7d6 and 5 behind.");
+	});
+
+	test("the row's flag names a local base by its branch in its tooltip, with the repository's remotes", () => {
+		const worktree = { ...sampleRepositories[0]!.worktrees[1]!, base: local, baseCounts: counted(0, 2) };
+		const flag = describeRowMarkers(worktree, null, null, undefined, ["origin"]).find(marker => marker.kind === "base-counts");
+		expect(flag?.tooltip).toBe("2 commits behind main.");
 	});
 
 	test("level with the base, counts Git could not read, or no base to count against show nothing", () => {

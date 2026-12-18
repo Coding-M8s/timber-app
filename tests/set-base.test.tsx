@@ -11,6 +11,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
 import { defaultLayout } from "../src/shared/layout";
 import type { Worktree } from "../src/shared/model";
+import { type BaseEntry, pickedBase, typedBase } from "../src/shared/rebase-command";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -78,13 +79,18 @@ describe("the control beside Compare with", () => {
 
 describe("the command the dialog shows", () => {
 	test("is the one that runs, with the spaces left off and a placeholder while empty", () => {
-		expect(setBaseCommandFor("/work/a b", "  refs/heads/main ")).toBe("timber base --set refs/heads/main --result-file <temporary file> -- '/work/a b'");
-		expect(setBaseCommandFor("/work/feat", "  ")).toBe("timber base --set <base> --result-file <temporary file> -- /work/feat");
+		expect(setBaseCommandFor("/work/a b", typedBase("  refs/heads/main "))).toBe("timber base --set refs/heads/main --result-file <temporary file> -- '/work/a b'");
+		expect(setBaseCommandFor("/work/feat", typedBase("  "))).toBe("timber base --set <base> --result-file <temporary file> -- /work/feat");
+	});
+
+	test("a picked local branch shows by its name and is given to Timber by its full ref", () => {
+		expect(setBaseCommandFor("/work/feat", pickedBase({ selector: "refs/heads/main", name: "main", kind: "local" }))).toBe("timber base --set refs/heads/main --result-file <temporary file> -- /work/feat");
+		expect(setBaseCommandFor("/work/feat", typedBase("main"))).toBe("timber base --set main --result-file <temporary file> -- /work/feat");
 	});
 });
 
 describe("a refusal in the dialog", () => {
-	const view = (worktree: Worktree, base: string, failureKind: "refused" | null, failure: { command: string; diagnostic: string; output: null } | null) => renderToStaticMarkup(
+	const view = (worktree: Worktree, base: BaseEntry, failureKind: "refused" | null, failure: { command: string; diagnostic: string; output: null } | null) => renderToStaticMarkup(
 		<SetBaseDialogView
 			failureKind={failureKind}
 			worktree={worktree}
@@ -99,8 +105,8 @@ describe("a refusal in the dialog", () => {
 	);
 
 	test("shows Timber's reason and keeps what was typed", () => {
-		const failure = { command: setBaseCommandFor(FEATURE.path, "refs/heads/nope"), diagnostic: "Local base is missing or invalid; choose a replacement with --set refs/heads/<branch>.", output: null };
-		const markup = view(FEATURE, "refs/heads/nope", "refused", failure);
+		const failure = { command: setBaseCommandFor(FEATURE.path, typedBase("refs/heads/nope")), diagnostic: "Local base is missing or invalid; choose a replacement with --set refs/heads/<branch>.", output: null };
+		const markup = view(FEATURE, typedBase("refs/heads/nope"), "refused", failure);
 		expect(markup).toContain(BASE_REFUSED_TITLE);
 		expect(markup).toContain(BASE_REFUSED_NOTE);
 		expect(markup).toContain(escaped(failure.diagnostic));
@@ -108,11 +114,11 @@ describe("a refusal in the dialog", () => {
 	});
 
 	test("cannot be submitted with nothing typed", () => {
-		expect(view(MAIN, "", null, null)).toMatch(/<button type="submit"[^>]*disabled=""/);
+		expect(view(MAIN, typedBase(""), null, null)).toMatch(/<button type="submit"[^>]*disabled=""/);
 	});
 
 	test("warns about metadata Timber cannot use, without saying Timber will refuse", () => {
-		const markup = view({ ...MAIN, base: { kind: "invalid", reason: "stale" } }, "", null, null);
+		const markup = view({ ...MAIN, base: { kind: "invalid", reason: "stale" } }, typedBase(""), null, null);
 		expect(markup).toContain("Timber decides whether a base given here can replace it.");
 	});
 });
@@ -123,6 +129,8 @@ describe("presentSetBase", () => {
 			.toEqual({ outcome: { ok: true, toast: "Saved origin/main as the base of feat/x" }, failureKind: null });
 		expect(presentSetBase("feat/x", { outcome: "set", previous: { kind: "unassigned" }, current: { kind: "commit", commit: "17c50618a548be6c58229800883ce5e0cc138b29" } }).outcome)
 			.toEqual({ ok: true, toast: "Saved 17c5061 as the base of feat/x" });
+		expect(presentSetBase("feat/x", { outcome: "set", previous: { kind: "unassigned" }, current: { kind: "assigned", ref: "refs/heads/main" } }, ["origin"]).outcome)
+			.toEqual({ ok: true, toast: "Saved main as the base of feat/x" });
 		const failure = { command: null, diagnostic: "no", output: null };
 		expect(presentSetBase("feat/x", { outcome: "refused", failure }).failureKind).toBe("refused");
 		expect(presentSetBase("feat/x", { outcome: "failed", ran: true, failure }).failureKind).toBe("failed");

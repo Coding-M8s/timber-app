@@ -18,6 +18,8 @@ interface RebaseConflictsViewProps {
 	/** The worktree's registered path, which the command names. */
 	path: string;
 	conflicts: RebaseConflicts;
+	/** The repository's remote names, for naming the base (`Repository.remotes`). */
+	remotes?: readonly string[] | undefined;
 	onOpenTerminal: (() => void) | undefined;
 	resolve: ResolveChoice;
 	note: string;
@@ -71,7 +73,7 @@ function sendWhy(reason: SendReason | null, onSettings: ((reason: SendReason) =>
  * left it. The keyboard starts on the title, so an Enter meant for the form
  * before it starts nothing.
  */
-export function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, resolve, note, onNote, onResolve, onSettings, onHandoffSettings, onClose }: RebaseConflictsViewProps) {
+export function RebaseConflictsView({ label, path, conflicts, remotes, onOpenTerminal, resolve, note, onNote, onResolve, onSettings, onHandoffSettings, onClose }: RebaseConflictsViewProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const title = useRef<HTMLHeadingElement>(null);
 	const titleId = useId();
@@ -89,7 +91,7 @@ export function RebaseConflictsView({ label, path, conflicts, onOpenTerminal, re
 				<header className="dialog-head">
 					<h2 ref={title} id={titleId} className="dialog-title rebase-conflicts-title" tabIndex={-1}>{describeConflictsTitle(label)}</h2>
 				</header>
-				<p className="dialog-note">{describeConflictsLead(conflicts.base)}</p>
+				<p className="dialog-note">{describeConflictsLead(conflicts.base, remotes)}</p>
 				<div className="field">
 					<p className="field-label rebase-conflicts-count">{describeConflictCount(conflicts.conflicts.length)}</p>
 					<ul className="rebase-conflicts" aria-label="Conflicted files" tabIndex={0}>
