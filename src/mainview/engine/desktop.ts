@@ -12,6 +12,7 @@ import type { SlackActivity } from "../../shared/slack";
 import type { SlackCall } from "../../shared/slack-events";
 import type { QuitRequest, TerminalChange, TerminalOutput } from "../../shared/terminal";
 import type { WorktreeFolderChange } from "../../shared/worktree-folders";
+import type { ShownFileNews } from "../../shared/shown-files";
 
 /** A set of listeners, and the function that adds one and returns how to take it away. */
 function listeners<Value>() {
@@ -48,6 +49,7 @@ export function createDesktopEngine(): Engine {
 	const reviewLinks = listeners<void>();
 	const chopChanges = listeners<string>();
 	const folderChanges = listeners<WorktreeFolderChange>();
+	const shownFileNews = listeners<ShownFileNews>();
 	const slackCalls = listeners<SlackCall>();
 	const slackActivities = listeners<SlackActivity>();
 	const slackStateChanges = listeners<string>();
@@ -66,6 +68,7 @@ export function createDesktopEngine(): Engine {
 				repositoryChanged: ({ path }) => changes.call(path),
 				chopsChanged: ({ repository }) => chopChanges.call(repository),
 				worktreeFolderChanged: change => folderChanges.call(change),
+				shownFileNews: news => shownFileNews.call(news),
 				terminalOutput: output => terminalOutput.call(output),
 				terminalChanged: change => terminalChanges.call(change),
 				sessionsSlept: slept => sleeps.call(slept),
@@ -111,6 +114,8 @@ export function createDesktopEngine(): Engine {
 		stopWorktreeTextSearch: () => rpc.send.stopWorktreeTextSearch({}),
 		watchWorktreeFolders: folders => rpc.send.watchWorktreeFolders({ folders }),
 		onWorktreeFolderChanged: folderChanges.add,
+		watchShownFiles: watch => rpc.send.watchShownFiles(watch),
+		onShownFileNews: shownFileNews.add,
 		onChopsChanged: chopChanges.add,
 		onSessionsSlept: sleeps.add,
 		onSavedSessionsHandedOver: handedOver.add,

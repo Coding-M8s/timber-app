@@ -263,6 +263,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		stopWorktreeTextSearch: () => {},
 		watchWorktreeFolders: () => {},
 		onWorktreeFolderChanged: () => () => {},
+		watchShownFiles: () => {},
+		onShownFileNews: () => () => {},
 		reportUnsavedFiles: () => {},
 		listChops: async () => ({ outcome: "listed", file: { state: "missing" }, path: "/work/app/.timber/chops.json", chops: [], overridden: [] }),
 		onChopsChanged: () => () => {},

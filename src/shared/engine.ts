@@ -27,6 +27,7 @@ import type { DiscardRequest, DiscardResult } from "./discard-files";
 import type { WorktreeFileCreateRequest, WorktreeFileCreateResult } from "./new-file";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "./worktree-files";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult, WorktreeFolderWatch } from "./worktree-folders";
+import type { ShownFileNews, ShownFileWatch } from "./shown-files";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { LineBlameRequest, LineBlameResult } from "./line-blame";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
@@ -1487,6 +1488,17 @@ export interface Engine {
 	watchWorktreeFolders(folders: WorktreeFolderWatch | null): void;
 	/** Hear when an entry of a watched folder was made, changed, or removed. Returns a function that stops listening. */
 	onWorktreeFolderChanged(listener: (change: WorktreeFolderChange) => void): () => void;
+	/**
+	 * The files of the file tabs in sight, whenever they change, with the
+	 * window's number for this ask; no files when none shows, or the window is
+	 * hidden. The machine watches the folder of each, never what is below, and
+	 * answers each file of the ask through `onShownFileNews`: covered or
+	 * uncovered, then changed whenever something happened to it (issue 923).
+	 * Reads no file and runs no Git. Nothing comes back.
+	 */
+	watchShownFiles(watch: ShownFileWatch): void;
+	/** Hear news of a shown file (see `watchShownFiles`). Returns a function that stops listening. */
+	onShownFileNews(listener: (news: ShownFileNews) => void): () => void;
 	/**
 	 * How many files the window holds unsaved edits of, counted with the
 	 * Review tab's text typed and not saved and its decisions still being
