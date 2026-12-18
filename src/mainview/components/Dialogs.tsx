@@ -8,6 +8,7 @@ import { SlackCallersDialog } from "./SlackCallersDialog";
 import { SlackConnectDialog } from "./SlackConnectDialog";
 import { CheckOutPullRequestDialog } from "./CheckOutPullRequestDialog";
 import { CleanUpMergedDialog } from "./CleanUpMergedDialog";
+import { PickedWorktreesDialog } from "./PickedWorktreesDialog";
 import { CleanUpMergedGroupDialog } from "./CleanUpMergedGroupDialog";
 import { ArenaCompareDialog } from "./ArenaCompareDialog";
 import { CommandPalette } from "./CommandPalette";
@@ -149,7 +150,7 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 }
 
 /** The dialogs about neither one worktree nor a repository that has to be there. */
-export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogRequest | WorktreeDialogRequest>) {
+export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogRequest | WorktreeDialogRequest | { kind: "picked-worktrees" }>) {
 	switch (dialog.kind) {
 		case "clean-up-merged":
 			// It closes itself when the repository is not listed or not there, so the request never lingers unseen.
@@ -194,6 +195,8 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 /** The dialog for a request, or null while its repository is not listed or not there. */
 export function dialogFor(dialog: DialogRequest, repositories: readonly Repository[]) {
 	if (aboutWorktree(dialog)) return worktreeDialog(dialog);
+	// The confirm for picked worktrees (issue 849) closes itself when the repository is not listed or none of the worktrees is left.
+	if (dialog.kind === "picked-worktrees") return <PickedWorktreesDialog key={`${dialog.action}\n${dialog.paths.join("\n")}`} request={dialog} />;
 	if (!needsRepository(dialog)) return otherDialog(dialog);
 	const repository = repositories.find(candidate => candidate.path === dialog.repository && candidate.available);
 	return repository ? repositoryDialog(dialog, repository) : null;

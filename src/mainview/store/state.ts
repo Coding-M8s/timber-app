@@ -475,6 +475,12 @@ export type DialogRequest =
 	/** The same for every repository in a group and its subgroups, at any depth, in one dialog (issue 690). `group` is the group's id. */
 	| { kind: "clean-up-merged-group"; group: string }
 	/**
+	 * Snooze, wake, or remove picked worktrees of one repository after one
+	 * confirm (issue 849). `paths` are their registered paths, in the order
+	 * drawn; the agent worktrees nested under them are offered in the dialog.
+	 */
+	| { kind: "picked-worktrees"; action: "snooze" | "wake" | "done"; repository: string; paths: readonly string[] }
+	/**
 	 * Restore or delete one backup. `backup` is the backup as the person chose
 	 * it, kept as it was: a later read of the list never changes what the
 	 * dialog asks about. `repository` is the path of the primary checkout.

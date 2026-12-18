@@ -90,7 +90,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Pick, winner.** Picking an arena keeps one attempt, the winner, and
   removes or archives the others under `refs/timber/arena/`. The button says
   "Keep". `pickArena` on the `Engine`. "Picked" also means an agent
-  someone chose, which has nothing to do with arenas.
+  someone chose, and picked worktrees, neither of which has anything to do
+  with arenas.
+- **Picked worktrees.** Rows of one repository gathered with Ctrl-click
+  (Cmd-click on macOS) and Shift-click for Snooze, Wake, or Done on all of
+  them after one confirm (issue 849). They are the sidebar's own, as its
+  filter is, and only the drawn ones count. The selected worktree is the one
+  shown, which picking never changes; boxes in a dialog are ticked, not
+  picked. src/mainview/sidebar-picks.ts.
 - **Recent files.** The files opened lately on the phone's Files tab, per
   worktree, newest first, 20 a worktree. They are kept on that phone only and
   forgotten with the desktop. They head the search by name when nothing is

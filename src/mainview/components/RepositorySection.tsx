@@ -20,7 +20,7 @@ import { WorktreeRows } from "./WorktreeRows";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
-import { WORKTREE_MENU_SHORTCUTS, worktreeMenuChoice } from "../worktree-menu-format";
+import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
 import { headerColor, tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import type { Theme } from "../../shared/theme";
@@ -33,6 +33,7 @@ import { type AgentListRows, type ShownAgentRows, nestedRowsOf, shownAgentRows }
 import { unseenStatuses } from "../seen-status";
 import { AgentWorktreeList } from "./AgentWorktreeList";
 import { describeAgentList } from "./agent-worktrees-parts";
+import { type PickedRow, type Picks, describePickedMenu, describePicks, pickedAfter, pickedInOrder, pickedMenuAction, pickedMenuItems, runDeleteKey } from "../sidebar-picks";
 
 export interface RepositorySectionProps {
 	state: AppState;
@@ -78,7 +79,14 @@ export interface RepositorySectionProps {
 	selectedId: string | null;
 	/** What the sidebar gives each arena's header, by the arena's name: its menu and the ways to open it (issue 891). */
 	arenaHead: (name: string) => ArenaHeadParts;
+	/** The picked rows (issue 849), of this repository or another, or null for none. */
+	picks: Picks | null;
+	/** Keep these as the picked rows, or null to clear them. */
+	onPicks: (picks: Picks | null) => void;
 }
+
+/** The props of an open section's rows: its own, the paths of its rows in the order drawn, and those picked among them. */
+type ListProps = RepositorySectionProps & { order: readonly string[]; picked: readonly string[] };
 
 /** An arena header's menu, which holds Color, and what opens it: More, a right-click, or the menu keys on the header. */
 export interface ArenaHeadParts {
@@ -288,13 +296,68 @@ function rowActions({ store, repository }: RepositorySectionProps, worktree: Wor
 	);
 }
 
-function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string, canMove = false) {
+/** What the menu of picked rows needs of each: its snooze, and whether Timber removes it. */
+function pickedRowsOf({ state, repository, picked }: ListProps): PickedRow[] {
+	return picked.flatMap(path => repository.worktrees.filter(worktree => worktree.path === path)).map(worktree => ({
+		worktree,
+		snooze: snoozeEntry(isSnoozed(state, worktree.id), chipsOf(state, worktree.id).length, sessionsOf(state, worktree.id), state.sleepRefusals),
+		removing: isBeingRemoved(state, repository.path, worktree.path),
+	}));
+}
+
+/** Open the confirm of a picked action, for every picked row. */
+function openPicked({ store, repository, picked }: ListProps, rows: readonly PickedRow[], id: WorktreeMenuItemId): void {
+	const action = pickedMenuAction(rows, id);
+	if (action !== null) store.openDialog({ kind: "picked-worktrees", action, repository: repository.path, paths: picked });
+}
+
+/** The Delete key on a row (issue 849), as `deleteKeyTarget` says: the row's own Done (`single`) with nothing picked, else about the picks. */
+function deleteKey(props: ListProps, single: () => void): void {
+	const { store, state, repository } = props;
+	const rows = pickedRowsOf(props);
+	runDeleteKey(rows, {
+		row: single,
+		one: worktree => {
+			const request = worktreeMenuChoice(repository.path, worktree, "done", isBeingRemoved(state, repository.path, worktree.path));
+			if (request) store.openDialog(request);
+		},
+		picked: () => openPicked(props, rows, "done"),
+		refused: note => store.showToast(note, true),
+	});
+}
+
+/**
+ * The picking parts of a row (issue 849): whether it is picked, how a
+ * modified click changes the picks, what the Delete key opens, and, while
+ * it is one of several picked, their menu in place of its own.
+ */
+function pickParts(props: ListProps, worktree: Worktree, single: () => void) {
+	const { state, store, repository, picked, picks, order } = props;
+	const isPicked = picked.includes(worktree.path);
+	const several = isPicked && picked.length > 1;
+	const rows = several ? pickedRowsOf(props) : [];
+	return {
+		picked: isPicked,
+		onPick: (mode: "toggle" | "range") => props.onPicks(pickedAfter(picks, repository.path, worktree.path, mode, order)),
+		onDeleteKey: () => deleteKey(props, single),
+		pickedMenu: several ? { label: describePickedMenu(rows.length), items: pickedMenuItems(rows), onChoose: (id: WorktreeMenuItemId) => openPicked(props, rows, id) } : undefined,
+		// Whether Snooze can run is checked for every picked row's sessions, as the row's own menu checks its own.
+		onMenuOpen: () => void store.checkSleepable(rows.length > 0 ? rows.flatMap(row => sessionsOf(state, row.worktree.id)).filter(session => session.state.kind === "running").map(session => session.id) : sessionsOf(state, worktree.id).filter(session => session.state.kind === "running").map(session => session.id)),
+	};
+}
+
+function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = false) {
 	const { state, store, repository, clashMarks, selectedId } = props;
 	const pullRequests = state.pullRequests[repository.path];
 	const removal = removalAt(state, repository.path, worktree.path);
 	const syncOptions = syncOptionsOf(state, repository.path, worktree.path);
 	// The Pull that takes Rebase's place in the row's menu, as in More's (issue 758). Drawing and choosing use this one.
 	const pullInstead = pullInsteadOfRebase(repository, worktree, syncOptions);
+	// The Delete key on a row that is not one of several picked: its own Done, as its menu's (issue 849).
+	const done = () => {
+		const request = worktreeMenuChoice(repository.path, worktree, "done", isBeingRemoved(state, repository.path, worktree.path), syncOptions, pullInstead);
+		if (request) store.openDialog(request);
+	};
 	return (
 		<WorktreeRow
 			worktree={worktree}
@@ -302,6 +365,8 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 			movable={canMove}
 			selected={worktree.id === selectedId}
 			onSelect={() => {
+				// A plain click clears the picks (issue 849).
+				props.onPicks(null);
 				// Choosing a worktree, by click, Enter, or Space, puts the keyboard in its shown session, as a chip does.
 				if (state.tab === "workspace") wantTerminalFocus(worktree.id);
 				store.select(worktree.id);
@@ -326,7 +391,7 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 			syncOptions={syncOptions}
 			pullInstead={pullInstead}
 			snooze={snoozeEntry(isSnoozed(state, worktree.id), chipsOf(state, worktree.id).length, sessionsOf(state, worktree.id), state.sleepRefusals)}
-			onMenuOpen={() => void store.checkSleepable(sessionsOf(state, worktree.id).filter(session => session.state.kind === "running").map(session => session.id))}
+			{...pickParts(props, worktree, done)}
 			onMenuChoice={id => {
 				if (rowChoiceDoneAtOnce(store, repository.path, worktree, id)) return;
 				// For this row's worktree, not the selected one, and without selecting it.
@@ -342,7 +407,7 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
  * dashboard (issue 782) and stays selected while it shows. The header takes
  * a color from its menu (issue 891), tinted as a repository's is.
  */
-function arenaRows(props: RepositorySectionProps, arena: ArenaRows) {
+function arenaRows(props: ListProps, arena: ArenaRows) {
 	const { store, state, repository } = props;
 	const header = describeArenaHeader(arena);
 	const shown = onScreen(state);
@@ -391,13 +456,18 @@ function shownRowsOf({ state, repository, matches, query }: RepositorySectionPro
 	return { arenas: grouped.arenas, agents: shownAgentRows(nestedRowsOf(state, repository), grouped.plain, query, state.layout.openAgentLists) };
 }
 
+/** The paths of the rows drawn, in the order drawn: each top-level row with its open list of agent worktrees after it, then the arenas' attempts. */
+function drawnOrder(rows: ShownRows): string[] {
+	return [...rows.agents.drawn, ...rows.arenas.flatMap(arena => arena.rows.map(({ worktree }) => worktree.path))];
+}
+
 /** Whether a worktree's row is drawn: at the top level, in an open list of agent worktrees, or among an arena's attempts. */
 function isDrawn(rows: ShownRows | null, path: string): boolean {
 	return rows !== null && (rows.agents.drawn.has(path) || rows.arenas.some(arena => arena.rows.some(({ worktree }) => worktree.path === path)));
 }
 
 /** The list of agent worktrees under a row, when it has one. Its rows never move. */
-function agentList(props: RepositorySectionProps, parent: Worktree, list: AgentListRows | undefined) {
+function agentList(props: ListProps, parent: Worktree, list: AgentListRows | undefined) {
 	if (list === undefined) return null;
 	const { state, store } = props;
 	const ids = new Set(list.all.map(worktree => worktree.id));
@@ -408,7 +478,7 @@ function agentList(props: RepositorySectionProps, parent: Worktree, list: AgentL
 }
 
 /** The worktrees of an open section, the issues board first. */
-function worktreeList(props: RepositorySectionProps, rows: ShownRows) {
+function worktreeList(props: ListProps, rows: ShownRows) {
 	const { repository, query } = props;
 	// Rows can be moved among each other unless a filter is typed. Attempts of an arena, and agent worktrees, stay where they are.
 	const movable = canMoveWorktrees(rows.agents.top.length, query);
@@ -424,6 +494,18 @@ function worktreeList(props: RepositorySectionProps, rows: ShownRows) {
 				after={worktree => agentList(props, worktree, rows.agents.lists.get(worktree.path))}
 			/>
 			{rows.arenas.map(arena => arenaRows(props, arena))}
+		</>
+	);
+}
+
+/** The rows of an open section, with a line above them while some are picked (issue 849), which says how many and what to do. */
+function pickedList(props: RepositorySectionProps, rows: ShownRows) {
+	const order = drawnOrder(rows);
+	const picked = pickedInOrder(props.picks, props.repository.path, order);
+	return (
+		<>
+			{picked.length > 0 && <p className="picks-note" role="status">{describePicks(picked.length)}</p>}
+			{worktreeList({ ...props, order, picked }, rows)}
 		</>
 	);
 }
@@ -471,7 +553,7 @@ export function RepositorySection(props: RepositorySectionProps) {
 				// is collapsed, or the filter hides it, is said here in its group instead. The toast that announced it points here.
 				.filter(removal => removal.repository === repository.path && !isDrawn(rows, removal.worktree.path))
 				.map(removal => removalNote(props, removal))}
-			{rows !== null && worktreeList(props, rows)}
+			{rows !== null && pickedList(props, rows)}
 			{/* While a filter is typed, only worktrees are searched, so backups step aside. */}
 			{open && repository.available && query === "" && <BackupsSection repository={repository.path} list={state.backups[repository.path]} now={now} />}
 			{open && !repository.available && missingFolder(props)}

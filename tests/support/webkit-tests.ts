@@ -111,6 +111,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-terminal-browser.test.ts": PHONE,
 	"tests/phone-terminal-links-browser.test.ts": PHONE,
 	"tests/phone-terminal-select-browser.test.ts": PHONE,
+	"tests/picked-worktrees-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/plan-limits-resets-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/port-addresses-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/quick-filters-browser.test.ts": NOT_STEADY_IN_CI,

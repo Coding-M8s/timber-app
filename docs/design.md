@@ -866,6 +866,53 @@ change them here first when they change.
   `main` moved down it is no longer the primary checkout. That row may turn
   out to be an agent worktree once the transcripts are read (issue 503);
   its list then opens, so it stays in sight.
+- Several rows of one repository can be picked and acted on at once (issue
+  849). Ctrl-click a row (Cmd-click on macOS, where Ctrl-click is a
+  right-click), or press Ctrl+Enter (Cmd+Enter) on it, to pick or unpick it;
+  Shift-click or Shift+Enter picks every drawn row from the row last
+  Ctrl-clicked, picked or not, to this one, in place of the picks before, as
+  a file manager does. Agent worktrees in an open list and an arena's
+  attempts count in the order drawn. A row of another repository starts the
+  picks afresh there. Picking never changes the worktree shown, and keeps
+  the keyboard on the row. Escape in the sidebar, a plain click on a row, or
+  another worktree shown by any means clears the picks; a row hidden by the
+  filter or a folded list is not acted on. A picked row has a dashed border
+  inside it, so it is told by a shape and never mistaken for the selected
+  row's solid one, and its description starts with "Picked.". A line above
+  the repository's rows says how many are picked and what to do with them,
+  for the eyes and, as a status, for a screen reader. The row's
+  `aria-keyshortcuts` names the pick keys and Delete. Dragging a picked row
+  still moves only that row (issue 418) and keeps the picks.
+  - A right-click on a picked row, or Shift+F10 on it, while two or more are
+    picked shows the menu of the picked rows in place of the row's own:
+    Snooze, Wake, and Done, each on only when it is for every picked row,
+    and otherwise off with the first row that holds it back and why, such as
+    "main: The primary checkout is never removed." With one row picked, or
+    on a row not picked, the row's own menu shows, unchanged.
+  - Each opens one confirm listing every worktree. Done's previews each
+    one, as Clean up merged does, with Timber's default options and the
+    review kept, and shows every command Remove runs. A worktree whose
+    removal would delete files or commits is listed with that loss, ticked
+    like the rest, and the title is then "Delete anyway?" with Keep; one
+    whose loss cannot be said, or whose preview failed, is skipped with the
+    reason and opens its own Done dialog. The primary checkout is never
+    listed. Snooze's says how many sessions of each go to sleep, Wake's how
+    many sleeping sessions start; neither runs a Timber command. A box
+    includes the agent worktrees nested under the picked rows (issue 503),
+    off at first; Select all ticks only the picked rows, so only that box
+    adds them. Snooze and Wake offer only those they fit.
+  - Done is also the Delete key. While rows of the repository are picked it
+    is about them, whichever row has the keyboard: two or more open their
+    confirm, or, when Done is off for them, a toast says why; one opens its
+    own Done dialog. With none picked, Delete on a row opens that row's Done
+    dialog, when its menu offers Done. Both names are one action.
+  - The worktrees go one after another in the background. One that fails
+    never stops the rest, and one toast at the end says how many were
+    done and names each that was not, as "Removed 2 of 3 worktrees in shop.
+    Not removed: fix/rounding." A removal that failed stays on its row, as
+    after Done; a worktree whose sleeping session did not start is named
+    with that reason, and the pane says why. The picks stay after a
+    confirm, so what was not done is still picked for another try.
 - Each repository header has a "+" that opens the New worktree dialog
   directly, and a "Fetch now" control. Both, and More, always show, without
   pointing at the header first. When no branch of the repository tracks a

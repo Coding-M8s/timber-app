@@ -103,6 +103,7 @@ import { liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
 import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed, describeReviewOutcome, withReviewOutcome } from "../done-format";
 import { describeCleanUpEnded } from "../clean-up-format";
+import { describePickedEnded } from "../sidebar-picks";
 import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
@@ -1186,7 +1187,7 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * A failure stays as that worktree's record, as for Done, and never
 	 * stops the others. One toast says how the run ended. Never throws.
 	 */
-	cleanUpMerged(request: { repository: string; items: readonly { worktree: Worktree; preview: string; shown: DonePreview }[] }): Promise<void>;
+	cleanUpMerged(request: { repository: string; items: readonly { worktree: Worktree; preview: string; shown: DonePreview }[]; picked?: boolean }): Promise<void>;
 	/** Put away a failed removal, once the person has seen it. A running one stays. */
 	dismissRemoval(repository: string, path: string): void;
 	/**
@@ -1393,6 +1394,12 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	snoozeWorktree(worktreeId: string): Promise<void>;
 	/** Wake a snoozed worktree: every sleeping chip of it starts, one after another. Never throws. */
 	wakeWorktree(worktreeId: string): Promise<void>;
+	/**
+	 * Snooze or wake picked worktrees of one repository (issue 849), by
+	 * identity, one after another. One that is not snoozed or woken never
+	 * stops the rest, and one toast names each of those. Never throws.
+	 */
+	sleepPicked(request: { action: "snooze" | "wake"; repository: string; worktrees: readonly string[] }): Promise<void>;
 	/**
 	 * Bring a session to the person, as a click on its desktop notification
 	 * does: select its worktree, show the Workspace tab and its chip, and ask
@@ -2462,7 +2469,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openTerminal: request => openTerminal(request),
 		closeTerminal: id => closeTerminal(id),
 		terminalTurn: request => terminalTurn(request),
-		wakeWorktree: worktreeId => wakeWorktree(worktreeId),
+		wakeWorktree: worktreeId => wakeWorktree(worktreeId).then(() => {}),
 		dropSleepingChips: matches => dropSleepingChips(matches),
 		keepAgentStarts: (repository, starts) => keepAgentStarts(repository, starts),
 	});
@@ -5297,7 +5304,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	type CleanUpItems = readonly { worktree: Worktree; preview: string; shown: DonePreview }[];
 	const toastOf = (worktree: Worktree, shown: DonePreview) => describeDone(worktreeLabel(worktree), shown);
 
-	function cleanUpMerged(request: { repository: string; items: CleanUpItems }): Promise<void> {
+	function cleanUpMerged(request: { repository: string; items: CleanUpItems; picked?: boolean }): Promise<void> {
 		const { repository } = request;
 		const items = request.items.filter(item => !isBeingRemoved(state, repository, item.worktree.path));
 		if (items.length === 0) return Promise.resolve();
@@ -5311,7 +5318,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 		const before = lastCleanUp;
 		// With nothing before it, it starts right away, so its first removal shows as running at once. A run before that failed never holds this one back.
-		const run = before ? before.catch(() => {}).then(() => runCleanUp(repository, items)) : runCleanUp(repository, items);
+		const picked = request.picked ?? false;
+		const run = before ? before.catch(() => {}).then(() => runCleanUp(repository, items, picked)) : runCleanUp(repository, items, picked);
 		lastCleanUp = run;
 		void run.catch(() => {}).finally(() => {
 			if (lastCleanUp === run) lastCleanUp = null;
@@ -5319,11 +5327,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return run;
 	}
 
-	async function runCleanUp(repository: string, items: CleanUpItems): Promise<void> {
+	/** Remove the items one at a time. `picked`: they were picked rows (issue 849), whose toast names each that was not removed. */
+	async function runCleanUp(repository: string, items: CleanUpItems, picked: boolean): Promise<void> {
 		const queued = new Set(items.map(item => item.worktree.path));
 		const name = state.repositories.find(candidate => candidate.path === repository)?.name ?? repository;
 		let removed = 0;
-		let failed = 0;
+		const failed: string[] = [];
 		try {
 			for (const item of items) {
 				const { path } = item.worktree;
@@ -5339,13 +5348,40 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				const result = await removeWorktree({ repository, worktree, preview: item.preview, toast, announce: false });
 				// Null: a removal of it ran already, which reports for itself.
 				if (result?.outcome === "removed") removed++;
-				else if (result) failed++;
+				else if (result) failed.push(worktreeLabel(worktree));
 			}
 		} finally {
 			// Whatever is still queued, for example after the repository left the list, is not waiting for anything.
 			if (queued.size > 0) update({ removals: state.removals.filter(removal => removal.repository !== repository || !queued.has(removal.worktree.path) || removal.status.kind !== "waiting") });
 		}
-		if (removed + failed > 0) showToast(describeCleanUpEnded(name, removed, failed), failed > 0);
+		announceRemovals(name, removed, failed, picked);
+	}
+
+	/** The one toast once a run of removals ended, unless it removed nothing and failed nothing. Picked worktrees' names each that failed. */
+	function announceRemovals(repository: string, removed: number, failed: readonly string[], picked: boolean): void {
+		if (removed + failed.length === 0) return;
+		showToast(picked ? describePickedEnded("done", repository, removed, failed) : describeCleanUpEnded(repository, removed, failed.length), failed.length > 0);
+	}
+
+	async function sleepPicked(request: { action: "snooze" | "wake"; repository: string; worktrees: readonly string[] }): Promise<void> {
+		const { action, repository } = request;
+		const name = state.repositories.find(candidate => candidate.path === repository)?.name ?? repository;
+		const listed = (id: string) => state.repositories.find(candidate => candidate.path === repository)?.worktrees.find(worktree => worktree.id === id);
+		let worked = 0;
+		const failed: string[] = [];
+		for (const id of request.worktrees) {
+			const worktree = listed(id);
+			if (!worktree) continue;
+			let reason: string | null;
+			try {
+				reason = action === "snooze" ? await snoozeWorktree(id, true) : await wakeWorktree(id);
+			} catch (error) {
+				reason = messageOf(error);
+			}
+			if (reason === null) worked++;
+			else failed.push(`${worktreeLabel(worktree)} (${reason.replace(/\.$/, "")})`);
+		}
+		if (worked + failed.length > 0) showToast(describePickedEnded(action, name, worked, failed), failed.length > 0);
 	}
 
 	function dismissRemoval(repository: string, path: string): void {
@@ -6851,8 +6887,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		startSavedChip: wakeChip,
 		checkSleepable,
 		sleepSession,
-		snoozeWorktree,
-		wakeWorktree,
+		snoozeWorktree: worktreeId => snoozeWorktree(worktreeId).then(() => {}),
+		wakeWorktree: worktreeId => wakeWorktree(worktreeId).then(() => {}),
+		sleepPicked,
 		revealSession,
 		jumpToWaiting,
 		jumpToWorking,
