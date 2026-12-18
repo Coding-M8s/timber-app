@@ -1,3 +1,4 @@
+import type { GitOperation } from "./commit-staged";
 import type { Preferences } from "./preferences";
 import type { RepositoryAgents } from "./repository-agents";
 import type { RepositoryGroups } from "./repository-groups";
@@ -172,6 +173,19 @@ export interface Worktree {
 	review?: ReviewRound | null;
 	/** That round, while it is newer than the last one the person saw in the Review tab. Absent otherwise. */
 	newReview?: ReviewRound;
+	/**
+	 * Files Git holds in conflict in the worktree's index (issue 839), and the
+	 * merge, rebase, cherry-pick, or revert that stopped on them. Read from Git,
+	 * as Timber does not report it. Absent when no file is in conflict, and
+	 * when Git could not say.
+	 */
+	conflicts?: WorktreeConflicts;
+}
+
+/** What stopped on conflicts in a worktree: how many files are in conflict, and the operation in progress, or null when none is, as after a conflicting `git stash pop`. */
+export interface WorktreeConflicts {
+	files: number;
+	operation: GitOperation | null;
 }
 
 /** The latest round of a branch's review, and who ran it (its `ranBy`, as one safe line) when its document says. */

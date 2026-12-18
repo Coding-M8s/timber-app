@@ -1,9 +1,10 @@
-import { realpath } from "node:fs/promises";
-import { delimiter } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { delimiter, isAbsolute, join } from "node:path";
+import { OPERATION_MARKERS, operationOf } from "../shared/commit-staged";
 import { isCommitHash, savedBaseRef } from "../shared/file-changes";
-import { BRANCH_LIST_FORMAT, BRANCH_SYNC_FORMAT, parseBranchList, parseBranchSync, parseLeftRightCount, tracksARemote } from "../shared/git-parse";
+import { BRANCH_LIST_FORMAT, BRANCH_SYNC_FORMAT, countUnmergedFiles, parseBranchList, parseBranchSync, parseLeftRightCount, tracksARemote } from "../shared/git-parse";
 import { REMOTE_HEADS_FORMAT, REMOTE_HEADS_PATTERN, parseRemoteHeads, parseRemoteNames } from "../shared/fallback-base";
-import type { BaseCounts, BranchSuggestion, SavedBase, SyncState } from "../shared/model";
+import type { BaseCounts, BranchSuggestion, SavedBase, SyncState, WorktreeConflicts } from "../shared/model";
 import { readGit } from "./read-git";
 
 /** These queries take well under a second. One this slow is stuck, and answers as if Git could not. */
@@ -15,7 +16,7 @@ const GIT_QUERY_TIMEOUT_MS = 30_000;
  * Timber lists the worktrees (see ./timber-ls.ts). Git is asked directly only
  * for what Timber does not report: which repository a folder belongs to, how
  * each branch stands against its upstream, how each worktree stands against
- * its saved base, and which branches there are to offer for picking. Git is always invoked as an
+ * its saved base, which files are in conflict in it, and which branches there are to offer for picking. Git is always invoked as an
  * executable plus an argument array, never through a shell, and nothing here
  * changes a repository.
  */
@@ -95,6 +96,26 @@ export async function readBaseCounts(commonGitDir: string, base: SavedBase | nul
 	const output = await git(["--git-dir", commonGitDir, "rev-list", "--left-right", "--count", `${ref.ref}...${head}`, "--"]);
 	const counted = output === null ? null : parseLeftRightCount(output);
 	return counted === null ? { kind: "unreadable" } : { kind: "counted", ...counted };
+}
+
+/**
+ * The files in conflict in a worktree's index, and the operation that stopped
+ * on them (issue 839). `worktree` is the folder of a worktree Timber lists.
+ * One `git ls-files -u` reads the index only; only when it lists a file does
+ * `git rev-parse --git-path` name the files Git keeps for an operation in
+ * progress, which a linked worktree keeps in its own Git folder. Null when no
+ * file is in conflict, or when Git could not say. The operation is null when
+ * none is in progress, or when Git could not name where it keeps them.
+ */
+export async function readConflicts(worktree: string): Promise<WorktreeConflicts | null> {
+	const unmerged = await git(["-C", worktree, "ls-files", "-u", "-z"]);
+	const files = unmerged === null ? 0 : countUnmergedFiles(unmerged);
+	if (files === 0) return null;
+	const named = await git(["-C", worktree, "rev-parse", ...OPERATION_MARKERS.flatMap(marker => ["--git-path", marker])]);
+	const paths = named?.split("\n").filter(line => line !== "") ?? [];
+	if (paths.length !== OPERATION_MARKERS.length) return { files, operation: null };
+	const present = await Promise.all(paths.map(path => lstat(isAbsolute(path) ? path : join(worktree, path)).then(() => true, () => false)));
+	return { files, operation: operationOf(present) };
 }
 
 /**

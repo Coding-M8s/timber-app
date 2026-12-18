@@ -721,6 +721,22 @@ The sidebar shows exactly the worktrees Timber lists, in Timber's order
   deleted, which the interface never shows as level. A missing folder has
   no counts, because Timber cannot verify its base. The repository watcher
   hears commits and fetches under `refs`, so the counts are read again then.
+- **Files in conflict.** Timber lists every file in conflict as modified
+  and does not say which are (issue 839). For each listed worktree whose
+  folder is there with a modified file, one read-only `git ls-files -u -z`
+  in the worktree reads the index for files in conflict; only when it lists
+  one does `git rev-parse --git-path` name the files Git keeps for a merge,
+  rebase, cherry-pick, or revert in progress there (`OPERATION_MARKERS`),
+  which are looked for on disk (`readConflicts` in `src/bun/git-engine.ts`).
+  At most four worktrees are read at a time (`BASE_COUNTS_AT_ONCE`), at the
+  same time as the base counts, four at a time of their own, and the
+  upstream read. `Worktree.conflicts` is absent when no file
+  is in conflict and when Git could not say, so it never makes a flag of
+  its own for not knowing. The repository watcher hears the index, so the
+  row's "merge conflicts" flag goes on the next read after the last file is
+  marked resolved or the operation is aborted. The mock engine works it out
+  from its pretend files in conflict and its operation; a worktree it is
+  given with `conflicts` starts with that many files in conflict.
 - **Row markers.** `describeRowMarkers` in `src/mainview/format.ts` is pure
   and turns one worktree into the markers its row shows, each with a kind, a
   short text, and a sentence in plain words. `WorktreeRow` only draws them.

@@ -22,6 +22,7 @@ export function repositorySuite(engineName: string, factory: EngineFactory): voi
 				prunable: false,
 				pathExists: true,
 				changes: { kind: "known", modified: [...worktree.modified], untracked: [...worktree.untracked] },
+				conflicts: null,
 			})),
 		});
 

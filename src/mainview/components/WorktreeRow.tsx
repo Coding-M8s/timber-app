@@ -44,6 +44,7 @@ const markerClass: Record<RowMarkerKind, string> = {
 	"removing": "row-flag removing",
 	"removal-waiting": "row-flag removing",
 	"removal-failed": "row-flag failing",
+	"merge-conflicts": "row-flag failing",
 	"detached": "row-flag",
 	"folder-missing": "row-flag",
 	"status-unknown": "row-flag",
