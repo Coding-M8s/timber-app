@@ -9413,8 +9413,14 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
       its conversations in the folder the program uses, from the program's
       own environment; a row of the same agent with that folder matches by
       folder alone (a wrapper that replaced itself with the agent). The
-      program must run in the chip's worktree, links followed: one that was
-      started after a `cd` elsewhere would come back in the wrong folder.
+      program must run in the chip's worktree or a folder inside it, links
+      followed: one that was started after a `cd` out of the worktree would
+      come back in the wrong folder. One in a subfolder is saved with it
+      (`SavedTyped.cwd`, relative, issue 953) and starts there again
+      (`subfolderIn` in `src/bun/worktree-subfolder.ts`, which checks on
+      disk that it is still a folder inside the worktree, links followed);
+      when it is gone, it starts in the worktree with a note saying so. An
+      older version reads no subfolder and starts it in the worktree.
     - *Which conversation.* By the agent's layout in the registry
       (`resume.conversations`), in the folder the program uses: exactly
       from the agent's own record of its process where it keeps one (Claude
@@ -9802,7 +9808,7 @@ running when the app quits. The reasons and the options not chosen are in
   token, the session list, `stop-all`, and `lost` are frozen for good. One app is attached at a time; a second one of the
   channel takes over, and the first, sent `lost`, shows a note that another
   window took the sessions and quits without ending them, but only when that loses no in-app session and no unsaved file; otherwise it stays open with the note and its own quit asks (a host that dies is
-  told apart: its sessions end with a note). Each session also carries what
+  told apart: see *When the host dies* below). Each session also carries what
   the app knows beside its record (`KeptCarry`: agent, conversation, folder,
   typed agent, start time) and its size, so the app that takes it over keeps
   agents across the next quit save and can match them by conversation after a
@@ -9870,6 +9876,63 @@ running when the app quits. The reasons and the options not chosen are in
   included, keep running; and the app it starts stays in the caller's process
   session, so a launcher run from a kept shell needs `setsid`. Both copies of the
   app then run at once; see *One copy owns it* under "After a restart".
+- **When the host dies** (issue 953). A host killed with its sessions, as
+  systemd did when one agent's browser ran out of memory, no longer loses
+  its agents. Each held-back save while the app runs (`textNow` in
+  `src/bun/session-layout.ts`) keeps what it read of each session
+  (`lastRead`): its agent, account folder, subfolder, and conversation,
+  read while its processes are there to read. While an agent with a way
+  back, or a program in front of a Terminal chip, is not found in its
+  conversation yet, the sessions are read again every 30 seconds, so one
+  written after the agent started is caught; up to 20 times in a row for
+  the same sessions, since a program in front may be no agent at all. When the host
+  goes away, `hostLost` in `src/bun/terminals.ts` asks `asleepInstead`
+  first, while the sessions are still listed: `SessionSleep.lost`
+  (`src/bun/session-sleep.ts`) has `SessionLayout.lost` keep each agent
+  that last save found whole as asleep, exactly as Sleep keeps one, and
+  tells the window through `sessionsSlept` with `lost` set (`SessionsLost`
+  in `src/shared/sleep.ts`). Those sessions are forgotten as a session put
+  to sleep is, so each chip turns into its sleeping chip in place, without
+  a restart, and nothing starts until its chip is opened. The window shows
+  what happened and how many conversations can be resumed (`lostMessage`).
+  A shell ends with the note that the host went away, as before, and an
+  agent whose conversation was not known ends with a note that says so,
+  and is counted in the message, rather than come back in a new
+  conversation without a word. A guest copy, or one quitting, keeps nothing
+  and the sessions end with their notes. After an app restart or a reboot
+  the saved sessions hold the same agents from the last save while they
+  ran, with their host ids, and since no host takes them over they come
+  back as saved chips.
+- **An agent killed alone** (issue 953). An agent the app started (from
+  Settings or a chop) that ends by a signal goes through the same
+  `asleepInstead`, with `killed`: when the last save found it whole it
+  sleeps in its conversation, with a message, instead of going on as a
+  shell. This holds for sessions the app runs too, whose leftovers are
+  ended after the time a close gives them; a kept one is dismissed at the
+  host, so the next launch does not take the ended session over in place of
+  its sleeping chip. Not for the signals a person sends on purpose
+  (SIGINT, SIGHUP, SIGTERM, SIGQUIT: `DELIBERATE_SIGNALS`), and not for a
+  session Stop all ended or tried to. Otherwise it goes on as a shell, as
+  before, its end shown on the shell. An agent typed into a Terminal chip that is killed alone
+  cannot be told from one that exited: the shell owns it, and the app does
+  not hear how it ended. It ends as before.
+- **The host's own systemd scope** (issue 953). On Linux the host starts
+  as `systemd-run --user --scope --collect --quiet -p OOMPolicy=continue
+  --description="Timber session host" -- <bun> session-host.js ...`
+  (`hostScope` in `src/bun/kept-sessions.ts`), when `systemd-run` is on
+  the path and a probe with `true` makes such a scope, asked once per
+  environment; otherwise it starts as before. In the scope of the app that
+  started it, the kernel's memory kill of one session's process made
+  systemd stop the whole scope (`OOMPolicy=stop`, the default): the host
+  and every session in it. In its own scope with `continue`, only that
+  process ends, and a kill in a session no longer stops the app either.
+  `--scope` runs the host in place, so its environment, folder, and
+  process id are its own. Not covered: a host already running when the app
+  is updated stays in its old scope until it ends; sessions the app runs
+  itself (`keepSessions` off) stay in the app's scope; and where
+  systemd-oomd is on, it can still kill the whole scope, host included,
+  when the system is short of memory, and the sleeping chips above are
+  then the way back. No real memory kill was run in tests.
 - **Not built.** macOS and Windows (see [the decision record](decision-kept-sessions.md#platforms)).
 
 ## Rebasing a worktree

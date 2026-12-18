@@ -2561,6 +2561,40 @@ sleep 5
 				expect(sessions.running()[0]).toMatchObject({ kind: "agent", agent: null, resumable: null, program: null, conversation: OLD, restored: tag(), typed: { program: "claude", row: null, executable: "claude" }, pid: expect.any(Number) });
 			});
 
+			test("an agent the app runs itself that is killed sleeps instead of going on as a shell (issue 953)", async () => {
+				const asked: Array<[string[], string]> = [];
+				start({
+					environment: { PATH: `${resumeBin()}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+					agents: async () => [{ name: "Claude Code", command: "claude" }],
+					conversations: { exists: () => true, newId: () => NEW },
+					asleepInstead: (ids, cause) => (asked.push([[...ids], cause]), new Set(ids)),
+				});
+				const session = await openWith({ agent: "Claude Code" });
+				await shows(session.id, "ARGS:");
+				process.kill(sessions.running()[0]!.pid, "SIGKILL");
+				await until(() => sessions.list().length === 0);
+				expect(asked).toEqual([[[session.id], "killed"]]);
+			});
+
+			test("one typed in a subfolder of the worktree comes back in that subfolder (issue 953)", async () => {
+				mkdirSync(join(worktree, "packages", "app"), { recursive: true });
+				startTyped({ program: "claude", executable: "claude", conversation: OLD, cwd: "packages/app" });
+				const session = await openWith({ restore: tag() });
+				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
+				sessions.write(session.id, "pwd\n");
+				await shows(session.id, join(worktree, "packages", "app"));
+				expect(printed(session.id)).not.toContain("is gone");
+			});
+
+			test("one whose subfolder is gone comes back in the worktree, and says so (issue 953)", async () => {
+				startTyped({ program: "claude", executable: "claude", conversation: OLD, cwd: "packages/gone" });
+				const session = await openWith({ restore: tag() });
+				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
+				expect(printed(session.id)).toContain("The folder packages/gone this agent ran in is gone, so it started in the worktree.");
+				sessions.write(session.id, "pwd\n");
+				await shows(session.id, `\r\n${worktree}\r\n`);
+			});
+
 			test("a workflow's own agent put to sleep comes back by its own name in its conversation, without the workflow's arguments, under its chip's name (issue 640)", async () => {
 				startTyped({ program: "claude", executable: "claude", conversation: OLD });
 				const session = await openWith({ restore: tag(), name: "loop-review" });

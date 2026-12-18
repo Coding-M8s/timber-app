@@ -9,7 +9,7 @@ import type { Attention } from "../src/shared/attention";
 import type { IdleCandidate } from "../src/shared/idle-sleep";
 import type { ProgramStatus, StatusState } from "../src/shared/program-status";
 import { SAVED_SESSIONS_PER_WORKTREE, type SavedSessions, buildSavedSessions, createSavedCarry, parseSavedSessions, serializeSavedSessions } from "../src/shared/saved-sessions";
-import { SLEEP_REFUSALS, type SessionsSlept } from "../src/shared/sleep";
+import { SLEEP_REFUSALS, type SessionsSlept, lostMessage } from "../src/shared/sleep";
 
 const CLAUDE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
 const claudeSaved = { kind: "agent", agent: "Claude Code", conversation: CLAUDE } as const;
@@ -231,6 +231,7 @@ describe("the idle timer", () => {
 		const sleep = createSessionSleep({
 			layout: {
 				sleepable: () => ({}),
+				lost: () => ({ slept: [], unknown: [] }),
 				sleep: ids => (asked.push([...ids]), ids.map(id => refuse.includes(id) ? { id, outcome: "kept" as const, reason: SLEEP_REFUSALS.conversation } : { id, outcome: "asleep" as const, tag: { worktree: "w", index: 0 }, saved: { kind: "terminal" as const, asleep: true as const } })),
 			},
 			terminals: { close: async id => void closed.push(id), activity: () => activity },
@@ -276,5 +277,47 @@ describe("the idle timer", () => {
 		await run.sleep.tick();
 		expect(run.asked).toEqual([["a"], ["a"]]);
 		expect(run.told).toEqual([]);
+	});
+});
+
+describe("agents whose programs died (issue 953)", () => {
+	const saved = { kind: "agent" as const, agent: "Claude Code", conversation: CLAUDE, asleep: true as const };
+	function lostSleep(answer: { slept: { id: string; tag: { worktree: string; index: number }; saved: typeof saved }[]; unknown: string[] }) {
+		const told: SessionsSlept[] = [];
+		const closed: string[] = [];
+		const sleep = createSessionSleep({
+			layout: { sleepable: () => ({}), sleep: () => [], lost: () => answer },
+			terminals: { close: async id => void closed.push(id), activity: () => [] },
+			tell: slept => told.push(slept),
+			idleMinutes: async () => 0,
+			attention: () => ({ visible: true, focused: true, selected: null, session: null }),
+		});
+		return { sleep, told, closed };
+	}
+
+	test("those kept asleep are told with what happened and how many, at once, and closed by nobody here", () => {
+		const { sleep, told, closed } = lostSleep({ slept: [{ id: "A", tag: { worktree: "w", index: 0 }, saved }], unknown: ["B"] });
+		expect([...sleep.lost(["A", "B", "S"], "host")]).toEqual(["A"]);
+		expect(told).toEqual([{ slept: [{ id: "A", tag: { worktree: "w", index: 0 }, saved }], snoozed: null, lost: { cause: "host", resumable: 1, unknown: 1 } }]);
+		expect(closed).toEqual([]);
+	});
+
+	test("a host that went away with only agents whose conversations were not known still says so", () => {
+		const { sleep, told } = lostSleep({ slept: [], unknown: ["B"] });
+		expect(sleep.lost(["B"], "host").size).toBe(0);
+		expect(told).toEqual([{ slept: [], snoozed: null, lost: { cause: "host", resumable: 0, unknown: 1 } }]);
+	});
+
+	test("one agent killed with no conversation known says nothing: it goes on as a shell with its own note", () => {
+		const { sleep, told } = lostSleep({ slept: [], unknown: ["B"] });
+		expect(sleep.lost(["B"], "killed").size).toBe(0);
+		expect(told).toEqual([]);
+	});
+
+	test("the window's words say what happened and what can be resumed", () => {
+		expect(lostMessage({ cause: "host", resumable: 3, unknown: 0 })).toBe("The session host stopped, so its sessions ended. 3 conversations can be resumed from their sleeping chips.");
+		expect(lostMessage({ cause: "host", resumable: 1, unknown: 2 })).toBe("The session host stopped, so its sessions ended. 1 conversation can be resumed from its sleeping chip. The conversations of 2 agents were not known, so they cannot be resumed.");
+		expect(lostMessage({ cause: "host", resumable: 0, unknown: 1 })).toBe("The session host stopped, so its sessions ended. The conversation of 1 agent was not known, so it cannot be resumed.");
+		expect(lostMessage({ cause: "killed", resumable: 1, unknown: 0 })).toBe("An agent was killed, so its session ended. Its conversation can be resumed from its sleeping chip.");
 	});
 });

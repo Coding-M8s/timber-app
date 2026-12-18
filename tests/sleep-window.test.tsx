@@ -332,3 +332,29 @@ describe("what Sleep and Snooze say", () => {
 		expect(next.shownSessions.w).toBe("slept-0");
 	});
 });
+
+describe("a session host that went away (issue 953)", () => {
+	test("each kept agent in its conversation becomes a sleeping chip in its place, the rest end, and a message says how many can be resumed", async () => {
+		const storage = memorySessionStorage();
+		const { engine, store } = run(storage);
+		await settle();
+		store.select(featureId);
+		await store.savePreferences({ keepSessions: true });
+		await open(store, FEATURE);
+		await open(store, FEATURE, "Claude Code");
+		await settle();
+		const [, claude] = sessionsOf(store.getState(), featureId);
+		const conversation = engine.conversationOf(claude!.id);
+		engine.loseSessionHost();
+		await settle();
+		expect(chips(store, featureId)).toEqual([["Terminal", "exited"], ["sleeping", "Claude Code"]]);
+		expect(store.getState().toasts.map(toast => toast.text)).toContain("The session host stopped, so its sessions ended. 1 conversation can be resumed from its sleeping chip.");
+		// Nothing started again by itself: the chip waits to be opened.
+		const chip = chipsOf(store.getState(), featureId).find(candidate => candidate.kind === "sleeping")!;
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(1);
+		await store.startSavedChip((chip as { chip: SavedChip }).chip.id);
+		await until(() => sessionsOf(store.getState(), featureId).some(session => session.state.kind === "running"));
+		const woken = sessionsOf(store.getState(), featureId).find(session => session.state.kind === "running")!;
+		expect(engine.conversationOf(woken.id)).toBe(conversation);
+	});
+});

@@ -850,6 +850,8 @@ const terminals = createTerminalSessions({
 		counts: () => ({ inApp: terminals.liveCount() - terminals.keptCount(), unsaved: unsavedFiles }),
 		confirm: () => quitGuard.confirm(),
 	}),
+	// A host that went away, or an agent that was killed, leaves each agent found in its conversation asleep, to come back from its chip (issue 953).
+	asleepInstead: (ids, cause) => sessionSleep.lost(ids, cause),
 	keepSessions: async () => (await preferences.load()).keepSessions,
 	handoffFolder: () => handoffReady,
 	statusFolder: () => statusReady,

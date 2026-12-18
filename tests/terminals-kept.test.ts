@@ -37,7 +37,7 @@ function fakeHost() {
 			finish = resolve;
 		});
 		const written: string[] = [];
-		const terminal: KeptTerminal & { written: string[]; end(code: number): void } = {
+		const terminal: KeptTerminal & { written: string[]; end(code: number): void; killedBy(signal: string): void } = {
 			pid: 4242,
 			ended: () => exit,
 			exited,
@@ -61,6 +61,10 @@ function fakeHost() {
 			written,
 			end(code) {
 				exit = { exitCode: code, signal: null };
+				finish();
+			},
+			killedBy(signal) {
+				exit = { exitCode: null, signal };
 				finish();
 			},
 		};
@@ -295,6 +299,99 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(run.list()[0]!.state).toEqual({ kind: "exited", exitCode: null, signal: null });
 		expect(run.read(opened.session.id)!.data).toContain("The session host went away");
 		expect(run.keptCount()).toBe(0);
+	});
+
+	test("a host that goes away leaves each agent found in its conversation asleep, asked while still running, and ends the rest with a note (issue 953)", async () => {
+		const { port, lost } = fakeHost();
+		const asked: Array<{ ids: string[]; cause: string; running: string[] }> = [];
+		const agent: AgentSetting = { name: "Sh", command: "/bin/sh -c 'sleep 60'" };
+		const run = start({
+			host: port, keepSessions: async () => true, agents: async () => [agent],
+			asleepInstead: (ids, cause) => {
+				asked.push({ ids: [...ids], cause, running: run.running().map(session => session.id) });
+				return new Set(ids.slice(0, 1));
+			},
+		});
+		const first = await run.open(request({ agent: "Sh" }));
+		const second = await run.open(request({ agent: "Sh" }));
+		const shell = await run.open(request());
+		if (first.outcome !== "opened" || second.outcome !== "opened" || shell.outcome !== "opened") throw new Error("not opened");
+		changes.length = 0;
+		for (const listener of lost) listener("died");
+		const ids = [first.session.id, second.session.id, shell.session.id];
+		expect(asked).toEqual([{ ids, cause: "host", running: ids }]);
+		// The one put to sleep is forgotten, as a session put to sleep is; the window was told by the caller.
+		expect(run.list().map(session => session.id)).toEqual([second.session.id, shell.session.id]);
+		expect(changes.find(change => change.id === first.session.id)).toEqual({ id: first.session.id, session: null });
+		expect(run.read(second.session.id)!.data).toContain("Timber did not know the agent's conversation");
+		expect(run.read(shell.session.id)!.data).toContain("The session host went away");
+		expect(run.read(shell.session.id)!.data).not.toContain("Timber did not know");
+		expect(run.keptCount()).toBe(0);
+	});
+
+	test("an agent killed by a signal is asked about, and sleeps instead of going on as a shell (issue 953)", async () => {
+		const { port, terminals, calls } = fakeHost();
+		const asked: Array<{ ids: string[]; cause: string }> = [];
+		const agent: AgentSetting = { name: "Sh", command: "/bin/sh -c 'sleep 60'" };
+		const run = start({ host: port, keepSessions: async () => true, agents: async () => [agent], asleepInstead: (ids, cause) => (asked.push({ ids: [...ids], cause }), new Set(ids)) });
+		const opened = await run.open(request({ agent: "Sh" }));
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const id = opened.session.id;
+		terminals.get(id)!.killedBy("SIGKILL");
+		expect(await until(() => run.list().length === 0)).toBe(true);
+		expect(asked).toEqual([{ ids: [id], cause: "killed" }]);
+		// No shell was started in its place, and the host lets the ended session go, so the next launch does not take it over in place of the sleeping chip.
+		expect(calls.filter(call => call === `start ${id}`).length).toBe(1);
+		expect(calls).toContain(`dismiss ${id}`);
+	});
+
+	test.each(["SIGINT", "SIGHUP", "SIGTERM", "SIGQUIT"])("an agent ended on purpose by %s is not asked about: it goes on as a shell", async signal => {
+		const { port, terminals } = fakeHost();
+		let asked = 0;
+		const agent: AgentSetting = { name: "Sh", command: "/bin/sh -c 'sleep 60'" };
+		const run = start({ host: port, keepSessions: async () => true, agents: async () => [agent], asleepInstead: () => (asked += 1, new Set()) });
+		const opened = await run.open(request({ agent: "Sh" }));
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		terminals.get(opened.session.id)!.killedBy(signal);
+		expect(await until(() => run.list()[0]?.kind === "terminal")).toBe(true);
+		expect(asked).toBe(0);
+	});
+
+	test("an agent that Stop all killed is not asked about, even when its end is heard after Stop all failed", async () => {
+		const { port, terminals } = fakeHost();
+		let asked = 0;
+		port.stopAll = async () => ({ outcome: "failed", message: "The session host did not end its sessions in time." });
+		const agent: AgentSetting = { name: "Sh", command: "/bin/sh -c 'sleep 60'" };
+		const run = start({ host: port, keepSessions: async () => true, agents: async () => [agent], asleepInstead: () => (asked += 1, new Set(["x"])) });
+		const opened = await run.open(request({ agent: "Sh" }));
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		expect((await run.stopKept()).outcome).toBe("failed");
+		terminals.get(opened.session.id)!.killedBy("SIGKILL");
+		await Bun.sleep(100);
+		expect(asked).toBe(0);
+	});
+
+	test("an agent killed by a signal whose conversation is not known goes on as a shell, as before", async () => {
+		const { port, terminals } = fakeHost();
+		const agent: AgentSetting = { name: "Sh", command: "/bin/sh -c 'sleep 60'" };
+		const run = start({ host: port, keepSessions: async () => true, agents: async () => [agent], asleepInstead: () => new Set() });
+		const opened = await run.open(request({ agent: "Sh" }));
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		terminals.get(opened.session.id)!.killedBy("SIGKILL");
+		expect(await until(() => run.list()[0]?.kind === "terminal")).toBe(true);
+		expect(run.list()[0]!.endedAgent?.signal).toBe("SIGKILL");
+	});
+
+	test("an agent that exits by itself is never asked about: it goes on as a shell", async () => {
+		const { port, terminals } = fakeHost();
+		let asked = 0;
+		const agent: AgentSetting = { name: "Sh", command: "/bin/sh -c 'sleep 60'" };
+		const run = start({ host: port, keepSessions: async () => true, agents: async () => [agent], asleepInstead: () => (asked += 1, new Set()) });
+		const opened = await run.open(request({ agent: "Sh" }));
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		terminals.get(opened.session.id)!.end(0);
+		expect(await until(() => run.list()[0]?.kind === "terminal")).toBe(true);
+		expect(asked).toBe(0);
 	});
 
 	test("another window taking the sessions ends none of them, says so, and asks the app to quit", async () => {
