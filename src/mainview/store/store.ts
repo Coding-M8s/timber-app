@@ -1,4 +1,4 @@
-import { type AgentSkillAction, type AgentSkillResult, type AgentSkillView, agentSkillCommand } from "../../shared/agent-skill";
+import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import { createReviewComments } from "./review-comments";
 import { CONFLICTS_SEND_TEXT, type PastedWords, RESOLVE_ALREADY_RUNNING, backupNotMade, conflictsWords, describeBackupMade, describeBackupWarning } from "../rebase-format";
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
@@ -56,7 +56,6 @@ import { type ListedChop, type RunChopResult, commandChops, findListedChop, list
 import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
-import type { PortsResult } from "../../shared/ports";
 import { reorderShownViews } from "../../shared/side-panel-order";
 import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
@@ -114,6 +113,7 @@ import { wantSidebarReveal } from "../sidebar-reveal";
 import { withSeenStatuses } from "../seen-status";
 import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../waiting";
 import { withTurnStarts } from "../turn-edits";
+import { type Ticket, latestRead, latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
@@ -2030,12 +2030,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/*
 	 * The file explorer (see docs/architecture.md, "File explorer"). Each
-	 * read of a folder counts, so only the latest answer for it lands. What
+	 * read of a folder is a latest read, so only the latest answer for it lands. What
 	 * the engine was last asked to watch is kept, so it is told only of a
 	 * change, and the worktree it watched, so folders shown again after the
 	 * panel was hidden or another worktree selected are read again.
 	 */
-	const folderReads = new Map<string, number>();
+	const folderReads = latestReads<string>();
 	let watchedFolders: string | null = null;
 	let watchedTree: string | null = null;
 	/** Whether the folders of `watchedTree` were last read with ignored entries, so a change of Show ignored files reads them again. */
@@ -2047,8 +2047,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * the Changes view is. Null while the file explorer shows no worktree.
 	 */
 	let markedWorktree: Worktree | null = null;
-	/** The marks reads running, by worktree identity, and whether another was asked for meanwhile. */
-	const markReads = new Map<string, { again: boolean }>();
 
 	function toggleSidePanel(view: SidePanelView): boolean {
 		if (!canToggleSidePanel(state, view)) return false;
@@ -2065,14 +2063,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function readFolder(worktreeId: string, folder: string): Promise<void> {
 		const tree = state.fileTree.trees[worktreeId];
 		if (!tree) return;
-		const key = `${worktreeId}\0${folder}`;
-		const read = (folderReads.get(key) ?? 0) + 1;
-		folderReads.set(key, read);
+		const reading = folderReads.begin(`${worktreeId}\0${folder}`);
 		changeTree(worktreeId, { ...tree, listings: { ...tree.listings, [folder]: readingListing(tree.listings[folder]) } });
 		const answer = await engine.listWorktreeFolder({ repository: tree.repository, worktree: tree.worktree, folder, ignored: state.preferences.showIgnoredFiles });
 		const now = state.fileTree.trees[worktreeId];
 		// A newer read of it, another worktree at that identity, or the folder closed meanwhile: this answer is old.
-		if (folderReads.get(key) !== read || !now || now.worktree !== tree.worktree || !(folder in now.listings)) return;
+		if (!reading.latest() || !now || now.worktree !== tree.worktree || !(folder in now.listings)) return;
 		const before = now.listings[folder];
 		// A folder that went away closes. The worktree's own folder says why instead.
 		if (answer.outcome === "missing" && folder !== "") return changeTree(worktreeId, withFolder(now, folder, false));
@@ -2089,26 +2085,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * runs at a time per worktree; one asked for meanwhile runs after it.
 	 */
 	function readFileMarks(worktreeId: string): void {
-		const running = markReads.get(worktreeId);
-		if (running) {
-			running.again = true;
-			return;
-		}
-		const run = { again: false };
-		markReads.set(worktreeId, run);
-		void (async () => {
-			try {
-				do {
-					run.again = false;
-					await readMarksOnce(worktreeId);
-				} while (run.again);
-			} finally {
-				markReads.delete(worktreeId);
-			}
-		})();
+		void readMarks(worktreeId);
 	}
 
-	async function readMarksOnce(worktreeId: string): Promise<void> {
+	/** By worktree identity (see `readFileMarks`). */
+	const readMarks = mergeOverlapping<string>(async worktreeId => {
 		const tree = state.fileTree.trees[worktreeId];
 		if (!tree) return;
 		const answer = await engine.readFileChanges({ repository: tree.repository, worktree: tree.worktree, compare: "uncommitted" });
@@ -2116,7 +2097,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (answer.outcome !== "read" || !now || now.worktree !== tree.worktree || now.repository !== tree.repository) return;
 		const marks = treeMarks(answer.files, answer.more);
 		if (!sameTreeMarks(now.marks, marks)) changeTree(worktreeId, { ...now, marks });
-	}
+	});
 
 	async function createFile(worktreeId: string, path: string): Promise<string | null> {
 		const tree = state.fileTree.trees[worktreeId];
@@ -2247,28 +2228,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/*
-	 * Every reload takes the next ticket when it asks the engine, so a higher
-	 * ticket means data read later. `listTicket` is the ticket of the full list
-	 * on screen, and `repositoryTickets` holds the ticket of each repository
-	 * that a single reload put on screen. A response is dropped when what is on
-	 * screen for that repository carries a higher ticket than the response does.
+	 * Every reload is a latest read of its repository, until a newer answer is
+	 * shown: a full list reads every repository at once. An answer for a
+	 * repository is dropped when what is on screen for it was read later, by a
+	 * full list or by a reload of that repository alone.
 	 */
-	let lastTicket = 0;
-	let listTicket = 0;
+	const reloads = latestReads<string>({ until: "shown" });
 	// The order the person moved the repositories into, until the engine has saved it, so a list read meanwhile keeps it.
 	let pendingOrder: string[] | null = null;
-	let orderTicket = 0;
+	const orderMoves = latestRead();
 	// Saves run one after another, so the last move is the one saved last.
 	let orderSaves: Promise<void> = Promise.resolve();
 	// The same for each repository's worktrees, until the engine has saved the order the person moved them into.
-	const pendingWorktreeOrders = new Map<string, { order: string[]; ticket: number }>();
-	let worktreeTicket = 0;
+	const pendingWorktreeOrders = new Map<string, string[]>();
+	const worktreeMoves = latestReads<string>();
 	/** `repository` with its worktrees in the order that is waiting to be saved, if one is. */
 	const withPendingWorktrees = (repository: Repository): Repository => {
 		const pending = pendingWorktreeOrders.get(repository.path);
-		return pending ? { ...repository, worktrees: applyOrder(repository.worktrees, pending.order) } : repository;
+		return pending ? { ...repository, worktrees: applyOrder(repository.worktrees, pending) } : repository;
 	};
-	const repositoryTickets = new Map<string, number>();
 	// The groups as the engine last saved them, so a save that fails can put them back.
 	let savedGroups: RepositoryGroups = emptyGroups();
 	// Group changes asked for that have not answered yet. A list read meanwhile keeps the groups on screen.
@@ -2302,7 +2280,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const readGroups = () => engine.listRepositoryGroups().catch(() => null);
 
 	const reloadAll = mergeOverlapping<"all">(() => track({ kind: "reload-all" }, async () => {
-		const ticket = ++lastTicket;
+		const reload = reloads.beginEvery();
 		try {
 			const answersBefore = iconAnswers;
 			const picksBefore = pickAnswers;
@@ -2322,11 +2300,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// A repository that was reloaded on its own after this list was asked for keeps that newer data.
 			const read = listed.map(repository => {
 				const current = state.repositories.find(candidate => candidate.path === repository.path);
-				const newer = (repositoryTickets.get(repository.path) ?? 0) > ticket;
+				const newer = reload.stale(repository.path) !== false;
 				return withPendingWorktrees((newer && current) || keepLastGood(current, repository));
 			});
 			const repositories = pendingOrder ? applyOrder(read, pendingOrder) : read;
-			listTicket = ticket;
+			reload.show();
 			const shownBefore = state.repositories;
 			// A refresh of everything is the person's: the reads of the changes that follow show it.
 			for (const repository of repositories) loudFollow.add(repository.path);
@@ -2426,13 +2404,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * repository never overlap, and nothing is read while Timber is not ready.
 	 */
 	const backupReads = repositoryReads<BackupList>(() => state.backups, backups => update({ backups }));
-	// Goes up when another Timber is found, so an answer from the one before is dropped.
-	let backupGeneration = 0;
+	// Replaced when another Timber is found, so an answer from the one before is dropped.
+	const backupAsks = latestReads<string>();
 	const refreshBackups = mergeOverlapping<string>(path => {
-		const generation = backupGeneration;
+		const ask = backupAsks.begin(path);
 		return backupReads.read(path, () => engine.readBackups(path), answer => {
 			// Asked of a Timber that has since been replaced: ask the new one.
-			if (generation !== backupGeneration) return void refreshBackups(path);
+			if (ask.stale() === "replaced") return void refreshBackups(path);
 			update({ backups: { ...state.backups, [path]: answer } });
 		});
 	});
@@ -2568,16 +2546,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** One reload of a repository, untracked: `reloadOne` shows it as an operation, the file watch does not. Overlapping calls merge, so reloads stay in order. */
 	const reloadMerged = mergeOverlapping<string>(async path => {
-		const ticket = ++lastTicket;
+		const reload = reloads.begin(path);
 		// A full list asked for after this reload has already answered: it is the newer picture.
-		const stale = () => ticket < listTicket;
+		const stale = () => reload.stale() !== false;
 		try {
 			const repository = await engine.loadRepository(path);
 			void readSidebarTags();
 			if (stale()) return;
 			if (!repository) throw new Error(`Git could not read ${path}`);
 			if (!state.repositories.some(current => current.path === path)) return;
-			repositoryTickets.set(path, ticket);
+			reload.show();
 			const shownBefore = state.repositories;
 			if (state.operations.some(operation => operation.kind === "reload-all" || (operation.kind === "reload-repository" && operation.repository === path))) loudFollow.add(path);
 			const selectedBefore = selectedId();
@@ -2658,9 +2636,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * read that answers after it, so that read is then dropped.
 	 */
 	let preferencesSaved = false;
-	// Saves take a ticket when they ask, so an older answer that arrives last never replaces a newer one.
-	let lastPreferenceTicket = 0;
-	let shownPreferenceTicket = 0;
+	// Saves are latest reads until shown, so an older answer that arrives last never replaces a newer one.
+	const preferenceSaves = latestRead({ until: "shown" });
 
 	async function loadPreferences(): Promise<void> {
 		try {
@@ -2672,15 +2649,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function savePreferences(change: Partial<Preferences>, repositoryAgents?: RepositoryAgentChange): Promise<SavePreferencesResult> {
-		const ticket = ++lastPreferenceTicket;
+		const save = preferenceSaves.begin();
 		let result: SavePreferencesResult;
 		try {
 			result = await (repositoryAgents === undefined ? engine.savePreferences(change) : engine.savePreferences(change, repositoryAgents));
 		} catch (error) {
 			result = { outcome: "failed", message: messageOf(error) };
 		}
-		if (result.outcome === "saved" && ticket > shownPreferenceTicket) {
-			shownPreferenceTicket = ticket;
+		if (result.outcome === "saved" && save.show()) {
 			preferencesSaved = true;
 			const before = state.preferences.agents;
 			if (result.repositoryAgents !== undefined) pickAnswers++;
@@ -2706,54 +2682,44 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return savePlanLimitsColors("colors");
 	}
 
-	// Looks take a ticket when they ask, so an older answer that arrives last never replaces a newer one.
-	let lastAgentLook = 0;
-	let shownAgentLook = 0;
+	// Looks are latest reads until shown, so an older answer that arrives last never replaces a newer one.
+	const agentLooks = latestRead({ until: "shown" });
 
 	async function locateAgents(): Promise<boolean> {
-		const ticket = ++lastAgentLook;
-		try {
-			const agentLocations = await engine.locateAgents();
-			if (ticket < shownAgentLook) return false;
-			shownAgentLook = ticket;
-			update({ agentLocations });
-			return true;
-		} catch {
-			// What was known stays. The Agent field says when an agent is not known.
-			return false;
-		}
+		const { stale, outcome } = await agentLooks.read(() => engine.locateAgents());
+		// Not heard, what was known stays. The Agent field says when an agent is not known.
+		if (stale || !outcome.ok) return false;
+		update({ agentLocations: outcome.answer });
+		return true;
 	}
 
 	/**
 	 * A look at something the engine answers slowly: with `maxAge`, in
 	 * milliseconds, asked only when the last time it asked is older. Looks
-	 * take a ticket when they ask, so an older answer that arrives last never
+	 * are latest reads until shown, so an older answer that arrives last never
 	 * replaces a newer one. When the engine cannot answer, what was known
 	 * stays, and the next look asks again.
 	 */
 	function slowLook<Answer, Request = undefined>(ask: (request: Request | undefined) => Promise<Answer>, show: (answer: Answer) => void, asking?: (busy: boolean, request: Request | undefined) => void): (maxAge?: number, request?: Request) => Promise<void> {
-		let last = 0;
-		let shown = 0;
+		const looks = latestRead({ until: "shown" });
 		/** When the engine was last asked, or null before that and once a look failed. */
 		let askedAt: number | null = null;
-		const look = async (ticket: number, request: Request | undefined) => {
+		const lookOnce = async (look: Ticket, request: Request | undefined) => {
 			try {
 				const answer = await ask(request);
-				if (ticket < shown) return;
-				shown = ticket;
-				show(answer);
+				if (look.show()) show(answer);
 			} catch {
-				if (ticket === last) askedAt = null;
+				if (look.latest()) askedAt = null;
 			}
 		};
 		return async (maxAge = 0, request) => {
 			const now = Date.now();
 			if (maxAge > 0 && askedAt !== null && now >= askedAt && now - askedAt < maxAge) return;
-			const ticket = ++last;
+			const look = looks.begin();
 			askedAt = now;
 			asking?.(true, request);
-			await look(ticket, request);
-			if (ticket === last) asking?.(false, request);
+			await lookOnce(look, request);
+			if (look.latest()) asking?.(false, request);
 		};
 	}
 
@@ -2832,57 +2798,36 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void loadAgentUsage();
 	}
 
-	let lastHookLook = 0;
-	let shownHookLook = 0;
+	const hookLooks = latestRead({ until: "shown" });
 
 	async function loadStatusHooks(): Promise<void> {
-		const ticket = ++lastHookLook;
-		try {
-			const statusHooks = await engine.statusHooks();
-			if (ticket < shownHookLook) return;
-			shownHookLook = ticket;
-			update({ statusHooks });
-		} catch {
-			// What was known stays.
-		}
+		const { stale, outcome } = await hookLooks.read(() => engine.statusHooks());
+		// Not heard, what was known stays.
+		if (!stale && outcome.ok) update({ statusHooks: outcome.answer });
 	}
 
 	async function changeStatusHook(request: StatusHookRequest, action: "install" | "remove"): Promise<StatusHookResult> {
-		const ticket = ++lastHookLook;
+		const look = hookLooks.begin();
 		let result: StatusHookResult;
 		try {
 			result = action === "install" ? await engine.installStatusHook(request) : await engine.removeStatusHook(request);
 		} catch (error) {
 			return { outcome: "failed", message: `The app could not answer: ${messageOf(error)}`, hooks: [...(state.statusHooks ?? [])] };
 		}
-		if (ticket >= shownHookLook) {
-			shownHookLook = ticket;
-			update({ statusHooks: result.hooks });
-		}
+		if (look.show()) update({ statusHooks: result.hooks });
 		return result;
 	}
 
-	let lastSkillLook = 0;
-	let shownSkillLook = 0;
-
-	/** Show a reading of the agent skill unless a later one is shown already. */
-	function showAgentSkill(ticket: number, agentSkill: AgentSkillView): void {
-		if (ticket < shownSkillLook) return;
-		shownSkillLook = ticket;
-		update({ agentSkill });
-	}
+	const skillLooks = latestRead({ until: "shown" });
 
 	async function loadAgentSkill(): Promise<void> {
-		const ticket = ++lastSkillLook;
-		try {
-			showAgentSkill(ticket, await engine.agentSkill());
-		} catch {
-			// What was known stays.
-		}
+		const { stale, outcome } = await skillLooks.read(() => engine.agentSkill());
+		// Not heard, what was known stays.
+		if (!stale && outcome.ok) update({ agentSkill: outcome.answer });
 	}
 
 	async function changeAgentSkill(action: AgentSkillAction): Promise<AgentSkillResult> {
-		const ticket = ++lastSkillLook;
+		const look = skillLooks.begin();
 		const command = agentSkillCommand(action, state.agentSkill?.kind === "status" ? state.agentSkill.status.configFolders : []);
 		let result: AgentSkillResult;
 		try {
@@ -2890,27 +2835,27 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		} catch (error) {
 			return { outcome: "failed", command, said: [], failure: { command, diagnostic: `The app could not answer: ${messageOf(error)}`, output: null }, view: state.agentSkill ?? { kind: "unsupported" } };
 		}
-		showAgentSkill(ticket, result.view);
+		if (look.show()) update({ agentSkill: result.view });
 		return result;
 	}
 
-	let chopOrderTicket = 0;
+	const chopOrderSaves = latestRead();
 
 	async function saveChopOrder(chopOrder: ChopArrangements, also: Omit<Partial<Preferences>, "chopOrder"> = {}): Promise<SavePreferencesResult> {
-		const ticket = ++chopOrderTicket;
+		const save = chopOrderSaves.begin();
 		update({ chopOrderAim: chopOrder });
 		const result = await savePreferences({ ...also, chopOrder });
-		if (ticket === chopOrderTicket) update({ chopOrderAim: null });
+		if (save.latest()) update({ chopOrderAim: null });
 		return result;
 	}
 
-	let sidePanelOrderTicket = 0;
+	const sidePanelOrderSaves = latestRead();
 
 	async function saveSidePanelOrder(sidePanelOrder: readonly SidePanelView[]): Promise<void> {
-		const ticket = ++sidePanelOrderTicket;
+		const save = sidePanelOrderSaves.begin();
 		update({ sidePanelOrderAim: sidePanelOrder });
 		const result = await savePreferences({ sidePanelOrder });
-		if (ticket !== sidePanelOrderTicket) return;
+		if (!save.latest()) return;
 		update({ sidePanelOrderAim: null });
 		if (result.outcome === "failed") showToast(`Could not save the order of the side panel's buttons. ${result.message}`, true);
 	}
@@ -2920,7 +2865,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** The zoom the latest key asked for, until its save answers. */
 	let zoomAim: number | null = null;
-	let zoomTicket = 0;
+	const zoomSaves = latestRead();
 	let zoomToast = 0;
 
 	/** One toast for the zoom: a new one takes the place of the last, so quick presses do not pile up. */
@@ -2938,15 +2883,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return;
 		}
 		zoomAim = zoom;
-		const ticket = ++zoomTicket;
+		const save = zoomSaves.begin();
 		const result = await savePreferences({ zoom });
-		if (ticket === zoomTicket) zoomAim = null;
+		if (save.latest()) zoomAim = null;
 		if (result.outcome === "saved") showZoom(zoom);
 	}
 
 	const unheard = (what: string, error: unknown) => notHeard(`back about ${what}`, error);
 	/*
-	 * The Changes view's tickets, its writes, and the order between them (see
+	 * The Changes view's latest reads, its writes, and the order between them (see
 	 * ./changes-view.ts): the latest read of the changed files, and of a diff,
 	 * wins, and a write settles at the first read of the list after it.
 	 */
@@ -3172,11 +3117,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return engine.blameLine({ repository: view.repository, worktree: view.worktreePath, path: view.path, text, line });
 	}
 
-	/** Counts terminal path clicks, so only the last one's lookup opens anything. */
-	let terminalPathClicks = 0;
+	/** Terminal path clicks are latest reads, so only the last one's lookup opens anything. */
+	const terminalPathClicks = latestRead();
 
 	async function openTerminalPath(worktreeId: string, path: string, at: { line: number; column: number | null } | undefined, shellFolder: string | null): Promise<void> {
-		const click = ++terminalPathClicks;
+		const click = terminalPathClicks.begin();
 		const selection = selectionFor(state.repositories, worktreeId);
 		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		if (!selection || !worktree) return;
@@ -3192,7 +3137,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			},
 			listFiles: ignored => listFilesOf(worktreeId, ignored),
 		});
-		if (click !== terminalPathClicks || selectionFor(state.repositories, worktreeId) === null) return;
+		if (!click.latest() || selectionFor(state.repositories, worktreeId) === null) return;
 		if (target.kind === "open") {
 			openFile(worktreeId, target.path, at);
 			return;
@@ -3410,48 +3355,42 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return answer;
 	}
 
-	const portTickets = new Map<string, number>();
+	const portReads = latestReads<string>();
 	async function readPorts(repositoryPath: string, worktreeId: string): Promise<void> {
 		const worktree = worktreeOf(repositoryPath, worktreeId);
 		if (!worktree) return;
-		const ticket = (portTickets.get(worktree.path) ?? 0) + 1;
-		portTickets.set(worktree.path, ticket);
-		let answer: PortsResult;
-		try {
-			answer = await engine.readPorts({ repository: repositoryPath, worktree: worktree.path });
-		} catch {
-			// Not heard: the last answer stays, and the next trigger asks again.
-			return;
-		}
-		if (answer.outcome === "hidden" || portTickets.get(worktree.path) !== ticket) return;
+		const { stale, outcome } = await portReads.read(worktree.path, () => engine.readPorts({ repository: repositoryPath, worktree: worktree.path }));
+		// Not heard: the last answer stays, and the next trigger asks again.
+		if (stale || !outcome.ok) return;
+		const answer = outcome.answer;
+		if (answer.outcome === "hidden") return;
 		update({
 			ports: { ...state.ports, [worktree.path]: answer },
 			...(answer.outcome === "read" ? { portClashes: answer.clashes } : {}),
 		});
 	}
 
-	let chopsTicket = 0;
+	const chopsReads = latestRead();
 	async function readChops(repositoryPath: string): Promise<void> {
-		const ticket = ++chopsTicket;
+		const reading = chopsReads.begin();
 		if (state.chops?.repository !== repositoryPath) update({ chops: { repository: repositoryPath, list: null } });
 		const answer = await engine.listChops({ repository: repositoryPath });
-		if (ticket !== chopsTicket || state.chops?.repository !== repositoryPath) return;
+		if (!reading.latest() || state.chops?.repository !== repositoryPath) return;
 		update({ chops: { repository: repositoryPath, list: answer } });
 	}
 
 	/** The latest read of each repository's workflows for the Workflows view, so an earlier answer never covers a later one. */
-	const workflowListTickets = new Map<string, number>();
+	const workflowListReads = latestReads<string>();
 
-	const botsTickets = new Map<string, number>();
+	const botsListReads = latestReads<string>();
 	/** The latest read of each repository's bots, which an earlier one waits for once it is superseded. */
 	const botsReads = new Map<string, Promise<BotList>>();
 	/** Read a repository's bots into `bots`. A read superseded by a later one answers what the latest read gave. */
 	function readBots(repositoryPath: string): Promise<BotList> {
-		const ticket = (botsTickets.get(repositoryPath) ?? 0) + 1;
-		botsTickets.set(repositoryPath, ticket);
+		const reading = botsListReads.begin(repositoryPath);
 		const read = (async (): Promise<BotList> => {
 			const answer = await engine.listBots(repositoryPath);
-			if (botsTickets.get(repositoryPath) !== ticket) return botsReads.get(repositoryPath)!;
+			if (!reading.latest()) return botsReads.get(repositoryPath)!;
 			update({ bots: { ...state.bots, [repositoryPath]: withBotList(state.bots[repositoryPath], answer) } });
 			// The worktrees bots took and the skip lists are read with every list, so badges and Retry stay current; so are the Slack states.
 			await Promise.all([readBotRecords(repositoryPath), readSlackStates(repositoryPath)]);
@@ -3462,13 +3401,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return read;
 	}
 
-	const slackTickets = new Map<string, number>();
+	const slackReads = latestReads<string>();
 	/** Read the Slack state of each bot with a `slack` block in the repository's latest list. A read superseded by a later one is dropped. */
 	async function readSlackStates(repositoryPath: string): Promise<void> {
 		const list = state.bots[repositoryPath]?.list ?? null;
 		if (list?.state !== "listed") return;
-		const ticket = (slackTickets.get(repositoryPath) ?? 0) + 1;
-		slackTickets.set(repositoryPath, ticket);
+		const reading = slackReads.begin(repositoryPath);
 		const bots = list.slack ? slackBotsOf(list.bots) : [];
 		const read = await Promise.all(bots.map(async ({ name, slack }): Promise<[string, SlackState][]> => {
 			try {
@@ -3478,7 +3416,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return [];
 			}
 		}));
-		if (slackTickets.get(repositoryPath) !== ticket) return;
+		if (!reading.latest()) return;
 		changeBots(repositoryPath, view => withSlackStates(view, bots.map(bot => bot.name), Object.fromEntries(read.flat())));
 	}
 
@@ -4339,7 +4277,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 			// Another Timber may list backups where the last one could not, or answer otherwise: read them again.
 			if (JSON.stringify(state.timber) !== before) {
-				backupGeneration += 1;
+				backupAsks.replaced();
 				if (Object.keys(state.backups).length > 0) update({ backups: {} });
 				arenaSessions.forget();
 				// Another Timber may have __app-review where the last one had not.
@@ -4443,13 +4381,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const before = state.repositories.map(repository => repository.path);
 		const order = moveInOrder(before, path, index);
 		if (order.every((candidate, at) => candidate === before[at])) return Promise.resolve();
-		const ticket = ++orderTicket;
+		const move = orderMoves.begin();
 		pendingOrder = order;
 		update({ notice: null, repositories: applyOrder(state.repositories, order) });
 
 		const save = async () => {
 			// A later move is already on screen and will save itself.
-			if (ticket !== orderTicket) return;
+			if (!move.latest()) return;
 			let failure: AppState["notice"] = null;
 			try {
 				const result = await engine.reorderRepositories(order);
@@ -4458,7 +4396,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			} catch (error) {
 				failure = { kind: "failed", action: "reorder", message: messageOf(error) };
 			}
-			if (ticket !== orderTicket) return;
+			if (!move.latest()) return;
 			pendingOrder = null;
 			if (failure) {
 				update({ notice: failure });
@@ -4476,7 +4414,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * and `before` the order to put back if it fails. Answers whether it was saved.
 	 */
 	function changeGroups(call: () => Promise<RepositoryGroupsResult>, shown: { order: string[]; before: string[] } | null, onSaved?: (groups: RepositoryGroups) => void, moving = false): Promise<boolean> {
-		const ticket = shown ? ++orderTicket : orderTicket;
+		// Only a change that shows a new order takes its place in line: one that does not leaves a move's save alone.
+		const move = shown ? orderMoves.begin() : null;
 		if (shown) pendingOrder = shown.order;
 		groupChanges++;
 		const run = orderSaves.then(async () => {
@@ -4487,7 +4426,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				result = { outcome: "failed", message: messageOf(error) };
 			}
 			groupChanges--;
-			if (shown && ticket === orderTicket) pendingOrder = null;
+			if (move?.latest()) pendingOrder = null;
 			return settleGroupChange(result, shown, onSaved, moving);
 		});
 		orderSaves = run.then(() => {}, () => {});
@@ -4559,13 +4498,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// The rows moved among, then the rest (an arena's attempts and agent worktrees) as they were, in their order.
 		const order = orderWithShown(repository.worktrees.map(worktree => worktree.path), moved);
 		if (order.every((path, at) => path === repository.worktrees[at]?.path)) return Promise.resolve();
-		const ticket = ++worktreeTicket;
-		pendingWorktreeOrders.set(repository.path, { order, ticket });
+		const move = worktreeMoves.begin(repository.path);
+		pendingWorktreeOrders.set(repository.path, order);
 		update({ notice: null, repositories: state.repositories.map(candidate => candidate.path === repository.path ? { ...candidate, worktrees: applyOrder(candidate.worktrees, order) } : candidate) });
 
 		const save = async () => {
 			// A later move of this repository is already on screen and will save itself.
-			if (pendingWorktreeOrders.get(repository.path)?.ticket !== ticket) return;
+			if (!move.latest()) return;
 			let failure: AppState["notice"] = null;
 			try {
 				const result = await engine.reorderWorktrees(repository.path, order);
@@ -4574,7 +4513,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			} catch (error) {
 				failure = { kind: "failed", action: "reorder", message: messageOf(error) };
 			}
-			if (pendingWorktreeOrders.get(repository.path)?.ticket !== ticket) return;
+			if (!move.latest()) return;
 			pendingWorktreeOrders.delete(repository.path);
 			if (failure) {
 				update({ notice: failure });
@@ -6480,10 +6419,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		listWorkflows: repository => engine.listWorkflows(repository),
 		async readWorkflowList(repository) {
-			const ticket = (workflowListTickets.get(repository) ?? 0) + 1;
-			workflowListTickets.set(repository, ticket);
+			const reading = workflowListReads.begin(repository);
 			const list = await engine.listWorkflows(repository);
-			if (workflowListTickets.get(repository) === ticket) update({ workflowLists: { ...state.workflowLists, [repository]: list } });
+			if (reading.latest()) update({ workflowLists: { ...state.workflowLists, [repository]: list } });
 		},
 		readIssueTrackers: repository => suggestionCache.readTrackers(repository),
 		keptIssueTrackers: repository => suggestionCache.keptTrackers(repository),

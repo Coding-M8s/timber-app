@@ -1922,8 +1922,10 @@ and the workspace cannot disagree.
   meanwhile share a single follow-up reload, because the one in progress may
   have read its data before the change. The same holds for reloading
   everything.
-- **Stale responses.** Each reload takes a ticket when it asks. A response is
-  dropped when newer data for that repository is already on screen: a full
+- **Stale responses.** Each reload is a latest read of its repository, until
+  a newer answer is shown (`src/mainview/store/latest-read.ts`); a full list
+  reads every repository at once. A response is dropped when newer data for
+  that repository is already on screen: a full
   list that answers late keeps a repository that was reloaded on its own
   since, and a single reload that answers after a newer full list is ignored.
 - **Selection.** The selected worktree stays selected for as long as it
@@ -3079,8 +3081,9 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   another's. The answer carries every preference as saved, and the store
   shows what the engine answered, never what it asked for. A change with a
   part that cannot be read saves nothing and is a failure that names it. A
-  failed save changes nothing on screen. Each save takes a ticket, so an
-  older answer that arrives last never replaces a newer one.
+  failed save changes nothing on screen. Each save is a latest read until a
+  newer answer is shown (`src/mainview/store/latest-read.ts`), so an older
+  answer that arrives last never replaces a newer one.
 - **The dialog.** `src/mainview/components/SettingsDialog.tsx`, opened by the
   cog with `{ kind: "settings" }`, or at one section with `section`. The
   sections are listed down the side, in the order of `SETTINGS_SECTIONS`
@@ -7158,8 +7161,9 @@ keeps its members (`readChanges`, `writeIndex`, `discardFiles`,
 `commitStaged`) as thin layers over it; `ChangesList.tsx` only draws.
 
 - **The latest read wins.** `startListRead(worktree)` and `startDiffRead()`
-  hand out tickets; an answer that comes after a newer read started, or
-  once the view shows another worktree, is dropped.
+  hand out tickets of a latest read (`src/mainview/store/latest-read.ts`);
+  an answer that comes after a newer read started, or once the view shows
+  another worktree, is dropped.
 - **A write settles at the first read of the list that began after it
   ended**, whichever asked for it: the write's own, the watcher's, or a
   Refresh. That read's `settle` gives the paths the write moved, so a diff
@@ -8226,7 +8230,8 @@ their own and stay one-line passes in the store.
   `repositoryReads` and `spacedAsks` in
   `src/mainview/store/repository-reads.ts`, which the store's backup and
   pull request reads use too. `forget()`, when another Timber is found,
-  drops every answer and raises the module's read generation, so an answer
+  drops every answer and marks the module's reads in progress replaced
+  (`replaced()` in `src/mainview/store/latest-read.ts`), so an answer
   from the Timber before is dropped and the arenas are read again.
 - **Create.** `newArena` reads whether the repository's agent starts by
   itself beside the create, tags what Timber made, reads the list and the

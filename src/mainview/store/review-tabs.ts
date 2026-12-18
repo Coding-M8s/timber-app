@@ -2,6 +2,7 @@ import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import { type ReportDecision, type ReviewLookup, type ReviewRecord, decisionProblem, ownEntry } from "../../shared/review-artifact";
 import { sameDecision } from "../review-artifact-format";
+import { latestReads } from "./latest-read";
 import type { AppState, PendingDecision, ReviewTab } from "./state";
 
 /**
@@ -88,8 +89,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	const { engine, state, update, showToast } = deps;
 	const now = deps.now ?? Date.now;
 	/** The latest read or sync of each worktree; only its answer shows. */
-	const tickets = new Map<string, number>();
-	let lastTicket = 0;
+	const reads = latestReads<string>();
 	/** The decisions waiting to run, in order, by worktree, and whether one runs. */
 	const queues = new Map<string, ReportDecision[]>();
 	const running = new Set<string>();
@@ -177,15 +177,14 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	};
 
 	const ask = async (worktreeId: string, run: () => Promise<ReviewLookup>, what: string): Promise<{ answer: ReviewLookup; current: boolean }> => {
-		const ticket = ++lastTicket;
-		tickets.set(worktreeId, ticket);
+		const reading = reads.begin(worktreeId);
 		let answer: ReviewLookup;
 		try {
 			answer = await run();
 		} catch (error) {
 			answer = { ok: false, reason: null, message: `The app did not hear back about ${what}: ${messageOf(error)}`, unsupported: false };
 		}
-		return { answer, current: tickets.get(worktreeId) === ticket };
+		return { answer, current: reading.latest() };
 	};
 
 	async function read(worktreeId: string): Promise<void> {
@@ -251,7 +250,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		if (answer.ok) {
 			if (!superseded) withPending(worktreeId, decision.slug, null);
 			// Newer than any read or sync still running: theirs, from before this decision, is dropped.
-			tickets.set(worktreeId, ++lastTicket);
+			reads.begin(worktreeId);
 			// Saved but not pushed: Timber kept it locally and says why on the sync bar.
 			const offline = answer.record.shared ? null : answer.record.warnings.find(warning => warning.includes("saved locally")) ?? "The remote could not be reached.";
 			show(worktreeId, answer.record, { syncFailure: offline, ...(offline === null ? { syncedAt: now() } : {}) });

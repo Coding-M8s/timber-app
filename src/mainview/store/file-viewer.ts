@@ -6,6 +6,7 @@ import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileRes
 import { afterSave, canEditFile, canTickTasks, editableFileText, fileText, hasUnsavedEdits, initialFileMode } from "../file-view-format";
 import { toggleTask as toggledTask } from "../markdown-format";
 import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
+import { latestReads } from "./latest-read";
 import { fileReadStep, readOutdated, unheardRead } from "./open-file";
 import type { AppState, FileView } from "./state";
 
@@ -70,8 +71,8 @@ function withoutDraft(view: FileView): Partial<FileView> {
 export function createFileViewer(host: FileViewerHost) {
 	const { engine } = host;
 	const now = host.now ?? Date.now;
-	/* The latest read of each file tab wins, and an answer for a file no longer open there is dropped. */
-	const tickets = new Map<string, number>();
+	/* The latest read of each file tab wins (a latest read, see ./latest-read.ts), and an answer for a file no longer open there is dropped. */
+	const reads = latestReads<string>();
 	// The editor's undo history, caret, and scroll per file tab (see `editMemory`).
 	const editMemories = new Map<string, FileEditMemory>();
 
@@ -110,12 +111,6 @@ export function createFileViewer(host: FileViewerHost) {
 		if (view) host.update({ files: { ...host.state().files, [id]: { ...view, ...patch } } });
 	}
 
-	function takeTicket(id: string): number {
-		const ticket = (tickets.get(id) ?? 0) + 1;
-		tickets.set(id, ticket);
-		return ticket;
-	}
-
 	function forgetEditMemory(id: string): void {
 		const memory = editMemories.get(id);
 		if (memory) memory.forgotten = true;
@@ -141,12 +136,12 @@ export function createFileViewer(host: FileViewerHost) {
 	async function read(id: string): Promise<void> {
 		const view = host.state().files[id];
 		if (!view) return;
-		const ticket = takeTicket(id);
+		const reading = reads.begin(id);
 		await stampBeforeRead(id, view);
 		const { result, leadsTo } = await readFileOf(view);
 		const now = host.state().files[id];
 		// A save started or answered since this read began (it takes a ticket too): its answer says what the file is.
-		if (tickets.get(id) !== ticket || !now || readOutdated(now, view)) return;
+		if (!reading.latest() || !now || readOutdated(now, view)) return;
 		// A read that failed, or a worktree not listed for a moment, says nothing new about the file: the next check reads again.
 		if (unheardRead(result)) forgetStamp(id);
 		const step = fileReadStep(now, result, leadsTo);
@@ -485,10 +480,10 @@ export function createFileViewer(host: FileViewerHost) {
 		}
 		const text = textToSave(original ?? "", edited);
 		// A read on its way may be from before the write or after it: the save's answer says what the file is.
-		takeTicket(id);
+		reads.begin(id);
 		change(id, { saving: true, saveProblem: null });
 		const answer = await write(view, text, options.overwrite ? null : original);
-		takeTicket(id);
+		reads.begin(id);
 		saveAnswered(id, view, answer, now => after(answer.outcome === "saved", now));
 		// The watch heard the write while it saved, when news of it was not taken: the shown files are checked now, not at the next timed check.
 		checkSoon();

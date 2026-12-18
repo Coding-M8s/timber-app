@@ -9,6 +9,7 @@ import type { OpenTerminalRequest } from "../../shared/terminal";
 import { describeArenaAgentsNotStarted } from "../arena-format";
 import type { OnScreen } from "../on-screen";
 import { wantTerminalFocus } from "../terminal-focus";
+import { latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
 import { repositoryReads, spacedAsks } from "./repository-reads";
 import { type AppState, type SavedChip, isBeingRemoved, sessionsOf, withWorktreeMoved } from "./state";
@@ -95,13 +96,13 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 	 * found. Reads of one repository never overlap.
 	 */
 	const reads = repositoryReads<ArenaList>(state, () => state().arenas, arenas => host.update({ arenas }));
-	// Goes up when another Timber is found, so an answer from the one before is dropped.
-	let generation = 0;
+	// Replaced when another Timber is found, so an answer from the one before is dropped.
+	const asks = latestReads<string>();
 	const refresh = mergeOverlapping<string>(path => {
-		const asked = generation;
+		const ask = asks.begin(path);
 		return reads.read(path, () => engine.listArenas(path), answer => {
 			// Asked of a Timber that has since been replaced: ask the new one.
-			if (asked !== generation) return void refresh(path);
+			if (ask.stale() === "replaced") return void refresh(path);
 			host.update({ arenas: { ...state().arenas, [path]: answer } });
 		});
 	});
@@ -306,7 +307,7 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		},
 		/** Another Timber was found: every answer of the one before is dropped, also one still on its way. */
 		forget(): void {
-			generation += 1;
+			asks.replaced();
 			if (Object.keys(state().arenas).length > 0) host.update({ arenas: {} });
 		},
 		/** Whether the worktree's sleeping chips are on their way to the winner's new folder, so a reload keeps them. */
