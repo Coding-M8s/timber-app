@@ -1,6 +1,6 @@
 import type { Attention } from "../shared/attention";
 import { type IdleCandidate, type IdleSleepMinutes, canSleepIdle } from "../shared/idle-sleep";
-import type { SessionsSlept, SleepOutcome, SleepRequest } from "../shared/sleep";
+import type { SessionsLost, SessionsSlept, SleepOutcome, SleepRequest } from "../shared/sleep";
 import type { SessionLayout } from "./session-layout";
 
 /**
@@ -18,7 +18,7 @@ import type { SessionLayout } from "./session-layout";
 export const IDLE_CHECK_MILLISECONDS = 60_000;
 
 export interface SessionSleepDependencies {
-	layout: Pick<SessionLayout, "sleep" | "sleepable">;
+	layout: Pick<SessionLayout, "sleep" | "sleepable" | "lost">;
 	terminals: {
 		close(id: string): Promise<void>;
 		activity(): Omit<IdleCandidate, "onScreen">[];
@@ -37,6 +37,14 @@ export interface SessionSleep {
 	sleep(request: unknown): Promise<SleepOutcome[]>;
 	/** Put to sleep every agent idle for longer than Settings allow. What it put to sleep, by id. */
 	tick(): Promise<string[]>;
+	/**
+	 * These sessions' programs died (issue 953): `host`, the session host went
+	 * away with them; `killed`, one agent was killed by a signal. Each agent
+	 * that can come back whole is kept asleep and told to the window, with
+	 * what happened, at once and in this call. Answers the ids put to sleep,
+	 * which the caller forgets; the others end as before.
+	 */
+	lost(ids: readonly string[], cause: SessionsLost["cause"]): ReadonlySet<string>;
 }
 
 function idsOf(value: unknown): string[] {
@@ -72,6 +80,12 @@ export function createSessionSleep(dependencies: SessionSleepDependencies): Sess
 	}
 
 	return {
+		lost(ids, cause) {
+			const { slept, unknown } = layout.lost(ids);
+			// One agent killed with no conversation known goes on as a shell, with its own note: nothing to say.
+			if (slept.length > 0 || (cause === "host" && unknown.length > 0)) tell({ slept, snoozed: null, lost: { cause, resumable: slept.length, unknown: unknown.length } });
+			return new Set(slept.map(session => session.id));
+		},
 		sleepable: ids => layout.sleepable(idsOf(ids)),
 		sleep(request) {
 			const asked = (typeof request === "object" && request !== null ? request : {}) as Partial<SleepRequest>;

@@ -132,6 +132,12 @@ export interface TerminalControls {
 	/** Act out the save at quit without quitting. */
 	saveSessionsNow(): void;
 	/**
+	 * Act out the session host going away with every kept session (issue
+	 * 953): each kept agent that knows its conversation is put to sleep and
+	 * told with what happened, as the main process does; the others end.
+	 */
+	loseSessionHost(): void;
+	/**
 	 * Act out another running copy of the app owning the saved sessions
 	 * (issue 903): with `saved`, that copy quit and this one took them over,
 	 * so `takeSavedSessions` answers them once more and the window is told.
@@ -711,6 +717,42 @@ export function createMockTerminals(
 		return acted!.workflow !== null ? workflowSleepRefusal(acted!.workflow) : SLEEP_REFUSALS.conversation;
 	}
 
+	/** Keep one session as asleep in the carry, as the main process does, or say why not. */
+	function putAsleep(id: string, refusal: string | null, attempts: boolean): SleepOutcome {
+		const live = refusal === null ? sleepingOf(sessions.get(id)!, attempts) : null;
+		if (live === null) return { id, outcome: "kept", reason: refusal ?? SLEEP_REFUSALS.notRunning };
+		const saved = { ...savedSessionOf(live), asleep: true as const };
+		const tag = carry.put(live.worktree, saved, live.restored ?? null);
+		if (tag === null) return { id, outcome: "kept", reason: SLEEP_REFUSALS.full };
+		panes.slept(id, tag);
+		return { id, outcome: "asleep", tag, saved };
+	}
+
+	/** Tell the window which sessions were put to sleep, before they close, as the main process does, then forget them. */
+	function tellAsleep(outcomes: readonly SleepOutcome[], more: Omit<SessionsSlept, "slept">): void {
+		const slept = outcomes.flatMap(outcome => outcome.outcome === "asleep" ? [{ id: outcome.id, tag: outcome.tag, saved: outcome.saved }] : []);
+		const told: SessionsSlept = structuredClone({ slept, ...more });
+		for (const listener of [...sleepListeners]) listener(told);
+		for (const { id } of slept) {
+			sessions.delete(id);
+			announce({ id, session: null });
+		}
+	}
+
+	/** `loseSessionHost`: each kept agent found in its conversation sleeps, and every other kept session ends. */
+	function loseHost(): void {
+		const lost = [...sessions.values()].filter(acted => acted.session.state.kind === "running" && acted.session.kept === true);
+		const agents = lost.filter(acted => acted.session.kind === "agent");
+		const outcomes = agents.map(acted => putAsleep(acted.session.id, sleepRefusal(acted.session.id), false));
+		const resumable = outcomes.filter(outcome => outcome.outcome === "asleep").length;
+		if (agents.length > 0) tellAsleep(outcomes, { snoozed: null, lost: { cause: "host", resumable, unknown: agents.length - resumable } });
+		for (const acted of lost) {
+			if (!sessions.has(acted.session.id)) continue;
+			acted.session = withRecordChange(null, { ...acted.session, state: { kind: "exited", exitCode: null, signal: null } }, Date.now());
+			announce({ id: acted.session.id, session: acted.session });
+		}
+	}
+
 	const later = (task: () => void) => void Promise.resolve().then(task);
 	/** Running sessions the app itself runs, which end when it quits. */
 	const live = () => [...sessions.values()].filter(acted => acted.session.state.kind === "running" && acted.session.kept !== true).length;
@@ -1054,25 +1096,10 @@ export function createMockTerminals(
 					return refusals.map(({ id, refusal }) => ({ id, outcome: "kept" as const, reason: refusal ?? (full ? SLEEP_REFUSALS.full : SLEEP_REFUSALS.others) }));
 				}
 			}
-			const outcomes: SleepOutcome[] = refusals.map(({ id, refusal }) => {
-				const live = refusal === null ? sleepingOf(sessions.get(id)!, attempts) : null;
-				if (live === null) return { id, outcome: "kept", reason: refusal ?? SLEEP_REFUSALS.notRunning };
-				const saved = { ...savedSessionOf(live), asleep: true as const };
-				const tag = carry.put(live.worktree, saved, live.restored ?? null);
-				if (tag === null) return { id, outcome: "kept", reason: SLEEP_REFUSALS.full };
-				panes.slept(id, tag);
-				return { id, outcome: "asleep", tag, saved };
-			});
+			const outcomes = refusals.map(({ id, refusal }) => putAsleep(id, refusal, attempts));
 			const all = outcomes.every(outcome => outcome.outcome === "asleep");
 			if (request.snooze !== undefined && all) carry.snooze(request.snooze, true);
-			const slept = outcomes.flatMap(outcome => outcome.outcome === "asleep" ? [{ id: outcome.id, tag: outcome.tag, saved: outcome.saved }] : []);
-			const told: SessionsSlept = structuredClone({ slept, snoozed: all ? request.snooze ?? null : null });
-			// Told before the sessions close, as the main process does.
-			for (const listener of [...sleepListeners]) listener(told);
-			for (const { id } of slept) {
-				sessions.delete(id);
-				announce({ id, session: null });
-			}
+			tellAsleep(outcomes, { snoozed: all ? request.snooze ?? null : null });
 			return outcomes;
 		},
 		async setSnoozed(worktree, snoozed) {
@@ -1115,6 +1142,7 @@ export function createMockTerminals(
 			if (attention.session !== null) shown[attention.selected.id] = attention.session;
 		},
 		saveSessionsNow: () => saveSessions(),
+		loseSessionHost: () => loseHost(),
 		leaveOutOfSave(id) {
 			unsaved.add(id);
 		},

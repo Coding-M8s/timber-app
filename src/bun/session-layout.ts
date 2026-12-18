@@ -9,7 +9,7 @@ import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shar
 import type { Attention } from "../shared/attention";
 import { createPaneReports } from "../shared/pane-reports";
 import { type RestoreTag, type SavedCarry, type SavedSession, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, SAVED_SESSIONS_FILE_LIMIT, savedSessionOf, savedSessionsText } from "../shared/saved-sessions";
-import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
+import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, type SleptSession, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
@@ -17,6 +17,7 @@ import { type ConversationProcess, type ConversationSearch, conversationFolder }
 import { type StartWindow, type Started, matchByStart } from "./conversation-matching";
 import { type HeldBackOptions, createHeldBack } from "./held-back";
 import type { SessionsOwner } from "./sessions-owner";
+import { subfolderOf } from "./worktree-subfolder";
 import type { RunningSession } from "./terminals";
 
 /**
@@ -68,6 +69,12 @@ import type { RunningSession } from "./terminals";
  *   `/resume`, issue 761) is saved in that one, when its own file for its
  *   process names it, it is there, and no other session has it. Otherwise it
  *   keeps the id it was given. The other three keep no such file.
+ * - Each save while the app runs keeps what it read of each session
+ *   (`lastRead`), so when the session host goes away or one agent is killed
+ *   (issue 953), `lost` keeps each agent found whole as asleep from that,
+ *   as `sleep` would: its processes cannot be read any more. While an agent's
+ *   conversation is not found yet, the sessions are read again every 30
+ *   seconds (`readAgain`).
  * - An agent typed into a Terminal chip is read from the terminal's
  *   foreground (see ./foreground.ts and ../shared/typed-agent.ts), and saved
  *   only with its conversation, found exactly where its layout allows (a
@@ -78,8 +85,9 @@ import type { RunningSession } from "./terminals";
  *   there is told apart by when each started. From its row, it must use the
  *   folder the row gives it. By its name, a folder other than the app's,
  *   as a wrapper such as `claude-personal` sets, is saved with it and set
- *   again when it starts. Otherwise the chip is saved as a shell, so it
- *   never comes back in the wrong conversation.
+ *   again when it starts. One that runs in a subfolder of the worktree is
+ *   saved with it and comes back there (issue 953). Otherwise the chip is
+ *   saved as a shell, so it never comes back in the wrong conversation.
  * - A session put to sleep (issue 533) is found the same way, at once, and
  *   kept in the carry like one read at launch, marked asleep, so its chip
  *   comes back asleep after a restart too. One that could not come back
@@ -117,6 +125,10 @@ export function sessionsFilePath(settingsFile: string): string {
 const CONVERSATION_SEARCH_MILLISECONDS = 300;
 /** The time they may take in a save while the app runs: a search cut short keeps the id the session had, and the quit looks again. */
 const RUNNING_SEARCH_MILLISECONDS = 50;
+/** How long after a save that found an agent with no conversation yet the sessions are read again, so a crash finds it (issue 953). */
+const READ_AGAIN_MILLISECONDS = 30_000;
+/** How many times in a row the same sessions are read again: ten minutes. */
+const READ_AGAIN_LIMIT = 20;
 /** A file larger than this is not one the app wrote (see `savedSessionsText`). */
 export const SESSIONS_FILE_LIMIT = SAVED_SESSIONS_FILE_LIMIT;
 /** How long after a typed agent's process started its conversation may begin, for the search at quit to take it; also the window of each session of a group told apart by start (issue 952). */
@@ -231,6 +243,16 @@ export interface SessionLayout {
 	snooze(worktree: string, snoozed: boolean): void;
 	/** The window's pane layout of a worktree (issue 840), each tab a `PaneRef`, or null for none. What cannot be trusted is left out. */
 	panes(worktree: unknown, panes: unknown): void;
+	/**
+	 * These sessions' programs died (issue 953): the session host went away,
+	 * or one agent was killed. Each agent the last save while it ran found in
+	 * its conversation is kept as asleep, as `sleep` keeps it, from what that
+	 * save read, since its processes cannot be read any more. `unknown` lists
+	 * the agents that cannot come back whole. Nothing is kept by a guest, while
+	 * quitting, or with a file of a later version. The caller then forgets
+	 * those put to sleep.
+	 */
+	lost(ids: readonly string[]): { slept: SleptSession[]; unknown: string[] };
 }
 
 function messageOf(error: unknown): string {
@@ -317,6 +339,17 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	const heldBack = createHeldBack({ ...dependencies.heldBack, write: () => saveWhileRunning() });
 	/** The pane layout of each worktree, as the window last reported it, or as the file had it (issue 840). */
 	const panes = createPaneReports();
+	/**
+	 * Each running session as the last save while it ran read it, by id, and
+	 * why it could not come back whole then, or null (issue 953): what `lost`
+	 * keeps when its processes are gone.
+	 */
+	let lastRead = new Map<string, Inspected & { agent: boolean }>();
+	/** Reads again later while an agent runs whose conversation was not found yet, so the snapshot does not stay without it (issue 953). */
+	const readAgain = createHeldBack({ ...dependencies.heldBack, interval: READ_AGAIN_MILLISECONDS, settle: READ_AGAIN_MILLISECONDS, write: () => changed() });
+	/** The sessions the last save found not whole that may be soon, and how many saves in a row found the same ones. */
+	let missingKey = "";
+	let readsForSame = 0;
 
 	/** Where an agent keeps its conversations when the app starts it by its name, with the app's environment. */
 	function defaultFolder(agent: AgentId): string | null {
@@ -384,7 +417,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	/** `attempt`: an arena attempt's agent, which Timber started in a new conversation with arguments of its own. */
-	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string; attempt: boolean }
+	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string; attempt: boolean; /** Where in the worktree it runs (`SavedTyped.cwd`), "" for the worktree itself. */ cwd: string }
 
 	/**
 	 * The agent typed into each terminal, and each agent the app started from
@@ -416,15 +449,16 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	function typedOf(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], own: boolean): Typed | null {
 		const found = typedFound(session, processes, rows, own);
 		if (found === null || agentById(found.program).resume === null) return null;
-		// It must run in the chip's worktree: started again, it starts there.
-		if (found.process.cwd === null || realFolder(found.process.cwd) !== realFolder(session.path)) return null;
+		// It must run in the chip's worktree or a folder inside it: started again, it starts there (issue 953).
+		const cwd = found.process.cwd === null ? null : subfolderOf(session.path, found.process.cwd);
+		if (cwd === null) return null;
 		const folder = processFolder(found.program, found.process);
 		if (folder === null || !startsAgainIn(found, folder, rows)) return null;
-		return { ...found, folder };
+		return { ...found, folder, cwd };
 	}
 
 	/** The agent a session runs as typed, before it is checked: the saved one, the one typed into a terminal, or an attempt's or a workflow's own, which must be the agent Timber's command named. */
-	function typedFound(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], own: boolean): Omit<Typed, "folder"> | null {
+	function typedFound(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], own: boolean): Omit<Typed, "folder" | "cwd"> | null {
 		if (session.typed !== null) return { ...session.typed, process: processes[0]!, attempt: false };
 		if (session.kind !== "terminal" && !own) return null;
 		// An agent from Timber's own command is read as typed by its name, never as a row in Settings: Timber gave its command.
@@ -443,7 +477,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	/** Whether a typed agent, started again, would use `folder`: from its row, which must still run it with nothing after its executable, or by its own name. */
-	function startsAgainIn(found: Omit<Typed, "folder">, folder: string, rows: readonly AgentSetting[]): boolean {
+	function startsAgainIn(found: Omit<Typed, "folder" | "cwd">, folder: string, rows: readonly AgentSetting[]): boolean {
 		if (found.row !== null) {
 			const row = rows.find(candidate => candidate.name === found.row);
 			const command = row === undefined ? null : agentCommand(row);
@@ -481,7 +515,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 				const id = typedIds.get(session.id);
 				// Found nowhere, or found twice: a shell, or for an agent from Timber's own command, an agent with no name, which is never saved.
 				if (id === undefined || [...typedIds.values()].filter(other => other === id).length > 1) return { ...session, kind: session.kind === "agent" ? "agent" as const : "terminal" as const, agent: null, typed: null, conversation: null };
-				return { ...session, kind: "terminal" as const, agent: null, typed: { program: agent.program, row: agent.row, executable: agent.executable, ...ownFolder(agent) }, conversation: id };
+				return { ...session, kind: "terminal" as const, agent: null, typed: { program: agent.program, row: agent.row, executable: agent.executable, ...ownFolder(agent), ...(agent.cwd === "" ? {} : { cwd: agent.cwd }) }, conversation: id };
 			}
 			return found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session;
 		});
@@ -862,13 +896,74 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return null;
 	}
 
-	/** The file's text from the sessions that run now, but those put to sleep that have not closed yet: they are in the carry. */
+	/** The file's text from the sessions that run now, but those put to sleep that have not closed yet: they are in the carry. Each is kept in `lastRead`. */
 	function textNow(budget: number): string {
 		const all = running();
 		const ids = new Set(all.map(session => session.id));
 		for (const id of [...sleeping]) if (!ids.has(id)) sleeping.delete(id);
-		const live = underLabels(withConversations(all.filter(session => !sleeping.has(session.id)), undefined, QUIT_READING, budget));
+		const awake = all.filter(session => !sleeping.has(session.id));
+		const fronted = new Set<string>();
+		const live = underLabels(withConversations(awake, fronted, QUIT_READING, budget));
+		remember(awake, live, fronted);
 		return savedSessionsText(buildSavedSessions(live, shown, selected, carry, panes.all()));
+	}
+
+	/** Keep what a save read of each session, for `lost`, and read again later while an agent's conversation is not known yet. */
+	function remember(before: readonly RunningSession[], after: readonly RunningSession[], fronted: ReadonlySet<string>): void {
+		const read = new Map<string, Inspected & { agent: boolean }>();
+		const saved = new Map(after.map(session => [session.id, session]));
+		const missing: string[] = [];
+		for (const session of before) {
+			const as = saved.get(session.id);
+			if (as === undefined) continue;
+			const refusal = sleepRefusal(session, as, fronted.has(session.id));
+			read.set(session.id, { id: session.id, refusal, session: as, agent: session.kind === "agent" });
+			if (refusal !== null && mayBeWritten(session, fronted)) missing.push(session.id);
+		}
+		lastRead = read;
+		readAgainFor(missing);
+	}
+
+	/** Whether a session not found whole could be soon: an agent with a way back whose conversation may not be written yet, or a program in front of a Terminal chip, which may be a typed agent. */
+	function mayBeWritten(session: RunningSession, fronted: ReadonlySet<string>): boolean {
+		if (session.kind === "agent") return session.resumable !== null && session.workflow === null;
+		return fronted.has(session.id);
+	}
+
+	/** Read again later for these sessions, but not more than `READ_AGAIN_LIMIT` times in a row for the same ones: a program in front that is no agent never becomes one. */
+	function readAgainFor(missing: readonly string[]): void {
+		const key = missing.join("\0");
+		readsForSame = key === missingKey ? readsForSame + 1 : 1;
+		missingKey = key;
+		if (missing.length > 0 && readsForSame <= READ_AGAIN_LIMIT) readAgain.changed();
+	}
+
+	/** Keep one lost session asleep from what the last save read; "unknown" for an agent that cannot come back whole, null for anything else. */
+	function keepOneLost(id: string): SleptSession | "unknown" | null {
+		const read = lastRead.get(id);
+		lastRead.delete(id);
+		// Started after the last save: an agent among them is not known, and is counted so.
+		if (read === undefined) return running().some(session => session.id === id && session.kind === "agent") ? "unknown" : null;
+		// A shell, or one with a program in front that is no agent found in its conversation, has nothing to come back to: it ends with its note.
+		const whole = read.refusal === null && !isShell(read.session);
+		if (!whole) return read.agent ? "unknown" : null;
+		const outcome = sleepOne(read, undefined);
+		return outcome.outcome === "asleep" ? { id, tag: outcome.tag, saved: outcome.saved } : "unknown";
+	}
+
+	/** `SessionLayout.lost`: keep as asleep each lost agent the last save found whole. */
+	function keepLost(ids: readonly string[]): { slept: SleptSession[]; unknown: string[] } {
+		const kept: SleptSession[] = [];
+		const unknown: string[] = [];
+		// Another copy owns the file, or this one is quitting: they end with their note, as before.
+		if (!writable()) return { slept: kept, unknown };
+		for (const id of ids) {
+			const outcome = keepOneLost(id);
+			if (outcome === "unknown") unknown.push(id);
+			else if (outcome !== null) kept.push(outcome);
+		}
+		if (kept.length > 0) slept(kept.map(item => ({ outcome: "asleep" as const, ...item })));
+		return { slept: kept, unknown };
 	}
 
 	/** Whether this copy may write the file now: never before it read the file, whose sessions it would drop. */
@@ -1018,8 +1113,10 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			if (attention.session !== null) shown[attention.selected.id] = attention.session;
 			changed();
 		},
+		lost: keepLost,
 		save() {
 			heldBack.cancel();
+			readAgain.cancel();
 			if (saved || newer || discarded) return;
 			saved = true;
 			// A guest writes nothing: the copy that owns the file saves it.
@@ -1029,6 +1126,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			} catch (error) {
 				warn(`Could not save which sessions are open to ${file}: ${messageOf(error)}`);
 			}
+			// The read just made may have asked to read again: nothing is saved after this one.
+			readAgain.cancel();
 		},
 		resume() {
 			saved = false;
@@ -1060,6 +1159,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		discard() {
 			discarded = true;
 			heldBack.cancel();
+			readAgain.cancel();
 			const folder = dirname(file);
 			const name = basename(file);
 			let entries: string[];

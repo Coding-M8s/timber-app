@@ -118,8 +118,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   made in src/bun/sidebar-changes.ts.
 - **Sleep, snooze.** Both free memory. A session sleeps: its chip stays with a
   hollow dot, and Start brings it back in the same conversation. A worktree
-  is snoozed: its sessions stay asleep until Wake. src/shared/sleep.ts,
-  src/bun/session-sleep.ts.
+  is snoozed: its sessions stay asleep until Wake. The person, the idle
+  timer, or a death puts a session to sleep: an agent whose session host went
+  away, or that was killed alone, sleeps in its conversation (issue 953,
+  `SessionsLost`). src/shared/sleep.ts, src/bun/session-sleep.ts.
 - **Test control channel.** The desktop test's way into the running app:
   an HTTP server on a Unix socket that answers what the window shows, runs
   one of a fixed list of clicks in it, types into a session, and quits. Only

@@ -7,7 +7,7 @@ import type { WorktreeHandoff } from "../src/shared/handoff";
 import type { StatusLine } from "../src/shared/status-hooks";
 import type { TerminalSession } from "../src/shared/terminal";
 import { loadToken } from "../src/bun/host-paths";
-import { type HostClient, type KeptTerminal, createHostClient, hostScriptPath, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
+import { type HostClient, type KeptTerminal, createHostClient, hostScope, hostScriptPath, scopeWords, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
 import { until } from "./support/runtime";
@@ -48,6 +48,45 @@ describe("starting the host process", () => {
 		expect(seen[0]!.options.env).toEqual({ A: "b" });
 		expect(seen[0]!.argv.slice(-2)).toEqual(["--socket", "/run/x/host.sock"]);
 		expect(unreffed).toBe(1);
+	});
+
+	test("runs in a systemd scope of its own when one can be made, the scope's words first (issue 953)", () => {
+		const seen: string[][] = [];
+		spawnHostProcess("/run/x/host.sock", { A: "b" }, undefined, argv => (seen.push(argv), { unref: () => undefined }), () => scopeWords("/usr/bin/systemd-run"));
+		expect(seen[0]!.slice(0, 10)).toEqual(["/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "-p", "OOMPolicy=continue", "--description=Timber session host", "--", process.execPath]);
+		expect(seen[0]!.slice(-2)).toEqual(["--socket", "/run/x/host.sock"]);
+	});
+});
+
+// The scope is Linux only, and these use shell scripts as systemd-run, which Windows does not run.
+describe.skipIf(process.platform === "win32")("the host's systemd scope (issue 953)", () => {
+	test("is asked for on Linux only, with systemd-run on the path, once per environment", () => {
+		const folder = mkdtempSync(join(tmpdir(), "scope-"));
+		try {
+			const systemdRun = join(folder, "systemd-run");
+			writeFileSync(systemdRun, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+			const asked: string[] = [];
+			const check = (path: string) => (asked.push(path), true);
+			const environment = { PATH: folder, XDG_RUNTIME_DIR: "/run/user/9" };
+			expect(hostScope(environment, "darwin", check)).toEqual([]);
+			expect(hostScope({ PATH: join(folder, "none") }, "linux", check)).toEqual([]);
+			expect(asked).toEqual([]);
+			expect(hostScope(environment, "linux", check)).toEqual(scopeWords(systemdRun));
+			expect(hostScope(environment, "linux", check)).toEqual(scopeWords(systemdRun));
+			expect(asked).toEqual([systemdRun]);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
+	test("is none when systemd-run cannot make it, as without a user manager to reach", () => {
+		const folder = mkdtempSync(join(tmpdir(), "scope-"));
+		try {
+			writeFileSync(join(folder, "systemd-run"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+			expect(hostScope({ PATH: folder }, "linux")).toEqual([]);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
 	});
 });
 

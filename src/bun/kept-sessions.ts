@@ -125,15 +125,56 @@ export function hostScriptPath(folder: string = import.meta.dir): string {
  * Start the host from this process's own Bun, detached, so it outlives the app.
  * It runs in the home folder: the app's own folder is deleted by a reinstall,
  * and a process left in a deleted folder cannot start what needs its cwd.
+ * On Linux it runs in a systemd scope of its own when it can (`hostScope`).
  */
 export function spawnHostProcess(
 	socketPath: string,
 	environment: Record<string, string | undefined> = process.env,
 	cwd: string = homedir(),
 	spawn: (argv: string[], options: { env: Record<string, string | undefined>; cwd: string; detached: true; stdio: ["ignore", "ignore", "ignore"] }) => { unref(): void } = (argv, options) => Bun.spawn(argv, options),
+	scope: (environment: Record<string, string | undefined>) => readonly string[] = hostScope,
 ): void {
-	const child = spawn([process.execPath, hostScriptPath(), "--socket", socketPath], { env: environment, cwd, detached: true, stdio: ["ignore", "ignore", "ignore"] });
+	const child = spawn([...scope(environment), process.execPath, hostScriptPath(), "--socket", socketPath], { env: environment, cwd, detached: true, stdio: ["ignore", "ignore", "ignore"] });
 	child.unref();
+}
+
+/** The `systemd-run` words that run the host in a user scope of its own, before its command (issue 953). */
+export function scopeWords(systemdRun: string): string[] {
+	return [systemdRun, "--user", "--scope", "--collect", "--quiet", "-p", "OOMPolicy=continue", "--description=Timber session host", "--"];
+}
+
+/** Whether `systemd-run` could make such a scope with this environment, asked once with a program that does nothing. */
+function scopeWorks(systemdRun: string, environment: Record<string, string | undefined>): boolean {
+	try {
+		const probe = Bun.spawnSync([...scopeWords(systemdRun), "true"], { env: environment, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 3000 });
+		return probe.exitCode === 0;
+	} catch {
+		return false;
+	}
+}
+
+/** What `hostScope` found, by the environment it asked with. */
+const scopes = new Map<string, readonly string[]>();
+
+/**
+ * The words that start the host in a systemd user scope of its own, with
+ * `OOMPolicy=continue` (issue 953), or none. In the scope of the app that
+ * started it, one session's process killed for memory made systemd stop the
+ * whole scope, the host and every session with it; in its own scope with
+ * that policy, the kernel's kill ends that process alone, and a kill in a
+ * session no longer stops the app either. Asked once per environment, and
+ * only on Linux with `systemd-run` on the path and a user manager to reach;
+ * anywhere else the host starts as before.
+ */
+export function hostScope(environment: Record<string, string | undefined>, platform: NodeJS.Platform = process.platform, check: (systemdRun: string, environment: Record<string, string | undefined>) => boolean = scopeWorks): readonly string[] {
+	if (platform !== "linux") return [];
+	const key = JSON.stringify([environment.PATH ?? null, environment.XDG_RUNTIME_DIR ?? null, environment.DBUS_SESSION_BUS_ADDRESS ?? null]);
+	const known = scopes.get(key);
+	if (known !== undefined) return known;
+	const systemdRun = Bun.which("systemd-run", { PATH: environment.PATH ?? "" });
+	const words = systemdRun !== null && check(systemdRun, environment) ? scopeWords(systemdRun) : [];
+	scopes.set(key, words);
+	return words;
 }
 
 /** What a start says when a host this app does not speak to is there: newer than the app or too old, and it holds sessions to stop, or ends by itself soon. */

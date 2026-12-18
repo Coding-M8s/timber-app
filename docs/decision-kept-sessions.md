@@ -214,12 +214,17 @@ Windows can follow, each once it is tested there.
   first app tells that apart from the host dying (its socket just closes): on
   `lost` it shows a note that another Timber window took the sessions and quits
   through the normal quit path without ending or signalling them; when the host
-  dies its sessions end with the note that the host went away.
+  dies its agents found in their conversations become sleeping chips, and the
+  rest end with the note that the host went away (issue 953, see "When the
+  host dies" in docs/architecture.md).
 - **Ends itself** when it holds no session and no client is connected, and when
   it is told to stop all. A session that ended while no app was connected is
   still held, with its exit and its output, until an app has reattached and the
   person dismissed it, as an ended session stays today. A host that crashes
-  takes every kept session with it, as the app does today.
+  takes every kept session's programs with it, as the app does today; since
+  issue 953 its agents come back from sleeping chips in their conversations,
+  and on Linux the host runs in a systemd scope of its own, so one session's
+  process killed for memory no longer stops the rest.
 - **Stopping without the app.** `session-host --stop-all` connects, stops
   every session, and ends the host, for a person who will not start the app
   again.

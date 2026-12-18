@@ -36,6 +36,7 @@ import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { rebasePausedIn } from "./read-git";
 import { killProcessTree, membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
 import { type PseudoTerminal, type StartPseudoTerminal, startPseudoTerminal } from "./pseudo-terminal";
+import { subfolderIn } from "./worktree-subfolder";
 import { messageOf } from "../shared/error-message";
 import {
 	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
@@ -80,6 +81,14 @@ const CHOP_QUIET_MILLISECONDS = 300;
 
 /** What a kept session prints when its host is gone. */
 const HOST_LOST_NOTE = "\r\n\x1b[2mThe session host went away, so this session ended.\x1b[0m\r\n";
+/** Signals a person sends to end a program on purpose (Ctrl+C, hanging up, `kill`, Ctrl+\\): an agent ended by one does not come back as killed (issue 953). */
+const DELIBERATE_SIGNALS: ReadonlySet<string> = new Set(["SIGINT", "SIGHUP", "SIGTERM", "SIGQUIT"]);
+/** A typed agent's subfolder is gone (issue 953): it starts in the worktree, where its conversation may not be found. */
+function typedFolderGoneNote(subfolder: string): string {
+	return `\x1b[2mThe folder ${subfolder.replace(/[\x00-\x1f\x7f]/g, "")} this agent ran in is gone, so it started in the worktree.\x1b[0m\r\n`;
+}
+/** The same for an agent whose conversation Timber did not know, so it could not be put to sleep in it (issue 953). */
+const HOST_LOST_AGENT_NOTE = "\r\n\x1b[2mThe session host went away, so this session ended. Timber did not know the agent's conversation, so it cannot be resumed.\x1b[0m\r\n";
 /** What a kept session prints when another Timber window took the sessions over: they run on there. */
 const HOST_TAKEN_NOTE = "\r\n\x1b[2mAnother Timber window took over these sessions, which run on there. This window is closing.\x1b[0m\r\n";
 
@@ -202,6 +211,14 @@ export interface TerminalDependencies {
 	host?: HostPort | null;
 	/** Another app attached to the host and took its sessions, which run on there. Called once the note is shown; the app is then to quit without ending them. */
 	onHostTaken?: () => void;
+	/**
+	 * These sessions' programs died (issue 953): the session host went away
+	 * (`host`), or one agent was killed by a signal (`killed`). Called while
+	 * they are still listed as running. Answers the ids put to sleep instead
+	 * (see ./session-sleep.ts), which are then forgotten here as a session put
+	 * to sleep is; the others end as before. None when left out.
+	 */
+	asleepInstead?: (ids: readonly string[], cause: "host" | "killed") => ReadonlySet<string>;
 	/** Whether new terminal and agent sessions are kept running when the app quits (the keepSessions preference). Read as each session opens. False when left out. */
 	keepSessions?: () => Promise<boolean>;
 	/** The clock, for when a session started. */
@@ -422,12 +439,13 @@ export interface RunningSession {
 	workflow: string | null;
 }
 
-/** A typed agent the app started again: which agent, the row it started from, the name it was typed as, and its own conversation folder (`SavedTyped.folder`). */
+/** A typed agent the app started again: which agent, the row it started from, the name it was typed as, and its own conversation folder (`SavedTyped.folder`). `cwd` only in what a save read (`SavedTyped.cwd`). */
 export interface TypedRun {
 	program: AgentId;
 	row: string | null;
 	executable: string;
 	folder?: string;
+	cwd?: string;
 }
 
 interface Live {
@@ -796,7 +814,11 @@ export function sessionEnvironment(
  *   session is closed. The shell starts in the same step as the swap, so no
  *   typed text, and no Enter of a prompt that was waiting, reaches the wrong
  *   program. A shell that exits later stays exited, with no second shell. If
- *   the shell cannot start, the session ends as an agent's did before.
+ *   the shell cannot start, the session ends as an agent's did before. An
+ *   agent killed by a signal that the last save found in its conversation
+ *   sleeps instead, and one whose session host went away too (issue 953,
+ *   `asleepInstead`): its chip becomes a sleeping chip, to come back in
+ *   that conversation when it is opened.
  * - On Windows the pseudo terminal is the ConPTY that node-pty ships, or
  *   Windows' own through `Bun.Terminal` where node-pty cannot be loaded (see
  *   ./pseudo-terminal.ts). The shell is PowerShell (see `pickWindowsShell`).
@@ -816,7 +838,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
 		closeMilliseconds = CLOSE_MILLISECONDS, flushMilliseconds = FLUSH_MILLISECONDS, undrawnLimit = UNDRAWN_LIMIT, chopWaitMilliseconds = CHOP_WAIT_MILLISECONDS, chopQuietMilliseconds = CHOP_QUIET_MILLISECONDS,
-		now = Date.now, host = null, onHostTaken, keepSessions = async () => false,
+		now = Date.now, host = null, onHostTaken, asleepInstead = () => new Set<string>(), keepSessions = async () => false,
 		promptWaitMilliseconds = PROMPT_WAIT_MILLISECONDS, promptQuietMilliseconds = PROMPT_QUIET_MILLISECONDS, promptEnterMilliseconds = PROMPT_ENTER_MILLISECONDS, promptBusyMilliseconds = PROMPT_BUSY_MILLISECONDS,
 	} = dependencies;
 	const conversations = dependencies.conversations ?? {
@@ -1475,6 +1497,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const end = child.ended() ?? { exitCode: null, signal: null };
 			const unsent = live.prompt;
 			const notSent = unsent ? { prompt: { state: "not-sent" as const, message: promptEndedMessage(live.session.name, unsent.what), ...reviewTag(unsent.what) } } : {};
+			if (sleptWhenKilled(live, end)) return;
 			dropChop(live);
 			noteEnded(live);
 			if (await goesOnAsShell(live, child, keptChild, end, notSent)) return;
@@ -1485,6 +1508,23 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const ending = endedRecord(live);
 			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
 		});
+	}
+
+	/**
+	 * An agent the app started that was killed by a signal, by the system or a
+	 * person, sleeps in its conversation instead of going on as a shell (issue
+	 * 953), when it can come back whole. Not one stopped with the host. Answers
+	 * whether it was put to sleep, and then forgotten.
+	 */
+	function sleptWhenKilled(live: Live, end: { exitCode: number | null; signal: string | null }): boolean {
+		if (live.session.kind !== "agent" || end.signal === null || DELIBERATE_SIGNALS.has(end.signal) || stopAsked.has(live)) return false;
+		if (!asleepInstead([live.session.id], "killed").has(live.session.id)) return false;
+		forgetAsleep(live);
+		// The host still holds the ended session: it is let go, or the next launch would take it over in place of the sleeping chip.
+		if (live.kept) keptOf(live).dismiss();
+		// What the agent left that ignored the hang-up is ended after the same time a close gives it.
+		else setTimeout(() => killLeftovers(live), closeMilliseconds);
+		return true;
 	}
 
 	/** A Timber command that stays ended, such as resolving a rebase, says how it ended below its own message (issue 1004). */
@@ -1801,6 +1841,25 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		};
 	}
 
+	/**
+	 * Where a session starts: the worktree, or for an agent typed into a
+	 * Terminal chip, the subfolder it ran in (issue 953) while that is still a
+	 * folder inside the worktree. `gone` names a subfolder that is not.
+	 */
+	function startFolder(plan: OpenPlan, start: Extract<Start, { ok: true }>): { cwd: string; gone: string | null } {
+		const subfolder = plan.typedSaved?.cwd;
+		if (subfolder === undefined || start.shellInstead === true) return { cwd: plan.request.worktree, gone: null };
+		const inside = subfolderIn(plan.request.worktree, subfolder);
+		return inside === null ? { cwd: plan.request.worktree, gone: subfolder } : { cwd: inside, gone: null };
+	}
+
+	/** Say that a typed agent's subfolder is gone, so it started in the worktree, before anything it prints. */
+	function noteFolderGone(live: Live, gone: string | null): void {
+		if (gone === null) return;
+		live.pending = typedFolderGoneNote(gone) + live.pending;
+		flush(live);
+	}
+
 	/** Start the session's program, then make and keep its record. */
 	function spawn(plan: OpenPlan, start: Extract<Start, { ok: true }>, name: string, saved: { name: string | null; restored: RestoreTag | null; typed: TypedRun | null }): OpenTerminalResult {
 		const { request, folder } = plan;
@@ -1813,8 +1872,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform, plan.reviews);
 		let live: Live | undefined;
 		let started: StartedChild;
+		const place = startFolder(plan, start);
 		try {
-			started = startChild({ argv: start.argv, cwd: request.worktree, env: withChanges(baseEnvironment, start.environment, start.unset), cols, rows }, () => live);
+			started = startChild({ argv: start.argv, cwd: place.cwd, env: withChanges(baseEnvironment, start.environment, start.unset), cols, rows }, () => live);
 		} catch (error) {
 			if (statusFile !== null) folder?.remove(id);
 			return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
@@ -1822,6 +1882,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored);
 		live = liveOf(plan, start, saved, { session, child: started.child, ended: started.ended, environment: baseEnvironment, cols, rows, kept: false });
 		keep(live, plan, start.missing, start.shellInstead === true);
+		noteFolderGone(live, place.gone);
 		// Timber can print nothing while it makes its backup: the note goes now, before anything the program prints (issue 1004).
 		if (start.kind === "timber" && start.base === REBASE_RESOLVE_SESSION_NAME) {
 			live.pending = resolveStartNote(request.worktree) + live.pending;
@@ -1876,9 +1937,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			let live: Live | undefined;
 			const sink = keptSink(() => live);
 			let child: KeptTerminal;
+			const place = startFolder(plan, start);
 			try {
 				child = await port.start({
-					id, argv: start.argv, cwd: request.worktree, env: textOnly(withChanges(baseEnvironment, start.environment, start.unset)), cols, rows, session, statusFile: statusFile !== null,
+					id, argv: start.argv, cwd: place.cwd, env: textOnly(withChanges(baseEnvironment, start.environment, start.unset)), cols, rows, session, statusFile: statusFile !== null,
 				}, sink.data);
 			} catch (error) {
 				return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
@@ -1886,6 +1948,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			wire();
 			live = liveOf(plan, start, saved, { session, child, ended: watch(child, () => live), environment: baseEnvironment, cols, rows, kept: true });
 			keep(live, plan, start.missing, start.shellInstead === true);
+			noteFolderGone(live, place.gone);
 			sink.bind(child);
 			return { outcome: "opened", session: { ...session } };
 		} finally {
@@ -1942,6 +2005,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** Kept sessions are being stopped: one that ends then is not given a shell by the host that is going away. */
 	let stoppingKept = false;
+	/** Sessions a Stop all ended, or tried to: never put to sleep as killed, even when their end is heard after it returned. */
+	const stopAsked = new WeakSet<Live>();
 	let wired = false;
 	/** Listen to the host, once, when the first session is kept. With the setting off nothing ever asks it anything. */
 	function wire(): void {
@@ -1951,12 +2016,23 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		host.onLost(reason => reason === "taken" ? hostTaken() : hostLost());
 	}
 
-	/** The host went away: its sessions are gone with their programs, so they end with a note. */
+	/**
+	 * The host went away: its sessions are gone with their programs. Each
+	 * agent found in its conversation is put to sleep instead (issue 953), to
+	 * come back from its sleeping chip; the others end with a note.
+	 */
 	function hostLost(): void {
-		for (const live of sessions.values()) {
-			if (!live.kept || live.session.state.kind !== "running") continue;
+		const lost = [...sessions.values()].filter(live => live.kept && live.session.state.kind === "running");
+		const asleep = lost.length === 0 ? new Set<string>() : asleepInstead(lost.map(live => live.session.id), "host");
+		for (const live of lost) {
+			if (asleep.has(live.session.id)) {
+				forgetAsleep(live);
+				continue;
+			}
 			dropChop(live);
-			live.pending += HOST_LOST_NOTE;
+			// Its agent ended here, so a later session's search never takes its conversation.
+			noteEnded(live);
+			live.pending += live.session.kind === "agent" ? HOST_LOST_AGENT_NOTE : HOST_LOST_NOTE;
 			live.records.exited();
 			live.native = false;
 			live.statusChanged = false;
@@ -1965,6 +2041,16 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const ending = endedRecord(live);
 			changed(live, { ...ending, state: { kind: "exited", exitCode: null, signal: null }, ...recordsForWindow(live.records) });
 		}
+	}
+
+	/** Forget a session put to sleep because its program died (issue 953), as closing it would, with no process left to end. The window was told already. */
+	function forgetAsleep(live: Live): void {
+		noteEnded(live);
+		sessions.delete(live.session.id);
+		releaseStatusFile(live);
+		dropChop(live);
+		if (live.flushTimer !== null) clearTimeout(live.flushTimer);
+		changed(live, null);
 	}
 
 	/**
@@ -2162,6 +2248,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	async function stopKept(): Promise<StopKeptResult> {
 		if (host === null) return { outcome: "stopped", count: 0 };
 		stoppingKept = true;
+		for (const live of sessions.values()) if (live.kept) stopAsked.add(live);
 		try {
 			const stopped = await host.stopAll();
 			if (stopped.outcome === "failed") return stopped;

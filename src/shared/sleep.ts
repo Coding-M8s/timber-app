@@ -44,6 +44,29 @@ export type SleepOutcome =
 export interface SessionsSlept {
 	slept: SleptSession[];
 	snoozed: string | null;
+	/** Set when they were put to sleep because their programs died, not by the person or the idle timer (issue 953). */
+	lost?: SessionsLost;
+}
+
+/**
+ * Why sessions were put to sleep without being asked (issue 953): the session
+ * host went away with every session it kept (`host`), or one agent was
+ * killed by a signal (`killed`). `resumable` counts the conversations that
+ * can be resumed from their sleeping chips; `unknown`, the agents that ended
+ * with no conversation known, which ended with a note instead.
+ */
+export interface SessionsLost {
+	cause: "host" | "killed";
+	resumable: number;
+	unknown: number;
+}
+
+/** What the window says when sessions were put to sleep because their programs died (issue 953). */
+export function lostMessage(lost: SessionsLost): string {
+	const resumable = lost.resumable === 1 ? "1 conversation can be resumed from its sleeping chip" : `${lost.resumable} conversations can be resumed from their sleeping chips`;
+	if (lost.cause === "killed") return "An agent was killed, so its session ended. Its conversation can be resumed from its sleeping chip.";
+	const unknown = lost.unknown === 0 ? "" : lost.unknown === 1 ? " The conversation of 1 agent was not known, so it cannot be resumed." : ` The conversations of ${lost.unknown} agents were not known, so they cannot be resumed.`;
+	return lost.resumable === 0 ? `The session host stopped, so its sessions ended.${unknown}` : `The session host stopped, so its sessions ended. ${resumable}.${unknown}`;
 }
 
 /** Why a session cannot be put to sleep. */

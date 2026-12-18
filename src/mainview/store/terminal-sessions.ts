@@ -3,7 +3,7 @@ import { messageOf } from "../../shared/error-message";
 import type { ReportedWorktree, Worktree } from "../../shared/model";
 import type { SavedSessions } from "../../shared/saved-sessions";
 import { type SetupWait, agentStartsByItself, readEffectiveWith, setupWaitOf, waitsForSetup } from "../../shared/setup-wait";
-import type { SessionsSlept, SleepOutcome } from "../../shared/sleep";
+import { type SessionsSlept, type SleepOutcome, lostMessage } from "../../shared/sleep";
 import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
 import { requestedWorkflowAgentLabel } from "../agent-format";
 import { worktreeLabel } from "../format";
@@ -291,6 +291,8 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		// Each tab becomes its sleeping chip in its place, before the chips change, so no pane loses it.
 		host.panes.slept(slept, next);
 		host.update(next);
+		// Put to sleep because their programs died (issue 953): say what happened and what can be resumed.
+		if (slept.lost !== undefined) host.showToast(lostMessage(slept.lost), true);
 	}
 
 	/** Why sessions were not put to sleep, in the pane of their worktree, as a start that failed shows. */

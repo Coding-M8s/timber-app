@@ -48,7 +48,11 @@ export const SAVED_MISS_LIMIT = 3;
  * app would start it by its name: a wrapper such as a `claude-personal`
  * script sets it, and it comes back with the variable set to it. Left out
  * from its row's agent, whose row says the folder. An older version reads
- * none, and starts it in a new conversation or a shell.
+ * none, and starts it in a new conversation or a shell. `cwd` is the
+ * subfolder of the worktree it ran in (issue 953), relative, with `/`
+ * between its parts, left out for the worktree itself; it comes back there.
+ * An older version reads none and starts it in the worktree, where an agent
+ * that keeps conversations by folder does not find it.
  */
 export interface SavedTyped {
 	program: AgentId;
@@ -56,6 +60,7 @@ export interface SavedTyped {
 	executable: string;
 	conversation: string;
 	folder?: string;
+	cwd?: string;
 }
 
 /** The longest saved conversation folder: a full path, never a hand-edited essay. */
@@ -64,6 +69,12 @@ const TYPED_FOLDER_LIMIT = 4096;
 /** Whether a saved conversation folder can be trusted: a full path on one line. */
 function isTypedFolder(value: unknown): value is string {
 	return typeof value === "string" && value.length <= TYPED_FOLDER_LIMIT && value.trim() === value && isFullPath(value) && !/[\0\r\n]/.test(value);
+}
+
+/** Whether a saved subfolder can be trusted: relative parts joined by `/`, none empty, `.` or `..`, on one line, of a sane length. */
+export function isSubfolder(value: unknown): value is string {
+	if (typeof value !== "string" || value === "" || value.length > TYPED_FOLDER_LIMIT || /[\0\r\n\\]/.test(value)) return false;
+	return value.split("/").every(part => part !== "" && part !== "." && part !== "..");
 }
 
 /**
@@ -157,17 +168,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A name an executable was typed as: a short plain word that can never read as an option or a path. */
 const TYPED_EXECUTABLE = /^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$/;
 
+/** A typed agent's row, conversation folder, and subfolder, each left out or given, or null when they cannot be trusted together. */
+function typedPlaces(row: unknown, folder: unknown, cwd: unknown): Pick<SavedTyped, "row" | "folder" | "cwd"> | null {
+	if (!isRowName(row)) return null;
+	// A row's agent takes its row's folder: a folder beside a row is not one this app wrote.
+	if (folder !== undefined && (row !== undefined || !isTypedFolder(folder))) return null;
+	if (cwd !== undefined && !isSubfolder(cwd)) return null;
+	return { ...(row === undefined ? {} : { row }), ...(folder === undefined ? {} : { folder }), ...(cwd === undefined ? {} : { cwd }) };
+}
+
+/** Whether a saved row name is left out or one the app could have written. */
+function isRowName(row: unknown): row is string | undefined {
+	return row === undefined || (typeof row === "string" && cleanSessionName(row) === row);
+}
+
 /** A typed agent as read, or null when any part of it cannot be trusted. */
 export function readTyped(value: unknown): SavedTyped | null {
 	if (!isRecord(value)) return null;
-	const { program, row, executable, conversation, folder } = value;
+	const { program, row, executable, conversation, folder, cwd } = value;
 	const agent = AGENTS.find(candidate => candidate.id === program);
 	if (agent === undefined || agent.resume === null || !isConversationId(conversation)) return null;
 	if (typeof executable !== "string" || !TYPED_EXECUTABLE.test(executable)) return null;
-	if (row !== undefined && (typeof row !== "string" || cleanSessionName(row) !== row)) return null;
-	// A row's agent takes its row's folder: a folder beside a row is not one this app wrote.
-	if (folder !== undefined && (row !== undefined || !isTypedFolder(folder))) return null;
-	return { program: agent.id, ...(row === undefined ? {} : { row }), executable, conversation, ...(folder === undefined ? {} : { folder }) };
+	const places = typedPlaces(row, folder, cwd);
+	if (places === null) return null;
+	const { row: trustedRow, ...more } = places;
+	return { program: agent.id, ...(trustedRow === undefined ? {} : { row: trustedRow }), executable, conversation, ...more };
 }
 
 /** Whether a saved session was put to sleep (issue 533), and after how many minutes idle: idle only with asleep, in whole minutes up to a day. */
@@ -320,7 +345,7 @@ export interface LiveSession {
 	/** Set when the session runs in the session host (`RunningSession.kept`): its id there, saved so the next launch finds it. */
 	kept?: string | null;
 	/** For a terminal: the agent typed into it, when it can come back in its conversation (`conversation`), and its folder when not the app's (`SavedTyped.folder`). */
-	typed?: { program: AgentId; row: string | null; executable: string; folder?: string } | null;
+	typed?: { program: AgentId; row: string | null; executable: string; folder?: string; cwd?: string } | null;
 }
 
 /**
@@ -553,8 +578,8 @@ export function savedSessionOf(session: LiveSession): SavedSession {
 	const named = session.name === null ? {} : { name: session.name };
 	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...named };
 	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
-	const { program, row, executable, folder } = session.typed;
-	return { kind: "terminal", ...named, typed: { program, ...(row === null ? {} : { row }), executable, conversation: session.conversation, ...(row === null && folder !== undefined ? { folder } : {}) } };
+	const { program, row, executable, folder, cwd } = session.typed;
+	return { kind: "terminal", ...named, typed: { program, ...(row === null ? {} : { row }), executable, conversation: session.conversation, ...(row === null && folder !== undefined ? { folder } : {}), ...(cwd === undefined ? {} : { cwd }) } };
 }
 
 /** A session on its way into the file: its id when it runs, its saved index when it has one, and what is saved of it. */
