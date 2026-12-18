@@ -1,21 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { emptyChanges } from "../src/mainview/store/changes-read";
 import { type ChangesHost, createChangesView, discardFilesPlan, indexWritePlan, shownDiscardPlan, shownIndexCommand } from "../src/mainview/store/changes-view";
-import type { AppState, ChangesView } from "../src/mainview/store/state";
+import type { ChangesView, DiffTab } from "../src/mainview/store/state";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitResult, type CommitRequest } from "../src/shared/commit-staged";
 import type { DiscardRequest } from "../src/shared/discard-files";
-import type { FileChange, FileChangeTarget } from "../src/shared/file-changes";
+import type { FileChange, FileChangesRequest, FileChangesResult, FileChangeTarget, FileDiffRequest, FileDiffResult } from "../src/shared/file-changes";
 import type { IndexWriteRequest, IndexWriteResult } from "../src/shared/index-writes";
+import { defaultLayout } from "../src/shared/layout";
+import type { ReviewNote } from "../src/shared/review";
 
 /*
- * The Changes view module on its own: a fake engine whose writes and reads
- * answer only when a test lets them, and plain state, with no component and
- * no timers.
+ * The Changes view module on its own: a fake engine whose writes, list
+ * reads, and diff reads answer only when a test lets them, and plain state,
+ * with no store, component, or timers. A diff tab on a file shows what a
+ * read settled: it follows the file to its new entry only when the read
+ * took the write's move.
  */
 
 const REPO = "/repo";
 const W = "w";
 const OTHER = "other";
+const TAB = "tab";
 
 const change = (area: FileChange["area"], path: string, previousPath: string | null = null): FileChange =>
 	({ area, kind: previousPath === null ? "modified" : "renamed", path, previousPath, added: null, removed: null, version: "" }) as FileChange;
@@ -30,15 +35,25 @@ function gate<T>() {
 	return { promise, open };
 }
 
-type ListRead = { worktree: string; answer: ReturnType<typeof gate<readonly FileChange[] | null>> };
+const listedAs = (files: readonly FileChange[], hasCommit = true): FileChangesResult =>
+	({ outcome: "read", files: [...files], more: false, compared: "uncommitted", base: { usable: false, reason: "No base." }, hasCommit, operation: null, detached: false });
+const BINARY: FileDiffResult = { outcome: "read", file: null, diff: { kind: "binary" } };
 
-/** A fake engine and store around the module: writes wait for the test; list reads answer at once unless held. */
+type HostState = ReturnType<ChangesHost["state"]>;
+
+/** A fake engine and store around the module: writes wait for the test; list and diff reads answer at once unless held. */
 function setup(files: readonly FileChange[], options: { hasCommit?: boolean; filter?: string } = {}) {
-	const state: Pick<AppState, "changes" | "commitRuns" | "changeFilters" | "repositories"> = {
-		changes: { ...emptyChanges(REPO, W), files, compared: "uncommitted", hasCommit: options.hasCommit ?? true },
+	const hasCommit = options.hasCommit ?? true;
+	const state: HostState = {
+		changes: { ...emptyChanges(REPO, W), files, compared: "uncommitted", hasCommit },
 		commitRuns: {},
 		changeFilters: options.filter === undefined ? {} : { [W]: options.filter },
-		repositories: [{ path: REPO, worktrees: [{ id: W, path: "/repo/w" }, { id: OTHER, path: "/repo/other" }] }] as unknown as AppState["repositories"],
+		repositories: [{ path: REPO, worktrees: [{ id: W, path: "/repo/w" }, { id: OTHER, path: "/repo/other" }] }] as unknown as HostState["repositories"],
+		layout: { ...defaultLayout(), uncommittedChanges: [W, OTHER] },
+		diffs: {},
+		shownDocs: {},
+		viewed: {},
+		reviews: {},
 	};
 	const sent: { kind: string; request: IndexWriteRequest | DiscardRequest | CommitRequest }[] = [];
 	const writes: ReturnType<typeof gate<unknown>>[] = [];
@@ -50,13 +65,32 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 	};
 	// What the disk lists now: a read answers with it.
 	let disk = files;
-	let hold = false;
-	let reread = true;
-	const held: ListRead[] = [];
-	const settled: { worktree: string; moved: readonly string[] }[] = [];
+	let holdLists = false;
+	let holdDiffs = false;
+	const lists: FileChangesRequest[] = [];
+	const heldLists: ReturnType<typeof gate<FileChangesResult>>[] = [];
+	const diffReads: FileDiffRequest[] = [];
+	const heldDiffs: ReturnType<typeof gate<FileDiffResult>>[] = [];
+	const tracked: string[] = [];
+	const closed: string[] = [];
 	let updates = 0;
 	const host: ChangesHost = {
 		engine: {
+			readFileChanges: request => {
+				lists.push(request);
+				if (!holdLists) return Promise.resolve(listedAs(disk, hasCommit));
+				const answer = gate<FileChangesResult>();
+				heldLists.push(answer);
+				return answer.promise;
+			},
+			readFileDiff: request => {
+				diffReads.push(request);
+				if (!holdDiffs) return Promise.resolve(BINARY);
+				const answer = gate<FileDiffResult>();
+				heldDiffs.push(answer);
+				return answer.promise;
+			},
+			readWorktreeFile: () => Promise.reject(new Error("not read")),
 			stageFiles: write("stage"),
 			unstageFiles: write("unstage"),
 			discardFiles: write("discard"),
@@ -67,46 +101,54 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 			updates += 1;
 			Object.assign(state, patch);
 		},
-		readAgain: (_repository, worktreeId) => (reread ? readList(worktreeId) : Promise.resolve()),
+		// Operations are the store's: this one only records them, and never updates.
+		track: async (operation, task) => {
+			tracked.push(operation.kind);
+			await task();
+		},
+		visibleTabs: () => [],
+		closedDocs: ids => {
+			closed.push(...ids);
+			return {};
+		},
 		unheard: what => `No answer about ${what}.`,
 	};
 	const module = createChangesView(host);
-
-	/** One read of the list as the store does it: a failed read (null) settles nothing. */
-	async function readList(worktreeId: string, answer?: ReturnType<typeof gate<readonly FileChange[] | null>>): Promise<void> {
-		const read = module.startListRead(worktreeId);
-		let listed: readonly FileChange[] | null;
-		if (answer) listed = await answer.promise;
-		else if (hold) {
-			const waiting = gate<readonly FileChange[] | null>();
-			held.push({ worktree: worktreeId, answer: waiting });
-			listed = await waiting.promise;
-		} else listed = disk;
-		if (!read.current() || listed === null) return;
-		const { moved, settledWrites } = read.settle(listed);
-		settled.push({ worktree: worktreeId, moved });
-		state.changes = { ...state.changes!, files: listed, settledWrites };
-	}
 
 	return {
 		state,
 		module,
 		sent,
-		settled,
-		readList,
-		held,
+		lists,
+		heldLists,
+		diffReads,
+		heldDiffs,
+		tracked,
+		closed,
 		updates: () => updates,
+		/** A read the file watch starts: it follows a reload the person did not ask for. */
+		watch: (worktreeId = W) => module.read(REPO, worktreeId, { follows: true }),
 		/** Answer the oldest write still waiting. */
 		answerWrite: (result: unknown) => writes.shift()!.open(result),
 		setDisk: (next: readonly FileChange[]) => {
 			disk = next;
 		},
-		holdReads: (on: boolean) => {
-			hold = on;
+		holdLists: (on: boolean) => {
+			holdLists = on;
 		},
-		/** Whether the write's own read of the list runs, as it does unless the worktree left the list. */
-		rereads: (on: boolean) => {
-			reread = on;
+		holdDiffs: (on: boolean) => {
+			holdDiffs = on;
+		},
+		/** Open a diff tab on `file`, shown in its worktree. */
+		tabOn: (file: FileChangeTarget, id = TAB, worktree = W) => {
+			state.diffs = { ...state.diffs, [id]: { id, worktree, file: target(file), preview: false } };
+			state.shownDocs = { ...state.shownDocs, [worktree]: id };
+		},
+		/** The file of a diff tab, or null once it closed. */
+		tabFile: (id = TAB): DiffTab["file"] | null => state.diffs[id]?.file ?? null,
+		/** Take the worktree out of the list, as when it is removed, or back in. */
+		listed: (on: boolean) => {
+			state.repositories = [{ path: REPO, worktrees: on ? [{ id: W, path: "/repo/w" }, { id: OTHER, path: "/repo/other" }] : [{ id: OTHER, path: "/repo/other" }] }] as unknown as HostState["repositories"];
 		},
 	};
 }
@@ -116,23 +158,200 @@ const tick = async () => {
 };
 const WRITTEN: IndexWriteResult = { outcome: "written", command: "git add -- a.ts" };
 
-describe("the latest read wins", () => {
-	test("a read of the list is no longer current once a newer one starts, or once the view shows another worktree", () => {
-		const { module, state } = setup([]);
-		const first = module.startListRead(W);
-		const second = module.startListRead(W);
-		expect(first.current()).toBe(false);
-		expect(second.current()).toBe(true);
-		state.changes = emptyChanges(REPO, OTHER);
-		expect(second.current()).toBe(false);
+describe("reading the list", () => {
+	const a = change("unstaged", "a.ts");
+	const b = change("unstaged", "b.ts");
+
+	test("an older answer that comes after a newer one changes nothing", async () => {
+		const t = setup([]);
+		t.holdLists(true);
+		const first = t.module.read(REPO, W);
+		const second = t.module.read(REPO, W);
+		t.heldLists[1]!.open(listedAs([b]));
+		await second;
+		t.heldLists[0]!.open(listedAs([a]));
+		await first;
+		expect(t.state.changes!.files).toEqual([b]);
 	});
 
-	test("a read of a diff is no longer current once a newer one starts", () => {
-		const { module } = setup([]);
-		const first = module.startDiffRead();
-		const second = module.startDiffRead();
-		expect(first()).toBe(false);
-		expect(second()).toBe(true);
+	test("another worktree starts afresh, and a late answer for the first one changes nothing", async () => {
+		const t = setup([a]);
+		t.holdLists(true);
+		const first = t.module.read(REPO, W);
+		const other = t.module.read(REPO, OTHER);
+		expect(t.state.changes).toMatchObject({ worktree: OTHER, files: null, selected: null });
+		t.heldLists[0]!.open(listedAs([b]));
+		await first;
+		expect(t.state.changes).toMatchObject({ worktree: OTHER, files: null });
+		t.heldLists[1]!.open(listedAs([]));
+		await other;
+		expect(t.state.changes).toMatchObject({ worktree: OTHER, files: [] });
+	});
+
+	test("a worktree no longer listed is not read", async () => {
+		const t = setup([a]);
+		t.listed(false);
+		await t.module.read(REPO, W);
+		expect(t.lists).toEqual([]);
+	});
+
+	test("a failed read keeps the last good list beside the reason, until a read works", async () => {
+		const t = setup([a]);
+		t.holdLists(true);
+		const failing = t.module.read(REPO, W);
+		t.heldLists[0]!.open({ outcome: "failed", message: "Git is busy" });
+		await failing;
+		expect(t.state.changes).toMatchObject({ problem: "Git is busy", files: [a] });
+		t.holdLists(false);
+		await t.module.read(REPO, W);
+		expect(t.state.changes!.problem).toBeNull();
+	});
+
+	test("the same answer again makes no update, so nothing is drawn again", async () => {
+		const t = setup([a, b]);
+		await t.watch();
+		const before = t.updates();
+		await t.watch();
+		expect(t.updates()).toBe(before);
+	});
+
+	test("a read the file watch started is not an operation; the person's own reads are", async () => {
+		const t = setup([a]);
+		await t.watch();
+		expect(t.tracked).toEqual([]);
+		await t.module.read(REPO, W);
+		expect(t.tracked).toEqual(["read-changes"]);
+		// After the person's own reload, the read that follows it shows too, once.
+		t.module.askedFor(REPO);
+		await t.watch();
+		await t.watch();
+		expect(t.tracked).toEqual(["read-changes", "read-changes"]);
+	});
+
+	test("asks for the comparison chosen for the worktree", async () => {
+		const t = setup([a]);
+		t.state.layout = { ...t.state.layout, uncommittedChanges: [] };
+		await t.module.read(REPO, W);
+		expect(t.lists.map(request => [request.worktree, request.compare])).toEqual([["/repo/w", "base"]]);
+	});
+
+	test("a diff tab follows its file, closes once the file is no longer listed, and only its diff is read", async () => {
+		const t = setup([a, b]);
+		t.tabOn(b);
+		await t.module.read(REPO, W);
+		expect(t.state.changes!.selected).toEqual(target(b));
+		expect(t.diffReads.map(request => request.file.path)).toEqual(["b.ts"]);
+		expect(t.state.changes!.diff).toEqual(BINARY);
+		expect(t.tracked).toEqual(["read-changes", "read-diff"]);
+		t.setDisk([a]);
+		await t.module.read(REPO, W);
+		expect(t.tabFile()).toBeNull();
+		expect(t.closed).toEqual([TAB]);
+		expect(t.state.changes).toMatchObject({ selected: null, diff: null });
+	});
+
+	test("a viewed file whose version changed is no longer viewed", async () => {
+		const t = setup([a, b]);
+		t.state.viewed = { [W]: { [`uncommitted\0unstaged\0a.ts\0`]: "", [`uncommitted\0unstaged\0b.ts\0`]: "" } };
+		t.setDisk([{ ...a, version: "new" }, b]);
+		await t.module.read(REPO, W);
+		expect(Object.keys(t.state.viewed[W]!)).toEqual([`uncommitted\0unstaged\0b.ts\0`]);
+	});
+
+	test("reading afresh empties the list first and keeps the writes settled", async () => {
+		const t = setup([a]);
+		t.state.changes = { ...t.state.changes!, settledWrites: 3 };
+		t.holdLists(true);
+		const reading = t.module.readAfresh(REPO, W, { shownDocs: {} });
+		expect(t.state.changes).toMatchObject({ files: null, compared: null, selected: null, settledWrites: 3 });
+		t.heldLists[0]!.open(listedAs([a]));
+		await reading;
+		expect(t.state.changes).toMatchObject({ files: [a], settledWrites: 3 });
+		// Nothing for a worktree the view does not show.
+		await t.module.readAfresh(REPO, OTHER);
+		expect(t.lists.length).toBe(1);
+	});
+});
+
+describe("reading a diff", () => {
+	const a = change("unstaged", "a.ts");
+	const b = change("unstaged", "b.ts");
+
+	test("an older diff that answers after a newer one, or once another worktree shows, changes nothing", async () => {
+		const t = setup([a, b]);
+		t.holdDiffs(true);
+		const first = t.module.selectFile(a);
+		const second = t.module.selectFile(b);
+		t.heldDiffs[1]!.open(BINARY);
+		await second;
+		t.heldDiffs[0]!.open({ outcome: "failed", message: "old" });
+		await first;
+		expect(t.state.changes).toMatchObject({ selected: target(b), diff: BINARY });
+		const late = t.module.selectFile(a);
+		t.state.changes = emptyChanges(REPO, OTHER);
+		t.heldDiffs[2]!.open(BINARY);
+		await late;
+		expect(t.state.changes).toMatchObject({ worktree: OTHER, diff: null });
+	});
+
+	test("the file selected with its diff is not read again; null drops the selection, each in one update", async () => {
+		const t = setup([a]);
+		await t.module.selectFile(a);
+		const before = t.updates();
+		await t.module.selectFile(a, { shownDocs: { [W]: TAB } });
+		expect(t.diffReads.length).toBe(1);
+		expect(t.updates()).toBe(before + 1);
+		expect(t.state.shownDocs).toEqual({ [W]: TAB });
+		await t.module.selectFile(null, { shownDocs: {} });
+		expect(t.updates()).toBe(before + 2);
+		expect(t.state.changes).toMatchObject({ selected: null, diff: null, unchanged: null });
+		expect(t.state.shownDocs).toEqual({});
+	});
+
+	test("a diff read again marks a note outdated whose lines changed, even when another diff shows by then", async () => {
+		// A deleted file has nothing on disk to read beside its diff, so the diff alone judges its notes.
+		const gone = { ...change("unstaged", "gone.ts"), kind: "deleted" } as FileChange;
+		const t = setup([gone, b]);
+		const note = { id: "n", comparison: "uncommitted", file: target(gone), lines: [{ kind: "removed", oldLine: 3, newLine: null, text: "x" }], text: "Why?", outdated: false } as unknown as ReviewNote;
+		t.state.reviews = { [W]: [note] };
+		t.holdDiffs(true);
+		const first = t.module.selectFile(gone);
+		const second = t.module.selectFile(b);
+		t.heldDiffs[0]!.open({ outcome: "read", file: gone, diff: { kind: "text", sections: [] } } as unknown as FileDiffResult);
+		await first;
+		expect(t.state.reviews[W]![0]!.outdated).toBe(true);
+		t.heldDiffs[1]!.open(BINARY);
+		await second;
+	});
+});
+
+describe("checking notes for a review", () => {
+	const gone = { ...change("unstaged", "gone.ts"), kind: "deleted" } as FileChange;
+	const note = (comparison: string) => ({ id: comparison, comparison, file: target(gone), lines: [{ kind: "removed", oldLine: 3, newLine: null, text: "x" }], text: "Why?", outdated: false }) as unknown as ReviewNote;
+	const TEXT = { outcome: "read", file: gone, diff: { kind: "text", sections: [] } } as unknown as FileDiffResult;
+
+	test("reads the noted file's diff in the note's comparison and marks the note outdated", async () => {
+		const t = setup([gone]);
+		t.state.reviews = { [W]: [note("uncommitted"), note("base")] };
+		t.holdDiffs(true);
+		const checking = t.module.checkNotes(REPO, W, "base", gone);
+		t.heldDiffs[0]!.open(TEXT);
+		await checking;
+		expect(t.diffReads.map(request => [request.worktree, request.compare, request.file.path])).toEqual([["/repo/w", "base", "gone.ts"]]);
+		expect(t.state.reviews[W]!.map(each => each.outdated)).toEqual([false, true]);
+	});
+
+	test("a diff that cannot judge the note leaves it as it was, and an unlisted worktree reads nothing", async () => {
+		const t = setup([gone]);
+		t.state.reviews = { [W]: [note("uncommitted")] };
+		t.holdDiffs(true);
+		const checking = t.module.checkNotes(REPO, W, "uncommitted", gone);
+		t.heldDiffs[0]!.open({ outcome: "failed", message: "no" });
+		await checking;
+		expect(t.state.reviews[W]![0]!.outdated).toBe(false);
+		t.listed(false);
+		await t.module.checkNotes(REPO, W, "uncommitted", gone);
+		expect(t.diffReads.length).toBe(1);
 	});
 });
 
@@ -143,93 +362,113 @@ describe("a write settles at the first read of the list that starts after it end
 
 	test("a read that starts and answers during the write moves nothing; the write's own read moves the file and the keyboard", async () => {
 		const t = setup([a, b]);
+		t.tabOn(a);
 		const writing = t.module.writeIndex("stage", [a]);
 		expect(t.state.changes!.writing).toBe(true);
 		// The watcher reads while Git still runs.
-		await t.readList(W);
-		expect(t.settled).toEqual([{ worktree: W, moved: [] }]);
+		await t.watch();
+		expect(t.tabFile()).toEqual(target(a));
 		expect(t.state.changes!.settledWrites).toBe(0);
 		t.setDisk([stagedA, b]);
 		t.answerWrite(WRITTEN);
 		expect(await writing).toEqual(WRITTEN);
-		expect(t.settled[1]).toEqual({ worktree: W, moved: ["a.ts"] });
+		expect(t.tabFile()).toEqual(target(stagedA));
+		expect(t.state.changes!.selected).toEqual(target(stagedA));
 		expect(t.state.changes!.settledWrites).toBe(1);
 		expect(t.state.changes!.writing).toBe(false);
 		expect(t.module.takeKeyboard()).toEqual(target(stagedA));
 		expect(t.module.takeKeyboard()).toBeNull();
+		// The write's own read is the person's: it shows.
+		expect(t.tracked.filter(kind => kind === "read-changes")).toEqual(["read-changes"]);
 		// A later read with nothing written moves nothing.
-		await t.readList(W);
-		expect(t.settled[2]).toEqual({ worktree: W, moved: [] });
+		await t.watch();
 		expect(t.state.changes!.settledWrites).toBe(1);
 	});
 
 	test("a647bb2: a read that started during the write and answers after it does not take the move; the watcher's read after the write does", async () => {
 		const t = setup([a, b]);
+		t.tabOn(a);
+		t.holdLists(true);
 		const writing = t.module.writeIndex("stage", [a]);
 		// The watcher starts a read during the write; it answers late, with the list as it was.
-		const early = gate<readonly FileChange[] | null>();
-		const during = t.readList(W, early);
-		t.setDisk([stagedA, b]);
-		// The write's own read is held, and the watcher reads again after the write ended and wins.
-		t.holdReads(true);
+		const during = t.watch();
 		t.answerWrite(WRITTEN);
 		await tick();
-		expect(t.held.length).toBe(1);
-		const watcherAfter = gate<readonly FileChange[] | null>();
-		const after = t.readList(W, watcherAfter);
-		early.open([a, b]);
+		// The write's own read is held, and the watcher reads again after the write ended and wins.
+		expect(t.heldLists.length).toBe(2);
+		const after = t.watch();
+		t.heldLists[0]!.open(listedAs([a, b]));
 		await during;
-		expect(t.settled).toEqual([]);
-		watcherAfter.open([stagedA, b]);
+		expect(t.state.changes!.settledWrites).toBe(0);
+		expect(t.tabFile()).toEqual(target(a));
+		t.heldLists[2]!.open(listedAs([stagedA, b]));
 		await after;
-		expect(t.settled).toEqual([{ worktree: W, moved: ["a.ts"] }]);
+		expect(t.state.changes!.settledWrites).toBe(1);
+		expect(t.tabFile()).toEqual(target(stagedA));
 		expect(t.module.takeKeyboard()).toEqual(target(stagedA));
 		// The write's own read answers last: no longer current, it changes nothing.
-		t.held[0]!.answer.open([stagedA, b]);
+		t.heldLists[1]!.open(listedAs([stagedA, b]));
 		await writing;
-		expect(t.settled.length).toBe(1);
 		expect(t.state.changes!.settledWrites).toBe(1);
+		expect(t.tabFile()).toEqual(target(stagedA));
 	});
 
 	test("a read that started before the write ended takes no move, even when no read after it replaced it", async () => {
 		const t = setup([a, b]);
-		t.rereads(false);
+		t.tabOn(a);
+		t.holdLists(true);
 		const writing = t.module.writeIndex("stage", [a]);
-		const early = gate<readonly FileChange[] | null>();
-		const during = t.readList(W, early);
+		const during = t.watch();
+		// The worktree leaves the list, so the write's own read does not run.
+		t.listed(false);
 		t.answerWrite(WRITTEN);
 		await writing;
-		early.open([a, b]);
+		expect(t.heldLists.length).toBe(1);
+		t.heldLists[0]!.open(listedAs([stagedA, b]));
 		await during;
-		expect(t.settled).toEqual([{ worktree: W, moved: [] }]);
+		expect(t.state.changes!.settledWrites).toBe(0);
+		expect(t.tabFile()).toBeNull();
 		expect(t.module.takeKeyboard()).toBeNull();
+		t.listed(true);
+		t.holdLists(false);
+		t.tabOn(a);
 		t.setDisk([stagedA, b]);
-		await t.readList(W);
-		expect(t.settled[1]).toEqual({ worktree: W, moved: ["a.ts"] });
+		await t.watch();
+		expect(t.state.changes!.settledWrites).toBe(1);
+		expect(t.tabFile()).toEqual(target(stagedA));
 	});
 
 	test("a failed read after the write leaves the move for the next read", async () => {
 		const t = setup([a, b]);
-		t.holdReads(true);
+		t.tabOn(a);
+		t.holdLists(true);
 		const writing = t.module.writeIndex("stage", [a]);
 		t.answerWrite(WRITTEN);
 		await tick();
-		t.held[0]!.answer.open(null);
+		t.heldLists[0]!.open({ outcome: "failed", message: "Git is busy" });
 		await writing;
-		expect(t.settled).toEqual([]);
-		t.holdReads(false);
+		expect(t.state.changes!.settledWrites).toBe(0);
+		expect(t.tabFile()).toEqual(target(a));
+		t.holdLists(false);
 		t.setDisk([stagedA, b]);
-		await t.readList(W);
-		expect(t.settled).toEqual([{ worktree: W, moved: ["a.ts"] }]);
+		await t.watch();
+		expect(t.state.changes!.settledWrites).toBe(1);
+		expect(t.tabFile()).toEqual(target(stagedA));
 	});
 
 	test("unstaging a rename moves its old path too", async () => {
 		const renamed = change("staged", "new.ts", "old.ts");
 		const t = setup([renamed]);
+		t.tabOn(renamed);
+		// A tab on the old path, of another group, follows it as well.
+		t.tabOn(change("staged", "old.ts"), "old");
+		t.state.shownDocs = { [W]: TAB };
 		const writing = t.module.writeIndex("unstage", [renamed]);
+		t.setDisk([change("unstaged", "old.ts"), change("untracked", "new.ts")]);
 		t.answerWrite(WRITTEN);
 		await writing;
-		expect(t.settled[0]!.moved).toEqual(["new.ts", "old.ts"]);
+		expect(t.tabFile()).toEqual(target(change("untracked", "new.ts")));
+		expect(t.tabFile("old")).toEqual(target(change("unstaged", "old.ts")));
 	});
 
 	test("a write Git failed still settles, says why, and the keyboard returns to the file", async () => {
@@ -256,20 +495,23 @@ describe("a write settles at the first read of the list that starts after it end
 
 	test("the keyboard follows only in the worktree of the write; its files still move on return", async () => {
 		const t = setup([a, b]);
-		t.holdReads(true);
+		t.holdLists(true);
 		const writing = t.module.writeIndex("stage", [a]);
-		t.state.changes = emptyChanges(REPO, OTHER);
 		t.answerWrite(WRITTEN);
 		await tick();
-		// The write's own read is for its worktree, which no longer shows.
-		t.held[0]!.answer.open([stagedA, b]);
+		// Another worktree shows while the write's own read is on its way, which then changes nothing.
+		const other = t.module.read(REPO, OTHER);
+		t.heldLists[0]!.open(listedAs([stagedA, b]));
 		await writing;
-		t.holdReads(false);
-		await t.readList(OTHER);
-		t.state.changes = { ...emptyChanges(REPO, W), files: [a, b], compared: "uncommitted" };
+		t.heldLists[1]!.open(listedAs([]));
+		await other;
+		expect(t.state.changes).toMatchObject({ worktree: OTHER, files: [] });
+		t.holdLists(false);
+		t.tabOn(a);
 		t.setDisk([stagedA, b]);
-		await t.readList(W);
-		expect(t.settled.at(-1)).toEqual({ worktree: W, moved: ["a.ts"] });
+		await t.module.read(REPO, W);
+		expect(t.state.changes!.settledWrites).toBe(1);
+		expect(t.tabFile()).toEqual(target(stagedA));
 		expect(t.module.takeKeyboard()).toBeNull();
 	});
 
@@ -279,7 +521,8 @@ describe("a write settles at the first read of the list that starts after it end
 		t.setDisk([stagedA, b]);
 		t.answerWrite(WRITTEN);
 		await writing;
-		t.module.startListRead(OTHER);
+		await t.module.read(REPO, OTHER);
+		await t.module.read(REPO, W);
 		expect(t.module.takeKeyboard()).toBeNull();
 	});
 
@@ -289,12 +532,12 @@ describe("a write settles at the first read of the list that starts after it end
 		t.setDisk([stagedA, b]);
 		t.answerWrite(WRITTEN);
 		await first;
-		t.holdReads(true);
+		t.holdLists(true);
 		const second = t.module.writeIndex("stage", [b]);
 		t.answerWrite(WRITTEN);
 		await tick();
 		expect(t.module.takeKeyboard()).toBeNull();
-		t.held[0]!.answer.open([stagedA, change("staged", "b.ts")]);
+		t.heldLists[0]!.open(listedAs([stagedA, change("staged", "b.ts")]));
 		await second;
 		expect(t.module.takeKeyboard()).toEqual(target(change("staged", "b.ts")));
 	});
@@ -429,7 +672,8 @@ describe("committing through the same path", () => {
 		t.answerWrite(COMMITTED);
 		expect(await committing).toEqual(COMMITTED);
 		expect(order).toEqual(["ended committed", "reload"]);
-		expect(t.settled).toEqual([{ worktree: W, moved: [] }]);
+		expect(t.lists.length).toBe(1);
+		expect(t.state.changes!.files).toEqual([]);
 		expect(t.state.changes!.settledWrites).toBe(0);
 		expect(t.module.takeKeyboard()).toBeNull();
 	});
@@ -444,6 +688,6 @@ describe("committing through the same path", () => {
 		t.answerWrite(Promise.reject(new Error("gone")));
 		expect(await committing).toEqual({ outcome: "failed", command: COMMIT_COMMAND_LINE, message: "No answer about the commit." });
 		expect(reloaded).toBe(1);
-		expect(t.settled).toEqual([]);
+		expect(t.lists).toEqual([]);
 	});
 });

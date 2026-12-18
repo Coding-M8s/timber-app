@@ -2,7 +2,7 @@ import { type FileChange, type FileChangeTarget, type FileDiff, type FileDiffRes
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import { fileLines, fillUnchanged, linesMatchDiff } from "../diff-unchanged";
 
-/** A file's diff, the unchanged lines of its new side, and the diff its notes are judged against (see `readJudgedDiff` in ./store.ts). */
+/** A file's diff, the unchanged lines of its new side, and the diff its notes are judged against (see `readJudgedDiff` in ./changes-view.ts). */
 export interface JudgedDiff {
 	answer: FileDiffResult;
 	unchanged: readonly string[] | null;
