@@ -95,16 +95,22 @@ function NotifyRow({ status, onNotify }: Pick<PhoneSectionViewProps, "status" | 
 	);
 }
 
-/** What phones may do once it is allowed here: each its own switch, which needs Let phones connect. */
-function PermissionRow({ status, onPermission }: Pick<PhoneSectionViewProps, "status" | "onPermission">) {
-	const conflictsId = useId();
+/** Each permission's label and what it lets a paired phone do, in the order Settings lists them. */
+const PERMISSION_ROWS: readonly { permission: PhonePermission; label: string; copy: string }[] = [
+	{ permission: "conflicts", label: "Let phones resolve merge conflicts", copy: "A paired phone can keep one side of a conflicted file, then continue or abort the merge or rebase." },
+	{ permission: "edit", label: "Let phones edit files", copy: "A paired phone can change and save any text file of a listed worktree, ignored files such as .env included, but not Git's own files under .git." },
+];
+
+/** One thing phones may do once it is allowed here: its own switch, which needs Let phones connect. */
+function PermissionRow({ status, onPermission, row }: Pick<PhoneSectionViewProps, "status" | "onPermission"> & { row: typeof PERMISSION_ROWS[number] }) {
+	const permissionId = useId();
 	return (
 		<div className="phone-switch">
-			<label className="phone-switch-label" htmlFor={conflictsId}>
-				<input id={conflictsId} type="checkbox" className="phone-checkbox" checked={status.permissions.conflicts} disabled={!status.enabled} onChange={event => onPermission("conflicts", event.currentTarget.checked)} />
-				<span>Let phones resolve merge conflicts</span>
+			<label className="phone-switch-label" htmlFor={permissionId}>
+				<input id={permissionId} type="checkbox" className="phone-checkbox" checked={status.permissions[row.permission]} disabled={!status.enabled} onChange={event => onPermission(row.permission, event.currentTarget.checked)} />
+				<span>{row.label}</span>
 			</label>
-			<p className="phone-copy">A paired phone can keep one side of a conflicted file, then continue or abort the merge or rebase.</p>
+			<p className="phone-copy">{row.copy}</p>
 		</div>
 	);
 }
@@ -194,7 +200,7 @@ export function PhoneSectionView({ status, offer, phones, now, problem, note = n
 			</header>
 			<SwitchRow status={status} onToggle={onToggle} />
 			<NotifyRow status={status} onNotify={onNotify} />
-			<PermissionRow status={status} onPermission={onPermission} />
+			{PERMISSION_ROWS.map(row => <PermissionRow key={row.permission} status={status} onPermission={onPermission} row={row} />)}
 			<Problems status={status} problem={problem} note={note} />
 			{status.running && <PairPanel status={status} offer={offer} useWifi={useWifi} onSwitchLink={onSwitchLink} onCopyLink={onCopyLink} onNewCode={onNewCode} />}
 			<PairedPhones phones={phones} now={now} onRevoke={onRevoke} onTest={onTest} />
@@ -202,7 +208,7 @@ export function PhoneSectionView({ status, offer, phones, now, problem, note = n
 	);
 }
 
-const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false } };
+const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 

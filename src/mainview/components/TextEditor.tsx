@@ -1,7 +1,7 @@
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { blockComment, copyLineDown, copyLineUp, defaultKeymap, deleteLine, history, historyKeymap, indentWithTab, lineComment, moveLineDown, moveLineUp, toggleBlockComment } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
-import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, gotoLine, search, searchKeymap, searchPanelOpen, selectNextOccurrence, selectSelectionMatches, setSearchQuery } from "@codemirror/search";
+import { closeSearchPanel, findNext, findPrevious, getSearchQuery, gotoLine, search, searchKeymap, searchPanelOpen, selectNextOccurrence, selectSelectionMatches, setSearchQuery } from "@codemirror/search";
 import { Annotation, Compartment, EditorState, type Extension, StateEffect, Text, Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, type KeyBinding, type ViewUpdate, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -12,7 +12,8 @@ import { useStore } from "../store/react";
 import { LineBlame } from "./LineBlame";
 import type { AppStore } from "../store/store";
 import type { FilePlace } from "../store/state";
-import { type FileEditMemory, MAX_MATCHES, caretAfterReload, changeBetween, describeCaret, describeLineCount, describeMatches, indentUnitOf, placeOffset } from "../text-editor-format";
+import { type FileEditMemory, caretAfterReload, changeBetween, describeCaret, describeLineCount, describeMatches, indentUnitOf, placeOffset } from "../text-editor-format";
+import { countMatches, searchFor } from "../text-editor-search";
 import { type FindFieldKey, findFieldKey, loadedSupport, reloadApplies, updateShows } from "./text-editor-parts";
 import { type NavigationSetup, navigationClicks, navigationKeys } from "./text-editor-navigation";
 
@@ -47,24 +48,6 @@ const withoutWindowShift = (binding: KeyBinding): KeyBinding => {
 export const editorKeys = (bindings: readonly KeyBinding[]) => bindings
 	.filter(binding => !LEFT_OUT.has(binding.run) && !isWindowKey(binding.key) && !isWindowKey(binding.mac))
 	.map(withoutWindowShift);
-
-/** The search: the text as typed (no patterns), matching case only when asked. */
-const searchFor = (text: string, caseSensitive: boolean) => new SearchQuery({ search: text, caseSensitive, literal: true });
-
-/** How many matches the query has, up to `MAX_MATCHES`, and which one is selected (-1 for none). */
-export function countMatches(state: EditorState): { count: number; current: number } {
-	const query = getSearchQuery(state);
-	if (!query.valid) return { count: 0, current: -1 };
-	const { from, to } = state.selection.main;
-	let count = 0;
-	let current = -1;
-	const cursor = query.getCursor(state);
-	for (let next = cursor.next(); !next.done && count < MAX_MATCHES; next = cursor.next()) {
-		if (next.value.from === from && next.value.to === to) current = count;
-		count++;
-	}
-	return { count, current };
-}
 
 /** Marks the change that shows the file as it is on disk now, which gives the store nothing. */
 const fromDisk = Annotation.define<boolean>();

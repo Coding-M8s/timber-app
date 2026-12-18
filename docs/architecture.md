@@ -13023,6 +13023,22 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   kept in `phone.json`, not in the preferences, and set with
   `Engine.setPhonePermission`. `readPermissions` and the broadcast
   `permissionsChanged` tell the page what to offer.
+- **Saving a file from a phone (issue 823).** The second permission, `edit`,
+  is carried by `startFileSave`, `fileSavePart`, and `finishFileSave`, which
+  the bridge answers itself through `PhoneFileSaves`
+  (`src/bun/phone-file-saves.ts`): a save crosses in parts, is held in memory
+  for its socket only, and is written by `WorktreeFiles.writeIf`
+  (`src/bun/worktree-files.ts`, the window's own write and its rules). Its
+  refusal check asks again, with nothing awaited between it and the write, that
+  `edit` is allowed, that the phone is still on its live connection, and that
+  the file holds the text the edit started from (by its digest). No event is
+  added for a save: the main process calls `refreshPolicy.changed` for the
+  repository, as for an edit the window makes, and a desktop tab that shows
+  the file hears it through the watch of the shown files (issue 923). The
+  page asks for the open file's stamp every `FILE_LOOK_MS` (2.5 s,
+  `src/phone/use-open-file.ts`) to follow the disk; its unsaved edits are
+  kept in localStorage (`src/phone/file-drafts.ts`). See
+  [docs/phone.md](phone.md#issue-823-editing-a-file).
 - **Actions (issue 455, placed by issues 807 and 950).** The Sessions tab's
   plus opens the start sheet (`StartSheets` in
   `src/phone/screens/StartSheet.tsx`, rows from `startRows` and `setupRow`):

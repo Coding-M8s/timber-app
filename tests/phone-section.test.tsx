@@ -5,8 +5,8 @@ import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../src/mainview/sh
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
-const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false } };
-const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false } };
+const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } };
+const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } };
 const OFFER = { link: "http://192.168.1.24:7420/#offer", wifiLink: "http://192.168.1.24:7420/#offer", code: "7K3Q-M9XD", expiresAt: NOW + 600_000 };
 const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
 const SECURE_OFFER = { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" };
@@ -130,7 +130,7 @@ describe("Settings, Phone", () => {
 		}
 		expect(off.indexOf(line)).toBeGreaterThan(off.indexOf(labels[2]!));
 		expect(off.split(line)).toHaveLength(2);
-		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(4);
+		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(5);
 		const checked = (markup: string) => labels.filter(label => markup.includes(`checked=""/><span>${label}</span>`));
 		expect(checked(view({ status: { ...ON, notifyDone: true } }))).toEqual([labels[1]!]);
 		expect(checked(view({ status: { ...ON, notifyBell: true } }))).toEqual([labels[2]!]);
@@ -143,7 +143,17 @@ describe("Settings, Phone", () => {
 		const box = (markup: string) => /<input[^>]*>(?=<span>Let phones resolve merge conflicts<\/span>)/.exec(markup)![0];
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
-		expect(box(view({ status: { ...ON, permissions: { conflicts: true } } }))).toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false } } }))).toContain("checked");
+	});
+
+	test("Let phones edit files is off by default, sits under merge conflicts, needs Let phones connect, and is checked once allowed (issue 823)", () => {
+		const box = (markup: string) => /<input[^>]*>(?=<span>Let phones edit files<\/span>)/.exec(markup)![0];
+		expect(view().indexOf("Let phones edit files")).toBeGreaterThan(view().indexOf("Let phones resolve merge conflicts"));
+		expect(box(view())).toContain("disabled");
+		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
+		expect(box(view({ status: { ...ON, permissions: { conflicts: false, edit: true } } }))).toContain("checked");
+		expect(box(view({ status: { ...ON, permissions: { conflicts: true, edit: false } } }))).not.toContain("checked");
+		expect(view()).toContain("ignored files such as .env included, but not Git&#x27;s own files under .git.");
 	});
 
 	test("a phone with notifications shows it and Send test, and one without shows neither", () => {

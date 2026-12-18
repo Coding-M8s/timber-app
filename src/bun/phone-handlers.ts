@@ -4,8 +4,9 @@ import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
-import type { WorktreeFileResult } from "../shared/worktree-files";
+import type { WorktreeFileRequest, WorktreeFileResult } from "../shared/worktree-files";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
+import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { PhoneHandlers } from "./phone-bridge";
 import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
@@ -39,7 +40,9 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	/** The saved Show ignored files setting, as the window reads it. */
 	readShowIgnoredFiles(): Promise<boolean>;
 	/** The window's own file reads, which refuse a path outside the worktree and a link that leads out (see ./worktree-files.ts). */
-	files: Pick<WorktreeFiles, "read" | "readImage">;
+	files: Pick<WorktreeFiles, "read" | "readImage" | "stamp">;
+	/** How a worktree is found for a stamp, which is asked for every few seconds: the last listing is enough (see ./listed-worktree.ts). */
+	find: LaunchFinders;
 	/** The window's own folder listing (see ./worktree-folders.ts). */
 	folders: Pick<WorktreeFolders, "list">;
 	/** The window's own list of every file (see ./worktree-file-list.ts). */
@@ -95,6 +98,17 @@ export function withinListCap(answer: WorktreeFilesResult): WorktreeFilesResult 
 	return { ...answer, files: answer.files.slice(0, MAX_PHONE_LISTED_FILES), complete: false };
 }
 
+/**
+ * An open file's stamp, for a listed worktree only: the window's own stamp does not ask, since the window names only
+ * worktrees it was given. Where a link leads outside the worktree stays on the desktop.
+ */
+async function listedStamp(sources: Pick<PhoneHandlerSources, "files" | "find">, request: WorktreeFileRequest): Promise<string> {
+	const listed = await findListedWorktree(sources.find, request.repository, request.worktree, "The file was not looked at.");
+	if (!listed.ok) return "not-listed";
+	const stamp = await sources.files.stamp(request);
+	return stamp.startsWith("outside:") ? "outside" : stamp;
+}
+
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 	return {
 		listRepositories: () => sources.listRepositories(),
@@ -134,6 +148,8 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		listWorktreeFiles: async request => withinListCap(await sources.fileList.list(request)),
 		readWorktreeFile: request => sources.files.read(request),
 		readImageFile: async request => withinImageCap(await sources.files.readImage(request)),
+		// Issue 823: whether a file the phone shows changed.
+		readFileStamp: request => listedStamp(sources, request as WorktreeFileRequest),
 		readShowIgnoredFiles: () => sources.readShowIgnoredFiles(),
 		// Issue 915: the text of the files. The bridge checked the shape (readTextSearchParams); the search itself refuses a worktree that is not listed and reads only what Git lists, never an ignored file.
 		searchWorktreeText: request => sources.textSearch.search(request),

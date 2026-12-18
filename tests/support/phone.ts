@@ -11,7 +11,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -22,6 +22,7 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	writeTerminal: async () => undefined,
 	readPullSetting: async () => defaultPullConfirmSetting(),
 	readShowIgnoredFiles: async () => false,
+	readFileStamp: async () => "missing",
 	listWorktreeFolder: async () => ({ outcome: "failed", message: "not used" }),
 	listWorktreeFiles: async () => ({ outcome: "failed", message: "not used" }),
 	readWorktreeFile: async () => ({ outcome: "failed", message: "not used" }),
@@ -83,7 +84,8 @@ export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open" | "cl
  */
 export const noSyncSources = {
 	readShowIgnoredFiles: async () => false,
-	files: { read: async (request: unknown) => otherReads.readWorktreeFile(request as never), readImage: async (request: unknown) => otherReads.readImageFile(request as never) },
+	files: { read: async (request: unknown) => otherReads.readWorktreeFile(request as never), readImage: async (request: unknown) => otherReads.readImageFile(request as never), stamp: async (request: unknown) => otherReads.readFileStamp(request as never) },
+	find: { known: async () => null, fresh: async () => null },
 	folders: { list: async (request: unknown) => otherReads.listWorktreeFolder(request as never) },
 	fileList: { list: async (request: unknown) => otherReads.listWorktreeFiles(request as never) },
 	textSearch: { search: async (request: unknown) => otherReads.searchWorktreeText(request as never) },

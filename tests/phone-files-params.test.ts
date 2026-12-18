@@ -88,10 +88,10 @@ describe("the text search's request (issue 915)", () => {
 
 describe("the file browser's place on the allowlist", () => {
 	test("its calls are reads on the engine, and the file calls that write or leave the worktree are absent", () => {
-		for (const name of ["listWorktreeFolder", "listWorktreeFiles", "readWorktreeFile", "readImageFile", "readShowIgnoredFiles", "searchWorktreeText"] as const) {
+		for (const name of ["listWorktreeFolder", "listWorktreeFiles", "readWorktreeFile", "readImageFile", "readFileStamp", "readShowIgnoredFiles", "searchWorktreeText"] as const) {
 			expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
 		}
-		for (const name of ["readFileOutside", "readFileStamp", "writeWorktreeFile", "createWorktreeFile"]) {
+		for (const name of ["readFileOutside", "writeWorktreeFile", "createWorktreeFile"]) {
 			expect(Object.hasOwn(PHONE_METHODS, name)).toBe(false);
 		}
 	});

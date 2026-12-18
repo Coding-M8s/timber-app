@@ -2,8 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createPhoneFileSaves } from "../src/bun/phone-file-saves";
 import { type ShownFiles, createShownFiles } from "../src/bun/shown-files";
+import { createWorktreeFiles } from "../src/bun/worktree-files";
 import type { WatchDirectory } from "../src/bun/repository-watcher";
+import type { Repository } from "../src/shared/model";
+import { textDigest } from "../src/shared/phone/file-saves";
 import { type Schedule, scheduleWithTimer } from "../src/shared/schedule";
 import type { ShownFile, ShownFileNews } from "../src/shared/shown-files";
 import { windows } from "./support/runtime";
@@ -385,5 +389,32 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		const { shown, news } = watcher();
 		await shown.watch({ ask: 1, files: [null, 7, file] as unknown as ShownFile[] });
 		expect(news).toEqual([{ ask: 1, file, news: "covered" }]);
+	});
+	test("a file saved from a phone is news of the same file shown on the desktop, so its tab reads it again (issue 823)", async () => {
+		writeFileSync(join(repository, "src", "phone.ts"), "export {};\n");
+		const file: ShownFile = { repository, worktree: repository, path: "src/phone.ts" };
+		const { shown, of, changes } = watcher();
+		await shown.watch({ ask: 1, files: [file] });
+		expect(of(file)).toEqual(["covered"]);
+
+		// The phone's save as the main process makes it: the bridge's saves over the desktop's own worktree files.
+		const listed: Repository = {
+			path: repository, name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null,
+			worktrees: [{
+				id: repository, path: repository, canonicalPath: repository, branch: "main", head: null, primary: true, detached: false, locked: false, prunable: false,
+				pathExists: true, changes: { kind: "known", modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
+			}],
+		};
+		const saves = createPhoneFileSaves({
+			allowed: () => true,
+			files: createWorktreeFiles({ findRepository: async path => path === repository ? listed : null }),
+			onSaved: () => {},
+		});
+		const owner = {};
+		const bytes = new TextEncoder().encode("export const fromPhone = 1;\n");
+		const { id } = saves.start(owner, { repository, worktree: repository, path: "src/phone.ts", size: bytes.length, base: textDigest("export {};\n") });
+		saves.part(owner, { id, offset: 0, bytes });
+		expect(await saves.finish(owner, id, () => true)).toMatchObject({ outcome: "saved", path: "src/phone.ts" });
+		await until(() => changes(file) === 1, "the phone's save");
 	});
 });

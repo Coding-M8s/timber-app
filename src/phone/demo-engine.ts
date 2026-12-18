@@ -2,6 +2,8 @@ import type { Engine } from "../shared/engine";
 import type { Repository } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
 import type { PhoneEngine, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
+import { type PhoneFileEditing, textDigest } from "../shared/phone/file-saves";
+import { NOT_SAVED } from "../shared/worktree-files";
 import { fromB64 } from "../shared/phone/secure-channel";
 import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
 
@@ -39,7 +41,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	await startSampleAgents(engine, agent.session.id, sampleRepositories, timber, worktree.path);
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal, see } = engine;
-	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoLive());
+	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive());
 }
 
 /**
@@ -151,6 +153,19 @@ export function demoUploads(): PhoneUploads {
 	};
 }
 
+/** Editing in the demo (issue 823): the mock engine's own pretend disk, with the desktop's check that the file still holds the text the edit started from. */
+export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "writeWorktreeFile">): PhoneFileEditing {
+	return {
+		async saveWorktreeFile({ text, base, ...file }) {
+			const now = await engine.readWorktreeFile(file);
+			if (now.outcome !== "read") return now;
+			if (now.content.kind !== "text" || textDigest(now.content.text) !== base) return { outcome: "changed", path: file.path, content: now.content, message: `${file.path} changed on the desktop since it was opened. ${NOT_SAVED}` };
+			const answer = await engine.writeWorktreeFile({ ...file, text, expected: now.content.text });
+			return answer.outcome === "saved" ? { outcome: "saved", path: answer.path } : answer;
+		},
+	};
+}
+
 /**
  * The demo has no files to watch: watching a worktree resolves, and what the desktop would tell about its agents, its
  * notifications, and edits never happens. The mock engine's own `onSidebarChanged` and `onPullRequestsChanged` fire
@@ -160,7 +175,7 @@ export function demoLive(): PhoneLive {
 	return {
 		onAgentsChanged: () => () => undefined,
 		onPushChanged: () => () => undefined,
-		readPermissions: async () => ({ conflicts: true }),
+		readPermissions: async () => ({ conflicts: true, edit: true }),
 		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,

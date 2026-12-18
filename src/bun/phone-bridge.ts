@@ -20,10 +20,12 @@ import {
 import { PERMISSION_REFUSED, type PhoneBridgeStatus, type PhoneOffer } from "../shared/phone/settings";
 import { type Clock, realClock } from "../shared/clock";
 import { FILE_ICONS_PATH } from "../shared/file-icons-path";
+import type { PhoneSaveResult } from "../shared/phone/file-saves";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
 import type { PhoneUploads } from "../shared/phone/uploads";
 import type { WatchedWorktree } from "../shared/phone/watch-params";
 import { type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
+import type { PhoneFileSaves } from "./phone-file-saves";
 import type { PhoneUploadStore } from "./phone-uploads";
 
 /**
@@ -141,6 +143,8 @@ export interface PhoneBridgeOptions {
 	terminals?: PhoneTerminalSource;
 	/** The files phones attach (issue 866). Without it, every upload call answers that attaching is not available. */
 	uploads?: PhoneUploadStore;
+	/** Saves of files edited on a phone (issue 823). Without it, every save is refused. */
+	fileSaves?: PhoneFileSaves;
 	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
 	outputLimit?: number;
 	bufferedAmount?: (deviceId: string) => number;
@@ -412,6 +416,9 @@ export function cacheControlOf(pathname: string, extension: string): string | nu
 	return pathname.startsWith(`/${FILE_ICONS_PATH}/`) ? "max-age=86400" : null;
 }
 
+/** The bridge's own calls that wait for nothing. */
+type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave">;
+
 /** Why a request's params were refused: the reader's own reason, or a plain one. */
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
 
@@ -630,8 +637,18 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		}
 	}
 
+	/** The store for a phone's saves, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
+	function savesFor(socket: Socket): PhoneFileSaves {
+		if (options.fileSaves === undefined) throw new Error("Saving files is not available on this desktop.");
+		if (!stillConnected(socket)) throw new Error("This phone is not connected. Connect again to save.");
+		return options.fileSaves;
+	}
+
+	/** Write a save whose text came whole. Asked again just before the write, so a phone removed meanwhile writes nothing. */
+	const finishSave = (socket: Socket, id: string): Promise<PhoneSaveResult> => savesFor(socket).finish(socket, id, () => !stopped && stillConnected(socket));
+
 	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
-	function answerSocket(socket: Socket, method: Exclude<PhoneSocketMethod, "watchWorktree">, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
+	function answerSocket(socket: Socket, method: AtOnce, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
 		try {
 			switch (method) {
 				case "unsubscribeTerminal":
@@ -657,6 +674,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 					return reply({ id: request, result: null });
 				case "subscribeTerminal":
 					return reply({ id: request, result: subscribe(socket, params as string) });
+				case "startFileSave":
+					return reply({ id: request, result: savesFor(socket).start(socket, params as PhoneParams<"startFileSave">) });
+				case "fileSavePart":
+					savesFor(socket).part(socket, params as PhoneParams<"fileSavePart">);
+					return reply({ id: request, result: null });
 				default:
 					return reply({ id: request, result: answerUpload(socket, method, params) });
 			}
@@ -818,7 +840,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const entry = PHONE_METHODS[method];
 		// The bridge's own calls are answered at once, so a subscribe's answer goes out before any later part.
 		if (method === "watchWorktree") return watch(socket, params as WatchedWorktree | null, reply, request.id);
-		if (entry.kind === "socket") return answerSocket(socket, method as Exclude<PhoneSocketMethod, "watchWorktree">, params, reply, request.id);
+		if (method === "finishFileSave") return settle(reply, request.id, () => finishSave(socket, params as string));
+		if (entry.kind === "socket") return answerSocket(socket, method as AtOnce, params, reply, request.id);
 		// A request queued behind a removal reaches no handler, read or write (issue 813).
 		if (!stillConnected(socket)) return reply({ id: request.id, error: NOT_CONNECTED_AGAIN });
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
@@ -889,6 +912,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			if (socket.data.timer) clock.clear(socket.data.timer);
 			// Replaced or not, the files this socket began that are not whole can never be finished.
 			options.uploads?.closed(socket);
+			options.fileSaves?.closed(socket);
 			if (connected.get(socket.data.deviceId) === socket) {
 				connected.delete(socket.data.deviceId);
 				touch(socket.data.deviceId);

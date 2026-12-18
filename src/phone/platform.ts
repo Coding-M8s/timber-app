@@ -1,6 +1,7 @@
 import { b64url, fromB64url } from "../shared/phone/secure-channel";
 import type { PushSubscriptionData } from "../shared/phone/push";
 import { type BrowserClipboard, browserClipboard } from "./clipboard";
+import type { DraftStorage } from "./file-drafts";
 import { dictationAvailable, transcriptsOf } from "./dictation";
 import { type BrowserBadge, browserBadge } from "./badge";
 import { PUSH_BLOCKED, type PushAvailability, closeNotices, pushAvailabilityOf, takesClears } from "./push-state";
@@ -47,6 +48,8 @@ export interface PhonePlatform {
 		get(): string | null;
 		set(value: string): void;
 	};
+	/** Edits of files not saved yet (issue 823), as `src/phone/file-drafts.ts` writes them. */
+	drafts: DraftStorage;
 	notify(title: string, body: string): void;
 	vibrate(milliseconds: number): void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
@@ -132,6 +135,8 @@ const APPEARANCE_KEY = "timber-phone-appearance";
 const FOLDED_KEY = "timber-phone-folded";
 const RECENT_FILES_KEY = "timber-phone-recent-files";
 const CONNECTION_LOG_KEY = "timber-phone-connection-log";
+/** Each draft is under this and its own name. */
+const DRAFT_PREFIX = "timber-phone-draft:";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
 /** Where the service worker saves a tapped notification's session (push-notice.ts holds the same two). */
@@ -181,6 +186,7 @@ export function browserPlatform(): PhonePlatform {
 		folded: keptAndCleared(storage, FOLDED_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		connectionLog: kept(storage, CONNECTION_LOG_KEY),
+		drafts: browserDrafts(storage),
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),
 		notify(title, body) {
@@ -192,6 +198,30 @@ export function browserPlatform(): PhonePlatform {
 		},
 		push: browserPush(),
 		badge: browserBadge(),
+	};
+}
+
+/**
+ * The drafts in localStorage, which keeps a value before the call returns, so the last keys typed are kept as the page
+ * goes away. It can be missing, refuse, or be full, and then `set` says so.
+ */
+function browserDrafts(storage: () => Storage | null): DraftStorage {
+	const attempt = <T,>(act: (held: Storage) => T, otherwise: T): T => {
+		try {
+			const held = storage();
+			return held === null ? otherwise : act(held);
+		} catch {
+			return otherwise;
+		}
+	};
+	return {
+		get: name => attempt(held => held.getItem(DRAFT_PREFIX + name), null),
+		set: (name, value) => attempt(held => {
+			held.setItem(DRAFT_PREFIX + name, value);
+			return true;
+		}, false),
+		remove: name => attempt(held => held.removeItem(DRAFT_PREFIX + name), undefined),
+		names: () => attempt(held => Object.keys(held).filter(key => key.startsWith(DRAFT_PREFIX)).map(key => key.slice(DRAFT_PREFIX.length)), []),
 	};
 }
 

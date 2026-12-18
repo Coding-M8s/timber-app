@@ -20,7 +20,10 @@ setDefaultTimeout(60_000);
 
 const projectRoot = resolve(import.meta.dirname, "..");
 
-/** The text fields each test below finds on its screen: by id, by accessible name when it has no id, and xterm's own by class. */
+/**
+ * The text fields each test below finds on its screen: by id, by accessible name when it has no id, and xterm's own
+ * by class.
+ */
 const FIELDS = {
 	welcome: ["pairing-link"],
 	existingBranch: ["branch-filter"],
@@ -31,7 +34,13 @@ const FIELDS = {
 	terminal: ["terminal-field", "xterm-helper-textarea"],
 	copyByHand: ["copy-box"],
 	settings: ["dictation-seconds"],
+	// Find and Go to line share the one field of the editor's bar, open one at a time (issue 823).
+	// CodeMirror's text, by the accessible name the editor gives it, and its bar's one field.
+	editor: ["Text of README.md", "edit-field"],
 };
+
+/** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */
+const PACKAGE_FIELDS = ["xterm-helper-textarea", "Text of README.md"];
 
 /** New worktree's fields that are the desktop's own components, so no tag in src/phone names them: by `name`. */
 const SHARED_FIELDS = ["name", "tracker"];
@@ -122,7 +131,7 @@ test("every text field in the phone's source is one a test here opens", () => {
 			ids.push(/\bid="([^"]+)"/.exec(tag)?.[1] ?? /\baria-label="([^"]+)"/.exec(tag)?.[1] ?? `a field with no id and no aria-label in ${file}`);
 		}
 	}
-	const opened = Object.values(FIELDS).flat().filter(name => name !== "xterm-helper-textarea");
+	const opened = Object.values(FIELDS).flat().filter(name => !PACKAGE_FIELDS.includes(name));
 	expect(ids.sort()).toEqual(opened.sort());
 });
 
@@ -201,6 +210,31 @@ test.skipIf(browserPath === null)("Settings' dictation box is 16px", async () =>
 	await screen("settings");
 	await phone!.until(`document.querySelector("[data-dictation=settings]")`, "the dictation rows showed");
 	await expectFields(FIELDS.settings);
+});
+
+test.skipIf(browserPath === null)("the editor's text, and its Find and Go to line field, are 16px (issue 823)", async () => {
+	const page = await openWorktree("feat/github-issue-lookup", 3);
+	await page.until(`document.querySelector('button[data-tree-path="README.md"]')`, "the Files tab showed");
+	await page.tap('button[data-tree-path="README.md"]');
+	await screen("file");
+	// The demo lets phones edit its pretend files.
+	await page.until(`document.querySelector(".file-edit")?.disabled === false`, "Edit could be pressed");
+	await page.tap(".file-edit");
+	await screen("file-editor");
+	await page.until(`document.querySelector(".cm-content")`, "the editor opened");
+	await page.tap(".cm-content .cm-line");
+	await expectFields(["Text of README.md"]);
+	for (const label of ["Find", "Go to line"]) {
+		const tool = `[...document.querySelectorAll(".edit-tool")].find(each => each.textContent === ${JSON.stringify(label)})`;
+		await page.until(`${tool}?.disabled === false`, `${label} could be pressed`);
+		await page.evaluate(`${tool}.setAttribute("data-tapped", "")`);
+		await page.tap("[data-tapped]");
+		await page.evaluate(`document.querySelectorAll("[data-tapped]").forEach(each => each.removeAttribute("data-tapped"))`);
+		// Each bar opens its own field, which takes the keyboard: "Find in this file", then "Line, 1 to" the last line.
+		const named = label === "Find" ? "Find in this file" : "Line, 1 to";
+		await page.until(`document.activeElement?.id === "edit-field" && document.activeElement.getAttribute("aria-label").startsWith(${JSON.stringify(named)})`, `the ${label} field took the keyboard`);
+		await expectFields(FIELDS.editor);
+	}
 });
 
 test.skipIf(browserPath === null)("a field with no class of its own is 16px, so a field added later is too", async () => {

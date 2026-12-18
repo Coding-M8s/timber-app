@@ -281,16 +281,21 @@ describe("notifications in the phone file (issue 460)", () => {
 
 	test("no permission is given by default, one is kept once set, and a file from before it or a malformed one gives none (issue 817)", () => {
 		const first = open();
-		expect(first.permissions()).toEqual({ conflicts: false });
+		expect(first.permissions()).toEqual({ conflicts: false, edit: false });
 		expect(setPermissionFor(first, "conflicts", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: true });
+		expect(open().permissions()).toEqual({ conflicts: true, edit: false });
+		// Editing files is its own permission, also off until chosen (issue 823).
+		expect(setPermissionFor(first, "edit", true)).toBe(true);
+		expect(open().permissions()).toEqual({ conflicts: true, edit: true });
+		expect(setPermissionFor(first, "conflicts", false)).toBe(true);
+		expect(open().permissions()).toEqual({ conflicts: false, edit: true });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		write({ ...stored, permissions: undefined });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false }]);
-		for (const bad of [{ conflicts: "yes" }, [], "all", null]) {
+		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false, edit: false }]);
+		for (const bad of [{ conflicts: "yes" }, { edit: 1 }, [], "all", null]) {
 			write({ ...stored, permissions: bad });
 			expect(open().problem()).not.toBeNull();
-			expect(open().permissions()).toEqual({ conflicts: false });
+			expect(open().permissions()).toEqual({ conflicts: false, edit: false });
 			expect(setPermissionFor(open(), "conflicts", true)).toBe(false);
 		}
 		expect(() => setPermissionFor(first, "toString" as never, true)).toThrow("not something phones can be allowed");

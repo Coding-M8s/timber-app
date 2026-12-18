@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { DEMO_CONFLICT_WORKTREE, createDemoEngine } from "../src/phone/demo-engine";
+import { textDigest } from "../src/shared/phone/file-saves";
 import type { Engine } from "../src/shared/engine";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { agentsSummary } from "../src/phone/phone-format";
@@ -212,4 +213,22 @@ test("the demo's start sheet offers its found agents with their registry agent a
 	const worktree = timber.worktrees.find(each => !each.primary)!;
 	const opened = await engine.openTerminal({ repository: timber.path, worktree: worktree.path, cols: 80, rows: 24, command: "npm run dev" });
 	expect(opened.outcome === "opened" && [opened.session.kind, opened.session.name]).toEqual(["terminal", "npm run dev"]);
+});
+
+test("the demo edits its own pretend files, and refuses a save over a text it did not start from (issue 823)", async () => {
+	const engine = await createDemoEngine();
+	const [repository] = await engine.listRepositories();
+	const place = { repository: repository!.path, worktree: repository!.worktrees[0]!.path };
+	const listing = await engine.listWorktreeFiles({ ...place, ignored: false });
+	if (listing.outcome !== "listed") throw new Error("not listed");
+	let file = null as { path: string; text: string } | null;
+	for (const { path } of listing.files) {
+		const answer = await engine.readWorktreeFile({ ...place, path });
+		if (answer.outcome === "read" && answer.content.kind === "text") file ??= { path, text: answer.content.text };
+	}
+	const request = { ...place, path: file!.path };
+	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true });
+	expect((await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest("other") })).outcome).toBe("changed");
+	expect(await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest(file!.text) })).toEqual({ outcome: "saved", path: file!.path });
+	expect(await engine.readWorktreeFile(request)).toMatchObject({ content: { text: "mine\n" } });
 });

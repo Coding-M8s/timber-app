@@ -22,6 +22,12 @@ export interface WorktreeFiles {
 	/** A file anywhere on disk, by its complete path, read-only (see `readFileOutside` in src/shared/engine.ts). */
 	readOutside(request: OutsideFileRequest): Promise<WorktreeFileResult>;
 	write(request: WorktreeFileWriteRequest): Promise<WorktreeFileWriteResult>;
+	/**
+	 * As `write`, with the caller's own check in place of `expected`: `refusal` is asked what the file holds, and
+	 * where it really is (`real`, inside the worktree's real path `root`), with the file open and nothing awaited
+	 * between it and the write, and its answer, if any, is the save's.
+	 */
+	writeIf(request: Omit<WorktreeFileWriteRequest, "expected">, refusal: (now: FileContent, where: { real: string; root: string }) => WorktreeFileWriteResult | null): Promise<WorktreeFileWriteResult>;
 	/** A new, empty file, with the folders missing on the way (see `createWorktreeFile` in src/shared/engine.ts). */
 	create(request: WorktreeFileCreateRequest): Promise<WorktreeFileCreateResult>;
 	/** The picture a read found the file to be, read whole (see `readImageFile` in src/shared/engine.ts). */
@@ -239,6 +245,61 @@ async function stampFile(request: WorktreeFileRequest | OutsideFileRequest): Pro
 	return stampOf(`${worktree}${worktree.endsWith(sep) ? "" : sep}${path.split("/").join(sep)}`, root);
 }
 
+/** A save of a file `locate` found, run in its turn: opened, checked with `refusal`, and written in place. */
+async function writeLocated(path: string, text: string, located: { real: string; root: string }, refusal: Parameters<WorktreeFiles["writeIf"]>[1]): Promise<WorktreeFileWriteResult> {
+	try {
+		// Never O_CREAT: only a file that is there is written. O_NOFOLLOW, as a read has: a link put in place of the
+		// checked real path after the check is not followed.
+		const handle = await open(located.real, constants.O_RDWR | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
+		try {
+			const opened = await handle.stat();
+			if (!opened.isFile()) return { outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not saved.` };
+			const before = await readStart(handle);
+			const now: FileContent = fileContentOf(before, Math.max(opened.size, before.length));
+			const refused = refusal(now, located);
+			if (refused !== null) return refused;
+			const encoded = new TextEncoder().encode(text);
+			const bytes = startsWithBom(before) ? new Uint8Array([...BOM, ...encoded]) : encoded;
+			await handle.truncate(0);
+			let written = 0;
+			while (written < bytes.length) {
+				const { bytesWritten } = await handle.write(bytes, written, bytes.length - written, written);
+				written += bytesWritten;
+			}
+			return { outcome: "saved", path, content: fileContentOf(bytes, bytes.length) };
+		} finally {
+			await handle.close();
+		}
+	} catch (error) {
+		const code = codeOf(error);
+		if (code === "ENOENT") return { outcome: "missing", path, message: `${path} is not in this worktree. It may have been moved or deleted. ${NOT_SAVED}` };
+		if (code === "EACCES" || code === "EPERM" || code === "EROFS") return { outcome: "failed", message: `This app may not write ${path}. ${NOT_SAVED}` };
+		return { outcome: "failed", message: `Could not save ${path}: ${messageOf(error)}` };
+	}
+}
+
+/**
+ * Work for one key run one at a time, in the order it was asked for, and the key forgotten once nothing waits on it.
+ * Saves go through it by the file's real path, so two saves of one file (two phones, or a phone and a file tab) never
+ * mix their texts: the second is checked against what the first wrote (issue 823).
+ */
+export function createTurns() {
+	const last = new Map<string, Promise<void>>();
+	return {
+		run<T>(key: string, work: () => Promise<T>): Promise<T> {
+			const turn = (last.get(key) ?? Promise.resolve()).then(work);
+			const ended = turn.then(() => undefined, () => undefined);
+			last.set(key, ended);
+			void ended.then(() => {
+				if (last.get(key) === ended) last.delete(key);
+			});
+			return turn;
+		},
+		/** How many keys have work running or waiting. */
+		waiting: () => last.size,
+	};
+}
+
 /**
  * One file of a worktree, read from disk, or saved there.
  *
@@ -255,13 +316,30 @@ async function stampFile(request: WorktreeFileRequest | OutsideFileRequest): Pro
  *   file, no temporary file beside it, and its mode and links stay as they
  *   are. It never creates a file, and it writes nothing when the file holds
  *   something other than the text the window edited.
+ * - Two saves of one file take turns, by its real path (`createTurns`), so the
+ *   second is checked against what the first wrote.
  * - `create` is the only way a file is made: a new, empty one that was not
  *   there, never over anything (see ./create-worktree-file.ts).
  * - Git is not run.
  */
 export function createWorktreeFiles(dependencies: WorktreeFilesDependencies): WorktreeFiles {
 	const { findRepository } = dependencies;
+	const saves = createTurns();
+
+	const writeIf: WorktreeFiles["writeIf"] = async (request, refusal) => {
+		const { path, text } = request;
+		const tooLarge = textToSaveProblem(text);
+		if (tooLarge !== null) return { outcome: "too-large", path, message: `${tooLarge} ${NOT_SAVED}` };
+		const located = await locate(findRepository, request, NOT_SAVED);
+		if (!located.ok) return located.refusal;
+		return saves.run(located.real, () => writeLocated(path, text, located, refusal));
+	};
+
 	return {
+		writeIf,
+
+		write: request => writeIf(request, now => changedOnDisk(request.path, request.expected, now)),
+
 		async read(request) {
 			const located = await locate(findRepository, request, NOT_READ);
 			if (!located.ok) return located.refusal;
@@ -289,42 +367,6 @@ export function createWorktreeFiles(dependencies: WorktreeFilesDependencies): Wo
 			const located = await locateOutside((request as Partial<OutsideFileRequest> | null)?.path);
 			if (!located.ok) return located.refusal;
 			return readPlainFile(located.real, request.path, `${request.path} is not there. It may have been moved or deleted.`);
-		},
-
-		async write(request) {
-			const { path, text, expected } = request;
-			const tooLarge = textToSaveProblem(text);
-			if (tooLarge !== null) return { outcome: "too-large", path, message: `${tooLarge} ${NOT_SAVED}` };
-			const located = await locate(findRepository, request, NOT_SAVED);
-			if (!located.ok) return located.refusal;
-			try {
-				// Never O_CREAT: only a file that is there is written.
-				const handle = await open(located.real, constants.O_RDWR | (constants.O_NONBLOCK ?? 0));
-				try {
-					const opened = await handle.stat();
-					if (!opened.isFile()) return { outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not saved.` };
-					const before = await readStart(handle);
-					const now: FileContent = fileContentOf(before, Math.max(opened.size, before.length));
-					const changed = changedOnDisk(path, expected, now);
-					if (changed !== null) return changed;
-					const encoded = new TextEncoder().encode(text);
-					const bytes = startsWithBom(before) ? new Uint8Array([...BOM, ...encoded]) : encoded;
-					await handle.truncate(0);
-					let written = 0;
-					while (written < bytes.length) {
-						const { bytesWritten } = await handle.write(bytes, written, bytes.length - written, written);
-						written += bytesWritten;
-					}
-					return { outcome: "saved", path, content: fileContentOf(bytes, bytes.length) };
-				} finally {
-					await handle.close();
-				}
-			} catch (error) {
-				const code = codeOf(error);
-				if (code === "ENOENT") return { outcome: "missing", path, message: `${path} is not in this worktree. It may have been moved or deleted. ${NOT_SAVED}` };
-				if (code === "EACCES" || code === "EPERM" || code === "EROFS") return { outcome: "failed", message: `This app may not write ${path}. ${NOT_SAVED}` };
-				return { outcome: "failed", message: `Could not save ${path}: ${messageOf(error)}` };
-			}
 		},
 	};
 }
