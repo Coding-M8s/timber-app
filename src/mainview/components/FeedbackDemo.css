@@ -1,0 +1,7 @@
+/* Browser build only: reopens the sample dialog (see FeedbackDemo.tsx). */
+.demo-open {
+	position: fixed;
+	left: 16px;
+	bottom: 16px;
+	margin: 0;
+}

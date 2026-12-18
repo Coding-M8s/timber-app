@@ -1,0 +1,16 @@
+/* Connecting Slack (SlackConnectDialog.tsx). SlackCallersDialog.tsx borrows the failure note. */
+/* Red, over the note's own color (Dialogs.css), which it shares an element with. */
+.dialog-note.slack-connect-failure {
+	color: var(--error);
+}
+
+.slack-connect-step {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.slack-connect-step .field {
+	align-self: stretch;
+}

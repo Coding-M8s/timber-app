@@ -90,7 +90,7 @@ describe("the desktop's stylesheets", () => {
 		expect(css).toContain("\n.arena-tile-terminal .xterm .xterm-viewport {");
 	});
 
-	test("styles.css declares the layer order first, then holds only imports, tokens, and the layers' blocks", () => {
+	test("styles.css declares the layer order first, then holds only imports, the fonts, the tokens, and the resets", () => {
 		const items = topLevel(cssText(DESKTOP_STYLES));
 		expect(items[0]).toBe("@layer reset, components;");
 		const kinds = items.slice(1).map(item => {
@@ -100,6 +100,6 @@ describe("the desktop's stylesheets", () => {
 			return /^@layer (\w+) \{/.exec(item)?.[1] ?? item.slice(0, 60);
 		});
 		const imports = kinds.filter(kind => kind === "import").length;
-		expect(kinds).toEqual([...Array<string>(imports).fill("import"), "font", "font", "tokens", "reset", "components"]);
+		expect(kinds).toEqual([...Array<string>(imports).fill("import"), "font", "font", "tokens", "reset"]);
 	});
 });

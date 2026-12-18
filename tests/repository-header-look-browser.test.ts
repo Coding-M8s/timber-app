@@ -68,7 +68,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a reposit
 		});
 	}
 
-	// Each names .icon-button in its selector, so it beats that rule from its own file before the components block (issue 961).
+	// Each names .icon-button in its selector, so it beats that rule from its own file, wherever that file is imported (issue 961).
 	test("Fetch now, New, and More in a repository's header are 24 by 24, not an icon button's 30 by 30", async () => {
 		for (const button of [".group-fetch", ".group-new", ".group-more"]) {
 			expect(await page.evaluate<string>(size(`${head}.querySelector("${button}")`))).toBe("24x24");

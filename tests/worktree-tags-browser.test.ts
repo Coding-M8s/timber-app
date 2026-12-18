@@ -152,7 +152,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("worktree 
 		expect(await page.evaluate<boolean>(`${item(MAC)}.contains(document.activeElement)`)).toBe(true);
 	});
 
-	// The choices are buttons too: their rules name .button, so they beat it from TagField.css, before the components block (issue 961).
+	// The choices are buttons too: their rules name .button, so they beat it from TagField.css, wherever that file is imported (issue 961).
 	test("Set tag's choices keep their own padding, and the current one keeps its fill under the pointer", async () => {
 		await page.hover("main.workspace");
 		await page.evaluate(`(() => {

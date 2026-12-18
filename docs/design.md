@@ -4916,14 +4916,28 @@ The diff's search bar borrows the editor's look from
 `components/TextEditor.css`, and a file tab's second button in its title line
 sits beside the first by a rule in `components/FileViewer.css`. An issue's
 details draw Markdown with `components/MarkdownView.css`, and what they change
-in it stays with the board's rules. An arena's dashboard lives in
+in it stays in `components/IssueDetailsPanel.css`. An arena's dashboard lives in
 `components/ArenaDashboard.css` and its Compare dialog in
 `components/ArenaCompareDialog.css`; the dashboard's header borrows
 `.arena-beta` and `.arena-detail` from `components/RepositorySection.css`,
 and the New worktree dialog's Arena mode keeps
-`components/worktree-modes/arena.css`. The rules that have no file of their own
-yet wait in the `components` block of `styles.css`, in
-their old order, until their area moves out (issue 931).
+`components/worktree-modes/arena.css`. The issues board lives in
+`components/IssuesBoard.css`, its columns, cards, and List in
+`components/IssueViews.css`, and an issue's assignee, milestone, priority,
+and labels in `components/IssueParts.css`; what a List row changes in those
+parts stays in `IssueViews.css`. The quick filters and the Custom filters
+menu draw their buttons with the board's `.board-toggle`, and MilestoneSelect
+borrows the quick filters' Label picker from `components/QuickFiltersBar.css`.
+A dragged card's ghost borrows `.issue-card-key` from `IssueViews.css`, and
+the Move to menu's command shares its rule with the drag's in
+`components/BoardDrag.css`. The Assign to menu, Assign to me, and the button
+a details field and the List's and the details' assignee share live in
+`components/AssigneeMenu.css`, which FieldMenu's menus borrow. The few rules
+no one component owns sit in files of their own in `src/mainview/`:
+`.visually-hidden` in `visually-hidden.css`, and a panel's empty state
+(`.empty` and its title, text, and buttons) in `empty-state.css`. The reset
+layer also turns off a button's transition when the system asks for reduced
+motion.
 
 A rule outside the layers beats every rule inside them, whatever its
 specificity, so every rule in the desktop's stylesheets sits in a layer.

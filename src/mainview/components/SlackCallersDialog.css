@@ -1,0 +1,5 @@
+/* Who may call Timber from Slack (SlackCallersDialog.tsx). */
+.slack-callers-list {
+	max-height: 260px;
+	overflow-y: auto;
+}

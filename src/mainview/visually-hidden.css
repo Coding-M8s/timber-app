@@ -1,0 +1,12 @@
+/* Text for assistive technology only: kept in the accessibility tree, drawn nowhere. Shared by every component. */
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
