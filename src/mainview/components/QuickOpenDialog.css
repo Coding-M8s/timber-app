@@ -1,0 +1,42 @@
+/* Quick open (QuickOpenDialog.tsx), on the palette's rows (CommandPalette.css). Its place and keys share the chop search's rules (RunChopDialog.css). */
+
+/* Quick open: a file's name, then its folder, dimmed, on one line. */
+.quick-open-row {
+	align-items: center;
+}
+
+.quick-open-body {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.quick-open-body .palette-label {
+	flex: none;
+	max-width: 60%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Quiet text that gives way first: a quick open result's folder. Timber's label beside an arena model looks the same (model-field.css). */
+.quick-open-folder {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.quick-open-ignored {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.quick-open-row.ignored .palette-label {
+	color: var(--text-2);
+}

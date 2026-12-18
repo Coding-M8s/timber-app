@@ -4892,8 +4892,17 @@ CommitBox and PullRequestPanel draw around its button, lives in
 Changes view, a diff's title, and the Files panel, in
 `components/KindLetter.css`. A file tab borrows the diff's title line from
 `components/DiffView.css`, and the diff's search marks its matches from
-`components/DiffFind.css`, though DiffText draws them. The rules that have
-no file of their own yet wait in the `components` block of `styles.css`, in
+`components/DiffFind.css`, though DiffText draws them. Quick open, search in
+files, and the chop search draw the palette's box, rows, marked letters,
+Enter chip, footer, and empty line from `components/CommandPalette.css`; the place beside
+the box and the keys in the footer that quick open and search in files show
+share their rules with the chop search's, in `components/RunChopDialog.css`.
+The diff's search bar borrows the editor's look from
+`components/TextEditor.css`, and a file tab's second button in its title line
+sits beside the first by a rule in `components/FileViewer.css`. An issue's
+details draw Markdown with `components/MarkdownView.css`, and what they change
+in it stays with the board's rules. The rules that have no file of their own
+yet wait in the `components` block of `styles.css`, in
 their old order, until their area moves out (issue 931).
 
 A rule outside the layers beats every rule inside them, whatever its
