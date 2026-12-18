@@ -4916,7 +4916,12 @@ The diff's search bar borrows the editor's look from
 `components/TextEditor.css`, and a file tab's second button in its title line
 sits beside the first by a rule in `components/FileViewer.css`. An issue's
 details draw Markdown with `components/MarkdownView.css`, and what they change
-in it stays with the board's rules. The rules that have no file of their own
+in it stays with the board's rules. An arena's dashboard lives in
+`components/ArenaDashboard.css` and its Compare dialog in
+`components/ArenaCompareDialog.css`; the dashboard's header borrows
+`.arena-beta` and `.arena-detail` from `components/RepositorySection.css`,
+and the New worktree dialog's Arena mode keeps
+`components/worktree-modes/arena.css`. The rules that have no file of their own
 yet wait in the `components` block of `styles.css`, in
 their old order, until their area moves out (issue 931).
 
@@ -4926,16 +4931,13 @@ The exceptions restyle what a library puts on the page outside any layer:
 CodeMirror's editor (`components/codemirror.css`), and the code colors of
 `codeHighlightStyle`, which a changed word in a diff covers with the text
 color (`components/diff-words.css`), and the terminal's rules over xterm.js's
-own (`components/terminal-xterm.css`). Such a rule goes in a file imported
+own, in a session and in an arena tile's preview of one
+(`components/terminal-xterm.css`). Such a rule goes in a file imported
 without `layer(...)`; inside a layer it would lose to the library. Outside
 the layers it still ties with the library's rule of equal specificity, and
 the order the bundle loads the two files in is not ours to rely on, so it
 names one class more than the library's rule instead of using `!important`.
-A layer also turns `!important` around, so a layered file never uses it. The
-arena's rule on xterm.js's `.xterm-viewport`, still in the `components`
-block, wins over `@xterm/xterm/css/xterm.css` only because it is
-`!important`; when the arena's rules move out, it goes to a file without a
-layer.
+A layer also turns `!important` around, so a layered file never uses it.
 
 Two more style sheets stay outside the layers, and so beat every rule in
 them: the theme's `:root` colors (`src/mainview/theme-apply.ts`) and the

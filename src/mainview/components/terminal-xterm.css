@@ -2,7 +2,8 @@
  * The terminal's look (terminal-view.ts) over xterm.js's own styles, which
  * @xterm/xterm/css/xterm.css puts on the page outside every layer. A rule in a
  * layer would lose to them whatever its specificity, so styles.css imports this
- * file without one. The session's rules are in TerminalPanel.css.
+ * file without one. The session's rules are in TerminalPanel.css, and an arena
+ * tile's preview of a session (terminal-preview.ts) in ArenaDashboard.css.
  */
 
 /* A lent terminal is as wide as its columns; the pane scrolls sideways (TerminalPanel.css). */
@@ -12,5 +13,10 @@
 
 /* The pane's color behind the rows. One class more than xterm.css's .xterm .xterm-viewport, so it wins whichever loads first. */
 .terminal-host .xterm .xterm-viewport {
+	background-color: var(--bg-pane);
+}
+
+/* An arena tile's preview, behind its rows, the same way. */
+.arena-tile-terminal .xterm .xterm-viewport {
 	background-color: var(--bg-pane);
 }

@@ -1,0 +1,65 @@
+/* The Compare dialog of an arena's attempts (ArenaCompareDialog.tsx): its table, each row's actions, and the confirm steps. */
+
+/* The Compare dialog has a table, so it is wider than the others. */
+.dialog:has(.arena-compare) {
+	width: min(900px, calc(100% - 32px));
+}
+
+.arena-compare {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.arena-compare th,
+.arena-compare td {
+	padding: 6px 8px 6px 0;
+	border-bottom: 1px solid var(--line);
+	text-align: left;
+	vertical-align: top;
+}
+
+.arena-compare thead th {
+	color: var(--text-3);
+	font-weight: 400;
+}
+
+.arena-compare tr.chosen {
+	background: var(--fill-selected);
+}
+
+.arena-attempt-label {
+	display: block;
+	font-weight: 600;
+}
+
+.arena-attempt-tool,
+.arena-outcome {
+	display: block;
+	color: var(--text-3);
+	font-weight: 400;
+}
+
+.arena-outcome {
+	margin-top: 2px;
+	color: var(--text-2);
+}
+
+.arena-outcome.failing {
+	color: var(--error);
+}
+
+.arena-actions {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	white-space: nowrap;
+}
+
+.arena-confirm {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+}
