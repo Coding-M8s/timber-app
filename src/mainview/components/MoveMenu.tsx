@@ -10,7 +10,7 @@ import { MOVE_TO_LABEL } from "../issue-move-format";
  * status the Timber found cannot reach is shown disabled, with the reason.
  */
 
-/** How wide the menu is drawn, as styles.css has it. */
+/** How wide the menu is drawn, as MoveMenu.css has it. */
 const MENU_WIDTH = 340;
 
 /**

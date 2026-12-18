@@ -1,0 +1,35 @@
+/* The New issue dialog (NewIssueDialog.tsx). Its frame is in Dialogs.css. */
+/* New issue (issue 635): the parts sit two to a row, and the labels wrap. */
+.new-issue-parts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: 0 12px;
+}
+
+.new-issue-body {
+	resize: vertical;
+	min-height: 80px;
+}
+
+.new-issue-labels {
+	border: 0;
+	padding: 0;
+	min-width: 0;
+}
+
+.new-issue-label-add {
+	display: flex;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.new-issue-label-add .field-input {
+	flex: 1;
+	min-width: 0;
+}
+
+.new-issue-label-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+}

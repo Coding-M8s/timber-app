@@ -1,0 +1,122 @@
+/* The Custom filters menu on a Jira board (issue 628): a button like the toggles, and a menu under it. */
+.board-filters {
+	position: relative;
+}
+
+.board-filters-count {
+	min-width: 16px;
+	padding: 0 4px;
+	border-radius: 8px;
+	background: var(--fill-strong);
+	color: var(--text);
+	font-size: 11px;
+	line-height: 16px;
+	text-align: center;
+}
+
+.board-filters-chevron {
+	flex: none;
+	color: var(--text-3);
+}
+
+.board-filters-menu {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 50;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 300px;
+	max-width: calc(100vw - 24px);
+	padding: 10px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	box-shadow: 0 8px 28px var(--shadow-strong);
+	font-size: 12.5px;
+}
+
+.board-filters-search {
+	height: 28px;
+}
+
+/* Both groups scroll together, so a long list of saved filters never pushes the note and the command out of the menu. */
+.board-filters-groups {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+.board-filters-group {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.board-filters-heading {
+	margin: 0 6px;
+	color: var(--text-3);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.board-filters-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.board-filters-command {
+	padding: 2px 7px;
+	border-radius: 5px;
+	background: var(--fill-selected);
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.board-filters-choice {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	column-gap: 8px;
+	align-items: center;
+	padding: 5px 6px;
+	border-radius: 5px;
+	color: var(--text);
+	cursor: pointer;
+}
+
+.board-filters-choice:hover:not(.disabled) {
+	background: var(--fill-hover);
+}
+
+.board-filters-choice.disabled {
+	color: var(--text-3);
+	cursor: default;
+}
+
+.board-filters-description {
+	grid-column: 2;
+	color: var(--text-3);
+	font-size: 11.5px;
+}
+
+.board-filters-note {
+	margin: 0;
+	color: var(--text-2);
+}
+
+/* Kept in the accessibility tree while empty, so its first words are announced. */
+.board-filters-note:empty {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}

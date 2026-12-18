@@ -1,0 +1,314 @@
+/*
+ * The issues board (IssuesBoard.tsx): its row in the sidebar, its header,
+ * pickers and toggles, its body, and its quiet and loading states.
+ * QuickFiltersBar.tsx and CustomFiltersMenu.tsx draw their buttons with
+ * .board-toggle. The columns, cards and List are in IssueViews.css.
+ */
+/* The issues board: a row first in each repository, and the board in place of the workspace. */
+.issues-row-icon {
+	flex: none;
+	color: var(--text-3);
+}
+
+.issues-row .row-line {
+	gap: 8px;
+}
+
+.issues-row-sprint {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.issues-board {
+	min-height: 0;
+}
+
+.board-header {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 12px 18px 10px;
+	border-bottom: 1px solid var(--line);
+}
+
+.board-title-line {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.board-title-line .workspace-title {
+	flex: none;
+}
+
+.board-word {
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-read {
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+.board-refresh {
+	margin-top: 0;
+	height: 26px;
+	padding: 0 10px;
+}
+
+.board-new-issue {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 0;
+	height: 26px;
+	padding: 0 10px;
+}
+
+.board-summary,
+.board-hint,
+.board-foot {
+	margin: 0;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+/* Opens the repository's Issue tracking settings, from a hint or a list not set up. */
+.board-settings {
+	align-self: flex-start;
+	margin-top: 4px;
+	height: 26px;
+	padding: 0 10px;
+}
+
+/* Board or List (issue 629), first among the pickers. */
+.board-view-switch {
+	display: inline-flex;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+}
+
+.board-view-choice {
+	height: 22px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 12.5px;
+}
+
+.board-view-choice:hover {
+	color: var(--text);
+}
+
+.board-view-choice[aria-pressed="true"] {
+	background: var(--fill-selected);
+	color: var(--text);
+	font-weight: 500;
+}
+
+/* The summary, and on a sprint how much of it is done. */
+.board-summary-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 14px;
+}
+
+.board-progress {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-progress-bar {
+	display: block;
+	width: 120px;
+	height: 6px;
+	border-radius: 3px;
+	background: var(--fill-hover);
+	overflow: hidden;
+}
+
+.board-progress-done {
+	display: block;
+	height: 100%;
+	background: var(--untracked);
+}
+
+.board-pickers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+}
+
+.board-toggles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.board-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 10px 0 8px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 12.5px;
+}
+
+.board-toggle:hover:not(:disabled) {
+	background: var(--fill-hover);
+}
+
+.board-toggle.on {
+	background: var(--fill-selected);
+	color: var(--text);
+	font-weight: 500;
+}
+
+.board-toggle:disabled {
+	color: var(--text-3);
+	cursor: default;
+}
+
+.board-toggle-mark {
+	flex: none;
+}
+
+.board-shown {
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+/* The Tracker field. */
+.board-tracker {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12.5px;
+	color: var(--text-2);
+}
+
+.board-tracker .field-input {
+	width: auto;
+	height: 26px;
+}
+
+/* The board's body, and the details panel beside it when an issue's title was clicked (issue 632). */
+.board-main {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+}
+
+.board-body {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px 18px 14px;
+	background: var(--bg-pane);
+}
+
+.board-move-note.failed {
+	color: var(--error);
+}
+
+/* A quiet line with its Issue tracking button below it, outside the status. */
+.board-quiet-with-action {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.board-quiet-with-action > .board-settings {
+	margin: 0 4px 12px;
+}
+
+.board-quiet {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	padding: 12px 4px;
+	max-width: 560px;
+}
+
+.board-quiet-title {
+	margin: 0;
+	font-weight: 500;
+}
+
+.board-quiet-text {
+	margin: 0;
+	font-size: 12.5px;
+	color: var(--text-3);
+}
+
+.board-quiet-detail {
+	overflow-wrap: anywhere;
+}
+
+.board-quiet-command {
+	margin-top: 4px;
+	padding: 2px 7px;
+	border-radius: 5px;
+	background: var(--fill-selected);
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+.board-loading {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 12px;
+}
+
+.board-loading-column {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.board-loading-bar,
+.board-loading-card {
+	display: block;
+	border-radius: 5px;
+	background: var(--fill-hover);
+}
+
+.board-loading-bar {
+	height: 10px;
+}
+
+.board-loading-card {
+	height: 56px;
+}
+
+/* A narrow window stacks the columns (IssueViews.css), and the board's body scrolls instead. */
+@media (max-width: 720px) {
+	.board-body {
+		overflow-y: auto;
+	}
+}

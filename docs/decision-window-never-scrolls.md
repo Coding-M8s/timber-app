@@ -85,7 +85,7 @@ Which panel a wheel scrolls is a decision of its own:
 - **`overflow: hidden` on `#root` or `body`.** Still scrollable by focus
   and `scrollIntoView`, as above.
 - **Making every scrolling panel positioned at once.** Roughly 40 rules in
-  `styles.css` scroll without one; they have not been audited one by one,
+  the desktop's stylesheets scroll without one; they have not been audited one by one,
   and making one positioned changes where its absolute children are drawn,
   which matters for anything meant to show past the panel's edge. Each is
   checked when it is next changed instead.

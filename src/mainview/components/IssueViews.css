@@ -1,0 +1,426 @@
+/*
+ * The board's columns and cards, and the List (IssueViews.tsx), with the
+ * column a dragged card is over. BoardDrag.tsx's ghost borrows .issue-card-key.
+ * What a List row changes in an issue's parts (IssueParts.css) stays here.
+ */
+.board-columns {
+	flex: 1 1 0;
+	min-height: 0;
+	display: grid;
+	gap: 12px;
+	/* More columns than fit, as a Project with many Status options, scroll sideways rather than squeeze. */
+	overflow-x: auto;
+}
+
+/* The List (issue 629): one row per issue. The table scrolls, and its head stays in view. */
+.issue-table-scroll {
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: auto;
+}
+
+.issue-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12.5px;
+}
+
+.issue-table th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 4px 8px 6px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-pane);
+	text-align: left;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+.issue-table td {
+	padding: 7px 8px;
+	border-bottom: 1px solid var(--line);
+	vertical-align: middle;
+}
+
+.issue-row:hover {
+	background: var(--fill-hover);
+}
+
+.issue-row-key {
+	white-space: nowrap;
+}
+
+.issue-row-key > * + * {
+	margin-left: 6px;
+}
+
+.issue-row-title {
+	min-width: 240px;
+	overflow-wrap: anywhere;
+}
+
+.issue-row .issue-card-status {
+	margin-left: 0;
+}
+
+.issue-row-actions {
+	white-space: nowrap;
+	text-align: right;
+}
+
+.issue-row-actions > * + * {
+	margin-left: 6px;
+}
+
+/* Each column scrolls on its own. */
+/* Each column is a shaded panel (issue 629), so the eye finds a status at a glance. */
+.board-column {
+	min-height: 0;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-pane);
+}
+
+.board-column-head {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 2px 4px;
+	min-width: 0;
+}
+
+/* The column's category, beside its name, which carries it. No status has a hollow ring. */
+.board-column-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--text-3);
+}
+
+.board-column-dot.in-progress {
+	background: var(--ahead);
+}
+
+.board-column-dot.closed {
+	background: var(--untracked);
+}
+
+.board-column-dot.none {
+	background: transparent;
+	box-shadow: inset 0 0 0 1px var(--text-3);
+}
+
+.board-column-name {
+	flex: none;
+	font-weight: 600;
+}
+
+.board-column-count {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-column-statuses {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: right;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-cards {
+	flex: 1 1 0;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* Each card a box of its own on the column's panel. A long sprint draws only the cards in view. */
+.issue-card {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	padding: 10px 10px 9px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	content-visibility: auto;
+	contain-intrinsic-size: auto 96px;
+}
+
+.issue-card-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.issue-card-key {
+	flex: none;
+	font-family: var(--font-mono);
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+/* Beside the key, so the status keeps the line's free space. The word carries the state, not only the color. */
+.issue-card-blocked {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid currentColor;
+	border-radius: 8px;
+	font-size: 11px;
+	line-height: 16px;
+	color: var(--behind);
+	cursor: default;
+}
+
+.issue-card-status {
+	flex: 0 1 auto;
+	min-width: 0;
+	margin-left: auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.issue-card-status.in-progress {
+	color: var(--ahead);
+}
+
+.issue-card-open {
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+
+/* Moving an issue (issue 631): a card is dragged to a column, or moved from its Move to menu. */
+.issue-card-move {
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+
+/* The Move to button shows on a card the pointer is on, or the keyboard is in, and while its menu is open. */
+.issue-card.movable .issue-card-move {
+	opacity: 0;
+}
+
+.issue-card.movable:hover .issue-card-move,
+.issue-card.movable:focus-within .issue-card-move,
+.issue-card.movable .issue-card-move[aria-expanded="true"] {
+	opacity: 1;
+}
+
+/* A card that can move looks it: a hand to grab it by, and a closed hand while it is carried. */
+.issue-card.movable {
+	cursor: grab;
+	touch-action: none;
+}
+
+.issue-card.dragging {
+	opacity: 0.4;
+}
+
+.issue-card.moving {
+	opacity: 0.7;
+}
+
+.board-columns.dragging,
+.board-columns.dragging * {
+	cursor: grabbing;
+	user-select: none;
+}
+
+/* The column under a dragged card: ringed when a drop moves the card there, and saying the command or why not. */
+.board-column.dropping.over {
+	outline: 2px dashed var(--line-raised);
+	outline-offset: -2px;
+}
+
+.board-column.dropping.over.move {
+	outline: 2px solid var(--focus);
+	background: var(--fill-selected);
+}
+
+/* The List's status opens its Move to menu: drawn as the status it was, with a small arrow. */
+.issue-row-status {
+	display: inline-flex;
+	white-space: nowrap;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	padding: 2px 4px;
+	margin-left: -4px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.issue-row-status:hover {
+	background: var(--fill-hover);
+}
+
+.issue-row-status .issue-card-status {
+	overflow: visible;
+	text-overflow: clip;
+}
+
+.issue-row-status-chevron {
+	flex: none;
+	color: var(--text-3);
+}
+
+/* A title is a button that opens the issue's details, drawn as the title text it was. */
+.issue-card-title,
+.issue-row-title-button {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.issue-card-title:hover,
+.issue-row-title-button:hover {
+	text-decoration: underline;
+}
+
+.issue-card.shown,
+.issue-row.shown {
+	background: var(--fill-selected);
+}
+
+.issue-card-assignee {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+}
+
+/* The List keeps each row's milestone and labels on one line; the table scrolls sideways when they are many. */
+.issue-row-milestone,
+.issue-row-priority {
+	white-space: nowrap;
+}
+
+.issue-row-milestone .issue-milestone {
+	max-width: 180px;
+}
+
+.issue-row .label-chips {
+	flex-wrap: nowrap;
+}
+
+/*
+ * An open List row (issue 765) puts the rest of its labels and Show less on
+ * lines of their own below the first ones. Their box takes the cell's width
+ * and adds none of its own, and the first labels keep one line, so the
+ * Labels column keeps room for them and only that row grows taller.
+ */
+.issue-row .label-chips.open {
+	flex-wrap: wrap;
+	min-width: max-content;
+}
+
+.issue-row .label-chips-rest.open {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	width: 0;
+	min-width: 100%;
+}
+
+.issue-card-worktree,
+.issue-card-start {
+	flex: 0 1 auto;
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: 22px;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: transparent;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.issue-card-worktree {
+	max-width: 60%;
+	border-radius: 11px;
+}
+
+.issue-card-worktree:hover:not(:disabled) {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.issue-card-check-out:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.issue-card-start:disabled,
+.issue-card-worktree:disabled {
+	color: var(--text-3);
+	cursor: default;
+}
+
+.issue-card-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Start work and Check out PR sit side by side; a narrow card wraps them under the assignee. */
+.issue-card-actions {
+	flex-wrap: wrap;
+	row-gap: 4px;
+}
+
+.issue-card-start-work:hover:not(:disabled) {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+/* A narrow window stacks the columns, and the board's body scrolls instead (IssuesBoard.css). */
+@media (max-width: 720px) {
+	.board-columns {
+		display: flex;
+		flex-direction: column;
+		flex: none;
+	}
+
+	.board-cards {
+		overflow-y: visible;
+	}
+}

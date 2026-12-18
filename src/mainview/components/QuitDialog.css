@@ -1,0 +1,4 @@
+/* The Quit dialog (QuitDialog.tsx), whose width UnsavedFileDialog.tsx borrows. Its frame is in Dialogs.css. */
+.quit-dialog {
+	width: min(420px, calc(100vw - 32px));
+}

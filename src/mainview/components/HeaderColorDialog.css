@@ -1,0 +1,4 @@
+/* A repository header's color dialog (HeaderColorDialog.tsx). Its picker is in TagColorPicker.css. */
+.header-color-dialog .tag-color-panel {
+	max-width: none;
+}

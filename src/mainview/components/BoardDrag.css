@@ -1,0 +1,33 @@
+/* Dragging a card (BoardDrag.tsx): the hint, the command it runs, and the ghost under the pointer. The Move to menu's command shares its look. */
+.board-drop-hint {
+	margin: 0 0 8px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	background: var(--bg-raised);
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-drop-command,
+.move-menu-command {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.board-drag-ghost {
+	position: fixed;
+	z-index: 60;
+	max-width: 260px;
+	padding: 5px 8px;
+	border: 1px solid var(--line-raised);
+	border-radius: 6px;
+	background: var(--bg-raised);
+	box-shadow: 0 8px 28px var(--shadow-strong);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	pointer-events: none;
+}

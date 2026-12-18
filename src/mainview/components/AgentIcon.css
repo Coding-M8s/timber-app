@@ -1,0 +1,5 @@
+/* An agent's official mark (see AgentIcon.tsx). */
+.agent-icon {
+	flex: none;
+	display: block;
+}

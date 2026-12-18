@@ -1,0 +1,165 @@
+/* An issue's parts (IssueParts.tsx): its assignee, milestone, priority, and label chips, on cards, in the List, and in the details. */
+/* An assignee (issue 629): initials in a circle, then the name, or "Unassigned". On cards and in the List. */
+.issue-assignee {
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.issue-assignee.unassigned {
+	font-style: italic;
+	color: var(--text-3);
+}
+
+.issue-assignee-name,
+.issue-details-field-value {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.person-initials {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	/* The person's tag color, mixed down so the letters keep their contrast in every theme. */
+	background: color-mix(in srgb, var(--initials-tag, var(--text-3)) 38%, var(--bg-raised));
+	color: var(--text);
+	font-size: 9.5px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+/* An issue's milestone (issue 636): a flag, then its name, quieter than the labels. */
+.issue-milestone {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	max-width: 100%;
+	font-size: 11px;
+	color: var(--text-2);
+}
+
+.issue-milestone svg {
+	flex: none;
+}
+
+.issue-milestone-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.issue-milestone.none {
+	color: var(--text-3);
+}
+
+/* An issue's priority (issue 634): three bars of rising height, filled and colored by how pressing it is, as the mock draws it. */
+.issue-priority {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--text-3);
+}
+
+.issue-priority.urgent {
+	color: var(--error);
+}
+
+.issue-priority.high {
+	color: var(--behind);
+}
+
+.issue-priority.medium {
+	color: var(--text-2);
+}
+
+.issue-priority-bars {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 1.5px;
+}
+
+.issue-priority-bar {
+	width: 3px;
+	height: 5px;
+	border-radius: 1px;
+	background: currentColor;
+	opacity: 0.25;
+}
+
+.issue-priority-bar:nth-child(2) {
+	height: 8px;
+}
+
+.issue-priority-bar:nth-child(3) {
+	height: 11px;
+}
+
+.issue-priority-bar.on {
+	opacity: 1;
+}
+
+.issue-priority-name {
+	font-size: 12px;
+}
+
+/* Label chips (issue 629): a dot in the label's tag color, then its name, which carries the label. */
+.label-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	min-width: 0;
+}
+
+.label-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 160px;
+	height: 18px;
+	padding: 0 7px;
+	border: 1px solid var(--line-raised);
+	border-radius: 9px;
+	font-size: 11px;
+	color: var(--text-2);
+}
+
+.label-chip-dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+}
+
+.label-chip-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* "+N more" (issue 765): a button in a chip's shape that shows the rest of an issue's labels, then reads "Show less". */
+.label-chip-more {
+	flex: none;
+	background: none;
+	color: var(--text-3);
+	cursor: pointer;
+}
+
+.label-chip-more:hover {
+	color: var(--text);
+}
+
+/* The rest of the labels and the button flow with the first ones, except in an open List row (IssueViews.css). */
+.label-chips-rest {
+	display: contents;
+}
