@@ -79,17 +79,15 @@ describe("the desktop's stylesheets", () => {
 		}
 	});
 
-	test("in styles.css, only the arena's rule over xterm.js's own is !important, until the arena's rules move out", () => {
-		const important = cssText(DESKTOP_STYLES).split("\n").filter(line => line.includes("!important")).map(line => line.trim());
-		expect(important).toEqual(["background-color: var(--bg-pane) !important;"]);
-		const viewports = [...cssText(DESKTOP_STYLES).matchAll(/\n([^\n{}]+) \{[^}]*!important/g)].map(match => match[1]);
-		expect(viewports).toEqual([".arena-tile-terminal .xterm-viewport"]);
+	test("styles.css has no !important rule left", () => {
+		expect(cssText(DESKTOP_STYLES)).not.toContain("!important");
 	});
 
 	test("the terminal's rules over xterm.js's own need no !important: a class more than xterm.css wins outside the layers", () => {
 		const css = cssText(join(MAINVIEW, "components/terminal-xterm.css"));
 		expect(css).not.toContain("!important");
 		expect(css).toContain("\n.terminal-host .xterm .xterm-viewport {");
+		expect(css).toContain("\n.arena-tile-terminal .xterm .xterm-viewport {");
 	});
 
 	test("styles.css declares the layer order first, then holds only imports, tokens, and the layers' blocks", () => {

@@ -55,6 +55,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 		expect(fits.every(Boolean)).toBe(true);
 	});
 
+	test("a tile's screen shows the pane's color behind its rows, over xterm.js's own", async () => {
+		const colors = await page.evaluate<{ screen: string; viewports: string[] }>(`({
+			screen: getComputedStyle(document.querySelector(".arena-tile-screen")).backgroundColor,
+			viewports: [...document.querySelectorAll(".arena-tile-terminal .xterm-viewport")].map(viewport => getComputedStyle(viewport).backgroundColor),
+		})`);
+		expect(colors.viewports.length).toBe(5);
+		expect(new Set(colors.viewports)).toEqual(new Set([colors.screen]));
+	});
+
 	test("only the tiles scroll: the page stays the window's height", async () => {
 		await page.resize(700, 420);
 		const sizes = await page.evaluate<{ page: number; window: number; scrolls: boolean; position: string }>(`({
