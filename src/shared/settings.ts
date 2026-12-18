@@ -11,6 +11,7 @@ import { type SidebarIcons, hasIcons, readIcons, writeIcons } from "./sidebar-ic
 import { type SlackItemsByRepository, readSlackItems } from "./slack-items";
 import { type SavedWindow, readSavedWindow } from "./window-frame";
 import { type TagColor, isTagColor, readWorktreeTags } from "./worktree-tags";
+import { isArenaName } from "./arenas";
 
 /**
  * What the app remembers between runs. Parsing and formatting are pure; the
@@ -41,6 +42,12 @@ export interface SavedRepository {
 	worktreeTags?: Record<string, string>;
 	/** The color of its header in the sidebar, one of the theme's tag colors. Absent for none. */
 	color?: TagColor;
+	/**
+	 * The colors of its arenas' headers in the sidebar (issue 891), by the
+	 * arena's name. An arena that is gone loses its entry. Absent while no
+	 * arena has a color, and in older files.
+	 */
+	arenaColors?: Record<string, TagColor>;
 	/**
 	 * The paths of the repository's worktrees in the order the person arranged
 	 * them in the sidebar. A worktree it does not name is shown after the ones
@@ -219,14 +226,27 @@ function readRepositoryLinks(repository: SavedRepository, entry: Record<string, 
 
 /** Set a repository's worktree tags, color, and worktree order from its entry, each dropped on its own when it cannot be read. */
 function readRepositoryLook(repository: SavedRepository, entry: Record<string, unknown>): void {
-	const { worktreeTags, color, worktreeOrder } = entry;
+	const { worktreeTags, color, arenaColors, worktreeOrder } = entry;
 	// Tags and a color that cannot be read cost only themselves.
 	const tags = readWorktreeTags(worktreeTags);
 	if (Object.keys(tags).length > 0) repository.worktreeTags = tags;
 	if (isTagColor(color)) repository.color = color;
+	// So does an arena's color: the others are kept.
+	const arenas = readArenaColors(arenaColors);
+	if (Object.keys(arenas).length > 0) repository.arenaColors = arenas;
 	// An order that cannot be read costs only itself.
 	const order = readWorktreeOrder(worktreeOrder);
 	if (order.length > 0) repository.worktreeOrder = order;
+}
+
+/** A saved repository's arena colors, read: each key an arena's name in Timber's form, each value a color. Anything else is dropped on its own. */
+export function readArenaColors(value: unknown): Record<string, TagColor> {
+	const read: Record<string, TagColor> = {};
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return read;
+	for (const [name, color] of Object.entries(value)) {
+		if (isArenaName(name) && isTagColor(color)) read[name] = color;
+	}
+	return read;
 }
 
 /** The layout, preferences, and force-push marks of a settings file, each left out when absent or empty. */
@@ -284,16 +304,25 @@ function recordWhenAny<Name extends string, Value>(name: Name, record: Readonly<
 }
 
 /** A repository as written to a settings file, its optional parts only when set. */
-function writeRepository({ path, commonDir, group, agent, worktreeTags, color, worktreeOrder }: SavedRepository) {
+function writeRepository({ path, commonDir, group, agent, ...look }: SavedRepository) {
 	return {
 		path,
 		commonDir,
 		...(group === undefined ? {} : { group }),
 		...(agent === undefined ? {} : { agent }),
-		// Written only once a worktree has a tag other than Work, or the header a color, so an older file stays as it was.
+		...writeRepositoryLook(look),
+	};
+}
+
+/** A repository's worktree tags, colors, and worktree order as written, each only once set, so an older file stays as it was. */
+function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder }: Pick<SavedRepository, "worktreeTags" | "color" | "arenaColors" | "worktreeOrder">) {
+	return {
+		// Written only once a worktree has a tag other than Work, or the header a color.
 		...(worktreeTags && Object.keys(worktreeTags).length > 0 ? { worktreeTags: readWorktreeTags(worktreeTags) } : {}),
 		...(isTagColor(color) ? { color } : {}),
-		// Written only once a worktree was moved, so an older file stays as it was.
+		// Written only once an arena's header has a color.
+		...(arenaColors && Object.keys(arenaColors).length > 0 ? { arenaColors: readArenaColors(arenaColors) } : {}),
+		// Written only once a worktree was moved.
 		...(worktreeOrder && worktreeOrder.length > 0 ? { worktreeOrder: readWorktreeOrder(worktreeOrder) } : {}),
 	};
 }

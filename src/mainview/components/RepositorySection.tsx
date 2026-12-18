@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, CSSProperties, MouseEvent, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 import { pullRequestOf } from "../../shared/pull-requests";
 import type { Repository, Worktree } from "../../shared/model";
 import { REMOVE_REPOSITORY_HINT, TIMBER_LIST_FAILURE_TITLE, worktreeLabel } from "../format";
@@ -22,7 +22,7 @@ import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
 import { WORKTREE_MENU_SHORTCUTS, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
-import { tagOf, worktreeTagId } from "../../shared/worktree-tags";
+import { headerColor, tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import type { Theme } from "../../shared/theme";
 import { tagStyle } from "../tag-style";
 import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../arena-format";
@@ -76,6 +76,21 @@ export interface RepositorySectionProps {
 	/** The identity the list has now for the worktree at this path, which is what the Done dialog is opened with. */
 	listedIdAt: (path: string) => string | null;
 	selectedId: string | null;
+	/** What the sidebar gives each arena's header, by the arena's name: its menu and the ways to open it (issue 891). */
+	arenaHead: (name: string) => ArenaHeadParts;
+}
+
+/** An arena header's menu, which holds Color, and what opens it: More, a right-click, or the menu keys on the header. */
+export interface ArenaHeadParts {
+	ref: Ref<HTMLButtonElement>;
+	/** The More button, last in the header. */
+	more: ReactNode;
+	/** The menu, while it is open. */
+	menu: ReactNode;
+	/** Whether the menu is open. The header has no tooltip then: it would cover the menu. */
+	menuOpen: boolean;
+	onContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
+	onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
 /** The header button, which collapses the section: its name, icon, count, and what went wrong, said quietly. */
@@ -322,25 +337,42 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 	);
 }
 
-/** An arena's attempts together under its header, which shows the arena's dashboard (issue 782) and stays selected while it shows. */
+/**
+ * An arena's attempts together under its header, which shows the arena's
+ * dashboard (issue 782) and stays selected while it shows. The header takes
+ * a color from its menu (issue 891), tinted as a repository's is.
+ */
 function arenaRows(props: RepositorySectionProps, arena: ArenaRows) {
 	const { store, state, repository } = props;
 	const header = describeArenaHeader(arena);
 	const shown = onScreen(state);
 	const selected = shown.kind === "arena" && shown.repository === repository.path && shown.arena === arena.name;
+	const head = props.arenaHead(arena.name);
+	const color = headerColor(state.sidebarTags, { kind: "arena", repository: repository.path, name: arena.name });
 	return (
 		<section key={arena.name} className="arena-rows" aria-label={header.title}>
-			<button
-				type="button"
-				className={selected ? "arena-head selected" : "arena-head"}
-				aria-current={selected}
-				title={`Show every attempt of ${arena.name} and its agent, and compare them from there. ${ARENA_BETA_NOTE}`}
-				onClick={() => store.showArena(repository.path, arena.name)}
+			<div
+				className={color === null ? "arena-head-row" : "arena-head-row colored"}
+				style={color === null ? undefined : tagStyle(color, props.theme)}
+				onContextMenu={head.onContextMenu}
 			>
-				<span className="arena-name">{header.title}</span>
-				<span className="arena-beta">{BETA}</span>
-				<span className="arena-detail">{header.detail}</span>
-			</button>
+				<button
+					type="button"
+					className={selected ? "arena-head selected" : "arena-head"}
+					aria-current={selected}
+					aria-keyshortcuts={WORKTREE_MENU_SHORTCUTS}
+					title={head.menuOpen ? undefined : `Show every attempt of ${arena.name} and its agent, and compare them from there. ${ARENA_BETA_NOTE}`}
+					ref={head.ref}
+					onKeyDown={head.onKeyDown}
+					onClick={() => store.showArena(repository.path, arena.name)}
+				>
+					<span className="arena-name">{header.title}</span>
+					<span className="arena-beta">{BETA}</span>
+					<span className="arena-detail">{header.detail}</span>
+				</button>
+				{head.more}
+				{head.menu}
+			</div>
 			<ul className="rows">{arena.rows.map(({ worktree, attempt }) => <li key={worktree.id}>{rowOf(props, worktree, attempt.label)}</li>)}</ul>
 		</section>
 	);

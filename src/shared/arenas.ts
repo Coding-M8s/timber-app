@@ -109,6 +109,34 @@ export type ArenaList =
 	| { state: "unsupported" }
 	| { state: "failed"; message: string };
 
+/** Whether an attempt took the arena's name in a pick: Timber starts no agent for it then, and it opens as any worktree. */
+export const tookArenaName = (attempt: { branch: string }, arena: string) => attempt.branch === arena;
+
+/**
+ * What a listing says of a repository's arenas for their headers' colors
+ * (issue 891): `shown`, the arenas the sidebar can draw a header for, which
+ * have an attempt Git still has under its own name; and `kept`, those plus
+ * the arenas Timber could not read and those with an attempt Git could not
+ * be asked about, whose colors stay. An arena in neither is gone, as when its
+ * attempts were removed or its winner took its name, and its color goes.
+ * Null when there is no list, so nothing is known and nothing goes.
+ */
+export function arenaSight(list: ArenaList | undefined): { shown: Set<string>; kept: Set<string> } | null {
+	if (list?.state !== "listed") return null;
+	const shown = new Set<string>();
+	const kept = new Set<string>();
+	for (const arena of list.arenas) {
+		if (arena.outcome === "failed") {
+			kept.add(arena.name);
+			continue;
+		}
+		const own = arena.attempts.some(attempt => attempt.git === "ok" && !tookArenaName(attempt, arena.name));
+		if (own) shown.add(arena.name);
+		if (own || arena.attempts.some(attempt => attempt.git === "unknown")) kept.add(arena.name);
+	}
+	return { shown, kept };
+}
+
 /**
  * What Commander, which Timber's command line is built on, says about a
  * command or option it does not know. Timber releases before arenas for apps

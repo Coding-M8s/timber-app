@@ -109,6 +109,17 @@ describe("a worktree's tag and a header's color", () => {
 		expect(headerColor(emptySidebarTags(), { kind: "repository", path: "toString" })).toBeNull();
 	});
 
+	test("an arena's color is by its repository, then its name, safely for any name, and none when a phone hears no arenas (issue 891)", () => {
+		const tags = { ...emptySidebarTags(), arenas: { "/work/a": { login: 2 as const }, "/work/b": { login: "#00ee55" as const } } };
+		expect(headerColor(tags, { kind: "arena", repository: "/work/a", name: "login" })).toBe(2);
+		expect(headerColor(tags, { kind: "arena", repository: "/work/b", name: "login" })).toBe("#00ee55");
+		expect(headerColor(tags, { kind: "arena", repository: "/work/a", name: "other" })).toBeNull();
+		expect(headerColor(tags, { kind: "arena", repository: "__proto__", name: "constructor" })).toBeNull();
+		expect(headerColor(tags, { kind: "arena", repository: "/work/a", name: "toString" })).toBeNull();
+		const { arenas: _, ...older } = tags;
+		expect(headerColor(older as typeof tags, { kind: "arena", repository: "/work/a", name: "login" })).toBeNull();
+	});
+
 	test("Work takes the entry away, and what cannot be read is dropped", () => {
 		expect(withWorktreeTag({ "/a": "review" }, "/a", WORK_TAG_ID)).toEqual({});
 		expect(withWorktreeTag(undefined, "/a", "review")).toEqual({ "/a": "review" });

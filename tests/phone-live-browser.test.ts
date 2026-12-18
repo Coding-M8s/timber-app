@@ -123,7 +123,7 @@ afterAll(async () => {
 const hiddenWindow: Attention = { visible: false, focused: false, selected: null, session: null };
 
 /** The tags the stand-in settings hold: feat-x is a Review worktree. */
-const sidebarTags = (): SidebarTags => ({ worktrees: { [primary]: { [linked]: "review" } }, repositories: {}, groups: {} });
+const sidebarTags = (): SidebarTags => ({ worktrees: { [primary]: { [linked]: "review" } }, repositories: {}, groups: {}, arenas: {} });
 
 /** The desktop as src/bun/index.ts wires it for a phone, with the window hidden. Answers a pairing link, as Settings, Phone shows it. */
 async function startDesktop(): Promise<string> {

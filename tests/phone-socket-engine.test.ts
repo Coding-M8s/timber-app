@@ -869,7 +869,7 @@ describe("the events of issue 867 and the watchdog", () => {
 		const tell = (payload: unknown) => socket.send(socket.data.channel!.seal(payload));
 		return { engine, tell, fake };
 	}
-	const state = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {} }, tags: [{ id: "work", name: "Work", color: 1 }] };
+	const state = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }] };
 
 	test("sidebarChanged is heard with its state, and a state that is malformed is dropped", async () => {
 		const { engine, tell } = await liveConnected();

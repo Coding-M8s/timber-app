@@ -256,7 +256,16 @@
 	border-left: 1px solid var(--line);
 }
 
+/* The header and its More button (issue 891) side by side. */
+.arena-head-row {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
 .arena-head {
+	flex: 1 1 0;
+	min-width: 0;
 	display: flex;
 	align-items: baseline;
 	flex-wrap: wrap;
@@ -296,6 +305,29 @@
 .arena-head.selected {
 	background: var(--fill-selected);
 	color: var(--text);
+}
+
+/* A colored arena header takes the same tint and bar as a colored repository header. */
+.arena-head-row.colored {
+	position: relative;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
+}
+
+.arena-head-row.colored::before {
+	content: "";
+	position: absolute;
+	top: 5px;
+	bottom: 5px;
+	left: 0;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--tag);
+	pointer-events: none;
+}
+
+.arena-head-row.colored .arena-head {
+	padding-left: 10px;
 }
 
 /* A colored header takes the same tint and the same bar in its color. */

@@ -199,7 +199,7 @@ describe("live status (issue 452)", () => {
 
 	test("a worktree's tag is the one saved for it, else Work", () => {
 		const tags = [...DEFAULT_TAGS, { id: "spike", name: "Spike", color: 4 as const }];
-		const sidebarTags = { worktrees: { "/work/sample": { [worktree().path]: "spike", "/work/sample": "gone" } }, repositories: {}, groups: {} };
+		const sidebarTags = { worktrees: { "/work/sample": { [worktree().path]: "spike", "/work/sample": "gone" } }, repositories: {}, groups: {}, arenas: {} };
 		expect(worktreeTag(tags, sidebarTags, listed, worktree())).toEqual({ id: "spike", name: "Spike", color: 4 });
 		expect(worktreeTag(tags, sidebarTags, listed, listed.worktrees[1]!).name).toBe("Work");
 		expect(worktreeTag(tags, emptySidebarTags(), listed, worktree()).name).toBe("Work");

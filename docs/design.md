@@ -816,7 +816,7 @@ change them here first when they change.
   state, and a "Send test" button, which sends one test notification.
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
-  a repository or group header) has no tooltip while the menu is open, and
+  a repository, group, or arena header) has no tooltip while the menu is open, and
   gets it back when the menu closes; its name stays. A marker or button
   inside a row or header keeps its own tooltip: a right-click opens the
   menu at the pointer, over it. Menu entries have no tooltips: an entry's
@@ -880,7 +880,9 @@ change them here first when they change.
   has it as Timber created it, never because of its branch or folder name.
   Clicking the header shows the arena's dashboard in the main pane (see
   Arena dashboard under Workspace), and the header stays selected while it
-  shows; no worktree row is selected meanwhile. Compare is on the
+  shows; no worktree row is selected meanwhile. The header has More, and
+  the same menu opens from a right-click, Shift+F10, or the context menu
+  key: it holds Color, as a repository's header has it (issue 891). Compare is on the
   dashboard. With a Timber that has `--take-name`,
   Keep gives the winner the arena's name (issue 530): the confirm step shows
   that command, says the branch becomes the arena's name and the folder
@@ -1031,7 +1033,8 @@ change them here first when they change.
   pointer resting on it; in there Left or Escape goes back to Tag. Choosing
   one sets it at once, with no dialog. The palette's "Set tag..." does the
   same for the selected worktree in a small dialog.
-- A repository's menu and a group's menu have "Color", which opens the five
+- A repository's menu, a group's menu, and an arena header's menu (issue
+  891) have "Color", which opens the five
   tag colors, named "Color 1" to "Color 5", "Custom...", and "No color".
   Custom... opens a small dialog, "Color of <name>", with the same choice as
   Settings, Tags, plus No color, the color picker open and the keyboard in
@@ -1043,8 +1046,15 @@ change them here first when they change.
 - Tags are kept in the app's settings, never in Timber's metadata: the list
   of tags in the preferences, a worktree's tag beside its saved repository,
   by the worktree's path, and a header's color beside its saved repository
-  or group. A worktree's tag goes once a listing of its repository no longer
-  names it, so a worktree made later at the same path is Work again.
+  or group, an arena's beside its repository by the arena's name. A
+  worktree's tag goes once a listing of its repository no longer names it,
+  so a worktree made later at the same path is Work again. An arena's color
+  goes at the first listing of its arenas after it is gone, as when its
+  attempts were removed or its winner took the arena's name, but not while
+  Timber could not read it or Git could not be asked about an attempt; and
+  it goes when an arena of the
+  same name is created, so a new arena starts with no color. A winner kept
+  under its own attempt branch keeps the header, and its color.
 - The app fetches every repository in the background, on an interval from
   Settings that can be turned off. A failed fetch, such as while offline or
   without stored credentials, shows a quiet grey word beside the

@@ -961,6 +961,7 @@ export const browserSampleTags: MockSidebarSample = {
 		},
 		repositories: { "/work/timber": 3 },
 		groups: { "group-1": 2 },
+		arenas: {},
 	},
 	groups: [{ id: "group-1", name: "Clients", color: 2 }],
 	membership: { "/work/api-server": "group-1" },
@@ -1041,7 +1042,7 @@ export function createMockEngine(
 		groups,
 		repositories: current.map(({ path }) => (Object.hasOwn(membership, path) ? { path, group: membership[path]! } : { path })),
 	});
-	const { forgetWorktree, forgetTarget, keepOnly, snapshot: sidebarTagsNow, ...sidebarTagEngine } = createMockSidebarTags({
+	const { forgetWorktree, forgetTarget, keepOnly, seeArenas, forgetArena, snapshot: sidebarTagsNow, ...sidebarTagEngine } = createMockSidebarTags({
 		...(options.sidebar ? { initial: options.sidebar.sidebarTags } : {}),
 		knows: target => (target.kind === "repository" ? current.some(repository => repository.path === target.path) : groups.some(group => group.id === target.id)),
 		savedTags: () => preferences.tags,
@@ -1722,6 +1723,18 @@ export function createMockEngine(
 		},
 		...terminals,
 		...arenas,
+		// As the main process does: a listing says which arenas' headers can take a color, and the colors of those gone go.
+		async listArenas(repository) {
+			const list = await arenas.listArenas(repository);
+			if (seeArenas(repository, list)) checkSidebar();
+			return list;
+		},
+		// As the main process does: a color left from an earlier arena of the same name goes.
+		async newArena(request) {
+			const result = await arenas.newArena(request);
+			if (result.arena !== null && forgetArena(request.repository, result.arena.name)) checkSidebar();
+			return result;
+		},
 		...bots,
 		...slack,
 		// As the tracker would: an issue New issue made is listed by the next read of its tracker's lists.

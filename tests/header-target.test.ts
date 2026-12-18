@@ -11,6 +11,7 @@ const state = {
 		],
 		membership: {},
 	},
+	arenas: {},
 };
 
 describe("the header a color or icon dialog is for", () => {
