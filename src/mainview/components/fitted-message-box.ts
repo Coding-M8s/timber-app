@@ -26,6 +26,15 @@ export function useHandHeight(message: string): HandHeight {
 	return { height, setHeight };
 }
 
+/** The ancestors of an element that are scrolled down, with how far. */
+function scrolledAncestors(element: HTMLElement): { parent: HTMLElement; top: number }[] {
+	const found: { parent: HTMLElement; top: number }[] = [];
+	for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
+		if (parent.scrollTop > 0) found.push({ parent, top: parent.scrollTop });
+	}
+	return found;
+}
+
 /**
  * Grow the message box with its text, as it is typed, pasted, or written
  * by an agent, so the whole message shows. The stylesheet's `max-height`
@@ -60,11 +69,14 @@ export function useFittedMessageBox(box: RefObject<HTMLTextAreaElement | null>, 
 		}
 		// Measured at no height of its own, then set back where it was scrolled to, so the text does not jump.
 		const scrolled = element.scrollTop;
+		// Collapsing the box shortens whatever scrolls around it, and the browser clamps that scroll, so it is put back too.
+		const around = scrolledAncestors(element);
 		element.style.height = "auto";
 		const height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`;
 		written.current = height;
 		element.style.height = height;
 		element.scrollTop = scrolled;
+		for (const { parent, top } of around) parent.scrollTop = top;
 	});
 
 	useLayoutEffect(() => fit.current(), [message, hand.height]);
