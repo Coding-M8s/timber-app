@@ -99,6 +99,47 @@ describe("keeping the open file up to date, without a window", () => {
 		expect(fileTabOf(store.getState(), FEATURE.id)?.mode).toBe("rendered");
 	});
 
+	test("the store watches the shown file, and ends the watch as the window hides, the tab closes, and the store stops", async () => {
+		const engine = createMockEngine();
+		engine.setWorktreeFile(FEATURE.path, "notes.md", "first\n");
+		const clock = manualClock();
+		const store = createAppStore(engine, clock.schedule);
+		const stop = store.start();
+		await Bun.sleep(0);
+		store.select(FEATURE.id);
+		const notes = { repository: TIMBER, worktree: FEATURE.path, path: "notes.md" };
+		const open = async () => {
+			store.openFile(FEATURE.id, "notes.md");
+			for (let round = 0; round < 50 && !fileTabOf(store.getState(), FEATURE.id)?.result; round++) await Bun.sleep(1);
+		};
+		let ask = 0;
+		// After a hide, a show, a close, and a stop, the watch is read at once, with no wait: a later change of the store would tell the engine by itself and hide a missed one.
+		const watched = () => {
+			const watch = engine.watchedShownFiles()!;
+			expect(watch.ask).toBeGreaterThan(ask);
+			ask = watch.ask;
+			return watch.files;
+		};
+
+		await open();
+		expect(watched()).toEqual([notes]);
+		store.windowChanged({ visible: false, focused: false });
+		expect(watched()).toEqual([]);
+		store.windowChanged({ visible: true, focused: true });
+		expect(watched()).toEqual([notes]);
+		store.closeFile(fileIdOf(store.getState(), FEATURE.id));
+		expect(watched()).toEqual([]);
+		// Watched again, so stopping has a watch to end.
+		await open();
+		expect(watched()).toEqual([notes]);
+		stop();
+		expect(watched()).toEqual([]);
+		// A stopped store does not attend: the window shown again watches nothing.
+		store.windowChanged({ visible: false, focused: false });
+		store.windowChanged({ visible: true, focused: true });
+		expect(engine.watchedShownFiles()!.files).toEqual([]);
+	});
+
 	test("a read that fails is no news: the text and the edits stay, and the next check reads again", async () => {
 		const mock = createMockEngine();
 		mock.setWorktreeFile(FEATURE.path, "notes.txt", "first\n");
