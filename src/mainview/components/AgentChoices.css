@@ -1,0 +1,25 @@
+/*
+ * The agents to choose from, one row each (AgentChoices.tsx, in Send review and Send
+ * prompt). New bot, Slack callers, and Check out pull request draw the same rows.
+ */
+
+.review-agents {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0 0 8px;
+	padding: 0;
+	border: 0;
+}
+
+.review-agent {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+}
+
+.review-agent-state {
+	color: var(--text-3);
+	font-size: 12px;
+}

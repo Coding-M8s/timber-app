@@ -1,0 +1,37 @@
+/* Open review link (OpenReviewLinkDialog.tsx): the places a review link can open, and what it could not read. */
+
+/* Open review link's places, laid out as the worktree dialog's outcome text is (NewWorktreeDialog.css). */
+.review-link-place {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+}
+
+/* The places, as a list, laid out as an issue's comments are (with .issue-comments). */
+.review-link-places {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* What Open review link could not read: red, beside its words. */
+.review-link-problem {
+	color: var(--error);
+}
+
+/* Open review link (issue 676) */
+.review-link-dialog {
+	width: min(560px, calc(100vw - 32px));
+}
+
+.review-link-dialog .dialog-note {
+	overflow-wrap: anywhere;
+}
+
+.review-link-command code {
+	font-family: var(--font-mono);
+}

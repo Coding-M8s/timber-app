@@ -1,0 +1,378 @@
+/*
+ * Review notes (ReviewNotes.tsx): a note's text and its form, the Review section at
+ * the foot of the Changes view, and the Send review dialog. ReviewComments borrows
+ * `.note-buttons` and `.note-outdated`; Send prompt borrows `.review-dialog`,
+ * `.review-warning`, and `.review-preview`. No source draws `.tab-count` now.
+ */
+
+/* Review notes: the count beside Changes on the side panel's switch. */
+.tab-count {
+	margin-left: 6px;
+	padding: 0 5px;
+	border-radius: 8px;
+	background: var(--fill-selected);
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	font-weight: 400;
+}
+
+.diff-note-text {
+	margin: 0 0 4px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--text);
+}
+
+.note-form {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.note-field {
+	width: 100%;
+	min-height: 4.5em;
+	resize: vertical;
+	padding: 6px 8px;
+	border: 1px solid var(--line-raised);
+	border-radius: 5px;
+	background: var(--fill-field);
+	color: var(--text);
+	font: inherit;
+}
+
+.note-field:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -1px;
+}
+
+.note-problem {
+	margin: 0;
+	font-size: 12px;
+	color: var(--error);
+}
+
+.note-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+.note-buttons .text-button {
+	margin-top: 0;
+}
+
+.note-outdated {
+	margin-right: 6px;
+	font-size: 11px;
+	color: var(--modified);
+}
+
+/*
+ * The Review section at the foot of the Changes view: its own scrolling list
+ * of notes, at most about half the panel, and Discard, Copy review, and Send
+ * review always below.
+ */
+.review-panel {
+	flex: 0 1 auto;
+	min-width: 0;
+	min-height: 0;
+	max-height: 50%;
+	display: flex;
+	flex-direction: column;
+	border-top: 1px solid var(--line);
+	background: var(--bg-main);
+}
+
+.review-hint {
+	margin: 0;
+	padding: 8px 12px 10px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.review-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 34px;
+	padding: 2px 8px 2px 12px;
+	border-bottom: 1px solid var(--line);
+}
+
+.review-head .change-group-title {
+	margin: 0;
+	padding: 0;
+}
+
+.review-items {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	margin: 0;
+	padding: 8px;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.review-item {
+	padding: 6px;
+	border: 1px solid var(--line-raised);
+	border-radius: 6px;
+	background: var(--bg-pane);
+}
+
+.review-item .note-form {
+	margin-top: 6px;
+}
+
+/* A note's reference: where it is and its first line. */
+.review-ref {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	width: 100%;
+	padding: 4px 8px;
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	background: var(--fill-hover);
+	color: var(--text-2);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.review-ref:hover,
+.review-ref.chosen {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+.review-ref.chosen {
+	box-shadow: inset 3px 0 0 var(--focus);
+}
+
+.review-ref:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.review-ref-place {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+}
+
+/* A long path loses its folder first: the file's name and lines always show. */
+.review-ref-path {
+	display: flex;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.review-ref-folder {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--text-3);
+}
+
+.review-ref-name {
+	flex: none;
+	color: var(--text);
+}
+
+.review-ref-tag {
+	flex: none;
+	margin-left: auto;
+	font-family: var(--font-ui);
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.review-ref-tag.outdated {
+	color: var(--modified);
+}
+
+.review-ref-line {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
+.review-ref-marker {
+	margin-right: 1ch;
+}
+
+.review-ref-empty {
+	font-family: var(--font-ui);
+	font-style: italic;
+}
+
+.review-ref-marker.added {
+	color: var(--untracked);
+}
+
+.review-ref-marker.removed {
+	color: var(--error);
+}
+
+.review-text {
+	margin: 6px 4px 2px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: 12.5px;
+	color: var(--text);
+}
+
+.review-item .note-buttons {
+	padding: 0 2px;
+}
+
+.review-problem {
+	margin: 4px 4px 0;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.review-bar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--line);
+}
+
+.review-bar .text-button {
+	margin-top: 0;
+	margin-right: auto;
+}
+
+.review-question {
+	margin-right: auto;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+/* The Send review dialog: the agent to paste into, and the message as it will be pasted. */
+.review-dialog {
+	width: min(720px, 92vw);
+}
+
+.review-warning {
+	margin: 0 0 8px;
+	font-size: 12.5px;
+	color: var(--error);
+}
+
+.review-preview {
+	max-height: 50vh;
+	margin: 0 0 8px;
+	padding: 8px 10px;
+	overflow: auto;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg-pane);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.review-preview:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -1px;
+}
+
+/*
+ * In the footer the review gives way first (issue 757): its heading keeps
+ * its line, and its body, the hint or the notes, scrolls in what is left,
+ * so nothing of it runs under the commit box.
+ */
+.changes-panel .side-panel-footer .review-panel {
+	flex: 0 1 auto;
+	min-height: 0;
+	max-height: none;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.changes-panel .side-panel-footer .review-head {
+	flex: none;
+}
+
+.changes-panel .side-panel-footer .review-items {
+	flex: 0 1 auto;
+	min-height: 0;
+	max-height: 168px;
+	overflow-y: auto;
+	position: relative;
+}
+
+.review-send-short {
+	display: none;
+}
+
+@container side-panel (max-width: 299px) {
+	.review-send-long {
+		display: none;
+	}
+
+	.review-send-short {
+		display: inline;
+	}
+}
+
+.review-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.review-head .change-group-title {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.review-fold {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-transform: inherit;
+	letter-spacing: inherit;
+}
+
+.review-send {
+	flex: none;
+}
+
+.changes-panel .side-panel-footer .review-body {
+	flex: 0 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow-y: auto;
+	position: relative;
+}
+
+.changes-panel .side-panel-footer .review-body[hidden] {
+	display: none;
+}

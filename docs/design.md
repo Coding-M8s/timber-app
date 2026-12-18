@@ -4892,7 +4892,15 @@ CommitBox and PullRequestPanel draw around its button, lives in
 Changes view, a diff's title, and the Files panel, in
 `components/KindLetter.css`. A file tab borrows the diff's title line from
 `components/DiffView.css`, and the diff's search marks its matches from
-`components/DiffFind.css`, though DiffText draws them. Quick open, search in
+`components/DiffFind.css`, though DiffText draws them. The linked issue, in the
+workspace's header and atop the Pull request tab, lives in
+`components/IssueSummary.css`, and the pull request's marker in the header
+in `components/Workspace.css`. The note buttons ReviewComments borrows, and
+the Send review dialog's frame, preview, and warning, which Send prompt
+borrows, live in `components/ReviewNotes.css`; the rows of agents
+AgentChoices draws, which other dialogs draw too, in
+`components/AgentChoices.css`; the Review tab's parts its findings share, in
+`components/ReviewPanel.css`. Quick open, search in
 files, and the chop search draw the palette's box, rows, marked letters,
 Enter chip, footer, and empty line from `components/CommandPalette.css`; the place beside
 the box and the keys in the footer that quick open and search in files show

@@ -1,0 +1,212 @@
+/* A finding or question in the Review tab, and the decisions on it (ReviewFinding.tsx). Its shared parts are in ReviewPanel.css. */
+
+.report-finding,
+.report-question {
+	margin: 0 0 0.75em;
+	padding: 0.75em 1em;
+	border: 1px solid var(--line-raised);
+	border-left: 0.25em solid var(--text-3);
+	border-radius: 0.5em;
+	background: var(--bg-raised);
+	box-shadow: 0 1px 3px var(--shadow);
+}
+
+.report-finding.severity-blocking {
+	border-left-color: var(--error);
+}
+
+.report-finding.severity-issue {
+	border-left-color: var(--modified);
+}
+
+.report-finding-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.report-pill {
+	padding: 0.05em 0.55em;
+	border-radius: 1em;
+	background: var(--fill-strong);
+	color: var(--text-2);
+	font-size: 0.85em;
+}
+
+.report-pill.severity-blocking {
+	background: var(--error);
+	color: var(--bg-app);
+}
+
+.report-pill.severity-issue {
+	background: var(--modified);
+	color: var(--bg-app);
+}
+
+.report-place {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.report-finding-title {
+	margin: 0.4em 0 0.2em;
+	font-size: 1em;
+	font-weight: 600;
+}
+
+.report-finding .report-text,
+.report-question .report-text {
+	margin: 0.2em 0;
+}
+
+.report-fix-label {
+	font-weight: 500;
+}
+
+.report-decision {
+	margin-top: 0.6em;
+}
+
+.report-choices {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35em;
+}
+
+.report-field-label {
+	margin-right: 0.35em;
+	color: var(--text-3);
+	font-size: 0.85em;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.report-choice {
+	display: inline-flex;
+	align-items: center;
+	padding: 0.2em 0.75em;
+	border: 1px solid var(--line-raised);
+	border-radius: 0.4em;
+	cursor: pointer;
+}
+
+.report-choice input {
+	position: absolute;
+	opacity: 0;
+	width: 1px;
+	height: 1px;
+}
+
+.report-choice:has(input:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.report-choice.chosen {
+	background: var(--text);
+	border-color: var(--text);
+	color: var(--bg-app);
+}
+
+.report-note-field {
+	margin-top: 0.5em;
+}
+
+.report-note-field .report-field-label {
+	display: block;
+	margin-bottom: 0.25em;
+}
+
+.report-textarea {
+	width: 100%;
+	font: inherit;
+	resize: vertical;
+}
+
+.report-note-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.75em;
+}
+
+.report-command {
+	height: 1.4em;
+	line-height: 1.4;
+	margin: 0.25em 0 0;
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: 0.85em;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.report-pending {
+	margin: 0.2em 0 0;
+	color: var(--text-2);
+	font-size: 0.92em;
+}
+
+.report-pending .report-inline-button {
+	margin-left: 0.5em;
+}
+
+.report-read-only {
+	margin: 0.5em 0 0;
+	color: var(--text-2);
+}
+
+.report-chips,
+.report-answers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35em 0.75em;
+	margin: 0.5em 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.report-answers {
+	flex-direction: column;
+}
+
+.report-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	color: var(--text-2);
+	font-size: 0.92em;
+}
+
+.report-initials {
+	display: inline-grid;
+	place-items: center;
+	min-width: 2em;
+	height: 2em;
+	margin-right: 0.35em;
+	border-radius: 50%;
+	background: var(--fill-strong);
+	color: var(--text);
+	font-size: 0.75em;
+	font-weight: 600;
+}
+
+.report-chip .report-initials {
+	margin-right: 0;
+}
+
+.report-chip-note {
+	margin-left: 0.35em;
+	color: var(--text-3);
+	font-size: 0.92em;
+}
