@@ -4,6 +4,7 @@ import type { Engine } from "../../shared/engine";
 import { type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { type GitCommand, type IndexAction, type IndexWriteResult, canWriteIndex, describeGitCommand, indexCommand } from "../../shared/index-writes";
 import { filterFiles, listedOrder } from "../changes-format";
+import { latestRead } from "./latest-read";
 import { type AppState, type ChangesView, writesWait } from "./state";
 
 /*
@@ -99,8 +100,6 @@ interface Follow {
 interface Move {
 	worktree: string;
 	paths: readonly string[];
-	/** The ticket of the last read of the list that started before the write ended. */
-	after: number;
 	follow: Follow | null;
 }
 
@@ -114,8 +113,8 @@ interface WriteThenRead {
 }
 
 export function createChangesView(host: ChangesHost) {
-	let listTicket = 0;
-	let diffTicket = 0;
+	const listReads = latestRead();
+	const diffReads = latestRead();
 	let move: Move | null = null;
 	let settledWrites = 0;
 	// The file the keyboard goes to, once the read after a write settled, until the list takes it.
@@ -142,14 +141,17 @@ export function createChangesView(host: ChangesHost) {
 	}
 
 	function startListRead(worktreeId: string): ListRead {
-		const ticket = ++listTicket;
+		const read = listReads.begin();
 		// The list of another worktree shows now: the keyboard no longer follows a write in this one. Its files still move on return.
-		if (move !== null && move.worktree !== worktreeId) move = { ...move, follow: null };
+		// Changed in place, not copied: a read in progress takes the move only while it is the same object.
+		if (move !== null && move.worktree !== worktreeId) move.follow = null;
 		if (keyboard !== null && keyboard.worktree !== worktreeId) keyboard = null;
+		// Only a read that started after the write ended takes its move.
+		const after = move;
 		return {
-			current: () => ticket === listTicket && host.state().changes?.worktree === worktreeId,
+			current: () => read.latest() && host.state().changes?.worktree === worktreeId,
 			settle(files) {
-				const taken = move !== null && move.worktree === worktreeId && ticket > move.after ? move : null;
+				const taken = move !== null && move === after && move.worktree === worktreeId ? move : null;
 				if (taken === null) return { moved: [], settledWrites: host.state().changes?.settledWrites ?? 0 };
 				move = null;
 				if (taken.follow !== null) keyboard = keyboardAfter(worktreeId, taken.follow, files);
@@ -160,8 +162,8 @@ export function createChangesView(host: ChangesHost) {
 
 	/** Start a read of a diff: the returned check is true while no newer one started. */
 	function startDiffRead(): () => boolean {
-		const ticket = ++diffTicket;
-		return () => ticket === diffTicket;
+		const read = diffReads.begin();
+		return () => read.latest();
 	}
 
 	/** The file the keyboard goes to in the list showing now, taken once; null when there is none. */
@@ -175,7 +177,7 @@ export function createChangesView(host: ChangesHost) {
 	async function writeThenRead<R>(run: () => Promise<R>, then: WriteThenRead): Promise<R> {
 		const result = await run();
 		if (then.paths !== null) {
-			move = { worktree: then.worktree, paths: then.paths, after: listTicket, follow: then.follow };
+			move = { worktree: then.worktree, paths: then.paths, follow: then.follow };
 			keyboard = null;
 		}
 		await then.reread();

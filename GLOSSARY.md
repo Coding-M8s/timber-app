@@ -71,6 +71,15 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `bun run test:screens:update` writes them. A page is **held still** for
   them: clock, random numbers, animations, and caret stopped
   (tests/support/still.ts).
+- **Latest read.** The store's rule that an older answer never replaces a
+  newer one. Each read takes a ticket when it asks, and its answer or error
+  is out of date by one of two rules of thumb: keyed reads, such as a
+  folder's listing, drop when a newer read of the same thing starts;
+  app-wide lookups and saves, such as the preferences, drop when a newer
+  answer is shown. A site may keep another rule, as the reloads of
+  repositories do. Every read in progress is out of date when Timber is
+  replaced. `latestRead` and `latestReads` in
+  src/mainview/store/latest-read.ts.
 - **Lent columns.** The extra columns a phone turned sideways gives a
   session it shows, taken back when it turns upright or goes away. They only
   make the terminal wider, never narrower. `widenTerminal` in
