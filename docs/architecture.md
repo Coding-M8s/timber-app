@@ -7784,11 +7784,22 @@ edited and saved in a small editor.
   known to report every change (anything but Linux's local ones so far).
   Then, for an event in the folder that names the file, or no name, it says
   **changed**, once its events settle (100 ms quiet, 500 ms at most, as the
-  watched worktree). An event that names the folder itself, as Bun reports
-  the folder's removal, or no name, looks at the folder: gone, or another inode, means
-  the watch hears nothing more, and its files are uncovered and changed. A
-  watch that breaks says the same. Nothing there reads a file, runs Git or
-  Timber, or writes anything; a watch that cannot start is told once per
+  watched worktree). Before it says so, one `lstat` of the file: a file
+  made as a link or as another name of a file after the ask, or a plain
+  file replaced by a link, is told **uncovered** first. It stays uncovered,
+  on the 2 second check, until the window asks again; the watch never
+  turns a file covered by itself. A second name given to a plain file
+  later is not heard: on Linux the events name the new name, not the
+  shown file. Bun's watch can drop an event that lands while the one
+  before it is handled, so, as the session status watch, the file is
+  looked at once more 250 ms after a change is told, with another `lstat`,
+  and changed is told again only when its device, inode, size, or
+  modification or change time moved (issue 1017). An event that names the
+  folder itself, as Bun reports the folder's removal, or no name, looks at
+  the folder: gone, or another inode, means the watch hears nothing more,
+  and its files are uncovered and changed. A watch that breaks says the
+  same. Nothing there reads a file's content, runs Git or Timber, or
+  writes anything; a watch that cannot start is told once per
   folder. The window drops news of an older ask. A
   change, and a file covered or uncovered, checks the shown files as soon
   as the last check allows (ten times as long after it ended as it took,

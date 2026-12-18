@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ShownFiles, createShownFiles } from "../src/bun/shown-files";
 import type { WatchDirectory } from "../src/bun/repository-watcher";
+import { type Schedule, scheduleWithTimer } from "../src/shared/schedule";
 import type { ShownFile, ShownFileNews } from "../src/shared/shown-files";
 import { windows } from "./support/runtime";
 import { fingerprint, git } from "./support/timber";
@@ -28,7 +29,40 @@ async function until(found: () => boolean, what: string): Promise<void> {
 	}
 }
 
-function watcher(hears = true, maxFolders?: number, watchDirectory?: WatchDirectory) {
+const LOOK_AGAIN = 40;
+
+/** The real clock, but each look once more waits until `fire`: a test decides when it runs. */
+function lookByHand() {
+	let waiting: (() => void)[] = [];
+	const schedule: Schedule = (task, milliseconds) => {
+		if (milliseconds !== LOOK_AGAIN) return scheduleWithTimer(task, milliseconds);
+		let on = true;
+		waiting.push(() => {
+			if (on) task();
+		});
+		return () => {
+			on = false;
+		};
+	};
+	const fire = () => {
+		const now = waiting;
+		waiting = [];
+		for (const run of now) run();
+	};
+	return { schedule, fire };
+}
+
+/** A watch called by hand: `event` is what the folder's watch hears. */
+function pretendWatch() {
+	const handle = { event: (_name: string | null) => {} };
+	const watchDirectory: WatchDirectory = (_folder, _recursive, onEvent) => {
+		handle.event = onEvent;
+		return { close: () => {} };
+	};
+	return { handle, watchDirectory };
+}
+
+function watcher(hears = true, maxFolders?: number, watchDirectory?: WatchDirectory, schedule?: Schedule) {
 	const news: ShownFileNews[] = [];
 	const warnings: string[] = [];
 	const shown = createShownFiles({
@@ -36,9 +70,11 @@ function watcher(hears = true, maxFolders?: number, watchDirectory?: WatchDirect
 		hearsEveryChange: async () => hears,
 		quietMilliseconds: 20,
 		mostMilliseconds: 100,
+		lookAgainMilliseconds: LOOK_AGAIN,
 		warn: message => warnings.push(message),
 		...(maxFolders === undefined ? {} : { maxFolders }),
 		...(watchDirectory === undefined ? {} : { watchDirectory }),
+		...(schedule === undefined ? {} : { schedule }),
 	});
 	opened.push(shown);
 	const of = (file: ShownFile) => news.filter(each => JSON.stringify(each.file) === JSON.stringify(file)).map(each => each.news);
@@ -104,6 +140,11 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		writeFileSync(join(repository, "src", "debug.log"), "more noise\n");
 		await until(() => changes(file) === 1, "a write to an ignored file");
 		expect(git(repository, "status", "--porcelain")).toBe(status);
+		// Past the look once more after the change, which only takes an lstat: nothing more is told or written.
+		const written = fingerprint(repository);
+		await Bun.sleep(150);
+		expect(changes(file)).toBe(1);
+		expect(fingerprint(repository)).toBe(written);
 	});
 
 	test("another file in the same folder is not news of the shown one", async () => {
@@ -267,6 +308,76 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		shown.close();
 		await Bun.sleep(150);
 		expect(of(file)).toEqual(["covered", "uncovered", "changed", "covered"]);
+	});
+
+	test("a missing file made as a link, or as another name of a file, turns uncovered, then changed", async () => {
+		writeFileSync(join(root, "link-target.md"), "target\n");
+		writeFileSync(join(outside, "first-name.md"), "first\n");
+		const symlinked = outsideFile("later-link.md");
+		const hardLinked = outsideFile("later-name.md");
+		const { shown, of } = watcher();
+		await shown.watch({ ask: 1, files: [symlinked, hardLinked] });
+		expect([of(symlinked), of(hardLinked)]).toEqual([["covered"], ["covered"]]);
+
+		symlinkSync(join(root, "link-target.md"), symlinked.path);
+		linkSync(join(outside, "first-name.md"), hardLinked.path);
+		await until(() => of(symlinked).includes("changed") && of(hardLinked).includes("changed"), "the links made");
+		expect(of(symlinked).slice(0, 3)).toEqual(["covered", "uncovered", "changed"]);
+		expect(of(hardLinked).slice(0, 3)).toEqual(["covered", "uncovered", "changed"]);
+	});
+
+	test("a plain file replaced by a link turns uncovered, then changed", async () => {
+		writeFileSync(join(root, "replacement.md"), "elsewhere\n");
+		const file = outsideFile("replaced.md");
+		writeFileSync(file.path, "plain\n");
+		const { shown, of } = watcher();
+		await shown.watch({ ask: 1, files: [file] });
+		expect(of(file)).toEqual(["covered"]);
+
+		symlinkSync(join(root, "replacement.md"), join(outside, ".replaced.md.link"));
+		renameSync(join(outside, ".replaced.md.link"), file.path);
+		await until(() => of(file).includes("changed"), "the link renamed over it");
+		expect(of(file).slice(0, 3)).toEqual(["covered", "uncovered", "changed"]);
+		expect(of(file).filter(each => each === "uncovered").length).toBe(1);
+	});
+
+	test("a change whose event is dropped is told at the look once more, and a file left alone is told once", async () => {
+		const file = outsideFile("dropped.md");
+		writeFileSync(file.path, "one\n");
+		const { handle, watchDirectory } = pretendWatch();
+		const looks = lookByHand();
+		const { shown, of, changes } = watcher(true, undefined, watchDirectory, looks.schedule);
+		await shown.watch({ ask: 1, files: [file] });
+		writeFileSync(file.path, "two\n");
+		handle.event("dropped.md");
+		await until(() => changes(file) === 1, "the first change");
+		// The second write's event is dropped, as Bun can drop one while it handles the one before.
+		writeFileSync(file.path, "three, longer\n");
+		looks.fire();
+		await until(() => changes(file) === 2, "the change with no event");
+		// Its own look once more finds nothing new.
+		looks.fire();
+		await Bun.sleep(50);
+		expect(of(file)).toEqual(["covered", "changed", "changed"]);
+	});
+
+	test("close and an empty ask call off a look once more on its way", async () => {
+		const file = outsideFile("called-off.md");
+		writeFileSync(file.path, "one\n");
+		for (const end of ["close", "empty ask"] as const) {
+			const { handle, watchDirectory } = pretendWatch();
+			const looks = lookByHand();
+			const { shown, changes } = watcher(true, undefined, watchDirectory, looks.schedule);
+			await shown.watch({ ask: 1, files: [file] });
+			handle.event("called-off.md");
+			await until(() => changes(file) === 1, "the change");
+			if (end === "close") shown.close();
+			else await shown.watch({ ask: 2, files: [] });
+			writeFileSync(file.path, `after ${end}\n`);
+			looks.fire();
+			await Bun.sleep(50);
+			expect(changes(file)).toBe(1);
+		}
 	});
 
 	test("an entry that is not a file is left out, and the rest are watched", async () => {
