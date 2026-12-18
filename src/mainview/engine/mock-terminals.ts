@@ -11,9 +11,10 @@ import { agentWordsOf, startsWithEnv } from "../../shared/env-command";
 import type { Attention } from "../../shared/attention";
 import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
+import type { EmitEngineEvent } from "../../shared/engine-events";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
+	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
 	agentEndedNote, resolveStartNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
@@ -36,9 +37,9 @@ import { createPaneReports } from "../../shared/pane-reports";
 /** The part of the engine about terminals, and how they are acted out. */
 export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
-	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
-	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions" | "onSessionsSlept"
-	| "savedSessionsElsewhere" | "onSavedSessionsHandedOver"
+	| "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
+	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "reportPanes" | "moveSavedSessions"
+	| "savedSessionsElsewhere"
 >;
 
 
@@ -162,6 +163,8 @@ export interface TerminalControls {
 }
 
 export interface MockTerminalOptions {
+	/** Tells the engine's events (sessions, output, sleep, hand-over). Told to nobody when left out. */
+	emit?: EmitEngineEvent;
 	/** Where the open sessions are kept between runs. A second engine made with the same storage is the app after a restart. Memory of its own when left out. */
 	savedSessions?: MockSessionStorage;
 	/** How long an acted openTerminal takes. None by default. */
@@ -636,11 +639,8 @@ export function createMockTerminals(
 	options: MockTerminalOptions = {},
 ): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void } {
 	const sessions = new Map<string, Acted>();
-	const output = new Set<(output: TerminalOutput) => void>();
-	const changes = new Set<(change: TerminalChange) => void>();
+	const emit: EmitEngineEvent = options.emit ?? (() => {});
 	const quitListeners = new Set<(request: QuitRequest) => void>();
-	const sleepListeners = new Set<(slept: SessionsSlept) => void>();
-	const handOverListeners = new Set<() => void>();
 	/** Another copy owns the saved sessions (`savedSessionsOwnedElsewhere`). */
 	let elsewhere = false;
 	let failing: Exclude<OpenTerminalResult, { outcome: "opened" }> | null = null;
@@ -732,7 +732,7 @@ export function createMockTerminals(
 	function tellAsleep(outcomes: readonly SleepOutcome[], more: Omit<SessionsSlept, "slept">): void {
 		const slept = outcomes.flatMap(outcome => outcome.outcome === "asleep" ? [{ id: outcome.id, tag: outcome.tag, saved: outcome.saved }] : []);
 		const told: SessionsSlept = structuredClone({ slept, ...more });
-		for (const listener of [...sleepListeners]) listener(told);
+		emit("sessionsSlept", told);
 		for (const { id } of slept) {
 			sessions.delete(id);
 			announce({ id, session: null });
@@ -777,14 +777,14 @@ export function createMockTerminals(
 		const seq = acted.scrollback.append(data);
 		const part = { id: acted.session.id, seq, data };
 		later(() => {
-			for (const listener of [...output]) listener(part);
+			emit("terminalOutput", part);
 		});
 	}
 
 	function announce(change: TerminalChange): void {
 		const copy = structuredClone(change);
 		later(() => {
-			for (const listener of [...changes]) listener(copy);
+			emit("terminalChanged", copy);
 		});
 	}
 
@@ -1113,20 +1113,12 @@ export function createMockTerminals(
 			if (moved) panes.move(from, to);
 			return moved;
 		},
-		onSessionsSlept(listener) {
-			sleepListeners.add(listener);
-			return () => void sleepListeners.delete(listener);
-		},
 		async takeSavedSessions() {
 			const taken = saved;
 			saved = null;
 			return taken === null ? null : structuredClone(taken);
 		},
 		savedSessionsElsewhere: async () => elsewhere,
-		onSavedSessionsHandedOver(listener) {
-			handOverListeners.add(listener);
-			return () => void handOverListeners.delete(listener);
-		},
 		savedSessionsOwnedElsewhere(next) {
 			if (next === null) {
 				elsewhere = true;
@@ -1134,7 +1126,7 @@ export function createMockTerminals(
 			}
 			elsewhere = false;
 			saved = structuredClone(next);
-			for (const listener of [...handOverListeners]) listener();
+			emit("savedSessionsHandedOver");
 		},
 		attendSessions(attention) {
 			if (attention.selected === null) return;
@@ -1249,14 +1241,6 @@ export function createMockTerminals(
 		async closeTerminal(id) {
 			if (!sessions.delete(id)) return;
 			announce({ id, session: null });
-		},
-		onTerminalOutput(listener) {
-			output.add(listener);
-			return () => void output.delete(listener);
-		},
-		onTerminalChanged(listener) {
-			changes.add(listener);
-			return () => void changes.delete(listener);
 		},
 		onQuitRequested(listener) {
 			quitListeners.add(listener);

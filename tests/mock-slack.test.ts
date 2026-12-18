@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createMockSlack } from "../src/mainview/engine/mock-slack";
+import { createEngineEventHub } from "../src/shared/engine-events";
 import type { SlackCall } from "../src/shared/slack-events";
 
 const token = (kind: string, rest: string) => `${kind}-${rest}`;
@@ -7,9 +8,10 @@ const CALL: SlackCall = { repository: "/work/project", bot: "ticket-bot", mode: 
 
 describe("the mock's Slack sockets", () => {
 	test("hands a call to every listener until it stops listening", () => {
-		const slack = createMockSlack();
+		const { emit, subscriptions } = createEngineEventHub();
+		const slack = createMockSlack({ emit });
 		const heard: SlackCall[] = [];
-		const stop = slack.onSlackCall(call => heard.push(call));
+		const stop = subscriptions.onSlackCall(call => heard.push(call));
 		slack.callSlackBot(CALL);
 		stop();
 		slack.callSlackBot(CALL);
@@ -29,9 +31,10 @@ describe("the mock's Slack sockets", () => {
 	});
 
 	test("a change of the lost answer is heard as an event, and the same answer again is not", () => {
-		const slack = createMockSlack();
+		const { emit, subscriptions } = createEngineEventHub();
+		const slack = createMockSlack({ emit });
 		const heard: string[] = [];
-		const stop = slack.onSlackStateChanged(repository => heard.push(repository));
+		const stop = subscriptions.onSlackStateChanged(repository => heard.push(repository));
 		slack.setSlackLost("/work/project", "ticket-bot", "network down");
 		slack.setSlackLost("/work/project", "ticket-bot", "network down");
 		expect(heard).toEqual(["/work/project"]);

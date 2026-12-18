@@ -1,25 +1,20 @@
-import type { SessionsSlept } from "./sleep";
-import type { WorktreeHandoff } from "./handoff";
 import type { RPCSchema } from "electrobun/view";
-import type { SlackActivity } from "./slack";
-import type { SlackCall } from "./slack-events";
 import type { Attention } from "./attention";
 import type { Engine } from "./engine";
-import type { ForcePushSeen, RepositoryFetch } from "./git-fetch";
+import type { EngineEventName, EngineEvents } from "./engine-events";
+import type { ForcePushSeen } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
 import type { ShownStatusKind } from "./session-status";
-import type { WorktreeFolderChange, WorktreeFolderWatch } from "./worktree-folders";
-import type { ShownFileNews, ShownFileWatch } from "./shown-files";
-import type { QuitRequest, TerminalChange, TerminalOutput } from "./terminal";
-import type { AppUpdateState } from "./app-update";
-import type { SidebarState } from "./sidebar-state";
-import type { PairedPhone, PhoneBridgeStatus } from "./phone/settings";
+import type { WorktreeFolderWatch } from "./worktree-folders";
+import type { ShownFileWatch } from "./shown-files";
+import type { QuitRequest } from "./terminal";
 
 /**
  * The names of the `Engine` methods that answer: every one that returns a
  * promise. The window calls each of them over the bridge with the same
  * arguments, and the main process answers what `Engine` says. The others are
- * the `on*` subscriptions and the messages, kept by hand below.
+ * the `on*` subscriptions, which derive from the `EngineEvents` map in
+ * ./engine-events.ts, and the messages the window sends, kept by hand below.
  */
 export type EngineRequestName = {
 	[Name in keyof Engine]: Engine[Name] extends (...args: never[]) => Promise<unknown> ? Name : never;
@@ -38,8 +33,9 @@ type EngineRequests = {
 /**
  * The typed bridge between the Bun main process and the interface.
  * Types only: both sides import this file and it emits no runtime code.
- * The requests come from `Engine` in ./engine.ts. The messages each way and
- * the window's own request, `askQuit`, are kept here by hand.
+ * The requests come from `Engine` in ./engine.ts, and the messages to the
+ * window from the `EngineEvents` map in ./engine-events.ts. The messages the
+ * window sends and its own request, `askQuit`, are kept here by hand.
  */
 export type AppRPC = {
 	bun: RPCSchema<{
@@ -75,49 +71,8 @@ export type AppRPC = {
 			/** Show the question before quitting. Answers whether the window shows it, at once. */
 			askQuit: { params: QuitRequest; response: boolean };
 		};
-		messages: {
-			/** A repository changed. `path` is its primary checkout. */
-			repositoryChanged: { path: string };
-			/** The chops file in a repository's main checkout may have changed. `repository` is its primary checkout. */
-			chopsChanged: { repository: string };
-			/** An entry of a folder the file explorer shows changed. */
-			worktreeFolderChanged: WorktreeFolderChange;
-			/** News of a file a file tab shows (see `Engine.onShownFileNews`). */
-			shownFileNews: ShownFileNews;
-			/** Part of what a session printed. */
-			terminalOutput: TerminalOutput;
-			terminalChanged: TerminalChange;
-			/** Sessions put to sleep, before they close (see `Engine.onSessionsSlept`). */
-			sessionsSlept: SessionsSlept;
-			/** This copy took the saved sessions over from the copy that owned them (see `Engine.onSavedSessionsHandedOver`). */
-			savedSessionsHandedOver: {};
-			/** The person clicked the desktop notification of a session: show it. */
-			showSession: { id: string };
-			/** `timber new` in a terminal handed over the worktree it created: open its session. */
-			worktreeHandedOff: WorktreeHandoff;
-			/** Where fetching stands for a repository. */
-			fetchChanged: RepositoryFetch;
-			/** What the sidebar draws from the settings file changed (see `Engine.onSidebarChanged`). */
-			sidebarChanged: SidebarState;
-			/** A phone created a pull request or pushed: read the repository's pull requests again (see `Engine.onPullRequestsChanged`). */
-			pullRequestsChanged: { repository: string };
-			/** A Slack bot of the repository lost or found Slack: read its Slack states again (see `Engine.onSlackStateChanged`). */
-			slackStateChanged: { repository: string };
-			/** The Timber status changed without being asked, for example a newer release came out. Ask `timberStatus` for it. */
-			timberChanged: {};
-			/** A review link from the operating system waits: take it with `takeReviewLink`. */
-			reviewLinkArrived: {};
-			/** Where updating the app stands changed. */
-			appUpdateChanged: AppUpdateState;
-			/** A phone paired, connected, disconnected, or was removed. */
-			phonesChanged: { phones: PairedPhone[] };
-			/** The phone bridge's status changed without being asked, for example the https address came up. */
-			phoneStatusChanged: PhoneBridgeStatus;
-			/** A Slack message called an issue-mode bot (issue 671). Holds no token. */
-			slackCall: SlackCall;
-			/** A Slack bot was called, refused someone, or replied (issue 672). Holds no message text and no token. */
-			slackActivity: SlackActivity;
-		};
+		/** Every event of the `EngineEvents` map, as its payload crosses the bridge. */
+		messages: { [Name in EngineEventName]: EngineEvents[Name]["wire"] };
 	}>;
 };
 

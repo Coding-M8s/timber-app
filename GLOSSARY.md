@@ -41,6 +41,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and
   `whyNoDefaultAgent` in src/shared/agent-lookup.ts.
+- **Engine event.** Something the main process tells the window without
+  being asked, such as a repository changing or a session printing, heard
+  through an `on*` subscription of `Engine`. Each is one entry of the
+  `EngineEvents` map (`ENGINE_EVENTS` in src/shared/engine-events.ts), which
+  names its payload, how the listener's value is opened from it, and its
+  audience: the window, the paired phones, or both.
 - **Find session.** A diff tab's search (Ctrl+F) over the diff it shows:
   whether its bar is open, the text, Match case, the match stepped to, and
   where the keyboard goes back to when the bar closes. It lasts while the

@@ -7,6 +7,7 @@ import { type AgentLocation, defaultAgent, whyNoDefaultAgent } from "../../share
 import { type FileChopSounds, chopSoundToPlay } from "../../shared/chop-sounds";
 import type { SoundChoice } from "../../shared/sound-setting";
 import type { ChopTerminals } from "./mock-terminals";
+import type { EmitEngineEvent } from "../../shared/engine-events";
 
 /**
  * The repository chops files of the sample repositories, by the path of the
@@ -38,7 +39,6 @@ export interface ChopsControls {
 /** What the mock's chops keep between calls. */
 interface ChopsState {
 	files: Map<string, string>;
-	listeners: Set<(repository: string) => void>;
 	approvals: ChopApprovals;
 	/** The chop sounds played, oldest first. */
 	played: { chop: string; sound: SoundChoice }[];
@@ -111,25 +111,18 @@ async function openChop(request: RunChopRequest, chop: Chop, text: string, agent
 }
 
 /** The mock's chops: files by main checkout, approvals in memory, and running through the pretend terminals. */
-export function createMockChops() {
-	const state: ChopsState = { files: new Map<string, string>(Object.entries(sampleChopsFiles)), listeners: new Set(), approvals: {}, played: [] };
+export function createMockChops(emit: EmitEngineEvent) {
+	const state: ChopsState = { files: new Map<string, string>(Object.entries(sampleChopsFiles)), approvals: {}, played: [] };
 
 	return {
 		list: (repository: string, personal: readonly PersonalChop[], fileSounds?: FileChopSounds): ChopList => listChops(state, repository, personal, fileSounds),
 		run: (request: RunChopRequest, listed: ChopList, terminals: ChopTerminals, agents: readonly AgentSetting[], locations: readonly AgentLocation[], playChopSounds?: boolean, pick?: string | null): Promise<RunChopResult> =>
 			runChop(state, request, listed, terminals, agents, locations, playChopSounds, pick),
-		onChopsChanged(listener: (repository: string) => void) {
-			state.listeners.add(listener);
-			return () => void state.listeners.delete(listener);
-		},
 		controls: {
 			setChopsFile(repository, text) {
 				if (text === null) state.files.delete(repository);
 				else state.files.set(repository, text);
-				const heard = [...state.listeners];
-				void Promise.resolve().then(() => {
-					for (const listener of heard) listener(repository);
-				});
+				void Promise.resolve().then(() => emit("chopsChanged", repository));
 			},
 			chopApprovals: () => structuredClone(state.approvals),
 			chopSounds: () => structuredClone(state.played),

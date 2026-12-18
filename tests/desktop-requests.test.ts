@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Engine } from "../src/shared/engine";
+import type { EngineEventName, EngineEventSubscriptions, PhoneEngineEventName } from "../src/shared/engine-events";
+import type { PhoneBroadcast } from "../src/shared/phone/methods";
 import type { AppRPC, BunHandlers, EngineRequestName, WireArguments } from "../src/shared/rpc";
 import { engineRequests, type OwnParts, REQUEST_TIME_LIMITS, type SendRequest, withoutTrailingUndefined } from "../src/mainview/engine/desktop-requests";
 import { createMockEngine } from "../src/mainview/engine/mock";
@@ -8,11 +10,12 @@ import { UNANSWERED_READS, withUnansweredReads } from "../src/mainview/engine/un
 /** True only when the two types are the same. */
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
-/** The `Engine` methods the desktop engine still writes out by hand: the subscriptions and the messages. */
+/**
+ * The `Engine` methods that are not requests: the event subscriptions, which derive from the `EngineEvents` map, and
+ * what the desktop engine still writes out by hand, `onQuitRequested` and the messages it sends.
+ */
 type KeptByHand =
-	| "onTimberChanged" | "onRepositoryChanged" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onSlackActivity" | "onSlackStateChanged" | "onSlackCall" | "onWorktreeFolderChanged" | "onShownFileNews"
-	| "onChopsChanged" | "onSessionsSlept" | "onSavedSessionsHandedOver" | "onTerminalOutput" | "onTerminalChanged" | "onShowSession" | "onReviewLinkArrived"
-	| "onWorktreeHandedOff" | "onQuitRequested" | "onAppUpdateChanged" | "onPhonesChanged" | "onPhoneStatusChanged"
+	| keyof EngineEventSubscriptions | "onQuitRequested"
 	| "attend" | "windowReady" | "forcePushSeen" | "statusSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders" | "watchShownFiles"
 	| "reportUnsavedFiles" | "drawnTerminal" | "writeTerminal" | "resizeTerminal";
 
@@ -20,6 +23,10 @@ type KeptByHand =
 const schemaHoldsEveryRequest: Same<keyof AppRPC["bun"]["requests"], EngineRequestName> = true;
 const handlersCoverEveryRequest: Same<keyof BunHandlers["requests"], EngineRequestName> = true;
 const onlySubscriptionsAndMessagesKeptByHand: Same<Exclude<keyof Engine, EngineRequestName>, KeptByHand> = true;
+const windowHearsEveryEvent: Same<keyof AppRPC["webview"]["messages"], EngineEventName> = true;
+const eventsKeepTheirWire: Same<AppRPC["webview"]["messages"]["repositoryChanged"], { path: string }> = true;
+// Every phone event of the map is one the bridge broadcasts to phones, and every broadcast the window hears too is in the map for phones.
+const phoneAudienceMatchesTheBroadcasts: Same<PhoneEngineEventName, Extract<PhoneBroadcast, EngineEventName>> = true;
 const requestsTakeTheArguments: Same<AppRPC["bun"]["requests"]["reorderWorktrees"]["params"], [repository: string, order: string[]]> = true;
 const statusSeenIsAMessageTheEngineSends: Same<AppRPC["bun"]["messages"]["statusSeen"], Parameters<Engine["statusSeen"]>[0]> = true;
 const handlersTakeNullForALeftOutArgument: Same<WireArguments<[name: string, repository?: string]>, [name: string, repository?: string | null]> = true;
@@ -27,6 +34,10 @@ const handlersTakeNullForALeftOutArgument: Same<WireArguments<[name: string, rep
 describe("the bridge's types", () => {
 	test("derive every request from Engine", () => {
 		expect([schemaHoldsEveryRequest, handlersCoverEveryRequest, onlySubscriptionsAndMessagesKeptByHand, requestsTakeTheArguments, handlersTakeNullForALeftOutArgument, statusSeenIsAMessageTheEngineSends]).toEqual([true, true, true, true, true, true]);
+	});
+
+	test("derive every event from the EngineEvents map", () => {
+		expect([windowHearsEveryEvent, eventsKeepTheirWire, phoneAudienceMatchesTheBroadcasts]).toEqual([true, true, true]);
 	});
 });
 
