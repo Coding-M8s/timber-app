@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { FILE_CHECK_MILLISECONDS, type FileViewerHost, createFileViewer } from "../src/mainview/store/file-viewer";
 import { newFileView } from "../src/mainview/store/open-file";
 import type { AppState, FileView } from "../src/mainview/store/state";
+import { COVERED_FILE_CHECK_MILLISECONDS, type ShownFileNews, type ShownFileWatch } from "../src/shared/shown-files";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "../src/shared/worktree-files";
 
 /*
@@ -57,6 +58,13 @@ function setup() {
 	let stampsRunning = 0;
 	let mostStampsRunning = 0;
 	const timers: { task: () => void; milliseconds: number; cancelled: boolean }[] = [];
+	// What the module asked the main process to watch, oldest first.
+	const watches: ShownFileWatch[] = [];
+	const watching = { window: true };
+	// The tabs the panes of worktree `W` show, besides its own file tab.
+	const paneTabs: string[] = [];
+	// The clock, which stands still unless each stamp is said to take some time.
+	const clock = { time: 0, perStamp: 0 };
 
 	/** Answer now, or once the test lets held answers go: what the disk holds then. */
 	function answer<T>(hold: boolean, held: (() => void)[], value: () => T): Promise<T> {
@@ -86,12 +94,14 @@ function setup() {
 			readImageFile: () => Promise.reject(new Error("no pictures here")),
 			readFileStamp: async request => {
 				stamps.push(keyOf(request));
+				clock.time += clock.perStamp;
 				stampsRunning += 1;
 				mostStampsRunning = Math.max(mostStampsRunning, stampsRunning);
 				const stamp = await answer(holdStamps, heldStamps, () => stampOf(keyOf(request)));
 				stampsRunning -= 1;
 				return stamp;
 			},
+			watchShownFiles: watch => void watches.push(structuredClone(watch)),
 			writeWorktreeFile: request => {
 				saves.push(request);
 				if (saveUnheard) return Promise.reject(new Error("the bridge is down"));
@@ -113,9 +123,11 @@ function setup() {
 				timer.cancelled = true;
 			};
 		},
-		watching: () => true,
+		watching: () => watching.window,
+		// Time stands still: no check takes any, so none waits after another.
+		now: () => clock.time,
 		workspaceShown: () => shown.workspace,
-		visibleTabs: () => [],
+		visibleTabs: id => (id === W ? paneTabs : []),
 		reloadRepository: path => reloads.push(path),
 		unheard: what => `No answer about ${what}.`,
 	};
@@ -130,6 +142,21 @@ function setup() {
 		saves,
 		reloads,
 		timers,
+		watches,
+		watching,
+		clock,
+		/** Show the file tab `id` of worktree `W` in a pane too, with the file `path`, read as `W`'s is. */
+		async showInPane(id: string, path: string) {
+			const view = { ...newFileView({ id, worktree: W, preview: false, repository: REPO, worktreePath: worktreePaths[W]!, path, wanted: path, outside: false, place: null }) };
+			paneTabs.push(id);
+			host.update({ files: { ...state.files, [id]: view } });
+			await module.read(id);
+			await settle();
+		},
+		/** News of the shown file of worktree `W` for the last ask, as the main process tells it. */
+		news(news: ShownFileNews["news"], ask = watches.at(-1)?.ask ?? 0) {
+			module.heard({ ask, file: { repository: REPO, worktree: worktreePaths[W]!, path: "notes.txt" }, news });
+		},
 		mostStampsRunning: () => mostStampsRunning,
 		view: (worktreeId = W) => state.files[worktreeId],
 		write(worktreeId: string, path: string, onDisk: OnDisk | null) {
@@ -347,5 +374,183 @@ describe("the disk check", () => {
 		// The stamp did not change, yet the next check reads, since a read dropped while the save ran may have had news.
 		await viewer.tick();
 		expect(viewer.reads.length).toBe(2);
+	});
+});
+
+describe("the watch of the shown files (issue 923)", () => {
+	const notes = { repository: REPO, worktree: "/repo/w", path: "notes.txt" };
+
+	test("a window with nothing shown says so once, so the watches of a window loaded before end", () => {
+		const viewer = setup();
+		viewer.shown.workspace = null;
+		viewer.module.follow();
+		viewer.module.follow();
+		expect(viewer.watches).toEqual([{ ask: 1, files: [] }]);
+	});
+
+	test("the shown file is watched, and no longer once its tab closes, the Workspace tab is covered, or the window hides", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		expect(viewer.watches.at(-1)?.files).toEqual([notes]);
+		viewer.shown.workspace = null;
+		viewer.module.follow();
+		expect(viewer.watches.at(-1)?.files).toEqual([]);
+		viewer.shown.workspace = W;
+		viewer.module.follow();
+		expect(viewer.watches.at(-1)?.files).toEqual([notes]);
+		viewer.watching.window = false;
+		viewer.module.follow();
+		expect(viewer.watches.at(-1)?.files).toEqual([]);
+		viewer.watching.window = true;
+		viewer.module.follow();
+		expect(viewer.watches.at(-1)?.files).toEqual([notes]);
+		const { [W]: _closed, ...rest } = viewer.state.files;
+		viewer.state.files = rest;
+		viewer.module.follow();
+		expect(viewer.watches.at(-1)?.files).toEqual([]);
+		// Each ask has a new number, from the first, of nothing, before the file showed.
+		expect(viewer.watches.map(watch => watch.ask)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+	});
+
+	test("a covered file is checked at once, then only every 30 seconds, and a change heard reads it with no wait", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		const stamps = viewer.stamps.length;
+		viewer.news("covered");
+		await settle();
+		// Checked once, for a change made before the watch ran.
+		expect(viewer.stamps.length).toBe(stamps + 1);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(COVERED_FILE_CHECK_MILLISECONDS);
+		viewer.write(W, "notes.txt", { text: "agent" });
+		viewer.news("changed");
+		await settle();
+		expect(textOf(viewer.view())).toBe("agent");
+		expect(viewer.reads.length).toBe(2);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(COVERED_FILE_CHECK_MILLISECONDS);
+	});
+
+	test("news of a file written all the time waits ten times as long as the last check took", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.clock.perStamp = 50;
+		viewer.news("covered");
+		await settle();
+		const stamps = viewer.stamps.length;
+		viewer.news("changed");
+		await settle();
+		// The check took 50 ms: the next one waits 500 ms after it, not at once.
+		expect(viewer.stamps.length).toBe(stamps);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(500);
+		await viewer.tick();
+		expect(viewer.stamps.length).toBe(stamps + 1);
+	});
+
+	test("news that comes while a check runs waits as long after it as news between checks does", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("covered");
+		await settle();
+		viewer.clock.perStamp = 50;
+		viewer.holdStamps(true);
+		await viewer.tick();
+		const stamps = viewer.stamps.length;
+		viewer.news("changed");
+		viewer.holdStamps(false);
+		await settle();
+		expect(viewer.stamps.length).toBe(stamps);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(500);
+	});
+
+	test("a change to a covered file that no watch told of asks for the watch again, as after a folder above it was renamed", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("covered");
+		await settle();
+		const asked = viewer.watches.length;
+		viewer.write(W, "notes.txt", { text: "heard" });
+		viewer.news("changed");
+		await settle();
+		expect(viewer.watches.length).toBe(asked);
+		viewer.write(W, "notes.txt", { text: "not heard" });
+		await viewer.tick();
+		expect(textOf(viewer.view())).toBe("not heard");
+		expect(viewer.watches.length).toBe(asked + 1);
+	});
+
+	test("a change heard to a file two tabs show asks for no new watch", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		await viewer.showInPane("pane", "notes.txt");
+		// One file, however many tabs show it.
+		expect(viewer.watches.at(-1)?.files).toEqual([notes]);
+		viewer.news("covered");
+		await settle();
+		const asked = viewer.watches.length;
+		viewer.write(W, "notes.txt", { text: "agent" });
+		viewer.news("changed");
+		await settle();
+		expect(textOf(viewer.view())).toBe("agent");
+		expect(textOf(viewer.state.files.pane)).toBe("agent");
+		expect(viewer.watches.length).toBe(asked);
+	});
+
+	test("an uncovered file goes back to the 2 second check, and news of an older ask is dropped", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("covered");
+		await settle();
+		viewer.news("uncovered");
+		await settle();
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(FILE_CHECK_MILLISECONDS);
+		const stamps = viewer.stamps.length;
+		viewer.news("covered", 0);
+		await settle();
+		expect(viewer.stamps.length).toBe(stamps);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(FILE_CHECK_MILLISECONDS);
+	});
+
+	test("a change the timed check finds on an uncovered file asks for the watch again, since its folder may be back", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("uncovered");
+		await settle();
+		const asked = viewer.watches.length;
+		await viewer.tick();
+		expect(viewer.watches.length).toBe(asked);
+		viewer.write(W, "notes.txt", { text: "made again" });
+		await viewer.tick();
+		expect(textOf(viewer.view())).toBe("made again");
+		expect(viewer.watches.length).toBe(asked + 1);
+		expect(viewer.watches.at(-1)?.files).toEqual([notes]);
+	});
+
+	test("a covered file saved here is read back when the save answers, not at the next timed check", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("covered");
+		await settle();
+		viewer.module.change(W, { mode: "edit", draft: "mine" });
+		viewer.holdSaves(true);
+		const saved = viewer.module.save(W);
+		await settle();
+		// The watch heard the write while it ran: that check takes no stamp.
+		viewer.news("changed");
+		await settle();
+		const reads = viewer.reads.length;
+		viewer.holdSaves(false);
+		expect(await saved).toBe(true);
+		await settle();
+		// The check after the save finds the new stamp and reads the file, as it is on disk now.
+		expect(viewer.reads.length).toBe(reads + 1);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(COVERED_FILE_CHECK_MILLISECONDS);
 	});
 });

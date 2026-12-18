@@ -92,6 +92,7 @@ import { type SidebarState, sameSidebarState } from "../../shared/sidebar-state"
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
 import type { ChopList } from "../../shared/chops";
 import type { WorktreeFolderChange, WorktreeFolderWatch } from "../../shared/worktree-folders";
+import type { ShownFileNews, ShownFileWatch } from "../../shared/shown-files";
 import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
 import { type ChopsControls, createMockChops } from "./mock-chops";
 import { type PortControls, createMockPorts } from "./mock-ports";
@@ -703,6 +704,14 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	readWorktreeFileNow(worktree: string, path: string): string | null;
 	/** The folders the window last asked to be watched (`watchWorktreeFolders`). */
 	watchedWorktreeFolders(): WorktreeFolderWatch | null;
+	/** The files the window last asked to be watched (`watchShownFiles`), or null before it asked. */
+	watchedShownFiles(): ShownFileWatch | null;
+	/**
+	 * Tell the window news of a shown file, as the main process does. The
+	 * pretend main process says nothing by itself, so its shown files stay
+	 * uncovered and are checked every 2 seconds.
+	 */
+	tellShownFile(news: ShownFileNews): void;
 	/**
 	 * Hold back the answer to each later search in files for this query,
 	 * until `releaseTextSearch`. The answer is read when the search starts,
@@ -1402,6 +1411,8 @@ export function createMockEngine(
 		return { outcome: "found", ...searchTexts(worktreeFiles.texts(listed.worktree.path, filesOf(listed.worktree)), request.query, undefined, request.wholeWord === true) };
 	};
 	let watchedFolders: WorktreeFolderWatch | null = null;
+	let watchedShown: ShownFileWatch | null = null;
+	const shownFileListeners = new Set<(news: ShownFileNews) => void>();
 	const folderListeners = new Set<(change: WorktreeFolderChange) => void>();
 	/** As the main process: only a folder the window watches is heard. */
 	const changeWorktreeFolder = (worktree: string, folder: string) => {
@@ -2199,6 +2210,17 @@ export function createMockEngine(
 			return () => void folderListeners.delete(listener);
 		},
 		watchedWorktreeFolders: () => structuredClone(watchedFolders),
+		watchShownFiles(watch) {
+			watchedShown = structuredClone(watch);
+		},
+		onShownFileNews(listener) {
+			shownFileListeners.add(listener);
+			return () => void shownFileListeners.delete(listener);
+		},
+		watchedShownFiles: () => structuredClone(watchedShown),
+		tellShownFile(news) {
+			for (const listener of [...shownFileListeners]) listener(structuredClone(news));
+		},
 		changeWorktreeFolder,
 		async listChops(request) {
 			return listMockChops(request.repository);

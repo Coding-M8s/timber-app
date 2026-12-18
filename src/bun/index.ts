@@ -42,6 +42,7 @@ import { createGitWrites } from "./git-writes";
 import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
+import { createShownFiles } from "./shown-files";
 import { createWorktreeEdits, editPlaceOf } from "./worktree-edits";
 import { createSidebarChanges } from "./sidebar-changes";
 import { afterAnswer, createPullRequestChanges } from "./pull-request-changes";
@@ -536,6 +537,10 @@ const worktreeFolders = createWorktreeFolders({
 	findRepository: path => repositories.findRecent(path),
 	onChange: change => tell(`a change in ${change.folder || "the folder"} of ${change.worktree}`, () => rpc.send.worktreeFolderChanged(change)),
 });
+// The folders of the files the file tabs show, so a change to one shows at once (see ./shown-files.ts).
+const shownFiles = createShownFiles({
+	onNews: news => tell("news of a file in a tab", () => rpc.send.shownFileNews(news)),
+});
 /*
  * The files of the worktrees the window and the phones show, watched for edits (see ./worktree-edits.ts and docs/architecture.md,
  * "Watching for changes"). An edit goes to the phones that show that worktree, and to the refresh policy, whose pace keeps the
@@ -808,6 +813,7 @@ const shutdown = createShutdown({
 	stopWatcher: () => watcher.stop(),
 	stopChopsWatcher: () => chopsWatcher.stop(),
 	closeWorktreeFolders: () => worktreeFolders.close(),
+	closeShownFiles: () => shownFiles.close(),
 	closeWorktreeEdits: () => worktreeEdits.stop(),
 	stopFetcher: () => fetcher.stop(),
 	flushWindowMemory: () => windowMemory.flush(),
@@ -1398,6 +1404,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			windowReady: () => windowReveal.ready(),
 			watchWorktreeFolders: ({ folders }) => void worktreeFolders.watch(folders),
+			watchShownFiles: watch => void shownFiles.watch(watch).catch(error => console.warn(`Could not watch the files in tabs: ${messageOf(error)}`)),
 			stopWorktreeTextSearch: () => worktreeTextSearch.stop(),
 			unsavedFiles: ({ count }) => {
 				unsavedFiles = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;

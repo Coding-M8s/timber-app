@@ -111,6 +111,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Settle.** A stage, unstage, or discard in the Changes view settles at the
   first read of the list that began after it ended; that read says which
   paths the write moved. src/mainview/store/changes-view.ts.
+- **Shown file.** The file of a file tab in sight: the selected worktree's
+  shown file tab, or one in a pane, while the window and its Workspace tab
+  show. The main process watches its folder and says when it changed; it is
+  **covered** while that watch is known to hear every change to it, so the
+  window checks it every 30 seconds, not every 2. `ShownFile` in
+  src/shared/shown-files.ts; src/bun/shown-files.ts; `checkOpenFiles` in
+  src/mainview/store/file-viewer.ts.
 - **Sidebar state.** What the sidebar draws that only the settings file
   holds: the repository list and order, each worktree order, the groups, the
   tags, and the header colors. Sent as `sidebarChanged` to the window and the

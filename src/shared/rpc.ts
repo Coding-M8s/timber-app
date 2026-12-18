@@ -9,6 +9,7 @@ import type { ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
 import type { ShownStatusKind } from "./session-status";
 import type { WorktreeFolderChange, WorktreeFolderWatch } from "./worktree-folders";
+import type { ShownFileNews, ShownFileWatch } from "./shown-files";
 import type { QuitRequest, TerminalChange, TerminalOutput } from "./terminal";
 import type { AppUpdateState } from "./app-update";
 import type { SidebarState } from "./sidebar-state";
@@ -63,6 +64,8 @@ export type AppRPC = {
 			unsavedFiles: { count: number };
 			/** The folders the file explorer shows (see `Engine.watchWorktreeFolders`). */
 			watchWorktreeFolders: { folders: WorktreeFolderWatch | null };
+			/** The files of the file tabs in sight (see `Engine.watchShownFiles`). */
+			watchShownFiles: ShownFileWatch;
 			/** Stop the search in files still running (see `Engine.stopWorktreeTextSearch`). */
 			stopWorktreeTextSearch: {};
 		};
@@ -79,6 +82,8 @@ export type AppRPC = {
 			chopsChanged: { repository: string };
 			/** An entry of a folder the file explorer shows changed. */
 			worktreeFolderChanged: WorktreeFolderChange;
+			/** News of a file a file tab shows (see `Engine.onShownFileNews`). */
+			shownFileNews: ShownFileNews;
 			/** Part of what a session printed. */
 			terminalOutput: TerminalOutput;
 			terminalChanged: TerminalChange;

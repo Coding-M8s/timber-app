@@ -53,6 +53,8 @@ export interface ShutdownDependencies {
 	stopWatcher: () => void;
 	stopChopsWatcher: () => void;
 	closeWorktreeFolders: () => void;
+	/** The watches of the folders of the files the file tabs show (./shown-files.ts). */
+	closeShownFiles: () => void;
 	/** The watches of the worktrees the window and the phones show (./worktree-edits.ts). */
 	closeWorktreeEdits: () => void;
 	/** Asks a running Git to stop, so it can remove its lock files before the app goes. */
@@ -107,6 +109,7 @@ export function createShutdown(dependencies: ShutdownDependencies): Shutdown {
 			dependencies.stopWatcher();
 			dependencies.stopChopsWatcher();
 			dependencies.closeWorktreeFolders();
+			dependencies.closeShownFiles();
 			dependencies.closeWorktreeEdits();
 			closeFolders();
 			dependencies.stopFetcher();

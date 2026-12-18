@@ -714,7 +714,7 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * Drop the open file's draft and show the file as it is on disk now, as
 	 * the file tab offers once it changed on disk while it held unsaved
 	 * edits. With unsaved edits, asks first. Without, the file tab keeps up
-	 * with the disk by itself (`FILE_CHECK_MILLISECONDS`). File tabs are named
+	 * with the disk by itself (`watchShownFiles`, `FILE_CHECK_MILLISECONDS`). File tabs are named
 	 * by their tab id here and below.
 	 */
 	loadFromDisk(id: string): void;
@@ -6220,6 +6220,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onRepositoryChanged(repositoryChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(worktreeFolderChanged),
+				// A file a file tab shows changed, or its watch started or ended: check the shown files (issue 923).
+				engine.onShownFileNews(news => fileViewer.heard(news)),
 				engine.onTerminalChanged(change => {
 					// Until the first list answers, changes wait, and are applied on top of it.
 					if (heard !== null) return void heard.push(change);

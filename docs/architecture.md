@@ -2038,11 +2038,14 @@ repository through the path described [above](#shared-state-and-live-updates).
   It runs without Timber, so it first checks that the repository is in the
   list and that Git names the repository's own common directory for the
   folder. Nothing it reads leaves the main process or is logged.
-- **The open file (`readFileStamp`).** Each file tab that shows, in any
-  pane, checks its own file every 2 seconds, from the window, apart from this (see
+- **The open file (`readFileStamp`, `watchShownFiles`).** Each file tab
+  that shows, in any pane, is kept up apart from this (see
   [the file viewer](#the-file-viewer), "Keeping up with the disk"), since
   an ignored file, a file outside the worktree, or one past the first 200
-  changed files changes no stamp here.
+  changed files changes no stamp here. The main process watches the folder
+  of each such file (issue 923) and the window checks it at once on a
+  change; the window's own check of it runs every 2 seconds only while a
+  shown file is not covered by that watch, and every 30 seconds otherwise.
 - **The window (`src/bun/refresh-policy.ts`).** The interface tells the
   engine through `attend` whether the window shows, whether it has the
   focus, and which worktree is selected, whenever one of them changes
@@ -7696,12 +7699,55 @@ edited and saved in a small editor.
   restarting into an update ask in the window, from the files alone.
 - **Keeping up with the disk.** There is no Read again: the file of each
   file tab of the selected worktree that shows, as its shown tab or in any
-  pane, is checked while the window and the Workspace tab show, at once
-  when it comes into view and then `FILE_CHECK_MILLISECONDS` (2 s) after
-  the last check answered, or ten times as long as that check took
-  (`checkOpenFiles` in `src/mainview/store/file-viewer.ts`; see
-  [the file viewer module](#the-file-viewer-module)). Only those files:
-  another file is checked when its tab shows. A check is
+  pane, is watched and checked while the window and the Workspace tab
+  show. Only those files: another file is watched and checked when its tab
+  shows, and a tab that closes or is hidden, a covered Workspace tab, and a
+  hidden window end the watch. The window tells the main process the shown
+  files whenever they change (`watchShownFiles`, with a number for each ask,
+  every file once even when two tabs show it), and an empty list once when
+  the store starts, so the watches of a window loaded again end.
+  `src/bun/shown-files.ts` watches the folder of each, alone and never what
+  is below it, one watch per folder, at most `MAX_SHOWN_FOLDERS` (32): a
+  folder, not the file, since an editor that saves by renaming replaces the
+  file and a watch of the file itself would stop. It answers each file of
+  the ask (`onShownFileNews`) with **covered** when the folder's watch runs,
+  `hearsEveryChange` (`src/bun/local-file-system.ts`) says its file system
+  reports every local change, and the file is plain: its folder's real path
+  is the path as written (under the worktree's real path for a worktree
+  file), and it is not a link and has one name, so no change happens to it
+  in a folder nobody watches. Otherwise **uncovered**: a path that breaks
+  the rules of `readFileStamp`, a missing folder, a folder past the cap, a
+  watch that could not start, a link, a hard link, or a file system not
+  known to report every change (anything but Linux's local ones so far).
+  Then, for an event in the folder that names the file, or no name, it says
+  **changed**, once its events settle (100 ms quiet, 500 ms at most, as the
+  watched worktree). An event that names the folder itself, as Bun reports
+  the folder's removal, or no name, looks at the folder: gone, or another inode, means
+  the watch hears nothing more, and its files are uncovered and changed. A
+  watch that breaks says the same. Nothing there reads a file, runs Git or
+  Timber, or writes anything; a watch that cannot start is told once per
+  folder. The window drops news of an older ask. A
+  change, and a file covered or uncovered, checks the shown files as soon
+  as the last check allows (ten times as long after it ended as it took,
+  also for news that comes while a check runs), so a slow disk is not
+  kept busy; a file covered
+  is checked once at once, for a change made before its watch ran. The
+  timed check runs at once when a file comes into view and then
+  `FILE_CHECK_MILLISECONDS` (2 s) after the last check answered while any
+  shown file is uncovered, or `COVERED_FILE_CHECK_MILLISECONDS` (30 s,
+  `src/shared/shown-files.ts`, as `COVERED_POLL_MILLISECONDS` for a covered
+  worktree) while all are, in case a watch missed something, and at least
+  ten times as long as that check took (`checkOpenFiles` in
+  `src/mainview/store/file-viewer.ts`; see
+  [the file viewer module](#the-file-viewer-module)). A check that finds a
+  change no watch told of, to an uncovered file or a covered one, asks for
+  the watch again, and each ask looks at every folder again: one removed
+  and made again, as a branch switch or a clean build does, or one whose
+  folder above was renamed away and made again, which no event tells of, is
+  watched again. Until then, as for an event Bun drops, the timed check
+  finds the change. A save here
+  checks the shown files when it answers, since the watch's news of its
+  own write came while it ran, when no stamp is kept. A check is
   `readFileStamp` on the `Engine` contract (`stamp` in
   `src/bun/worktree-files.ts`): the device, inode, size, and modification
   and change times in nanoseconds of the file, links followed, or the kind
@@ -7986,10 +8032,13 @@ and `follow` last.
   becomes the ticked text too.
 - **The disk check.** `follow` checks the shown file at once when another
   one shows, and stops checking while none shows; the store says whether
-  the window shows (`watching`). The next check waits on the store's
-  `schedule`, so tests pass their own clock. A check that is running when
-  another file shows ends first, and the new file is checked right after.
-  `stop` calls the clock off as the store stops.
+  the window shows (`watching`). It tells the engine the shown files when
+  they change (`tellWatch`), and `heard` takes the news of them, which the
+  store passes on from `onShownFileNews`. The next check waits on the
+  store's `schedule`, so tests pass their own clock. A check that is
+  running when another file shows, or news comes, ends first, and the files
+  are checked right after. `stop` calls the clock off and tells the engine
+  to watch nothing as the store stops.
 - **The editor's memory.** `editMemory` gives the editor its undo history,
   caret, and scroll per worktree; a file closed, replaced, or that now
   leads out takes its memory with it (`forgotten`), as do Discard and Load
@@ -8002,7 +8051,13 @@ and `follow` last.
   over a draft, a read that began before a save or while it ran, a link
   that leads out with and without unsaved edits, and the disk check (a
   file just read is not read again, a stamp heard while saving is not
-  kept, another file shown while a check runs, a save that wrote nothing).
+  kept, another file shown while a check runs, a save that wrote nothing),
+  and the watch (what is asked and when, covered and uncovered, a change
+  heard, an older ask, a save while covered).
+  `tests/shown-files.test.ts` runs the main process's side on real
+  folders: a write, a save by rename, a delete, and the file made again
+  heard; an ignored file and a file outside; links, hard links, a missing
+  folder, and a removed one; the cap, a newer ask, and watching nothing.
 
 ### The arena sessions module
 

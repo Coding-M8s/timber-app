@@ -18,6 +18,7 @@ const ORDER = [
 	"stopWatcher",
 	"stopChopsWatcher",
 	"closeWorktreeFolders",
+	"closeShownFiles",
 	"closeWorktreeEdits",
 	"folders",
 	"stopFetcher",

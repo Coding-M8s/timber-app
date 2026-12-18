@@ -10,10 +10,10 @@ type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 
 
 /** The `Engine` methods the desktop engine still writes out by hand: the subscriptions and the messages. */
 type KeptByHand =
-	| "onTimberChanged" | "onRepositoryChanged" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onSlackActivity" | "onSlackStateChanged" | "onSlackCall" | "onWorktreeFolderChanged"
+	| "onTimberChanged" | "onRepositoryChanged" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onSlackActivity" | "onSlackStateChanged" | "onSlackCall" | "onWorktreeFolderChanged" | "onShownFileNews"
 	| "onChopsChanged" | "onSessionsSlept" | "onSavedSessionsHandedOver" | "onTerminalOutput" | "onTerminalChanged" | "onShowSession" | "onReviewLinkArrived"
 	| "onWorktreeHandedOff" | "onQuitRequested" | "onAppUpdateChanged" | "onPhonesChanged" | "onPhoneStatusChanged"
-	| "attend" | "windowReady" | "forcePushSeen" | "statusSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders"
+	| "attend" | "windowReady" | "forcePushSeen" | "statusSeen" | "reviewSeen" | "stopWorktreeTextSearch" | "watchWorktreeFolders" | "watchShownFiles"
 	| "reportUnsavedFiles" | "drawnTerminal" | "writeTerminal" | "resizeTerminal";
 
 // Checked by `bun run typecheck` and `bun run typecheck:desktop`: each is `true` only while the bridge holds every `Engine` request.
