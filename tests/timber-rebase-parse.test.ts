@@ -50,7 +50,10 @@ describe("rebaseResultArguments", () => {
 describe("shortBase", () => {
 	test("drops the ref prefix a person does not say", () => {
 		expect(shortBase("refs/remotes/origin/main")).toBe("origin/main");
-		expect(shortBase("refs/heads/release/1.0")).toBe("release/1.0");
+		expect(shortBase("refs/heads/release/1.0", ["origin"])).toBe("release/1.0");
+		// With the remotes unknown, a local name with a slash could be a remote branch, so it keeps its full ref.
+		expect(shortBase("refs/heads/release/1.0")).toBe("refs/heads/release/1.0");
+		expect(shortBase("refs/heads/origin/main", ["origin"])).toBe("refs/heads/origin/main");
 		expect(shortBase("something")).toBe("something");
 		expect(shortBase(null)).toBe("its saved base");
 	});
@@ -58,8 +61,8 @@ describe("shortBase", () => {
 	test("a commit base, which Timber reports by its full hash, is its first seven characters", () => {
 		expect(shortBase("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")).toBe("9f8e7d6");
 		expect(shortBase("9f8e7d6c5b4a39281706f5e4d3c2b1a0987654329f8e7d6c5b4a39281706f5e4")).toBe("9f8e7d6");
-		// A branch whose name looks like a hash is still a ref.
-		expect(shortBase("refs/heads/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")).toBe("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432");
+		// A branch whose name looks like a hash is still a ref, said by its full ref so it is not read as a commit.
+		expect(shortBase("refs/heads/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")).toBe("refs/heads/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432");
 	});
 });
 

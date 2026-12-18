@@ -1,6 +1,6 @@
 import type { BaseCounts, SavedBase, SavedBaseProblem } from "../shared/model";
 import { shortCommit } from "../shared/file-changes";
-import { savedBaseSelector } from "../shared/rebase-command";
+import { baseName } from "../shared/base-name";
 
 /**
  * The words for the base Timber saved for a worktree. Pure. They say only
@@ -47,9 +47,9 @@ export interface BaseCountsDescription {
 	sentence: string;
 }
 
-/** The base as the counts' sentence names it: `origin/main`, `refs/heads/main` as the header shows it, or `commit a1b2c3d`. */
-function countedBaseName(base: SavedBase): string | null {
-	if (base.kind === "assigned") return savedBaseSelector(base.ref);
+/** The base as the counts' sentence names it: `origin/main` or `main` as the header shows it (`baseName`), or `commit a1b2c3d`. */
+function countedBaseName(base: SavedBase, remotes: readonly string[] | undefined): string | null {
+	if (base.kind === "assigned") return baseName(base.ref, remotes);
 	if (base.kind === "commit") return `commit ${shortCommit(base.commit)}`;
 	return null;
 }
@@ -60,9 +60,9 @@ function countedBaseName(base: SavedBase): string | null {
  * header's sentence says that, see `describeSavedBase`), or a worktree level
  * with its base. A remote-tracking base is as of the last fetch.
  */
-export function describeBaseCounts(base: SavedBase | null, counts: BaseCounts | null): BaseCountsDescription | null {
+export function describeBaseCounts(base: SavedBase | null, counts: BaseCounts | null, remotes?: readonly string[]): BaseCountsDescription | null {
 	if (base === null || counts === null || counts.kind !== "counted") return null;
-	const name = countedBaseName(base);
+	const name = countedBaseName(base, remotes);
 	const { ahead, behind } = counts;
 	if (name === null || (ahead === 0 && behind === 0)) return null;
 	const fetched = base.kind === "assigned" && base.ref.startsWith("refs/remotes/") ? ", as of the last fetch" : "";
@@ -80,22 +80,23 @@ export const BASE_COUNTS_UNREADABLE = "The app could not count the commits betwe
  * What to show for a worktree's saved base, or null when Timber's record did
  * not say, as with a Timber from before the field. Null means show nothing.
  * With `counts`, the header's form: the base, then how far the worktree is
- * from it (see `describeBaseCounts`).
+ * from it (see `describeBaseCounts`). A branch is named by `baseName`, with
+ * the repository's `remotes` when they are known.
  */
-export function describeSavedBase(base: SavedBase | null, counts: BaseCounts | null = null): SavedBaseDescription | null {
-	const described = describeBaseOnly(base);
+export function describeSavedBase(base: SavedBase | null, counts: BaseCounts | null = null, remotes?: readonly string[]): SavedBaseDescription | null {
+	const described = describeBaseOnly(base, remotes);
 	if (described === null || counts === null) return described;
 	if (counts.kind === "unreadable") return { ...described, sentence: `${described.sentence} ${BASE_COUNTS_UNREADABLE}` };
-	const words = describeBaseCounts(base, counts);
+	const words = describeBaseCounts(base, counts, remotes);
 	return words === null ? described : { ...described, text: `${described.text} · ${words.short}`, sentence: `${described.sentence} ${words.sentence}` };
 }
 
-function describeBaseOnly(base: SavedBase | null): SavedBaseDescription | null {
+function describeBaseOnly(base: SavedBase | null, remotes: readonly string[] | undefined): SavedBaseDescription | null {
 	if (base === null) return null;
 	switch (base.kind) {
 		case "assigned": {
-			const selector = savedBaseSelector(base.ref);
-			return { text: `Base ${selector}`, sentence: `Timber rebases this worktree onto ${selector}, the base saved for it.`, warning: false };
+			const name = baseName(base.ref, remotes);
+			return { text: `Base ${name}`, sentence: `Timber rebases this worktree onto ${name}, the base saved for it.`, warning: false };
 		}
 		case "commit": {
 			const commit = shortCommit(base.commit);
@@ -113,7 +114,7 @@ function describeBaseOnly(base: SavedBase | null): SavedBaseDescription | null {
  * Timber reported one, then the linked issue's short form when there is one
  * (see `issueTitlePart` in ./issue-format.ts). One line.
  */
-export function describeRowTitle(worktree: { path: string; base: SavedBase | null }, issue: string | null = null): string {
-	const base = describeSavedBase(worktree.base);
+export function describeRowTitle(worktree: { path: string; base: SavedBase | null }, issue: string | null = null, remotes?: readonly string[]): string {
+	const base = describeSavedBase(worktree.base, null, remotes);
 	return [worktree.path, ...[base?.text, issue].filter(part => part != null).map(part => `(${part})`)].join(" ");
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { BranchSuggestion, Worktree } from "../../shared/model";
+import type { Worktree } from "../../shared/model";
 import type { TimberSettingsReadResult } from "../../shared/timber-config";
-import { initialOnto, ontoFromText } from "../../shared/rebase-command";
+import { type BaseEntry, type BaseSuggestion, baseArgument, initialOnto, savedBaseArgument } from "../../shared/rebase-command";
 import { rebaseResultArguments } from "../../shared/timber-rebase";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import { describeInvalidBase } from "../base-format";
@@ -14,7 +14,7 @@ import { useAppState, useStore, useSubmission } from "../store/react";
 import { type DialogRequest, type RebaseWorktreeRequest, timberReady } from "../store/state";
 import type { AppStore } from "../store/store";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
-import { BranchField } from "./BranchField";
+import { BaseField } from "./BaseField";
 import { OperationDialog } from "./OperationDialog";
 import { NO_RESOLVE, RebaseConflictsView } from "./RebaseConflictsView";
 import { useListedWorktree } from "./listed-worktree";
@@ -23,10 +23,11 @@ import { rebaseFailureWords } from "./rebase-dialog-parts";
 
 /**
  * The command the dialog shows when Timber reports through a result file,
- * worded from the same arguments the main process runs.
+ * worded from the same arguments the main process runs: a picked local
+ * branch by its full ref.
  */
-export function rebaseResultCommandFor(worktreePath: string, ontoText: string): string {
-	return describeTimberCommand(rebaseResultArguments({ worktree: worktreePath, onto: ontoFromText(ontoText) }, RESULT_FILE_PLACEHOLDER));
+export function rebaseResultCommandFor(worktreePath: string, onto: BaseEntry): string {
+	return describeTimberCommand(rebaseResultArguments({ worktree: worktreePath, onto: baseArgument(onto) }, RESULT_FILE_PLACEHOLDER));
 }
 
 export interface RebaseDialogViewProps {
@@ -59,9 +60,11 @@ export interface RebaseDialogViewProps {
 	/** The registered path the dialog was opened for, kept for when the worktree left the list. */
 	path: string;
 	/** The bases to offer. Undefined while they are read, null when they could not be read. */
-	bases: readonly BranchSuggestion[] | null | undefined;
-	onto: string;
-	onOnto: (onto: string) => void;
+	bases: readonly BaseSuggestion[] | null | undefined;
+	/** The repository's remote names, for naming bases (`Repository.remotes`). */
+	remotes?: readonly string[] | undefined;
+	onto: BaseEntry;
+	onOnto: (onto: BaseEntry) => void;
 	submission: SubmissionState;
 	onSubmit: () => void;
 	onClose: () => void;
@@ -73,13 +76,13 @@ export interface RebaseDialogViewProps {
  * anything about how a rebase went.
  */
 export function RebaseDialogView(props: RebaseDialogViewProps) {
-	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, onSend, onSettings, onHandoffSettings, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
+	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, onSend, onSettings, onHandoffSettings, worktree, path, bases, remotes, onto, onOnto, submission, onSubmit, onClose } = props;
 	const label = worktree ? worktreeLabel(worktree) : path;
 	const target = worktree?.path ?? path;
 	if (conflicts) {
 		return (
 			<RebaseConflictsView
-				label={conflictsLabel ?? label} path={target} conflicts={conflicts} onOpenTerminal={onOpenTerminal} resolve={resolve} note={note} onNote={onNote}
+				label={conflictsLabel ?? label} path={target} conflicts={conflicts} remotes={remotes} onOpenTerminal={onOpenTerminal} resolve={resolve} note={note} onNote={onNote}
 				onResolve={resolve.send === null ? onResolve : onSend} onSettings={onSettings} onHandoffSettings={onHandoffSettings} onClose={onClose}
 			/>
 		);
@@ -100,7 +103,7 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
 			onSubmit={onSubmit}
 			onClose={onClose}
 		>
-			{worktree ? rebaseFields({ worktree, bases, onto, onOnto, submission }) : (
+			{worktree ? rebaseFields({ worktree, bases, remotes, onto, onOnto, submission }) : (
 				<p className="dialog-note">This worktree left the list while the dialog was open, so there is nothing to rebase here. Nothing was run.</p>
 			)}
 		</OperationDialog>
@@ -112,12 +115,12 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
  * the answer first: files Timber refuses to rebase with, what the rebase
  * would do, Onto, and the warning that it rewrites commits.
  */
-function rebaseFields({ worktree, bases, onto, onOnto, submission }: Pick<RebaseDialogViewProps, "bases" | "onto" | "onOnto" | "submission"> & { worktree: Worktree }) {
+function rebaseFields({ worktree, bases, remotes, onto, onOnto, submission }: Pick<RebaseDialogViewProps, "bases" | "remotes" | "onto" | "onOnto" | "submission"> & { worktree: Worktree }) {
 	const dirty = describeDirty(worktree);
 	const { base } = worktree;
 	const listed = ontoBases(worktree, bases);
 	const plan = rebasePlan(worktree, onto);
-	const about = describeOnto(base, onto, listed);
+	const about = describeOnto(base, onto, listed, remotes);
 	return (
 		<>
 			{dirty !== null && <p className="dialog-note rebase-warning" role="note">{dirty}</p>}
@@ -125,7 +128,7 @@ function rebaseFields({ worktree, bases, onto, onOnto, submission }: Pick<Rebase
 				<p className="dialog-note saved-base-warning" role="note">{describeInvalidBase(base.reason)} Timber decides whether a base given here can replace it.</p>
 			)}
 			<RebasePlanView label={worktreeLabel(worktree)} plan={plan} />
-			<BranchField label="Onto" value={onto} branches={listed} disabled={submission.running} onChange={onOnto} browse={{ savedBase: initialOnto(base) }} />
+			<BaseField label="Onto" entry={onto} onEntry={onOnto} bases={listed} disabled={submission.running} browse={{ savedBase: savedBaseArgument(base) }} />
 			{about !== null && <p className="dialog-note">{about}</p>}
 			<p className="dialog-note">{describeRewrites(worktree.sync, plan)}</p>
 			<details className="failure-details">
@@ -215,7 +218,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 	const state = useAppState();
 	const { repository, worktree, path, never } = useListedWorktree(store, state, request);
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
-	const [onto, setOnto] = useState(() => initialOnto(worktree?.base ?? null));
+	const [onto, setOnto] = useState(() => initialOnto(worktree?.base ?? null, repository?.remotes));
 	const [failureKind, setFailureKind] = useState<RebaseFailureKind | null>(null);
 	// Given back by Send to agent or Settings (issue 779): the paused rebase as this dialog had it.
 	const [start] = useState(() => pausedStart(request));
@@ -245,11 +248,11 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 
 	const run = () => {
 		if (!worktree) return;
-		const rebaseRequest = { repository: request.repository, worktree: worktree.path, onto: ontoFromText(onto) };
+		const rebaseRequest = { repository: request.repository, worktree: worktree.path, onto: baseArgument(onto) };
 		const label = worktreeLabel(worktree);
 		setFailureKind(null);
 		void submission.submit(async (): Promise<SubmissionOutcome> => {
-			const shown = presentRebase(label, await store.rebaseWorktree(rebaseRequest));
+			const shown = presentRebase(label, await store.rebaseWorktree(rebaseRequest), repository?.remotes);
 			setFailureKind(shown.failureKind);
 			setConflicts(shown.conflicts);
 			setConflictsLabel(shown.conflicts ? label : null);
@@ -271,6 +274,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 			worktree={worktree}
 			path={path}
 			bases={bases}
+			remotes={repository?.remotes}
 			onto={onto}
 			onOnto={next => {
 				setOnto(next);

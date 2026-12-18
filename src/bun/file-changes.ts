@@ -4,7 +4,7 @@ import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitR
 import {
 	type BaseComparison, type ChangedFileTextResult, type FileChange, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
 	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
-	parseStatus, baseName, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, withChangedContent, withLineCounts, withoutUnchangedBinaries,
+	parseStatus, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, withChangedContent, withLineCounts, withoutUnchangedBinaries,
 } from "../shared/file-changes";
 import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared/index-writes";
 import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, writeRequestReadable } from "../shared/change-writes";
@@ -17,6 +17,8 @@ import { type FindRepository, type LaunchFinders, findListedWorktree } from "./l
 import { createChangedFile } from "./changed-file";
 import { messageOf } from "../shared/error-message";
 import { readGit } from "./read-git";
+import { baseName } from "../shared/base-name";
+import { parseRemoteNames } from "../shared/fallback-base";
 
 /** Git is stopped when it takes longer than this, so a stuck read cannot hold the tab forever. */
 const GIT_MILLISECONDS = 20_000;
@@ -390,11 +392,22 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		);
 	}
 
+	/**
+	 * The remotes' names, so a branch base is named as people read it
+	 * (`baseName`). Not read for a commit base, which needs no remotes, and
+	 * undefined when Git could not say.
+	 */
+	async function remotesOf(worktree: string, ref: string): Promise<string[] | undefined> {
+		if (!ref.startsWith("refs/")) return undefined;
+		const answer = await run(worktree, ["remote"], HASH_BYTES * 64, [0]);
+		return answer.ok && !answer.truncated ? parseRemoteNames(answer.text) : undefined;
+	}
+
 	/** Whether the worktree can be compared with the base Timber saved for it, and its branch point. */
 	async function baseOf(worktree: Worktree): Promise<BaseComparison> {
 		const saved = savedBaseRef(worktree.base);
 		if (!saved.ok) return { usable: false, reason: saved.reason };
-		const name = baseName(saved.ref);
+		const name = baseName(saved.ref, await remotesOf(worktree.path, saved.ref));
 		const head = await commitOf(worktree.path, "HEAD");
 		if (!head.ok) return { usable: false, reason: `Git could not read this worktree's HEAD: ${head.message}` };
 		if (head.commit === null) return { usable: false, reason: "This worktree has no commit yet, so there is no branch point to compare with." };

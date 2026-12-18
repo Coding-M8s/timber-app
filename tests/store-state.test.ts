@@ -83,6 +83,13 @@ describe("keepLastGood", () => {
 		expect(keepLastGood(timber, failed).worktrees).toBe(timber.worktrees);
 	});
 
+	test("keeps the remotes of the last good list, which name its bases, and drops a failed read's own", () => {
+		const remembered = { ...timber, remotes: ["origin"] };
+		expect(keepLastGood(remembered, failed).remotes).toEqual(["origin"]);
+		const { remotes: _known, ...unknown } = timber;
+		expect(keepLastGood(unknown, { ...failed, remotes: ["other"] }).remotes).toBeUndefined();
+	});
+
 	test("shows a failed read as it is when there is no earlier list", () => {
 		expect(keepLastGood(undefined, failed)).toBe(failed);
 		expect(keepLastGood({ ...failed, failure: "earlier" }, failed)).toBe(failed);

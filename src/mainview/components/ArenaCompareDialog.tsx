@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { baseName } from "../../shared/base-name";
 import { type ArenaInspection, type ArenaToolList, type InspectedAttempt, type PickArenaResult, type PickedAttempt, arenaInspectCommand, arenaLaunchCommand } from "../../shared/arenas";
 import type { TimberFailure, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
@@ -24,6 +25,8 @@ export interface CompareRow {
 
 export interface ArenaCompareViewProps {
 	arena: string;
+	/** The repository's remote names, for naming the arena's base (`Repository.remotes`). */
+	remotes?: readonly string[] | undefined;
 	inspection: ArenaInspection | null;
 	rows: readonly CompareRow[];
 	/** The attempt the person chose to keep, so the dialog asks to confirm the pick. */
@@ -62,7 +65,7 @@ function compareAction(arena: string, choosing: string | null, starting: { label
 
 /** What the Compare dialog shows for a given state. It holds no state of its own. */
 export function ArenaCompareView(props: ArenaCompareViewProps) {
-	const { arena, inspection, rows, choosing, ending, keeping, submission, onChoose, onCompare, onPick, onOpenChanges, onStartAgent, onClose } = props;
+	const { arena, remotes, inspection, rows, choosing, ending, keeping, submission, onChoose, onCompare, onPick, onOpenChanges, onStartAgent, onClose } = props;
 	const starting = choosing === null ? props.starting : null;
 	const confirming = choosing !== null;
 	const asking = confirming || starting !== null;
@@ -86,7 +89,7 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 		>
 			<p className="dialog-note">{ARENA_BETA_NOTE}</p>
 			{inspection?.state === "inspected" && inspection.base && (
-				<p className="dialog-note">{`Counted against the arena's base, ${inspection.base.ref} @ ${inspection.base.commit.slice(0, 7)}. Untracked files are counted on their own.`}</p>
+				<p className="dialog-note">{`Counted against the arena's base, ${baseName(inspection.base.ref, remotes)} @ ${inspection.base.commit.slice(0, 7)}. Untracked files are counted on their own.`}</p>
 			)}
 			{inspection?.state === "unsupported" && <p className="dialog-note">The Timber found cannot compare arena attempts. Install a newer Timber.</p>}
 			{inspection?.state === "failed" && <p className="field-hint error" role="alert">{inspection.message}</p>}
@@ -260,7 +263,8 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 		void compare();
 	}, [compare]);
 
-	const listed = state.repositories.find(candidate => candidate.path === repository)?.worktrees ?? [];
+	const listedRepository = state.repositories.find(candidate => candidate.path === repository);
+	const listed = listedRepository?.worktrees ?? [];
 	const attempts = inspection?.state === "inspected" ? inspection.attempts : [];
 	const rows: CompareRow[] = attempts.map(attempt => {
 		const worktree = listed.find(candidate => candidate.path === attempt.path) ?? null;
@@ -306,6 +310,7 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 	return (
 		<ArenaCompareView
 			arena={arena}
+			remotes={listedRepository?.remotes}
 			inspection={inspection}
 			rows={rows}
 			choosing={choosing}

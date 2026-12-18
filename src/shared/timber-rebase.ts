@@ -1,4 +1,4 @@
-import { isCommitHash, shortCommit } from "./file-changes";
+import { baseName } from "./base-name";
 import type { TimberFailure } from "./model";
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { type TimberRun, failureOf } from "./timber-result";
@@ -168,15 +168,12 @@ function unknownResult(run: TimberRun, detail: string, exitCode: number | undefi
 }
 
 /**
- * A base ref as a person says it: `refs/remotes/origin/main` is `origin/main`,
+ * A base ref as a person says it (`baseName` in ./base-name.ts, which takes
+ * the repository's `remotes`): `refs/remotes/origin/main` is `origin/main`,
  * `refs/heads/main` is `main`, and a commit's full hash is `a1b2c3d`. Null,
  * which means the base Timber saved for the worktree, reads as "its saved
  * base".
  */
-export function shortBase(ref: string | null): string {
-	if (ref === null) return "its saved base";
-	if (isCommitHash(ref)) return shortCommit(ref);
-	if (ref.startsWith("refs/remotes/")) return ref.slice("refs/remotes/".length);
-	if (ref.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
-	return ref;
+export function shortBase(ref: string | null, remotes?: readonly string[]): string {
+	return ref === null ? "its saved base" : baseName(ref, remotes);
 }

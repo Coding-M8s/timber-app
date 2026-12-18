@@ -13,7 +13,7 @@ export interface AdoptionPlan {
 	worktree: ReportedWorktree;
 	/** The worktree's name in a sentence. */
 	label: string;
-	/** The base as typed. Required: saving it is what sets the worktree up. */
+	/** The base as Timber takes it: as typed, or a picked local branch by its full ref. Required: saving it is what sets the worktree up. */
 	base: string;
 	/** The issue to link, as `timber open --issue` takes it, or null for none. */
 	issue: string | null;

@@ -218,6 +218,8 @@ interface WorktreeRowProps {
 	pullRequest?: PullRequestEntry | null;
 	/** Where the repository's pull requests were read from, for the words of their markers. */
 	pullRequestHost?: PullRequestHost | undefined;
+	/** The repository's remote names, for naming the saved base (`Repository.remotes`). */
+	remotes?: readonly string[] | undefined;
 	/** Open a link in the browser. With it, the row's pull request number, or its issue's key, is a button that does so. */
 	onOpenLink?: ((url: string) => void) | undefined;
 	/** The store's last answer for the worktree's linked issue, if any. Its short form goes in the row's tooltip. */
@@ -394,8 +396,8 @@ export function describeWorktreeRow(p: ResolvedRowProps): RowLook {
 export type RowLook = ReturnType<typeof describeAwakeRow>;
 
 function describeAwakeRow(p: ResolvedRowProps) {
-	const { worktree, pullRequest, pullRequestHost, removal, sessions, seen, tag, portClash, bot, onSyncAction, syncOptions } = p;
-	const markers = describeRowMarkers(worktree, pullRequest, removal, pullRequestHost);
+	const { worktree, pullRequest, pullRequestHost, remotes, removal, sessions, seen, tag, portClash, bot, onSyncAction, syncOptions } = p;
+	const markers = describeRowMarkers(worktree, pullRequest, removal, pullRequestHost, remotes);
 	const linked = describeIssue(worktree.issue, p.issue);
 	const running = describeRowSessions(sessions, seen);
 	const editing = describeEditing(p.edited);
@@ -424,7 +426,7 @@ function describeAwakeRow(p: ResolvedRowProps) {
 function rowNaming(p: ResolvedRowProps, issue: string | null) {
 	const { worktree, movable, tag } = p;
 	return {
-		titleText: `${describeRowTitle(worktree, issue)}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`,
+		titleText: `${describeRowTitle(worktree, issue, p.remotes)}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`,
 		name: p.label ?? worktreeLabel(worktree),
 		kind: describeWorktreeKind(worktree),
 		keyShortcuts: rowKeyShortcuts(movable, p.onMenuChoice !== undefined, p.onPick !== undefined, isMac()),

@@ -57,3 +57,22 @@
 	content: " \2713";
 	color: var(--ahead);
 }
+
+/* The field and, when it holds a picked or saved local branch shown by its name, the "local" marker inside its right end (issue 855). */
+.branch-input {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+}
+
+.branch-input-kind {
+	position: absolute;
+	top: 50%;
+	right: 9px;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+
+.field-input.branch-input-marked {
+	padding-right: 48px;
+}

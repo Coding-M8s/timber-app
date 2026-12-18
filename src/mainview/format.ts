@@ -304,9 +304,10 @@ function syncMarkers(worktree: Worktree): RowMarker[] {
  * request is the one Timber found for the worktree (`pullRequestOf`), and a
  * branch with none gets no marker for it. `removal` is where a removal of
  * the worktree that Done started stands, said before anything else.
- * `pullRequestHost` is where the pull requests were read from.
+ * `pullRequestHost` is where the pull requests were read from, and `remotes`
+ * the repository's remote names, for naming the base.
  */
-export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestEntry | null = null, removal: RemovalStatus | null = null, pullRequestHost?: PullRequestHost): RowMarker[] {
+export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestEntry | null = null, removal: RemovalStatus | null = null, pullRequestHost?: PullRequestHost, remotes?: readonly string[]): RowMarker[] {
 	const markers = syncMarkers(worktree);
 	// A review round the person has not seen (issue 731), said before the flags as it is drawn before them.
 	if (worktree.newReview !== undefined) markers.push({ kind: "new-review", place: "review", text: `review ${worktree.newReview.round}`, tooltip: asSentence(describeNewReview(worktree.newReview)) });
@@ -316,7 +317,7 @@ export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestE
 	// Files in conflict (issue 839), after the removal and before every other flag, as nothing goes on until they are resolved.
 	markers.push(...conflictMarkers(worktree.conflicts));
 	// How far the worktree is from its saved base, in words, after anything about its removal.
-	const fromBase = describeBaseCounts(worktree.base, worktree.baseCounts);
+	const fromBase = describeBaseCounts(worktree.base, worktree.baseCounts, remotes);
 	if (fromBase !== null) markers.push(stateMarker("base-counts", fromBase.flag, fromBase.sentence));
 	markers.push(...worktreeStateMarkers(worktree));
 	markers.push(...describePullRequestMarkers(pullRequest, pullRequestHost));

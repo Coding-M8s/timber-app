@@ -27,6 +27,8 @@ export function repositoryPart(repository: Repository) {
 		name: repository.name,
 		available: repository.available,
 		failure: repository.failure,
+		// The scene has no remote, so both engines name none: Git's own `git remote`, and the mock's data.
+		remotes: repository.remotes,
 		worktrees: repository.worktrees.map(worktree => ({
 			path: worktree.path,
 			branch: worktree.branch,

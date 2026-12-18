@@ -695,14 +695,25 @@ The sidebar shows exactly the worktrees Timber lists, in Timber's order
   unreadable record. The app never infers a base from branches or history,
   and never checks that the saved ref or commit still exists: Timber reads
   it offline, so it is a saved choice. Its words come from
-  `src/mainview/base-format.ts`, which is pure. A ref is worded in the form
-  Timber takes for `--base` and prints in its own list (`savedBaseSelector`
-  in `src/shared/rebase-command.ts`): `refs/remotes/origin/main` as
-  `origin/main`, and a local branch by its full ref, `refs/heads/main`. A
-  commit is worded by the first seven characters of its hash, `a1b2c3d`,
-  and the sentences call it a commit. The row's tooltip is its path
-  followed by "(Base origin/main)", "(Base a1b2c3d)", "(No saved base)", or
-  "(Base unknown)". The workspace header shows the same words after the
+  `src/mainview/base-format.ts`, which is pure. A ref is named as people
+  say it (`baseName` in `src/shared/base-name.ts`, the rule Timber's own
+  output follows): `refs/remotes/origin/main` as `origin/main`, and
+  `refs/heads/main` as `main`. A local branch keeps its full ref when its
+  name could be misread: it starts with one of the repository's remotes and
+  a slash (`refs/heads/origin/main`), starts with `refs/`, or looks like an
+  abbreviated or full commit hash. A remote-tracking ref whose remote is
+  not configured keeps its full ref too. The remotes are
+  `Repository.remotes`, the names `git remote` gives, read with the
+  repository in the same `Promise.all` as the other Git reads and passed on
+  to the fallback base read, so `git remote` runs once a read. Absent when
+  Git could not say, and then any local name with a slash keeps its full
+  ref. A failed read keeps the last good list's remotes with its worktrees
+  (`keepLastGood`). The Changes view's base name (`BaseComparison.name`)
+  follows the same rule, with the remotes the main process reads from the
+  worktree. A commit is worded by the first seven characters of its hash,
+  `a1b2c3d`, and the sentences call it a commit. The row's tooltip is its
+  path followed by "(Base origin/main)", "(Base main)", "(Base a1b2c3d)",
+  "(No saved base)", or "(Base unknown)". The workspace header shows the same words after the
   changes, with the whole sentence as a tooltip, and "Base unknown" in the
   error color.
 - **Saved issue link.** The record's `issue` field becomes `Worktree.issue`,
@@ -7246,11 +7257,11 @@ checks a ref.
 - **Entry.** The control beside "Compare with" in the Changes view, for the
   shown worktree. The view shows nothing to compare when the worktree's
   folder is missing, so the control is not offered then.
-- **The field.** A `BranchField` over `listBranches`, in the form Timber
-  takes (`rebaseBases`: `refs/heads/<name>` for a local branch,
-  `<remote>/<branch>` for a remote one), starting as the saved base
-  (`initialOnto`). The spaces around the text are left off
-  (`baseFromText`), and nothing typed cannot be submitted. Metadata Timber
+- **The field.** A `BranchField` over `listBranches`, each branch given in
+  the form Timber takes and shown by its name (`rebaseBases`, see the
+  Rebase dialog's Onto below), starting as the saved base (`initialOnto`).
+  The spaces around the text are left off (`baseArgument`), and nothing
+  typed cannot be submitted. Metadata Timber
   cannot use shows Timber's reason as a warning: Timber replaces stale
   metadata and refuses malformed or unreadable metadata, which is Timber's
   call, not the app's. A remote base is checked against the remote without
@@ -10283,12 +10294,28 @@ notice instead.
   [the worktree list](#the-worktree-list)).
 - **Onto.** A `BranchField` over the `listBranches` capability, which takes
   any typed ref. Timber reads a plain name as a branch on a remote, so a
-  local branch is offered as `refs/heads/<name>`, and a remote-tracking one
-  as `<remote>/<branch>` (`rebaseBases` in `src/shared/rebase-command.ts`).
-  The spaces around the text are left off. Empty passes no `--base`, and
-  Timber chooses, starting with the base it saved for the worktree.
+  local branch is given to Timber as `refs/heads/<name>`, and a
+  remote-tracking one as `<remote>/<branch>` (`rebaseBases` in
+  `src/shared/rebase-command.ts`, a `BaseSuggestion` with that `selector`).
+  The list shows each by its `name` (`baseName`: `main`, or the full ref
+  when the name could be misread) and its kind. The dialog holds a
+  `BaseEntry`: the text the field shows, and `local`, the full ref of a
+  local branch picked from the list or filled in as the saved base, which
+  `BranchField` marks "local" in the field (its `local` prop, named in the
+  input's `aria-describedby`). `pickedBase` makes one from a pick; any
+  edit to the text makes a `typedBase` with no `local`, so a typed `main`
+  is passed as typed and Timber reads it as the remote branch, while a
+  typed `refs/heads/main` passes as it is. `baseArgument` is what Timber
+  gets, and the footer's command is built from it, so it always shows the
+  exact ref. The list is matched against the shown names, and the checked
+  row is the one whose `selector` the field holds, so a typed `main` checks
+  no local row. Set base and Set up with Timber hold their Base field the
+  same way. The spaces around the text are left off. Empty passes no
+  `--base`, and Timber chooses, starting with the base it saved for the
+  worktree.
 - **Starting from the saved base.** The field starts as the worktree's saved
-  base in that same form (`initialOnto`), as the list had it when the dialog
+  base (`initialOnto`): a local one by its name with its full ref held, a
+  remote one as `<remote>/<branch>`, as the list had it when the dialog
   opened, and the list names it "saved base" (`BranchField`'s `browse`, which
   lists every branch until the person types: `browsedBranches`). Only a base Timber reported as
   assigned or as a commit is filled in, a commit by its full hash, since
@@ -10301,7 +10328,10 @@ notice instead.
 - **The plan.** The picture and sentence above Onto come from `rebasePlan`
   in `src/mainview/rebase-format.ts`. Its counts are the list's
   (`Worktree.baseCounts`), so they show only while Onto is the saved base;
-  the app runs no Git command to count against another one.
+  the app runs no Git command to count against another one. It names a
+  picked or saved local base as the field shows it, and typed text as
+  typed, shortening only a full commit hash, so a typed `main`, the remote
+  branch, never reads as the local one.
   `describeRewrites` names the upstream only when those counts show commits
   to move onto, and more commits the base lacks than commits to push, so
   some of them must be there.
@@ -10333,8 +10363,8 @@ notice instead.
   that names another worktree is not used. Anything else is a failure that
   says what the rebase did is unknown and keeps what Timber printed. The
   record's `base` is a canonical ref or a commit's full hash, and the dialog
-  says it as a person does (`shortBase`: `origin/main`, `main`,
-  `a1b2c3d`).
+  says it as a person does (`shortBase`, which is `baseName` with the
+  repository's remotes: `origin/main`, `main`, `a1b2c3d`).
 - **Outcomes.** Rebased and up to date close the dialog with a toast that
   names the base. A refusal stays in the dialog with Timber's diagnostic and
   says nothing was changed. A failure stays with Timber's diagnostic and

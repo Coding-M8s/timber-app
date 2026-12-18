@@ -9,10 +9,10 @@ describe("the Onto field", () => {
 		expect(ontoFromText("refs/heads/a b")).toBe("refs/heads/a b");
 	});
 
-	test("a local branch is offered by its full ref, because Timber reads a plain name as a remote branch", () => {
-		expect(rebaseBases([{ selector: "main", kind: "local" }, { selector: "origin/main", kind: "remote" }])).toEqual([
-			{ selector: "refs/heads/main", kind: "local" },
-			{ selector: "origin/main", kind: "remote" },
+	test("a local branch is offered by its full ref, because Timber reads a plain name as a remote branch, and shown by its name", () => {
+		expect(rebaseBases([{ selector: "main", kind: "local" }, { selector: "origin/main", kind: "remote" }], ["origin"])).toEqual([
+			{ selector: "refs/heads/main", name: "main", kind: "local" },
+			{ selector: "origin/main", name: "origin/main", kind: "remote" },
 		]);
 	});
 });

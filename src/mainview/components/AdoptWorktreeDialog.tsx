@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { type IssueTrackers, defaultSuggestionTracker } from "../../shared/issue-trackers";
-import type { BranchSuggestion, IssueTracker, Worktree } from "../../shared/model";
-import { initialOnto } from "../../shared/rebase-command";
-import { baseFromText } from "../../shared/timber-base";
+import type { IssueTracker, Worktree } from "../../shared/model";
+import { type BaseEntry, type BaseSuggestion, NO_BASE, baseArgument, initialOnto } from "../../shared/rebase-command";
 import {
 	ADOPT_ISSUE_HINT, ADOPT_LINK_FAILED_NOTE, ADOPT_NOTE, type AdoptIssue, ADOPT_SETUP_HINT, ADOPT_SETUP_LABEL, adoptFollowUps, adoptLinkedHint, adoptIssueSelector, describeAdoptTitle,
 } from "../adopt-format";
@@ -11,7 +10,7 @@ import { worktreeLabel } from "../format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { DialogRequest } from "../store/state";
 import type { SubmissionState } from "../store/submission";
-import { BranchField } from "./BranchField";
+import { BaseField } from "./BaseField";
 import { OperationDialog } from "./OperationDialog";
 import { type AdoptionResult, adoptionPlan, runAdoption } from "./adopt-worktree-parts";
 import { useBaseSuggestions } from "./base-suggestions";
@@ -26,9 +25,9 @@ export interface AdoptWorktreeDialogViewProps {
 	/** The registered path the dialog was opened for, kept for when the worktree left the list. */
 	path: string;
 	/** The bases to offer. Undefined while they are read, null when they could not be read. */
-	bases: readonly BranchSuggestion[] | null | undefined;
-	base: string;
-	onBase: (base: string) => void;
+	bases: readonly BaseSuggestion[] | null | undefined;
+	base: BaseEntry;
+	onBase: (base: BaseEntry) => void;
 	/** The Issue field as typed. */
 	issue: string;
 	onIssue: (issue: string) => void;
@@ -79,7 +78,7 @@ function AdoptFields(props: AdoptWorktreeDialogViewProps & { worktree: Worktree 
 	return (
 		<>
 			<p className="dialog-note">{ADOPT_NOTE}</p>
-			<BranchField label="Base" value={base} branches={bases} disabled={submission.running} onChange={onBase} />
+			<BaseField label="Base" entry={base} onEntry={onBase} bases={bases} disabled={submission.running} />
 			<p className="dialog-note">{BASE_FIELD_HINT}</p>
 			<label className="field">
 				<span className="field-label">Issue</span>
@@ -121,7 +120,7 @@ export function AdoptWorktreeDialogView(props: AdoptWorktreeDialogViewProps) {
 			runningLabel="Setting up the worktree"
 			failureTitle={failure.title}
 			failureNote={failure.note}
-			canSubmit={worktree !== null && baseFromText(base) !== null && linked.kind !== "invalid"}
+			canSubmit={worktree !== null && baseArgument(base) !== null && linked.kind !== "invalid"}
 			cancelLabel={worktree ? "Cancel" : "Close"}
 			onSubmit={onSubmit}
 			onClose={onClose}
@@ -150,7 +149,7 @@ export function AdoptWorktreeDialog({ request }: { request: Extract<DialogReques
 	const store = useStore();
 	const state = useAppState();
 	const { repository, worktree, path, never } = useListedWorktree(store, state, request);
-	const [base, setBase] = useState(() => (repository?.fallbackBase ? initialOnto({ kind: "assigned", ref: repository.fallbackBase }) : ""));
+	const [base, setBase] = useState(() => (repository?.fallbackBase ? initialOnto({ kind: "assigned", ref: repository.fallbackBase }, repository.remotes) : NO_BASE));
 	const [issue, setIssue] = useState("");
 	const [tracker, setTracker] = useState<IssueTracker | null>(null);
 	const [setup, setSetup] = useState(false);
@@ -182,7 +181,7 @@ export function AdoptWorktreeDialog({ request }: { request: Extract<DialogReques
 	};
 
 	const run = () => {
-		const plan = adoptionPlan(request.repository, worktree, { base, issue: typedIssue({ issue, trackers, tracker }), setup, workflow: chosenWorkflow(workflows, workflow) });
+		const plan = adoptionPlan(request.repository, worktree, { base: baseArgument(base) ?? "", issue: typedIssue({ issue, trackers, tracker }), setup, workflow: chosenWorkflow(workflows, workflow) });
 		if (plan === null) return;
 		setResult({ failed: null, baseFailureKind: null });
 		void submission.submit(async () => {

@@ -39,9 +39,9 @@ function useRun(onChanged: () => void, onRunning: ((running: boolean) => void) |
 
 /** The Rebase sheet: onto the worktree's saved base, with the desktop's notes, then how it ended. A conflict offers a shell. */
 export function RebaseSheet({ engine, repository, worktree, onChanged, onCancel, onRunning, onShell, shell }: SheetProps & { onShell: () => void; shell?: ShellState }) {
-	const sheet = useMemo(() => rebaseSheet(repository.path, worktree), [repository.path, worktree]);
+	const sheet = useMemo(() => rebaseSheet(repository.path, worktree, repository.remotes), [repository.path, repository.remotes, worktree]);
 	const { running, outcome, run } = useRun(onChanged, onRunning);
-	return <ActionSheet name="rebase" title={sheet.title} notes={sheet.notes} command={sheet.command} blocker={sheet.blocker} outcome={outcome} running={running} onRun={() => void run(() => runRebase(engine, worktree, sheet.request))} onCancel={onCancel} onShell={onShell} shell={shell} />;
+	return <ActionSheet name="rebase" title={sheet.title} notes={sheet.notes} command={sheet.command} blocker={sheet.blocker} outcome={outcome} running={running} onRun={() => void run(() => runRebase(engine, worktree, sheet.request, repository.remotes))} onCancel={onCancel} onShell={onShell} shell={shell} />;
 }
 
 /** The Run setup sheet: the setup command, and Run, which starts setup in a terminal and opens it. */

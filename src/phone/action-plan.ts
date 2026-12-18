@@ -400,9 +400,9 @@ export type StartRow = ActionRow<"shell" | `agent:${string}` | `multiplexer:${st
 export type SetupRow = ActionRow<"setup">;
 export type BranchRow = ActionRow<"rebase" | "pull-request">;
 
-/** The label of the Rebase row: onto the worktree's saved base when there is one. */
-export function rebaseLabel(worktree: Worktree): string {
-	return worktree.base?.kind === "assigned" ? `Rebase onto ${shortBase(worktree.base.ref)}` : "Rebase…";
+/** The label of the Rebase row: onto the worktree's saved base when there is one, named with the repository's `remotes`. */
+export function rebaseLabel(worktree: Worktree, remotes?: readonly string[]): string {
+	return worktree.base?.kind === "assigned" ? `Rebase onto ${shortBase(worktree.base.ref, remotes)}` : "Rebase…";
 }
 
 /** Said in the start sheet when the desktop was read and none of its saved agents was found (issue 813). */
@@ -440,9 +440,9 @@ export function startOfRow(id: StartRow["id"]): SessionStart {
 export const setupRow = (worktree: Worktree): SetupRow => ({ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING });
 
 /** The Branch sheet's rows: change the branch by rebasing it, or by opening its pull request. */
-export function branchSheetRows(worktree: Worktree): BranchRow[] {
+export function branchSheetRows(worktree: Worktree, remotes?: readonly string[]): BranchRow[] {
 	return [
-		{ id: "rebase", label: rebaseLabel(worktree), blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING },
+		{ id: "rebase", label: rebaseLabel(worktree, remotes), blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING },
 		{ id: "pull-request", label: "Open pull request…", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
 	];
 }
@@ -473,11 +473,11 @@ export interface RebaseSheet {
 }
 
 /** The Rebase sheet of a worktree, onto its saved base. */
-export function rebaseSheet(repository: string, worktree: Worktree): RebaseSheet {
+export function rebaseSheet(repository: string, worktree: Worktree, remotes?: readonly string[]): RebaseSheet {
 	const label = worktreeLabel(worktree);
 	const request: RebaseRequest = { repository, worktree: worktree.path, onto: null };
 	return {
-		title: worktree.base?.kind === "assigned" ? `Rebase ${label} onto ${shortBase(worktree.base.ref)}` : `Rebase ${label}`,
+		title: worktree.base?.kind === "assigned" ? `Rebase ${label} onto ${shortBase(worktree.base.ref, remotes)}` : `Rebase ${label}`,
 		notes: [REBASE_REWRITES, ...(hasLocalChanges(worktree) ? [REBASE_DIRTY_NOTE] : [])],
 		command: describeTimberCommand(rebaseResultArguments(request, RESULT_FILE_PLACEHOLDER)),
 		blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING,
@@ -486,15 +486,15 @@ export function rebaseSheet(repository: string, worktree: Worktree): RebaseSheet
 }
 
 /** Runs a rebase and tells how it ended, in the desktop's words. An error, such as no answer, is a failure in its own words. */
-export async function runRebase(engine: Pick<PhoneEngine, "rebaseWorktree">, worktree: Worktree, request: RebaseRequest): Promise<ActionOutcome> {
+export async function runRebase(engine: Pick<PhoneEngine, "rebaseWorktree">, worktree: Worktree, request: RebaseRequest, remotes?: readonly string[]): Promise<ActionOutcome> {
 	const label = worktreeLabel(worktree);
 	try {
 		const result = await engine.rebaseWorktree(request);
-		const shown = presentRebase(label, result);
+		const shown = presentRebase(label, result, remotes);
 		if (shown.outcome.ok) return outcome("done", shown.outcome.toast);
 		const said = failureText(shown.outcome.failure);
 		if (shown.conflicts !== null) {
-			return outcome("failed", [describeConflictsAdvice(shown.conflicts.base), said].filter(part => part !== "").join("\n"), { title: describeConflictsTitle(label), files: shown.conflicts.conflicts, shell: true });
+			return outcome("failed", [describeConflictsAdvice(shown.conflicts.base, remotes), said].filter(part => part !== "").join("\n"), { title: describeConflictsTitle(label), files: shown.conflicts.conflicts, shell: true });
 		}
 		if (shown.failureKind === "refused") return outcome("refused", `${said}\n${REBASE_REFUSED_NOTE}`, { title: REBASE_REFUSED_TITLE });
 		if (shown.failureKind === "not-run") return outcome("failed", said, { title: REBASE_NOT_RUN_TITLE });

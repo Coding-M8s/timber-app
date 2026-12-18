@@ -508,6 +508,10 @@ describe("matchBranches", () => {
 		expect(matchBranches(branches, "LOGIN").map(branch => branch.selector)).toEqual(["feat/Login", "origin/feat/login"]);
 		expect(matchBranches(branches, "origin/").map(branch => branch.selector)).toEqual(["origin/feat/login"]);
 		expect(matchBranches(branches, "GH-123")).toEqual([]);
+		// A base list shows a local branch by its name and gives its full ref; typing either finds it.
+		const bases = [{ selector: "refs/heads/main", name: "main", kind: "local" as const }];
+		expect(matchBranches(bases, "refs/heads/ma")).toEqual(bases);
+		expect(matchBranches(bases, "MAIN")).toEqual(bases);
 	});
 
 	test("a long list is cut, and says how many more there are", () => {

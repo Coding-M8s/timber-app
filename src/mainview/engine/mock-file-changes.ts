@@ -1,7 +1,8 @@
 import {
 	type BaseComparison, type ChangedFileTextResult, type Comparison, type FileChange, type FileChangesResult, type FileDiffResult, MAX_DIFF_BYTES, MAX_LISTED_FILES, type FileDiffRequest,
-	baseName, parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, unchangedReadable,
+	parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, unchangedReadable,
 } from "../../shared/file-changes";
+import { baseName } from "../../shared/base-name";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, commitBlocker } from "../../shared/commit-staged";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../../shared/index-writes";
@@ -283,6 +284,9 @@ export function derivedFileChanges(worktree: Worktree): MockFileChange[] {
 	];
 }
 
+/** The remotes of every pretend repository that has one, as `git remote` names them. */
+export const MOCK_REMOTES: readonly string[] = ["origin"];
+
 /** The pretend branch point of every worktree with a usable base. */
 export const MOCK_BRANCH_POINT = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
@@ -290,7 +294,7 @@ export const MOCK_BRANCH_POINT = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 export function mockBase(worktree: Worktree): BaseComparison {
 	const saved = savedBaseRef(worktree.base);
 	if (!saved.ok) return { usable: false, reason: saved.reason };
-	return { usable: true, ref: saved.ref, name: baseName(saved.ref), commit: MOCK_BRANCH_POINT };
+	return { usable: true, ref: saved.ref, name: baseName(saved.ref, MOCK_REMOTES), commit: MOCK_BRANCH_POINT };
 }
 
 /**

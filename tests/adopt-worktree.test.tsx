@@ -14,6 +14,7 @@ import { initialState } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeWorktreeMenu, worktreeMenuChoice, worktreeMenuItems } from "../src/mainview/worktree-menu-format";
 import type { Worktree } from "../src/shared/model";
+import { typedBase } from "../src/shared/rebase-command";
 import { notFromTimber } from "../src/shared/worktree-origin";
 
 const PATH = "/work/api-server-worktrees/feat-x";
@@ -249,7 +250,7 @@ describe("The Set up with Timber dialog", () => {
 				worktree={handMade}
 				path={PATH}
 				bases={[]}
-				base="origin/main"
+				base={typedBase("origin/main")}
 				onBase={() => {}}
 				issue=""
 				onIssue={() => {}}
@@ -282,7 +283,7 @@ describe("The Set up with Timber dialog", () => {
 	});
 
 	test("cannot run without a base, or with an issue it cannot link", () => {
-		expect(render({ base: "" })).toMatch(/<button type="submit"[^>]*disabled/);
+		expect(render({ base: typedBase("") })).toMatch(/<button type="submit"[^>]*disabled/);
 		const bad = render({ issue: "ENG-12" });
 		expect(bad).toMatch(/<button type="submit"[^>]*disabled/);
 		expect(bad).toContain("No default tracker is set up.");

@@ -1,11 +1,12 @@
 import { agentByExecutable, executableName } from "../shared/agent-registry";
-import type { BranchSuggestion, SavedBase, Worktree } from "../shared/model";
-import { initialOnto, ontoFromText } from "../shared/rebase-command";
+import type { SavedBase, Worktree } from "../shared/model";
+import { type BaseEntry, type BaseSuggestion, baseArgument, savedBaseArgument } from "../shared/rebase-command";
 import { RESOLVE_HANDOFFS, type TimberSettingsReadResult } from "../shared/timber-config";
 import type { BackupCreateResult } from "../shared/backups";
 import { RESOLVE_NOTE_LIMIT, type RebaseResult, rebaseResolveArguments, resolveNoteOf, shortBase } from "../shared/timber-rebase";
 import { describeTimberCommand } from "../shared/timber-result";
 import { PASTE_TEXT_LIMIT } from "../shared/terminal";
+import { isCommitHash, shortCommit } from "../shared/file-changes";
 import type { SubmissionOutcome } from "./store/submission";
 import { describeHandoff, handoffMismatch } from "./timber-settings-format";
 import type { DialogRequest, RebaseWorktreeRequest } from "./store/state";
@@ -18,7 +19,7 @@ import type { DialogRequest, RebaseWorktreeRequest } from "./store/state";
 /** The closed "More about rebasing" under the fields. The lines that matter for what is picked show by themselves. */
 export const REBASE_MORE_TITLE = "More about rebasing";
 export const REBASE_MORE = [
-	"Onto takes a listed branch or any typed base. A remote branch is fetched first; a local branch, refs/heads/<name>, or a commit, by its full hash, is used as it is.",
+	"Onto takes a listed branch or any typed base. A remote branch is fetched first. A local branch picked from the list is marked local and given to Timber as refs/heads/<name>; typed, a plain name means the remote branch, so type refs/heads/<name> for a local one. A commit, by its full hash, is used as it is.",
 	"Left empty, no base is passed: Timber then chooses, starting with the saved one. A base given here is saved by Timber for next time.",
 	"A rebase that stops on conflicts stays paused for you to resolve in this worktree, in a terminal or with an agent.",
 ] as const;
@@ -55,15 +56,26 @@ export interface RebasePlan {
 }
 
 /**
- * The plan for what is typed. The list counts only against the base Timber
+ * The base in Onto as a person says it: a picked or saved local branch by the
+ * name the field shows, and typed text as typed, so a typed `main`, which
+ * Timber reads as the remote branch, is never shown as the local one. Only a
+ * full commit hash is shortened.
+ */
+function ontoName(entry: BaseEntry, onto: string): string {
+	if (entry.local !== null) return entry.text.trim();
+	return isCommitHash(onto) ? shortCommit(onto) : onto;
+}
+
+/**
+ * The plan for what is in Onto. The list counts only against the base Timber
  * saved, so any other base, or none, has no counts, and none are guessed. A
  * saved remote branch was counted at the last fetch, and the sentence says so.
  */
-export function rebasePlan(worktree: Pick<Worktree, "base" | "baseCounts">, ontoText: string): RebasePlan {
-	const onto = ontoFromText(ontoText);
+export function rebasePlan(worktree: Pick<Worktree, "base" | "baseCounts">, entry: BaseEntry): RebasePlan {
+	const onto = baseArgument(entry);
 	if (onto === null) return { base: null, counts: null, sentence: "Moves this branch's commits on top of the base Timber chooses." };
-	const base = shortBase(onto);
-	const saved = onto === initialOnto(worktree.base);
+	const base = ontoName(entry, onto);
+	const saved = onto === savedBaseArgument(worktree.base);
 	if (!saved || worktree.baseCounts?.kind !== "counted") return { base, counts: null, sentence: `Moves this branch's commits on top of ${base}.` };
 	const { ahead, behind } = worktree.baseCounts;
 	const fetched = worktree.base?.kind === "assigned" && worktree.base.ref.startsWith("refs/remotes/") ? " This was counted at the last fetch; Timber fetches it again first." : "";
@@ -77,7 +89,7 @@ function planSentence(base: string, ahead: number, behind: number): string {
 }
 
 /** The bases Onto lists: not the worktree's own branch, which is no base for itself. It can still be typed. */
-export function ontoBases(worktree: Pick<Worktree, "branch">, bases: readonly BranchSuggestion[] | null | undefined): readonly BranchSuggestion[] | null | undefined {
+export function ontoBases(worktree: Pick<Worktree, "branch">, bases: readonly BaseSuggestion[] | null | undefined): readonly BaseSuggestion[] | null | undefined {
 	return bases?.filter(branch => branch.selector !== `refs/heads/${worktree.branch}`) ?? bases;
 }
 
@@ -86,19 +98,20 @@ export function ontoBases(worktree: Pick<Worktree, "branch">, bases: readonly Br
  * it is empty, that Timber saves it, or that it is the saved base. Null when
  * the list itself names it as the saved base.
  */
-export function describeOnto(base: SavedBase | null, ontoText: string, bases: readonly BranchSuggestion[] | null | undefined): string | null {
-	const onto = ontoFromText(ontoText);
-	const saved = initialOnto(base);
-	if (onto === null) return describeEmptyOnto(base);
+export function describeOnto(base: SavedBase | null, entry: BaseEntry, bases: readonly BaseSuggestion[] | null | undefined, remotes?: readonly string[]): string | null {
+	const onto = baseArgument(entry);
+	const saved = savedBaseArgument(base);
+	if (onto === null) return describeEmptyOnto(base, remotes);
 	if (onto === saved && bases?.some(branch => branch.selector === saved)) return null;
 	if (onto === saved) return base?.kind === "commit" ? `Commit ${shortBase(saved)}, the base saved for this worktree, by its full hash.` : "The base saved for this worktree.";
 	const fetched = bases?.some(branch => branch.kind === "remote" && branch.selector === onto) ? "Timber fetches it first, and saves" : "Timber saves";
 	return `${fetched} it as this worktree's base for next time.`;
 }
 
-function describeEmptyOnto(base: SavedBase | null): string {
+function describeEmptyOnto(base: SavedBase | null, remotes: readonly string[] | undefined): string {
 	if (base?.kind === "unassigned") return "No saved base. Left empty, Timber picks one from its settings.";
-	if (base?.kind === "assigned" || base?.kind === "commit") return `Left empty, Timber chooses, starting with the saved base, ${shortBase(initialOnto(base))}.`;
+	if (base?.kind === "assigned") return `Left empty, Timber chooses, starting with the saved base, ${shortBase(base.ref, remotes)}.`;
+	if (base?.kind === "commit") return `Left empty, Timber chooses, starting with the saved base, ${shortCommit(base.commit)}.`;
 	return "Left empty, Timber chooses the base.";
 }
 
@@ -345,13 +358,13 @@ export const REBASE_FAILED_NOTE =
 export const REBASE_NOT_RUN_TITLE = "The rebase did not run";
 
 /** The toast when the branch was rebased. */
-export function describeRebased(label: string, base: string | null): string {
-	return `Rebased ${label} onto ${shortBase(base)}`;
+export function describeRebased(label: string, base: string | null, remotes?: readonly string[]): string {
+	return `Rebased ${label} onto ${shortBase(base, remotes)}`;
 }
 
 /** The toast when there was nothing to rebase. */
-export function describeUpToDate(label: string, base: string | null): string {
-	return `${label} is already up to date with ${shortBase(base)}`;
+export function describeUpToDate(label: string, base: string | null, remotes?: readonly string[]): string {
+	return `${label} is already up to date with ${shortBase(base, remotes)}`;
 }
 
 /** The title of the dialog once the rebase stopped on conflicts. */
@@ -360,8 +373,8 @@ export function describeConflictsTitle(label: string): string {
 }
 
 /** Under the conflicts view's title: where things stand, in one line. */
-export function describeConflictsLead(base: string | null): string {
-	return `Git paused the rebase onto ${shortBase(base)} and is waiting for these files to be resolved.`;
+export function describeConflictsLead(base: string | null, remotes?: readonly string[]): string {
+	return `Git paused the rebase onto ${shortBase(base, remotes)} and is waiting for these files to be resolved.`;
 }
 
 /** Over the conflicts view's list. */
@@ -370,8 +383,8 @@ export function describeConflictCount(count: number): string {
 }
 
 /** What the phone says about where a rebase stopped on conflicts stands. */
-export function describeConflictsAdvice(base: string | null): string {
-	return `Git paused the rebase onto ${shortBase(base)}, and it was left exactly as Git left it: the app ran no Git command.`;
+export function describeConflictsAdvice(base: string | null, remotes?: readonly string[]): string {
+	return `Git paused the rebase onto ${shortBase(base, remotes)}, and it was left exactly as Git left it: the app ran no Git command.`;
 }
 
 /** Why a rebase that ran left the dialog open, to choose the words above its failure. */
@@ -396,12 +409,12 @@ export interface RebaseShown {
  * files. Everything else stays open with Timber's reason, or the app's own
  * words when it never ran Timber.
  */
-export function presentRebase(label: string, result: RebaseResult): RebaseShown {
+export function presentRebase(label: string, result: RebaseResult, remotes?: readonly string[]): RebaseShown {
 	switch (result.outcome) {
 		case "rebased":
-			return { outcome: { ok: true, toast: describeRebased(label, result.base) }, failureKind: null, conflicts: null };
+			return { outcome: { ok: true, toast: describeRebased(label, result.base, remotes) }, failureKind: null, conflicts: null };
 		case "up-to-date":
-			return { outcome: { ok: true, toast: describeUpToDate(label, result.base) }, failureKind: null, conflicts: null };
+			return { outcome: { ok: true, toast: describeUpToDate(label, result.base, remotes) }, failureKind: null, conflicts: null };
 		case "conflicts":
 			return { outcome: { ok: false, failure: result.failure }, failureKind: null, conflicts: result };
 		case "refused":

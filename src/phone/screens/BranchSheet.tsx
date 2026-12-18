@@ -48,7 +48,7 @@ export function BranchSheet({ engine, repository, worktree, branch, onSession, o
 			<div className="sheet" role="dialog" aria-label="Branch">
 				<h2 className="sheet-title">Branch</h2>
 				<div className="sheet-rows">
-					<ActionRows rows={branchSheetRows(worktree)} busy={false} onChoose={choose} />
+					<ActionRows rows={branchSheetRows(worktree, repository.remotes)} busy={false} onChoose={choose} />
 				</div>
 				<button type="button" className="button-second" data-action="cancel" onClick={close}>Cancel</button>
 			</div>

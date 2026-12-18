@@ -3,7 +3,7 @@ import { NOTHING_CONFIGURED, fallbackBaseOf, mayFallBackToUpstream } from "../sh
 import { type BaseCounts, type Repository, type SetupState, type SyncState, type TimberStatus, type Worktree, type WorktreeConflicts, worktreeId } from "../shared/model";
 import type { ListedWorktree } from "../shared/timber-ls";
 import { type ConfiguredBaseReader, createConfiguredBaseReader } from "./configured-base";
-import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRemoteDefaults, readUnpushedCount } from "./git-engine";
+import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRemoteDefaults, readRemoteNames, readUnpushedCount } from "./git-engine";
 import { type ReviewRoundsReader, createReviewRoundsReader, readReviewRemote } from "./review-rounds";
 import { readSetupState } from "./setup-state";
 import { describeTimberStatus } from "./timber";
@@ -22,8 +22,8 @@ export type RepositoryRead =
  * `timber ls --json` lists, in its order. Git adds only what Timber does not
  * report: how each branch stands against its upstream, how many commits of
  * an unpublished branch no remote has, how each worktree stands against its
- * saved base, which files are in conflict in it, and the remotes' cached
- * default branches.
+ * saved base, which files are in conflict in it, the remotes' names, and
+ * their cached default branches.
  * Timber's settings are read only for `fallbackBase`. Everything is read-only.
  */
 export interface RepositoryReader {
@@ -137,6 +137,8 @@ export interface FallbackBaseSources {
 	timber: string;
 	configuredBase: ConfiguredBaseReader;
 	remoteDefaults?: typeof readRemoteDefaults;
+	/** The remotes' names when they were read already, so `git remote` is not run twice. */
+	remotes?: readonly string[] | null;
 }
 
 /**
@@ -150,7 +152,7 @@ export interface FallbackBaseSources {
 export async function readFallbackBase(worktrees: readonly Worktree[], sources: FallbackBaseSources): Promise<string | null> {
 	const primary = worktrees.find(worktree => worktree.primary);
 	if (primary === undefined || !mayFallBackToUpstream(primary) || sources.setup === "unknown") return null;
-	const defaults = await (sources.remoteDefaults ?? readRemoteDefaults)(sources.commonGitDir);
+	const defaults = await (sources.remoteDefaults ?? readRemoteDefaults)(sources.commonGitDir, sources.remotes);
 	if (defaults === null) return null;
 	if (sources.setup === "none") return fallbackBaseOf(defaults.remotes, defaults.heads, NOTHING_CONFIGURED);
 	const configured = await sources.configuredBase(sources.timber, sources.primaryRoot);
@@ -190,11 +192,12 @@ export function createRepositoryReader(
 
 		const { commonGitDir, primaryWorktreeRoot } = listing.repository;
 		// Timber reads its settings with the same environment it lists with, so the same machine defaults count.
-		const [upstreams, setup, baseCounts, conflicts] = await Promise.all([
+		const [upstreams, setup, baseCounts, conflicts, remotes] = await Promise.all([
 			readBranchUpstreams(commonGitDir),
 			readSetupState(primaryWorktreeRoot, environment),
 			countAgainstBases(commonGitDir, listing.worktrees),
 			readEveryConflict(listing.worktrees),
+			readRemoteNames(commonGitDir),
 		]);
 		const branches = upstreams?.sync ?? null;
 		const syncs = await countUnpushed(commonGitDir, listing.worktrees.map(listed => ({ head: listed.head, sync: syncOf(listed, branches) })));
@@ -211,11 +214,13 @@ export function createRepositoryReader(
 				...(conflict === null ? {} : { conflicts: conflict }),
 			};
 		});
-		const fallbackBase = await readFallbackBase(worktrees, { commonGitDir, primaryRoot: primaryWorktreeRoot, setup, timber: status.path, configuredBase });
+		const fallbackBase = await readFallbackBase(worktrees, { commonGitDir, primaryRoot: primaryWorktreeRoot, setup, timber: status.path, configuredBase, remotes });
 		return {
 			outcome: "read",
 			repository: {
 				path: primaryWorktreeRoot, name: basename(primaryWorktreeRoot), available: true, failure: null, setup, fallbackBase, worktrees,
+				// Only when Git answered: unknown remotes make every local base with a slash show by its full ref.
+				...remotes === null ? {} : { remotes },
 				// Only when Git answered and no branch tracks a remote: when Git could not say, Fetch now stays offered.
 				...upstreams?.tracksARemote === false ? { nothingToFetch: true as const } : {},
 			},

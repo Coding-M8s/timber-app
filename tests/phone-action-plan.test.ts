@@ -394,6 +394,14 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 		expect(rebaseLabel({ ...assigned, base: { kind: "unassigned" } })).toBe("Rebase…");
 	});
 
+	test("a local saved base is named by its branch, or by its full ref when the name could be read as a remote branch", () => {
+		const local = { ...assigned, base: { kind: "assigned" as const, ref: "refs/heads/main" } };
+		expect(rebaseLabel(local, ["origin"])).toBe("Rebase onto main");
+		expect(branchSheetRows(local, ["origin"])[0]!.label).toBe("Rebase onto main");
+		expect(rebaseLabel({ ...assigned, base: { kind: "assigned", ref: "refs/heads/origin/main" } }, ["origin"])).toBe("Rebase onto refs/heads/origin/main");
+		expect(rebaseSheet("/work/timber", local, ["origin"]).title).toMatch(/ onto main$/);
+	});
+
 	test("each found agent follows Terminal with its icon, in the order given, then each saved multiplexer, as the desktop's + lists them", () => {
 		expect(startRows(assigned, starts).map(row => [row.id, row.label, row.blocker, row.look])).toEqual([
 			["shell", "Terminal", null, { kind: "shell" }],

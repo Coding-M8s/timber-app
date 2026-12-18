@@ -58,6 +58,8 @@ describe.skipIf(windows)("comparing a worktree with its base, in real repositori
 		}
 		git(primary, "add", "--all");
 		git(primary, "commit", "-m", "Start");
+		// A configured remote, so the base is named origin/main; nothing is ever fetched from it.
+		git(primary, "remote", "add", "origin", "https://example.invalid/app.git");
 		git(primary, "update-ref", "refs/remotes/origin/main", "main");
 		git(primary, "worktree", "add", "-b", "feat", feature, "origin/main");
 		branchPoint = git(primary, "rev-parse", "main").trim();
@@ -226,6 +228,7 @@ describe.skipIf(windows)("comparing a worktree with its base, in real repositori
 		for (const name of ["touched.bin", "edited.bin", "chmod.bin", "committed.bin", "staged.bin"]) writeFileSync(join(repo, name), bytes(7));
 		git(repo, "add", "--all");
 		git(repo, "commit", "-m", "Start");
+		git(repo, "remote", "add", "origin", "https://example.invalid/app.git");
 		git(repo, "update-ref", "refs/remotes/origin/main", "main");
 		git(repo, "worktree", "add", "-b", "feat", work, "origin/main");
 		const point = git(repo, "rev-parse", "main").trim();

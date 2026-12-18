@@ -282,7 +282,7 @@ export function ArenaDashboard({ repository, arena }: { repository: string; aren
 	return (
 		<ArenaDashboardView
 			arena={arena}
-			detail={header ? describeArenaHeader(header).detail : ""}
+			detail={header ? describeArenaHeader(header, listed?.remotes).detail : ""}
 			tiles={tiles}
 			inspectCommand={arenaInspectCommand(arena)}
 			inspectProblem={problem}

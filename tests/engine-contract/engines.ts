@@ -98,7 +98,7 @@ function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (t
 /** The mock engine, given the scene as its pretend data. */
 export const mockEngine: EngineFactory = async scene => {
 	const repository: Repository = {
-		path: scene.primary, name: SCENE.name, available: true, failure: null, setup: "none", fallbackBase: null, nothingToFetch: true,
+		path: scene.primary, name: SCENE.name, available: true, failure: null, setup: "none", fallbackBase: null, nothingToFetch: true, remotes: [],
 		worktrees: SCENE.worktrees.map(worktree => mockWorktree(scene, worktree)),
 	};
 	const worktreeBranches = new Set<string>(SCENE.worktrees.map(worktree => worktree.branch));
