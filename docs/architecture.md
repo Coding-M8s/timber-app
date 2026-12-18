@@ -5656,8 +5656,9 @@ run from `src/bun/arenas.ts`.
   since its session goes on as a shell with its output: an agent that ends
   by itself always does, its mark kept through `endedAgent`, and Compare
   then offers no Start agent, since the shell counts as running. Once
-  that shell is closed, Compare (`ArenaCompareDialog`) asks before Start
-  agent runs such a tool's task again (issue 774): it reads
+  that shell is closed, Compare (`ArenaCompareDialog`) and the arena's
+  dashboard ask before Start agent runs such a tool's task again (issues
+  774 and 940; the dashboard below): Compare reads
   `listArenaTools` once as it opens, and Start agent cannot be clicked
   until it answers; `oneTurnAgentOf` in `src/mainview/arena-format.ts` names the agent
   when the list has the attempt's tool with `interactive: false`, and null
@@ -5780,7 +5781,17 @@ run from `src/bun/arenas.ts`.
   dashboard opens, when Compare closes, and 1.5 seconds after an attempt's
   head or changed files in the list change; only the newest answer is
   kept. Open is `revealSession`, or `select` and the Workspace tab for an
-  attempt with no session. Start agent is `startAttemptAgent` with `stay`:
+  attempt with no session. As Compare does, the dashboard reads
+  `listArenaTools` once as it opens (`useArenaTools` in
+  `src/mainview/components/use-arena-tools.ts`, which Compare uses too),
+  and Start agent cannot be clicked until it answers. `arenaTiles` takes
+  the list and gives each tile `oneTurnAgent`, `oneTurnAgentOf`'s name
+  when the tile offers Start agent, else null; a tile with one asks on
+  itself first (issue 940), with `startAgainNote` and `arenaLaunchCommand`.
+  `useTileStart` in `ArenaDashboard.tsx` holds the one tile that asks
+  (`starting`), drops it when that tile no longer has a `oneTurnAgent`,
+  and after Cancel gives the keyboard back to the tile's Start agent.
+  Start agent is `startAttemptAgent` with `stay`:
   the session starts at 80 by 24 and nothing else changes, as for the
   attempts of a new arena after the first, until its worktree shows and its
   pane fits it.

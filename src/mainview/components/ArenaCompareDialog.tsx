@@ -8,6 +8,7 @@ import {
 import { useAppState, useStore } from "../store/react";
 import { sessionsOf, sleepsAnAgent } from "../store/state";
 import { OperationDialog } from "./OperationDialog";
+import { useArenaTools } from "./use-arena-tools";
 
 /** One attempt's row: what Timber compared, and what the app knows of it. */
 export interface CompareRow {
@@ -188,26 +189,6 @@ function startQuestion(row: CompareRow | undefined, arena: string, tools: ArenaT
 	if (!offersAttemptAgent(row.attempt, arena, describeAttemptSession(row.sessions, row.asleep).running)) return null;
 	const agent = oneTurnAgentOf(row.attempt.tool, tools);
 	return agent === null ? null : { label: row.attempt.label, agent };
-}
-
-/**
- * Timber's tools, read once as the dialog opens, to tell whether an
- * attempt's tool ends after its task (issue 774), or null until read. A
- * read that fails answers `failed`, as the engine makes of one unanswered.
- */
-function useArenaTools(repository: string): ArenaToolList | null {
-	const store = useStore();
-	const [list, setList] = useState<ArenaToolList | null>(null);
-	useEffect(() => {
-		let open = true;
-		void store.listArenaTools(repository).then(read => {
-			if (open) setList(read);
-		});
-		return () => {
-			open = false;
-		};
-	}, [store, repository]);
-	return list;
 }
 
 type CompareMode = { kind: "keep" | "start"; label: string } | null;

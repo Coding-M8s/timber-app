@@ -1,12 +1,13 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type ArenaInspection, arenaInspectCommand, arenaOf } from "../../shared/arenas";
+import { type ArenaInspection, arenaInspectCommand, arenaLaunchCommand, arenaOf } from "../../shared/arenas";
 import { type ArenaTile, arenaTiles, describeArenaSummary, previewPlacement } from "../arena-dashboard-format";
-import { ARENA_BETA_NOTE, BETA, describeArenaHeader, groupArenaRows } from "../arena-format";
+import { ARENA_BETA_NOTE, BETA, describeArenaHeader, groupArenaRows, startAgainNote } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { sessionsOf, sleepsAnAgent } from "../store/state";
 import type { TerminalPreview } from "../terminal-preview";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
+import { useArenaTools } from "./use-arena-tools";
 
 /** How long the dashboard waits after an attempt's files or commits change before it counts the changes again. */
 const RECOUNT_MILLISECONDS = 1500;
@@ -23,6 +24,16 @@ export interface ArenaDashboardViewProps {
 	onCompare: () => void;
 	onOpen: (tile: ArenaTile) => void;
 	onStartAgent: (tile: ArenaTile) => void;
+	/** Whether Timber's tools are read: until then Start agent waits, as it may have to ask first (issue 940). */
+	toolsRead: boolean;
+	/** The label of the tile whose one-turn agent the person asked to start, so that tile asks first, or null. */
+	starting: string | null;
+	/** Start the agent of the tile that asks, once the person confirmed. */
+	onConfirmStart: (tile: ArenaTile) => void;
+	/** Leave the question, starting nothing. */
+	onCancelStart: () => void;
+	/** Gives each tile's Start agent button, so focus can go back to it after Cancel. */
+	startButton?: (tile: ArenaTile, button: HTMLButtonElement | null) => void;
 	/** The live screen of a tile's session, drawn only in a window. */
 	screen?: (tile: ArenaTile) => ReactNode;
 }
@@ -63,7 +74,7 @@ function tileGlyph(tile: ArenaTile) {
 }
 
 function tileOf(props: ArenaDashboardViewProps, tile: ArenaTile) {
-	const { onOpen, onStartAgent, screen } = props;
+	const { onOpen, screen } = props;
 	const classes = ["arena-tile", `bucket-${tile.bucket}`, tile.worktree === null ? "missing" : ""].filter(Boolean).join(" ");
 	return (
 		<article className={classes} aria-label={`${tile.label}: ${tile.words}`}>
@@ -83,16 +94,53 @@ function tileOf(props: ArenaDashboardViewProps, tile: ArenaTile) {
 					</div>
 				)
 				: <p className="arena-tile-note">{tile.note}</p>}
+			{tileFoot(props, tile)}
+		</article>
+	);
+}
+
+/** A tile's changes and actions, and its question while it asks before starting its one-turn agent. */
+function tileFoot(props: ArenaDashboardViewProps, tile: ArenaTile) {
+	const agent = props.starting === tile.label ? tile.oneTurnAgent : null;
+	return (
+		<>
 			<div className="arena-tile-foot">
 				<span className="arena-tile-changes">{tile.changes.map(line => <span key={line}>{line}</span>)}</span>
 				{tile.worktree !== null && (
 					<span className="arena-tile-actions">
-						{tile.offersAgent && <button type="button" className="text-button" onClick={() => onStartAgent(tile)}>Start agent</button>}
-						<button type="button" className="text-button" aria-label={`Open ${tile.label}`} onClick={() => onOpen(tile)}>Open</button>
+						{tile.offersAgent && agent === null && startAgentButton(props, tile)}
+						<button type="button" className="text-button" aria-label={`Open ${tile.label}`} onClick={() => props.onOpen(tile)}>Open</button>
 					</span>
 				)}
 			</div>
-		</article>
+			{agent !== null && <StartQuestion {...props} tile={tile} agent={agent} />}
+		</>
+	);
+}
+
+function startAgentButton(props: ArenaDashboardViewProps, tile: ArenaTile) {
+	const waits = !props.toolsRead;
+	return (
+		<button type="button" className="text-button" disabled={waits} title={waits ? "Reading Timber's tools first" : undefined} ref={button => props.startButton?.(tile, button)} onClick={() => props.onStartAgent(tile)}>Start agent</button>
+	);
+}
+
+/**
+ * What a tile asks before Start agent runs a one-turn agent's task again
+ * (issue 940), in Compare's words, with the command that runs. Cancel has
+ * the keyboard, so Enter never starts it: only its own button does.
+ */
+function StartQuestion(props: ArenaDashboardViewProps & { tile: ArenaTile; agent: string }) {
+	const { arena, tile, agent, onConfirmStart, onCancelStart } = props;
+	return (
+		<div className="arena-tile-question" role="group" aria-label={`Start ${agent} again in ${tile.label}?`}>
+			<p>{startAgainNote(agent)}</p>
+			<code>{arenaLaunchCommand(arena, tile.label)}</code>
+			<span className="arena-tile-actions">
+				<button type="button" className="text-button" autoFocus onClick={onCancelStart}>Cancel</button>
+				<button type="button" className="text-button" onClick={() => onConfirmStart(tile)}>{`Start ${agent}`}</button>
+			</span>
+		</div>
 	);
 }
 
@@ -149,6 +197,52 @@ function SessionScreen({ store, id }: { store: AppStore; id: string }) {
 	);
 }
 
+/**
+ * Start agent on the dashboard (issue 940). A tile whose tool Timber lists
+ * as ending after its task asks first (`starting`); until the tools are
+ * read Start agent cannot be clicked, so it never runs the task again
+ * unasked. The question goes away when its tile no longer offers Start
+ * agent, as when a session opened meanwhile. After Cancel, focus goes back
+ * to the tile's Start agent.
+ */
+function useTileStart(repository: string, arena: string, tiles: readonly ArenaTile[], toolsRead: boolean) {
+	const store = useStore();
+	const [starting, setStarting] = useState<string | null>(null);
+	const refocus = useRef<string | null>(null);
+	const asked = tiles.find(tile => tile.label === starting && tile.oneTurnAgent !== null);
+	useEffect(() => {
+		if (starting !== null && asked === undefined) setStarting(null);
+	}, [starting, asked]);
+	// Focus goes back only as Start agent mounts in the render after Cancel, never on a later mount.
+	useEffect(() => {
+		refocus.current = null;
+	});
+	const start = (tile: ArenaTile) => {
+		if (tile.worktree !== null) store.startAttemptAgent({ repository, worktree: tile.worktree.path, arena, attempt: tile.label }, true);
+	};
+	return {
+		starting: asked === undefined ? null : starting,
+		ask(tile: ArenaTile) {
+			if (!toolsRead || starting !== null) return;
+			if (tile.oneTurnAgent === null) start(tile);
+			else setStarting(tile.label);
+		},
+		confirm(tile: ArenaTile) {
+			setStarting(null);
+			start(tile);
+		},
+		cancel() {
+			refocus.current = starting;
+			setStarting(null);
+		},
+		startButton(tile: ArenaTile, button: HTMLButtonElement | null) {
+			if (button === null || refocus.current !== tile.label) return;
+			refocus.current = null;
+			button.focus();
+		},
+	};
+}
+
 /** The dashboard of the arena the store shows. */
 export function ArenaDashboard({ repository, arena }: { repository: string; arena: string }) {
 	const store = useStore();
@@ -161,7 +255,9 @@ export function ArenaDashboard({ repository, arena }: { repository: string; aren
 	const found = arenaOf(state.arenas[repository], arena);
 	const attempts = found?.outcome === "read" ? found.attempts : [];
 	const header = groupArenaRows(worktrees, state.arenas[repository]).arenas.find(candidate => candidate.name === arena);
-	const tiles = arenaTiles(arena, attempts, worktrees, worktree => sessionsOf(state, worktree.id), state.seenStatuses, inspection, worktree => sleepsAnAgent(state, worktree.id));
+	const tools = useArenaTools(repository);
+	const tiles = arenaTiles(arena, attempts, worktrees, worktree => sessionsOf(state, worktree.id), state.seenStatuses, inspection, worktree => sleepsAnAgent(state, worktree.id), tools);
+	const tileStart = useTileStart(repository, arena, tiles, tools !== null);
 
 	const inspect = useCallback(async () => {
 		const ticket = ++asking.current;
@@ -198,9 +294,12 @@ export function ArenaDashboard({ repository, arena }: { repository: string; aren
 					store.showTab("workspace");
 				}
 			}}
-			onStartAgent={tile => {
-				if (tile.worktree !== null) store.startAttemptAgent({ repository, worktree: tile.worktree.path, arena, attempt: tile.label }, true);
-			}}
+			toolsRead={tools !== null}
+			starting={tileStart.starting}
+			onStartAgent={tileStart.ask}
+			onConfirmStart={tileStart.confirm}
+			onCancelStart={tileStart.cancel}
+			startButton={tileStart.startButton}
 			screen={tile => tile.session && <SessionScreen key={tile.session.id} store={store} id={tile.session.id} />}
 		/>
 	);

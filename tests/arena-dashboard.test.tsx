@@ -5,6 +5,7 @@ import { type ArenaTile, arenaTiles, describeArenaSummary, describeTileChanges, 
 import { ArenaDashboardView, type ArenaDashboardViewProps } from "../src/mainview/components/ArenaDashboard";
 import { titleBarNames } from "../src/mainview/components/TitleBar";
 import { createMockEngine, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
+import { sampleArenaTools } from "../src/mainview/engine/mock-arenas";
 import { boardShown, onScreen, sessionShown, worktreeShown } from "../src/mainview/on-screen";
 import { createAppStore } from "../src/mainview/store/store";
 import type { ArenaAttempt, ArenaInspection } from "../src/shared/arenas";
@@ -99,6 +100,33 @@ describe("an arena's tiles in words", () => {
 		expect(describeArenaSummary(tiles)).toBe("4 missing");
 	});
 
+	test("an Amp attempt that offers Start agent names its one-turn agent, so Start agent asks first (issue 940)", () => {
+		const amp = attempt("amp-1", { tool: "amp", preset: "amp" });
+		const codex = attempt("codex-1");
+		const manual = attempt("manual-1", { tool: "manual", preset: "manual" });
+		const running = attempt("amp-2", { tool: "amp", preset: "amp" });
+		const gone = attempt("amp-3", { tool: "amp", preset: "amp", git: "missing" });
+		const attempts = [amp, codex, manual, running, gone];
+		const worktrees = attempts.map(each => worktree(each.path));
+		const sessions = [session("r", running.path)];
+		const read = (tools: Parameters<typeof arenaTiles>[7]) =>
+			arenaTiles("demo", attempts, worktrees, listed => sessions.filter(candidate => candidate.path === listed.path), {}, null, () => false, tools).map(tile => tile.oneTurnAgent);
+		// Only a tile that offers Start agent, for a tool Timber lists as `interactive: false`.
+		expect(read(sampleArenaTools)).toEqual(["Amp", null, null, null, null]);
+		// Until the tools are read, and when they could not be, nothing asks: Start agent starts at once, as before.
+		expect(read(null)).toEqual([null, null, null, null, null]);
+		expect(read({ state: "failed", message: "Timber did not answer." })).toEqual([null, null, null, null, null]);
+		expect(read({ state: "older" })).toEqual([null, null, null, null, null]);
+		expect(read({ state: "listed", tools: [{ tool: "amp", effort: false, interactive: true }] })).toEqual([null, null, null, null, null]);
+		// Its session ended: the tile still offers Start agent, so it still asks.
+		const ended = session("e", amp.path, { state: { kind: "exited", exitCode: 0, signal: null } });
+		const [tile] = arenaTiles("demo", [amp], [worktree(amp.path)], () => [ended], {}, null, () => false, sampleArenaTools);
+		expect([tile!.offersAgent, tile!.oneTurnAgent]).toEqual([true, "Amp"]);
+		// Its agent's chip sleeps: no Start agent, so nothing to ask.
+		const [asleep] = arenaTiles("demo", [amp], [worktree(amp.path)], () => [], {}, null, () => true, sampleArenaTools);
+		expect([asleep!.offersAgent, asleep!.oneTurnAgent]).toEqual([false, null]);
+	});
+
 	test("changes are Timber's comparison once read, else the uncommitted files the list has", () => {
 		const listed = worktree("/w/codex-1", { changes: { kind: "known", modified: ["a.ts", "b.ts"], untracked: ["c.ts"] } });
 		expect(describeTileChanges(attempt("codex-1"), listed, null)).toEqual(["2 modified, 1 untracked"]);
@@ -132,7 +160,7 @@ describe("where a tile's screen goes", () => {
 
 describe("the dashboard's view", () => {
 	const tile = (label: string, fields: Partial<ArenaTile> = {}): ArenaTile => ({
-		label, tool: "codex", worktree: worktree(`/w/${label}`), session: null, status: null, seen: false, words: "Not started", bucket: "not-started", offersAgent: true,
+		label, tool: "codex", worktree: worktree(`/w/${label}`), session: null, status: null, seen: false, words: "Not started", bucket: "not-started", offersAgent: true, oneTurnAgent: null,
 		note: "No agent runs in this attempt. Start agent runs what Timber names for it.", changes: ["No uncommitted changes"], ...fields,
 	});
 	const props = (change: Partial<ArenaDashboardViewProps> = {}): ArenaDashboardViewProps => ({
@@ -143,7 +171,8 @@ describe("the dashboard's view", () => {
 			tile("manual-1", { worktree: worktree("/w/manual-1"), words: "Manual", bucket: "manual", offersAgent: false, note: "A manual attempt has no agent. Open it to work in it yourself." }),
 			tile("codex-3", { worktree: null, words: "Worktree missing", bucket: "missing", offersAgent: false, note: "Worktree missing. Timber made it at /w/codex-3." }),
 		],
-		onCompare() {}, onOpen() {}, onStartAgent() {}, ...change,
+		toolsRead: true, starting: null,
+		onCompare() {}, onOpen() {}, onStartAgent() {}, onConfirmStart() {}, onCancelStart() {}, ...change,
 	});
 
 	test("shows the arena, its summary, Compare, and the read-only command that counts the changes", () => {
@@ -166,6 +195,28 @@ describe("the dashboard's view", () => {
 		// A tile with a session shows its screen; the others say why they have none.
 		expect(markup.match(/class="arena-tile-screen"/g)).toHaveLength(1);
 		expect(markup).toContain("A manual attempt has no agent. Open it to work in it yourself.");
+	});
+
+	test("until Timber's tools are read, Start agent cannot be clicked (issue 940)", () => {
+		const markup = renderToStaticMarkup(<ArenaDashboardView {...props({ toolsRead: false })} />);
+		expect(markup).toContain('<button type="button" class="text-button" disabled="" title="Reading Timber&#x27;s tools first">Start agent</button>');
+		expect(renderToStaticMarkup(<ArenaDashboardView {...props()} />)).toContain('<button type="button" class="text-button">Start agent</button>');
+	});
+
+	test("the tile that asks names its agent, says the task runs again, and shows the launch command, in place of its Start agent (issue 940)", () => {
+		const amp = tile("amp-1", { tool: "amp", oneTurnAgent: "Amp" });
+		const markup = renderToStaticMarkup(<ArenaDashboardView {...props({ tiles: [amp, tile("codex-2")], starting: "amp-1" })} />);
+		expect(markup).toContain('role="group" aria-label="Start Amp again in amp-1?"');
+		expect(markup).toContain("<p>Amp runs the task again, for one turn, on this attempt&#x27;s current work. Start it?</p>");
+		expect(markup).toContain("<code>timber __app-arena launch demo --attempt amp-1</code>");
+		expect(markup).toContain(">Cancel</button>");
+		expect(markup).toContain(">Start Amp</button>");
+		// Only the other tile still offers Start agent; Open stays on both.
+		expect(markup.match(/>Start agent</g)).toHaveLength(1);
+		expect(markup.match(/>Open</g)).toHaveLength(2);
+		// No tile asks while none is starting, and a label whose tile has no one-turn agent asks nothing.
+		expect(renderToStaticMarkup(<ArenaDashboardView {...props({ tiles: [amp] })} />)).not.toContain("arena-tile-question");
+		expect(renderToStaticMarkup(<ArenaDashboardView {...props({ starting: "codex-2" })} />)).not.toContain("arena-tile-question");
 	});
 
 	test("says when the changes could not be counted", () => {
