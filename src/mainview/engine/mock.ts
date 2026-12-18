@@ -6,6 +6,9 @@ import { type Attention, assumedAttention } from "../../shared/attention";
 import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
+import { sessionStartsOf } from "../../shared/session-starts";
+import { type AgentSetting, agentCommand } from "../../shared/agent";
+import { type AgentId, agentByExecutable } from "../../shared/agent-registry";
 import type { Engine } from "../../shared/engine";
 import type { IndexWriteRequest, IndexWriteResult } from "../../shared/index-writes";
 import { type FinishOperationRequest, type FinishOperationResult, NOT_RESOLVED, type ResolveConflictRequest, type ResolveConflictResult } from "../../shared/conflicts";
@@ -998,6 +1001,12 @@ export function mockTimberFor(choice: TimberChoice): TimberStatus {
  * the answer between looks, for example to act out an install before Retry.
  * Without it, the answer follows the saved Timber choice (`mockTimberFor`).
  */
+/** The agent of the registry a saved agent runs, as the main process tells it for the simple commands the mock has: the one picked for its row, else the one its executable is by name. */
+function mockProgramOf(agent: AgentSetting): { name: string; agent: AgentId | null } {
+	const built = agentCommand(agent);
+	return { name: agent.name, agent: agent.agent ?? (built.ok ? agentByExecutable(built.executable)?.id ?? null : null) };
+}
+
 export function createMockEngine(
 	repositories: Repository[] = sampleRepositories,
 	timber?: TimberStatus | (() => TimberStatus),
@@ -1805,6 +1814,7 @@ export function createMockEngine(
 		...portAddresses,
 		listTags: async () => structuredClone(preferences.tags),
 		listStartableAgents: async () => foundNames(await terminals.locateAgents()),
+		listSessionStarts: async () => sessionStartsOf(foundNames(await terminals.locateAgents()), preferences.agents.map(mockProgramOf), preferences.multiplexers),
 		readSetupWait: repository => readSetupWaitWith(request => timberConfig.readTimberSettings(request), repository),
 		readPullSetting: async () => structuredClone(preferences.pull),
 		readShowIgnoredFiles: async () => preferences.showIgnoredFiles,

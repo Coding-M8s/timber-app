@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { ArenaLaunch } from "../src/shared/arenas";
 import {
-	attemptLaunchOf, checkOpenRequest, chopRequestProblem, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, reviewChopOf, savedAgentCalled, setupCommandOf,
+	attemptLaunchOf, checkOpenRequest, chopRequestProblem, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, reviewChopOf, savedAgentCalled, setupCommandOf, typedCommandChopOf,
 	overridesWorkflow, workflowAgentOf, workflowPromptChopOf, workflowRequestReadable,
 } from "../src/shared/open-request";
 import type { TimberStatus } from "../src/shared/model";
 import type { WorkflowAgent, WorkflowList } from "../src/shared/workflows";
-import { type OpenTerminalRequest, PASTE_TEXT_LIMIT } from "../src/shared/terminal";
+import { COMMAND_TEXT_LIMIT, type OpenTerminalRequest, PASTE_TEXT_LIMIT, SESSION_NAME_LIMIT, typedCommandProblem } from "../src/shared/terminal";
 
 const request = (more: Partial<OpenTerminalRequest> = {}): OpenTerminalRequest => ({ repository: "/repo", worktree: "/repo", cols: 80, rows: 24, ...more });
 const id = "0b6a9f43-6d5f-4b0e-9b1c-2f9a6c1d3e4f";
@@ -33,6 +33,48 @@ describe("chopRequestProblem", () => {
 		expect(chopRequestProblem(request(), { kind: "prompt", text: "fix it" }, undefined)).toBe("A prompt goes to an agent from Settings only. Nothing was started.");
 		expect(chopRequestProblem(request({ agent: "a", workflowAgent: { workflow: "w" } }), { kind: "prompt", text: "fix it" }, undefined)).toBe("A prompt goes to an agent from Settings only. Nothing was started.");
 		expect(chopRequestProblem(request({ agent: "a" }), { kind: "prompt", text: "  " }, undefined)).toBe("The prompt cannot be sent to an agent. Nothing was started.");
+	});
+});
+
+describe("typedCommandChopOf (issue 950)", () => {
+	test("no command keeps the chop", () => {
+		const chop = { kind: "command" as const, name: "Build", text: "make" };
+		expect(typedCommandChopOf(request(), chop, undefined)).toEqual({ ok: true, chop });
+	});
+
+	test("a typed command becomes a command chop named after it, trimmed, its name cut to a session name's length", () => {
+		expect(typedCommandChopOf(request({ command: "  npm run dev " }), undefined, undefined)).toEqual({ ok: true, chop: { kind: "command", name: "npm run dev", text: "npm run dev" } });
+		const long = `make ${"x".repeat(80)}`;
+		const made = typedCommandChopOf(request({ command: long }), undefined, undefined);
+		expect(made).toMatchObject({ ok: true, chop: { kind: "command", text: long } });
+		expect(made.ok && made.chop?.kind === "command" && made.chop.name.length).toBe(SESSION_NAME_LIMIT);
+	});
+
+	test("a command of invisible characters only is refused, so no session is left without a name", () => {
+		expect(typedCommandChopOf(request({ command: "\u200b\u200b" }), undefined, undefined)).toMatchObject({ ok: false });
+	});
+
+	test("it runs only in a plain new shell", () => {
+		const others: Partial<OpenTerminalRequest>[] = [
+			{ agent: "a" }, { multiplexer: "tmux" }, { timberWorktreeSetup: {} }, { timberRebaseResolve: {} }, { arenaAttempt: { arena: "a", attempt: "b" } },
+			{ workflowAgent: { workflow: "w" } }, { review: "r" }, { resume: id }, { restore: { worktree: "w", index: 0 } }, { name: "n" },
+		];
+		for (const more of others) expect(typedCommandChopOf(request({ command: "ls", ...more }), undefined, undefined)).toMatchObject({ ok: false, result: { outcome: "failed", message: expect.stringContaining("A typed command runs in a new shell") } });
+		expect(typedCommandChopOf(request({ command: "ls" }), { kind: "command", name: "B", text: "make" }, undefined)).toMatchObject({ ok: false });
+		expect(typedCommandChopOf(request({ command: "ls" }), undefined, {})).toMatchObject({ ok: false });
+	});
+
+	test("checkOpenRequest refuses a command that is not one line, in its own words", () => {
+		expect(checkOpenRequest(request({ command: "ls\nrm" }), undefined, undefined)).toEqual({ ok: false, result: { outcome: "failed", message: "The command must be one line, with no tab. Nothing was started." } });
+		expect(checkOpenRequest(request({ command: "   " }), undefined, undefined)).toEqual({ ok: false, result: { outcome: "failed", message: "Type a command to run. Nothing was started." } });
+		expect(checkOpenRequest(request({ command: "npm test" }), undefined, undefined)).toEqual({ ok: true, chop: { kind: "command", name: "npm test", text: "npm test" } });
+	});
+
+	test("typedCommandProblem takes one line of text with no tab or control character, up to the limit", () => {
+		expect(typedCommandProblem("ll")).toBeNull();
+		expect(typedCommandProblem("x".repeat(COMMAND_TEXT_LIMIT))).toBeNull();
+		expect(typedCommandProblem("x".repeat(COMMAND_TEXT_LIMIT + 1))).toContain(`${COMMAND_TEXT_LIMIT}`);
+		for (const bad of [undefined, 3, "", "  ", "a\tb", "a\rb", "a\nb", "a\u0007", "a\u202eb"]) expect(typedCommandProblem(bad)).not.toBeNull();
 	});
 });
 

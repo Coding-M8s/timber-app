@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { COMMAND_TEXT_LIMIT } from "../src/shared/terminal";
 import { MAX_BODY_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
 import { SEARCH_TEXT_LIMIT } from "../src/shared/issue-search";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
@@ -72,7 +73,22 @@ describe("what a phone may send for the Actions", () => {
 		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: { workflow: "w" } })).toContain("workflow");
 		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: null })).toContain("setup");
 		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: [] })).toContain("setup");
-		expect(reason(readOpenTerminalParams, { ...shell, agent: "Claude", timberWorktreeSetup: {} })).toContain("not both");
+		expect(reason(readOpenTerminalParams, { ...shell, agent: "Claude", timberWorktreeSetup: {} })).toContain("not more");
+	});
+
+	test("a terminal may be one saved multiplexer or one typed command, alone (issue 950)", () => {
+		expect(readOpenTerminalParams({ ...shell, multiplexer: "tmux" })).toEqual({ ...shell, multiplexer: "tmux" });
+		expect(readOpenTerminalParams({ ...shell, command: "npm run dev" })).toEqual({ ...shell, command: "npm run dev" });
+		expect(readOpenTerminalParams({ ...shell, command: "x".repeat(COMMAND_TEXT_LIMIT) }).command).toHaveLength(COMMAND_TEXT_LIMIT);
+		expect(reason(readOpenTerminalParams, { ...shell, multiplexer: "" })).toContain("multiplexer");
+		expect(reason(readOpenTerminalParams, { ...shell, multiplexer: 3 })).toContain("multiplexer");
+		expect(reason(readOpenTerminalParams, { ...shell, multiplexer: "x".repeat(MAX_NAME_LENGTH + 1) })).toContain("multiplexer");
+		for (const bad of ["", "   ", 7, null, ["ls"], "x".repeat(COMMAND_TEXT_LIMIT + 1), "ls\nrm -rf x", "ls\r", "ls\tx", "ls\u0007", "ls\u202e"]) {
+			expect(reason(readOpenTerminalParams, { ...shell, command: bad })).toContain("command");
+		}
+		for (const both of [{ agent: "Claude", command: "ls" }, { multiplexer: "tmux", command: "ls" }, { agent: "Claude", multiplexer: "tmux" }, { timberWorktreeSetup: {}, command: "ls" }]) {
+			expect(reason(readOpenTerminalParams, { ...shell, ...both })).toContain("not more");
+		}
 	});
 
 	test("a rebase is onto the saved base only", () => {
@@ -102,14 +118,16 @@ describe("what a phone may send for the Actions", () => {
 	});
 
 	test("the allowlist lists them as reads and writes, and its params keep the reasons", () => {
-		for (const method of ["listStartableAgents", "readSetupWait", "readHeadSubject"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: false });
+		for (const method of ["listStartableAgents", "listSessionStarts", "readSetupWait", "readHeadSubject"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: false });
 		for (const method of ["newWorktree", "setWorktreeTag", "openTerminal", "closeTerminal", "rebaseWorktree", "createPullRequest"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: true });
 		expect(PHONE_METHODS.listStartableAgents.params()).toEqual({ ok: true, value: undefined });
+		expect(PHONE_METHODS.listSessionStarts.params()).toEqual({ ok: true, value: undefined });
+		expect(PHONE_METHODS.openTerminal.params({ ...shell, command: "ls\nrm" })).toMatchObject({ ok: false, reason: expect.stringContaining("one line") });
 		expect(PHONE_METHODS.readSetupWait.params("/r")).toEqual({ ok: true, value: "/r" });
 		expect(PHONE_METHODS.readSetupWait.params("")).toMatchObject({ ok: false });
 		expect(PHONE_METHODS.openTerminal.params({ ...shell, arenaAttempt: {} })).toMatchObject({ ok: false, reason: expect.stringContaining("arenaAttempt") });
-		// A multiplexer is never started from a phone, and no method writes settings (issue 131).
-		expect(PHONE_METHODS.openTerminal.params({ ...shell, multiplexer: "tmux" })).toMatchObject({ ok: false, reason: expect.stringContaining("multiplexer") });
+		// A saved multiplexer starts from a phone only by name in openTerminal (issue 950), never with a new worktree, and no method writes settings (issue 131).
+		expect(PHONE_METHODS.openTerminal.params({ ...shell, multiplexer: "tmux" })).toEqual({ ok: true, value: { ...shell, multiplexer: "tmux" } });
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null, multiplexer: "tmux" })).toMatchObject({ ok: false });
 		expect(Object.keys(PHONE_METHODS).filter(name => /preferences|settings|multiplexer/i.test(name))).toEqual([]);
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "n", base: null } });

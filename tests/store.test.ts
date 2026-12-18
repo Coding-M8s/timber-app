@@ -275,6 +275,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readPullSetting: async () => ({ ask: true, skip: [] }),
 		readShowIgnoredFiles: async () => false,
 		listStartableAgents: async () => [],
+		listSessionStarts: async () => ({ agents: [], multiplexers: [] }),
 		readSetupWait: async () => null,
 		readPorts: async () => ({ outcome: "read", docker: { state: "read", ports: [] }, sessions: { state: "read", ports: [] }, clashes: [] }),
 	};

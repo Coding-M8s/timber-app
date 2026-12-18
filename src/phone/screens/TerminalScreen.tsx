@@ -50,9 +50,15 @@ export interface TerminalScreenProps {
 	onBack: () => void;
 	/** Open the Branch sheet (issue 807): the header's Branch button. */
 	onBranch: () => void;
+	/**
+	 * The session was just started from the start sheet (issue 950): its field takes the focus once it can be typed in, so it
+	 * is ready to type in. An iPhone raises its keyboard only for a focus inside a tap, so there the field is focused
+	 * and the keyboard button still raises the keyboard.
+	 */
+	focusField?: boolean | undefined;
 }
 
-export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack, onBranch }: TerminalScreenProps) {
+export function TerminalScreen({ engine, worktree, session, status, appearance, device, onBack, onBranch, ...more }: TerminalScreenProps) {
 	const [drawing, setDrawing] = useState<TerminalDrawing | null>(null);
 	const size = useTextSize(device?.textSize);
 	const live = status !== "not-connected";
@@ -79,7 +85,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} />
 			<TerminalView theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={setDrawing} onSelect={selection.select} onLink={links.open} onMissed={selection.onMissed} />
 			<SelectionFoot selection={selection}>
-				<KeyRow disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} />
+				<KeyRow disabled={!takes} out={out} agent={agentRuns(session)} session={session.id} files={files} drawing={drawing} dictation={device?.dictation} stopListening={stopListening} keyboardOpen={keyboardIsOpen(keyboard)} focusField={more.focusField} />
 			</SelectionFoot>
 			<LinkSheet links={links} />
 		</main>
@@ -273,16 +279,29 @@ interface KeyRowProps {
 	dictation: BrowserDictation | undefined;
 	stopListening: RefObject<() => void>;
 	keyboardOpen: boolean;
+	/** Focus the field once, as soon as it takes typing. */
+	focusField: boolean | undefined;
+}
+
+/** Focuses the field once, when it is `wanted` and first not `disabled`, and never again while the screen shows. */
+function useFocusOnce(field: RefObject<HTMLInputElement | null>, wanted: boolean | undefined, disabled: boolean): void {
+	const done = useRef(false);
+	useEffect(() => {
+		if (wanted !== true || disabled || done.current) return;
+		done.current = true;
+		field.current?.focus({ preventScroll: true });
+	}, [field, wanted, disabled]);
 }
 
 /** The field's words once `sent` went: what was typed after them, or all of them when they were changed since. */
 const withoutSent = (words: string, sent: string) => words.startsWith(sent) ? words.slice(sent.length) : words;
 
 /** The key bar, and under it the field, the microphone where there is one, and Enter. */
-function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stopListening, keyboardOpen }: KeyRowProps) {
+function KeyRow({ disabled, out, agent, session, files, drawing, dictation, stopListening, keyboardOpen, focusField }: KeyRowProps) {
 	const [held, setHeld] = useState<Held>(null);
 	const [text, setText] = useState("");
 	const field = useRef<HTMLInputElement>(null);
+	useFocusOnce(field, focusField, disabled);
 	// The field's text as of now, which dictation reads when its timer runs out.
 	const current = useRef("");
 	const put = (next: string) => {

@@ -5,14 +5,15 @@ import { SUGGESTION_LISTS } from "../issue-lists";
 import { type IssueSearchRequest, SEARCH_TEXT_LIMIT } from "../issue-search";
 import { ISSUE_TRACKERS } from "../issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../model";
-import type { OpenTerminalRequest } from "../terminal";
+import { type OpenTerminalRequest, COMMAND_TEXT_LIMIT, typedCommandProblem } from "../terminal";
 import type { RebaseRequest } from "../timber-rebase";
 import type { SetWorktreeTagRequest } from "../worktree-tags";
 
 /**
  * Reads what a phone sent for the calls of issue 455: startable agents, the
  * setup wait rule, a worktree's head subject, a new worktree, its tag, a
- * terminal, a rebase, and a pull request. Each must be exactly the request
+ * terminal (since issue 950 also a saved multiplexer or a typed command), a
+ * rebase, and a pull request. Each must be exactly the request
  * the window sends, with the fields a phone never fills fixed to the values
  * it may send: a key that is not named here is refused, so a field added to
  * a request later is refused until it is read here. The main process then
@@ -118,24 +119,35 @@ export function readWorktreeTagParams(params: unknown): SetWorktreeTagRequest {
 	return { repository: path(record, "repository"), worktree: path(record, "worktree"), tag: limited(record, "tag", MAX_NAME_LENGTH) };
 }
 
+/** What a phone may start in place of a plain shell: at most one of these, each read by its own rule. */
+const STARTS = ["agent", "multiplexer", "timberWorktreeSetup", "command"] as const;
+
 /**
- * A shell, one saved agent, or the worktree's setup scripts, at the size a
- * phone starts a terminal. Never an arena attempt, a workflow's agent, a
- * workflow for setup, a resumed or restored session, a name, or a review.
+ * A shell, one saved agent, one saved multiplexer (issue 950), the
+ * worktree's setup scripts, or a typed command (issue 950), at the size a
+ * phone starts a terminal. Never more than one of them, and never an arena
+ * attempt, a workflow's agent, a workflow for setup, a resumed or restored
+ * session, a name, or a review. A typed command is one line with no tab, at
+ * most COMMAND_TEXT_LIMIT characters, as the main process checks it again.
  */
 export function readOpenTerminalParams(params: unknown): OpenTerminalRequest {
 	const record = asRecord(params, "a terminal");
-	only(record, ["repository", "worktree", "cols", "rows", "agent", "timberWorktreeSetup"], "a terminal");
+	only(record, ["repository", "worktree", "cols", "rows", ...STARTS], "a terminal");
 	if (record.cols !== PHONE_COLS || record.rows !== PHONE_ROWS) throw new Error(`A phone starts a terminal at ${PHONE_COLS} by ${PHONE_ROWS}.`);
 	const request: OpenTerminalRequest = { repository: path(record, "repository"), worktree: path(record, "worktree"), cols: PHONE_COLS, rows: PHONE_ROWS };
-	const hasAgent = Object.hasOwn(record, "agent");
-	const hasSetup = Object.hasOwn(record, "timberWorktreeSetup");
-	if (hasAgent && hasSetup) throw new Error("A phone starts an agent or setup, not both.");
-	if (hasAgent) request.agent = limited(record, "agent", MAX_NAME_LENGTH);
-	if (hasSetup) {
+	const asked = STARTS.filter(key => Object.hasOwn(record, key));
+	if (asked.length > 1) throw new Error("A phone starts one of an agent, a multiplexer, setup, or a command, not more.");
+	if (asked[0] === "agent") request.agent = limited(record, "agent", MAX_NAME_LENGTH);
+	if (asked[0] === "multiplexer") request.multiplexer = limited(record, "multiplexer", MAX_NAME_LENGTH);
+	if (asked[0] === "timberWorktreeSetup") {
 		const setup = record.timberWorktreeSetup;
 		if (!isRecord(setup) || Object.keys(setup).length !== 0) throw new Error("A phone runs setup with no workflow (timberWorktreeSetup: {}).");
 		request.timberWorktreeSetup = {};
+	}
+	if (asked[0] === "command") {
+		const problem = typedCommandProblem(record.command);
+		if (problem !== null) throw new Error(`The request needs command as one line of text, at most ${COMMAND_TEXT_LIMIT} characters: ${problem}`);
+		request.command = record.command as string;
 	}
 	return request;
 }

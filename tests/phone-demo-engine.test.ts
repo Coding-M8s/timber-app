@@ -196,3 +196,15 @@ test("the demo engine answers a text search of a sample worktree, so the Files t
 	if (answer.outcome === "found") expect(answer.matches.some(match => match.path === files.files[0]!.path)).toBe(true);
 	expect((await engine.searchWorktreeText({ repository: timber.path, worktree: "/not/listed", query: word })).outcome).toBe("not-listed");
 });
+
+test("the demo's start sheet offers its found agents with their registry agent and its saved multiplexers, and a typed command opens a shell named after it (issue 950)", async () => {
+	const engine = await createDemoEngine();
+	const starts = await engine.listSessionStarts();
+	expect(starts.agents.map(agent => agent.name)).toEqual(await engine.listStartableAgents());
+	expect(starts.agents.find(agent => agent.name === "Claude Code")?.program).toBe("claude");
+	expect(starts.multiplexers).toEqual(["Zellij", "tmux"]);
+	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
+	const worktree = timber.worktrees.find(each => !each.primary)!;
+	const opened = await engine.openTerminal({ repository: timber.path, worktree: worktree.path, cols: 80, rows: 24, command: "npm run dev" });
+	expect(opened.outcome === "opened" && [opened.session.kind, opened.session.name]).toEqual(["terminal", "npm run dev"]);
+});

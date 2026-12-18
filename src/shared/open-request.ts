@@ -11,7 +11,7 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "./arenas";
 import type { TimberStatus } from "./model";
-import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem } from "./terminal";
+import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem, sessionKindName, typedCommandProblem } from "./terminal";
 import { type WorkflowAgent, type WorkflowList, isWorkflowName } from "./workflows";
 import { worktreeSetupArguments } from "./worktree-commands";
 import { RESOLVE_NOTE_LIMIT, rebaseResolveArguments, resolveNoteOf } from "./timber-rebase";
@@ -118,8 +118,30 @@ export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput |
 	if (problem !== null) return failed(problem);
 	const reviewed = reviewChopOf(request, chop);
 	if (!reviewed.ok) return reviewed;
+	const typed = typedCommandChopOf(request, reviewed.chop, editor);
+	if (!typed.ok) return typed;
 	if (!workflowRequestReadable(request)) return failed("The request for a workflow's agent cannot be read. Nothing was started.");
-	return workflowPromptChopOf(request, reviewed.chop);
+	return workflowPromptChopOf(request, typed.chop);
+}
+
+/**
+ * A command the person typed (`OpenTerminalRequest.command`, issue 950), as
+ * the command chop it becomes: typed into a new shell of theirs, named after
+ * the command, or "Terminal" when nothing of it is left as a name. Only into
+ * a plain new shell: never beside an agent, a multiplexer, a Timber command,
+ * an arena attempt, a workflow, an editor, a chop, a review, or an earlier
+ * session or its name. A request with no command keeps `chop` as it was.
+ */
+export function typedCommandChopOf(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): { ok: true; chop: ChopInput | undefined } | OpenRefusal {
+	const command: unknown = request.command;
+	if (command === undefined) return { ok: true, chop };
+	const alone = chop === undefined && editor === undefined && request.agent === undefined && request.multiplexer === undefined && !startsOther(request)
+		&& request.review === undefined && request.resume === undefined && request.restore === undefined && request.name === undefined;
+	if (!alone) return failed("A typed command runs in a new shell of its own, not with an agent, a multiplexer, setup, a workflow, an arena attempt, an editor, a chop, or an earlier session. Nothing was started.");
+	const problem = typedCommandProblem(command);
+	if (problem !== null) return failed(`${problem} Nothing was started.`);
+	const text = (command as string).trim();
+	return { ok: true, chop: { kind: "command", name: cleanSessionName(text) ?? sessionKindName("terminal"), text } };
 }
 
 /**

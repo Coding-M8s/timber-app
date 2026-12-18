@@ -1,3 +1,4 @@
+import type { SessionStarts } from "../../src/shared/session-starts";
 import type { FileChanges } from "../../src/bun/file-changes";
 import type { TerminalSessions } from "../../src/bun/terminals";
 import type { PhoneHandlers } from "../../src/bun/phone-bridge";
@@ -10,7 +11,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "listBranches" | "openWorktree"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -33,6 +34,7 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	finishOperation: async () => ({ outcome: "refused", message: "not used" }),
 	runSyncAction: async () => ({ outcome: "failed", action: "pull", ran: false, failure: { command: null, diagnostic: "not used", output: null } }),
 	listStartableAgents: async () => [],
+	listSessionStarts: async () => ({ agents: [], multiplexers: [] }),
 	readSetupWait: async () => null,
 	readHeadSubject: async () => null,
 	newWorktree: async () => ({ outcome: "cancelled" }),
@@ -88,6 +90,7 @@ export const noSyncSources = {
 	runSyncAction: otherReads.runSyncAction,
 	readPullSetting: async () => defaultPullConfirmSetting(),
 	listStartableAgents: async (): Promise<string[]> => [],
+	listSessionStarts: async (): Promise<SessionStarts> => ({ agents: [], multiplexers: [] }),
 	readSetupWait: async (_repository: string): Promise<null> => null,
 	readIssueTrackers: otherReads.readIssueTrackers,
 	listIssues: otherReads.listIssues,

@@ -41,6 +41,7 @@ import { messageOf } from "../shared/error-message";
 import {
 	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
 } from "../shared/open-request";
+import { type SessionStarts, sessionStartsOf } from "../shared/session-starts";
 import { batchRefusal, conversationPick, deliveredTextOf, lookupRefusal, nextPromptWait, savedPartsOf, sessionBaseOf } from "./terminals-parts";
 
 /** How long a closed session's processes get to end after a hang-up, before they are killed. */
@@ -269,6 +270,12 @@ export interface TerminalSessions {
 	 * executable is by name. Nothing starts.
 	 */
 	savedPrograms(): Promise<{ name: string; agent: AgentId | null }[]>;
+	/**
+	 * What a new session can start with besides a shell, by name only
+	 * (`Engine.listSessionStarts`): the saved agents `locateAgents` finds,
+	 * each with its registry agent, and the saved multiplexers. Nothing starts.
+	 */
+	sessionStarts(): Promise<SessionStarts>;
 	/**
 	 * A line a status hook left in a session's file (see ./status-files.ts).
 	 * Taken as a report of the session's root record, with the state the
@@ -2293,6 +2300,21 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		changed(live, null);
 	}
 
+	/** The agent of the registry each saved agent runs, in the order saved (`TerminalSessions.savedPrograms`), of `saved` when given, as read once by the caller. */
+	async function savedPrograms(saved?: readonly AgentSetting[]): Promise<{ name: string; agent: AgentId | null }[]> {
+		return (saved ?? await agents()).map(agent => {
+			const built = agentCommand(agent);
+			if (!built.ok) return { name: agent.name, agent: agent.agent ?? null };
+			// A command that starts with `env` is the program it runs, as when it starts (issue 659).
+			const through = programThroughEnv(built.executable, built.arguments, { what: agent.name, command: `The command of ${agent.name}`, section: "Settings, Agents" });
+			const program = through === null ? null : agentProgram(through.read.program, through.real, agent.agent ?? null);
+			if (program !== null) return { name: agent.name, agent: program };
+			const lookup = lookAt(agent);
+			const real = lookup.state === "found" ? realPathOf(lookup.path) : null;
+			return { name: agent.name, agent: agentProgram(built.executable, real, agent.agent ?? null) };
+		});
+	}
+
 	return {
 		list: () => [...sessions.values()].map(live => ({ ...live.session })),
 		open,
@@ -2301,18 +2323,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		},
 		locateAgent: agent => lookAt(agent),
 		hookLine,
-		async savedPrograms() {
-			return (await agents()).map(agent => {
-				const built = agentCommand(agent);
-				if (!built.ok) return { name: agent.name, agent: agent.agent ?? null };
-				// A command that starts with `env` is the program it runs, as when it starts (issue 659).
-				const through = programThroughEnv(built.executable, built.arguments, { what: agent.name, command: `The command of ${agent.name}`, section: "Settings, Agents" });
-				const program = through === null ? null : agentProgram(through.read.program, through.real, agent.agent ?? null);
-				if (program !== null) return { name: agent.name, agent: program };
-				const lookup = lookAt(agent);
-				const real = lookup.state === "found" ? realPathOf(lookup.path) : null;
-				return { name: agent.name, agent: agentProgram(built.executable, real, agent.agent ?? null) };
-			});
+		savedPrograms: () => savedPrograms(),
+		async sessionStarts() {
+			// One read of the saved agents, so the names and their programs come from the same list.
+			const saved = await agents();
+			const found = saved.filter(agent => lookAt(agent).state === "found").map(agent => agent.name);
+			return sessionStartsOf(found, await savedPrograms(saved), await multiplexers());
 		},
 		see(id, kind) {
 			const live = sessions.get(id);

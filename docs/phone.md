@@ -304,6 +304,12 @@ Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
 `openTerminal`, `rebaseWorktree`, and `createPullRequest`.
 Issue 813 adds the write `closeTerminal`, which takes only a session's id (see
 "Issue 813" below).
+Issue 950 adds the read `listSessionStarts`, the found agents' names each with
+the registry's id of the agent it runs, and the saved multiplexers' names, and
+lets `openTerminal` take one saved multiplexer by name or a typed command (see
+"Issue 950" below). A typed command is text the desktop types into a new shell
+of the person's and runs with Enter, as `writeTerminal` already lets a phone
+type into a shell; it is never an executable the main process starts itself.
 Issue 821 adds the reads `readIssueTrackers`, `listIssues`, `searchIssues`, and
 `listBranches`, and the write `openWorktree`, each in one exact shape (see
 "Issue 821" below).
@@ -698,9 +704,9 @@ first.
 ## Issue 455: new worktree, shell, setup, rebase and pull request
 
 The phone can now start a shell, run setup, rebase, and open a pull request.
-Since issue 807 these are "Open a shell" and "Run setup" (and, since issue 813,
-a row for each saved agent) under "Start a
-session" at the end of the Sessions tab, and "Rebase onto <base>" (the
+Since issue 950 a shell, each saved agent, each saved multiplexer, a typed
+command, and Run setup are in the start sheet behind the Sessions tab's plus
+(see "Issue 950" below); since issue 807 there are "Rebase onto <base>" (the
 worktree's saved base, or "Rebase…" when none is saved) and "Open pull
 request…" in the Branch sheet; each is a row at least 44px high.
 Everything runs through Timber with the desktop's own handlers, and every
@@ -717,11 +723,12 @@ No command text is written in `src/phone/`. The pure plan is
   closed issue. From an issue (issue 821) the name is the issue's own, such as
   `github:42`; the request does not change. `openTerminal` is the repository and worktree at 80x24 with
   either nothing (a shell), `agent` (the name of an agent saved in Settings),
-  or `timberWorktreeSetup: {}` (setup with no workflow). Every other key of
-  the desktop's `OpenTerminalRequest`, among them `arenaAttempt`,
-  `workflowAgent`, `resume`, `restore`, `review`, and a setup with a
-  workflow, is refused, and so is `agent` together with
-  `timberWorktreeSetup`. `rebaseWorktree` is onto the saved base only
+  `multiplexer` (the name of a saved multiplexer, issue 950), `command` (a
+  typed command of one line, issue 950), or `timberWorktreeSetup: {}` (setup
+  with no workflow). Every other key of the desktop's `OpenTerminalRequest`,
+  among them `arenaAttempt`, `workflowAgent`, `resume`, `restore`, `review`,
+  and a setup with a workflow, is refused, and so is more than one of
+  `agent`, `multiplexer`, `command`, and `timberWorktreeSetup`. `rebaseWorktree` is onto the saved base only
   (`onto: null`). `createPullRequest` has no reviewers, a title of at most
   1000 characters and a description of at most 16,000.
   `tests/phone-action-params.test.ts` goes through every other key.
@@ -773,7 +780,7 @@ No command text is written in `src/phone/`. The pure plan is
   use: Name, or the issue or branch picked (issue 821). A failure after the worktree was made tags it, starts nothing, and
   says the worktree was created. A call with no answer says it may still have
   run, and the repository is read again.
-- **Open a shell** opens a shell at 80x24 and goes to its terminal. **Run
+- **Terminal** (once "Open a shell") opens a shell at 80x24 and goes to its terminal. **Run
   setup** shows its command and note, as the desktop's dialog does, and Run
   opens the setup terminal.
 - **Rebase** opens a sheet titled "Rebase <worktree> onto <base>" with the
@@ -2061,12 +2068,10 @@ The Worktree screen has four tabs: Sessions, Changes, Files, and Pull request.
 The Actions tab of issue 455 is gone, and each action lives where it fits what
 it does:
 
-- **Start a session is Sessions.** The Sessions tab ends, after its sessions (or
-  "No sessions are open in this worktree."), with a "Start a session" heading
-  and rows for "Open a shell" and "Run setup" (issue 813 adds a row for each
-  saved agent after them). A session started here opens on
-  the Terminal screen. When no shell opens, "No shell opened: <message>" shows
-  above the rows.
+- **Start a session is Sessions.** Since issue 950 the Sessions tab's plus
+  opens the start sheet, which replaced the "Start a session" rows that ended
+  the tab (see "Issue 950" below). A session started there opens on the
+  Terminal screen.
 - **Change the branch is Branch.** The Worktree header, before the connection
   status, and the Terminal header, after Stop, have a Branch button. It opens
   the Branch sheet, a bottom sheet with "Rebase onto <base>" and "Open pull
@@ -2119,18 +2124,15 @@ Settings, Agents. So the phone needs no field for them. It sends the same
 desktop reads the saved command itself, as its + does. The request is exactly
 `{ repository, worktree, cols: 80, rows: 24, agent }`.
 
-- **Start an agent.** "Start a session" lists "Open a shell", "Run setup", then
-  "Start <name>" for each name `listStartableAgents` answers, in that order. The
-  agents are last because they are read after the tab has drawn, so no row moves
-  under a finger and a tap on "Run setup" never starts one. `listStartableAgents` answers names only, never a command. An agent
-  starts when its row is pressed, with no sheet and no wait for setup, as the
-  desktop's + does, and opens on the Terminal screen. One shell or agent starts
-  at a time. When none starts, "<name> did not start: <message>" shows above the
-  rows. The rows are off with "The worktree's folder is missing." when the
-  folder is gone. When the agents were read and none was found, a quiet note
-  under the rows says "None of the agents saved on the desktop in Settings, Agents was found, so
-  none can start here." It is not drawn while the agents are being read, or when
-  that read failed.
+- **Start an agent.** Since issue 950 each agent is a row of the start sheet
+  (see "Issue 950" below). An agent starts when its row is pressed, with no
+  wait for setup, as the desktop's + does, and opens on the Terminal screen.
+  One session starts at a time. When none starts, "<name> did not start:
+  <message>" shows in the sheet. The rows are off with "The worktree's folder
+  is missing." when the folder is gone. When the agents were read and none was
+  found, a quiet note under the rows says "None of the agents saved on the
+  desktop in Settings, Agents was found, so none can start here." It is not
+  drawn while the agents are being read, or when that read failed.
 - **Close a session.** Every session row has an x beside it, at least 44px by
   44px, named as the desktop's close control is ("Close <name> and end its
   processes", or "Dismiss <name>" for one that ended). On a running session it
@@ -2163,6 +2165,87 @@ one, the x, the sheet, Cancel, the back gesture, and the x's size),
 `tests/phone-action-plan.test.ts`, `tests/phone-format.test.ts`,
 `tests/phone-action-screens.test.tsx`, `tests/phone-handlers.test.ts`, and
 `tests/phone-socket-engine.test.ts`.
+
+## Issue 950: the plus that starts a session
+
+The "Start a session" rows at the end of the Sessions tab are gone. They took a
+lot of room, grew with every saved agent, and could start nothing that was not
+in them. In their place:
+
+- **The plus.** With sessions open, the tab starts with a "Sessions" heading
+  and a plus at its end, 44px by 44px. With none open, the plus is 72px, round,
+  in the middle of the tab, over "No sessions are open in this worktree." It is
+  off, with the reason in its title, while the phone is not connected.
+- **The start sheet.** A bottom sheet titled "Start a session" (`StartSheet`
+  in `src/phone/screens/StartSheet.tsx`), with, in order:
+  - "Run a command": a field in mono at 16px and Run. What is typed starts in
+    a new terminal on the worktree. Enter in the field runs it too.
+  - Terminal, each saved agent that was found with its own icon (an unknown
+    agent's mark when the registry does not know it), and each saved
+    multiplexer, as the desktop's + lists them. Each row is at least 56px.
+  - Under a "Set up" heading, apart from what starts a session, "Run setup",
+    which replaces the sheet with the Run setup sheet: its command, then Run.
+  - Cancel. A tap on the dimmed backdrop cancels too, and so does the back
+    gesture; the start sheet and the Run setup sheet share one history entry.
+  A press in the first 400ms after the sheet drew is ignored (`runTooSoon`), so
+  the tap that opened it starts nothing.
+- **What starts.** A row or Run starts at once, as the desktop's + does. The
+  sheet closes, and the new session opens on the Terminal screen with its
+  field focused once it can be typed in. Setup, and a shell from a rebase's
+  conflict, open on the Terminal screen without the focus, since their output is
+  read first. While a start runs, Cancel, the backdrop, and the back gesture
+  do nothing, so what did not start is still said in the sheet. On an iPhone the keyboard comes up
+  only for a focus inside a tap, so there the field is focused but the
+  keyboard button must still be pressed; this was not checked on a phone.
+- **When something cannot start**, the sheet stays, says why in the desktop's
+  words ("The command did not start: <message>", "<name> did not start:
+  <message>", or "No shell opened: <message>"), and keeps what was typed. A
+  multiplexer that is not installed says so this way: the desktop does not
+  look for multiplexers before they start, so the sheet lists every saved one.
+- **A typed command.** The request is `openTerminal` with `command`, one line
+  of at most 1000 characters with no tab or control character
+  (`typedCommandProblem` in `src/shared/terminal.ts`). The desktop turns it
+  into a command chop (`typedCommandChopOf` in `src/shared/open-request.ts`):
+  it starts the person's shell, waits for it to turn bracketed paste on or go
+  quiet, types the command, and presses Enter. So aliases, functions, and
+  wrappers work as in the person's own terminal, and the session stays their
+  shell after the command ends. The shell is interactive, not a login shell:
+  an alias in `.zshrc` or `.bashrc` works, one only in `.zprofile` or
+  `.bash_profile` does not, as in Timber's own Terminal chip. The session is
+  named after the command (cut to 40 characters). After the app quits and
+  opens again, the session comes back as a plain shell with that name, and the
+  command does not run again. A typed command is not a chop: it is not saved
+  and needs no approval, since the person typed it, as anything they type into
+  a terminal. Its first 40 characters name the session on the desktop and in
+  the saved sessions, so a secret typed inline, such as `TOKEN=... cmd`, shows
+  there: set it in the shell's own files instead.
+- **What the phone learns.** `listSessionStarts` answers the agents of
+  `listStartableAgents`, each with the registry's id of the agent it runs (for
+  its icon), and the saved multiplexers, by name. No command and no path. It is
+  read again when the desktop says the saved agents or multiplexers changed
+  (`agentsChanged`).
+- **A removed phone is refused.** As for every call since issue 813, the bridge
+  answers a removed phone's `openTerminal` and `listSessionStarts` with "This
+  phone is not connected. Connect again." and no handler runs.
+- **Sideways and the demo.** The plus clears the notch as the session rows' x
+  does, and the sheet is 560px wide in the middle. The demo answers it all on
+  the mock engine: its agents, Zellij and tmux, and a typed command, which the
+  pretend shell shows typed in.
+
+No setting is added: the agents and multiplexers are the ones in Settings,
+Agents and Settings, Multiplexers. The desktop window does not offer a typed
+command yet; the request carries it, so a later field there needs no new call.
+
+The tests are `tests/phone-actions-browser.test.ts` (the plus, the sheet, its
+rows and their size, a typed command, the large plus), `tests/phone-terminal-browser.test.ts`
+(what did not start, and the command kept), `tests/phone-sideways-browser.test.ts`,
+`tests/phone-field-size-browser.test.ts`, `tests/phone-page-browser.test.ts`,
+`tests/phone-action-plan.test.ts`, `tests/phone-action-screens.test.tsx`,
+`tests/phone-action-params.test.ts` (bad shapes), `tests/phone-bridge.test.ts`
+(the removed phone), `tests/phone-handlers.test.ts`, `tests/phone-protocol.test.ts`,
+`tests/phone-demo-engine.test.ts`, `tests/open-request.test.ts`, and the
+contract suite `tests/engine-contract/suites/terminals.ts`, run against both
+engines.
 
 ## Issue 822: the file browser
 

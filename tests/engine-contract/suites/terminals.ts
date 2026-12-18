@@ -43,6 +43,24 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect(await ids()).toEqual(before);
 		});
 
+		test("a typed command opens a shell session named after it, and one of two lines starts nothing (issue 950)", async () => {
+			const opened = await engine().openTerminal({ ...request(scene().linked), command: "  echo contract  " });
+			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+			expect(sessionPart(opened.session)).toEqual({ kind: "terminal", repository: scene().primary, path: scene().linked, name: "echo contract", state: "running" });
+			await engine().closeTerminal(opened.session.id);
+			expect(await until(async () => !(await ids()).includes(opened.session.id))).toBe(true);
+			const before = await ids();
+			for (const command of ["echo one\necho two", "   ", "echo\tx"]) {
+				expect(await engine().openTerminal({ ...request(scene().linked), command })).toMatchObject({ outcome: "failed" });
+			}
+			expect(await engine().openTerminal({ ...request(scene().linked), command: "ls", agent: "Plain" })).toMatchObject({ outcome: "failed" });
+			expect(await ids()).toEqual(before);
+		});
+
+		test("the session starts are the found agents with their registry agent, and every saved multiplexer, by name (issue 950)", async () => {
+			expect(await readOnly(() => engine().listSessionStarts())).toEqual({ agents: [{ name: "Plain", program: null }], multiplexers: ["tmux"] });
+		});
+
 		test("reading or renaming a session that does not exist answers null", async () => {
 			expect(await engine().readTerminal("no-such-session")).toBeNull();
 			expect(await engine().renameTerminal("no-such-session", "Name")).toBeNull();

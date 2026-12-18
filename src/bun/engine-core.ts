@@ -31,12 +31,13 @@ export type EngineCore = Pick<Engine,
 	| "readTerminal"
 	| "renameTerminal"
 	| "closeTerminal"
+	| "listSessionStarts"
 >;
 
 export interface EngineCoreParts {
 	repositories: Pick<RepositoryList, "list" | "reload" | "includes">;
 	fileChanges: Pick<FileChanges, "read" | "stage" | "unstage" | "resolveConflict" | "finishOperation">;
-	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close">;
+	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close" | "sessionStarts">;
 }
 
 export function createEngineCore({ repositories, fileChanges, terminals }: EngineCoreParts): EngineCore {
@@ -55,5 +56,6 @@ export function createEngineCore({ repositories, fileChanges, terminals }: Engin
 		readTerminal: async id => terminals.read(id),
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),
+		listSessionStarts: () => terminals.sessionStarts(),
 	};
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PhoneEngine } from "../shared/phone/methods";
+import type { SessionStarts } from "../shared/session-starts";
 
 /** The agents saved on the desktop, and whether the newest read of them worked. */
 export interface Agents {
@@ -9,26 +10,50 @@ export interface Agents {
 	read: boolean;
 }
 
+/** What the start sheet offers besides a shell (issue 950), and whether the newest read of it worked. */
+export interface Starts {
+	/** Empty while they are read, and after a read that failed. */
+	starts: SessionStarts;
+	/** True only when the newest read succeeded, so an empty list of agents then means none were found. */
+	read: boolean;
+}
+
+const NO_AGENTS: string[] = [];
+const NO_STARTS: SessionStarts = { agents: [], multiplexers: [] };
+
 /**
- * The agents saved in Settings, Agents and found on the desktop, by name. Read again when the desktop says the saved
- * agents changed (issue 867), and the newest read wins.
+ * Reads something of the desktop's Settings, Agents and Multiplexers, and again when the desktop says they changed
+ * (issue 867). The newest read wins; a read that failed answers `empty`, not read.
  */
-export function useAgents(engine: Pick<PhoneEngine, "listStartableAgents" | "onAgentsChanged">): Agents {
-	const [found, setFound] = useState<Agents>({ agents: [], read: false });
+function useSavedRead<Value>(onChanged: PhoneEngine["onAgentsChanged"], read: () => Promise<Value>, empty: Value): { value: Value; read: boolean } {
+	const [found, setFound] = useState<{ value: Value; read: boolean }>({ value: empty, read: false });
 	useEffect(() => {
 		let alive = true;
 		let latest = 0;
-		const read = () => {
+		const again = () => {
 			latest += 1;
 			const mine = latest;
-			engine.listStartableAgents().then(agents => alive && latest === mine && setFound({ agents, read: true }), () => alive && latest === mine && setFound({ agents: [], read: false }));
+			read().then(value => alive && latest === mine && setFound({ value, read: true }), () => alive && latest === mine && setFound({ value: empty, read: false }));
 		};
-		read();
-		const stop = engine.onAgentsChanged(read);
+		again();
+		const stop = onChanged(again);
 		return () => {
 			alive = false;
 			stop();
 		};
-	}, [engine]);
+		// The engine's own functions: a new engine, as after a reconnect, reads again.
+	}, [onChanged, read, empty]);
 	return found;
+}
+
+/** The agents saved in Settings, Agents and found on the desktop, by name. */
+export function useAgents(engine: Pick<PhoneEngine, "listStartableAgents" | "onAgentsChanged">): Agents {
+	const { value, read } = useSavedRead(engine.onAgentsChanged, engine.listStartableAgents, NO_AGENTS);
+	return { agents: value, read };
+}
+
+/** The found agents with their registry agent, and the saved multiplexers, that the start sheet offers (issue 950). */
+export function useSessionStarts(engine: Pick<PhoneEngine, "listSessionStarts" | "onAgentsChanged">): Starts {
+	const { value, read } = useSavedRead(engine.onAgentsChanged, engine.listSessionStarts, NO_STARTS);
+	return { starts: value, read };
 }

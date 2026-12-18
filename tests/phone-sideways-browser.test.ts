@@ -189,9 +189,14 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		await tap("button[aria-label='Back to Files']");
 		await screen("worktree");
 		await tap(".tab:nth-child(1)");
-		await phone!.until(`document.querySelector("[data-action-row=setup]")`, "the Start a session rows showed");
-		await phone!.evaluate(`document.querySelector("[data-action-row=setup]").scrollIntoView({ block: "end" })`);
-		await fits("start a session");
+		await phone!.until(`document.querySelector("[data-start-session]")`, "the plus showed");
+		await fits("the sessions tab");
+		await tap("[data-start-session]");
+		await phone!.until(`document.querySelector("[data-sheet=start] [data-action-row=setup]")`, "the start sheet opened");
+		await phone!.evaluate(`document.querySelector("[data-sheet=start] [data-action-row=setup]").scrollIntoView({ block: "end" })`);
+		await fits("the start sheet");
+		await tap("[data-sheet=start] [data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the start sheet closed");
 
 		await tap("[data-screen=worktree] .branch-button");
 		await phone!.until(`document.querySelector("[data-sheet=branch]")`, "the Branch sheet opened");

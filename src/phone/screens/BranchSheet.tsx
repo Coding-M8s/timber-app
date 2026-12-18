@@ -1,9 +1,9 @@
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { branchSheetRows } from "../action-plan";
-import { useBackCloses } from "../use-back-closes";
+import { useSheets } from "../use-sheets";
 import { useShell } from "../use-shell";
 import { PullRequestSheet, RebaseSheet } from "./ActionSheets";
 import { ActionRows } from "./ActionRows";
@@ -11,29 +11,16 @@ import { ActionRows } from "./ActionRows";
 /** Which sheet of the Branch actions is open: the list of them, or the one that was chosen from it. */
 export type BranchState = "branch" | "rebase" | "pull-request" | null;
 
+/** Takes the keyboard away, as the terminal's link sheet does. */
+const blurField = () => {
+	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+};
+
 /**
  * The Branch sheet's state (issue 807), owned once by the Worktree screen so the sheet is drawn over the Worktree and
- * the Terminal screens alike. Opening it takes the keyboard away, as the terminal's link sheet does. One history entry
- * serves all three sheets, so the phone's back gesture closes whichever is open, unless an action runs in it.
+ * the Terminal screens alike. Opening it takes the keyboard away. Rebase and Open pull request replace it in place.
  */
-export function useBranchSheet() {
-	const [sheet, setSheet] = useState<BranchState>(null);
-	const running = useRef(false);
-	useBackCloses(sheet !== null, () => {
-		if (running.current) return false;
-		setSheet(null);
-		return true;
-	});
-	const open = useCallback(() => {
-		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-		setSheet("branch");
-	}, []);
-	const close = useCallback(() => {
-		running.current = false;
-		setSheet(null);
-	}, []);
-	return { sheet, open, close, choose: setSheet, running };
-}
+export const useBranchSheet = () => useSheets<NonNullable<BranchState>>("branch", blurField);
 
 export interface BranchSheetProps {
 	engine: PhoneEngine;

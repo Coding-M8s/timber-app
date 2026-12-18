@@ -6,6 +6,7 @@ import { build } from "vite";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
+import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 
@@ -26,6 +27,7 @@ const FIELDS = {
 	files: ["file-search-field"],
 	commit: ["commit-message"],
 	pullRequest: ["pr-title", "pr-body"],
+	startCommand: ["start-command"],
 	terminal: ["terminal-field", "xterm-helper-textarea"],
 	copyByHand: ["Selected text"],
 	settings: ["dictation-seconds"],
@@ -171,7 +173,11 @@ test.skipIf(browserPath === null)("the pull request sheet's title and descriptio
 
 test.skipIf(browserPath === null)("the Terminal screen's field, xterm's own hidden textarea, and the box to copy by hand are 16px", async () => {
 	const page = await openWorktree("feat/github-issue-lookup", 1);
-	await page.until(`document.querySelector("[data-action-row=shell]")`, "the Start a session rows showed");
+	await page.tap("[data-start-session]");
+	await page.until(`document.querySelector("[data-sheet=start] [data-field=command]")`, "the start sheet opened");
+	// The start sheet's command field is 16px too (issue 950).
+	await expectFields(FIELDS.startCommand);
+	await Bun.sleep(RUN_GUARD_MS + 100);
 	await page.tap("[data-action-row=shell]");
 	await screen("terminal");
 	await page.until(`document.querySelector(".xterm-helper-textarea")`, "xterm opened");

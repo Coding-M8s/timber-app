@@ -3,7 +3,9 @@ import type { CapturedOutput, NewWorktreeRequest, OpenWorktreeRequest, ReportedW
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
 import { waitsForSetup } from "../shared/setup-wait";
-import type { TerminalSession } from "../shared/terminal";
+import type { OpenTerminalRequest, TerminalSession } from "../shared/terminal";
+import type { AgentId } from "../shared/agent-registry";
+import type { SessionStarts } from "../shared/session-starts";
 import { RESULT_FILE_PLACEHOLDER, WORKTREE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
 import { type CreatePullRequestRequest, initialPullRequestBase, prResultArguments } from "../shared/timber-pr";
 import { type RebaseRequest, rebaseResultArguments, shortBase } from "../shared/timber-rebase";
@@ -88,20 +90,40 @@ const where = (repository: string, worktree: string) => ({ repository, worktree,
 /** A shell, or why none opened. */
 export type ShellResult = { outcome: "opened"; session: TerminalSession } | { outcome: "not-opened"; message: string };
 
-/** Opens a shell in a worktree at the phone's size. An error, such as no answer, is a message in its own words. */
-export const openShell = (engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string): Promise<ShellResult> => openTerminalIn(engine, repository, worktree, null);
-
 /** Starts the named saved agent in a worktree (issue 813), as the desktop's + does: its saved command, at the phone's size. */
-export const openAgent = (engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, name: string): Promise<ShellResult> => openTerminalIn(engine, repository, worktree, name);
+const openAgent = (engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, name: string): Promise<ShellResult> => openTerminalIn(engine, repository, worktree, { kind: "agent", name });
 
-/** What a press of Open a shell (`agent` null) or of an agent's row came to: the session, or why there is none, in words for the person. */
-export async function startSession(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, agent: string | null): Promise<{ session: TerminalSession } | { problem: string }> {
-	const opened = agent === null ? await openShell(engine, repository, worktree) : await openAgent(engine, repository, worktree, agent);
-	if (opened.outcome === "opened") return { session: opened.session };
-	return { problem: `${agent === null ? "No shell opened" : `${agent} did not start`}: ${opened.message}` };
+/**
+ * What a new session starts with (issue 950): the person's shell, a saved agent or multiplexer by name, or a command
+ * they typed, which the desktop types into a new shell of theirs so their aliases work.
+ */
+export type SessionStart = { kind: "shell" } | { kind: "agent"; name: string } | { kind: "multiplexer"; name: string } | { kind: "command"; text: string };
+
+const SHELL: SessionStart = { kind: "shell" };
+
+/** The part of the request that says what starts: nothing for the shell. */
+function startFields(start: SessionStart): Pick<OpenTerminalRequest, "agent" | "multiplexer" | "command"> {
+	if (start.kind === "agent") return { agent: start.name };
+	if (start.kind === "multiplexer") return { multiplexer: start.name };
+	if (start.kind === "command") return { command: start.text };
+	return {};
 }
 
-/** Starts setup (`timber open --setup`, no workflow) in a terminal in the worktree, as `openShell` does a shell. */
+/** What did not start, at the head of the reason. */
+function notStarted(start: SessionStart): string {
+	if (start.kind === "shell") return "No shell opened";
+	if (start.kind === "command") return "The command did not start";
+	return `${start.name} did not start`;
+}
+
+/** What a press in the start sheet came to: the session, or why there is none, in words for the person. */
+export async function startSession(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, start: SessionStart): Promise<{ session: TerminalSession } | { problem: string }> {
+	const opened = await openTerminalIn(engine, repository, worktree, start);
+	if (opened.outcome === "opened") return { session: opened.session };
+	return { problem: `${notStarted(start)}: ${opened.message}` };
+}
+
+/** Starts setup (`timber open --setup`, no workflow) in a terminal in the worktree, as `startSession` does a shell. */
 export async function openSetup(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string): Promise<ShellResult> {
 	try {
 		const result = await engine.openTerminal({ ...where(repository, worktree), timberWorktreeSetup: {} });
@@ -183,7 +205,7 @@ export function followSetup(engine: Pick<PhoneEngine, "onTerminalChanged" | "lis
 		over = true;
 		const reason = setupWaitReason(code);
 		if (reason !== null) return say([describeAgentHeldBack(waiting.agent, waiting.label, reason)], false);
-		void openTerminalIn(engine, waiting.repository, waiting.worktree, waiting.agent).then(opened => say(opened.outcome === "opened" ? [] : [`${waiting.agent} did not start in ${waiting.label}: ${opened.message}`], false));
+		void openAgent(engine, waiting.repository, waiting.worktree, waiting.agent).then(opened => say(opened.outcome === "opened" ? [] : [`${waiting.agent} did not start in ${waiting.label}: ${opened.message}`], false));
 	});
 	return () => {
 		stop();
@@ -339,14 +361,14 @@ async function startAfter(engine: Engine455, input: NewWorktreeInput, made: Repo
 	}
 	say("starting");
 	const name = start.kind === "agent" ? start.name : "The shell";
-	const opened = await openTerminalIn(engine, input.repository, made.path, start.kind === "agent" ? start.name : null);
+	const opened = await openTerminalIn(engine, input.repository, made.path, start.kind === "agent" ? { kind: "agent", name: start.name } : SHELL);
 	return { note: opened.outcome === "opened" ? null : `${name} did not start: ${opened.message}`, waiting: null };
 }
 
-/** Opens a shell, or the named agent, in a worktree. An error, such as no answer, is a message in its own words. */
-async function openTerminalIn(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, agent: string | null): Promise<ShellResult> {
+/** Opens a shell, a saved agent or multiplexer, or a typed command, in a worktree. An error, such as no answer, is a message in its own words. */
+async function openTerminalIn(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, start: SessionStart): Promise<ShellResult> {
 	try {
-		const result = await engine.openTerminal({ ...where(repository, worktree), ...(agent === null ? {} : { agent }) });
+		const result = await engine.openTerminal({ ...where(repository, worktree), ...startFields(start) });
 		return result.outcome === "opened" ? { outcome: "opened", session: result.session } : { outcome: "not-opened", message: result.message };
 	} catch (error) {
 		return { outcome: "not-opened", message: messageOf(error) };
@@ -363,7 +385,7 @@ async function agentWaits(engine: Pick<PhoneEngine, "readSetupWait">, repository
 	}
 }
 
-/** A row of the Start a session list or the Branch sheet (issue 807). */
+/** A row of the start sheet or the Branch sheet (issue 807). */
 export interface ActionRow<Id extends string> {
 	id: Id;
 	label: string;
@@ -371,7 +393,11 @@ export interface ActionRow<Id extends string> {
 	blocker: string | null;
 }
 
-export type StartRow = ActionRow<"shell" | "setup" | `agent:${string}`>;
+/** What a start sheet row shows beside its name: the shell's mark, an agent's icon by the registry's agent, or a multiplexer's mark. */
+export type StartLook = { kind: "shell" } | { kind: "agent"; program: AgentId | null } | { kind: "multiplexer" };
+
+export type StartRow = ActionRow<"shell" | `agent:${string}` | `multiplexer:${string}`> & { look: StartLook };
+export type SetupRow = ActionRow<"setup">;
 export type BranchRow = ActionRow<"rebase" | "pull-request">;
 
 /** The label of the Rebase row: onto the worktree's saved base when there is one. */
@@ -379,22 +405,39 @@ export function rebaseLabel(worktree: Worktree): string {
 	return worktree.base?.kind === "assigned" ? `Rebase onto ${shortBase(worktree.base.ref)}` : "Rebase…";
 }
 
-/** Said after the Start a session rows when the desktop was read and none of its saved agents was found (issue 813). */
+/** Said in the start sheet when the desktop was read and none of its saved agents was found (issue 813). */
 export const NO_AGENT_FOUND = "None of the agents saved on the desktop in Settings, Agents was found, so none can start here.";
 
+/** Why nothing starts in a worktree whose folder is missing. */
+const FOLDER_MISSING = "The worktree's folder is missing.";
+
+/** Why the start sheet's command does nothing, or null. */
+export const commandBlocker = (worktree: Worktree): string | null => worktree.pathExists ? null : FOLDER_MISSING;
+
 /**
- * The Start a session rows at the end of the Sessions tab: Open a shell, Run setup, then Start <name> for each agent in
- * the order the desktop gives them (issue 813). The agents are last because they are read after the tab has drawn: no
- * row moves under a finger, so a tap meant for Run setup never starts an agent. Rows that need the folder are off with the desktop's reason when it is missing.
+ * The start sheet's rows (issue 950), as the desktop's + lists them: Terminal, each saved agent that was found, in
+ * the desktop's order, with its icon, then each saved multiplexer. Off with the desktop's reason when the folder is
+ * missing. The agents and multiplexers are read after the sheet opens, so they come after Terminal and no row moves
+ * under a finger.
  */
-export function startRows(worktree: Worktree, agents: readonly string[] = []): StartRow[] {
-	const missing = worktree.pathExists ? null : "The worktree's folder is missing.";
+export function startRows(worktree: Worktree, starts: SessionStarts = { agents: [], multiplexers: [] }): StartRow[] {
+	const blocker = worktree.pathExists ? null : FOLDER_MISSING;
 	return [
-		{ id: "shell", label: "Open a shell", blocker: missing },
-		{ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING },
-		...agents.map((name): StartRow => ({ id: `agent:${name}`, label: `Start ${name}`, blocker: missing })),
+		{ id: "shell", label: "Terminal", blocker, look: { kind: "shell" } },
+		...starts.agents.map((agent): StartRow => ({ id: `agent:${agent.name}`, label: agent.name, blocker, look: { kind: "agent", program: agent.program } })),
+		...starts.multiplexers.map((name): StartRow => ({ id: `multiplexer:${name}`, label: name, blocker, look: { kind: "multiplexer" } })),
 	];
 }
+
+/** What a start row starts. */
+export function startOfRow(id: StartRow["id"]): SessionStart {
+	if (id.startsWith("agent:")) return { kind: "agent", name: id.slice("agent:".length) };
+	if (id.startsWith("multiplexer:")) return { kind: "multiplexer", name: id.slice("multiplexer:".length) };
+	return SHELL;
+}
+
+/** The start sheet's Run setup row, kept apart from what starts a session: it runs a Timber command, shown before it runs. */
+export const setupRow = (worktree: Worktree): SetupRow => ({ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING });
 
 /** The Branch sheet's rows: change the branch by rebasing it, or by opening its pull request. */
 export function branchSheetRows(worktree: Worktree): BranchRow[] {

@@ -53,6 +53,14 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * workflow. listStartableAgents and readSetupWait answer names and a rule
  * only, never a command, a path, or a setting's value.
  *
+ * Issue 950 (the start sheet): openTerminal also takes one saved multiplexer
+ * by name, or a typed command: one line the main process types into a new
+ * shell of the person's and runs with Enter, as `writeTerminal` already lets
+ * a phone type into a shell. It is never an executable the main process
+ * starts itself. listSessionStarts answers the found agents' names, each with
+ * the registry's id of the agent it runs (for its icon, never a command), and
+ * the saved multiplexers' names.
+ *
  * Issue 813: closeTerminal is the window's own close of a session, taking only
  * a session's id (see ./action-params.ts for the other terminal calls). A
  * session that is gone closes nothing. It writes, so it is answered only on an
@@ -183,6 +191,8 @@ export const PHONE_METHODS = {
 	finishOperation: { kind: "engine", writes: true, permission: "conflicts", params: (params: unknown) => checked(readFinishParams, params) },
 	// Issue 455: the Actions of a worktree.
 	listStartableAgents: { kind: "engine", writes: false, params: none },
+	// Issue 950: what the start sheet offers, by name only: the found agents with their registry id for the icon, and the saved multiplexers.
+	listSessionStarts: { kind: "engine", writes: false, params: none },
 	readSetupWait: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
 	readHeadSubject: { kind: "engine", writes: false, params: (params: unknown) => checked(readHeadSubjectParams, params) },
 	newWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readNewWorktreeParams, params) },
@@ -346,7 +356,7 @@ export interface PhonePush {
  * Reads remain for the first load and after a reconnect.
  */
 export interface PhoneLive {
-	/** The saved agents changed in Settings: read `listStartableAgents` again where a screen shows them. */
+	/** The saved agents or multiplexers changed in Settings: read `listStartableAgents` or `listSessionStarts` again where a screen shows them. */
 	onAgentsChanged(listener: () => void): () => void;
 	/** The desktop's switch for notifying phones changed. `enabled` is what `readPush` answers as `enabled`. */
 	onPushChanged(listener: (enabled: boolean) => void): () => void;
