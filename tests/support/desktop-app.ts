@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TEST_CONTROL_VARIABLE, type ControlState } from "../../src/bun/test-control";
 import { killProcessesOf, processesOf } from "../../scripts/test";
+import { type Preferences, defaultPreferences } from "../../src/shared/preferences";
 import { serializeSettings } from "../../src/shared/settings";
 
 /**
@@ -59,8 +60,17 @@ function git(cwd: string, ...args: string[]): string {
 	return result.stdout.trim();
 }
 
-/** A real repository with one commit, saved in the sandbox's settings as the one repository the app shows. Answers its path. */
-export function createRepository(sandbox: Sandbox, name = "sample"): string {
+export interface RepositoryOptions {
+	name?: string;
+	/** Preferences saved with it, on top of the defaults, such as `keepSessions: true`. None are saved when left out. */
+	preferences?: Partial<Preferences>;
+}
+
+/**
+ * A real repository with one commit, saved in the sandbox's settings as the one repository the app shows, with the
+ * preferences given. Answers its path.
+ */
+export function createRepository(sandbox: Sandbox, { name = "sample", preferences }: RepositoryOptions = {}): string {
 	const path = join(sandbox.root, name);
 	mkdirSync(path);
 	git(path, "init", "--quiet", "--initial-branch=main");
@@ -69,7 +79,8 @@ export function createRepository(sandbox: Sandbox, name = "sample"): string {
 	git(path, "-c", "user.name=Desktop Test", "-c", "user.email=desktop-test@example.invalid", "commit", "--quiet", "-m", "First commit");
 	const commonDir = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir");
 	mkdirSync(join(sandbox.root, "config", "timber-app"), { recursive: true });
-	writeFileSync(sandbox.settingsFile, serializeSettings({ repositories: [{ path, commonDir }] }));
+	const saved = preferences === undefined ? {} : { preferences: { ...defaultPreferences(), ...preferences } };
+	writeFileSync(sandbox.settingsFile, serializeSettings({ repositories: [{ path, commonDir }], ...saved }));
 	return path;
 }
 
@@ -159,21 +170,74 @@ export function launchApp(sandbox: Sandbox, launcher: string): RunningApp {
 		async quit(options) {
 			await control(sandbox, "POST", "/quit", { stopKept: options?.stopKept === true });
 			// The launcher, and the main process and its helpers, which have TMPDIR in the sandbox. A session host
-			// started for kept sessions runs on by design, so only it may stay, with `stopKept` false.
-			const quitted = () => gone && processesOf(sandbox.root).filter(pid => !isSessionHost(pid)).length === 0;
-			await pollUntil(async () => quitted() || undefined, 20_000, () => new Error(`The app did not quit within 20 seconds.\n${output}`), 100);
+			// started for kept sessions runs on by design with its sessions, so only they may stay, with `stopKept` false.
+			const staying = () => options?.stopKept === true ? new Set<number>() : new Set(sessionHosts(sandbox).flatMap(host => [host.pid, ...host.descendants]));
+			let left: number[] = [];
+			const quitted = () => {
+				const kept = staying();
+				left = processesOf(sandbox.root).filter(pid => !kept.has(pid));
+				return gone && left.length === 0;
+			};
+			const failure = () => new Error(gone
+				? `The app quit, but these processes of the sandbox were still running after 20 seconds: ${left.map(describeProcess).join(", ")}.\n${output}`
+				: `The app did not quit within 20 seconds.\n${output}`);
+			await pollUntil(async () => quitted() || undefined, 20_000, failure, 100);
 		},
 		exited,
 	};
 	return app;
 }
 
-function isSessionHost(pid: number): boolean {
+/** A session host that runs from the sandbox: its process, the socket it listens at, and the processes under it (its sessions). */
+export interface SessionHostProcess {
+	pid: number;
+	socket: string | null;
+	descendants: number[];
+}
+
+function commandLine(pid: number): string[] {
 	try {
-		return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("session-host.js");
+		return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
 	} catch {
-		return false;
+		return [];
 	}
+}
+
+/** The parent of a process, from /proc/<pid>/stat, whose second field (the name, in parentheses) may hold spaces. */
+function parentOf(pid: number): number | null {
+	try {
+		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+		const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+		return Number.isInteger(parent) && parent > 0 ? parent : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Whether `ancestor` is `pid`'s parent, or its parent's, and so on. */
+function descendsFrom(pid: number, ancestor: number): boolean {
+	for (let at = parentOf(pid); at !== null && at !== 1; at = parentOf(at)) if (at === ancestor) return true;
+	return false;
+}
+
+/** Every session host (`session-host.js`) running from the sandbox, with the processes under it. Linux only, as `processesOf` is. */
+export function sessionHosts(sandbox: Sandbox): SessionHostProcess[] {
+	const running = processesOf(sandbox.root);
+	return running.filter(pid => commandLine(pid).some(part => part.endsWith("session-host.js"))).map(pid => {
+		const words = commandLine(pid);
+		const at = words.indexOf("--socket");
+		return { pid, socket: at >= 0 ? words[at + 1] ?? null : null, descendants: running.filter(other => descendsFrom(other, pid)) };
+	});
+}
+
+/** A process by its id and command line, for a failure's message. */
+function describeProcess(pid: number): string {
+	return `${pid} (${commandLine(pid).join(" ").trim()})`;
+}
+
+/** Whether a process still runs. */
+export function isRunning(pid: number): boolean {
+	return existsSync(`/proc/${pid}`);
 }
 
 /**

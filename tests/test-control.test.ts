@@ -32,7 +32,7 @@ function privateSocket(): string {
 	return join(folder, "control.sock");
 }
 
-const session = (id: string, restored = false): TerminalSession => ({
+const session = (id: string, restored = false, kept = false): TerminalSession => ({
 	id,
 	kind: "terminal",
 	name: "Terminal",
@@ -42,6 +42,7 @@ const session = (id: string, restored = false): TerminalSession => ({
 	shell: "/bin/sh",
 	state: { kind: "running" },
 	...(restored ? { restored: { worktree: "/work/repo", index: 0 } } : {}),
+	...(kept ? { kept: true } : {}),
 } as TerminalSession);
 
 function handlers(overrides: Partial<ControlHandlers> = {}) {
@@ -51,7 +52,7 @@ function handlers(overrides: Partial<ControlHandlers> = {}) {
 			calls.push(`page ${script === PAGE_STATE_SCRIPT ? "state" : script}`);
 			return script === PAGE_STATE_SCRIPT ? { loaded: true, rows: ["main Primary checkout"], selected: null, chips: [] } : true;
 		},
-		sessions: () => [session("one"), session("two", true)],
+		sessions: () => [session("one"), session("two", true, true)],
 		read: id => ({ data: `output of ${id}`, seq: 1, cols: 80, rows: 24 }),
 		write: (id, data) => void calls.push(`write ${id} ${JSON.stringify(data)}`),
 		quit: options => void calls.push(`quit ${options.stopKept}`),
@@ -126,13 +127,13 @@ describe("answerControl", () => {
 	const ask = (method: string, path: string, body?: unknown) =>
 		new Request(`http://localhost${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
-	test("state: the page as the window answers it, and each session with the end of its output", async () => {
+	test("state: the page as the window answers it, and each session, whether it is kept, with the end of its output", async () => {
 		const response = await answerControl(ask("GET", "/state"), handlers().value);
 		expect(await response.json()).toEqual({
 			page: { loaded: true, rows: ["main Primary checkout"], selected: null, chips: [] },
 			sessions: [
-				{ id: "one", name: "Terminal", kind: "terminal", worktree: "/work/repo", path: "/work/repo", running: true, restored: false, output: "output of one" },
-				{ id: "two", name: "Terminal", kind: "terminal", worktree: "/work/repo", path: "/work/repo", running: true, restored: true, output: "output of two" },
+				{ id: "one", name: "Terminal", kind: "terminal", worktree: "/work/repo", path: "/work/repo", running: true, restored: false, kept: false, output: "output of one" },
+				{ id: "two", name: "Terminal", kind: "terminal", worktree: "/work/repo", path: "/work/repo", running: true, restored: true, kept: true, output: "output of two" },
 			],
 		});
 	});

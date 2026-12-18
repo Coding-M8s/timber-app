@@ -375,7 +375,8 @@ the tray library, and xvfb installed by apt, and `check` requires it.
 - **The control channel.** `src/bun/test-control.ts` is an HTTP server on a
   Unix socket in the main process: `GET /state` answers what the window
   shows (whether the page loaded, the sidebar's worktree rows, the selected
-  one, and the chips) and every session with the end of its output;
+  one, and the chips) and every session, with whether the session host keeps
+  it, and the end of its output;
   `POST /page` runs one of a fixed list of page actions (select the first
   worktree, click Open terminal), never script the caller sends; `POST
   /write` types into a session; `POST /quit` quits as the person's Quit
@@ -397,8 +398,18 @@ the tray library, and xvfb installed by apt, and `check` requires it.
   `tty` and waits for a `/dev/pts/` path; quits; starts the app again; and
   waits for the shell to be back, a new session started from the saved one
   (`restored`) whose chip shows and which answers `tty` again. That is the
-  default path, through `sessions.json`; kept sessions are off by default
-  and not covered yet.
+  default path, through `sessions.json`.
+- **Kept sessions (issue 939).** A second test saves `keepSessions: true`
+  in the sandbox's settings (`createRepository`'s `preferences`), opens a
+  shell the same way, sets a variable in it and prints a marker, and quits
+  without stopping the kept sessions. The session host must still run, with
+  its socket under the sandbox's XDG_RUNTIME_DIR and the shell under it
+  (`sessionHosts` reads both from `/proc`), and `quit` waits only for the
+  rest to end. The second launch must take over the same session: same id,
+  kept, restored from the saved session, its chip shown, the marker in its
+  output, the same processes still running, and only one shell. `tty` answers, and
+  the variable from the first launch is still set. Quitting with `stopKept`
+  must then leave no process of the sandbox, host and shell included.
 
 ### What a test run leaves behind
 
