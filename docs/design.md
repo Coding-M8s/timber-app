@@ -2031,7 +2031,14 @@ logins. The app never reads a tracker login and never signs in.
   it when a worktree is chosen by any route but the arrows in the sidebar: a
   click, Enter, or Space on its row, its chip, the command palette (also for
   the worktree already shown), the issues board, or the jump to the next
-  waiting session, and when the app starts a session. A click, Enter, or
+  waiting session, and when the app starts a session. Every jump to an
+  agent puts the keyboard in that agent's terminal, in its pane: the
+  working agents menu, the next-waiting and next-working keys, the
+  palette's agent and next entries, an agent's mark on a sidebar row, an
+  arena tile, a desktop notification, and a sleeping chip woken by
+  showing it, which also shows the Workspace tab. A jump made while a
+  dialog or the palette holds the keyboard lands once it closes, not on
+  what opened it. A click, Enter, or
   Space on the Workspace tab gives it to the shown session's terminal too,
   also when that tab already shows; with no session there it stays on the
   tab. With several panes, the focused pane's shown session takes it. Arrows

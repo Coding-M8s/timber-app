@@ -8822,15 +8822,38 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   (`src/mainview/terminal-focus.ts`): choosing its worktree's row by click,
   Enter, or Space, choosing its chip, or a session the app started there,
   such as the agent of a new worktree after its dialog closed. The command
-  palette asks for it once the palette has closed (`keyboardToTerminal` in
-  `src/mainview/palette-run.ts`), since a terminal on screen would try while
-  the palette still holds the keyboard; the issues board asks as a row does.
+  palette's worktree entries ask for it once the palette has closed
+  (`keyboardToTerminal` in `src/mainview/palette-run.ts`), since a terminal
+  on screen would try while the palette still holds the keyboard, and the
+  guards there skip a worktree no longer shown or showing a file; its
+  entries that reveal a session leave it to the dialog rule below. The
+  issues board asks as a row does.
   A click on the Workspace tab asks the same way (`clickTab` in
   `src/mainview/components/Workspace.tsx`), also when the tab already
   shows; the tab list's arrow keys do not ask. Of the worktree's drawn
   terminals, only its shown session's (with several panes, the focused
   pane's) uses the wish up, so another pane cannot take it first; a wish
   for a session about to show is asked after it shows (`revealSession`).
+  A terminal that takes the wish while a dialog holds the keyboard, as the
+  palette does when its agent entry, "Show the next working agent", or
+  "Show the next session that needs you" reveals a session already on
+  screen, cannot get it behind the modal: `focusAsked` in
+  `src/mainview/components/TerminalPanel.tsx` puts the wish back with
+  `wantTerminalFocusAfter`, which asks again on the dialog's `close` event
+  unless a newer wish came, so the terminal gets the keyboard, not what
+  opened the dialog (issue 1008). Every way of jumping to an agent (the
+  working agents menu, the next-waiting and next-working keys, the
+  palette, an agent's mark in the sidebar, an arena tile, a notification,
+  a sleeping chip woken by showing it) so ends with the keyboard in its
+  terminal. `focusAsked` looks for the dialog that has the keyboard, or
+  else any modal one, as while an operation runs with its buttons
+  disabled; a terminal that takes the keyboard only because it was free
+  keeps no wish. Every dialog calls `close()` as it goes; one taken out of
+  the page without it would never say it closed, and the wish would wait
+  for that terminal's next showing. `revealSession` takes a sleeping
+  chip's id too: it shows the chip as a session, and starts it unless it
+  was put to sleep, when it asks for no keyboard, so the sidebar's agent
+  marks call only it.
   Moving through the sidebar with Tab keeps the keyboard there. A worktree
   with no session to show, and none starting, forgets the wish. When the
   window gets the focus back, `src/mainview/focus-return.ts` decides where
@@ -11753,7 +11776,7 @@ What the agent prints on screen is still never read, parsed, or answered.
     for its terminal to take the keyboard (`revealSession`, through
     `src/mainview/terminal-focus.ts`), and scrolls the sidebar to the
     worktree's row (`src/mainview/sidebar-reveal.ts`); an open dialog stays
-    open over it.
+    open over it, and the terminal takes the keyboard once it closes.
     `NotificationClosed` forgets the id. The operations for one session run
     in order, since the server answers an id only later. A lost bus is
     connected again on the next notification, and a server replaced by

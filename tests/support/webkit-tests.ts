@@ -74,6 +74,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/folder-actions-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/issue-assign-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/issue-fields-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/jump-focus-browser.test.ts": "a test of focus, which CI runs on WebKit only once its focus tests are steady there (as for NOT_STEADY_IN_CI); not run on WebKit yet, as WebKitWebDriver was not installed where it was written (issue 1008)",
 	"tests/issue-moves-browser.test.ts": "in CI, three runs in a row, a click on a card's Move to button right after a drop opened no menu; it passes on WebKit here, and waiting two frames between the move and the press did not help; not looked into further",
 	"tests/issue-tracking-link-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/issues-board-views-browser.test.ts": NOT_STEADY_IN_CI,

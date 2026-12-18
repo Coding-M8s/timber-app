@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
+import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ChopList, ListedChop } from "../src/shared/chops";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -179,5 +179,19 @@ describe("when the + menu closes because + may have moved", () => {
 		expect(sessionMenuMoved("scroll", other, button)).toBe(false);
 		expect(sessionMenuMoved("scroll", null, button)).toBe(false);
 		expect(sessionMenuMoved("scroll", holds, null)).toBe(false);
+	});
+});
+
+describe("whether a terminal drawn now finds the keyboard free", () => {
+	const body = { id: "" };
+	test("nowhere, on the page, or on the button that started a session is free", () => {
+		expect(keyboardIsFree(null, body, "session-add")).toBe(true);
+		expect(keyboardIsFree(body, body, "session-add")).toBe(true);
+		expect(keyboardIsFree({ id: "session-add" }, body, "session-add")).toBe(true);
+	});
+
+	test("anything else that has it keeps it", () => {
+		expect(keyboardIsFree({ id: "" }, body, "session-add")).toBe(false);
+		expect(keyboardIsFree({ id: "palette-input" }, body, "session-add")).toBe(false);
 	});
 });

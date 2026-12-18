@@ -152,7 +152,7 @@ import { unsavedReview, unsavedReviewCount } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import { boardShown, onScreen, sessionShown, workspaceShown } from "../on-screen";
@@ -1396,8 +1396,10 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	/**
 	 * Bring a session to the person, as a click on its desktop notification
 	 * does: select its worktree, show the Workspace tab and its chip, and ask
-	 * its terminal to take the keyboard (see ../terminal-focus.ts). Nothing happens for
-	 * a session that is gone.
+	 * its terminal to take the keyboard (see ../terminal-focus.ts). A sleeping
+	 * chip of the last run (a `SavedChip` id) is brought the same way, and
+	 * starts unless it was put to sleep. Nothing happens for a session that
+	 * is gone.
 	 */
 	revealSession(id: string): void;
 	/**
@@ -1572,6 +1574,18 @@ const OFF_WHILE_REMOVING: ReadonlySet<DialogRequest["kind"]> = new Set(["adopt-w
 
 function offWhileRemoving(request: DialogRequest): request is Extract<DialogRequest, { kind: "adopt-worktree" | "done-worktree" | "rebase-worktree" | "set-base" | "sync-action" }> {
 	return OFF_WHILE_REMOVING.has(request.kind);
+}
+
+/**
+ * The worktree of a session to show, a running one or a sleeping chip of the
+ * last run (a `SavedChip` id), with that chip when it sleeps. Undefined for
+ * one that is gone.
+ */
+function chipToShow(state: AppState, id: string): { worktree: string; sleeping: SavedChip | undefined } | undefined {
+	const session = state.terminals.find(candidate => candidate.id === id);
+	if (session) return { worktree: session.worktree, sleeping: undefined };
+	const sleeping = state.savedChips.find(chip => chip.id === id && !state.settledChips.includes(id));
+	return sleeping && { worktree: sleeping.worktree, sleeping };
 }
 
 /**
@@ -5712,10 +5726,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function showSession(id: string, wake = true): void {
 		const doc = docById(state, id);
 		if (doc !== null) return showDoc(doc.kind === "file" ? doc.view.worktree : doc.diff.worktree, id);
-		const session = state.terminals.find(candidate => candidate.id === id);
-		const sleeping = session ? undefined : state.savedChips.find(chip => chip.id === id && !state.settledChips.includes(id));
-		const worktree = session?.worktree ?? sleeping?.worktree;
-		if (worktree === undefined) return;
+		const chip = chipToShow(state, id);
+		if (!chip) return;
+		const { worktree, sleeping } = chip;
 		// A file or diff tab that showed gives way to the chip.
 		const docs = chipOverDocs(state, worktree);
 		if (state.shownSessions[worktree] === id) return docs.shownDocs ? update(docs) : undefined;
@@ -5760,15 +5773,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function revealSession(id: string): void {
-		const session = state.terminals.find(candidate => candidate.id === id);
-		const selection = session && selectionFor(state.repositories, session.worktree);
-		if (!session || !selection) return;
+		const chip = chipToShow(state, id);
+		const selection = chip && selectionFor(state.repositories, chip.worktree);
+		if (!chip || !selection) return;
+		const { worktree, sleeping } = chip;
 		const { layout, opened } = layoutRevealing(selection);
 		// Showing a session puts any issues board or arena's dashboard away, so the session is what shows.
 		// One update, so the sidebar draws the selection and the opened layout together.
-		update({ selection, main: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, ...chipOverDocs(state, session.worktree), layout });
+		update({ selection, main: null, tab: "workspace", shownSessions: { ...state.shownSessions, [worktree]: id }, ...chipOverDocs(state, worktree), layout });
 		// After it shows: with several panes, only the shown session's terminal takes the keyboard, so asked before, another pane's would.
-		wantTerminalFocus(session.worktree);
+		// A sleeping chip starts, unless it was put to sleep (issue 533), and its terminal takes the wish once it shows (issue 1008).
+		const asleep = sleeping !== undefined && staysAsleep(state, sleeping);
+		// No terminal shows for a chip that stays asleep, so it asks for nothing, which would wait for a later one.
+		if (!asleep) wantTerminalFocus(worktree);
+		if (sleeping && !asleep) void wakeChip(id);
 		if (opened) void saveLayout("layout");
 	}
 
