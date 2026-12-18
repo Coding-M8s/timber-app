@@ -159,6 +159,25 @@ describe.skipIf(browserPath === null || process.platform === "win32")("committin
 		expect(await page.evaluate<string>(`getComputedStyle(document.querySelector(".side-panel-pinned")).position`)).toBe("relative");
 	}, 30_000);
 
+	test("in a short window, changing the message leaves the pinned part scrolled where it was", async () => {
+		await page.resize(1400, 480);
+		await page.evaluate(setMessage(lines(60)));
+		const frames = `const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));`;
+		// Let the box settle at its new size, scroll the pinned part to its end, then change the message by one character.
+		const scrolls = await page.evaluate<{ before: number; after: number }>(`(async () => {
+			${frames}
+			await frames();
+			const pinned = document.querySelector(".side-panel-pinned");
+			pinned.scrollTop = pinned.scrollHeight;
+			const before = pinned.scrollTop;
+			${STORE}.setCommitMessage(${STORE}.getState().changes.worktree, ${JSON.stringify(lines(60))} + "!");
+			await frames();
+			return { before, after: pinned.scrollTop };
+		})()`);
+		expect(scrolls.before).toBeGreaterThan(0);
+		expect(scrolls.after).toBe(scrolls.before);
+	}, 30_000);
+
 	test("stretched by hand, the box keeps its size as text is typed and through Base, until it is emptied; a commit makes it small again", async () => {
 		const small = await page.evaluate<Measured>(MEASURE);
 		const grip = await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${BOX}.getBoundingClientRect(); return { x: Math.round(box.right - 3), y: Math.round(box.bottom - 3) }; })()`);

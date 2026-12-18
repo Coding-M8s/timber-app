@@ -56,6 +56,22 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an issue'
 		await page.evaluate(`${STORE}.refreshBoard(${TIMBER})`);
 		await page.until(`[...${BOARD}?.querySelectorAll(${JSON.stringify(item)}) ?? []].some(one => one.textContent.includes("#41") && one.querySelector(".label-chip-more") != null)`, `the ${view} showed #41's labels`);
 		await page.evaluate(mark(item));
+		if (view === "board") await boardDrawn();
+	}
+
+	/**
+	 * A Board card is drawn at 117 pixels at first and grows to its own height a moment later (its
+	 * `content-visibility: auto` in IssueViews.css), moving the cards below it, so a press at where a button
+	 * was misses it. Bring #41's button to where the click will need it, then wait until every card in view
+	 * ends where its last part does. A card out of view stays at its first height, so only those in view count.
+	 */
+	async function boardDrawn() {
+		await page.evaluate(`${MANY}.querySelector(".label-chip-more").scrollIntoView({ block: "nearest" })`);
+		await page.until(`[...${BOARD}.querySelectorAll(".issue-card")].every(card => {
+			const box = card.getBoundingClientRect();
+			const scroller = card.closest(".board-cards").getBoundingClientRect();
+			return box.bottom <= scroller.top || box.top >= scroller.bottom || card.lastElementChild.getBoundingClientRect().bottom <= box.bottom + 1;
+		})`, "the cards in view were drawn in full");
 	}
 
 	/** Takes labels off #41 or puts them back, then reads the board again. */
