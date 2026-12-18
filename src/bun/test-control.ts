@@ -42,6 +42,8 @@ export interface ControlSession {
 	path: string;
 	running: boolean;
 	restored: boolean;
+	/** Whether the session host holds it, so it outlives a quit (the keepSessions preference). */
+	kept: boolean;
 	output: string;
 }
 
@@ -133,6 +135,7 @@ function controlSession(session: TerminalSession, reading: TerminalReading | nul
 		path: session.path,
 		running: session.state.kind === "running",
 		restored: session.restored !== undefined,
+		kept: session.kept === true,
 		output: (reading?.data ?? "").slice(-OUTPUT_TAIL),
 	};
 }
