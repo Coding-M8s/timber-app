@@ -58,7 +58,7 @@ export const offersAttemptAgent = (attempt: { tool: string; branch: string }, ar
  * its task (`interactive: false`, such as Amp), so Start agent runs the whole
  * task again for one turn: the registry's name, else the tool's own word.
  * Null for a tool that stays open, and while the tools are not read or could
- * not be, as Compare then shows no warning (issue 774).
+ * not be, as Compare and the dashboard then show no warning (issues 774 and 940).
  */
 export function oneTurnAgentOf(tool: string, tools: ArenaToolList | null): string | null {
 	if (tools?.state !== "listed") return null;
@@ -67,7 +67,7 @@ export function oneTurnAgentOf(tool: string, tools: ArenaToolList | null): strin
 	return AGENTS.find(agent => agent.arenaTool === tool)?.name ?? tool;
 }
 
-/** What Compare asks before Start agent runs a one-turn agent's task again. */
+/** What Compare and an arena's dashboard ask before Start agent runs a one-turn agent's task again. */
 export const startAgainNote = (agent: string) => `${agent} runs the task again, for one turn, on this attempt's current work. Start it?`;
 
 /** The failure a pick shows, with Timber's reason when the winner did not take the arena's name. */

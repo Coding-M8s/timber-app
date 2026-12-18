@@ -5,7 +5,9 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * An arena's dashboard (issue 782) in a real browser, over the mock engine:
  * the header shows it, each attempt has a tile, a tile's screen draws its
  * agent's session live and shrunk to fit, only the tiles scroll, and Open
- * and Compare go where they say. Skipped where no browser is installed.
+ * and Compare go where they say. Start agent on an Amp tile, whose tool
+ * ends after its task, asks first on the tile (issue 940). Skipped where no
+ * browser is installed.
  */
 
 const STORE = "window.timberTestStore";
@@ -13,6 +15,17 @@ const ENGINE = "window.timberTestEngine";
 const REPOSITORY = "/work/timber";
 const BOARD = ".arena-dashboard";
 const sessionId = (name: string) => `${STORE}.getState().terminals.find(session => session.name === ${JSON.stringify(name)}).id`;
+const tileOf = (label: string) => `[...document.querySelectorAll(".arena-tile")].find(tile => tile.querySelector(".arena-tile-label")?.textContent === ${JSON.stringify(label)})`;
+/** The running sessions in an attempt's folder, its agent or a shell. */
+const sessionsIn = (label: string) => `${STORE}.getState().terminals.filter(session => session.path.endsWith("arena-demo-${label}") && session.state.kind === "running").length`;
+/** Marks a tile's button by its text, so it can be clicked as a selector. */
+const markButton = (label: string, text: string) => `(() => {
+	document.querySelectorAll("[data-under-test]").forEach(each => each.removeAttribute("data-under-test"));
+	const button = [...(${tileOf(label)}?.querySelectorAll("button") ?? [])].find(each => each.textContent === ${JSON.stringify(text)} && !each.disabled);
+	button?.setAttribute("data-under-test", "");
+	return button !== undefined;
+})()`;
+const QUESTION = `${tileOf("amp-1")}?.querySelector(".arena-tile-question")`;
 const screenText = (label: string) => `[...document.querySelectorAll(".arena-tile")].find(tile => tile.querySelector(".arena-tile-label")?.textContent === ${JSON.stringify(label)})?.querySelector(".arena-tile-terminal .xterm-rows")?.textContent ?? ""`;
 
 describe.skipIf(browserPath === null || process.platform === "win32")("an arena's dashboard in a real browser", () => {
@@ -25,6 +38,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 			{ kind: "tool", tool: "codex", model: null, effort: null, runs: 3 },
 			{ kind: "tool", tool: "claude", model: null, effort: null, runs: 2 },
 			{ kind: "tool", tool: "manual", model: null, effort: null, runs: 1 },
+			{ kind: "tool", tool: "amp", model: "openai/gpt-6-astra", effort: null, runs: 1 },
 		] })`);
 		await page.until(`document.querySelector(".arena-head") !== null`, "the arena's header");
 		await page.click(".arena-head");
@@ -32,13 +46,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 	}, 60_000);
 
 	afterAll(async () => {
+		await page?.evaluate(`${ENGINE}.setArenaTools(null)`);
 		await page?.close();
 	});
 
 	test("the header shows the dashboard and stays selected, with a tile for every attempt", async () => {
 		expect(await page.evaluate<string | null>(`document.querySelector(".arena-head").getAttribute("aria-current")`)).toBe("true");
 		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".arena-tile-label")].map(label => label.textContent)`))
-			.toEqual(["codex-1", "codex-2", "codex-3", "claude-1", "claude-2", "manual-1"]);
+			.toEqual(["codex-1", "codex-2", "codex-3", "claude-1", "claude-2", "manual-1", "amp-1"]);
 		expect(await page.evaluate<string>(`document.querySelector(".arena-tile.bucket-manual .arena-tile-note").textContent`)).toBe("A manual attempt has no agent. Open it to work in it yourself.");
 	});
 
@@ -51,7 +66,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 			const screen = frame.querySelector(".xterm-screen")?.getBoundingClientRect();
 			return screen !== undefined && screen.width > 0 && screen.width <= outer.width + 0.5;
 		})`);
-		expect(fits.length).toBe(5);
+		expect(fits.length).toBe(6);
 		expect(fits.every(Boolean)).toBe(true);
 	});
 
@@ -60,7 +75,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 			screen: getComputedStyle(document.querySelector(".arena-tile-screen")).backgroundColor,
 			viewports: [...document.querySelectorAll(".arena-tile-terminal .xterm-viewport")].map(viewport => getComputedStyle(viewport).backgroundColor),
 		})`);
-		expect(colors.viewports.length).toBe(5);
+		expect(colors.viewports.length).toBe(6);
 		expect(new Set(colors.viewports)).toEqual(new Set([colors.screen]));
 	});
 
@@ -92,6 +107,66 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 		await page.until(`${tile}?.getAttribute("aria-label") === "codex-3: Running"`, "codex-3 running again");
 		await page.until(`(${screenText("codex-3")}).trim() !== ""`, "codex-3's new screen drawn");
 		expect(await page.evaluate<boolean>(`document.querySelector("${BOARD}") !== null`)).toBe(true);
+	});
+
+	test("Start agent on an Amp tile asks first, names the agent and the launch command, and Cancel starts nothing", async () => {
+		await page.until(`${sessionsIn("amp-1")} === 1`, "amp-1's agent started");
+		await page.evaluate(`${STORE}.closeTerminal(${STORE}.getState().terminals.find(session => session.path.endsWith("arena-demo-amp-1") && session.state.kind === "running").id)`);
+		await page.until(`${sessionsIn("amp-1")} === 0`, "amp-1's session closed");
+		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
+		await page.click("[data-under-test]");
+		await page.until(`${QUESTION} != null`, "the question on amp-1's tile");
+		expect(await page.evaluate<string | null>(`${QUESTION}.getAttribute("aria-label")`)).toBe("Start Amp again in amp-1?");
+		expect(await page.evaluate<string>(`${QUESTION}.querySelector("p").textContent`)).toBe("Amp runs the task again, for one turn, on this attempt's current work. Start it?");
+		expect(await page.evaluate<string>(`${QUESTION}.querySelector("code").textContent`)).toBe("timber __app-arena launch demo --attempt amp-1");
+		// Cancel has the keyboard, so Enter never starts it: only Start Amp does.
+		await page.until(`document.activeElement?.textContent === "Cancel"`, "Cancel focused");
+		expect(await page.evaluate<number>(sessionsIn("amp-1"))).toBe(0);
+		expect(await page.evaluate<boolean>(markButton("amp-1", "Cancel"))).toBe(true);
+		await page.click("[data-under-test]");
+		await page.until(`${QUESTION} == null`, "the question gone");
+		await page.until(`document.activeElement?.textContent === "Start agent" && ${tileOf("amp-1")}.contains(document.activeElement)`, "focus back on amp-1's Start agent");
+		expect(await page.evaluate<number>(sessionsIn("amp-1"))).toBe(0);
+		expect(await page.evaluate<boolean>(`document.querySelector("${BOARD}") !== null`)).toBe(true);
+	});
+
+	test("the question goes away by itself when a session opens in the attempt meanwhile", async () => {
+		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
+		await page.click("[data-under-test]");
+		await page.until(`${QUESTION} != null`, "the question on amp-1's tile");
+		await page.evaluate(`${STORE}.openTerminal({ repository: ${JSON.stringify(REPOSITORY)}, worktree: "/work/timber-worktrees/arena-demo-amp-1", cols: 80, rows: 24 })`);
+		await page.until(`${QUESTION} == null`, "the question gone");
+		expect(await page.evaluate<boolean>(markButton("amp-1", "Start agent"))).toBe(false);
+		await page.evaluate(`${STORE}.closeTerminal(${STORE}.getState().terminals.find(session => session.path.endsWith("arena-demo-amp-1") && session.state.kind === "running").id)`);
+		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent again");
+		// The question does not come back by itself.
+		expect(await page.evaluate<boolean>(`${QUESTION} == null`)).toBe(true);
+	});
+
+	test("Start Amp starts it and the dashboard stays", async () => {
+		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
+		await page.click("[data-under-test]");
+		await page.until(markButton("amp-1", "Start Amp"), "the Start Amp button");
+		await page.click("[data-under-test]");
+		await page.until(`${sessionsIn("amp-1")} === 1`, "amp-1's agent started");
+		await page.until(`${QUESTION} == null`, "the question gone");
+		expect(await page.evaluate<boolean>(`document.querySelector("${BOARD}") !== null`)).toBe(true);
+	});
+
+	test("with tools that could not be read, Amp starts at once as before", async () => {
+		await page.evaluate(`${ENGINE}.setArenaTools({ state: "failed", message: "Timber did not answer." })`);
+		await page.evaluate(`${STORE}.closeTerminal(${STORE}.getState().terminals.find(session => session.path.endsWith("arena-demo-amp-1") && session.state.kind === "running").id)`);
+		await page.until(`${sessionsIn("amp-1")} === 0`, "amp-1's session closed");
+		// The tools are read as the dashboard opens: leave it and come back.
+		await page.click(`[aria-label="Open manual-1"]`);
+		await page.until(`document.querySelector("${BOARD}") === null`, "the dashboard put away");
+		await page.click(".arena-head");
+		await page.until(`document.querySelector("${BOARD}") !== null`, "the dashboard again");
+		await page.until(markButton("amp-1", "Start agent"), "amp-1's Start agent");
+		await page.click("[data-under-test]");
+		await page.until(`${sessionsIn("amp-1")} === 1`, "amp-1's agent started");
+		expect(await page.evaluate<boolean>(`${QUESTION} == null`)).toBe(true);
+		await page.evaluate(`${ENGINE}.setArenaTools(null)`);
 	});
 
 	test("Open on an attempt with no session shows its worktree's Workspace tab", async () => {

@@ -1,8 +1,8 @@
-import type { ArenaAttempt, ArenaInspection } from "../shared/arenas";
+import type { ArenaAttempt, ArenaInspection, ArenaToolList } from "../shared/arenas";
 import type { Worktree } from "../shared/model";
 import { type ShownStatus, describeShownStatus, shownStatus } from "../shared/session-status";
 import type { TerminalSession } from "../shared/terminal";
-import { describeAttemptComparison, describeAttemptSession, describeAttemptTool, isAgentSession, offersAttemptAgent } from "./arena-format";
+import { describeAttemptComparison, describeAttemptSession, describeAttemptTool, isAgentSession, offersAttemptAgent, oneTurnAgentOf } from "./arena-format";
 import { type SeenStatuses, isSeen } from "./seen-status";
 import { describeWaiting } from "./waiting";
 
@@ -30,8 +30,15 @@ export interface ArenaTile {
 	/** Such as "Working", "Needs you: approval", "Not started", or "Worktree missing". */
 	words: string;
 	bucket: TileBucket;
-	/** Whether the tile offers Start agent: as Compare does, for a tool Timber names, with nothing running in it. */
+	/** Whether the tile offers Start agent: as Compare does, for a tool Timber names, with nothing running in it. A one-turn tool's asks first (`oneTurnAgent`). */
 	offersAgent: boolean;
+	/**
+	 * The agent's name when the tile offers Start agent and Timber lists its
+	 * tool as ending after its task (`interactive: false`, such as Amp), so
+	 * Start agent asks first (issue 940); else null, as while the tools are
+	 * not read or could not be.
+	 */
+	oneTurnAgent: string | null;
 	/** For a tile with no screen to show: why, in a sentence. */
 	note: string | null;
 	/** How it differs from the arena's base, in one or two lines. */
@@ -102,20 +109,22 @@ function missingTile(attempt: ArenaAttempt, inspection: Inspection): ArenaTile {
 	const words = missingWords(attempt);
 	return {
 		label: attempt.label, tool: describeAttemptTool(attempt), worktree: null, session: null, status: null, seen: false,
-		words, bucket: "missing", offersAgent: false, note: `${words}. Timber made it at ${attempt.path}.`, changes: describeTileChanges(attempt, null, inspection),
+		words, bucket: "missing", offersAgent: false, oneTurnAgent: null, note: `${words}. Timber made it at ${attempt.path}.`, changes: describeTileChanges(attempt, null, inspection),
 	};
 }
 
 /**
  * One attempt's tile: its worktree as the list has it, matched by path as
  * the sidebar does, its sessions, whether an agent's chip sleeps there
- * (`asleep`), and how it compares with the base.
+ * (`asleep`), how it compares with the base, and Timber's tools, read
+ * once as the dashboard opens, or null until read.
  */
-export function arenaTile(arena: string, attempt: ArenaAttempt, worktree: Worktree | null, sessions: readonly TerminalSession[], seen: SeenStatuses, inspection: Inspection, asleep = false): ArenaTile {
+export function arenaTile(arena: string, attempt: ArenaAttempt, worktree: Worktree | null, sessions: readonly TerminalSession[], seen: SeenStatuses, inspection: Inspection, asleep = false, tools: ArenaToolList | null = null): ArenaTile {
 	if (worktree === null) return missingTile(attempt, inspection);
 	const session = newestAgent(sessions);
 	const offersAgent = offersAttemptAgent(attempt, arena, describeAttemptSession(sessions, asleep).running);
-	const base = { label: attempt.label, tool: describeAttemptTool(attempt), worktree, offersAgent, changes: describeTileChanges(attempt, worktree, inspection) };
+	const oneTurnAgent = offersAgent ? oneTurnAgentOf(attempt.tool, tools) : null;
+	const base = { label: attempt.label, tool: describeAttemptTool(attempt), worktree, offersAgent, oneTurnAgent, changes: describeTileChanges(attempt, worktree, inspection) };
 	if (session !== null) {
 		const status = shownStatus(session);
 		const running = status.kind === "unknown";
@@ -132,11 +141,11 @@ export function arenaTile(arena: string, attempt: ArenaAttempt, worktree: Worktr
 }
 
 /** The tiles of an arena, one per attempt Timber lists, in Timber's order. */
-export function arenaTiles(arena: string, attempts: readonly ArenaAttempt[], worktrees: readonly Worktree[], sessionsOf: (worktree: Worktree) => readonly TerminalSession[], seen: SeenStatuses, inspection: Inspection, asleep: (worktree: Worktree) => boolean = () => false): ArenaTile[] {
+export function arenaTiles(arena: string, attempts: readonly ArenaAttempt[], worktrees: readonly Worktree[], sessionsOf: (worktree: Worktree) => readonly TerminalSession[], seen: SeenStatuses, inspection: Inspection, asleep: (worktree: Worktree) => boolean = () => false, tools: ArenaToolList | null = null): ArenaTile[] {
 	return attempts.map(attempt => {
 		// By path only, never the primary checkout, and only while Git has it as Timber made it, as `groupArenaRows` matches the sidebar's rows.
 		const worktree = attempt.git === "ok" ? worktrees.find(candidate => candidate.path === attempt.path && !candidate.primary) ?? null : null;
-		return arenaTile(arena, attempt, worktree, worktree ? sessionsOf(worktree) : [], seen, inspection, worktree !== null && asleep(worktree));
+		return arenaTile(arena, attempt, worktree, worktree ? sessionsOf(worktree) : [], seen, inspection, worktree !== null && asleep(worktree), tools);
 	});
 }
 

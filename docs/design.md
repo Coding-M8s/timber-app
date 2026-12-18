@@ -1938,7 +1938,18 @@ logins. The app never reads a tracker login and never signs in.
     that session chosen and taking the keyboard, and "Start agent" where
     Compare offers it: for a tool Timber names, while nothing runs in the
     attempt and no agent's chip sleeps there. Start agent starts it with Timber's command and the dashboard
-    stays, so it can be watched there.
+    stays, so it can be watched there. For a tool Timber lists as ending
+    after its task (`interactive: false`, such as Amp), Start agent asks
+    first on the tile, as Compare does (issue 940): in place of Start
+    agent, "Amp runs the task again, for one turn, on this attempt's
+    current work. Start it?", the exact `timber __app-arena launch <arena>
+    --attempt <label>`, "Cancel", which has the keyboard so Enter never
+    starts it, and "Start Amp". Cancel starts nothing and gives the
+    keyboard back to Start agent. The dashboard reads Timber's tools once
+    as it opens; until they are read Start agent cannot be clicked, and
+    when they could not be read it starts at once, as for any other tool.
+    The question goes away by itself when a session opens in the attempt
+    meanwhile.
   A manual attempt says "A manual attempt has no agent. Open it to work in
   it yourself." and offers only Open. An attempt whose worktree Git no
   longer has as Timber made it keeps its tile, dimmed, with why ("Worktree
@@ -3179,7 +3190,8 @@ logins. The app never reads a tracker login and never signs in.
   the effort, and the task.
   Closing an Amp attempt's chip and choosing Start agent in Compare would
   run the task again, unattended, on the work of the first turn, so Compare
-  asks first (see Compare below). The chosen
+  and the arena's dashboard ask first (see Compare below, and the
+  dashboard's tiles). The chosen
   tool's mark sits before its select, and a preset shows its tool's mark when that is one of these agents. Every tool
   takes a model. While the Model field has the keyboard, the models Timber
   knows for the group's tool (`timber __app-arena models <tool>`: Codex's
@@ -3260,7 +3272,7 @@ logins. The app never reads a tracker login and never signs in.
   they are read Start agent cannot be clicked, and when they could not be
   read it starts at once, as for any other tool. The question goes
   away by itself when a session opens in the attempt meanwhile. The
-  dashboard's Start agent does not ask yet.
+  dashboard's Start agent asks the same on the tile (issue 940).
   "Keep this one" compares again, then shows the exact `timber arena
   pick <arena> --winner <label>`, which attempts it removes, which of the
   app's sessions it ends first (every one in the other attempts, agents and
