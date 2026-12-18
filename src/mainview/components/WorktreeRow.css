@@ -507,3 +507,18 @@
 	align-items: center;
 	gap: 4px;
 }
+
+/*
+ * A picked row (issue 849) has a dashed border all around, inside the row, so
+ * it is told by a shape and not by a color alone, and never looks like the
+ * selected row's solid one. Its description says "Picked." too. The focus
+ * ring is outside the row, so the two never cover each other.
+ */
+.row-item.picked::after {
+	content: "";
+	position: absolute;
+	inset: 2px;
+	border: 1.5px dashed var(--text-2);
+	border-radius: 5px;
+	pointer-events: none;
+}

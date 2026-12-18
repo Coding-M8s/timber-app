@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
-import type { Worktree } from "../../shared/model";
+import type { Repository, Worktree } from "../../shared/model";
+import type { AppStore } from "../store/store";
 import { DEFAULT_DONE_OPTIONS, DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
 import { describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
 import { BEING_REMOVED_REASON, CLEAN_UP_REVIEWS_NOTE, DONE_REMOTE_NOTE } from "../done-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
-import { type CleanUpRow, type CleanUpSessionState, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
-import { type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";
+import { type CleanUpItem, type CleanUpRow, type CleanUpSessionState, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
+import { type AppState, type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";
 import { OperationDialog } from "./OperationDialog";
 
 export interface CleanUpMergedDialogViewProps {
@@ -52,11 +53,13 @@ function SkippedRow({ row, beingRemoved, onOpenDone }: { row: Extract<CleanUpRow
 }
 
 /**
- * The dialog around Clean up merged's rows, for one repository or a group:
- * Remove counts the ticked Ready rows, `ticked` their paths, and is off at
- * none or while a preview is still asked for.
+ * The dialog around Clean up merged's rows, for one repository or a group,
+ * and around the Done of picked worktrees (issue 849): Remove counts the
+ * ticked Ready rows, `ticked` their paths, and is off at none or while a
+ * preview is still asked for. `cancelLabel` is Cancel unless given, such as
+ * Keep under "Delete anyway?".
  */
-export function CleanUpFrame({ title, ticked, ready, loading, onRemove, onClose, children }: { title: string; ticked: readonly string[]; ready: number; loading: number; onRemove: () => void; onClose: () => void; children: ReactNode }) {
+export function CleanUpFrame({ title, cancelLabel, ticked, ready, loading, onRemove, onClose, children }: { title: string; cancelLabel?: string; ticked: readonly string[]; ready: number; loading: number; onRemove: () => void; onClose: () => void; children: ReactNode }) {
 	return (
 		<OperationDialog
 			title={title}
@@ -67,6 +70,7 @@ export function CleanUpFrame({ title, ticked, ready, loading, onRemove, onClose,
 			failureTitle="Nothing was removed"
 			canSubmit={ticked.length > 0 && loading === 0}
 			destructive
+			{...(cancelLabel === undefined ? {} : { cancelLabel })}
 			onSubmit={onRemove}
 			onClose={onClose}
 		>
@@ -119,6 +123,7 @@ export function CleanUpReadyList({ session, label, loading, runningSessions, onT
 						</label>
 						<span className="path">{row.worktree.path}</span>
 						<span className="clean-up-reason">{describeReadyEffect(row.worktree)}</span>
+						{row.loss && <span className="done-warning">{row.loss}</span>}
 						{row.warning && <span className="done-warning">{row.warning}</span>}
 						{sessions && <span className="done-warning">{sessions}</span>}
 					</li>
@@ -192,6 +197,31 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 }
 
 /**
+ * What a removal session of one repository asks of the store: Timber's
+ * previews, the worktree at a path as listed now, whether a removal of it
+ * runs, and starting the removals (`cleanUpMerged`). `picked` is for picked
+ * worktrees (issue 849), whose toast names each that was not removed.
+ */
+export function storeRemovalParts(store: AppStore, repository: string, picked = false) {
+	return {
+		repository,
+		preview: store.previewDone,
+		current: (path: string) => store.getState().repositories.find(candidate => candidate.path === repository)?.worktrees.find(worktree => worktree.path === path) ?? null,
+		beingRemoved: (path: string) => isBeingRemoved(store.getState(), repository, path),
+		apply: (items: readonly CleanUpItem[]) => void store.cleanUpMerged({ repository, items, picked }),
+	};
+}
+
+/** How many sessions run in a worktree of the repository now, which removing it ends. */
+export function runningSessionsIn(state: AppState, repository: Repository): (worktree: Worktree) => number {
+	return worktree => {
+		// The worktree as listed now, as its sessions are closed by: its identity can change while its folder cannot be verified.
+		const listed = repository.worktrees.find(candidate => candidate.path === worktree.path);
+		return listed ? runningSessionCount(state, listed.id) : 0;
+	};
+}
+
+/**
  * The Clean up merged dialog for one repository. Opening it previews every
  * linked worktree whose pull request merged, which removes nothing. Remove
  * hands the ticked Ready ones to the store (`cleanUpMerged`), which removes
@@ -204,12 +234,8 @@ export function CleanUpMergedDialog({ request }: { request: Extract<DialogReques
 	const repository = state.repositories.find(candidate => candidate.path === request.repository && candidate.available);
 
 	const [session] = useState(() => repository && createCleanUpSession({
-		repository: repository.path,
+		...storeRemovalParts(store, request.repository),
 		candidates: mergedCandidates(repository, state.pullRequests[repository.path]),
-		preview: store.previewDone,
-		current: path => store.getState().repositories.find(candidate => candidate.path === request.repository)?.worktrees.find(worktree => worktree.path === path) ?? null,
-		beingRemoved: path => isBeingRemoved(store.getState(), request.repository, path),
-		apply: items => void store.cleanUpMerged({ repository: request.repository, items }),
 	}));
 	const sessionState = useSyncExternalStore(
 		listener => session?.subscribe(listener) ?? (() => {}),
@@ -236,11 +262,7 @@ export function CleanUpMergedDialog({ request }: { request: Extract<DialogReques
 			repository={repository.name}
 			session={sessionState}
 			beingRemoved={path => isBeingRemoved(state, request.repository, path)}
-			runningSessions={worktree => {
-				// The worktree as listed now, as its sessions are closed by: its identity can change while its folder cannot be verified.
-				const listed = repository.worktrees.find(candidate => candidate.path === worktree.path);
-				return listed ? runningSessionCount(state, listed.id) : 0;
-			}}
+			runningSessions={runningSessionsIn(state, repository)}
 			onRefresh={() => session.refresh()}
 			onOpenDone={row => store.openDialog({ kind: "done-worktree", repository: request.repository, worktree: row.worktree.id })}
 			onTick={(path, ticked) => session.tick(path, ticked)}

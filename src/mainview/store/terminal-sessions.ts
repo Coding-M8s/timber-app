@@ -318,8 +318,13 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		keptAwake(outcomes);
 	}
 
-	async function snoozeWorktree(worktreeId: string): Promise<void> {
-		if (state().snoozed.includes(worktreeId)) return;
+	/**
+	 * Snooze a worktree, and say why it was not: the first session that was
+	 * kept awake, or null once it is snoozed. `quiet` keeps that reason out
+	 * of the pane, for a run over picked worktrees whose toast names it.
+	 */
+	async function snoozeWorktree(worktreeId: string, quiet = false): Promise<string | null> {
+		if (state().snoozed.includes(worktreeId)) return null;
 		const sessions = sessionsOf(state(), worktreeId);
 		const running = sessions.filter(session => session.state.kind === "running");
 		let outcomes: SleepOutcome[];
@@ -328,28 +333,39 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		} catch (error) {
 			outcomes = running.map(session => ({ id: session.id, outcome: "kept", reason: `The app did not hear whether it slept: ${messageOf(error)}` }));
 		}
-		if (outcomes.some(outcome => outcome.outcome === "kept")) {
-			keptAwake(outcomes);
-			return;
+		const kept = outcomes.find((outcome): outcome is Extract<SleepOutcome, { outcome: "kept" }> => outcome.outcome === "kept");
+		if (kept) {
+			if (quiet) host.update({ sleepRefusals: { ...state().sleepRefusals, [kept.id]: kept.reason } });
+			else keptAwake(outcomes);
+			return kept.reason;
 		}
 		// What ended has nothing to bring back: its chip goes, so every chip left sleeps.
 		for (const session of sessions) if (session.state.kind !== "running") await closeTerminal(session.id);
 		// The engine told the snooze with the sessions; with none running, it is marked here.
 		if (!state().snoozed.includes(worktreeId)) host.update({ snoozed: [...state().snoozed, worktreeId] });
+		return null;
 	}
 
-	async function wakeWorktree(worktreeId: string): Promise<void> {
+	/**
+	 * Wake a worktree: its sleeping chips start one after another. Answers
+	 * why one did not, or null when every one started; a chip that did not
+	 * stays asleep, with why in its pane.
+	 */
+	async function wakeWorktree(worktreeId: string): Promise<string | null> {
 		unsnooze(worktreeId);
 		const sleeping = chipsOf(state(), worktreeId).flatMap(chip => chip.kind === "sleeping" ? [chip.chip] : []);
 		for (const chip of sleeping) waking.add(chip.id);
+		let failed = 0;
 		try {
 			for (const chip of sleeping) {
 				if (!wantsWaking(chip)) continue;
-				await openTerminalInTurn(restoreRequest(chip), undefined, chip);
+				if (await openTerminalInTurn(restoreRequest(chip), undefined, chip) === null) failed++;
 			}
 		} finally {
 			for (const chip of sleeping) waking.delete(chip.id);
 		}
+		if (failed === 0) return null;
+		return failed === 1 ? "A sleeping session did not start; its pane says why." : `${failed} sleeping sessions did not start; their panes say why.`;
 	}
 
 	/** What starting a sleeping chip changes: it sleeps no more, and its session takes its place as the chosen chip, if it still was. */

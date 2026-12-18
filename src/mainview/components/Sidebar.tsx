@@ -1,4 +1,4 @@
-import { Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MOVE_GROUP_HINT, describeGroupNameProblem, describeListNotice, describeReloadError, worktreeLabel } from "../format";
 import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
 import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, draggingPress, dropPlace, groupDropPlace, moveStep, pressBy, sameGroupDropPlace } from "../repository-drag";
@@ -29,6 +29,7 @@ import { withKeys } from "../workspace-keys";
 import { revealWishedRow } from "../sidebar-reveal";
 import { shortcutKeys } from "../../shared/shortcuts";
 import { PlanLimits } from "./PlanLimits";
+import type { Picks } from "../sidebar-picks";
 
 /** Where a menu is asked to be. */
 type MenuPlace = { left: number; top: number };
@@ -81,10 +82,12 @@ function useSidebarHooks() {
 	// Rows that share a host port with another worktree get a warning (see ../ports-format.ts).
 	const clashMarks = useMemo(() => clashMarksOf(state.portClashes, state.repositories), [state.portClashes, state.repositories]);
 	const [filter, setFilter] = useState("");
+	// The picked rows (issue 849): the sidebar's own, as the filter is, since only it knows which rows are drawn.
+	const [picks, setPicks] = useState<Picks | null>(null);
 	const idBase = useId();
 	// A header in a custom color takes its tint from the theme that shows.
 	const theme = useShownTheme();
-	return { store, state, clashMarks, filter, setFilter, idBase, theme, ...useSidebarDrags(), ...useSidebarControls() };
+	return { store, state, clashMarks, filter, setFilter, picks, setPicks, idBase, theme, ...useSidebarDrags(), ...useSidebarControls() };
 }
 
 /** What the sidebar draws from: what it keeps, and what is worked out from that anew on each draw. */
@@ -446,6 +449,8 @@ function section(view: SidebarView, { repository, matches }: Row) {
 				onHeadContextMenu: event => openMenuAt(view, { kind: "repository", path: repository.path, at: { left: event.clientX, top: event.clientY } }, event),
 				listedIdAt: path => listedIdAt(view, repository.path, path),
 				arenaHead: name => arenaHead(view, repository.path, name),
+				picks: view.picks,
+				onPicks: view.setPicks,
 			})}
 			{menuAt && repositoryMenu(view, repository, menuAt)}
 		</Fragment>
@@ -743,8 +748,21 @@ export function Sidebar() {
 	useLayoutEffect(() => {
 		revealWishedRow(selectedId, query !== "");
 	});
+	// Another worktree shown, by a click, the palette, or a shortcut, clears the picks (issue 849).
+	const { setPicks } = view;
+	useEffect(() => setPicks(null), [selectedId, setPicks]);
 	return (
-		<aside id={SIDEBAR_ID} className="sidebar" aria-label="Worktrees">
+		// Escape clears the picks, unless an open menu took it first. Only in the sidebar: the terminal needs Escape.
+		<aside
+			id={SIDEBAR_ID}
+			className="sidebar"
+			aria-label="Worktrees"
+			onKeyDown={event => {
+				if (event.key !== "Escape" || event.defaultPrevented || view.picks === null) return;
+				event.preventDefault();
+				setPicks(null);
+			}}
+		>
 			{sidebarTools(view)}
 
 			{!view.state.loaded && !view.failure && <p className="sidebar-note">Reading worktrees</p>}

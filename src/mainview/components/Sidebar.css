@@ -276,3 +276,11 @@
 .repository-group-head.colored .repository-group-header {
 	padding-left: 10px;
 }
+
+/* How many rows of a repository are picked (issue 849), and what to do with them, above its rows. */
+.picks-note {
+	margin: 2px 0 4px;
+	padding: 0 16px;
+	font-size: 12px;
+	color: var(--text-2);
+}

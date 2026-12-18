@@ -8,7 +8,7 @@ import { describeIssue, issueTitlePart } from "../issue-format";
 import { type RowMarker, type RowMarkerKind, describeRow, describeRowMarkers, describeWorktreeKind, worktreeLabel } from "../format";
 import type { SeenStatuses } from "../seen-status";
 import { type RowSession, type RowSessionMark, describeRowSessions } from "../terminal-format";
-import { SNOOZED_DESCRIPTION, SNOOZED_WORD, type SnoozeEntry, WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
+import { SNOOZED_DESCRIPTION, SNOOZED_WORD, type SnoozeEntry, WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItem, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
 import { DEFAULT_TAGS, type Tag, describeTag } from "../../shared/worktree-tags";
 import { useTagStyle } from "../tag-style";
 import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag";
@@ -22,6 +22,8 @@ import { describeEditing } from "../row-activity-format";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 import { WorktreeMenu } from "./WorktreeMenu";
 import type { SyncActionKind } from "../../shared/sync-actions";
+import { PICKED_DESCRIPTION, PICK_SHORTCUTS, type PickMode, pickModeOf, rowKeyHandler } from "../sidebar-picks";
+import { isMac } from "../platform";
 import { ASKING_SYNC, type SyncControl, type SyncMenuEntry, type SyncOptions, describeSyncControls } from "../sync-action-format";
 
 export function Arrow({ direction }: { direction: "up" | "down" }) {
@@ -296,6 +298,22 @@ interface WorktreeRowProps {
 	snooze?: SnoozeEntry;
 	/** The row's menu opens, so what it offers can be checked again, such as whether Snooze can run. */
 	onMenuOpen?: () => void;
+	/** Whether the row is picked (issue 849): it is marked, and says so in its description. */
+	picked?: boolean;
+	/**
+	 * Ctrl-click (Cmd-click on macOS), or Ctrl+Enter, toggles the row among
+	 * the picked ones; Shift-click, or Shift+Enter, picks a range. Without it
+	 * a modified click selects, as a plain one does.
+	 */
+	onPick?: (mode: PickMode) => void;
+	/** The Delete key on the focused row: Done for it, or for every picked row when it is one of them. */
+	onDeleteKey?: () => void;
+	/**
+	 * The menu of the picked rows (issue 849), shown in place of the row's
+	 * own while it is one of several picked: its name, its entries, and what
+	 * choosing one does.
+	 */
+	pickedMenu?: { label: string; items: readonly WorktreeMenuItem[]; onChoose: (id: WorktreeMenuItemId) => void } | undefined;
 }
 
 /** The marker each sync action's control takes the place of: Pull the behind count, Push the ahead count. */
@@ -352,13 +370,13 @@ export function rowRemoving(removal: RemovalStatus | null): boolean {
 }
 
 /** The classes of the row's item, which holds the row, its second line, and the controls beside it. */
-export function rowItemClass(selected: boolean, withSync: boolean, removal: RemovalStatus | null, progress: RowProgress | null, withActions: boolean): string {
-	return ["row-item", selected ? "selected" : "", withSync ? "with-sync" : "", removal?.kind === "failed" ? "removal-failed" : "", progress?.kind === "merged" ? "merged" : "", withActions ? "with-actions" : ""].filter(Boolean).join(" ");
+export function rowItemClass(selected: boolean, withSync: boolean, removal: RemovalStatus | null, progress: RowProgress | null, withActions: boolean, picked = false): string {
+	return ["row-item", selected ? "selected" : "", picked ? "picked" : "", withSync ? "with-sync" : "", removal?.kind === "failed" ? "removal-failed" : "", progress?.kind === "merged" ? "merged" : "", withActions ? "with-actions" : ""].filter(Boolean).join(" ");
 }
 
 /** The keys the row's button answers to, or undefined for none. */
-export function rowKeyShortcuts(movable: boolean, withMenu: boolean): string | undefined {
-	return [movable ? MOVE_WORKTREE_SHORTCUTS : "", withMenu ? WORKTREE_MENU_SHORTCUTS : ""].filter(Boolean).join(" ") || undefined;
+export function rowKeyShortcuts(movable: boolean, withMenu: boolean, picks = false, mac = false): string | undefined {
+	return [movable ? MOVE_WORKTREE_SHORTCUTS : "", withMenu ? WORKTREE_MENU_SHORTCUTS : "", picks ? PICK_SHORTCUTS(mac) : ""].filter(Boolean).join(" ") || undefined;
 }
 
 /** Whether the second line has flags: markers, a port clash, or a bot. */
@@ -368,13 +386,15 @@ export function rowShowsFlags(flags: number, portClash: string | null, bot: stri
 
 /** What a row says and shows, worked out from its props: a snoozed row says only that it is snoozed. */
 export function describeWorktreeRow(p: ResolvedRowProps): RowLook {
-	return p.snooze?.snoozed === true ? describeSnoozedRow(p) : describeAwakeRow(p);
+	const look = p.snooze?.snoozed === true ? describeSnoozedRow(p) : describeAwakeRow(p);
+	// Picked is said first, so it is never told by the row's look alone (issue 849).
+	return p.picked === true ? { ...look, description: `${PICKED_DESCRIPTION} ${look.description}` } : look;
 }
 
 export type RowLook = ReturnType<typeof describeAwakeRow>;
 
 function describeAwakeRow(p: ResolvedRowProps) {
-	const { worktree, pullRequest, pullRequestHost, removal, sessions, seen, tag, portClash, bot, movable, onSyncAction, syncOptions } = p;
+	const { worktree, pullRequest, pullRequestHost, removal, sessions, seen, tag, portClash, bot, onSyncAction, syncOptions } = p;
 	const markers = describeRowMarkers(worktree, pullRequest, removal, pullRequestHost);
 	const linked = describeIssue(worktree.issue, p.issue);
 	const running = describeRowSessions(sessions, seen);
@@ -395,17 +415,25 @@ function describeAwakeRow(p: ResolvedRowProps) {
 		// A marker whose control is beside the row is not drawn twice. Its sentence stays in the row's description.
 		replaced: new Set(syncControls.map(control => syncMarker[control.action])),
 		...layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost),
-		titleText: `${describeRowTitle(worktree, linked && issueTitlePart(linked))}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`,
+		...rowNaming(p, linked && issueTitlePart(linked)),
+		itemClass: rowItemClass(p.selected, syncControls.length > 0, removal, progress, p.actions !== undefined, p.picked === true),
+	};
+}
+
+/** The row's tooltip, name, kind, and keys, awake or snoozed. `issue` is the linked issue's part of the tooltip, or null. */
+function rowNaming(p: ResolvedRowProps, issue: string | null) {
+	const { worktree, movable, tag } = p;
+	return {
+		titleText: `${describeRowTitle(worktree, issue)}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`,
 		name: p.label ?? worktreeLabel(worktree),
 		kind: describeWorktreeKind(worktree),
-		keyShortcuts: rowKeyShortcuts(movable, p.onMenuChoice !== undefined),
-		itemClass: rowItemClass(p.selected, syncControls.length > 0, removal, progress, p.actions !== undefined),
+		keyShortcuts: rowKeyShortcuts(movable, p.onMenuChoice !== undefined, p.onPick !== undefined, isMac()),
 	};
 }
 
 /** A snoozed row (issue 533): its name, and that it is snoozed, and nothing else until it wakes. */
 function describeSnoozedRow(p: ResolvedRowProps): RowLook {
-	const { worktree, movable, tag } = p;
+	const { worktree } = p;
 	return {
 		running: describeRowSessions([], p.seen),
 		editing: null,
@@ -417,11 +445,8 @@ function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 		shown: [],
 		pullMarker: null,
 		lead: describeRowLead(worktree, null, undefined),
-		titleText: `${describeRowTitle(worktree, null)}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`,
-		name: p.label ?? worktreeLabel(worktree),
-		kind: describeWorktreeKind(worktree),
-		keyShortcuts: rowKeyShortcuts(movable, p.onMenuChoice !== undefined),
-		itemClass: `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined)} snoozed`,
+		...rowNaming(p, null),
+		itemClass: `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined, p.picked === true)} snoozed`,
 	};
 }
 
@@ -468,7 +493,35 @@ function onContextMenu(parts: RowParts, event: MouseEvent<HTMLElement>) {
 	openMenu(parts, { left: event.clientX, top: event.clientY });
 }
 
+/**
+ * A click on the row or its second line: a modified one picks (issue 849),
+ * and keeps the keyboard on the row, so Escape and Delete reach it; a plain
+ * one selects.
+ */
+function onRowClick({ p, button }: RowParts, event: MouseEvent<HTMLElement>) {
+	const mode = p.onPick ? pickModeOf(event, isMac()) : null;
+	if (mode === null || !p.onPick) {
+		p.onSelect();
+		return;
+	}
+	event.preventDefault();
+	p.onPick(mode);
+	button.current?.focus();
+}
+
+/** Whether a key is Delete alone, which asks to remove the row, or every picked row when it is one. */
+/** Ctrl+Enter (Cmd+Enter on macOS) and Shift+Enter pick, as the clicks do, and Delete asks to remove (`rowPickKey`). True when the key was taken. */
+function pickKey({ p }: RowParts, event: KeyboardEvent<HTMLButtonElement>): boolean {
+	const { onPick, onDeleteKey = () => {} } = p;
+	const act = onPick ? rowKeyHandler(event, isMac(), { pick: onPick, remove: onDeleteKey }) : null;
+	if (act === null) return false;
+	event.preventDefault();
+	act();
+	return true;
+}
+
 function onRowKeyDown(parts: RowParts, event: KeyboardEvent<HTMLButtonElement>) {
+	if (pickKey(parts, event)) return;
 	if (!parts.p.onMenuChoice || !opensWorktreeMenu(event)) return;
 	event.preventDefault();
 	const box = event.currentTarget.getBoundingClientRect();
@@ -525,7 +578,7 @@ function rowButton(parts: RowParts) {
 			aria-keyshortcuts={look.keyShortcuts}
 			title={title}
 			ref={button}
-			onClick={p.onSelect}
+			onClick={event => onRowClick(parts, event)}
 			onKeyDown={event => onRowKeyDown(parts, event)}
 		>
 			<span className="row-line">
@@ -613,7 +666,7 @@ function rowMeta(parts: RowParts) {
 	const { p, look, title } = parts;
 	if (p.snooze?.snoozed === true) {
 		return (
-			<div className="row-line row-meta" title={title} onClick={p.onSelect}>
+			<div className="row-line row-meta" title={title} onClick={event => onRowClick(parts, event)}>
 				<span className="row-sub row-snoozed"><Moon />{SNOOZED_WORD}</span>
 			</div>
 		);
@@ -623,7 +676,7 @@ function rowMeta(parts: RowParts) {
 		// The second line sits beside the row's button, not in it, so the pull request's number can be a button of its own.
 		// A click elsewhere on it selects the worktree, as the row does: a shortcut for the pointer. The keyboard selects
 		// with the row's button, which describes everything on this line; a role here would wrap the number's button.
-		<div className="row-line row-meta" title={title} onClick={p.onSelect}>
+		<div className="row-line row-meta" title={title} onClick={event => onRowClick(parts, event)}>
 			{look.progress !== null && <ProgressMark progress={look.progress} />}
 			<RowLeadPart lead={look.lead} onOpen={p.onOpenLink} />
 			{pickableReview(at(parts, "review"), p.onShowReview)}
@@ -661,8 +714,9 @@ function syncButtons({ p, look, onSyncControl }: RowParts) {
 
 function rowMenu(parts: RowParts) {
 	const { p, look, menuAt } = parts;
-	const { onMenuChoice, worktree, tags, tag } = p;
+	const { onMenuChoice, worktree, tags, tag, pickedMenu } = p;
 	if (menuAt === null || !onMenuChoice) return false;
+	if (pickedMenu) return <WorktreeMenu label={pickedMenu.label} items={pickedMenu.items} at={menuAt} onClose={backToRow => closeMenu(parts, backToRow)} onChoose={pickedMenu.onChoose} />;
 	return (
 		<WorktreeMenu
 			label={describeWorktreeMenu(worktree)}
@@ -693,7 +747,17 @@ export function WorktreeRow(props: WorktreeRowProps) {
 	return (
 		// A right-click anywhere on the row, its actions included, opens its menu.
 		// A removal that failed keeps its Details in view (see WorktreeRow.css).
-		<div className={look.itemClass} data-worktree-path={p.worktree.path} data-tag={p.tag.id} style={tagStyle} onContextMenu={event => onContextMenu(parts, event)}>
+		<div
+			className={look.itemClass}
+			data-worktree-path={p.worktree.path}
+			data-tag={p.tag.id}
+			style={tagStyle}
+			onContextMenu={event => onContextMenu(parts, event)}
+			// Shift-click picks a range, and must not also select the text between the rows.
+			onMouseDown={event => {
+				if (event.shiftKey && p.onPick) event.preventDefault();
+			}}
+		>
 			{rowButton(parts)}
 			{rowMeta(parts)}
 			{syncButtons(parts)}

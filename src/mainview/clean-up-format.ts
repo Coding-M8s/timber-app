@@ -91,12 +91,13 @@ export function groupCleanUpUnavailableReason(repositories: readonly Repository[
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /**
- * Why the preview of a candidate makes it one to skip, or null when it is
- * Ready. Modified or untracked files skip it, and so do commits that were
- * never published or are still to be pushed. Ignored files never do: they
- * are deleted with the folder, as Done does by default.
+ * What removing a candidate would cost, from its preview and the list, or
+ * null when nothing would be lost. A "loss" names files or commits that would
+ * be deleted. An "unknown" is a state in which that cannot be said, so the
+ * worktree is never removed without its own look. Ignored files never count:
+ * they are deleted with the folder, as Done does by default.
  *
- * A deleted upstream does not skip it. That is the usual state after a pull
+ * A deleted upstream is no loss. That is the usual state after a pull
  * request merged and GitHub deleted its branch, and Timber's own `timber
  * done` removes such a worktree as well. Its row says what that means for
  * commits made after the merge (`describeReadyWarning`).
@@ -104,20 +105,31 @@ const counted = (count: number, word: string) => `${count} ${word}${count === 1 
  * What the list says about commits is checked only when the preview is for
  * the commit the list has, since Timber's removal never asks about them.
  */
-export function skipReason(preview: DonePreview, worktree: Pick<Worktree, "sync" | "head">): string | null {
+export function lossOf(preview: DonePreview, worktree: Pick<Worktree, "sync" | "head">): { kind: "loss" | "unknown"; reason: string } | null {
 	const { changes } = preview.worktree;
+	const unknown = (reason: string) => ({ kind: "unknown" as const, reason });
+	const loss = (reason: string) => ({ kind: "loss" as const, reason });
 	// What the list says about commits is only as new as the list. Timber deletes the branch without asking about them.
-	if (preview.worktree.head !== worktree.head) return LIST_OLDER_REASON;
-	if (changes.kind !== "known") return "Timber could not read its files, so it may hold changes.";
+	if (preview.worktree.head !== worktree.head) return unknown(LIST_OLDER_REASON);
+	if (changes.kind !== "known") return unknown("Timber could not read its files, so it may hold changes.");
 	if (filesLost(preview) > 0) {
 		const parts = [changes.modified.length > 0 ? `${counted(changes.modified.length, "modified file")}` : "", changes.untracked.length > 0 ? `${counted(changes.untracked.length, "untracked file")}` : ""].filter(Boolean);
-		return `It has ${parts.join(" and ")}, which would be deleted.`;
+		return loss(`It has ${parts.join(" and ")}, which would be deleted.`);
 	}
 	const { sync } = worktree;
-	if (sync === null) return "Git could not say how its branch stands against its upstream.";
-	if (sync.kind === "unpublished") return "Its branch was never published, so its commits would be deleted.";
-	if (sync.kind === "tracking" && sync.ahead > 0) return `${counted(sync.ahead, "commit")} ${sync.ahead === 1 ? "is" : "are"} not on ${sync.upstream} as of the last fetch, and would be deleted.`;
+	if (sync === null) return unknown("Git could not say how its branch stands against its upstream.");
+	if (sync.kind === "unpublished") return loss("Its branch was never published, so its commits would be deleted.");
+	if (sync.kind === "tracking" && sync.ahead > 0) return loss(`${counted(sync.ahead, "commit")} ${sync.ahead === 1 ? "is" : "are"} not on ${sync.upstream} as of the last fetch, and would be deleted.`);
 	return null;
+}
+
+/**
+ * Why the preview of a candidate makes it one for Clean up merged to skip,
+ * or null when it is Ready: any loss or unknown (`lossOf`), so a worktree
+ * with files or commits that would be lost is left for its own Done dialog.
+ */
+export function skipReason(preview: DonePreview, worktree: Pick<Worktree, "sync" | "head">): string | null {
+	return lossOf(preview, worktree)?.reason ?? null;
 }
 
 /** What a Ready row adds about commits: only for a deleted upstream, the one state that removes without asking. */
@@ -161,9 +173,9 @@ export function describeCleanUpTitle(repository: string): string {
 	return `Clean up merged worktrees in ${repository}`;
 }
 
-/** What a Ready row says will go. Every candidate is on a branch. */
+/** What a Ready row says will go: the folder, and the local branch when it is on one. */
 export function describeReadyEffect(worktree: Worktree): string {
-	return `The folder and the local branch ${worktree.branch ?? worktreeLabel(worktree)} are removed.`;
+	return worktree.branch === null ? `The folder of ${worktreeLabel(worktree)} is removed. It is on no branch.` : `The folder and the local branch ${worktree.branch} are removed.`;
 }
 
 /**

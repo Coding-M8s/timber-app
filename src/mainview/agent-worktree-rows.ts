@@ -35,6 +35,7 @@ export interface AgentListRows {
 export interface ShownAgentRows {
 	top: Worktree[];
 	lists: ReadonlyMap<string, AgentListRows>;
+	/** In the order drawn, each top-level row with its open list after it: Shift-click ranges over it (issue 849). */
 	drawn: ReadonlySet<string>;
 }
 

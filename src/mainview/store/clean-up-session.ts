@@ -1,6 +1,6 @@
 import type { TimberFailure, Worktree } from "../../shared/model";
 import { DEFAULT_DONE_OPTIONS, type DonePreview, type DonePreviewRequest, type DonePreviewResult, previewMatchesOptions } from "../../shared/timber-done";
-import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, describeReadyWarning, skipReason } from "../clean-up-format";
+import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, describeReadyWarning, lossOf } from "../clean-up-format";
 import { DONE_EXPIRED_NOTE } from "../done-format";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
@@ -8,8 +8,12 @@ import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 export type CleanUpRow = { worktree: Worktree } & (
 	/** Timber has been asked for its preview and has not answered yet. */
 	| { kind: "loading" }
-	/** Remove removes it, approving this preview. `warning` is what its row adds about commits. */
-	| { kind: "ready"; id: string; preview: DonePreview; warning: string | null }
+	/**
+	 * Remove removes it, approving this preview. `warning` is what its row
+	 * adds about commits. `loss` says which files or commits would be deleted
+	 * with it, only in a session that `keepsLoss`; null otherwise.
+	 */
+	| { kind: "ready"; id: string; preview: DonePreview; warning: string | null; loss: string | null }
 	/**
 	 * It is left alone, for the reason given. `failure` is Timber's answer
 	 * when the preview failed. Its own Done dialog can still remove it.
@@ -52,6 +56,17 @@ export interface CleanUpSessionDependencies {
 	 * dialog for a group shares that limit among its repositories (issue 690).
 	 */
 	limit?: number;
+	/**
+	 * Whether a worktree whose removal would delete files or commits is Ready,
+	 * with the loss on its row, instead of Skipped: for picked worktrees
+	 * (issue 849), whose one confirm lists each loss. A state in which the
+	 * loss cannot be said is skipped either way. False by default.
+	 */
+	keepsLoss?: boolean;
+	/** The paths whose rows start unticked, such as the agent worktrees nested under picked rows. None by default. */
+	unticked?: readonly string[];
+	/** Why a candidate past the limit is skipped. `OVER_LIMIT_REASON`, of Clean up merged, by default. */
+	overLimitReason?: string;
 	/** How the session waits for a preview to expire. Tests pass their own clock. */
 	schedule?: Schedule;
 	/** The time in Unix milliseconds. */
@@ -88,6 +103,11 @@ export interface CleanUpSession {
 	 * unticked. Ticking forgets every earlier untick.
 	 */
 	tickAll(ticked: boolean): void;
+	/**
+	 * Tick or untick the rows at these paths, whether they are Ready yet or
+	 * not, so one that turns Ready later keeps the choice.
+	 */
+	tickMany(paths: readonly string[], ticked: boolean): void;
 	/**
 	 * Start removing every ticked row that is Ready right now, checked once
 	 * more against the clock and the list. Running sessions never hold a row
@@ -159,10 +179,10 @@ const skipped = (worktree: Worktree, reason: string, failure: TimberFailure | nu
 const GONE_REASON = "It is no longer in the list.";
 
 export function createCleanUpSession(dependencies: CleanUpSessionDependencies): CleanUpSession {
-	const { repository, schedule = scheduleWithTimer, now = Date.now, limit = CLEAN_UP_LIMIT } = dependencies;
+	const { repository, schedule = scheduleWithTimer, now = Date.now, limit = CLEAN_UP_LIMIT, keepsLoss = false } = dependencies;
 	const previewed = dependencies.candidates.slice(0, limit);
-	const over = dependencies.candidates.slice(limit).map(worktree => skipped(worktree, OVER_LIMIT_REASON));
-	let state: CleanUpSessionState = { rows: [...previewed.map((worktree): CleanUpRow => ({ worktree, kind: "loading" })), ...over], unticked: new Set() };
+	const over = dependencies.candidates.slice(limit).map(worktree => skipped(worktree, dependencies.overLimitReason ?? OVER_LIMIT_REASON));
+	let state: CleanUpSessionState = { rows: [...previewed.map((worktree): CleanUpRow => ({ worktree, kind: "loading" })), ...over], unticked: new Set(dependencies.unticked) };
 	const listeners = new Set<() => void>();
 	let ticket = 0;
 	const timers: (() => void)[] = [];
@@ -193,9 +213,15 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 		// A preview for other options than the defaults is not one to approve.
 		if (!previewMatchesOptions(result.preview, DEFAULT_DONE_OPTIONS)) return skipped(worktree, "The preview that arrived is for other options than Timber's defaults with the review kept. It was not used.");
 		if (result.preview.expiresAt <= now()) return skipped(worktree, DONE_EXPIRED_NOTE);
-		const reason = blocked(worktree) ?? skipReason(result.preview, worktree);
-		if (reason !== null) return skipped(worktree, reason);
-		return { worktree, kind: "ready", id: result.id, preview: result.preview, warning: describeReadyWarning(result.preview, worktree) };
+		const reason = blocked(worktree);
+		return reason === null ? readyUnlessLost(worktree, result.id, result.preview) : skipped(worktree, reason);
+	}
+
+	/** Ready with the preview, unless what it would lose skips it: anything lost, or only what cannot be said when the session `keepsLoss`. */
+	function readyUnlessLost(worktree: Worktree, id: string, preview: DonePreview): CleanUpRow {
+		const loss = lossOf(preview, worktree);
+		if (loss !== null && (loss.kind === "unknown" || !keepsLoss)) return skipped(worktree, loss.reason);
+		return { worktree, kind: "ready", id, preview, warning: describeReadyWarning(preview, worktree), loss: loss?.reason ?? null };
 	}
 
 	function expire(path: string, id: string): void {
@@ -254,6 +280,14 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 		},
 		tickAll(ticked) {
 			update(state.rows, ticked ? new Set() : new Set([...state.unticked, ...state.rows.map(row => row.worktree.path)]));
+		},
+		tickMany(paths, ticked) {
+			const unticked = new Set(state.unticked);
+			for (const path of paths) {
+				if (ticked) unticked.delete(path);
+				else unticked.add(path);
+			}
+			update(state.rows, unticked);
 		},
 		remove() {
 			const items: CleanUpItem[] = [];

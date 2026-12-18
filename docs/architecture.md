@@ -999,6 +999,8 @@ review is left to Done and Settings, Repository, Reviews.
   modified or untracked files, a branch never published, commits still to
   push, an upstream state Git could not read, or files Timber could not
   read make a row Skipped, as does a removal that runs or waits.
+  (`skipReason` reads `lossOf`, which tells a "loss", files or commits that
+  would go, from an "unknown", a state in which that cannot be said.)
   So does a preview for another commit than the list has: what the list
   says about commits would then be out of date, and Timber's removal never
   asks about them.
@@ -1088,6 +1090,46 @@ review is left to Done and Settings, Repository, Reviews.
   session stopped and its waiting previews answered without asking
   (`drop`), and the dialog closes once none is left, or at once for a group not known
   or with nothing to clean up.
+
+### Picked worktrees
+
+Snooze, Wake, and Done for several rows of one repository (issue 849). The
+words and rules are pure, in `src/mainview/sidebar-picks.ts`.
+
+- **The picks are the sidebar's.** `Sidebar` keeps them with `useState`, as
+  it keeps the filter, since only it knows which rows are drawn: a store
+  field could act on a row the filter or a folded list hides. `Picks` holds
+  the repository, the picked paths, and the anchor a Shift-click ranges
+  from. `RepositorySection` works out the drawn order (`drawnOrder`, from
+  `ShownAgentRows.drawn` and the arenas' attempts) and the picked rows among
+  it (`pickedInOrder`), so nothing prunes the picks: a row that left the
+  list or the view simply stops counting. An effect clears them whenever
+  another worktree is shown; Escape on the sidebar and a plain click on a
+  row clear them too. Menus stop their keys, so Escape in one only closes it.
+- **The row.** `WorktreeRow` takes `picked`, `onPick`, `onDeleteKey`, and
+  `pickedMenu`, which takes the place of its own menu while it is one of
+  several picked. A modified click picks and focuses the row's button, so
+  the keyboard is on the sidebar for Escape and Delete. Opening the picked
+  menu asks `checkSleepable` for every picked row's running sessions.
+- **Done.** The dialog request is `{ kind: "picked-worktrees", action,
+  repository, paths }`. `PickedWorktreesDialog` makes one
+  `createCleanUpSession` with `keepsLoss`, so a worktree whose `lossOf` is
+  a known loss is Ready with that loss on its row instead of Skipped, while
+  an unknown is still Skipped. The agent worktrees nested under the picked
+  rows (`pickedCandidates`, from `nestedRowsOf`) are candidates too, but
+  start unticked (`unticked`), and the dialog's box ticks or unticks them
+  all with `tickMany`, whether their previews have arrived or not. The
+  primary checkout is never a candidate. Remove hands the ticked rows to
+  `cleanUpMerged` with `picked`, which runs on the same chain as Clean up
+  merged, and whose toast names each worktree not removed
+  (`describePickedEnded`).
+- **Snooze and Wake** run no Timber command. `sleepPicked` in the store
+  snoozes or wakes each worktree in turn; `snoozeWorktree` answers the
+  first reason a session was kept awake, and in a run of several keeps it
+  for the menu instead of the pane, since the toast at the end names it.
+- **No new `Engine` request.** Previews, removals, and sleeping sessions
+  already were. No setting either: whether nested agent worktrees are
+  included is chosen in each confirm.
 
 ### Creating and opening worktrees
 
