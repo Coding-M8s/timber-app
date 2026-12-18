@@ -85,7 +85,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.querySelectorAll(".diff-line.shown").length === 0`, "the mark went after a moment");
 	}, 30_000);
 
-	test("the review folds to one line and the commit box stays in sight in a short window; Send review… is Send… below 300 pixels (issue 757)", async () => {
+	test("the review folds to one line, and the commit box above the files and the review's heading stay in sight in a short window; Send review… is Send… below 300 pixels (issues 757, 908)", async () => {
 		const box = (selector: string) => page.evaluate<{ top: number; bottom: number }>(`(() => { const { top, bottom } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { top, bottom }; })()`);
 		// Eight notes, more than the review's 168 pixels hold, so its list scrolls.
 		await page.evaluate(`(() => {
@@ -100,6 +100,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		expect(await page.evaluate<boolean>(`(() => { const list = document.querySelector(".review-items"); return list.scrollHeight > list.clientHeight && list.clientHeight <= 168; })()`)).toBe(true);
 		const commit = await box(".changes-panel .commit-box");
 		expect(commit.bottom).toBeLessThanOrEqual(520);
+		expect(commit.bottom).toBeLessThanOrEqual((await box(".changes-panel-body")).top + 1);
+		expect((await box(".changes-panel .review-head")).bottom).toBeLessThanOrEqual(520);
 		expect(await page.evaluate<boolean>(`document.scrollingElement.scrollHeight <= window.innerHeight`)).toBe(true);
 		await page.click(".review-fold");
 		await page.until(`document.querySelector(".review-fold").getAttribute("aria-expanded") === "false"`, "the review folded");

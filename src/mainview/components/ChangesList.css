@@ -1,4 +1,4 @@
-/* The side panel's Changes view (ChangesList.tsx): the changed files, and the footer that keeps the commit box below the Review section. */
+/* The side panel's Changes view (ChangesList.tsx): the commit box pinned above the changed files, the files, and the Review section in the footer. */
 .changes-panel-body {
 	display: flex;
 	flex-direction: column;
@@ -462,16 +462,26 @@
 	animation: none;
 }
 
-/* The Changes view's footer: the review gives way first, so the commit box and Commit stay in sight. */
+/*
+ * The commit box above the files scrolls only when the window leaves the
+ * header (40 pixels), the toolbar (82), the files (72), and the Review
+ * heading (36) less than their room, and 2 pixels to spare.
+ */
+.changes-panel .side-panel-pinned {
+	max-height: calc(100% - 232px);
+}
+
+/*
+ * The Changes view's footer, the Review section: it takes at most 60% of the
+ * panel, and in a short window it gives way before the commit box pinned
+ * above the files, down to its heading (34 pixels and two borders), so
+ * Commit stays in sight.
+ */
 .changes-panel .side-panel-footer {
 	display: flex;
 	flex-direction: column;
-	min-height: 0;
+	min-height: 36px;
 	max-height: 60%;
-}
-
-.changes-panel .side-panel-footer .commit-box {
-	flex: none;
 }
 
 /* Below 280 pixels a changed file's folder goes, and stays in its tooltip, so the name has the room. */

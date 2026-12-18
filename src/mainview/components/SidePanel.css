@@ -116,7 +116,20 @@
 	border-bottom: 1px solid var(--line);
 }
 
-/* The only part that scrolls. Positioned, so nothing in it is placed against the page (docs/decision-window-never-scrolls.md). */
+/*
+ * Pinned above the body, under the toolbar, as Changes' commit box. It keeps
+ * its height, and the body and the footer give way; a view caps it with
+ * max-height to keep their smallest, and it scrolls only past that cap.
+ * Positioned, as the body is.
+ */
+.side-panel-pinned {
+	flex: none;
+	min-height: 0;
+	position: relative;
+	overflow-y: auto;
+}
+
+/* The part that scrolls. Positioned, so nothing in it is placed against the page (docs/decision-window-never-scrolls.md). */
 .chops-panel-body {
 	flex: 1 1 auto;
 	min-height: 72px;

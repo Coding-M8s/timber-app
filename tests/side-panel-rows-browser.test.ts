@@ -7,8 +7,9 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * in Changes (Base and Uncommitted, with and without review notes), Chops
  * (Commands and Prompts), and Bots, at the narrowest and the widest panel,
  * on either side and at a short and a tall window, nothing in a row, the
- * header, the toolbar, or the footer lies over its neighbor, the footer's
- * parts never run under each other, a name stays on one line, and text cut
+ * header, the toolbar, the commit box pinned above the files, or the footer
+ * lies over its neighbor, the commit box's and the footer's parts never run
+ * under each other, a name stays on one line, and text cut
  * short ends in an ellipsis. Skipped where no browser is installed.
  */
 
@@ -18,8 +19,8 @@ const LONG_CHOP = "Deploy the preview to staging";
 
 /**
  * What is wrong with the panel's layout, as a list of findings: siblings
- * that overlap, in a row or a bar; parts of the footer that run under each
- * other; a name on more than one line; and text cut short with no ellipsis.
+ * that overlap, in a row or a bar; parts of the pinned commit box or the
+ * footer that run under each other; a name on more than one line; and text cut short with no ellipsis.
  * Boxes are what shows, cut by every ancestor that hides its overflow.
  */
 const PROBLEMS = `(() => {
@@ -45,7 +46,7 @@ const PROBLEMS = `(() => {
 	};
 	const over = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 	const rows = [
-		".side-panel-head", ".side-panel-toolbar", ".side-panel-toolbar > *", ".side-panel-footer", ".side-panel-footer > *",
+		".side-panel-head", ".side-panel-toolbar", ".side-panel-toolbar > *", ".side-panel-pinned", ".side-panel-pinned > *", ".side-panel-footer", ".side-panel-footer > *",
 		".review-head", ".review-panel", ".review-body", ".review-bar", ".commit-box", ".commit-box > *", ".commit-actions",
 		".change-file", ".chops-panel-row", ".chops-panel-main", ".chop-item-head", ".bots-row", ".bots-row-head", ".bots-slack", ".bots-actions",
 	];
@@ -56,10 +57,10 @@ const PROBLEMS = `(() => {
 			if (over(a, b)) found.push(name(row) + ": " + name(one) + " over " + name(other));
 		}
 	}
-	// The footer's parts, however deep, never run under each other.
-	const parts = [...panel.querySelectorAll(".side-panel-footer :is(.review-head, .review-body, .review-hint, .review-item, .review-bar, .commit-top, .commit-message, .commit-actions, .commit-from-base button)")].map(part => [part, drawn(part)]).filter(([, box]) => box !== null);
+	// The parts of the commit box above the files and of the footer, however deep, never run under each other.
+	const parts = [...panel.querySelectorAll(":is(.side-panel-pinned, .side-panel-footer) :is(.review-head, .review-body, .review-hint, .review-item, .review-bar, .commit-top, .commit-message, .commit-actions, .commit-from-base button)")].map(part => [part, drawn(part)]).filter(([, box]) => box !== null);
 	for (const [index, [one, a]] of parts.entries()) for (const [other, b] of parts.slice(index + 1)) {
-		if (!one.contains(other) && !other.contains(one) && over(a, b)) found.push("footer: " + name(one) + " over " + name(other));
+		if (!one.contains(other) && !other.contains(one) && over(a, b)) found.push("pinned or footer: " + name(one) + " over " + name(other));
 	}
 	// A name keeps one line: it ends in an ellipsis rather than breaking.
 	for (const element of panel.querySelectorAll(".chop-item-name, .bots-row-name")) {
@@ -129,7 +130,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 	}
 
 	for (const compared of ["base", "uncommitted"] as const) {
-		test(`Changes in ${compared === "base" ? "Base" : "Uncommitted"}, with no notes and then with notes: the footer's hint, heading, and commit box never run under each other`, async () => {
+		test(`Changes in ${compared === "base" ? "Base" : "Uncommitted"}, with no notes and then with notes: the commit box above the files and the footer's hint and heading never run under each other`, async () => {
 			await page.evaluate(`${STORE}.showSidePanel("changes")`);
 			await page.until(`document.querySelector(".change-file") !== null`, "the changed files were listed");
 			const show = async () => {
