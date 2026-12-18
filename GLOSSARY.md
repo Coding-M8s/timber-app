@@ -168,7 +168,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   is snoozed: its sessions stay asleep until Wake. The person, the idle
   timer, or a death puts a session to sleep: an agent whose session host went
   away, or that was killed alone, sleeps in its conversation (issue 953,
-  `SessionsLost`). src/shared/sleep.ts, src/bun/session-sleep.ts.
+  `SessionsLost`). A worktree's sleeping chips are held while Timber moves
+  its folder, as when an arena's winner takes the arena's name: a reload
+  keeps held chips until they move to the new worktree or are dropped.
+  `holdChips` in src/mainview/store/terminal-sessions.ts.
+  src/shared/sleep.ts, src/bun/session-sleep.ts.
 - **Test control channel.** The desktop test's way into the running app:
   an HTTP server on a Unix socket that answers what the window shows, runs
   one of a fixed list of clicks in it, types into a session, and quits. Only

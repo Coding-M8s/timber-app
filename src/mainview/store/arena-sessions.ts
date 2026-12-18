@@ -12,15 +12,16 @@ import { wantTerminalFocus } from "../terminal-focus";
 import { latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
 import { repositoryReads, spacedAsks } from "./repository-reads";
-import { type AppState, type SavedChip, isBeingRemoved, sessionsOf, withWorktreeMoved } from "./state";
-import { moveLayout } from "../tiling/layout-state";
+import { type AppState, isBeingRemoved, sessionsOf } from "./state";
+import type { HeldChips } from "./terminal-sessions";
 
 /*
  * Arena sessions (see docs/architecture.md, "The arena sessions module"):
  * reading each repository's arenas, creating one and starting its attempts'
- * agents, and keeping one attempt, with the winner's sessions asleep while
- * Timber moves its folder. The store composes it (see ./store.ts) and keeps
- * one-line members over it.
+ * agents, and keeping one attempt, with the winner's sessions asleep and
+ * its chips held (`holdChips` in ./terminal-sessions.ts) while Timber moves
+ * its folder. The store composes it (see ./store.ts) and keeps one-line
+ * members over it.
  */
 
 /**
@@ -35,11 +36,11 @@ const ARENA_READ_SPACING_MS = 15_000;
 export type NewArenaOutcome = NewArenaResult & { agentsStart: boolean };
 
 /** What the module asks of the engine. */
-export type ArenaSessionsEngine = Pick<Engine, "listArenas" | "newArena" | "pickArena" | "readTimberSettings" | "sleepSessions" | "moveSavedSessions">;
+export type ArenaSessionsEngine = Pick<Engine, "listArenas" | "newArena" | "pickArena" | "readTimberSettings" | "sleepSessions">;
 
 /** The parts of the app's state the module reads. */
 export type ArenaSessionsState = Pick<AppState,
-	"arenas" | "repositories" | "timber" | "selection" | "main" | "terminals" | "removals" | "savedChips" | "settledChips" | "shownSessions" | "snoozed">;
+	"arenas" | "repositories" | "timber" | "main" | "terminals" | "removals">;
 
 /** An arena attempt's agent to start in its worktree, as the dashboard and the sidebar ask. */
 export interface AttemptAgentRequest {
@@ -72,9 +73,8 @@ export interface ArenaSessionsHost {
 	closeTerminal(id: string): Promise<void>;
 	/** Wait for the turn of terminal starts in the request's worktree, as `openTerminal` takes it. */
 	terminalTurn(request: OpenTerminalRequest): Promise<void>;
-	/** Start the worktree's sleeping chips again. */
-	wakeWorktree(worktreeId: string): Promise<void>;
-	dropSleepingChips(matches: (chip: SavedChip) => boolean): void;
+	/** Hold the worktree's sleeping chips while Timber moves its folder, so a reload keeps them, until the handle moves or drops them. */
+	holdChips(worktreeId: string): HeldChips;
 	/** Keep whether a repository's agent starts by itself, as last read, or forget it (undefined) when the read failed. */
 	keepAgentStarts(repository: string, starts: boolean | undefined): void;
 }
@@ -107,9 +107,6 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		});
 	});
 	const request = spacedAsks(host.schedule, ARENA_READ_SPACING_MS, path => state().arenas[path]?.state !== "unsupported", path => void refresh(path));
-
-	/** Worktrees whose sleeping chips are on their way to the winner's new folder (issue 530): a reload meanwhile keeps them. */
-	const movingChips = new Set<string>();
 
 	function worktreeAt(repositoryPath: string, path: string): Worktree | null {
 		return state().repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.path === path) ?? null;
@@ -203,31 +200,17 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		}
 		// What ended has nothing to bring back: its chip goes, so every chip left sleeps.
 		for (const session of sessions) if (session.state.kind !== "running") await host.closeTerminal(session.id);
-		movingChips.add(worktree.id);
 		return null;
 	}
 
 	/**
-	 * After the pick: the winner's sleeping chips start again where Timber's list now says it is, in its new folder
-	 * once it took the arena's name, else where it was. A winner the list lost has nowhere to start them.
+	 * After the pick: the winner's held chips go where Timber's list now says it is, its new folder once it took the
+	 * arena's name, else where it was, and start again there. A winner the list lost has nowhere to start them.
 	 */
-	async function wakeWinner(pick: PickArenaRequest, result: PickArenaResult, before: Worktree, selected: boolean): Promise<void> {
+	async function releaseWinner(pick: PickArenaRequest, result: PickArenaResult, before: Worktree, held: HeldChips): Promise<void> {
 		const after = winnerWorktree(pick, result, before.id);
-		if (after === null) {
-			movingChips.delete(before.id);
-			host.dropSleepingChips(chip => chip.worktree === before.id);
-			return;
-		}
-		if (after.id !== before.id) {
-			await engine.moveSavedSessions(before.id, after.id).catch(() => false);
-			// Its pane layout goes along too (issue 840).
-			moveLayout(before.id, after.id);
-			host.update(withWorktreeMoved(state(), before.id, after.id, after.path));
-			if (selected) host.select(after.id);
-		}
-		// Only now: a reload while the saved sessions moved must not drop the chips still under the old worktree.
-		movingChips.delete(before.id);
-		await host.wakeWorktree(after.id);
+		if (after === null) held.drop();
+		else await held.moveTo(after);
 	}
 
 	/** Where Timber's list says the winner is, else where the pick said it went, as when the arenas could not be read again, else the worktree it was. */
@@ -253,10 +236,11 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 
 	async function pickArena(pick: PickArenaRequest): Promise<PickArenaResult> {
 		const winner = pick.takeName === true ? attemptWorktree(pick.repository, pick.arena, pick.winner) : null;
-		const selected = winner !== null && state().selection?.worktree === winner.id;
+		let held: HeldChips | null = null;
 		if (winner !== null) {
 			const refused = await sleepWinner(winner, pick.winner);
 			if (refused !== null) return { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${refused} Nothing was run.`, output: null } };
+			held = host.holdChips(winner.id);
 		}
 		let result: PickArenaResult;
 		try {
@@ -265,7 +249,7 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 			result = { outcome: "failed", ran: true, pick: null, failure: notHeardFailure("how timber arena pick ended", error) };
 		}
 		await Promise.all([host.reloadOne(pick.repository), refresh(pick.repository)]);
-		if (winner !== null) await wakeWinner(pick, result, winner, selected);
+		if (winner !== null && held !== null) await releaseWinner(pick, result, winner, held);
 		showWinnerAfterDashboard(pick, result);
 		return result;
 	}
@@ -309,10 +293,6 @@ export function createArenaSessions(host: ArenaSessionsHost) {
 		forget(): void {
 			asks.replaced();
 			if (Object.keys(state().arenas).length > 0) host.update({ arenas: {} });
-		},
-		/** Whether the worktree's sleeping chips are on their way to the winner's new folder, so a reload keeps them. */
-		isMoving(worktreeId: string): boolean {
-			return movingChips.has(worktreeId);
 		},
 	};
 }

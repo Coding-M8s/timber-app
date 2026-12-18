@@ -1628,8 +1628,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/*
 	 * Terminal sessions (see ./terminal-sessions.ts): starting them in their
 	 * worktree's turn, setup, sleeping chips, and the sessions of the last run.
-	 * Made first, so `update` can use it; the host reaches the store's own steps,
-	 * and the arena sessions further down, only when called.
+	 * Made first, so `update` can use it; the host reaches the store's own steps
+	 * only when called. The arena sessions further down hold a winner's chips
+	 * through it while Timber moves its folder (`holdChips`).
 	 */
 	/** Each worktree's pane layout, kept with the saved sessions (issue 840). */
 	const paneSaves = createPaneSaves({ engine, state: () => state, schedule });
@@ -1645,7 +1646,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		showWorkspace: () => update({ tab: "workspace" }),
 		listedReported: (repository, reported) => listedReported(repository, reported),
 		keepAgentStarts: (repository, starts) => keepAgentStarts(repository, starts),
-		isMoving: worktreeId => arenaSessions.isMoving(worktreeId),
 		restoreDocs: jobs => restoredDocs(jobs, state, newDocId),
 		readRestoredFiles: ids => void fileViewer.readKept(ids, id => update(closedDoc(id))),
 	});
@@ -1653,7 +1653,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openTerminal, openTerminalInTurn, terminalTurn, startSessionsIn, readSetupWait, settleSetupEnding,
 		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
 		restoreOnce, sessionsSlept, savedSessionsHandedOver,
-		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips,
+		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree,
 	} = terminalSessions;
 
 	function attend(): void {
@@ -2448,8 +2448,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openTerminal: request => openTerminal(request),
 		closeTerminal: id => closeTerminal(id),
 		terminalTurn: request => terminalTurn(request),
-		wakeWorktree: worktreeId => wakeWorktree(worktreeId).then(() => {}),
-		dropSleepingChips: matches => dropSleepingChips(matches),
+		holdChips: worktreeId => terminalSessions.holdChips(worktreeId),
 		keepAgentStarts: (repository, starts) => keepAgentStarts(repository, starts),
 	});
 

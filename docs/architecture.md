@@ -6013,11 +6013,13 @@ run from `src/bun/arenas.ts`.
   the dialog says which and why), and the main process runs the pick only
   when none of its sessions still runs in the winner and the help lists the
   option. After the pick the list and the arenas are read again, and the
-  winner's sleeping chips start again where Timber's list now says it is:
-  `moveSavedSessions` and `withWorktreeMoved` take them, the chosen chip,
-  the snooze, and the selection from the old worktree id to the new one,
-  and `wakeWorktree` starts them in the new folder. A reload meanwhile does
-  not drop them (`movingChips`); when the arenas cannot be read again, the
+  winner's sleeping chips start again where Timber's list now says it is.
+  From the sleep until then they are held (`holdChips` in the terminal
+  sessions module), so a reload meanwhile does not drop them; the handle's
+  `moveTo` takes them, the chosen chip, the snooze, the pane layout, and the
+  selection from the old worktree id to the new one (`moveSavedSessions`,
+  `moveLayout`, `withWorktreeMoved`), and `wakeWorktree` starts them in the
+  new folder. When the arenas cannot be read again, the
   record's `rename.toPath` says where it went. When the name was taken, the
   rename was not done (the dialog adds Timber's `renameReason`), or the pick
   did not run, they start where they were. A winner whose branch is now the
@@ -8344,11 +8346,11 @@ creating one and starting its attempts' agents, and keeping one attempt.
 The store composes it (`createArenaSessions`) and keeps its members
 (`newArena`, `pickArena`, `startAttemptAgent`, `showArena`) as one-line
 layers over it. The host gives it a `Pick` of the engine (`listArenas`,
-`newArena`, `pickArena`, `readTimberSettings`, `sleepSessions`,
-`moveSavedSessions`), a `Pick` of the state, what is on screen
-(`onScreen`), and the store's own steps it needs (`select`, `reloadOne`,
-`tagCreated`, `openTerminal`, `closeTerminal`, `terminalTurn`,
-`wakeWorktree`, `dropSleepingChips`, `keepAgentStarts`, and the like). The
+`newArena`, `pickArena`, `readTimberSettings`, `sleepSessions`), a `Pick`
+of the state, what is on screen (`onScreen`), and the store's own steps it
+needs (`select`, `reloadOne`, `tagCreated`, `openTerminal`,
+`closeTerminal`, `terminalTurn`, `keepAgentStarts`, and the like), with the
+terminal sessions module's `holdChips`. The
 host calls them late, as the store defines some of them after the module.
 The arena presets, tools, models, and inspect reads have no rules of
 their own and stay one-line passes in the store.
@@ -8369,14 +8371,17 @@ their own and stay one-line passes in the store.
   turn in the background, passing over one started by hand meanwhile.
 - **Keep.** `pickArena` puts the winner's sessions to sleep before a pick
   that gives it the arena's name, runs nothing when one cannot sleep, and
-  wakes them where Timber's list then says the winner is. While they move,
-  `isMoving(worktree)` is true, so `endOrphanTerminals` keeps
-  their sleeping chips through a reload.
+  holds the winner's chips (`holdChips`) from the sleep until both lists
+  are read again. It only decides where the winner went: the handle's
+  `moveTo` with the worktree Timber's list then has, or `drop` when the
+  list lost it. The handle does the rest (see "The terminal sessions
+  module").
 - **Tests.** `tests/arena-sessions.test.ts` drives it with a fake engine,
-  plain state, and host functions that record their calls, with no store
-  and no component: agents started in turn and skipped, a pick while a
-  session cannot sleep, the winner counted as moving through the pick and
-  the move of its saved sessions, and an answer from a replaced Timber.
+  plain state, and host functions that change that state as the store
+  would, with no store and no component: agents started in turn and
+  skipped, a pick while a session cannot sleep, where the winner's held
+  chips go and that they stay held through the reload after the pick, and
+  an answer from a replaced Timber.
   `tests/repository-reads.test.ts` covers the reads it rests on.
   `tests/arenas-view.test.tsx` keeps the store-level wiring: a create and a
   pick end to end on the mock engine, and the reads on start, after a
@@ -10068,8 +10073,21 @@ the engine (the terminal requests, `sleepable`, `sleepSessions`,
 `setSnoozed`, the saved-session requests, and `readTimberSettings`), a
 `Pick` of the state, what is on screen (`onScreen`), and the store's own
 steps it needs (`update`, `track`, `showToast`, `select`, `showWorkspace`,
-`listedReported`, `keepAgentStarts`), with the arena sessions module's
-`isMoving`. The host calls them late, so the two modules can use each other.
+`listedReported`, `keepAgentStarts`). The host calls them late. The arena
+sessions module uses it through `holdChips`; it never calls the arena
+sessions module.
+
+- **Held chips.** `holdChips(worktree)` holds a worktree's sleeping chips
+  while Timber moves its folder (issue 530, issue 1042), and returns a
+  handle: `endOrphanTerminals` keeps held chips and their pane layout
+  through a reload. `moveTo(after)` moves the engine's saved sessions
+  (`moveSavedSessions`), the pane layout (`moveLayout`), and the chips,
+  chosen chip, snooze, and selection (`withWorktreeMoved`), selects the new
+  worktree if the old one was selected when held, releases the hold, and
+  wakes the chips there; to the same worktree it only releases and wakes.
+  `drop()` releases the hold and drops the chips and the pane layout.
+  `tests/terminal-sessions.test.ts` tests a reload during a move, also
+  while the saved sessions move.
 
 - **Starts in turn.** `openTerminal` drops a second ask while one is being
   answered in the same worktree (by `terminalKey`, through the

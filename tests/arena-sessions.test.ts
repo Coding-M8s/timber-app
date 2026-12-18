@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import type { OnScreen } from "../src/mainview/on-screen";
 import { type ArenaSessionsHost, type ArenaSessionsState, createArenaSessions } from "../src/mainview/store/arena-sessions";
-import { type AppState, type SavedChip, initialState } from "../src/mainview/store/state";
+import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ArenaCreation, ArenaList, ArenaPick, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "../src/shared/arenas";
 import type { Repository, Worktree } from "../src/shared/model";
 import type { SleepOutcome, SleepRequest } from "../src/shared/sleep";
@@ -81,7 +81,7 @@ function setup() {
 	const clock = manualClock();
 	// Timber's settings come from the mock engine, which the test can set or break.
 	const settings = createMockEngine();
-	const state: ArenaSessionsState & Pick<AppState, "tab"> = {
+	const state: ArenaSessionsState & Pick<AppState, "tab" | "selection"> = {
 		...initialState,
 		timber: { known: true, status: { state: "ready", source: "bundled", path: "/usr/bin/timber", version: "0.5.0" } },
 		repositories: [repository([ONE, TWO])],
@@ -93,14 +93,12 @@ function setup() {
 	const opened: OpenTerminalRequest[] = [];
 	const toasts: { text: string; problem: boolean }[] = [];
 	const sleeps: SleepRequest[] = [];
-	const moves: [string, string][] = [];
-	const woken: string[] = [];
+	/** The winners whose chips were held, and how each hold ended: still held, moved to a worktree, or dropped. */
+	const holds: { worktree: string; ended: "held" | "dropped" | { to: string; path: string } }[] = [];
 	const closed: string[] = [];
 	const tagged: { paths: readonly string[]; tag: string | undefined }[] = [];
 	const agentStarts: (boolean | undefined)[] = [];
-	const dropped: SavedChip[] = [];
-	// Called while the saved sessions move, and while a repository reloads, so a test can look at the module then.
-	const duringMove: { look: () => void } = { look: () => undefined };
+	// Called while a repository reloads, so a test can look at the module then.
 	const duringReload: { look: () => void } = { look: () => undefined };
 	let sessionCount = 0;
 	let screen: OnScreen = { kind: "none" };
@@ -113,9 +111,7 @@ function setup() {
 		sleep: (request: SleepRequest) => Promise<SleepOutcome[]>;
 		listArenas: () => Promise<ArenaList>;
 		openTerminal: (request: OpenTerminalRequest) => Promise<string | null>;
-		moveSavedSessions: () => Promise<boolean>;
 	} = {
-		moveSavedSessions: async () => true,
 		newArena: async () => ({ outcome: "created", arena: creation(BOTH) }),
 		pickArena: async () => picked(),
 		// Every session sleeps; what it saved is the engine's, which the module never reads.
@@ -135,21 +131,18 @@ function setup() {
 			pickArena: request => (calls.push(`pickArena ${request.winner}`), answers.pickArena()),
 			readTimberSettings: request => settings.readTimberSettings(request),
 			sleepSessions: request => (sleeps.push(request), answers.sleep(request)),
-			moveSavedSessions: (from, to) => (moves.push([from, to]), calls.push("moveSavedSessions"), duringMove.look(), answers.moveSavedSessions()),
 		},
 		state: () => state,
 		onScreen: () => screen,
 		update: patch => Object.assign(state, patch),
 		schedule: clock.schedule,
 		select: worktreeId => {
-			calls.push(`select ${worktreeId}`);
 			state.selection = { repository: REPO, worktree: worktreeId };
 			state.main = null;
 		},
 		showWorkspace: () => (state.tab = "workspace"),
 		showToast: (text, problem = false) => void toasts.push({ text, problem }),
 		reloadOne: async () => {
-			calls.push("reloadOne");
 			duringReload.look();
 			state.repositories = next.repositories;
 		},
@@ -162,19 +155,20 @@ function setup() {
 		terminalTurn: async () => {
 			if (turn !== null) await turn;
 		},
-		wakeWorktree: async worktreeId => {
-			calls.push(`wake ${worktreeId}`);
-			woken.push(worktreeId);
-		},
-		dropSleepingChips: matches => {
-			dropped.push(...state.savedChips.filter(matches));
-			state.savedChips = state.savedChips.filter(chip => !matches(chip));
+		// What the hold does with the chips has tests of its own (tests/terminal-sessions.test.ts): here only how it ends.
+		holdChips: worktreeId => {
+			const hold: (typeof holds)[number] = { worktree: worktreeId, ended: "held" };
+			holds.push(hold);
+			return {
+				moveTo: async after => void (hold.ended = { to: after.id, path: after.path }),
+				drop: () => void (hold.ended = "dropped"),
+			};
 		},
 		keepAgentStarts: (_, starts) => void agentStarts.push(starts),
 	};
 	const arenas = createArenaSessions(host);
 	return {
-		arenas, state, next, clock, duringMove, duringReload, settings, calls, opened, toasts, sleeps, moves, woken, closed, tagged, agentStarts, dropped, answers,
+		arenas, state, next, clock, duringReload, settings, calls, opened, toasts, sleeps, holds, closed, tagged, agentStarts, answers,
 		holdTurns() {
 			const held = gate();
 			turn = held.promise;
@@ -198,7 +192,9 @@ describe("creating an arena", () => {
 		await settle();
 		expect(result).toMatchObject({ outcome: "created", agentsStart: true });
 		expect(t.tagged).toEqual([{ paths: [ONE, TWO, MANUAL], tag: "work" }]);
-		expect(t.calls.slice(0, 4)).toEqual(["newArena demo", "reloadOne", `listArenas ${REPO}`, `select id:${ONE}`]);
+		expect(t.state.repositories).toBe(t.next.repositories);
+		expect(t.calls.filter(call => call.startsWith("listArenas"))).toEqual([`listArenas ${REPO}`]);
+		expect(t.state.selection?.worktree).toBe(`id:${ONE}`);
 		expect(t.state.tab).toBe("workspace");
 		// A manual attempt has no agent.
 		expect(t.opened).toEqual([
@@ -217,7 +213,9 @@ describe("creating an arena", () => {
 		await settle();
 		expect(result).toMatchObject({ outcome: "failed", agentsStart: false });
 		expect(t.tagged).toEqual([{ paths: [ONE], tag: undefined }]);
-		expect(t.calls).toEqual(["newArena demo", "reloadOne", `listArenas ${REPO}`]);
+		expect(t.state.repositories).toBe(t.next.repositories);
+		expect(t.calls.filter(call => call.startsWith("listArenas"))).toEqual([`listArenas ${REPO}`]);
+		expect(t.state.selection).toBeNull();
 		expect(t.opened).toEqual([]);
 	});
 
@@ -346,20 +344,21 @@ describe("starting an attempt's agent by hand", () => {
 });
 
 describe("keeping an attempt", () => {
-	test("without the arena's name, nothing sleeps or moves: Timber picks, and both lists are read again", async () => {
+	test("without the arena's name, nothing sleeps or is held: Timber picks, and both lists are read again", async () => {
 		const t = setup();
 		t.state.terminals = [session("a", ONE)];
+		t.next.repositories = [repository([ONE])];
 		const result = await t.arenas.pickArena({ repository: REPO, arena: "demo", winner: "codex-1" });
 		expect(result.outcome).toBe("picked");
 		expect(t.sleeps).toEqual([]);
-		expect(t.calls).toEqual(["pickArena codex-1", "reloadOne", `listArenas ${REPO}`]);
-		expect(t.woken).toEqual([]);
+		expect(t.holds).toEqual([]);
+		expect(t.state.repositories).toBe(t.next.repositories);
+		expect(t.calls.filter(call => call.startsWith("listArenas"))).toEqual([`listArenas ${REPO}`]);
 	});
 
-	test("with the arena's name, the winner's sessions sleep, the ended ones close, and they wake in the new folder with the selection", async () => {
+	test("with the arena's name, the winner's sessions sleep, the ended ones close, and its chips move to the new folder", async () => {
 		const t = setup();
 		t.state.terminals = [session("agent", ONE), session("shell", ONE, { kind: "terminal" }), session("ended", ONE, { kind: "terminal", state: { kind: "exited", exitCode: 0, signal: null } }), session("other", TWO)];
-		t.state.selection = { repository: REPO, worktree: `id:${ONE}` };
 		t.answers.pickArena = async () => {
 			t.next.repositories = [repository([RENAMED])];
 			t.next.arenas = listOf([{ label: "codex-1", path: RENAMED }]);
@@ -370,13 +369,10 @@ describe("keeping an attempt", () => {
 		// Only the winner's running sessions sleep, all at once, its attempt's agent included.
 		expect(t.sleeps).toEqual([{ sessions: ["agent", "shell"], snooze: `id:${ONE}`, attempts: true }]);
 		expect(t.closed).toEqual(["ended"]);
-		expect(t.moves).toEqual([[`id:${ONE}`, `id:${RENAMED}`]]);
-		expect(t.calls).toEqual(["pickArena codex-1", "reloadOne", `listArenas ${REPO}`, "moveSavedSessions", `select id:${RENAMED}`, `wake id:${RENAMED}`]);
-		expect(t.state.selection?.worktree).toBe(`id:${RENAMED}`);
-		expect(t.arenas.isMoving(`id:${ONE}`)).toBe(false);
+		expect(t.holds).toEqual([{ worktree: `id:${ONE}`, ended: { to: `id:${RENAMED}`, path: RENAMED } }]);
 	});
 
-	test("a pick while a session cannot sleep runs nothing, moves nothing, and says which session and why", async () => {
+	test("a pick while a session cannot sleep runs nothing, holds nothing, and says which session and why", async () => {
 		const t = setup();
 		t.state.terminals = [session("agent", ONE), session("ended", ONE, { state: { kind: "exited", exitCode: 0, signal: null } })];
 		t.answers.sleep = async request => request.sessions.map(id => ({ id, outcome: "kept", reason: "A program runs in it that Timber could not bring back." }));
@@ -387,7 +383,7 @@ describe("keeping an attempt", () => {
 		});
 		expect(t.calls).toEqual([]);
 		expect(t.closed).toEqual([]);
-		expect(t.arenas.isMoving(`id:${ONE}`)).toBe(false);
+		expect(t.holds).toEqual([]);
 	});
 
 	test("a sleep the engine did not answer refuses the pick the same way", async () => {
@@ -399,50 +395,30 @@ describe("keeping an attempt", () => {
 		const result = await t.arenas.pickArena(TAKE_NAME);
 		expect(result).toMatchObject({ outcome: "failed", ran: false, failure: { diagnostic: expect.stringContaining("agent (The app did not hear whether it slept: the bridge closed)") } });
 		expect(t.calls).toEqual([]);
+		expect(t.holds).toEqual([]);
 	});
 
-	test("a reload while the winner moves keeps its chips: it counts as moving from the sleep until its saved sessions moved", async () => {
+	test("the winner's chips stay held from the sleep until both lists are read again", async () => {
 		const t = setup();
 		t.state.terminals = [session("agent", ONE)];
-		const seen: [string, boolean][] = [];
-		const look = (when: string) => seen.push([when, t.arenas.isMoving(`id:${ONE}`)]);
+		const seen: [string, string][] = [];
+		const look = (when: string) => seen.push([when, JSON.stringify(t.holds.map(hold => hold.ended))]);
 		const pick = gate<PickArenaResult>();
 		t.answers.pickArena = () => pick.promise;
 		const done = t.arenas.pickArena(TAKE_NAME);
 		await settle();
 		look("during the pick");
-		// The reload after the pick, where the store's endOrphanTerminals asks before it drops a chip, and the move of the saved sessions.
 		t.duringReload.look = () => look("during the reload");
-		t.duringMove.look = () => look("during the move");
 		t.next.repositories = [repository([RENAMED])];
 		t.next.arenas = listOf([{ label: "codex-1", path: RENAMED }]);
 		pick.open(picked({ fromBranch: "arena/demo/codex-1", toBranch: "demo", fromPath: ONE, toPath: RENAMED }));
 		await done;
 		look("after");
-		expect(seen).toEqual([["during the pick", true], ["during the reload", true], ["during the move", true], ["after", false]]);
-		expect(t.woken).toEqual([`id:${RENAMED}`]);
-		// The winner was not selected, so the selection stays where it was.
-		expect(t.state.selection).toBeNull();
-		expect(t.calls.filter(call => call.startsWith("select"))).toEqual([]);
+		const moved = JSON.stringify([{ to: `id:${RENAMED}`, path: RENAMED }]);
+		expect(seen).toEqual([["during the pick", '["held"]'], ["during the reload", '["held"]'], ["after", moved]]);
 	});
 
-	test("saved sessions that could not be moved still wake in the new folder", async () => {
-		const t = setup();
-		t.state.terminals = [session("agent", ONE)];
-		t.answers.moveSavedSessions = async () => {
-			throw new Error("the bridge closed");
-		};
-		t.answers.pickArena = async () => {
-			t.next.repositories = [repository([RENAMED])];
-			t.next.arenas = listOf([{ label: "codex-1", path: RENAMED }]);
-			return picked({ fromBranch: "arena/demo/codex-1", toBranch: "demo", fromPath: ONE, toPath: RENAMED });
-		};
-		await t.arenas.pickArena(TAKE_NAME);
-		expect(t.woken).toEqual([`id:${RENAMED}`]);
-		expect(t.arenas.isMoving(`id:${ONE}`)).toBe(false);
-	});
-
-	test("when the arenas cannot be read again, the winner wakes in the folder the pick named", async () => {
+	test("when the arenas cannot be read again, the winner's chips move to the folder the pick named", async () => {
 		const t = setup();
 		t.state.terminals = [session("agent", ONE)];
 		t.answers.pickArena = async () => {
@@ -451,36 +427,28 @@ describe("keeping an attempt", () => {
 			return picked({ fromBranch: "arena/demo/codex-1", toBranch: "demo", fromPath: ONE, toPath: RENAMED });
 		};
 		await t.arenas.pickArena(TAKE_NAME);
-		expect(t.moves).toEqual([[`id:${ONE}`, `id:${RENAMED}`]]);
-		expect(t.woken).toEqual([`id:${RENAMED}`]);
+		expect(t.holds).toEqual([{ worktree: `id:${ONE}`, ended: { to: `id:${RENAMED}`, path: RENAMED } }]);
 	});
 
-	test("a pick Timber refused wakes the winner where it was, with nothing moved", async () => {
+	test("a pick Timber refused moves the winner's chips nowhere: they start where they were", async () => {
 		const t = setup();
 		t.state.terminals = [session("agent", ONE)];
 		t.answers.pickArena = async () => ({ outcome: "failed", ran: true, pick: null, failure: { command: "timber arena pick", diagnostic: "Branch demo already exists.", output: null } });
 		const result = await t.arenas.pickArena(TAKE_NAME);
 		expect(result.outcome).toBe("failed");
-		expect(t.moves).toEqual([]);
-		expect(t.woken).toEqual([`id:${ONE}`]);
-		expect(t.arenas.isMoving(`id:${ONE}`)).toBe(false);
+		expect(t.holds).toEqual([{ worktree: `id:${ONE}`, ended: { to: `id:${ONE}`, path: ONE } }]);
 	});
 
-	test("a winner the list lost has nowhere to wake: its sleeping chips go", async () => {
+	test("a winner the list lost has nowhere to go: its held chips are dropped", async () => {
 		const t = setup();
 		t.state.terminals = [session("agent", ONE)];
-		const chip = { id: "saved-1", repository: REPO, worktree: `id:${ONE}`, path: ONE, index: 0 } as SavedChip;
-		const other = { ...chip, id: "saved-2", worktree: `id:${TWO}`, path: TWO };
-		t.state.savedChips = [chip, other];
 		t.answers.pickArena = async () => {
 			t.next.repositories = [repository([])];
 			t.next.arenas = { state: "listed", arenas: [] };
 			return picked();
 		};
 		await t.arenas.pickArena(TAKE_NAME);
-		expect(t.woken).toEqual([]);
-		expect(t.dropped).toEqual([chip]);
-		expect(t.arenas.isMoving(`id:${ONE}`)).toBe(false);
+		expect(t.holds).toEqual([{ worktree: `id:${ONE}`, ended: "dropped" }]);
 	});
 
 	test("from the arena's dashboard, a pick that left it no header shows the winner, and a failed one puts the dashboard away", async () => {
