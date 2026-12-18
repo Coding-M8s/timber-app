@@ -7113,7 +7113,7 @@ Comparing against a backup is a later step.
   (`fillUnchanged`), a read that could not check the file judges none, and
   a gap that holds a noted line shows by itself, so its reference can mark
   it. Send review and Copy review read each noted file again the same way
-  (`readJudgedDiff` in the store), so a note on an unchanged line is not
+  (`checkNotes` in src/mainview/store/changes-view.ts), so a note on an unchanged line is not
   sent as outdated.
 - **Unified and Split.** The Unified | Split switch (`DiffLayoutSwitch`),
   in the diff tab's own header, sets `diffLayout` in the saved layout (`chooseDiffLayout`), so the
@@ -7192,10 +7192,10 @@ Comparing against a backup is a later step.
   `reloadMerged`, the merged reload without an operation, where the person's
   own reloads (`reloadOne`) track `reload-repository`. Reloads still merge in
   one place, so they stay in order. A reload that runs while a
-  `reload-repository` or `reload-all` is tracked puts its repository in
-  `loudFollow`, and the next `readChanges` for it takes it out. A read asked
-  with `follows` is not tracked (`readsQuietly` in `state.ts`) only when
-  nothing is in `loudFollow`, the view already lists this worktree, and it
+  `reload-repository` or `reload-all` is tracked marks its repository
+  (`askedFor` in `changes-view.ts`), and the next read of its changes takes
+  the mark. A read asked with `follows` is not tracked (`readsQuietly` in
+  `state.ts`) only when its repository has no mark, the view already lists this worktree, and it
   shows the comparison chosen. So Refresh, a switch of "Compare with", the
   first read, and the reads after a stage, unstage, commit, or discard still
   show a spinner, and the watch's own reads do not. A background read that
@@ -7210,15 +7210,23 @@ Comparing against a backup is a later step.
 
 ### The Changes view module
 
-`src/mainview/store/changes-view.ts` owns the order between the Changes
-view's reads and writes. The store composes it (`createChangesView`) and
-keeps its members (`readChanges`, `writeIndex`, `discardFiles`,
-`commitStaged`) as thin layers over it; `ChangesList.tsx` only draws.
+`src/mainview/store/changes-view.ts` owns the Changes view's reads and
+writes, and the order between them, and is the only writer of `changes`.
+Its interface is `read(repository, worktree, { follows })`, `readAfresh`
+(another comparison or a new base), `selectFile` (a file and its diff, or
+none), `checkNotes` (a noted file's diff read again for Send review),
+`askedFor`, `writeIndex`, `discardFiles`, `commitStaged`, and
+`takeKeyboard`. A read also writes what follows from the list it got: the
+worktree's diff tabs, its viewed marks, and its notes marked outdated. The
+store composes it (`createChangesView`), keeps `readChanges` and the
+writes as one-line calls into it, and keeps the choice of diff tab and
+pane (`selectChangedFile`, `closeDiff`, `readSeenDiff`);
+`ChangesList.tsx` only draws.
 
-- **The latest read wins.** `startListRead(worktree)` and `startDiffRead()`
-  hand out tickets of a latest read (`src/mainview/store/latest-read.ts`);
-  an answer that comes after a newer read started, or once the view shows
-  another worktree, is dropped.
+- **The latest read wins.** Each read of the list and of a diff takes a
+  ticket of a latest read (`src/mainview/store/latest-read.ts`); an answer
+  that comes after a newer read started, or once the view shows another
+  worktree, is dropped.
 - **A write settles at the first read of the list that began after it
   ended**, whichever asked for it: the write's own, the watcher's, or a
   Refresh. That read's `settle` gives the paths the write moved, so a diff
@@ -7238,10 +7246,12 @@ keeps its members (`readChanges`, `writeIndex`, `discardFiles`,
   engine call, then mark what moved for the next read and read the list
   again. A commit reads the list only while its worktree shows, and the
   repository with it.
-- **Tests.** `tests/changes-view.test.ts` drives it with a fake engine and
-  plain state, with no component: reads that start during a write, the
-  write's own read replaced by the watcher's, failed reads, the filter,
-  worktree switches, and the command sent against the one shown.
+- **Tests.** `tests/changes-view.test.ts` drives it with a fake engine,
+  whose `readFileChanges`, `readFileDiff`, and writes answer when a test
+  lets them, and plain state, with no store or component: older answers
+  of the list and of a diff, reads that start during a write, the write's
+  own read replaced by the watcher's, failed reads, quiet reads, the
+  filter, worktree switches, and the command sent against the one shown.
   `tests/stage-files.test.tsx` checks every rendered Stage, Unstage, and
   Mark resolved button sends the command its tooltip shows.
 

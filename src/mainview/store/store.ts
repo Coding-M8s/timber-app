@@ -55,9 +55,9 @@ import type { ReviewSeen } from "../../shared/review-rounds";
 import { type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
 import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
-import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
+import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShownViews } from "../../shared/side-panel-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -77,7 +77,7 @@ import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
 import { type KeptSessionsPlan, type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type StopKeptResult, type TerminalChange, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, pasteProblem } from "../../shared/terminal";
-import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
+import { type ReviewNote, buildReviewMessage, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
 	REVIEW_COPIED, describeReviewAgentStarted, describeReviewNotPasted, describeReviewSent, noNewReviewAgent, reviewAlreadyWaiting,
@@ -120,7 +120,7 @@ import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { isOpenAlready, movesOpenFiles, newFileView, reopened } from "./open-file";
 import { type BackStep, type DefinitionAnswer, type DefinitionRequest, createEditorJumps } from "./editor-jumps";
 import type { FileJump, JumpPlace } from "../jump-history";
-import { changesAfterRead, diffTabsAfterRead, emptyChanges, keptList, readChangedNothing, sameJson, unlistedDropped } from "./changes-read";
+import { unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
 import { createReviewTabs } from "./review-tabs";
 import { type CommitGraphStore, createCommitGraph } from "./commit-graph";
@@ -137,8 +137,7 @@ import { createPaneSaves } from "./pane-saves";
 import { restoredDocs } from "./doc-restore";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
-import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
-import { type WorktreeFileResult, normalCompletePath } from "../../shared/worktree-files";
+import { normalCompletePath } from "../../shared/worktree-files";
 import type { WorktreeFileCreateResult } from "../../shared/new-file";
 import { fillUnchanged } from "../diff-unchanged";
 import { filterFiles, listedOrder, steppedFile } from "../changes-format";
@@ -153,7 +152,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { unsavedReview, unsavedReviewCount } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
+	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
@@ -2308,7 +2307,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			reload.show();
 			const shownBefore = state.repositories;
 			// A refresh of everything is the person's: the reads of the changes that follow show it.
-			for (const repository of repositories) loudFollow.add(repository.path);
+			for (const repository of repositories) changesView.askedFor(repository.path);
 			const selectedBefore = selectedId();
 			update({
 				repositories,
@@ -2539,12 +2538,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	/**
-	 * Repositories reloaded because the person asked (their own reload, or Refresh), whose next read of the
-	 * changes is part of that refresh and shows it. A reload the file watch started leaves no mark.
-	 */
-	const loudFollow = new Set<string>();
-
 	/** One reload of a repository, untracked: `reloadOne` shows it as an operation, the file watch does not. Overlapping calls merge, so reloads stay in order. */
 	const reloadMerged = mergeOverlapping<string>(async path => {
 		const reload = reloads.begin(path);
@@ -2558,7 +2551,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!state.repositories.some(current => current.path === path)) return;
 			reload.show();
 			const shownBefore = state.repositories;
-			if (state.operations.some(operation => operation.kind === "reload-all" || (operation.kind === "reload-repository" && operation.repository === path))) loudFollow.add(path);
+			if (state.operations.some(operation => operation.kind === "reload-all" || (operation.kind === "reload-repository" && operation.repository === path))) changesView.askedFor(path);
 			const selectedBefore = selectedId();
 			const repositories = state.repositories.map(current => current.path === path ? withPendingWorktrees(keepLastGood(current, repository)) : current);
 			update({
@@ -2891,11 +2884,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	const unheard = (what: string, error: unknown) => notHeard(`back about ${what}`, error);
-	/*
-	 * The Changes view's latest reads, its writes, and the order between them (see
-	 * ./changes-view.ts): the latest read of the changed files, and of a diff,
-	 * wins, and a write settles at the first read of the list after it.
-	 */
 	// The Review tab's reads, decisions, and syncs (see ./review-tabs.ts).
 	const reviewTabs = createReviewTabs({
 		engine,
@@ -2921,11 +2909,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		showToast: (text, problem) => showToast(text, problem),
 	});
 	const reviewComments = createReviewComments({ engine, state: () => state, update: patch => update(patch), worktreeOf, unheard });
+	/*
+	 * The Changes view's reads, its writes, and the order between them (see
+	 * ./changes-view.ts): the latest read of the changed files, and of a diff,
+	 * wins, and a write settles at the first read of the list after it. It is
+	 * the only writer of `changes`; the store keeps the choice of diff tab.
+	 */
 	const changesView = createChangesView({
 		engine,
 		state: () => state,
 		update: patch => update(patch),
-		readAgain: (repository, worktreeId) => readChanges(repository, worktreeId),
+		track: (operation, task) => track(operation, task),
+		visibleTabs: visiblePaneTabs,
+		closedDocs: ids => closedDocsIn(state, ids),
 		unheard,
 	});
 	/*
@@ -2946,55 +2942,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		unheard,
 	});
-
-	/**
-	 * A file's diff read again, with its lines on disk where they are its new
-	 * side (see ../diff-unchanged.ts), and the diff its notes are judged
-	 * against: filled with the unchanged lines, so a note on one is not
-	 * outdated, or null when the file should have been read and could not
-	 * be checked, so nothing is judged until the next read. `listed` is the
-	 * file's comparison as listed, when the window has it: without it, only
-	 * a file whose diff compares with the disk is read.
-	 */
-	async function readJudgedDiff(repository: string, worktreePath: string, comparison: Comparison, file: FileChangeTarget, listed: readonly FileChange[] | null): Promise<JudgedDiff> {
-		const mayRead = mayReadUnchanged(file, listed);
-		const readText = async (): Promise<WorktreeFileResult | null> => {
-			try {
-				return await engine.readWorktreeFile({ repository, worktree: worktreePath, path: file.path });
-			} catch {
-				return null;
-			}
-		};
-		const readChangesOf = async (): Promise<FileDiffResult> => {
-			return engine.readFileDiff({ repository, worktree: worktreePath, compare: comparison, file });
-		};
-		const [answer, read] = await Promise.all([readChangesOf(), mayRead ? readText() : Promise.resolve(null)]);
-		return judgeDiff(answer, read, mayRead, listed);
-	}
-
-	async function readDiff(view: ChangesView, file: FileChangeTarget, worktreePath: string): Promise<void> {
-		const current = changesView.startDiffRead();
-		const comparison = view.compared ?? "uncommitted";
-		let read!: Awaited<ReturnType<typeof readJudgedDiff>>;
-		await track({ kind: "read-diff", worktree: view.worktree }, async () => {
-			read = await readJudgedDiff(view.repository, worktreePath, comparison, file, view.files);
-		});
-		const { answer, unchanged, judged } = read;
-		if (judged !== null && view.compared !== null) markNotes(view.worktree, view.compared, file, judged);
-		const now = state.changes;
-		if (!current() || now?.worktree !== view.worktree || now.selected === null || !sameFileChange(now.selected, file)) return;
-		// The same diff again leaves the view as it is, so the diff pane is not drawn again.
-		if (sameJson(now.diff, answer) && sameJson(now.unchanged, unchanged)) return;
-		update({ changes: { ...now, diff: answer, unchanged } });
-	}
-
-	/** Mark the notes on a file outdated when its diff, read again, no longer has their lines as they were. */
-	function markNotes(worktreeId: string, comparison: Comparison, file: FileChangeTarget, diff: FileDiff): void {
-		const notes = state.reviews[worktreeId];
-		if (!notes) return;
-		const marked = markOutdated(notes, comparison, file, diff);
-		if (marked !== notes) update({ reviews: { ...state.reviews, [worktreeId]: marked } });
-	}
 
 	/**
 	 * The notes each new agent started with a review was given, by session,
@@ -3286,12 +3233,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (found) {
 			// Each noted file is read again, so a line that changed since is marked before the preview shows.
 			// A note on an unchanged line is judged against the diff with those lines filled in, as in a diff tab. Not heard: the note stays as it was.
-			const view = state.changes;
-			await Promise.all(notedFiles(notes).map(async ({ comparison, file }) => {
-				const listed = view?.worktree === worktreeId && view.compared === comparison ? view.files : null;
-				const { judged } = await readJudgedDiff(found.repository, found.worktree.path, comparison, file, listed);
-				if (judged !== null) markNotes(worktreeId, comparison, file, judged);
-			}));
+			await Promise.all(notedFiles(notes).map(({ comparison, file }) => changesView.checkNotes(found.repository, worktreeId, comparison, file)));
 		}
 		const now = state.reviews[worktreeId];
 		return now && now.length > 0 ? buildReviewMessage(now) : null;
@@ -3327,52 +3269,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.path === worktreePath) ?? null;
 	}
 
-	async function readChanges(repositoryPath: string, worktreeId: string, options: ReadChangesOptions = {}): Promise<void> {
-		const worktree = worktreeOf(repositoryPath, worktreeId);
-		if (!worktree) return;
-		// A write settles at the first read of the list that starts after it ended, whichever asked for it (see ./changes-view.ts).
-		const read = changesView.startListRead(worktreeId);
-		// Whether the person asked for what this read follows (see `loudFollow`); read before the view is touched.
-		const asked = loudFollow.delete(repositoryPath);
-		const quiet = options.follows === true && readsQuietly(state.changes, worktreeId, asked);
-		if (state.changes?.worktree !== worktreeId || state.changes.repository !== repositoryPath) {
-			update({ changes: emptyChanges(repositoryPath, worktreeId) });
-		}
-		// A read the file watch started draws nothing: it is not an operation, so no spinner, dim, or announcement.
-		const answer = await readChangedFiles(repositoryPath, worktreeId, worktree.path, quiet);
-		const view = state.changes;
-		if (!read.current() || view?.worktree !== worktreeId) return;
-		if (answer.outcome !== "read") {
-			update({ changes: { ...view, problem: answer.message } });
-			return;
-		}
-		// Only one diff tab's diff is read: nothing is read for a file no tab shows.
-		const open = readDiffTab(worktreeId, view);
-		const { moved, settledWrites } = read.settle(answer.files);
-		const after = changesAfterRead(view, answer, open, moved, settledWrites);
-		const { selected } = after;
-		const next = keptList(view, after.next);
-		// A viewed file whose diff changed since, or that left the list, is no longer viewed.
-		const viewed = keptViewed(worktreeId, answer.compared, answer.files);
-		if (viewed !== state.viewed) update({ viewed });
-		// Each diff tab follows its file to its new entry; one whose file is no longer changed has nothing to show, and closes.
-		const tabs = diffTabsAfterRead(state.diffs, worktreeId, answer.files, moved);
-		const closing = closedDocsIn(state, tabs.closed);
-		// The same answer leaves the view as it was, so an open dialog and the rows are not drawn again.
-		if (tabs.diffs !== undefined || !readChangedNothing(view, next)) update({ ...closing, ...(tabs.diffs !== undefined ? { diffs: tabs.diffs } : {}), changes: next });
-		if (selected) await readDiff(next, selected, worktree.path);
-	}
-
-	/** Ask the engine for the changed files of a worktree, in the comparison chosen for it. */
-	async function readChangedFiles(repositoryPath: string, worktreeId: string, worktreePath: string, quiet: boolean): Promise<FileChangesResult> {
-		const compare = chosenComparison(state.layout, worktreeId);
-		let answer!: FileChangesResult;
-		const ask = async () => {
-			answer = await engine.readFileChanges({ repository: repositoryPath, worktree: worktreePath, compare });
-		};
-		if (quiet) await ask();
-		else await track({ kind: "read-changes", worktree: worktreeId }, ask);
-		return answer;
+	/** Through the Changes view (see ./changes-view.ts). */
+	function readChanges(repositoryPath: string, worktreeId: string, options: ReadChangesOptions = {}): Promise<void> {
+		return changesView.read(repositoryPath, worktreeId, options);
 	}
 
 	const portReads = latestReads<string>();
@@ -4006,20 +3905,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void engine.stopGenerating(id).catch(() => {});
 	}
 
-	/**
-	 * The diff tab whose diff a list read reads: the one of the file read
-	 * already while it is in sight, else the one that shows, else one shown
-	 * in a pane, else the one of the file read already.
-	 */
-	function readDiffTab(worktreeId: string, view: ChangesView): DiffTab | undefined {
-		const tabs = Object.values(state.diffs).filter(tab => tab.worktree === worktreeId);
-		const selected = view.selected;
-		const visible = [state.shownDocs[worktreeId], ...visiblePaneTabs(worktreeId)];
-		const reading = selected === null ? undefined : tabs.find(tab => sameFileChange(tab.file, selected));
-		if (reading && visible.includes(reading.id)) return reading;
-		return visible.flatMap(id => tabs.filter(tab => tab.id === id))[0] ?? reading;
-	}
-
 	/** Another file chosen while a note was coming into view: it is not brought into view later. */
 	function letNoteGoUnlessIn(worktreeId: string, file: FileChangeTarget): void {
 		const inView = state.noteInView;
@@ -4053,14 +3938,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!worktree) return;
 		const selected = { area: file.area, path: file.path, previousPath: file.previousPath };
 		letNoteGoUnlessIn(view.worktree, selected);
-		const tab = diffTabShowing(view.worktree, selected, sticky, into);
-		if (view.selected && sameFileChange(view.selected, selected) && view.diff !== null) {
-			update(tab);
-			return;
-		}
-		const next: ChangesView = { ...view, selected, diff: null, unchanged: null };
-		update({ ...tab, changes: next });
-		await readDiff(next, selected, worktree.path);
+		await changesView.selectFile(selected, diffTabShowing(view.worktree, selected, sticky, into));
 	}
 
 	/** The files of `changes` as the list shows them, in its order, through the worktree's filter. */
@@ -4077,16 +3955,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (next === null) return null;
 		await selectChangedFile(next, false, shown?.id);
 		return next;
-	}
-
-	/** The viewed files of a worktree after its list in `comparison` was read again: those whose version changed, or that left the list, go. */
-	function keptViewed(worktreeId: string, comparison: Comparison, files: readonly FileChange[]): AppState["viewed"] {
-		const marked = state.viewed[worktreeId];
-		if (!marked) return state.viewed;
-		const prefix = `${comparison}\0`;
-		const listed = new Map(files.map(file => [viewedKey(comparison, file), file.version]));
-		const kept = Object.fromEntries(Object.entries(marked).filter(([key, version]) => !key.startsWith(prefix) || listed.get(key) === version));
-		return Object.keys(kept).length === Object.keys(marked).length ? state.viewed : { ...state.viewed, [worktreeId]: kept };
 	}
 
 	async function toggleViewed(file: FileChange): Promise<FileChange | null> {
@@ -4108,10 +3976,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** What closing every diff tab of a worktree changes, as another comparison is read: their diffs are of the old list. */
 	function closedDiffs(worktreeId: string): Partial<AppState> {
-		const ids = Object.values(state.diffs).filter(tab => tab.worktree === worktreeId).map(tab => tab.id);
-		const closing = closedDocsIn(state, ids);
-		const changes = state.changes?.worktree === worktreeId ? { ...state.changes, selected: null, diff: null, unchanged: null } : state.changes;
-		return { ...closing, changes };
+		return closedDocsIn(state, Object.values(state.diffs).filter(tab => tab.worktree === worktreeId).map(tab => tab.id));
 	}
 
 	function closeDiff(id: string): void {
@@ -4120,7 +3985,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const patch = closedDoc(id);
 		// The diff read is of this tab's file: no other tab shows it.
 		const reading = state.changes?.worktree === tab.worktree && state.changes.selected !== null && sameFileChange(state.changes.selected, tab.file);
-		update(reading ? { ...patch, changes: { ...state.changes!, selected: null, diff: null, unchanged: null } } : patch);
+		// Dropping the selection updates at once, before the lines below read the tabs.
+		void (reading ? changesView.selectFile(null, patch) : update(patch));
 		// A diff tab that shows now reads its own diff, or one in sight in another pane does.
 		const shown = state.diffs[state.shownDocs[tab.worktree] ?? ""];
 		if (shown && state.changes?.worktree === tab.worktree) void selectChangedFile(shown.file);
@@ -4139,13 +4005,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const tabs = Object.values(state.diffs).filter(tab => tab.worktree === view.worktree && seen.includes(tab.id));
 		const selected = view.selected;
 		if (tabs.length === 0 || (selected !== null && tabs.some(tab => sameFileChange(tab.file, selected)))) return;
-		const worktree = worktreeOf(view.repository, view.worktree);
 		const file = view.files.find(candidate => sameFileChange(candidate, tabs[0]!.file));
-		if (!worktree || !file) return;
-		const target = { area: file.area, path: file.path, previousPath: file.previousPath };
-		const next: ChangesView = { ...view, selected: target, diff: null, unchanged: null };
-		update({ changes: next });
-		void readDiff(next, target, worktree.path);
+		if (file) void changesView.selectFile(file);
 	}
 
 	function chooseDiffLayout(diffLayout: DiffLayout): void {
@@ -4167,8 +4028,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (view.compared === compare) return;
 		// The list of the other comparison is a different list: read it afresh, so nothing of the old one shows under the new header.
 		// A diff tab shows a file of the old list, so it closes.
-		update({ ...closedDiffs(view.worktree), changes: { ...view, files: null, more: false, compared: null, problem: null, selected: null, diff: null, unchanged: null } });
-		await readChanges(view.repository, view.worktree);
+		await changesView.readAfresh(view.repository, view.worktree, closedDiffs(view.worktree));
 	}
 
 	const editorSettings = () => update({ dialog: { kind: "settings", section: "editor" } });
@@ -5437,11 +5297,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void saveLayout("layout");
 		}
 		// A new base is a different list: read it afresh, so nothing of the old one shows under the new header.
-		const view = state.changes;
-		if (view?.worktree === worktree.id && view.repository === request.repository) {
-			update({ changes: { ...view, files: null, more: false, compared: null, problem: null, selected: null, diff: null, unchanged: null } });
-			await readChanges(request.repository, worktree.id);
-		}
+		await changesView.readAfresh(request.repository, worktree.id);
 		return result;
 	}
 

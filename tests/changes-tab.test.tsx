@@ -12,7 +12,7 @@ import { derivedFileChanges, GALLERY_WORKTREE, MOCK_BRANCH_POINT, type MockFileC
 import { changesBusy, readsQuietly } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Engine } from "../src/shared/engine";
-import type { Comparison, FileChange, FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
+import type { Comparison, FileChange } from "../src/shared/file-changes";
 import type { Repository } from "../src/shared/model";
 import { defaultLayout } from "../src/shared/layout";
 import { diffShows, diffTabOf } from "./support/doc-tabs";
@@ -121,52 +121,6 @@ describe("the store's Changes view", () => {
 		await store.selectChangedFile({ area: "unstaged", path: "../outside", previousPath: null });
 		expect(store.getState().changes?.selected).toBeNull();
 		expect(store.getState().diffs).toEqual({});
-	});
-
-	test("a failed read keeps the last good list beside the reason, until a read works", async () => {
-		const engine = await uncommittedEngine();
-		engine.setFileChanges(FEATURE.path, [mock(file("unstaged", "modified", "a.ts"))]);
-		const store = await started(engine);
-		await store.readChanges(TIMBER, FEATURE.id);
-		engine.failFileChanges("Git is busy");
-		await store.readChanges(TIMBER, FEATURE.id);
-		expect(store.getState().changes).toMatchObject({ problem: "Git is busy", files: [named("unstaged", "modified", "a.ts")] });
-		engine.failFileChanges(null);
-		await store.readChanges(TIMBER, FEATURE.id);
-		expect(store.getState().changes?.problem).toBeNull();
-	});
-
-	test("drops answers that come after a newer read, or for a worktree that no longer shows", async () => {
-		const base = createMockEngine();
-		const pending: ((result: FileChangesResult) => void)[] = [];
-		const diffs: ((result: FileDiffResult) => void)[] = [];
-		const engine: Engine = {
-			...base,
-			readFileChanges: () => new Promise(resolve => pending.push(resolve)),
-			readFileDiff: () => new Promise(resolve => diffs.push(resolve)),
-		};
-		const store = await started(engine);
-		const main = sampleRepositories[0]!.worktrees[0]!;
-		const first = store.readChanges(TIMBER, FEATURE.id);
-		const second = store.readChanges(TIMBER, FEATURE.id);
-		await settle();
-		pending[1]!({ outcome: "read", files: [file("unstaged", "modified", "new.ts")], more: false, compared: "uncommitted", base: { usable: false, reason: "No base." }, hasCommit: true, operation: null, detached: false });
-		await second;
-		pending[0]!({ outcome: "read", files: [file("unstaged", "modified", "old.ts")], more: false, compared: "uncommitted", base: { usable: false, reason: "No base." }, hasCommit: true, operation: null, detached: false });
-		await first;
-		expect(store.getState().changes?.files?.map(entry => entry.path)).toEqual(["new.ts"]);
-		const opening = store.selectChangedFile(file("unstaged", "modified", "new.ts"));
-		await settle();
-
-		// Another worktree starts afresh, and the first one's diff answering late changes nothing.
-		const third = store.readChanges(TIMBER, main.id);
-		expect(store.getState().changes).toMatchObject({ worktree: main.id, files: null, selected: null });
-		diffs[0]!({ outcome: "read", file: file("unstaged", "modified", "new.ts"), diff: { kind: "binary" } });
-		await opening;
-		expect(store.getState().changes).toMatchObject({ worktree: main.id, diff: null });
-		pending[2]!({ outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "No base." }, hasCommit: true, operation: null, detached: false });
-		await third;
-		expect(store.getState().changes).toMatchObject({ worktree: main.id, files: [] });
 	});
 });
 

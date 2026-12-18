@@ -1,11 +1,16 @@
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitResult } from "../../shared/commit-staged";
 import { type DiscardPlan, type DiscardResult, discardCommand, discardPaths, fileDiscardable } from "../../shared/discard-files";
 import type { Engine } from "../../shared/engine";
-import { type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
+import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, sameFileChange } from "../../shared/file-changes";
 import { type GitCommand, type IndexAction, type IndexWriteResult, canWriteIndex, describeGitCommand, indexCommand } from "../../shared/index-writes";
+import { chosenComparison } from "../../shared/layout";
+import { markOutdated } from "../../shared/review";
+import type { WorktreeFileResult } from "../../shared/worktree-files";
 import { filterFiles, listedOrder } from "../changes-format";
+import { changesAfterRead, diffTabsAfterRead, emptyChanges, keptList, readChangedNothing, sameJson } from "./changes-read";
+import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
 import { latestRead } from "./latest-read";
-import { type AppState, type ChangesView, writesWait } from "./state";
+import { type AppState, type ChangesView, type DiffTab, type Operation, type ReadChangesOptions, readsQuietly, viewedKey, writesWait } from "./state";
 
 /*
  * The Changes view's reads and writes, and the order between them: the
@@ -14,26 +19,33 @@ import { type AppState, type ChangesView, writesWait } from "./state";
  * moves a diff tab to the file's new entry and tells the list where the
  * keyboard goes; and every write runs, then reads the list again, through
  * one path. The command a button's tooltip shows and the command a write
- * sends come from the same functions here. The store composes it (see
- * ./store.ts); ../components/ChangesList.tsx only draws.
+ * sends come from the same functions here. It is the only writer of
+ * `changes`; a read also writes what follows from the list it got: the
+ * worktree's diff tabs, its viewed marks, and its notes marked outdated.
+ * The store composes it (see ./store.ts) and keeps the choice of diff tab
+ * and pane; ../components/ChangesList.tsx only draws.
  */
 
 /** What the module asks of the engine. */
-export type ChangesEngine = Pick<Engine, "stageFiles" | "unstageFiles" | "discardFiles" | "commitStaged">;
+export type ChangesEngine = Pick<Engine, "readFileChanges" | "readFileDiff" | "readWorktreeFile" | "stageFiles" | "unstageFiles" | "discardFiles" | "commitStaged">;
 
 /** What the store gives the module. */
 export interface ChangesHost {
 	engine: ChangesEngine;
-	state(): Pick<AppState, "changes" | "commitRuns" | "changeFilters" | "repositories">;
+	state(): Pick<AppState, "changes" | "commitRuns" | "changeFilters" | "repositories" | "layout" | "diffs" | "shownDocs" | "viewed" | "reviews">;
 	update(patch: Partial<AppState>): void;
-	/** Read the list of a worktree again, as the store's `readChanges` does. */
-	readAgain(repository: string, worktreeId: string): Promise<void>;
+	/** Run `task` as `operation`, so the window shows it is busy. */
+	track(operation: Operation, task: () => Promise<void>): Promise<void>;
+	/** The tabs of a worktree in sight in a pane. */
+	visibleTabs(worktreeId: string): readonly string[];
+	/** What closing these tabs changes. */
+	closedDocs(ids: readonly string[]): Partial<AppState>;
 	/** What to say when the engine did not answer about `what`. */
 	unheard(what: string, error: unknown): string;
 }
 
 /** A read of the list that started: whether it is still the one to show, and what a good answer settles. */
-export interface ListRead {
+interface ListRead {
 	/** Whether no newer read of the list started since, and the view still shows the worktree. */
 	current(): boolean;
 	/**
@@ -119,6 +131,11 @@ export function createChangesView(host: ChangesHost) {
 	let settledWrites = 0;
 	// The file the keyboard goes to, once the read after a write settled, until the list takes it.
 	let keyboard: { worktree: string; file: FileChangeTarget } | null = null;
+	/**
+	 * Repositories reloaded because the person asked (their own reload, or Refresh), whose next read of the
+	 * changes is part of that refresh and shows it. A reload the file watch started leaves no mark.
+	 */
+	const loudFollow = new Set<string>();
 
 	/** The files of `view` as the list shows them: in its order, through the worktree's filter. */
 	function shownOrder(worktree: string, files: readonly FileChange[]): FileChange[] {
@@ -160,10 +177,196 @@ export function createChangesView(host: ChangesHost) {
 		};
 	}
 
-	/** Start a read of a diff: the returned check is true while no newer one started. */
-	function startDiffRead(): () => boolean {
-		const read = diffReads.begin();
-		return () => read.latest();
+	/**
+	 * A file's diff read again, with its lines on disk where they are its new
+	 * side (see ../diff-unchanged.ts), and the diff its notes are judged
+	 * against: filled with the unchanged lines, so a note on one is not
+	 * outdated, or null when the file should have been read and could not
+	 * be checked, so nothing is judged until the next read. `listed` is the
+	 * file's comparison as listed, when the window has it: without it, only
+	 * a file whose diff compares with the disk is read.
+	 */
+	async function readJudgedDiff(repository: string, worktree: string, comparison: Comparison, file: FileChangeTarget, listed: readonly FileChange[] | null): Promise<JudgedDiff> {
+		const mayRead = mayReadUnchanged(file, listed);
+		const readText = async (): Promise<WorktreeFileResult | null> => {
+			try {
+				return await host.engine.readWorktreeFile({ repository, worktree, path: file.path });
+			} catch {
+				return null;
+			}
+		};
+		const [answer, read] = await Promise.all([host.engine.readFileDiff({ repository, worktree, compare: comparison, file }), mayRead ? readText() : Promise.resolve(null)]);
+		return judgeDiff(answer, read, mayRead, listed);
+	}
+
+	/** Mark the notes on a file outdated when its diff, read again, no longer has their lines as they were. */
+	function markNotes(worktreeId: string, comparison: Comparison, file: FileChangeTarget, diff: FileDiff): void {
+		const { reviews } = host.state();
+		const notes = reviews[worktreeId];
+		if (!notes) return;
+		const marked = markOutdated(notes, comparison, file, diff);
+		if (marked !== notes) host.update({ reviews: { ...reviews, [worktreeId]: marked } });
+	}
+
+	/** The view while it shows `worktreeId` with `file` selected, else null. */
+	function selecting(worktreeId: string, file: FileChangeTarget): ChangesView | null {
+		const now = host.state().changes;
+		return now?.worktree === worktreeId && now.selected !== null && sameFileChange(now.selected, file) ? now : null;
+	}
+
+	/** Read the diff of `file`, selected in `view`: its notes are judged whatever came since, and it shows only while it is still the latest and selected. */
+	async function readDiff(view: ChangesView, file: FileChangeTarget, path: string): Promise<void> {
+		const ticket = diffReads.begin();
+		const comparison = view.compared ?? "uncommitted";
+		let read!: JudgedDiff;
+		await host.track({ kind: "read-diff", worktree: view.worktree }, async () => {
+			read = await readJudgedDiff(view.repository, path, comparison, file, view.files);
+		});
+		const { answer, unchanged, judged } = read;
+		if (judged !== null && view.compared !== null) markNotes(view.worktree, view.compared, file, judged);
+		const now = selecting(view.worktree, file);
+		if (!ticket.latest() || now === null) return;
+		// The same diff again leaves the view as it is, so the diff pane is not drawn again.
+		if (sameJson(now.diff, answer) && sameJson(now.unchanged, unchanged)) return;
+		host.update({ changes: { ...now, diff: answer, unchanged } });
+	}
+
+	/**
+	 * The diff tab whose diff a list read reads: the one of the file read
+	 * already while it is in sight, else the one that shows, else one shown
+	 * in a pane, else the one of the file read already.
+	 */
+	function readDiffTab(worktreeId: string, view: ChangesView): DiffTab | undefined {
+		const { diffs, shownDocs } = host.state();
+		const tabs = Object.values(diffs).filter(tab => tab.worktree === worktreeId);
+		const selected = view.selected;
+		const visible = [shownDocs[worktreeId], ...host.visibleTabs(worktreeId)];
+		const reading = selected === null ? undefined : tabs.find(tab => sameFileChange(tab.file, selected));
+		if (reading && visible.includes(reading.id)) return reading;
+		return visible.flatMap(id => tabs.filter(tab => tab.id === id))[0] ?? reading;
+	}
+
+	/** The viewed files of a worktree after its list in `comparison` was read again: those whose version changed, or that left the list, go. */
+	function keptViewed(worktreeId: string, comparison: Comparison, files: readonly FileChange[]): AppState["viewed"] {
+		const { viewed } = host.state();
+		const marked = viewed[worktreeId];
+		if (!marked) return viewed;
+		const prefix = `${comparison}\0`;
+		const listed = new Map(files.map(file => [viewedKey(comparison, file), file.version]));
+		const kept = Object.fromEntries(Object.entries(marked).filter(([key, version]) => !key.startsWith(prefix) || listed.get(key) === version));
+		return Object.keys(kept).length === Object.keys(marked).length ? viewed : { ...viewed, [worktreeId]: kept };
+	}
+
+	/** Ask the engine for the changed files of a worktree, in the comparison chosen for it. A quiet read is not an operation, so it draws nothing. */
+	async function askList(repository: string, worktreeId: string, path: string, quiet: boolean): Promise<FileChangesResult> {
+		const compare = chosenComparison(host.state().layout, worktreeId);
+		let answer!: FileChangesResult;
+		const ask = async () => {
+			answer = await host.engine.readFileChanges({ repository, worktree: path, compare });
+		};
+		if (quiet) await ask();
+		else await host.track({ kind: "read-changes", worktree: worktreeId }, ask);
+		return answer;
+	}
+
+	/** Show a good answer of a current read: it settles, the diff tabs follow their files, and viewed marks of changed files go. The view shown and the file whose diff to read come back. */
+	function showList(view: ChangesView, answer: Extract<FileChangesResult, { outcome: "read" }>, read: ListRead): { next: ChangesView; selected: FileChangeTarget | null } {
+		const worktreeId = view.worktree;
+		// Only one diff tab's diff is read: nothing is read for a file no tab shows.
+		const open = readDiffTab(worktreeId, view);
+		const { moved, settledWrites: settled } = read.settle(answer.files);
+		const after = changesAfterRead(view, answer, open, moved, settled);
+		const next = keptList(view, after.next);
+		// A viewed file whose diff changed since, or that left the list, is no longer viewed.
+		const viewed = keptViewed(worktreeId, answer.compared, answer.files);
+		if (viewed !== host.state().viewed) host.update({ viewed });
+		// Each diff tab follows its file to its new entry; one whose file is no longer changed has nothing to show, and closes.
+		const tabs = diffTabsAfterRead(host.state().diffs, worktreeId, answer.files, moved);
+		const closing = host.closedDocs(tabs.closed);
+		// The same answer leaves the view as it was, so an open dialog and the rows are not drawn again.
+		if (tabs.diffs !== undefined || !readChangedNothing(view, next)) host.update({ ...closing, ...(tabs.diffs !== undefined ? { diffs: tabs.diffs } : {}), changes: next });
+		return { next, selected: after.selected };
+	}
+
+	/** Begin a read of the list: its ticket, whether it draws nothing, and the view started afresh for another worktree. */
+	function beginRead(repository: string, worktreeId: string, options: ReadChangesOptions): { ticket: ListRead; quiet: boolean } {
+		// A write settles at the first read of the list that starts after it ended, whichever asked for it.
+		const ticket = startListRead(worktreeId);
+		// Whether the person asked for what this read follows (see `askedFor`); read before the view is touched.
+		const asked = loudFollow.delete(repository);
+		const before = host.state().changes;
+		const quiet = options.follows === true && readsQuietly(before, worktreeId, asked);
+		if (before?.worktree !== worktreeId || before.repository !== repository) host.update({ changes: emptyChanges(repository, worktreeId) });
+		return { ticket, quiet };
+	}
+
+	/**
+	 * Read the changed files of a worktree into `changes`, then the diff of
+	 * its diff tab's file. Another worktree starts the view afresh. A read
+	 * that follows a reload the file watch started draws nothing (see
+	 * `readsQuietly`). The latest read wins; a failed one keeps the last
+	 * good list beside its reason, and settles nothing.
+	 */
+	async function read(repository: string, worktreeId: string, options: ReadChangesOptions = {}): Promise<void> {
+		const path = worktreePath(repository, worktreeId);
+		if (path === null) return;
+		const { ticket, quiet } = beginRead(repository, worktreeId, options);
+		const answer = await askList(repository, worktreeId, path, quiet);
+		const view = host.state().changes;
+		if (!ticket.current() || view?.worktree !== worktreeId) return;
+		if (answer.outcome !== "read") {
+			host.update({ changes: { ...view, problem: answer.message } });
+			return;
+		}
+		const { next, selected } = showList(view, answer, ticket);
+		if (selected) await readDiff(next, selected, path);
+	}
+
+	/**
+	 * Read the list of the worktree the view shows afresh, as for another
+	 * comparison or a new base: nothing of the old list shows meanwhile.
+	 * `also` goes in the same update. Nothing for a worktree not shown.
+	 */
+	async function readAfresh(repository: string, worktreeId: string, also: Partial<AppState> = {}): Promise<void> {
+		const view = host.state().changes;
+		if (view?.worktree !== worktreeId || view.repository !== repository) return;
+		host.update({ ...also, changes: { ...view, files: null, more: false, compared: null, problem: null, selected: null, diff: null, unchanged: null } });
+		await read(repository, worktreeId);
+	}
+
+	/**
+	 * Select a file of the list shown and read its diff, with `also` in the
+	 * same update; the file selected already with its diff is not read
+	 * again. Null drops the selection and its diff. The store has checked
+	 * the file is listed and chosen the diff tab that shows it.
+	 */
+	async function selectFile(file: FileChangeTarget | null, also: Partial<AppState> = {}): Promise<void> {
+		const view = host.state().changes;
+		if (view === null) return;
+		// Synchronous up to here for null: the store reads the tabs right after.
+		if (file === null) return host.update({ ...also, changes: { ...view, selected: null, diff: null, unchanged: null } });
+		const path = worktreePath(view.repository, view.worktree);
+		if (path === null) return;
+		const selected = targetsOf([file])[0]!;
+		if (view.selected && sameFileChange(view.selected, selected) && view.diff !== null) return host.update(also);
+		const next: ChangesView = { ...view, selected, diff: null, unchanged: null };
+		host.update({ ...also, changes: next });
+		await readDiff(next, selected, path);
+	}
+
+	/** Read a noted file's diff again and mark its notes outdated when their lines changed; a diff not heard leaves them as they were. */
+	async function checkNotes(repository: string, worktreeId: string, comparison: Comparison, file: FileChangeTarget): Promise<void> {
+		const path = worktreePath(repository, worktreeId);
+		if (path === null) return;
+		const view = host.state().changes;
+		const listed = view?.worktree === worktreeId && view.compared === comparison ? view.files : null;
+		const { judged } = await readJudgedDiff(repository, path, comparison, file, listed);
+		if (judged !== null) markNotes(worktreeId, comparison, file, judged);
+	}
+
+	/** The person asked for a reload of `repository`: the next read of its changes is part of it, and shows. */
+	function askedFor(repository: string): void {
+		loudFollow.add(repository);
 	}
 
 	/** The file the keyboard goes to in the list showing now, taken once; null when there is none. */
@@ -226,7 +429,7 @@ export function createChangesView(host: ChangesHost) {
 			}
 			endWriting(listedView.worktree, { writeProblem: result.outcome === "written" ? null : { action, command: result.outcome === "failed" ? result.command : null, message: result.message } });
 			return result;
-		}, { worktree: listedView.worktree, paths: indexMovedPaths(plan.targets), follow: followOf(listedView, plan.targets[0]!), reread: () => host.readAgain(listedView.repository, listedView.worktree) });
+		}, { worktree: listedView.worktree, paths: indexMovedPaths(plan.targets), follow: followOf(listedView, plan.targets[0]!), reread: () => read(listedView.repository, listedView.worktree) });
 	}
 
 	/**
@@ -255,7 +458,7 @@ export function createChangesView(host: ChangesHost) {
 			endWriting(listedView.worktree, result.outcome === "written" ? { writeProblem: null } : {});
 			if (result.outcome === "written") written(path, paths);
 			return result;
-		}, { worktree: listedView.worktree, paths, follow: followOf(listedView, targets[0]!), reread: () => host.readAgain(listedView.repository, listedView.worktree) });
+		}, { worktree: listedView.worktree, paths, follow: followOf(listedView, targets[0]!), reread: () => read(listedView.repository, listedView.worktree) });
 	}
 
 	/**
@@ -279,9 +482,9 @@ export function createChangesView(host: ChangesHost) {
 			paths: null,
 			follow: null,
 			// The list at once while it shows, and the repository for the row's counts. Another worktree's list is read when it shows again.
-			reread: () => Promise.all([host.state().changes?.worktree === worktreeId ? host.readAgain(repository, worktreeId) : null, reload()]),
+			reread: () => Promise.all([host.state().changes?.worktree === worktreeId ? read(repository, worktreeId) : null, reload()]),
 		});
 	}
 
-	return { startListRead, startDiffRead, takeKeyboard, writeIndex, discardFiles, commitStaged };
+	return { read, readAfresh, selectFile, checkNotes, askedFor, takeKeyboard, writeIndex, discardFiles, commitStaged };
 }
