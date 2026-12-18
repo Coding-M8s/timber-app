@@ -67,6 +67,30 @@ describe("the mock's open decides as the main process", () => {
 	});
 });
 
+describe("a workflow's own agent in the mock knows its conversation from the start (issue 1043)", () => {
+	const listing = (command: string, args: string[]) => async () => ({ ok: true, workflows: [{ name: "implement", description: null, agent: { kind: "command", command, args } }] }) as WorkflowList;
+	const terminals = (command: string, args: string[]) => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents, undefined, undefined, undefined, listing(command, args));
+
+	test("Claude Code with a prompt starts with a new id before it, and sleeps as typed in that conversation", async () => {
+		const mock = terminals("claude", ["/implement ABU-1162"]);
+		const opened = await mock.openTerminal(asked({ workflowAgent: { workflow: "implement" } }));
+		if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+		const conversation = mock.conversationOf(opened.session.id);
+		expect(conversation).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		expect(opened.session.command).toBe(`/usr/local/bin/claude --session-id ${conversation} '/implement ABU-1162'`);
+		const [outcome] = await mock.sleepSessions({ sessions: [opened.session.id], snooze: worktree.id });
+		expect(outcome).toMatchObject({ outcome: "asleep", saved: { kind: "terminal", name: "implement", typed: { program: "claude", executable: "claude", conversation } } });
+	});
+
+	test("a subcommand, or an agent that takes no new id, starts as Timber gave it", async () => {
+		for (const [command, args] of [["claude", ["mcp", "list"]], ["codex", ["/review"]]] as const) {
+			const opened = await terminals(command, [...args]).openTerminal(asked({ workflowAgent: { workflow: "implement" } }));
+			if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+			expect(opened.session.command).toBe(`/usr/local/bin/${command} ${args.join(" ")}`);
+		}
+	});
+});
+
 describe("columns a phone lends (issue 862)", () => {
 	async function opened() {
 		const { emit, subscriptions } = createEngineEventHub();

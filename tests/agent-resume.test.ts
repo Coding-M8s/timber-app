@@ -60,9 +60,30 @@ describe("which agents can go back to their conversation", () => {
 		expect(resumableAgent("codex", ["-c", "model=o3"])).toBe("codex");
 	});
 
-	test("a subcommand, a prompt, or -- starts as typed", () => {
-		for (const args of [["mcp", "list"], ["fix it"], ["--", "fix it"], ["--model", "opus", "--", "fix it"]]) expect(resumableAgent("claude", args)).toBeNull();
-		for (const args of [["fix the bug"], ["mcp", "list"], ["--model", "o3", "--", "fix it"]]) expect(resumableAgent("codex", args)).toBeNull();
+	test("a subcommand or -- starts as typed, and so does a prompt to an agent whose subcommands are not known", () => {
+		for (const args of [["mcp", "list"], ["plugins"], ["update"], ["kill", "x"], ["--", "fix it"], ["--model", "opus", "--", "fix it"]]) expect(resumableAgent("claude", args)).toBeNull();
+		for (const args of [["fix the bug"], ["mcp", "list"], ["exec", "fix it"], ["--model", "o3", "--", "fix it"]]) expect(resumableAgent("codex", args)).toBeNull();
+		// Qwen Code and Pi take a new id, but their subcommands were not checked: a leading word still starts them as typed.
+		for (const program of ["qwen", "pi"]) expect(resumableAgent(program, ["fix it"])).toBeNull();
+	});
+
+	test("a prompt first leaves room for the id when the agent's subcommands are known (issue 1043)", () => {
+		expect(resumableAgent("claude", ["/implement ABU-1162"])).toBe("claude");
+		expect(resumableAgent("claude", ["fix it", "--model", "opus"])).toBe("claude");
+		expect(resumableAgent("grok", ["fix it"])).toBe("grok");
+		// An option that picks a conversation still wins, wherever it is.
+		expect(resumableAgent("claude", ["fix it", "-p"])).toBeNull();
+		expect(resumableAgent("claude", ["fix it", "--resume", "x"])).toBeNull();
+		// Words are matched whole: a prompt that starts like a subcommand is a prompt.
+		expect(resumableAgent("claude", ["mcp list"])).toBe("claude");
+		expect(agentStartArguments("claude", ["/implement ABU-1162"], { fresh: ID })).toEqual(["--session-id", ID, "/implement ABU-1162"]);
+	});
+
+	test("going back to a conversation leaves out the prompt it started with, which was sent already", () => {
+		expect(agentStartArguments("claude", ["/implement ABU-1162"], { resume: ID })).toEqual(["--resume", ID]);
+		expect(agentStartArguments("claude", ["fix", "it", "--model", "opus"], { resume: ID })).toEqual(["--resume", ID, "--model", "opus"]);
+		expect(agentStartArguments("grok", ["fix it"], { resume: ID })).toEqual(["--resume", ID]);
+		expect(agentStartArguments("claude", ["--model", "opus", "fix it"], { resume: ID })).toEqual(["--resume", ID, "--model", "opus", "fix it"]);
 	});
 
 	test("Grok Build and Cursor CLI by their executables", () => {
@@ -75,7 +96,7 @@ describe("which agents can go back to their conversation", () => {
 		for (const args of [["-s", "x"], ["--session-id", "x"], ["--session-id=x"], ["-r"], ["--resume", "x"], ["--resume=x"], ["-c"], ["--continue"], ["--fork-session"], ["-p", "hi"], ["--single"], ["--prompt-file", "a"], ["--prompt-json", "[]"], ["-w"], ["--worktree", "x"], ["--cwd", "/x"], ["-h"], ["--version"], ["-v"]]) {
 			expect(resumableAgent("grok", args)).toBeNull();
 		}
-		for (const args of [["--always-approve", "-cs"], ["-wm"], ["sessions", "list"], ["fix it"], ["--", "fix it"]]) expect(resumableAgent("grok", args)).toBeNull();
+		for (const args of [["--always-approve", "-cs"], ["-wm"], ["sessions", "list"], ["disk-usage"], ["--", "fix it"]]) expect(resumableAgent("grok", args)).toBeNull();
 		expect(resumableAgent("grok", ["-m", "grok-4.7", "--always-approve"])).toBe("grok");
 	});
 

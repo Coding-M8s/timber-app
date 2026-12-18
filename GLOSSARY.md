@@ -37,6 +37,16 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   and the main process's engine, on a temporary real repository (the
   scene), so a test on the mock is known to hold for the app too. The main
   process's side is `createEngineCore` in src/bun/engine-core.ts.
+- **Conversation, given id.** An agent's own record of a chat, kept in its
+  own folder, which a session goes back to after a sleep or a restart. The
+  app gives every agent it starts (from Settings, a workflow's own command,
+  or an arena attempt) the id of a new one when the agent takes one and its
+  arguments leave room, such as Claude Code's `--session-id <uuid>`, so it
+  is known from the start (issue 1043); a prompt first leaves room, a
+  subcommand does not. Any other conversation is found in the agent's files
+  later. `startsAsTyped` and `agentStartArguments` in
+  src/shared/agent-resume.ts; docs/architecture.md, "Going back to a
+  conversation".
 - **Default agent.** The agent that starts when nothing picked or named one:
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and

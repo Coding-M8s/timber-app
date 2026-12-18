@@ -11,9 +11,12 @@ import { type AgentId, type AgentResume, agentByExecutable, agentById } from "./
  * What the app adds goes first, before the arguments from Settings, so no
  * option that takes several values (Codex's `--image`) or `--` can swallow
  * it. A command whose first argument is not an option names a subcommand
- * or a prompt, and starts as typed, as does one with `--` or with an option
- * that already picks a conversation or runs without one, also inside a group
- * of short options such as `-cp`.
+ * or a prompt. A subcommand starts as typed, as does one with `--` or with an
+ * option that already picks a conversation or runs without one, also inside
+ * a group of short options such as `-cp`. A prompt leaves room for the app's
+ * words when the registry names the agent's subcommands, so any other word
+ * is a prompt (issue 1043); otherwise it starts as typed too. Going back to
+ * a conversation leaves out a leading prompt, which was sent already.
  */
 
 /** An agent the app knows how to bring back into its own conversation, or null for any other command. */
@@ -24,7 +27,7 @@ const SHORT_GROUP = /^-[A-Za-z]{2,}$/;
 
 /** Whether the arguments start the agent in a way the app must not add to. */
 export function startsAsTyped(args: readonly string[], recipe: AgentResume): boolean {
-	if (args.length > 0 && !args[0]!.startsWith("-")) return true;
+	if (args.length > 0 && !args[0]!.startsWith("-") && (recipe.subcommands === null || recipe.subcommands.includes(args[0]!))) return true;
 	const picks = (arg: string) => recipe.picks.includes(arg);
 	return args.some(arg => arg === "--"
 		|| picks(arg)
@@ -65,9 +68,9 @@ export function resumableAgent(executable: string, args: readonly string[], real
 /**
  * The arguments to start with, the app's own first. `resume` is a
  * conversation that exists; `fresh` is a new id for an agent that takes one.
- * - claude + resume: ["--resume", id, ...args]; claude + fresh: ["--session-id", id, ...args]
+ * - claude + resume: ["--resume", id, ...args without a leading prompt]; claude + fresh: ["--session-id", id, ...args]
  * - codex + resume: ["resume", id, ...args]; codex otherwise: args as they are
- * - grok + resume: ["--resume", id, ...args]; grok + fresh: ["--session-id", id, ...args]
+ * - grok + resume: ["--resume", id, ...args without a leading prompt]; grok + fresh: ["--session-id", id, ...args]
  * - cursor + resume: ["--resume", id, ...args]; cursor otherwise: args as they are
  * - qwen + resume: ["--resume", id, ...args]; qwen + fresh: ["--session-id", id, ...args]
  * - pi + resume or fresh: ["--session-id", id, ...args] (Pi goes back or creates)
@@ -76,8 +79,15 @@ export function resumableAgent(executable: string, args: readonly string[], real
 export function agentStartArguments(agent: ResumableAgent | null, args: readonly string[], conversation: { resume: string } | { fresh: string } | null): string[] {
 	const recipe = agent === null ? null : agentById(agent).resume;
 	if (recipe === null || conversation === null) return [...args];
-	if ("resume" in conversation) return [...recipe.resume, conversation.resume, ...args];
+	if ("resume" in conversation) return [...recipe.resume, conversation.resume, ...withoutLeadingPrompt(args, recipe)];
 	return recipe.fresh === null ? [...args] : [...recipe.fresh, conversation.fresh, ...args];
+}
+
+/** The arguments without the prompt they start with, for an agent whose subcommands are known: the conversation has it already. */
+function withoutLeadingPrompt(args: readonly string[], recipe: AgentResume): string[] {
+	if (recipe.subcommands === null) return [...args];
+	const first = args.findIndex(arg => arg.startsWith("-"));
+	return first === -1 ? [] : args.slice(first);
 }
 
 /** The line a terminal shows when a saved conversation is gone. Dim, and ends with a line break. */

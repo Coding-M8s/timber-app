@@ -170,6 +170,19 @@ describe("agents whose programs died are kept asleep (issue 953)", () => {
 		expect(due).toEqual([]);
 		expect(sessions.lost(["C"]).slept.map(item => item.saved)).toEqual([{ kind: "agent", agent: "Codex", conversation: CODEX, asleep: true }]);
 	});
+
+	test("a workflow's own agent Timber gave an id is read again until it writes it, then saved as typed in it (issue 1043)", async () => {
+		live = [session("W", "w1", { kind: "agent", pid: 300, workflow: "implement", name: "implement", program: "claude", resumable: "claude", conversation: CLAUDE, conversationFolder: `${HOME}/.claude` })];
+		let written = false;
+		const sessions = await running({ 300: [program(300, ["claude", "--session-id", CLAUDE, "/implement ABU-1162"])] }, { exists: () => written });
+		expect(onDisk()?.worktrees.w1?.sessions ?? []).toEqual([]);
+		expect(due.map(entry => entry.milliseconds)).toEqual([30_000]);
+		written = true;
+		tick();
+		tick();
+		expect(onDisk()?.worktrees.w1!.sessions).toEqual([{ kind: "terminal", name: "implement", typed: { program: "claude", executable: "claude", conversation: CLAUDE } }]);
+		expect(sessions.lost(["W"]).slept).toHaveLength(1);
+	});
 });
 
 describe("the account an agent comes back on (issue 953)", () => {

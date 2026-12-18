@@ -108,7 +108,9 @@ export interface OwnCommandSession {
  * A workflow's command may be a wrapper that names no agent, such as a
  * `claude-personal` script that sets the config folder and runs `claude`:
  * then the one agent in front of it is read. An attempt's command always
- * names its agent. The main process and the mock engine both decide by it.
+ * names its agent. Its conversation is the id Timber gave it at start, when
+ * its agent takes one (issue 1043), read from its arguments; else it is
+ * looked for. The main process and the mock engine both decide by it.
  */
 export function readsAsTyped(session: OwnCommandSession, reading: OwnCommandReading): boolean {
 	if (session.kind !== "agent") return false;

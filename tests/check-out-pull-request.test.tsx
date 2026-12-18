@@ -405,7 +405,8 @@ describe("Check out PR with a workflow (issue 539)", () => {
 		const started = await sessions(store);
 		expect(started.map(session => session.name)).toEqual(["Setup", "review"]);
 		expect(started[0]!.endedSetup?.command ?? started[0]!.command).toEndWith(`timber open --setup --workflow review --no-editor --no-agent -- ${selectedWorktree(store.getState())!.worktree.path}`);
-		expect(started[1]).toMatchObject({ kind: "agent", command: "/usr/local/bin/claude --permission-mode plan" });
+		// Timber gives the workflow's Claude Code the id of a new conversation first (issue 1043).
+		expect(started[1]).toMatchObject({ kind: "agent", command: expect.stringMatching(/^\/usr\/local\/bin\/claude --session-id [0-9a-f-]{36} --permission-mode plan$/) });
 		expect(requests.map(request => request.timberWorktreeSetup ?? request.workflowAgent ?? null)).toEqual([{ workflow: "review" }, { workflow: "review" }]);
 		expect(store.getState().tab).toBe("pull-request");
 	});

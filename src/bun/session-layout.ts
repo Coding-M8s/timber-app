@@ -97,7 +97,10 @@ import type { RunningSession } from "./terminals";
  *   in its conversation. A workflow's own agent (issue 640) is read as its
  *   agent typed into a Terminal chip by its own name, keeps its chip's name,
  *   and when it cannot come back whole stays running with a reason that
- *   names the workflow. It is read the same way at quit, so a running one
+ *   names the workflow. When Timber gave it the id of a new conversation
+ *   (issue 1043), that id is read from its arguments, never searched for;
+ *   until the agent writes it, it stays running, since its chip would come
+ *   back as a shell. It is read the same way at quit, so a running one
  *   found in its conversation comes back after a restart as that typed
  *   agent, under its chip's name; one not found is left out, as before.
  *   Snoozed worktrees are kept with their sessions. A session put to sleep
@@ -465,7 +468,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const typed = typedAgent(processes, own ? [] : rows, { process: processFolder, row: rowFolder });
 		// A wrapper names no agent (`program` is null): the one agent in front of it is the workflow's.
 		if (typed === null || (own && session.program !== null && typed.program !== session.program)) return null;
-		// Only an attempt is known to start in a new conversation: a workflow's arguments are its own, and may pick one.
+		// Only an attempt is known to start in a new conversation by its arguments: a workflow's are its own, and may pick one. One Timber gave an id has it in them, read first (`knownTypedId`).
 		return { ...typed, attempt: own && session.attempt };
 	}
 
@@ -926,7 +929,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 
 	/** Whether a session not found whole could be soon: an agent with a way back whose conversation may not be written yet, or a program in front of a Terminal chip, which may be a typed agent. */
 	function mayBeWritten(session: RunningSession, fronted: ReadonlySet<string>): boolean {
-		if (session.kind === "agent") return session.resumable !== null && session.workflow === null;
+		// A workflow's own agent counts only when Timber gave it an id (issue 1043): it is written as soon as the agent starts.
+		if (session.kind === "agent") return session.resumable !== null;
 		return fronted.has(session.id);
 	}
 
