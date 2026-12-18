@@ -19,6 +19,8 @@ export interface ShownFilesDependencies {
 	/** A change is told once nothing more happened to the file for this long, or at most `mostMilliseconds` after the first. */
 	quietMilliseconds?: number;
 	mostMilliseconds?: number;
+	/** How long after a change is told the file is looked at once more, in case the watch dropped an event. */
+	lookAgainMilliseconds?: number;
 	maxFolders?: number;
 	warn?: (message: string) => void;
 }
@@ -30,6 +32,9 @@ export interface ShownFiles {
 	/** Stop every watch and every pending report. */
 	close(): void;
 }
+
+/** How long after a change is told a shown file is looked at once more, as the session status watch looks at its folder (src/bun/status-files.ts). */
+const LOOK_AGAIN_MILLISECONDS = 250;
 
 /** Where a shown file is: the real folder to watch, its name there, and whether nothing in its path is a link and it has one name only. */
 interface Place {
@@ -43,8 +48,19 @@ interface Watched {
 	file: ShownFile;
 	name: string;
 	plain: boolean;
+	/** What `look` found when its last change was told: a look again tells another change only when this moved. */
+	stamp: string | null;
 	cancelQuiet: (() => void) | null;
 	cancelMost: (() => void) | null;
+	cancelLook: (() => void) | null;
+	/** Moves each time its reports are called off: a look still on its way when it moved tells nothing. */
+	turn: number;
+}
+
+/** What one `lstat` of a shown file says: whether it is not a link and has one name, and its stamp. */
+interface Look {
+	plain: boolean;
+	stamp: string;
 }
 
 interface Folder {
@@ -79,7 +95,7 @@ async function placeOf(file: ShownFile): Promise<Place | null> {
 	} catch {
 		return null;
 	}
-	return { folder: real, name: basename(written), plain: real === folder && await oneName(written) };
+	return { folder: real, name: basename(written), plain: real === folder && (await look(written)).plain };
 }
 
 /** The complete path of a shown file as written, a worktree's under its real path; null when it breaks the rules. */
@@ -100,13 +116,18 @@ async function inWorktree(worktree: string, path: string): Promise<string | null
 	}
 }
 
-/** Whether the file is not a link and has no other name. A file not there yet is heard when it comes; anything else is not known. */
-async function oneName(path: string): Promise<boolean> {
+/**
+ * Whether the file is not a link and has no other name, and a stamp that
+ * changes with it, from one `lstat`: no byte of it is read. A file not there
+ * yet is plain, since it is heard when it comes; anything else is not known.
+ */
+async function look(path: string): Promise<Look> {
 	try {
-		const found = await lstat(path);
-		return !found.isSymbolicLink() && found.nlink <= 1;
+		const found = await lstat(path, { bigint: true });
+		return { plain: !found.isSymbolicLink() && found.nlink <= 1n, stamp: `${found.dev}:${found.ino}:${found.size}:${found.mtimeNs}:${found.ctimeNs}` };
 	} catch (error) {
-		return codeOf(error) === "ENOENT";
+		const code = codeOf(error);
+		return code === "ENOENT" ? { plain: true, stamp: "missing" } : { plain: false, stamp: `failed:${code ?? ""}` };
 	}
 }
 
@@ -142,19 +163,25 @@ async function inodeOf(folder: string): Promise<bigint | null> {
  *   never what is below it, and one watch for every shown file in it.
  * - An event that names a shown file, or no name, tells the window it
  *   changed once its events settle. The window reads its stamp and decides.
+ *   Before telling, an `lstat` of the file: a link, or a file with another
+ *   name, is told uncovered first. Bun's watch can drop an event that lands
+ *   while the one before it is handled, so the file is looked at once more
+ *   `lookAgainMilliseconds` later, and told changed again only when its
+ *   `lstat` moved.
  * - A file is covered while its folder's watch runs on a file system that
  *   reports every local change, and it is plain (see `placeOf`). Each ask is
  *   answered with covered or uncovered for each of its files, with the ask's
  *   number. A watch that breaks, or whose folder goes or is made again,
  *   makes its files uncovered and changed; the window's next check after a
  *   change asks again, which watches the folder again if it is back.
- * - Nothing here reads a file, runs Git or Timber, or writes anything. A
- *   warning names a folder and nothing else.
+ * - Nothing here reads a file's content, runs Git or Timber, or writes
+ *   anything. A warning names a folder and nothing else.
  */
 export function createShownFiles(dependencies: ShownFilesDependencies): ShownFiles {
 	const {
 		onNews, watchDirectory = watchWithNode, hearsEveryChange: hears = hearsEveryChange, schedule = scheduleWithTimer,
-		quietMilliseconds = EDIT_QUIET_MILLISECONDS, mostMilliseconds = EDIT_MOST_MILLISECONDS, maxFolders = MAX_SHOWN_FOLDERS,
+		quietMilliseconds = EDIT_QUIET_MILLISECONDS, mostMilliseconds = EDIT_MOST_MILLISECONDS, lookAgainMilliseconds = LOOK_AGAIN_MILLISECONDS,
+		maxFolders = MAX_SHOWN_FOLDERS,
 		warn = message => console.warn(message),
 	} = dependencies;
 	/** By real folder path. */
@@ -168,18 +195,54 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 	const tell = (file: ShownFile, news: ShownFileNews["news"]) => onNews({ ask: current, file, news });
 	const covered = (folder: Folder, watched: Watched) => folder.watch !== null && folder.hears && watched.plain;
 
-	function quiet(watched: Watched): void {
+	function stopTimers(watched: Watched): void {
 		watched.cancelQuiet?.();
 		watched.cancelMost?.();
+		watched.cancelLook?.();
 		watched.cancelQuiet = null;
 		watched.cancelMost = null;
+		watched.cancelLook = null;
 	}
 
-	function changed(watched: Watched): void {
+	/** Call off every report of the file, also a look on its way. */
+	function quiet(watched: Watched): void {
+		stopTimers(watched);
+		watched.turn++;
+	}
+
+	/**
+	 * Look at the file, and tell what it found unless its reports were called
+	 * off meanwhile: uncovered when it is no longer plain, then changed when
+	 * `always`, or when its stamp moved since the last change told. A change
+	 * told is looked at once more later.
+	 */
+	async function lookAndTell(folder: Folder, watched: Watched, always: boolean): Promise<void> {
+		const turn = watched.turn;
+		const found = await look(join(folder.path, watched.name));
+		if (watched.turn !== turn || (!always && found.stamp === watched.stamp)) return;
+		// A newer ask may have found it plain before this look: the link found here wins, the safe way.
+		if (watched.plain && !found.plain) {
+			watched.plain = false;
+			tell(watched.file, "uncovered");
+		}
+		watched.stamp = found.stamp;
+		tell(watched.file, "changed");
+		watched.cancelLook?.();
+		watched.cancelLook = schedule(() => {
+			watched.cancelLook = null;
+			void lookAndTell(folder, watched, false);
+		}, lookAgainMilliseconds);
+	}
+
+	function changed(folder: Folder, watched: Watched): void {
 		const due = () => {
+			// Also calls off a look once more still on its way, so an older stamp is never kept after a newer one.
 			quiet(watched);
-			tell(watched.file, "changed");
+			void lookAndTell(folder, watched, true);
 		};
+		// The report on its way looks again itself.
+		watched.cancelLook?.();
+		watched.cancelLook = null;
 		watched.cancelQuiet?.();
 		watched.cancelQuiet = schedule(due, quietMilliseconds);
 		watched.cancelMost ??= schedule(due, mostMilliseconds);
@@ -207,7 +270,7 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 		try {
 			folder.watch = watchDirectory(folder.path, false, name => {
 				if (folders.get(folder.path) !== folder) return;
-				for (const watched of folder.files.values()) if (name === null || watched.name === name) changed(watched);
+				for (const watched of folder.files.values()) if (name === null || watched.name === name) changed(folder, watched);
 				// Bun names the folder itself as it is removed; an event with no name may be that too.
 				if (name === null || name === basename(folder.path)) void checkFolder(folder);
 			}, error => {
@@ -246,7 +309,8 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 	function keepFiles(folder: Folder, shown: readonly Placed[]): void {
 		const before = folder.files;
 		folder.files = new Map(shown.map(({ file, key, place }) => {
-			const watched = before.get(key) ?? { file, name: place.name, plain: place.plain, cancelQuiet: null, cancelMost: null };
+			const watched: Watched = before.get(key)
+				?? { file, name: place.name, plain: place.plain, stamp: null, cancelQuiet: null, cancelMost: null, cancelLook: null, turn: 0 };
 			return [key, Object.assign(watched, { file, name: place.name, plain: place.plain })];
 		}));
 		for (const [key, watched] of before) if (!folder.files.has(key)) quiet(watched);
