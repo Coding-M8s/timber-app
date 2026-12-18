@@ -10,7 +10,11 @@ import { idleText } from "../src/phone/text-search-state";
 import { type IconLookup, NO_ICONS } from "../src/phone/use-file-icons";
 import type { Files } from "../src/phone/use-files";
 import { FilePreview } from "../src/phone/screens/FilePreview";
+import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
 import { FileScreen } from "../src/phone/screens/FileScreen";
+import { EditNotes, FileEditor } from "../src/phone/screens/FileEditor";
+import { baseOf } from "../src/phone/edit-session";
+import type { FileEdit } from "../src/phone/use-file-edit";
 import { FilesPanel } from "../src/phone/screens/FilesPanel";
 
 /**
@@ -93,7 +97,7 @@ describe("the preview as it first draws", () => {
 });
 
 test("the File screen first draws the path, that it is read-only, and that the file is being read", () => {
-	const markup = renderToStaticMarkup(<FileScreen engine={createMockEngine() as unknown as PhoneEngine} repository="/r" worktree="/w" path="src/a.ts" onBack={ignore} status="connected" reloadTick={0} />);
+	const markup = renderToStaticMarkup(<FileScreen engine={createMockEngine() as unknown as PhoneEngine} repository="/r" worktree="/w" path="src/a.ts" onBack={ignore} status="connected" reloadTick={0} drafts={createFileDrafts(memoryDrafts())} />);
 	expect(markup).toContain('data-screen="file"');
 	expect(markup).toContain("src/a.ts");
 	expect(markup).toContain("Read-only");
@@ -177,7 +181,7 @@ describe("icons, the bar over the tree, and the search of issue 915", () => {
 
 describe("the File screen of issue 915", () => {
 	const engine = createMockEngine() as unknown as PhoneEngine;
-	const screen = (props: Partial<Parameters<typeof FileScreen>[0]> = {}) => renderToStaticMarkup(<FileScreen engine={engine} repository="/r" worktree="/w" path="src/a.ts" onBack={ignore} status="connected" reloadTick={0} {...props} />);
+	const screen = (props: Partial<Parameters<typeof FileScreen>[0]> = {}) => renderToStaticMarkup(<FileScreen engine={engine} repository="/r" worktree="/w" path="src/a.ts" onBack={ignore} status="connected" reloadTick={0} drafts={createFileDrafts(memoryDrafts())} {...props} />);
 
 	test("the stepper, Copy path, and Diff are drawn only when they have something to do", () => {
 		expect(screen()).not.toContain("diff-nav");
@@ -201,5 +205,44 @@ describe("the File screen of issue 915", () => {
 		expect(draw(99)).toMatch(/data-target-line="true"><span class="file-no" aria-hidden="true">3<\/span>/);
 		expect(draw(null)).not.toContain("data-target-line");
 		expect(renderToStaticMarkup(<FilePreview result={read("one")} path="a.ts" />)).not.toContain("data-target-line");
+	});
+});
+
+describe("the editor of issue 823 as it first draws", () => {
+	const engine = createMockEngine() as unknown as PhoneEngine;
+	const place = { repository: "/r", worktree: "/w", path: "src/a.ts" };
+	const editor = (allowed: boolean | null, status: "connected" | "not-connected" = "connected") => renderToStaticMarkup(
+		<FileEditor engine={engine} place={place} start={{ text: "one\n", base: baseOf("one\n") }} line={1} read={null} saves={{ current: 0 }} drafts={createFileDrafts(memoryDrafts())} reread={ignore} status={status} allowed={allowed} onClose={ignore} />,
+	);
+
+	test("the header says the editor is opening, Save and the tools are off, and a refused phone says so", () => {
+		const markup = editor(null);
+		expect(markup).toContain("Opening the editor");
+		expect(markup).toMatch(/class="button-small file-save"[^>]*disabled/);
+		expect(markup).toContain('aria-label="Editing"');
+		expect(markup).not.toContain("edit-note");
+		expect(editor(false)).toContain('class="edit-note" role="status"');
+		expect(editor(true, "not-connected")).not.toContain("edit-note");
+	});
+
+	const edit = (change: Partial<FileEdit>): FileEdit => ({
+		host: { current: null }, editor: { current: null }, ready: true, report: { dirty: true, canUndo: false, canRedo: false, lines: 1, found: null },
+		saving: false, saved: false, reloaded: false, trouble: null, problem: null, save: ignore, takeDisk: () => true, saveOver: ignore, keep: ignore, ...change,
+	});
+	const notes = (change: Partial<FileEdit>, canSave = true, allowed: boolean | null = true) =>
+		renderToStaticMarkup(<EditNotes edit={edit(change)} path="src/a.ts" allowed={allowed} canSave={canSave} onClose={ignore} />);
+	const conflict = { kind: "conflict" as const, disk: "theirs" };
+
+	test("each thing that stands between the edit and a save has its note", () => {
+		expect(notes({})).toBe("");
+		expect(notes({ trouble: conflict })).toContain('data-label="conflict"');
+		expect(notes({ trouble: conflict })).toContain("src/a.ts changed on the desktop");
+		expect(notes({ trouble: conflict })).not.toMatch(/disabled=""[^>]*>Save mine over it/);
+		expect(notes({ trouble: conflict }, false)).toMatch(/disabled=""[^>]*>Save mine over it/);
+		expect(notes({ trouble: conflict, saving: true })).toMatch(/disabled=""[^>]*>Save mine over it/);
+		expect(notes({ trouble: { kind: "lost", why: "It is gone." } })).toContain("It is gone. Your edits are kept on this phone.");
+		expect(notes({ problem: "No room." })).toContain('class="edit-note edit-problem" role="alert">No room.');
+		expect(notes({ reloaded: true })).toContain("This file changed on the desktop and was read again.");
+		expect(notes({}, false, false)).toContain('class="edit-note" role="status"');
 	});
 });

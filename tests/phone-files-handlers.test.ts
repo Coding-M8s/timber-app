@@ -35,7 +35,7 @@ const listed = (): Repository => ({
 });
 
 /** What a phone asks through the bridge: the request goes through the call's `params` first, as the bridge does. */
-async function asked<Method extends "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText">(method: Method, request: unknown) {
+async function asked<Method extends "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "readFileStamp">(method: Method, request: unknown) {
 	const read = PHONE_METHODS[method].params(request);
 	if (!read.ok) throw new Error(`refused: ${"reason" in read ? read.reason : ""}`);
 	return (handlers[method] as (params: unknown) => Promise<unknown>)(read.value);
@@ -71,6 +71,7 @@ describe.skipIf(windows)("the phone's file browser on a real repository", () => 
 			...noSyncSources,
 			readShowIgnoredFiles: async () => false,
 			files: createWorktreeFiles({ findRepository }),
+			find: { known: findRepository, fresh: findRepository },
 			folders: createWorktreeFolders({ findRepository }),
 			fileList: createWorktreeFileList({ findRepository }),
 			textSearch: createWorktreeTextSearch({ findRepository }),
@@ -82,6 +83,18 @@ describe.skipIf(windows)("the phone's file browser on a real repository", () => 
 	});
 
 	const place = () => ({ repository: primary, worktree: linked });
+
+	test("a file's stamp changes with the file, says nothing of where a link out leads, and is for a listed worktree only (issue 823)", async () => {
+		const env = { ...place(), path: ".env" };
+		const first = await asked("readFileStamp", env);
+		expect(await asked("readFileStamp", env)).toBe(first as string);
+		writeFileSync(join(linked, ".env"), "KEY=longer value\n");
+		expect(await asked("readFileStamp", env)).not.toBe(first as string);
+		writeFileSync(join(linked, ".env"), "KEY=value\n");
+		expect(await asked("readFileStamp", { ...place(), path: "leak.txt" })).toBe("outside");
+		expect(await asked("readFileStamp", { repository: primary, worktree: secret, path: "secret.txt" })).toBe("not-listed");
+		expect(await asked("readFileStamp", { repository: secret, worktree: secret, path: "secret.txt" })).toBe("not-listed");
+	});
 
 	test("a link to a file outside the worktree is refused as text and as a picture, and its contents are never in the answer", async () => {
 		const text = await asked("readWorktreeFile", { ...place(), path: "leak.txt" });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
 import type { PullRequestList } from "../src/shared/pull-requests";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BaseComparison, ChangeArea, FileChange } from "../src/shared/file-changes";
@@ -31,6 +32,8 @@ const read = (files: FileChange[]): ReadChanges => ({ outcome: "read", files, mo
 const engine = createMockEngine() as unknown as PhoneEngine;
 const ignore = () => {};
 const place = { repository: repository.path, worktree: worktree.path };
+
+const drafts = createFileDrafts(memoryDrafts());
 
 describe("the Commit screen as it first draws", () => {
 	test("a box per entry, as the index is, the commit line, Commit off until there is a message, and Pull on a branch behind", () => {
@@ -119,7 +122,7 @@ describe("the Changes tab and the worktree", () => {
 
 	test("the worktree opens on its sessions", () => {
 		const markup = renderToStaticMarkup(
-			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
 		);
 		expect(markup).toContain('data-screen="worktree"');
 		expect(markup).toContain("No sessions are open in this worktree.");
@@ -131,7 +134,7 @@ describe("the Changes tab and the worktree", () => {
 			state: { kind: "running" }, status: { state: "done", kind: null, progress: null, app: null, title: null, message: null }, children: [],
 		};
 		const row = (status: "connected" | "not-connected") =>
-			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
+			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
 		const all = (status: "connected" | "not-connected") =>
 			renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} folded={[]} onToggleFold={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} />).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
 		for (const button of [row("not-connected"), all("not-connected")]) {
@@ -144,7 +147,7 @@ describe("the Changes tab and the worktree", () => {
 	test("the Pull request tab is the fourth, and the line under the header, with a pull request, is on every tab (issue 819)", () => {
 		const list: PullRequestList = { ok: true, host: "github", worktrees: [{ path: worktree.path, branch: worktree.branch, outcome: "found", pullRequest: { number: 42, url: "https://github.com/a/b/pull/42", title: "Add it", state: "open", baseBranch: "main", checks: { summary: "passing", passing: 1, failing: 0, pending: 0, runs: [] }, review: "approved", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null } }] };
 		const draw = (extra: { pullRequests?: PullRequestList; initialTab?: "pull-request" }) => renderToStaticMarkup(
-			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} {...extra} />,
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} {...extra} />,
 		);
 		const sessions = draw({ pullRequests: list });
 		expect(sessions).toContain('data-action="open-pull-request"');
@@ -170,7 +173,7 @@ describe("the Changes tab and the worktree", () => {
 		};
 		const open = (initialSession: string | undefined, sessions: TerminalSession[]) =>
 			renderToStaticMarkup(
-				<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={sessions} openSession={initialSession} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
+				<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={sessions} openSession={initialSession} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
 			);
 		// The Terminal screen asks the browser for its reduced-motion setting while it draws.
 		const target = globalThis as { matchMedia?: unknown };
@@ -191,7 +194,7 @@ describe("the Changes tab and the worktree", () => {
 
 	test("a session asked to open that is not in the list shows the worktree's sessions (the Terminal screen itself draws in the browser tests)", () => {
 		const markup = renderToStaticMarkup(
-			<WorktreeScreen engine={engine} openSession="gone" repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
+			<WorktreeScreen engine={engine} openSession="gone" repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} />,
 		);
 		expect(markup).toContain('data-screen="worktree"');
 	});

@@ -2154,6 +2154,172 @@ button.status {
 	font-size: 14px;
 }
 
+/*
+ * A file being edited (issue 823). The screen ends where the phone's keyboard
+ * begins, and only the text between the bars scrolls.
+ */
+.edit-note {
+	flex: none;
+	margin: 0;
+	padding: 10px 20px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.edit-note p {
+	margin: 0;
+}
+
+.edit-problem {
+	color: var(--error);
+}
+
+.edit-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.edit-choices .button-small,
+.file-edit,
+.file-save {
+	flex: none;
+	height: 44px;
+	color: var(--text);
+}
+
+.edit-choices .button-small:disabled,
+.file-edit:disabled,
+.file-save:disabled,
+.edit-tool:disabled {
+	color: var(--text-3);
+}
+
+.edit-tools,
+.edit-bar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.edit-tool {
+	flex: none;
+	min-width: 44px;
+	height: 44px;
+	padding: 0 10px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	font-size: 14px;
+	color: var(--text);
+}
+
+.edit-tool[aria-pressed="true"] {
+	background: var(--line);
+}
+
+.edit-field {
+	flex: 1 1 0;
+	min-width: 0;
+	height: 44px;
+	border: none;
+	background: transparent;
+	outline-offset: -2px;
+}
+
+.edit-count {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.edit-keys {
+	flex: none;
+	border-top: 1px solid var(--line);
+	background: var(--surface);
+	padding-bottom: var(--safe-bottom);
+}
+
+/* The keyboard covers the home bar, so the keys sit right above it. */
+[data-keyboard="open"] .edit-keys {
+	padding-bottom: 0;
+}
+
+.file-editor-host {
+	position: relative;
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--bg-pane);
+}
+
+/* 16px, as every field: iPhone zooms the page when a smaller one takes the keyboard. */
+.file-editor-host .cm-editor {
+	height: 100%;
+	background: var(--bg-pane);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: 16px;
+}
+
+.file-editor-host .cm-editor.cm-focused {
+	outline: none;
+}
+
+.file-editor-host .cm-scroller {
+	font-family: inherit;
+	line-height: 1.5;
+	overscroll-behavior: contain;
+}
+
+.file-editor-host .cm-content {
+	caret-color: var(--text);
+}
+
+.file-editor-host .cm-cursor {
+	border-left-color: var(--text);
+}
+
+.file-editor-host .cm-gutters {
+	border-right: 1px solid var(--line);
+	background: var(--bg-pane);
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.file-editor-host .cm-activeLine,
+.file-editor-host .cm-activeLineGutter {
+	background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.file-editor-host .cm-selectionBackground,
+.file-editor-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+	background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+
+.file-editor-host .cm-searchMatch {
+	background: color-mix(in srgb, var(--behind) 25%, transparent);
+}
+
+.file-editor-host .cm-searchMatch-selected {
+	background: color-mix(in srgb, var(--behind) 45%, transparent);
+	outline: 2px solid var(--behind);
+}
+
+/* The screen draws the search bar itself; CodeMirror's panel only keeps the matches marked. */
+.file-editor-host .cm-panels {
+	display: none;
+}
+
 /* A notice takes the page's own font, as the diff's does. */
 .file-notice {
 	padding: 8px 0 16px;
@@ -3640,6 +3806,16 @@ select.field-input {
 
 	.file-pane {
 		padding-bottom: var(--safe-bottom);
+	}
+
+	/* Editing: the bars and the text start beside the notch. */
+	.edit-note,
+	.edit-tools,
+	.edit-bar,
+	.edit-keys,
+	.file-editor-host {
+		padding-left: calc(var(--safe-left) + 12px);
+		padding-right: calc(var(--safe-right) + 12px);
 	}
 
 	.file-no {

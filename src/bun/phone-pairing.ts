@@ -244,7 +244,12 @@ function storedPermissions(value: unknown): PhonePermissions | undefined {
 	if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) return undefined;
 	const stored = (value ?? {}) as Record<string, unknown>;
 	if (!PHONE_PERMISSIONS.every(name => isOptionalBoolean(stored[name]))) return undefined;
-	return { conflicts: stored.conflicts === true };
+	return allowedOf(stored);
+}
+
+/** Each permission, allowed only where it is there as true. */
+function allowedOf(stored: Partial<Record<string, unknown>> | undefined): PhonePermissions {
+	return Object.fromEntries(PHONE_PERMISSIONS.map(name => [name, stored?.[name] === true])) as PhonePermissions;
 }
 
 /** The file read as data, or the reason it cannot be used. */
@@ -431,7 +436,7 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			data.notifyBell = notify;
 			save();
 		},
-		permissions: () => ({ conflicts: data.permissions?.conflicts === true }),
+		permissions: () => allowedOf(data.permissions),
 		setPermission(permission, enabled) {
 			if ((data.permissions?.[permission] === true) === enabled) return;
 			data.permissions = { ...data.permissions, [permission]: enabled };

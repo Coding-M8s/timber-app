@@ -135,7 +135,8 @@ file. The file holds:
   absent; a value that is not true or false makes the file unreadable, as for
   `notify`;
 - what phones may do only once it is allowed (`permissions`, issue 817):
-  `conflicts`, off when absent, and checked as `notify` is;
+  `conflicts`, and since issue 823 `edit`, each off when absent, and checked
+  as `notify` is;
 - the desktop's VAPID key pair for web push (issue 460), made on first need
   beside the secret key;
 - the paired devices: id, name, the phone's public key, a SHA-256 hash of
@@ -329,12 +330,16 @@ Issue 822 adds five reads for the file browser: `listWorktreeFolder`,
 `listWorktreeFiles`, `readWorktreeFile`, `readImageFile`, and
 `readShowIgnoredFiles`. They are the window's own calls, taken only in the
 shapes of `src/shared/phone/files-params.ts`. The window's other file calls
-are not on the list: `readFileOutside`, `readFileStamp`, `writeWorktreeFile`,
-and `createWorktreeFile`. Issue 915 puts `searchWorktreeText` on the list, a
+are not on the list: `readFileOutside`, `writeWorktreeFile`, and
+`createWorktreeFile`. Issue 915 puts `searchWorktreeText` on the list, a
 read in the shape of `readTextSearchParams` (repository, worktree, a `query`
 that `textQueryProblem` accepts, and an optional boolean `wholeWord`, a fresh
 object with those keys only), run on a search instance of the phone's own (see
 [Issue 915](#issue-915-finding-a-file)); the others are still not on it.
+Issue 823 adds `readFileStamp`, for a listed worktree only, and three calls the
+bridge answers itself to save a file: `startFileSave`, `fileSavePart`, and
+`finishFileSave`, which carry `permission: "edit"` (see
+[Issue 823](#issue-823-editing-a-file)).
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -353,7 +358,8 @@ so `src/bun/phone-handlers.ts` narrows both issue reads: `readIssue` only for a
 worktree Timber lists, and `readIssueDetails` only for an issue one of the
 repository's listed worktrees links to. None of them writes anything.
 Issue 817 adds the writes `resolveConflict` and `finishOperation`, and
-`readPermissions`, which answers what phones may do (`{ conflicts }`). The two
+`readPermissions`, which answers what phones may do (`{ conflicts }`, and
+since issue 823 `{ conflicts, edit }`). The two
 writes carry `permission: "conflicts"` in the allowlist. The bridge reads that
 permission at each request and, while it is off, answers with the reason and
 never calls the handler, so turning it off stops a phone that is connected
@@ -448,6 +454,8 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Attention: the "needs you" banner and status marks | `terminalChanged` | At once, from the session list. |
 | Changes list, on the Changes tab | `worktreeEdited` for that worktree, and `repositoryChanged` | Read again quietly, with no strip. |
 | Conflict choices, Continue, and Abort on the Changes tab | `permissionsChanged` | Shown or hidden at once, with no read. |
+| Edit on the File screen, and Save in the editor (issue 823) | `permissionsChanged` | Allowed or stopped at once, with no read. |
+| An open file, on the File screen and in the editor (issue 823) | None: its stamp is asked for | Read again when its stamp changes, looked at every 2.5 seconds while it shows. |
 | Open diff | The same as the Changes list | Read again quietly. |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
 | New worktree: the agents to pick from | `agentsChanged` | Read again. |
@@ -461,7 +469,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 - **Folders the watch does not cover.** A worktree's watch covers at most 4,000 folders, shallowest first. Past that, and on network folders where the system reports no file events, an edit shows at the desktop's 4 second check or at a pull down. The 4 second check reads only the worktree the window has selected and worktrees where an agent is busy. For any other worktree, a pull down is the refresh.
 - **Edits outside the app.** The list, groups, tags, and colors are told only for saves the app makes. A hand edit of the settings file shows at the next read.
 - **The Pull setting.** The Pull confirmation setting is read each time Pull is used, so a change shows at the next Pull. It needs no event.
-- **Files never watched.** Ignored files, folders that hold only ignored files, and a worktree whose Changes tab is closed. The Changes tab is read again when it opens.
+- **Files never watched.** Ignored files, folders that hold only ignored files, and a worktree whose Changes tab is closed. The Changes tab is read again when it opens. An open file is not watched either: the phone asks for its stamp every 2.5 seconds (issue 823), ignored or not, so a change on the desktop shows within that time.
 
 ### Reconnecting by itself
 
@@ -2298,8 +2306,9 @@ engines.
 ## Issue 822: the file browser
 
 The Worktree screen has a Files tab, between Changes and Pull request. It
-shows a read-only tree of the worktree's folder, a search (by file name, and by
-text since issue 915), and a preview of each file. It writes nothing. The preview is a separate component,
+shows a tree of the worktree's folder, a search (by file name, and by
+text since issue 915), and a preview of each file. The tab itself writes
+nothing; issue 823 adds editing from the File screen. The preview is a separate component,
 `FilePreview` in `src/phone/screens/FilePreview.tsx`, that takes the answer of
 a read and never the engine, so the editor of issue 823 can use it as its read
 view.
@@ -2370,8 +2379,9 @@ view.
   the open folders again, one at a time since the bridge answers 8 reads at
   once. A failed read keeps the entries on screen and says why. An answer to a
   read that a newer one replaced, or to a folder closed meanwhile, is dropped.
-- **The File screen** has a header with "Back to Files", the path, "Read-only",
-  the connection, and, since issue 915, Copy path, Diff, and Previous and Next. A file that is a picture is read again with
+- **The File screen** has a header with "Back to Files", the path, "Read-only"
+  (since issue 823 only while the phone cannot edit the file, with Edit when
+  it can), the connection, and, since issue 915, Copy path, Diff, and Previous and Next. A file that is a picture is read again with
   `readImageFile` and drawn as an `<img>` from its bytes with its kind and
   size. Text shows with line numbers. A file that is not shown says why in the
   phone's own sentences (`src/phone/files-format.ts`): binary, too large with
@@ -2400,7 +2410,8 @@ view.
   disk as they happen: the desktop's folder watcher is not on the list. The
   tree, the list, and an open file are read again when the tab shows, on a pull
   down, and when the workspace is read again (a reconnect, or a change the
-  desktop reports for the repository).
+  desktop reports for the repository). Since issue 823 an open file is also
+  looked at every 2.5 seconds (see [Issue 823](#issue-823-editing-a-file)).
 - **The demo** answers the calls from the mock engine's sample worktree:
   folders with an ignored `node_modules`, a long TypeScript file to color,
   Markdown, and pictures (a PNG and an SVG). A binary file is not in the sample.
@@ -2532,6 +2543,135 @@ copies its path, and goes to its diff.
   (`tests/phone-files-search-browser.test.ts`); that 20,000 rows draw a bounded count
   whose heights add up is checked on the pure plan (`tests/phone-tree-blocks.test.ts`).
 - **Not checked on a real phone.** Everything above ran in headless Chrome.
+
+## Issue 823: editing a file
+
+A text file opened from the Files tab can be edited and saved. Edit is in the
+File screen's header. It opens the editor at the line that was at the top of
+the preview, and Back ("Stop editing") returns to the preview. The editor
+takes the place of the whole File screen, so Copy path, Diff, and Previous and
+Next (issue 915) are not there while editing; they are back with the preview.
+
+- **Off until turned on.** Settings, Phone, on the desktop has "Let phones
+  edit files", under "Let phones resolve merge conflicts". It needs Let phones
+  connect, and it is off by default, as a pairing file from before it reads.
+  It is the phone permission `edit` (`PHONE_PERMISSIONS` in
+  `src/shared/phone/settings.ts`), kept in the pairing file with `conflicts`
+  (`permissions` in `src/bun/phone-pairing.ts`), not in the preferences, and
+  its label is in the Settings search. The three save calls carry
+  `permission: "edit"` in the allowlist, so the bridge refuses each of them
+  before its handler while it is off, with "Editing files from phones is off.
+  Turn it on in Settings, Phone, on the desktop." (`PERMISSION_REFUSED.edit`),
+  a save on its way included. Every paired phone asks for it on connect
+  (`readPermissions`) and hears it change (`permissionsChanged`), as for
+  issue 817. While it is off, Edit shows that line, and an open editor stops
+  saving and keeps the text.
+- **Calls.** A save crosses in parts, as an attached file does, since one
+  message is limited and a file may be 1 MB: `startFileSave` (the file, the
+  size of its new text in bytes, and the digest of the text the edit started
+  from), `fileSavePart`, then `finishFileSave`. The text is held in memory
+  only, one save for each socket, and dropped when the socket closes. The
+  phone never sends the text it started from, only its SHA-512 digest
+  (`textDigest` in `src/shared/phone/file-saves.ts`, with tweetnacl, since a
+  page over plain http has no `crypto.subtle`). `readFileStamp` answers
+  whether an open file changed; it answers only for a worktree in the last
+  listing, and never the path a link leads to outside it.
+- **What the desktop checks.** A save is written by the window's own write
+  (`writeIf` in `src/bun/worktree-files.ts`, which `write` now uses too), under
+  all its rules: the repository is in the app's list, Timber lists the
+  worktree, the path and every link on the way stay inside its folder, the file
+  is already there (nothing is created), and it is a plain text file of at most
+  1 MB. With the file open, and nothing awaited between the check and the
+  write, `src/bun/phone-file-saves.ts` asks again that `edit` is allowed, that
+  the phone is still paired and on its live connection (a revoked phone writes
+  nothing, also when it was revoked during the save), and that the file still
+  holds the text the edit started from. A file that starts with a byte order
+  mark keeps it. The answer never carries the text back, nor the path outside
+  the worktree a link leads to.
+- **Never Git's own files.** A phone's save of a path with a part named
+  `.git`, in any case (and as Windows also reads it: with dots or spaces at
+  the end, or as `git~1`), is refused at `startFileSave` and again at
+  `finishFileSave`: "<path> is one of Git's own files, which a phone does not
+  change." The same goes, with the file open, for a link in the worktree that
+  leads into `.git` or to a linked worktree's `.git` file. Such a file could
+  make the desktop run a command at its next Git call. The desktop's own
+  editor is not limited this way.
+- **Two saves of one file take turns.** Every save of the window and of
+  phones goes through one queue for each real path (`createTurns` in
+  `src/bun/worktree-files.ts`), so a second save is checked against what the
+  first wrote and never mixes its text with it. The file is opened with
+  `O_NOFOLLOW`, so a link put in place of the checked file after the check is
+  not followed. A hard link inside the worktree to a file outside it is not
+  refused, for phones or for the window.
+- **A file that changed on the desktop.** A save over a file that changed
+  since it was opened is refused: "a.txt changed on the desktop since you
+  opened it. Nothing was saved. Your edits are kept on this phone." Two
+  buttons follow: "Load the desktop's" gives the edit up for the text on disk,
+  and "Save mine over it" saves over the text the banner told of, and no newer
+  one. The phone also asks for the open file's stamp (its `stat`, nothing
+  read) every 2.5 seconds while the File screen or the editor shows and the
+  phone is connected (`FILE_LOOK_MS` in `src/phone/use-open-file.ts`), and
+  when the stamp is new it reads the file again: with nothing unsaved, the
+  newer text takes the place of the old one and the screen says "This file
+  changed on the desktop and was read again."; with unsaved edits, the same
+  banner shows before Save is pressed. So a change on the desktop shows on
+  the phone within about 2.5 seconds, not as it happens.
+- **A save on the desktop.** No event of its own. The main process asks for
+  the repository to be read again after a save (`refreshPolicy.changed`, as
+  for an edit the window makes), so the worktree's row takes its new counts
+  at that read. A file tab that shows the file hears the save through the
+  watch of the shown files' folders (issue 923; see docs/architecture.md),
+  as it hears any other change on disk, and reads it again: as soon as its
+  check allows where the file is covered (on Linux's local file systems so
+  far), and otherwise at the tab's 2 second check. Only Linux was run. After a save the phone reads again what tells whether the file is
+  changed, so the Diff button is right when the editor closes.
+- **Unsaved edits are kept on the phone.** For each file, under its repository,
+  worktree, and path (`src/phone/file-drafts.ts`, held by `useFileDrafts` in
+  `src/phone/use-file-drafts.ts`), in localStorage under
+  `timber-phone-draft:`. They are kept 0.4 seconds after typing stops, at least
+  every 2 seconds while it goes on, when the page is hidden or left, and when
+  the editor closes. When the file is opened again, the File screen offers
+  them, with how long ago they were kept: Restore opens the editor with them,
+  and Discard drops them. They go when the file is saved, when the file already
+  holds the same text, when the desktop is forgotten, and after 30 days. They
+  are plain text on the phone, so an edit of a secret such as a `.env` stays on
+  the phone until one of those.
+- **Editing by touch.** The editor (`src/phone/file-editor.ts`) is CodeMirror,
+  loaded with `import()` only when Edit is pressed, with the desktop's
+  languages and the preview's colors and limits (`pickLanguage`,
+  `codeHighlighting`, and no coloring past 15,000 lines, 768 KB, or a line over
+  5,000 characters). Under the header are Undo, Redo, Find (a bar with the
+  count of matches and the previous and next match), and Go to line. Under the
+  text is a row that scrolls sideways: Tab, the four arrows, and the characters
+  a phone keyboard hides (`EDIT_CHARACTERS` in `src/phone/edit-session.ts`).
+  Each button keeps the keyboard with the text. A paired keyboard has Ctrl+S.
+  The screen ends where the phone's keyboard begins, upright and sideways, and
+  the line typed in stays above it. The text and the fields are 16px, so an
+  iPhone does not zoom, and every button is at least 44px tall. Windows line
+  endings are kept.
+- **What it is not.** It is not the desktop's editor and adds nothing to it:
+  no completion, no replace, no search across files. The permission is not a
+  security boundary either. A paired phone can already type into a terminal,
+  and like the window's own write, a save can change any text file that is
+  already in a listed worktree, ignored files included, though not Git's own
+  files. Keep
+  the list of paired phones short, and revoke a phone that is lost.
+- **The demo** edits the mock engine's sample files in memory, with editing
+  allowed, and keeps its drafts in memory only, dropped when the demo is left.
+- **Not checked on a real phone.** Everything above ran in headless Chrome on
+  Linux.
+
+The tests are `tests/phone-file-saves.test.ts` (save, conflict, the
+permission, a revoked phone, a path outside the worktree, and untouched refs,
+on a real repository), `tests/phone-edit-session.test.ts` (the pure steps: line
+endings, what a read means, drafts), `tests/phone-bridge.test.ts` (the calls,
+their order, and their refusal while `edit` is off), `tests/phone-section.test.tsx`
+(the checkbox), `tests/shown-files.test.ts` (a save from a phone is news of the
+file a desktop tab shows), and `tests/phone-edit-browser.test.ts` (edit, undo,
+redo, find, go to line, the row of keys, the keyboard upright and sideways,
+save, conflict, restore after a reload, the permission heard and turned off
+while editing, and typing at the 1 MB limit, whose times it logs and does not
+assert).
 
 ## Notifications (issue 460)
 

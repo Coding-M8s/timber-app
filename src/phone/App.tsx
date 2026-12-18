@@ -9,6 +9,7 @@ import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppeara
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
 import { type Folds, changedFolds, openFolded, readFolded, toggleFolded } from "./folded";
+import { useFileDrafts } from "./use-file-drafts";
 import { useRecentFiles } from "./use-recent-files";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
@@ -175,7 +176,7 @@ function usePhoneState(platform: PhonePlatform) {
 	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
 	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
 	const { notice, setupWaits, reveal, setReveal } = useSetupWaits();
-	const { startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds } = useDemoAndFolds(platform);
+	const { startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, fileDrafts } = useDemoAndFolds(platform);
 	const recentFiles = useRecentFiles(platform, demoActive);
 	const engine = useRef<SocketEngine | null>(null);
 	const demo = useRef<PhoneEngine | null>(null);
@@ -186,12 +187,13 @@ function usePhoneState(platform: PhonePlatform) {
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	const reloadTick = useReloadTick(workspace.repositories);
-	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, engine, demo, generation, disconnecting, screenName };
+	return { log, cameBack, screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reveal, setReveal, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, folded, foldsNow, keepFolds, recentFiles, fileDrafts, engine, demo, generation, disconnecting, screenName };
 }
 
 /**
  * Whether the demo is starting or active, and the repositories folded in the Workspace list: the saved ones, and the
- * demo's own, which are never saved (issue 861). They go together since the demo shows its own folds.
+ * demo's own, which are never saved (issue 861). They go together since the demo shows its own folds. So do the edits
+ * of files not saved yet (issue 823), which the demo keeps in memory only.
  */
 function useDemoAndFolds(platform: PhonePlatform) {
 	const [startingDemo, setStartingDemo] = useState(false);
@@ -203,7 +205,8 @@ function useDemoAndFolds(platform: PhonePlatform) {
 		foldsNow.current = { ...foldsNow.current, ...change };
 		setFolds(foldsNow.current);
 	};
-	return { startingDemo, setStartingDemo, demoActive, setDemoActive, folded: demoActive ? folds.demo : folds.saved, foldsNow, keepFolds };
+	const fileDrafts = useFileDrafts(platform, demoActive);
+	return { startingDemo, setStartingDemo, demoActive, setDemoActive, folded: demoActive ? folds.demo : folds.saved, foldsNow, keepFolds, fileDrafts };
 }
 
 /** What did not start after the last New worktree, shown on Workspace until the person acts, and the agents still waiting for setup (src/phone/setup-waits.ts). Also the path of the worktree just made, for Workspace to scroll its row into view. */
@@ -352,8 +355,9 @@ function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: strin
 	// The folded paths are this desktop's repositories', so they go with it.
 	platform.folded.clear();
 	phone.keepFolds({ saved: [] });
-	// So are the files opened lately in its worktrees (issue 915).
+	// So are the files opened lately in its worktrees (issue 915), and the edits of its files not saved yet (issue 823).
 	phone.recentFiles.forget();
+	phone.fileDrafts.forget();
 	dropEngine(phone);
 	phone.setScreen({ name: "welcome", reason });
 }
@@ -380,6 +384,7 @@ function leaveDemo(phone: PhoneState) {
 	setDemoActive(false);
 	keepFolds({ demo: [] });
 	phone.recentFiles.leaveDemo();
+	phone.fileDrafts.leaveDemo();
 	setWorkspace(EMPTY);
 	setWaitingOrder([]);
 }
@@ -703,7 +708,7 @@ function worktreeScreen({ phone, platform, appearance, reload }: ScreenView, scr
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} />;
+	return <WorktreeScreen key={found.key} engine={engine} openSession={found.session} initialTab={found.tab} recentFiles={phone.recentFiles.view} drafts={phone.fileDrafts.view} pullRequests={workspace.pullRequests[found.repository.path]} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} device={platform} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */

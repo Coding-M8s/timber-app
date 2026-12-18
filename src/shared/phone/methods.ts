@@ -6,6 +6,7 @@ import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktree
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
+import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
 import { type WatchedWorktree, readWatchWorktreeParams } from "./watch-params";
 import type { PhonePermission, PhonePermissions } from "./settings";
@@ -80,13 +81,19 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * phone never reads another file of the disk (readImageFile, asked without a
  * worktree, reads any complete path). readShowIgnoredFiles answers the Show
  * ignored files setting alone. The window's other file calls (readFileOutside,
- * readFileStamp, writeWorktreeFile, createWorktreeFile) are not here.
+ * writeWorktreeFile, createWorktreeFile) are not here.
  *
  * Issue 915 (text search on the phone): searchWorktreeText is the window's own
  * read of the text of a listed worktree's files, taken only in the shape of
  * readTextSearchParams (./files-params.ts). It reads only, and runs on its own
  * search instance so a phone never stops the window's search
  * (src/bun/phone-handlers.ts).
+ *
+ * Issue 823 (editing): readFileStamp says whether an open file changed, for a
+ * listed worktree only. startFileSave, fileSavePart, and finishFileSave save
+ * one edited file (see ./file-saves.ts); the bridge answers those three, each
+ * with the `edit` permission, so it refuses them until Settings, Phone allows
+ * editing files.
  *
  * Issue 464 (the Workspace list as the sidebar): readPullRequests,
  * fetchStatuses, and listRepositoryGroups are the window's own reads, and
@@ -222,6 +229,11 @@ export const PHONE_METHODS = {
 	listWorktreeFiles: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileListParams, params) },
 	readWorktreeFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
 	readImageFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
+	// Issue 823: what an open file is now, and saving an edited one in parts.
+	readFileStamp: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
+	startFileSave: { kind: "socket", writes: true, permission: "edit", params: (params: unknown) => checked(readFileSaveStartParams, params) },
+	fileSavePart: { kind: "socket", writes: true, permission: "edit", params: (params: unknown) => checked(readFileSavePartParams, params) },
+	finishFileSave: { kind: "socket", writes: true, permission: "edit", params: path },
 	readShowIgnoredFiles: { kind: "engine", writes: false, params: none },
 	// Issue 915: the text of the files, found by `git grep` in a listed worktree; the query is checked here (./files-params.ts).
 	searchWorktreeText: { kind: "engine", writes: false, params: (params: unknown) => checked(readTextSearchParams, params) },
@@ -374,7 +386,7 @@ export interface PhoneLive {
 }
 
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneLive;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush & PhoneUploads & PhoneFileEditing & PhoneLive;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

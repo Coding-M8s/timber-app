@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorktreeFiles } from "../src/bun/worktree-files";
+import { createTurns, createWorktreeFiles } from "../src/bun/worktree-files";
 import type { Repository } from "../src/shared/model";
 import { MAX_FILE_BYTES, type WorktreeFileWriteResult, editableText, textToSave } from "../src/shared/worktree-files";
 import { windows } from "./support/runtime";
@@ -113,6 +113,19 @@ describe.skipIf(windows)("saving a worktree file in a real repository", () => {
 		expect(onDisk("agent.md").toString()).toBe("my edit\n");
 	});
 
+	test("two saves of one file asked together take turns: one is written whole, and the other is checked against it and refused (issue 823)", async () => {
+		writeFileSync(join(linked, "both.md"), "start\n");
+		// One app, so one set of turns, as a phone's save and a file tab's share the main process's.
+		const app = files();
+		const ask = (text: string) => app.write({ repository: primary, worktree: linked, path: "both.md", text, expected: "start\n" });
+		const texts = ["the first and longer text\n", "second\n"];
+		const answers = await Promise.all(texts.map(ask));
+		const saved = answers.findIndex(answer => answer.outcome === "saved");
+		expect(saved).not.toBe(-1);
+		expect(onDisk("both.md").toString()).toBe(texts[saved]!);
+		expect(answers[1 - saved]).toMatchObject({ outcome: "changed", content: { kind: "text", text: texts[saved] } });
+	});
+
 	test("never creates a file, and refuses folders, pipes, links out, and paths out, leaving every file as it was", async () => {
 		const before = [fingerprint(linked), fingerprint(primary), readFileSync(outside, "utf8")];
 		expect(await write("new.md", "hello\n", null)).toMatchObject({ outcome: "missing" });
@@ -130,4 +143,39 @@ describe.skipIf(windows)("saving a worktree file in a real repository", () => {
 		expect([fingerprint(linked), fingerprint(primary), readFileSync(outside, "utf8")]).toEqual(before);
 		expect(readdirSync(linked)).not.toContain("new.md");
 	});
+});
+
+test("work for one key takes turns in the order asked, a failure does not stop the next, another key does not wait, and an idle key is forgotten (issue 823)", async () => {
+	const turns = createTurns();
+	const order: string[] = [];
+	let endFirst = () => {};
+	const first = turns.run("/a", async () => {
+		order.push("first starts");
+		await new Promise<void>(go => {
+			endFirst = go;
+		});
+		order.push("first ends");
+		throw new Error("first failed");
+	});
+	const second = turns.run("/a", async () => {
+		order.push("second");
+		return 2;
+	});
+	const other = turns.run("/b", async () => {
+		order.push("other");
+		return 3;
+	});
+	expect(await other).toBe(3);
+	// The first still holds "/a": the second has not started.
+	expect(order).toEqual(["first starts", "other"]);
+	// "/b" is forgotten a few steps of promises after its turn settled; "/a" is still held.
+	for (let step = 0; step < 10 && turns.waiting() > 1; step += 1) await Promise.resolve();
+	expect(turns.waiting()).toBe(1);
+	endFirst();
+	expect(await second).toBe(2);
+	await expect(first).rejects.toThrow("first failed");
+	expect(order).toEqual(["first starts", "other", "first ends", "second"]);
+	// Forgotten once its last turn has settled, a few steps of promises later.
+	for (let step = 0; step < 10 && turns.waiting() > 0; step += 1) await Promise.resolve();
+	expect(turns.waiting()).toBe(0);
 });

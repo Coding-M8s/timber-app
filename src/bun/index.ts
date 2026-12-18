@@ -135,6 +135,7 @@ import { createIssueTrackerReader } from "./issue-trackers";
 import { createSidebarIcons } from "./sidebar-icons";
 import { arenasWithColors, createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
+import { createPhoneFileSaves } from "./phone-file-saves";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "./phone-pairing";
@@ -221,6 +222,16 @@ const phoneUploads = createPhoneUploads({
 	folder: phoneUploadsFolder(settingsFile),
 	deliver: (session, paths, text) => terminals.sendAttachments(session, paths, text),
 	warn: text => console.warn(text),
+});
+/*
+ * Files edited on a phone, saved through the window's own write while Settings, Phone lets phones edit files (issue
+ * 823, see ./phone-file-saves.ts). A file tab that shows the file hears the save through the watch of the shown files
+ * (./shown-files.ts); the worktree's row follows as after any edit there, through the refresh policy.
+ */
+const phoneFileSaves = createPhoneFileSaves({
+	allowed: () => phonePairing.permissions().edit,
+	files: { writeIf: (request, refusal) => worktreeFiles.writeIf(request, refusal) },
+	onSaved: file => refreshPolicy.changed(file.repository),
 });
 setInterval(() => phoneUploads.sweep(), 24 * 60 * 60 * 1000).unref();
 /*
@@ -1549,6 +1560,7 @@ function startPhoneBridgeNow(): void {
 			readPullSetting: async () => (await preferences.load()).pull,
 			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
 			files: worktreeFiles,
+			find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 			folders: worktreeFolders,
 			fileList: worktreeFileList,
 			textSearch: phoneTextSearch,
@@ -1578,6 +1590,7 @@ function startPhoneBridgeNow(): void {
 		},
 		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
 		uploads: phoneUploads,
+		fileSaves: phoneFileSaves,
 		edits: worktreeEdits,
 		onChange: () => {
 			tellPhones();

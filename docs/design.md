@@ -818,6 +818,10 @@ change them here first when they change.
   checkbox (issue 817), off by default and disabled while Let phones connect
   is off, with one line: "A paired phone can keep one side of a conflicted
   file, then continue or abort the merge or rebase."
+- Under it, "Let phones edit files" (issue 823), a checkbox of the same kind:
+  off by default and disabled while Let phones connect is off, with one line:
+  "A paired phone can change and save any text file of a listed worktree,
+  ignored files such as .env included, but not Git's own files under .git."
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository, group, or arena header) has no tooltip while the menu is open, and
@@ -4791,7 +4795,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   list's scroll stay through a file and another tab.
 - **File** (issues 822 and 915): a header like the diff's with a 44px back chevron ("Back
   to Files"), the file's path in mono at 14px, weight 500, "Read-only" under it
-  at 12px in `text2`, and the connection on the right. On the second line (the
+  at 12px in `text2` while the phone cannot edit it (since issue 823: not a
+  text, or Let phones edit files off), an Edit button before the connection
+  when it is a text with no unsaved edit kept, and the connection on the
+  right. On the second line (the
   same line sideways, where the header stays 53px): "Path copied" or "The path
   could not be copied." for a moment, a 44px Copy path button, a 44px "Diff"
   button when the file is changed (uncommitted, or since the base), and, when the file was
@@ -4813,6 +4820,24 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   Diff opens the file's diff over it, labelled "Back to the file", with no
   stepper; Back returns to the file where it was scrolled to (a place of 0 too,
   over the centering on a text result's line, which stays tinted).
+- **Editing a file** (issue 823): in place of the whole File screen, so Copy
+  path, Diff, and Previous and Next are not there while editing. The File
+  screen's header with "Stop
+  editing" as its back chevron, the path, and under it the state in 12px
+  `text2` ("Editing", "Unsaved edits", "Saving…", "Saved"), and Save on the
+  right before the connection. Under the header, a row of 44px buttons on the
+  surface with a 1px `line` underline: Undo, Redo, Find, and Go to line, which
+  open a bar of one 16px field (Find adds the count of matches and the
+  previous and next match; Go to line adds Go and Cancel). The text is
+  CodeMirror at 16px, so an iPhone does not zoom, colored as the preview is.
+  Under it, the Terminal screen's row of keys: Tab, the arrows, and the
+  characters a phone keyboard hides. A button press leaves the keyboard with
+  the text. The screen ends where the keyboard begins. Notes sit under the
+  header: why saving is off ("Editing files from phones is off. Turn it on in
+  Settings, Phone, on the desktop."), a file changed on the desktop with "Load the
+  desktop's" and "Save mine over it", a failed save, and "This file changed on
+  the desktop and was read again." The File screen offers unsaved edits kept
+  on the phone with how long ago they were kept, and Restore and Discard.
 - **Terminal** (issue 450): a header like the worktree's with a 44px back
   chevron ("Back to <worktree>"), the session's name in 16px semibold, and
   under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later

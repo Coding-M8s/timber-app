@@ -4,7 +4,10 @@ import type { PhoneEngine, PhoneEngineMethod, PhoneEventName, PhoneEvents, Phone
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
 import { type Clock, realClock } from "../shared/clock";
 import { readSidebarState } from "../shared/sidebar-state";
-import { type Channel, type SessionKeys, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
+import type { PhoneSaveResult } from "../shared/phone/file-saves";
+import { PHONE_PERMISSIONS, type PhonePermission, type PhonePermissions } from "../shared/phone/settings";
+import { UPLOAD_PART_BYTES } from "../shared/phone/uploads";
+import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
 /**
  * The phone page's Engine: the desktop's own handlers, called over the
@@ -369,12 +372,24 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		readImageFile: request => call("readImageFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readImageFile"]>,
 		// The text of the files (issue 915): `git grep` stops itself within 10 seconds; another phone's search stops this one, which answers "stopped".
 		searchWorktreeText: request => call("searchWorktreeText", request, readTimeoutMs) as ReturnType<PhoneEngine["searchWorktreeText"]>,
+		// Issue 823: whether an open file changed, and saving an edited one. Its parts change nothing on the desktop's disk, so
+		// only the last call, which writes the file, says it may still have run when it hears nothing.
+		readFileStamp: request => call("readFileStamp", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileStamp"]>,
+		async saveWorktreeFile({ text, ...request }) {
+			const bytes = new TextEncoder().encode(text);
+			const { id } = await call("startFileSave", { ...request, size: bytes.length }) as { id: string };
+			for (let offset = 0; offset < bytes.length; offset += UPLOAD_PART_BYTES) {
+				await call("fileSavePart", { id, offset, data: b64(bytes.subarray(offset, offset + UPLOAD_PART_BYTES)) });
+			}
+			return await write("finishFileSave", id, Math.min(readTimeoutMs, writeTimeoutMs)) as PhoneSaveResult;
+		},
 		stageFiles: request => write("stageFiles", request) as ReturnType<PhoneEngine["stageFiles"]>,
 		unstageFiles: request => write("unstageFiles", request) as ReturnType<PhoneEngine["unstageFiles"]>,
 		commitStaged: request => write("commitStaged", request) as ReturnType<PhoneEngine["commitStaged"]>,
 		resolveConflict: request => write("resolveConflict", request) as ReturnType<PhoneEngine["resolveConflict"]>,
 		finishOperation: request => write("finishOperation", request) as ReturnType<PhoneEngine["finishOperation"]>,
-		readPermissions: () => call("readPermissions") as ReturnType<PhoneEngine["readPermissions"]>,
+		// Read as the event is, so an answer without a permission cannot allow it: anything malformed allows nothing.
+		readPermissions: async () => permissionsOf(await call("readPermissions")) ?? nothingAllowed(),
 		onPermissionsChanged: listener => listen("permissionsChanged", listener),
 		runSyncAction: request => write("runSyncAction", request) as ReturnType<PhoneEngine["runSyncAction"]>,
 		listStartableAgents: () => call("listStartableAgents") as ReturnType<PhoneEngine["listStartableAgents"]>,
@@ -446,6 +461,16 @@ function readShownAsked(data: unknown): PhoneEvents["shownAsked"] | null {
 	return { ask: asked.ask, id: asked.id };
 }
 
+/** What the desktop lets phones do, as it sends it: every permission, each true or false. Anything else is null. */
+function permissionsOf(data: unknown): PhonePermissions | null {
+	const sent = data as Partial<Record<PhonePermission, unknown>> | null;
+	if (sent === null || typeof sent !== "object" || !PHONE_PERMISSIONS.every(name => typeof sent[name] === "boolean")) return null;
+	return Object.fromEntries(PHONE_PERMISSIONS.map(name => [name, sent[name]])) as PhonePermissions;
+}
+
+/** Every permission off. */
+const nothingAllowed = (): PhonePermissions => Object.fromEntries(PHONE_PERMISSIONS.map(name => [name, false])) as PhonePermissions;
+
 /** How each event the desktop passes on is read: what it carries, or null for anything malformed, which is dropped. */
 const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[Name] | null } = {
 	terminalChanged: data => readTerminalChange(data),
@@ -471,10 +496,7 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;
 	},
-	permissionsChanged: data => {
-		const conflicts = (data as { conflicts?: unknown } | null)?.conflicts;
-		return typeof conflicts === "boolean" ? { conflicts } : null;
-	},
+	permissionsChanged: data => permissionsOf(data),
 	worktreeEdited: data => {
 		const place = data as { repository?: unknown; worktree?: unknown } | null;
 		return typeof place?.repository === "string" && place.repository !== "" && typeof place.worktree === "string" && place.worktree !== "" ? { repository: place.repository, worktree: place.worktree } : null;

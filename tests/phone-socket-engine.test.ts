@@ -1,3 +1,4 @@
+import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
@@ -82,6 +83,8 @@ const answers: Record<string, unknown> = {
 	openWorktree: { outcome: "cancelled" },
 	closeTerminal: null,
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
+	readPermissions: { conflicts: false, edit: true },
+	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
 	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
 	watchWorktree: null,
 };
@@ -268,6 +271,23 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.readFileDiff({ ...list, file })).toEqual(diffed);
 		expect(await engine.readChangedFile({ ...list, file })).toEqual(texted);
 		expect(asked).toEqual([list, { ...list, file }, { ...list, file }]);
+		engine.close();
+	});
+
+	test("what phones may do is read as the event is: an answer without every permission allows nothing (issues 817 and 823)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true });
+		const sent = answers.readPermissions;
+		try {
+			for (const answer of [{ conflicts: true }, { conflicts: true, edit: "yes" }, null]) {
+				answers.readPermissions = answer;
+				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false });
+			}
+		} finally {
+			answers.readPermissions = sent;
+		}
 		engine.close();
 	});
 
@@ -805,6 +825,24 @@ describe("terminals (issue 450)", () => {
 		await expect(engine.sendUploads({ session: "s1", text: "", ids: ["u1"] })).rejects.toThrow(new Error(NOT_CONNECTED));
 	});
 
+	test("a saved file goes over in parts of at most UPLOAD_PART_BYTES, with the size in bytes and the base, and an empty one in none (issue 823)", async () => {
+		const { engine } = await connected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		const place = { repository: "/r", worktree: "/w", path: "a.ts", base: "digest" };
+		const text = "é".repeat(UPLOAD_PART_BYTES);
+		expect(await engine.saveWorktreeFile({ ...place, text })).toEqual({ outcome: "saved", path: "a.ts" });
+		expect(methodsAsked).toEqual(["startFileSave", "fileSavePart", "fileSavePart", "finishFileSave"]);
+		expect(asked[0]).toEqual({ ...place, size: UPLOAD_PART_BYTES * 2 });
+		const parts = asked.slice(1, 3) as { id: string; offset: number; data: string }[];
+		expect(parts.map(({ id, offset }) => [id, offset])).toEqual([["f1", 0], ["f1", UPLOAD_PART_BYTES]]);
+		expect(Buffer.concat(parts.map(({ data }) => Buffer.from(data, "base64"))).toString()).toBe(text);
+		methodsAsked.length = 0;
+		await engine.saveWorktreeFile({ ...place, text: "" });
+		expect(methodsAsked).toEqual(["startFileSave", "finishFileSave"]);
+		engine.close();
+	});
+
 	test("typing while not connected goes nowhere and is never sent later", async () => {
 		const { engine, fake } = await connected();
 		engine.close();
@@ -887,14 +925,15 @@ describe("the events of issue 867 and the watchdog", () => {
 		engine.close();
 	});
 
-	test("permissionsChanged is heard, and a malformed one is dropped (issue 817)", async () => {
+	test("permissionsChanged is heard with every permission, edit included (issue 823), and a malformed one is dropped (issue 817)", async () => {
 		const { engine, tell } = await liveConnected();
 		const heard: unknown[] = [];
 		engine.onPermissionsChanged(permissions => heard.push(permissions));
-		tell({ event: "permissionsChanged", data: { conflicts: true, other: true } });
-		for (const data of [{ conflicts: "yes" }, {}, null]) tell({ event: "permissionsChanged", data });
+		tell({ event: "permissionsChanged", data: { conflicts: true, edit: false, other: true } });
+		tell({ event: "permissionsChanged", data: { conflicts: false, edit: true } });
+		for (const data of [{ conflicts: "yes", edit: true }, { conflicts: true }, { conflicts: true, edit: 1 }, {}, null]) tell({ event: "permissionsChanged", data });
 		await engine.listTerminals();
-		expect(heard).toEqual([{ conflicts: true }]);
+		expect(heard).toEqual([{ conflicts: true, edit: false }, { conflicts: false, edit: true }]);
 		engine.close();
 	});
 

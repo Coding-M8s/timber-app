@@ -813,7 +813,7 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 		async keyboard(pixels) {
 			await evaluate(`(() => {
 				const viewport = window.visualViewport;
-				if (!window.timberTestKeyboard) {
+				if (window.timberTestKeyboard === undefined) {
 					window.timberTestKeyboard = 0;
 					const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, "height").get;
 					Object.defineProperty(VisualViewport.prototype, "height", { configurable: true, get() { return real.call(this) - window.timberTestKeyboard; } });

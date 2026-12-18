@@ -1,4 +1,6 @@
 import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
+import { createPhoneFileSaves } from "../src/bun/phone-file-saves";
+import { textDigest } from "../src/shared/phone/file-saves";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import type { NetworkInterfaceInfo } from "node:os";
@@ -303,7 +305,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "finishOperation", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "newWorktree", "openTerminal", "openWorktree", "rebaseWorktree", "resolveConflict", "runSyncAction", "seeTerminal", "sendUploads", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -944,11 +946,11 @@ describe("removing a phone", () => {
 
 
 describe("the bridge's status and start", () => {
-	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false }) });
+	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false }) });
 
 	test("a running bridge says where it listens and its key", () => {
 		expect(bridgeStatus(store(null), { host: "10.0.0.2", port: 7420, secureAddress: null }, "old")).toEqual({
-			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false },
+			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false },
 		});
 	});
 
@@ -963,7 +965,7 @@ describe("the bridge's status and start", () => {
 	});
 
 	test("an off bridge says why: the file's problem first, else the start's", () => {
-		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false } });
+		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } });
 		expect(bridgeStatus(store(null), null, "start").problem).toBe("start");
 		expect(bridgeStatus(store(null), null, null).problem).toBeNull();
 	});
@@ -1216,7 +1218,7 @@ describe("terminals on a phone (issue 450)", () => {
 	});
 
 	test("the status carries each trigger's switch", () => {
-		const status = (notify: boolean, notifyDone: boolean, notifyBell: boolean) => bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => notify, notifyDone: () => notifyDone, notifyBell: () => notifyBell, permissions: () => ({ conflicts: false }) }, null, null);
+		const status = (notify: boolean, notifyDone: boolean, notifyBell: boolean) => bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => notify, notifyDone: () => notifyDone, notifyBell: () => notifyBell, permissions: () => ({ conflicts: false, edit: false }) }, null, null);
 		expect(status(true, false, true)).toMatchObject({ notify: true, notifyDone: false, notifyBell: true });
 		expect(status(false, true, false)).toMatchObject({ notify: false, notifyDone: true, notifyBell: false });
 	});
@@ -1874,13 +1876,13 @@ describe("the https listener", () => {
 	secureTest("a bridge with no Wi-Fi address listens over https only, and stop closes both", async () => {
 		const started = start({ host: null });
 		expect(() => started.bridge.newOffer()).toThrow("no address");
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false }) }, started.bridge, null).running).toBe(false);
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false }) }, started.bridge, null).running).toBe(false);
 		expect(started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: 0, ...tls! })).toEqual({ ok: true });
 		const securePort = Number(started.bridge.secureAddress!.split(":")[1]);
 		const offer = started.bridge.newOffer();
 		expect(offer.wifiLink).toBeNull();
 		expect(offer.link.startsWith(`https://desk.ts.net:${securePort}/#`)).toBe(true);
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false }) }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false }) }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
 		started.bridge.stop();
 		expect(fetch(`https://127.0.0.1:${securePort}/`, insecure)).rejects.toBeDefined();
 	});
@@ -2345,5 +2347,97 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		}
 		expect(quiet.closed()).toBeNull();
 		expect(started.bridge.connectedIds().size).toBe(1);
+	});
+});
+
+describe("files saved from a phone (issue 823)", () => {
+	const text = "mine ✓\n".repeat(6000);
+	const bytes = new TextEncoder().encode(text);
+	const place = { repository: "/r", worktree: "/w", path: "a.ts" };
+	let written: string[];
+	let checks: (() => void)[];
+
+	beforeEach(() => {
+		written = [];
+		checks = [];
+	});
+
+	/**
+	 * A bridge with the saves over a pretend disk, allowed as the desktop's are: by the `edit` permission of Settings,
+	 * Phone, turned on here. A held disk waits for `checks` before it asks what it asks.
+	 */
+	function startSaving(held = false) {
+		const pairing = createPhonePairing({ file: join(storeFolder, "phone.json"), now: () => clock, desktopName: "desk" });
+		pairing.setPermission("edit", true);
+		const fileSaves = createPhoneFileSaves({
+			allowed: () => pairing.permissions().edit,
+			onSaved: () => {},
+			files: {
+				writeIf: async ({ path, text: whole }, refusal) => {
+					if (held) await new Promise<void>(go => checks.push(go));
+					const refused = refusal({ kind: "text", text: "theirs\n", lines: 1 }, { real: `/w/${path}`, root: "/w" });
+					if (refused !== null) return refused;
+					written.push(whole);
+					return { outcome: "saved", path, content: { kind: "text", text: whole, lines: 1 } };
+				},
+			},
+		});
+		return start({ pairing, fileSaves });
+	}
+
+	async function send(client: Awaited<ReturnType<typeof connect>>, base = "theirs\n"): Promise<string> {
+		const { result } = await client.ask("startFileSave", { ...place, size: bytes.length, base: textDigest(base) }) as { result: { id: string } };
+		for (let offset = 0; offset < bytes.length; offset += UPLOAD_PART_BYTES) {
+			expect(await client.ask("fileSavePart", { id: result.id, offset, data: b64(bytes.slice(offset, offset + UPLOAD_PART_BYTES)) })).toMatchObject({ result: null });
+		}
+		return result.id;
+	}
+
+	test("a file larger than a message is written whole, and one that changed is refused", async () => {
+		const started = startSaving();
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("readPermissions")).toMatchObject({ result: { edit: true } });
+		expect(await client.ask("finishFileSave", await send(client))).toMatchObject({ result: { outcome: "saved", path: "a.ts" } });
+		expect(written).toEqual([text]);
+		expect(await client.ask("finishFileSave", await send(client, "older\n"))).toMatchObject({ result: { outcome: "changed" } });
+		expect(written).toHaveLength(1);
+	});
+
+	test("while Let phones edit files is off, every save call is refused before its handler, one already started included; another phone cannot use a save's id", async () => {
+		const started = startSaving();
+		const one = await connect(started.socketUrl, scan(started));
+		const two = await connect(started.socketUrl, scan(started));
+		expect(await two.ask("finishFileSave", await send(one))).toMatchObject({ error: expect.stringContaining("dropped") });
+		const begun = await send(one);
+		started.pairing.setPermission("edit", false);
+		expect(await one.ask("readPermissions")).toMatchObject({ result: { edit: false } });
+		expect(await one.ask("startFileSave", { ...place, size: 1, base: textDigest("") })).toMatchObject({ error: PERMISSION_REFUSED.edit });
+		expect(await one.ask("fileSavePart", { id: begun, offset: 0, data: b64(bytes.slice(0, 1)) })).toMatchObject({ error: PERMISSION_REFUSED.edit });
+		expect(await one.ask("finishFileSave", begun)).toMatchObject({ error: PERMISSION_REFUSED.edit });
+		expect(written).toEqual([]);
+		// A bridge started without saves refuses them even when they are allowed.
+		const without = start({ port: 0, pairing: started.pairing });
+		started.pairing.setPermission("edit", true);
+		const other = await connect(without.socketUrl, scan(without));
+		expect(await other.ask("startFileSave", { ...place, size: 1, base: textDigest("") })).toMatchObject({ error: expect.any(String) });
+	});
+
+	test("a phone removed, or replaced by its own newer connection, while its save waits writes nothing", async () => {
+		const started = startSaving(true);
+		const held = scan(started);
+		const first = await connect(started.socketUrl, held);
+		const firstId = await send(first);
+		first.socket.send(first.channel!.seal({ id: 900, method: "finishFileSave", params: firstId }));
+		while (checks.length < 1) await Bun.sleep(5);
+		const second = await connect(started.socketUrl, held);
+		await first.ended;
+		const secondId = await send(second);
+		second.socket.send(second.channel!.seal({ id: 901, method: "finishFileSave", params: secondId }));
+		while (checks.length < 2) await Bun.sleep(5);
+		started.bridge.revoke(held.deviceId);
+		await second.ended;
+		for (const go of checks) go();
+		await Bun.sleep(20);
+		expect(written).toEqual([]);
 	});
 });
