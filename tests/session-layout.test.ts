@@ -768,6 +768,15 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 		expect(found).toEqual([]);
 	});
 
+	test("a typed Claude Code that started with a prompt began a new conversation, so it is searched for, but a subcommand is not (issue 1043)", async () => {
+		live = [shell("1", 100), session("2", "w2", { pid: 200, path: "/r/w2" })];
+		typedLayout({ 100: [program(101, ["claude", "fix it"])], 200: [program(201, ["claude", "mcp", "list"], { cwd: "/r/w2" })] }, { findTyped: (store, options) => (found.push({ store, cwd: options.cwd, since: options.since, taken: [...options.taken], unique: options.unique, folder: options.folder }), FOUND) }).save();
+		const read = await saved();
+		expect(read?.w1!.sessions).toEqual([typed("claude", FOUND)]);
+		expect(read?.w2!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(found).toMatchObject([{ store: "claude-projects", cwd: "/r/w1" }]);
+	});
+
 	test("the search takes only a conversation begun within 30 seconds of the program's start", async () => {
 		live = [shell("1", 100)];
 		const until: (number | undefined)[] = [];
@@ -1206,6 +1215,25 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			live = [workflowAgent("a", 300, "claude"), claude("b", "w1", { conversationFolder: `${HOME}/.claude` })];
 			const outcomes = typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => other }).sleep(["a", "b"]);
 			expect(outcomes).toMatchObject([{ id: "a", saved: asleep("claude", other) }, { id: "b", saved: { kind: "agent", agent: "Claude Code", conversation: CLAUDE, asleep: true } }]);
+		});
+
+		test("one Timber gave a new conversation sleeps in it, read from its arguments and never searched for, and its chip goes back to it (issue 1043)", async () => {
+			live = [workflowAgent("a", 300, "claude", { resumable: "claude", conversation: FOUND })];
+			const processes = { 300: [program(300, ["claude", "--session-id", FOUND, "/implement ABU-1162"])] };
+			const searched = { findTyped: () => (found.push({} as never), CLAUDE), find: () => (found.push({} as never), CLAUDE) };
+			const first = typedLayout(processes, searched);
+			expect(first.sleepable(["a"])).toEqual({ a: null });
+			expect(first.sleep(["a"], { snooze: "w1" })).toEqual([{ id: "a", outcome: "asleep", tag: { worktree: "w1", index: 0 }, saved: asleep("claude", FOUND) }]);
+			expect(found).toEqual([]);
+			live = [];
+			first.save();
+			expect((await saved())?.w1?.sessions[0]).toEqual(asleep("claude", FOUND));
+		});
+
+		test("one Timber gave a new conversation that it has not written yet stays running, since its chip would come back as a shell (issue 1043)", () => {
+			live = [workflowAgent("a", 300, "claude", { resumable: "claude", conversation: FOUND })];
+			const processes = { 300: [program(300, ["claude", "--session-id", FOUND, "/implement ABU-1162"])] };
+			expect(typedLayout(processes, { exists: () => false }).sleep(["a"], { snooze: "w1" })).toEqual([{ id: "a", outcome: "kept", reason: refusal }]);
 		});
 
 		test("a workflow that runs a Settings agent sleeps as that agent, as before", () => {

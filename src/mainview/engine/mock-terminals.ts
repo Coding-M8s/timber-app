@@ -525,6 +525,39 @@ function mockAgentWords(executable: string, args: readonly string[], chosen: Age
 	return agentWordsOf(executable, args, program => agentProgram(program, null, chosen) !== null);
 }
 
+/**
+ * The arguments and conversation of an agent from Timber's own command, a
+ * workflow's or an arena attempt's, as the main process starts it (issue
+ * 1043): the id of a new conversation first, when the agent it is by its
+ * name takes one and the arguments leave room; else as Timber gave it.
+ */
+export function ownStartOf(executable: string, args: string[]): { resumable: ResumableAgent | null; conversation: string | null; args: string[] } {
+	const resumable = resumableAgent(executable, args);
+	if (resumable === null || agentById(resumable).resume!.fresh === null) return { resumable: null, conversation: null, args };
+	const conversation = conversationId();
+	return { resumable, conversation, args: agentStartArguments(resumable, args, { fresh: conversation }) };
+}
+
+/**
+ * What a session starts as, and the conversation its agent is in: an agent
+ * from Settings's, else a workflow's own agent's or an attempt's, which gets
+ * only a new one, else none, for an editor, a multiplexer, setup, or a shell.
+ */
+export function startedOf(
+	parts: { agent: AgentSetting | null; launch: MockLaunch | null; editor: MockEditorLaunch | undefined; multiplexer: MultiplexerSetting | null; setup: string[] | null; attempt: MockAttempt | null },
+	shelled: { shell: string; args: string[] }, resume: string | null, gone: readonly string[],
+): { started: { resumable: ResumableAgent | null; conversation: string | null }; shell: string; args: string[] } {
+	const { agent, launch, setup, attempt } = parts;
+	if (agent !== null) {
+		const started = agentStartOf(agent, launch!, shelled.args, resume, gone);
+		return { started, ...commandOf({ shell: shelled.shell, args: started.args }, setup, attempt) };
+	}
+	const commanded = commandOf(shelled, setup, attempt);
+	const own = parts.editor === undefined && parts.multiplexer === null && setup === null && (attempt !== null || launch !== null);
+	const started = own ? ownStartOf(commanded.shell, commanded.args) : { resumable: null, conversation: null, args: commanded.args };
+	return { started, shell: commanded.shell, args: started.args };
+}
+
 /** The shell and arguments of a session: Timber's setup command or the arena attempt's take the place of the launch's. */
 export function commandOf(launched: { shell: string; args: string[] }, setup: string[] | null, attempt: MockAttempt | null): { shell: string; args: string[] } {
 	if (attempt) {
@@ -696,8 +729,9 @@ export function createMockTerminals(
 
 	/**
 	 * A session as it would sleep. A workflow's own agent, and with `attempts` an arena attempt's, sleeps as its agent
-	 * typed into a Terminal chip, in a conversation the pretend agent began, as the main process finds it in the agent's
-	 * own files (`readsAsTyped`).
+	 * typed into a Terminal chip, in the conversation Timber gave it (issue 1043), else one the pretend agent began, as
+	 * the main process finds it in the agent's own files (`readsAsTyped`). The pretend agent writes its conversation at
+	 * once, so one Timber gave an id is never refused for not having written it yet, as the main process may.
 	 */
 	function sleepingOf(acted: Acted, attempts: boolean): LiveSession | null {
 		const live = liveOf(acted);
@@ -989,8 +1023,7 @@ export function createMockTerminals(
 		const { launch } = launched;
 		const shelled = launchedShell(launch, editor, starter, missing);
 		if (!shelled.ok) return shelled.result;
-		const started = agent ? agentStartOf(agent, launch!, shelled.args, resume, goneConversations) : { resumable: null, conversation: null, args: shelled.args };
-		const { shell, args } = commandOf({ shell: shelled.shell, args: started.args }, setup, attempt);
+		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt }, shelled, resume, goneConversations);
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, setup, savedName, shell, args };
 		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);

@@ -29,6 +29,15 @@ export interface AgentResume {
 	/** The short options among `picks`, as letters, since they may be grouped (`-cp`). */
 	pickingLetters: string;
 	/**
+	 * The agent's subcommands, with their other names, as its `--help` lists
+	 * them, or null when they were not checked. A first argument that is not
+	 * an option is a subcommand when it is one of these, and the agent starts
+	 * as typed; any other such word is a prompt, which leaves room for the
+	 * app's own words (issue 1043). With null, every such word starts it as
+	 * typed, as before.
+	 */
+	subcommands: readonly string[] | null;
+	/**
 	 * Where its conversations are kept, read only to know whether one is still
 	 * there and, for an agent without `fresh`, which one a session is in (see
 	 * src/bun/agent-conversations.ts). `store` names the layout, which needs
@@ -331,6 +340,8 @@ const ROWS = [
 			resume: ["--resume"],
 			picks: ["--session-id", "--resume", "-r", "--continue", "-c", "--from-pr", "--teleport", "--print", "-p", "--fork-session", "--cloud", "--bg", "--background", "--help", "-h", "--version", "-v"],
 			pickingLetters: "crphv",
+			// From `claude --help` of Claude Code 2.1.353, checked 2026-12-18: "Usage: claude [options] [command] [prompt]".
+			subcommands: ["accept-program", "agents", "attach", "auth", "auto-mode", "doctor", "gateway", "import", "install", "logs", "mcp", "plugin", "plugins", "purge", "respawn", "rm", "setup-token", "stop", "kill", "ultrareview", "update", "upgrade"],
 			conversations: { store: "claude-projects", folderVariable: "CLAUDE_CONFIG_DIR", folder: ".claude" },
 		},
 		/*
@@ -411,6 +422,7 @@ const ROWS = [
 			resume: ["resume"],
 			picks: ["resume", "fork", "exec", "e", "review", "--help", "-h", "--version", "-V"],
 			pickingLetters: "hV",
+			subcommands: null,
 			conversations: { store: "codex-sessions", folderVariable: "CODEX_HOME", folder: ".codex" },
 		},
 		/*
@@ -489,6 +501,7 @@ const ROWS = [
 			resume: ["--resume"],
 			picks: ["--resume", "--continue", "--print", "-p", "--new-session-id", "--cloud", "-c", "--background", "-b", "--worktree", "-w", "--workspace", "--list-models", "--help", "-h", "--version", "-v"],
 			pickingLetters: "pcbwhv",
+			subcommands: null,
 			conversations: { store: "cursor-chats", folderVariable: "CURSOR_CONFIG_DIR", folder: ".cursor", xdgFolder: "cursor" },
 		},
 		/*
@@ -733,6 +746,8 @@ const ROWS = [
 			resume: ["--resume"],
 			picks: ["--session-id", "-s", "--resume", "-r", "--continue", "-c", "--fork-session", "--single", "-p", "--prompt-file", "--prompt-json", "--worktree", "-w", "--cwd", "--help", "-h", "--version", "-v"],
 			pickingLetters: "srcpwhv",
+			// From `grok --help` of Grok Build 1.0.92, checked 2026-12-18: "Usage: grok [OPTIONS] [PROMPT]... [COMMAND]".
+			subcommands: ["agent", "clone", "completions", "dashboard", "doctor", "du", "disk-usage", "export", "help", "inspect", "leader", "login", "logout", "mcp", "memory", "models", "plugin", "sessions", "setup", "trace", "update", "usage", "version", "v", "worker", "worktree", "wrap"],
 			conversations: { store: "grok-sessions", folderVariable: "GROK_HOME", folder: ".grok" },
 		},
 		signIn: { status: null, login: null },
@@ -886,6 +901,7 @@ const ROWS = [
 			resume: ["--resume"],
 			picks: ["--session-id", "--resume", "-r", "--continue", "-c", "--fork-session", "--worktree", "-p", "--prompt", "--acp", "--experimental-acp", "--input-format", "--output-format", "-o", "--list-extensions", "-l", "--help", "-h", "--version", "-v"],
 			pickingLetters: "rcpolhv",
+			subcommands: null,
 			conversations: { store: "qwen-projects", folderVariable: "QWEN_HOME", folder: ".qwen" },
 		},
 		signIn: { status: null, login: null },
@@ -986,6 +1002,7 @@ const ROWS = [
 			resume: ["--session-id"],
 			picks: ["--continue", "-c", "--resume", "-r", "--session", "--session-id", "--fork", "--no-session", "--session-dir", "--agent-dir", "--print", "-p", "--mode", "--export", "--list-models", "--help", "-h", "--version", "-v"],
 			pickingLetters: "",
+			subcommands: null,
 			conversations: { store: "pi-sessions", folderVariable: "PI_CODING_AGENT_DIR", folder: ".pi/agent" },
 		},
 		signIn: { status: null, login: null },

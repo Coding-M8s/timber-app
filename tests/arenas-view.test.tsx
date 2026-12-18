@@ -403,7 +403,12 @@ describe("creating an arena from the app", () => {
 		expect(engine.lastArenaTask()!.command).toContain("--tool=gemini --model=gemini/model --runs=1 --tool=grok --model=grok/model --runs=1 --tool=opencode --model=opencode/model --runs=1 --tool=copilot --model=copilot/model --runs=1 --tool=qwen --model=qwen/model --runs=1 --tool=amp --model=amp/model --runs=1 --tool=pi --model=pi/model --runs=1");
 		const sessions = store.getState().terminals.filter(session => session.path.includes("arena-agents"));
 		expect(sessions.map(session => [session.name, session.kind, session.program])).toEqual(NEW_TOOLS.map(tool => [`${tool}-1`, "agent", tool]));
-		expect(sessions.map(session => session.command.split(" ").slice(0, 3).join(" "))).toEqual(NEW_TOOLS.map(tool => `/usr/local/bin/${tool} --model ${tool}/model`));
+		// Grok Build, Qwen Code, and Pi take the id of a new conversation, which Timber puts first (issue 1043).
+		const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+		for (const [index, tool] of NEW_TOOLS.entries()) {
+			const id = ["grok", "qwen", "pi"].includes(tool) ? ` --session-id ${UUID}` : "";
+			expect(sessions[index]!.command).toMatch(new RegExp(`^/usr/local/bin/${tool}${id} --model ${tool}/model( |$)`));
+		}
 
 		// Each attempt's chip, shown on its own worktree, carries its agent's mark.
 		for (const tool of NEW_TOOLS) {

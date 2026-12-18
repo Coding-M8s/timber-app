@@ -802,7 +802,9 @@ export function sessionEnvironment(
  *   conversation is still in the agent's own folder; otherwise the agent
  *   starts fresh and its terminal says so. A fresh agent that takes the id
  *   of a new conversation (Claude Code, Grok Build, Qwen Code, Pi) gets one, so its
- *   conversation is known from the start. The id is read only as a UUID,
+ *   conversation is known from the start, and so does such an agent run by
+ *   a workflow's own command or an arena attempt, by its name (issue 1043).
+ *   The id is read only as a UUID,
  *   and only ever follows a flag the app adds itself (see
  *   ../shared/agent-resume.ts). A command that already picks a
  *   conversation, or any other agent, starts as typed.
@@ -1204,8 +1206,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/**
 	 * What a session starts with. `resume` is a saved conversation, and
 	 * `settings` says the launch is an agent from Settings: only such an agent
-	 * gets the words that pick its conversation, never a workflow's own agent
-	 * or an arena attempt, whose commands come from Timber.
+	 * goes back to a conversation. A workflow's own agent or an arena
+	 * attempt, whose commands come from Timber, only ever gets the id of a
+	 * new one (issue 1043).
 	 */
 	function startOf(launch: AgentLaunch | null, run: TimberRun | null, resume: string | null, settings: boolean, typed: AgentId | null = null): Start {
 		if (typed === null) return startOfLaunch(launch, run, resume, settings, null);
@@ -1248,7 +1251,6 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const chosen = settings ? launch.chosen : null;
 		// Only a row from Settings is read through `env`: a workflow's agent and an arena attempt run as Timber gives them, and a typed agent is a row with nothing after its executable, or a bare name, so never `env`.
 		const words = settings && typed === null ? launchWordsOf(launch, path, chosen) : plainWords(launch, path);
-		const argv = [...words.head, ...words.arguments];
 		// What the found file leads to tells a name other programs install too, such as `agent`. The agent still starts as found, since some read the name they were started as.
 		const { real } = words;
 		// A typed agent started by its name must be that agent by its name; one from its row, the row's agent.
@@ -1260,7 +1262,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const own = settings && kept !== null ? expandConfigFolder(launch.configFolder, environment.HOME || homedir()) : null;
 		const folder = kept === null ? null : folderOf(kept, own, words.variables);
 		const extra = { ...changesOf(launch, kept === null ? null : own, kept), ...(words.shell === path ? {} : { shell: words.shell }) };
-		if (!settings) return { ok: true, kind: "agent", base: launch.name, argv, command: describeCommandLine(argv), ...extra, ...plain, program, conversationFolder: folder };
+		if (!settings) return { ok: true, kind: "agent", base: launch.name, ...ownConversation(words, program), ...extra, program, conversationFolder: folder };
 		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(words, chosen ?? undefined, resume, folder, typed === null), ...extra, program, conversationFolder: folder };
 	}
 
@@ -1280,6 +1282,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (own !== null && !Object.hasOwn(variables, kept.folderVariable)) return own;
 		const merged = { ...environment, ...variables };
 		return conversationFolder(kept, merged, merged.HOME || homedir());
+	}
+
+	/**
+	 * The arguments and the conversation of an agent from Timber's own
+	 * command, a workflow's or an arena attempt's (issue 1043): a new one,
+	 * with the id first, when the agent it is by its name takes a new id and
+	 * the arguments leave room for it; else as Timber gave it, with none.
+	 */
+	function ownConversation(words: AgentWords, program: ResumableAgent | null) {
+		const resumable = program === null ? null : resumableAgent(words.executable, words.arguments, words.real);
+		const fresh = resumable === null || agentById(resumable).resume!.fresh === null ? null : conversations.newId();
+		const started = [...words.head, ...agentStartArguments(resumable, words.arguments, fresh === null ? null : { fresh })];
+		return { argv: started, command: describeCommandLine(started), resumable: fresh === null ? null : resumable, conversation: fresh, missing: false };
 	}
 
 	/** The arguments and the conversation of an agent from Settings: the saved one when it is still there, else a fresh one when the agent takes a new id. */

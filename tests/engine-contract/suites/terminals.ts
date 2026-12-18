@@ -8,7 +8,10 @@ import { sessionPart } from "../projections";
  * A shell session's records: `openTerminal`, `listTerminals`, `readTerminal`,
  * `renameTerminal`, and `closeTerminal`. Only the records, never what a
  * session prints: the mock acts out a shell (see
- * docs/decisions/0002-terminal-session-lifecycle.md).
+ * docs/decisions/0002-terminal-session-lifecycle.md). Putting a session to
+ * sleep is not a request of `EngineCore` yet, so a workflow's agent is only
+ * started here; its sleep is checked in tests/session-layout.test.ts and
+ * tests/mock-terminals.test.ts.
  */
 export function terminalSuite(engineName: string, factory: EngineFactory, { skip = false }: { skip?: boolean } = {}): void {
 	describe.skipIf(skip)(`${engineName}: terminals`, () => {
@@ -59,6 +62,16 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 
 		test("the session starts are the found agents with their registry agent, and every saved multiplexer, by name (issue 950)", async () => {
 			expect(await readOnly(() => engine().listSessionStarts())).toEqual({ agents: [{ name: "Plain", program: null }], multiplexers: ["tmux"] });
+		});
+
+		test("a workflow's own Claude Code with a prompt starts in a new conversation, its id first and shown in the command (issue 1043)", async () => {
+			const opened = await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "implement" } });
+			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+			expect(opened.session).toMatchObject({ kind: "agent", name: "implement", program: "claude" });
+			// The mock's pretend PATH and the scene's own folder find it in different places.
+			expect(opened.session.command).toMatch(/\/claude --session-id [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} 'fix it'$/);
+			await engine().closeTerminal(opened.session.id);
+			expect(await until(async () => !(await ids()).includes(opened.session.id))).toBe(true);
 		});
 
 		test("reading or renaming a session that does not exist answers null", async () => {

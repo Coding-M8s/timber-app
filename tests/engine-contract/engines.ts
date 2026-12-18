@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect } from "bun:test";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineCore, createEngineCore } from "../../src/bun/engine-core";
 import { createCommitHistory } from "../../src/bun/commit-history";
@@ -16,6 +17,7 @@ import { mockHash } from "../../src/mainview/engine/mock-history";
 import type { AgentSetting } from "../../src/shared/agent";
 import type { Repository, Worktree } from "../../src/shared/model";
 import type { MultiplexerSetting } from "../../src/shared/multiplexer";
+import type { WorkflowList } from "../../src/shared/workflows";
 import { isolatedEnvironment } from "../support/timber";
 import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
@@ -83,6 +85,24 @@ export const CONTRACT_AGENTS: AgentSetting[] = [
 ];
 export const CONTRACT_MULTIPLEXERS: MultiplexerSetting[] = [{ name: "tmux", command: "tmux new-session -A -s {session}" }];
 
+/**
+ * The one workflow both engines read, `implement`, whose own agent command is
+ * `claude` with a prompt (issue 1043). The mock finds it on its pretend PATH;
+ * the main process's engine finds the pretend Claude Code that
+ * `contractClaude` writes, which prints its arguments and waits for a line.
+ */
+export const CONTRACT_WORKFLOWS: WorkflowList = { ok: true, workflows: [{ name: "implement", description: null, agent: { kind: "command", command: "claude", args: ["fix it"] } }] };
+
+/** Write the pretend Claude Code into the scene's app folder, and answer its folder, for the PATH. */
+function contractClaude(scene: Scene): string {
+	const bin = join(scene.app, "bin");
+	mkdirSync(bin, { recursive: true });
+	const claude = join(bin, "claude");
+	writeFileSync(claude, "#!/bin/sh\nprintf 'claude args'\nfor arg in \"$@\"; do printf ' [%s]' \"$arg\"; done\necho\nread line\n");
+	chmodSync(claude, 0o755);
+	return bin;
+}
+
 /** A worktree of the scene, as the mock is given it. Fields the suites do not compare get plain values. */
 function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (typeof SCENE.worktrees)[number]): Worktree {
 	const path = primary ? scene.primary : scene.linked;
@@ -120,6 +140,7 @@ export const mockEngine: EngineFactory = async scene => {
 	});
 	const saved = await engine.savePreferences({ agents: CONTRACT_AGENTS, multiplexers: CONTRACT_MULTIPLEXERS });
 	if (saved.outcome !== "saved") throw new Error(`The mock's agents were not saved: ${JSON.stringify(saved)}`);
+	engine.setWorkflows(scene.primary, CONTRACT_WORKFLOWS);
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
 	engine.missingExecutables([CONTRACT_AGENTS[1]!.command]);
 	return {
@@ -159,16 +180,18 @@ export const bunEngine: EngineFactory = async scene => {
 		findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 		writes,
 	});
+	const bin = contractClaude(scene);
 	// A shell of its own, so nothing of this machine's shell setup runs (as tests/editor-session.test.ts does).
 	const terminals = createTerminalSessions({
 		findRepository: path => repositories.find(path),
 		findKnownRepository: path => repositories.findKnown(path),
 		onOutput: () => {},
 		onChange: () => {},
-		environment: { PATH: "/usr/bin:/bin", HOME: environment.HOME, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+		environment: { PATH: `${bin}:/usr/bin:/bin`, HOME: environment.HOME, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
 		closeMilliseconds: 500,
 		agents: async () => CONTRACT_AGENTS,
 		multiplexers: async () => CONTRACT_MULTIPLEXERS,
+		workflows: async () => CONTRACT_WORKFLOWS,
 	});
 	return {
 		engine: createEngineCore({

@@ -9771,7 +9771,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
       [going back to a conversation](#going-back-to-a-conversation)), no session of that
       agent the app started ended there since it started, its arguments
       leave room for the words that go back, by the rule the start follows
-      (`startsAsTyped`: no subcommand, prompt, pick, or group of short
+      (`startsAsTyped`: no subcommand, prompt to an agent whose
+      subcommands are not listed, pick, or group of short
       options that picks, and not the recipe's own word with no id, such as
       `codex resume --last`), and exactly one conversation began there
       within 30 seconds of the program's start: a rival typed agent that
@@ -9888,8 +9889,14 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     Timber command or an editor session never sleeps, so a worktree with
     one running cannot be snoozed.
   - *A workflow's own agent (issue 640).* A workflow that sets its own agent
-    command starts it as Timber gives it, with no row in Settings and no
-    conversation the app knows. `RunningSession.workflow` names the
+    command starts it as Timber gives it, with no row in Settings. When
+    the agent it is by its name takes the id of a new conversation
+    (Claude Code, Grok Build, Qwen Code, Pi) and its arguments leave room
+    for it, the app gives it one first, as an agent from Settings gets
+    one (issue 1043): `claude --session-id <uuid> '/implement ABU-1162'`,
+    shown so in the session's command and kept as its
+    `RunningSession.conversation`. An arena attempt's agent gets one the
+    same way. `RunningSession.workflow` names the
     workflow for such a session (null for a workflow that starts a
     Settings agent, which sleeps as any agent from Settings). `sleepable`
     and `sleep` read it as an arena attempt's agent is read
@@ -9901,7 +9908,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     it; an attempt's command always names its agent. Such a wrapper's
     folder is kept with the sleeping chip (`SavedTyped.folder`), so Start
     sets it again. Its conversation is found by its process (Claude
-    Code), else by a UUID in its arguments, else by the search when it is
+    Code), else by a UUID in its arguments, such as the id the app gave
+    it, which is never searched for, else by the search when it is
     the only session of that agent in its worktree and folder and its
     arguments pick no conversation. Unlike an attempt's, a workflow's
     arguments are its own and may pick one, so a first argument such as a
@@ -9910,7 +9918,12 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     chip's name (`RunningSession.name` is the chip's name for it), so the
     woken chip keeps that name as one the person gave. Start brings the
     agent back by its own name in its conversation, without the
-    workflow's arguments, the same as an attempt. Not found, or not an
+    workflow's arguments, the same as an attempt. One given an id that it
+    has not written yet stays running with the reason below, since its
+    chip would come back as a shell; a Claude Code given a prompt writes
+    it at once, and the save at quit reads it again meanwhile. A wrapper
+    that names no agent gets no id, so its conversation is still found
+    as above. Not found, or not an
     agent Timber knows, it keeps running with
     `workflowSleepRefusal`: "It runs the <workflow> workflow's own
     command, and Timber could not find that agent's conversation.", and a
@@ -11391,7 +11404,11 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   `claude-personal` goes back once its row picks Claude Code: it gets
   `--session-id <uuid>` on a fresh start and `--resume <uuid>` after a
   restart, ahead of its own arguments, and the rules below still read
-  those arguments.
+  those arguments. The agent of a workflow's own command or of an arena
+  attempt, which come from Timber, is the one its executable is by name;
+  it gets the id of a new conversation by the same rules, and never goes
+  back to one with Timber's arguments: put to sleep or saved at quit, it
+  comes back as its agent typed into a Terminal chip (issue 1043).
 - **A command of a row in Settings that starts with `env`** (issue 659),
   such as `env CLAUDE_CONFIG_DIR=<folder> claude`, is read through it
   (`readEnvCommand` in `src/shared/env-command.ts`, which names no agent):
@@ -11447,9 +11464,18 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   the agent in another folder, where the app would not find its
   conversation, and a Grok started with `--worktree` again would make
   another worktree. So is a
-  command with `--`, or whose first argument is not an option, which names
-  a subcommand (`claude mcp list`) or a prompt (`codex "fix the bug"`).
-  Words are matched whole.
+  command with `--`, or whose first argument is not an option and names a
+  subcommand (`claude mcp list`). A first argument that is no subcommand
+  is a prompt (issue 1043) for an agent whose subcommands the registry
+  lists (`subcommands` in its `resume`): Claude Code's from `claude
+  --help` of 2.1.353 and Grok Build's from `grok --help` of 1.0.92, each
+  with its other names (`plugins`, `kill`, `upgrade`, `disk-usage`, `v`).
+  Such a prompt leaves room for the app's words, which go before it
+  (`claude --session-id <uuid> "fix it"`), and the agent goes back
+  without it (`claude --resume <uuid>`), as it was sent already. For any
+  other agent (Codex, Cursor CLI, Qwen Code, Pi), whose subcommands were
+  not checked, a prompt first starts it as typed, as before (`codex "fix
+  the bug"`). Words are matched whole.
 - **Where the conversations are.** Claude Code keeps each as
   `<config>/projects/<folder>/<uuid>.jsonl`, `<config>` being
   `$CLAUDE_CONFIG_DIR` or `~/.claude`. Codex keeps each as
@@ -11685,8 +11711,11 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   either: it comes back in the one from its start. Two Codex sessions in one worktree, running
   together or one after the other, are not told apart. A prompt typed in
   Settings after options (`codex -m o3 "fix it"`) is sent again when the
-  agent goes back. A subcommand after an option (`claude --model opus mcp
-  list`) is not told from a prompt, so it gets the app's words. A Codex
+  agent goes back. A prompt first (`claude "fix it"`) is left out when
+  it goes back. A subcommand after an option (`claude --model opus mcp
+  list`) is not told from a prompt, so it gets the app's words, and so
+  does a subcommand an agent added after the version its list was
+  checked with. A Codex
   started by hand in the same folder after the app's
   Codex session started can be taken for it. A Cursor chat's `meta.json`
   says nothing of where it came from, so a `cursor-agent -p` run, or a

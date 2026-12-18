@@ -365,7 +365,8 @@ describe("a workflow that sets the agent", () => {
 		expect(await submit()).toBe(true);
 		await sessionCommands(store);
 		expect(names(store)).toEqual(["Setup", "review"]);
-		expect(store.getState().terminals[1]).toMatchObject({ kind: "agent", command: "/usr/local/bin/claude --permission-mode plan" });
+		// What the footer showed, with the id of a new conversation Timber puts first (issue 1043).
+		expect(store.getState().terminals[1]).toMatchObject({ kind: "agent", command: expect.stringMatching(/^\/usr\/local\/bin\/claude --session-id [0-9a-f-]{36} --permission-mode plan$/) });
 	});
 
 	test("the request names only the workflow, never its command", async () => {

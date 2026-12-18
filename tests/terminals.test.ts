@@ -1918,6 +1918,16 @@ sleep 5
 				expect(printed(result.session.id)).toContain("arena=demo attempt=codex-1 workflow=unset");
 			});
 
+			test("an attempt of Claude Code starts in a new conversation Timber gave it, before its task (issue 1043)", async () => {
+				startWithLaunch({ outcome: "ready", argv: ["claude", "Read the task"], cwd: worktree, environment: {}, unset: [] });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, arenaAttempt: wanted });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ attempt: true, program: "claude", resumable: "claude" });
+				const { conversation } = sessions.running().find(session => session.id === result.session.id)!;
+				expect(conversation).toMatch(/^[0-9a-f-]{36}$/);
+				expect(result.session.command).toContain(`--session-id ${conversation} 'Read the task'`);
+			});
+
 			test("an attempt of Gemini CLI, Grok Build, OpenCode, or Copilot CLI is that agent's session, for its mark", async () => {
 				// Each pretend agent is named as the real one, and takes the prompt as Timber passes it to that tool.
 				const prompts: Record<string, string[]> = {
@@ -2038,16 +2048,47 @@ sleep 5
 		describe("a workflow's own agent (issue 640)", () => {
 			const listing = (agent: unknown) => async () => ({ ok: true, workflows: [{ name: "loop-review", description: null, agent }] }) as WorkflowList;
 
+			const GIVEN = "eeeeeeee-0000-4000-8000-000000001043";
+
 			test("is marked with its workflow and keeps its chip's name, until it ends and a shell goes on", async () => {
-				sessions = startWithAgents({ workflows: listing({ kind: "command", command: "claude", args: ["/loop-review"] }) });
+				sessions = startWithAgents({ workflows: listing({ kind: "command", command: "claude", args: ["/loop-review"] }), conversations: { exists: () => false, newId: () => GIVEN } });
 				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review" } });
 				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
 				expect(result.session).toMatchObject({ kind: "agent", name: "loop-review", program: "claude" });
 				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: "loop-review", name: "loop-review", agent: null, program: "claude", attempt: false });
-				await seen(result.session.id, "claude args [/loop-review]");
+				await seen(result.session.id, `claude args [--session-id] [${GIVEN}] [/loop-review]`);
 				sessions.write(result.session.id, "bye\r");
 				expect(await until(() => sessions.list()[0]?.kind === "terminal")).toBe(true);
 				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: null, name: null });
+			});
+
+			test("Claude Code with a prompt starts in a new conversation Timber gave it, shown in its command and kept on the session (issue 1043)", async () => {
+				sessions = startWithAgents({ workflows: listing({ kind: "command", command: "claude", args: ["/implement ABU-1162"] }), conversations: { exists: () => false, newId: () => GIVEN } });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review" } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session.command).toEndWith(`agent bin/claude' --session-id ${GIVEN} '/implement ABU-1162'`);
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: "loop-review", program: "claude", resumable: "claude", conversation: GIVEN });
+				await seen(result.session.id, `claude args [--session-id] [${GIVEN}] [/implement ABU-1162]`);
+			});
+
+			test("a subcommand, an option that picks a conversation, or an agent that takes no new id starts as Timber gave it (issue 1043)", async () => {
+				for (const [command, args] of [["claude", ["mcp", "list"]], ["claude", ["--continue"]], ["claude", ["-p", "fix it"]], ["fake-codex", ["/review"]]] as const) {
+					sessions = startWithAgents({ workflows: listing({ kind: "command", command, args: [...args] }), conversations: { exists: () => false, newId: () => GIVEN } });
+					const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review" } });
+					if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+					expect(result.session.command).not.toContain(GIVEN);
+					expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: "loop-review", resumable: null, conversation: null });
+					await sessions.closeAll();
+				}
+			});
+
+			test("a picked agent from Settings gets a new conversation, and the prompt waits to be pasted (issue 1043)", async () => {
+				sessions = startWithAgents({ workflows: listing({ kind: "not-set" }), conversations: { exists: () => false, newId: () => GIVEN } });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review", agent: "Claude Leaves", override: true, prompt: "/loop-review" } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session).toMatchObject({ kind: "agent", prompt: { state: "pending" } });
+				expect(result.session.command).toContain(`--session-id ${GIVEN}`);
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: null, agent: "Claude Leaves", resumable: "claude", conversation: GIVEN });
 			});
 
 			test("an override starts the picked agent from Settings and never reads the workflow (issue 769)", async () => {
