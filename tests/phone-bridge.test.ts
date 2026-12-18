@@ -836,6 +836,7 @@ describe("removing a phone", () => {
 			listTerminals: async () => (called.push("listTerminals"), []),
 			openTerminal: async () => (called.push("openTerminal"), { outcome: "not-listed", message: "none" }),
 			closeTerminal: async id => void called.push(`closeTerminal ${id}`),
+			listSessionStarts: async () => (called.push("listSessionStarts"), { agents: [], multiplexers: [] }),
 		};
 		return { called, table };
 	}
@@ -855,6 +856,35 @@ describe("removing a phone", () => {
 		expect(await client.ask("closeTerminal", "s1")).toEqual({ id: 3, error: words });
 		expect(await client.ask("listTerminals")).toEqual({ id: 4, error: words });
 		expect(called).toEqual([]);
+	});
+
+	test("a removed phone is refused a typed command, a multiplexer, and the start sheet's read, and no handler runs (issue 950)", async () => {
+		const { called, table } = counting();
+		const started = start({ handlers: table });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		expect(await client.ask("listSessionStarts")).toEqual({ id: 1, result: { agents: [], multiplexers: [] } });
+		called.length = 0;
+		started.pairing.revoke(held.deviceId);
+		const words = "This phone is not connected. Connect again.";
+		const { agent: _agent, ...shell } = startAgent;
+		expect(await client.ask("openTerminal", { ...shell, command: "npm run dev" })).toEqual({ id: 2, error: words });
+		expect(await client.ask("openTerminal", { ...shell, multiplexer: "tmux" })).toEqual({ id: 3, error: words });
+		expect(await client.ask("listSessionStarts")).toEqual({ id: 4, error: words });
+		expect(called).toEqual([]);
+	});
+
+	test("openTerminal refuses a typed command of more than one line, or beside an agent, before any handler runs (issue 950)", async () => {
+		const { called, table } = counting();
+		const started = start({ handlers: table });
+		const client = await connect(started.socketUrl, scan(started));
+		const { agent: _agent, ...shell } = startAgent;
+		for (const bad of [{ ...shell, command: "ls\nrm -rf x" }, { ...shell, command: "" }, { ...startAgent, command: "ls" }, { ...shell, multiplexer: "tmux", command: "ls" }]) {
+			expect(await client.ask("openTerminal", bad)).toMatchObject({ error: expect.any(String) });
+		}
+		expect(called).toEqual([]);
+		expect(await client.ask("openTerminal", { ...shell, command: "npm run dev" })).toMatchObject({ result: { outcome: "not-listed" } });
+		expect(called).toEqual(["openTerminal"]);
 	});
 
 	test("closeTerminal takes only a session's id, and answers null for one", async () => {

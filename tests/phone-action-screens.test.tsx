@@ -13,7 +13,7 @@ import { BranchSheet, useBranchSheet } from "../src/phone/screens/BranchSheet";
 import { CloseSheet } from "../src/phone/screens/CloseSheet";
 import { SessionRow } from "../src/phone/screens/WorktreeScreen";
 import type { TerminalSession } from "../src/shared/terminal";
-import { StartSession } from "../src/phone/screens/StartSession";
+import { StartSheets, type useStartSheet } from "../src/phone/screens/StartSheet";
 import { BranchButton, BranchIcon } from "../src/phone/screens/parts";
 import { NO_AGENT_FOUND, branchSheetRows, startRows } from "../src/phone/action-plan";
 import { NewWorktreeScreen } from "../src/phone/screens/NewWorktreeScreen";
@@ -30,16 +30,34 @@ const engine = createMockEngine() as unknown as PhoneEngine;
 const ignore = () => {};
 const outcome = (rest: Partial<ActionOutcome>): ActionOutcome => ({ tone: "failed", title: null, text: "", files: [], link: null, shell: false, ...rest });
 
-describe("Start a session and the Branch sheet (issue 807)", () => {
-	test("Start a session is a heading and a row for a shell and for setup, off with the reason when the folder is missing", () => {
-		const markup = renderToStaticMarkup(<StartSession engine={engine} repository={repository} worktree={worktree} onSession={ignore} onReload={ignore} />);
-		expect(markup).toContain('<div class="group-name">Start a session</div>');
+/** The start sheet's state, open on `sheet`, as the Sessions tab's plus leaves it. */
+const startSheet = (sheet: "start" | "setup" | null): ReturnType<typeof useStartSheet> => ({ sheet, open: ignore, close: ignore, choose: ignore, running: { current: false } });
+const drawStart = (sheet: "start" | "setup" | null, shown: Worktree = worktree) => renderToStaticMarkup(<StartSheets engine={engine} repository={repository} worktree={shown} sheet={startSheet(sheet)} onSession={ignore} onReload={ignore} />);
+
+describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
+	test("the start sheet has the command field with Run, Terminal, and Run setup apart, and nothing while closed", () => {
+		expect(drawStart(null)).toBe("");
+		const markup = drawStart("start");
+		expect(markup).toContain('data-sheet="start"');
+		expect(markup).toContain('aria-label="Start a session"');
+		expect(markup).toContain('data-field="command"');
+		expect(markup).toContain('data-action="run-command"');
+		expect(markup).toContain("so your aliases work");
 		for (const id of ["shell", "setup"]) expect(markup).toContain(`data-action-row="${id}"`);
-		expect(markup).not.toContain("new-worktree");
-		expect(markup).not.toContain("disabled");
-		const gone = renderToStaticMarkup(<StartSession engine={engine} repository={repository} worktree={{ ...worktree, pathExists: false }} onSession={ignore} onReload={ignore} />);
+		expect(markup.indexOf('data-rows="start"')).toBeLessThan(markup.indexOf('data-rows="setup"'));
+		expect(markup).toContain('class="shell-icon"');
+		// Run waits for a command; the rows are on.
+		expect(markup.match(/disabled=""/g)).toHaveLength(1);
+		const gone = drawStart("start", { ...worktree, pathExists: false });
 		expect(gone).toContain("The worktree&#x27;s folder is missing.");
-		expect(gone.match(/disabled/g)).toHaveLength(2);
+		// The field, Run, Terminal, and Run setup.
+		expect(gone.match(/disabled=""/g)).toHaveLength(4);
+	});
+
+	test("Run setup replaces the start sheet with its own, which shows the command first", () => {
+		const markup = drawStart("setup");
+		expect(markup).toContain('data-sheet="setup"');
+		expect(markup).not.toContain('data-sheet="start"');
 	});
 
 	test("the rows draw a button with a name, the reason when off, and a chevron", () => {
@@ -165,13 +183,13 @@ describe("Workspace after a new worktree", () => {
 describe("start an agent and close a session (issue 813)", () => {
 	const running = { id: "s2", kind: "terminal", name: "Terminal 2", state: { kind: "running" }, status: null, shell: "/bin/zsh", command: "/bin/zsh" } as unknown as TerminalSession;
 
-	test("a row for each agent draws after the shell and setup, and the note is not drawn before the agents are read", () => {
-		const markup = renderToStaticMarkup(<ActionRows rows={startRows(worktree, ["Claude", "Codex"])} busy={false} onChoose={ignore} />);
+	test("a row for each agent draws after the shell, then each multiplexer, and the note is not drawn before the agents are read", () => {
+		const starts = { agents: [{ name: "Claude", program: "claude" as const }, { name: "Codex", program: "codex" as const }], multiplexers: ["tmux"] };
+		const markup = renderToStaticMarkup(<ActionRows rows={startRows(worktree, starts)} busy={false} onChoose={ignore} />);
 		const ids = [...markup.matchAll(/data-action-row="([^"]+)"/g)].map(found => found[1]);
-		expect(ids).toEqual(["shell", "setup", "agent:Claude", "agent:Codex"]);
-		expect(markup).toContain("Start Claude");
-		const start = renderToStaticMarkup(<StartSession engine={engine} repository={repository} worktree={worktree} onSession={ignore} onReload={ignore} />);
-		expect(start).not.toContain('data-note="no-agent"');
+		expect(ids).toEqual(["shell", "agent:Claude", "agent:Codex", "multiplexer:tmux"]);
+		expect(markup).toContain(">Claude<");
+		expect(drawStart("start")).not.toContain('data-note="no-agent"');
 		expect(NO_AGENT_FOUND).toContain("Settings, Agents");
 	});
 

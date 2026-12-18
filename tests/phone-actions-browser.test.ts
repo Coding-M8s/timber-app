@@ -67,8 +67,22 @@ async function openSessions(branch: string): Promise<PhonePage> {
 	const page = await openWorkspace();
 	await page.tap(`button[data-path="${worktreeAt(branch).path}"]`);
 	await screen("worktree");
-	await page.until(`document.querySelector("[data-action-row=setup]")`, "the Start a session rows showed");
+	await page.until(`document.querySelector("[data-start-session]")`, "the plus showed");
 	return page;
+}
+
+/** Opens the start sheet with the Sessions tab's plus (issue 950), and waits until a press in it is taken (see `runTooSoon`). */
+async function openStart(page: PhonePage): Promise<void> {
+	await page.tap("[data-start-session]");
+	await page.until(`document.querySelector("[data-sheet=start]")`, "the start sheet opened");
+	await Bun.sleep(RUN_GUARD_MS + 100);
+}
+
+/** Opens the start sheet and presses one of its rows. */
+async function startFrom(page: PhonePage, row: string): Promise<void> {
+	await openStart(page);
+	await page.until(`document.querySelector(${JSON.stringify(`[data-sheet=start] [data-action-row="${row}"]`)})`, `the ${row} row showed`);
+	await page.tap(`[data-sheet=start] [data-action-row="${row}"]`);
 }
 
 /** The page, in the demo, on a new worktree's form, opened with the + on the repository's header. */
@@ -102,29 +116,81 @@ const style = (selector: string) => phone!.evaluate<Record<string, string>>(`(()
 	return { height: computed.height, radius: computed.borderTopLeftRadius, size: computed.fontSize, weight: computed.fontWeight, family: computed.fontFamily, border: computed.borderTopWidth, minHeight: computed.minHeight };
 })()`);
 
-test.skipIf(browserPath === null)("the worktree has four tabs, and the Sessions tab ends with Start a session: a heading and a row for a shell, setup, and each saved agent, each tall enough to tap, and Open a shell goes to a terminal", async () => {
+test.skipIf(browserPath === null)("the worktree has four tabs, and the Sessions tab's plus opens the start sheet: a command field, Terminal, each saved agent with its icon, each multiplexer, and Run setup apart, each tall enough to tap, and Terminal goes to a terminal (issue 950)", async () => {
 	const page = await openSessions(BRANCH);
 	expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => tab.textContent)`)).toEqual(["Sessions", "Changes", "Files", "Pull request"]);
-	expect(await phone!.evaluate(`document.querySelector("[data-action-row=new-worktree]")`)).toBeNull();
-	// The saved agents the demo finds, in its order (issue 813).
-	const agents = await createMockEngine().listStartableAgents();
+	// No list of starts on the tab itself: the plus at the end of the Sessions heading, at least 44px.
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree] [data-action-row]")`)).toBeNull();
+	expect(await phone!.evaluate(`document.querySelector("[data-start-session]").dataset.startSession`)).toBe("small");
+	expect(await phone!.evaluate(`(() => { const box = document.querySelector("[data-start-session]").getBoundingClientRect(); return box.width >= 44 && box.height >= 44; })()`)).toBe(true);
+	expect(await phone!.evaluate(`document.querySelector(".sessions-head .group-name").textContent`)).toBe("Sessions");
+	await openStart(page);
+	// The saved agents the demo finds, in its order, then the saved multiplexers.
+	const { agents, multiplexers } = await createMockEngine().listSessionStarts();
 	expect(agents.length).toBeGreaterThan(0);
-	await page.until(`document.querySelectorAll("[data-action-row]").length === ${agents.length + 2}`, "the agents' rows showed");
-	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-action-row]")].map(row => row.querySelector(".row-name").textContent)`)).toEqual(["Open a shell", "Run setup", ...agents.map(name => `Start ${name}`)]);
+	expect(multiplexers.length).toBeGreaterThan(0);
+	const rows = 1 + agents.length + multiplexers.length;
+	await page.until(`document.querySelectorAll("[data-rows=start] [data-action-row]").length === ${rows}`, "the agents' rows showed");
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-rows=start] [data-action-row]")].map(row => row.querySelector(".row-name").textContent)`)).toEqual(["Terminal", ...agents.map(agent => agent.name), ...multiplexers]);
+	// Each agent the registry knows has its own icon, as the desktop draws it.
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-rows=start] [data-action-row^='agent:']")].every(row => row.querySelector("svg, img") !== null)`)).toBe(true);
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-rows=setup] [data-action-row]")].map(row => row.dataset.actionRow)`)).toEqual(["setup"]);
 	expect(await phone!.evaluate(`document.querySelector("[data-note=no-agent]")`)).toBeNull();
-	// The last things of the list: the heading, then the rows, after the sessions.
-	expect(await phone!.evaluate(`(() => {
-		const list = [...document.querySelector("[data-screen=worktree] .scroller").children];
-		const last = list.slice(-${agents.length + 3});
-		const sessions = list.filter(child => child.classList.contains("session-item"));
-		return [last.map(child => child.className.split(" ")[0]), last[0].textContent, sessions.length > 0 && list.indexOf(last[0]) > list.indexOf(sessions.at(-1))];
-	})()`)).toEqual([["group-name", ...Array(agents.length + 2).fill("row")], "Start a session", true]);
-	for (const row of ["shell", ...agents.map(name => `agent:${name}`), "setup"]) {
+	for (const row of ["shell", ...agents.map(agent => `agent:${agent.name}`), ...multiplexers.map(name => `multiplexer:${name}`), "setup"]) {
 		expect(await phone!.evaluate(`document.querySelector(${JSON.stringify(`[data-action-row="${row}"]`)}).getBoundingClientRect().height >= 44`)).toBe(true);
+	}
+	for (const part of ["[data-field=command]", "[data-action=run-command]"]) {
+		expect(await phone!.evaluate(`document.querySelector(${JSON.stringify(part)}).getBoundingClientRect().height >= 44`)).toBe(true);
 	}
 	expect(await style("[data-action-row=shell]")).toMatchObject({ minHeight: "56px" });
 	await page.tap("[data-action-row=shell]");
 	await screen("terminal");
+	expect(await phone!.evaluate(`document.querySelector("[data-sheet]")`)).toBeNull();
+});
+
+test.skipIf(browserPath === null)("a typed command starts in a new terminal named after it, which opens at once with its field taking the focus (issue 950)", async () => {
+	const page = await openSessions(BRANCH);
+	await openStart(page);
+	expect(await phone!.evaluate(`document.querySelector("[data-action=run-command]").disabled`)).toBe(true);
+	await page.tap("[data-field=command]");
+	await page.type("npm run dev");
+	await page.tap("[data-action=run-command]");
+	await screen("terminal");
+	expect(await text(".terminal-name")).toBe("npm run dev");
+	await page.until(`document.activeElement?.id === "terminal-field"`, "the terminal's field took the focus");
+	// The pretend shell had the command typed into it.
+	await page.until(`(document.querySelector(".xterm-rows")?.textContent ?? "").includes("npm run dev")`, "the command was typed into the shell");
+});
+
+test.skipIf(browserPath === null)("a multiplexer's row starts it at once and opens its terminal, and the back gesture closes the start sheet (issue 950)", async () => {
+	const page = await openSessions(BRANCH);
+	const before = await historyLength();
+	await openStart(page);
+	expect(await historyLength()).toBe(before + 1);
+	await goBack();
+	await noSheet();
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
+	const [multiplexer] = (await createMockEngine().listSessionStarts()).multiplexers;
+	await startFrom(page, `multiplexer:${multiplexer}`);
+	await screen("terminal");
+	expect(await text(".terminal-name")).toBe(multiplexer!);
+	await page.until(`document.activeElement?.id === "terminal-field"`, "the terminal's field took the focus");
+});
+
+test.skipIf(browserPath === null)("with no session open the plus is large in the middle of the tab", async () => {
+	// A worktree the demo opened no session in.
+	const page = await openSessions("spike/new-idea");
+	expect(await sessionIds()).toEqual([]);
+	await page.until(`document.querySelector("[data-start-session=large]")`, "the large plus showed");
+	const placed = await phone!.evaluate<{ size: number[]; middle: boolean; scrolls: boolean }>(`(() => {
+		const plus = document.querySelector("[data-start-session=large]").getBoundingClientRect();
+		const panel = document.querySelector("[role=tabpanel]").getBoundingClientRect();
+		const centre = plus.top + plus.height / 2;
+		return { size: [plus.width, plus.height], middle: Math.abs(plus.left + plus.width / 2 - (panel.left + panel.width / 2)) < 2 && centre > panel.top + panel.height * 0.3 && centre < panel.top + panel.height * 0.7, scrolls: document.documentElement.scrollHeight > innerHeight };
+	})()`);
+	expect(placed).toEqual({ size: [72, 72], middle: true, scrolls: false });
+	await page.tap("[data-start-session=large]");
+	await page.until(`document.querySelector("[data-sheet=start]")`, "the start sheet opened");
 });
 
 test.skipIf(browserPath === null)("the Branch button on the Worktree header opens the Branch sheet with exactly Rebase and Open pull request, and Cancel and a tap on the backdrop close it", async () => {
@@ -182,7 +248,7 @@ test.skipIf(browserPath === null)("Open pull request from the Branch sheet start
 
 test.skipIf(browserPath === null)("the Branch sheet opens over the Terminal screen too: Rebase runs there, the sheet closes, and the terminal is still shown", async () => {
 	const page = await openSessions(BRANCH);
-	await page.tap("[data-action-row=shell]");
+	await startFrom(page, "shell");
 	await screen("terminal");
 	const session = await phone!.evaluate<string>(`document.querySelector("[data-screen=terminal]").dataset.session`);
 	await openBranch(page, "terminal");
@@ -354,11 +420,14 @@ test.skipIf(browserPath === null)("Create worktree with a shell opens the setup 
 
 test.skipIf(browserPath === null)("Run setup shows its command and starts setup in a terminal, and Back from the terminal leaves no sheet", async () => {
 	const page = await openSessions(BRANCH);
-	await page.tap("[data-action-row=setup]");
+	await startFrom(page, "setup");
 	await sheetOpen("setup");
 	expect(await text("[data-commands=sheet]")).toBe(setupCommandFor(worktreeAt(BRANCH).path));
 	await tapRun(page);
 	await screen("terminal");
+	// Setup's output is read first: its field does not take the focus (issue 950).
+	await page.until(`!document.querySelector("#terminal-field").disabled`, "the terminal took input");
+	expect(await phone!.evaluate(`document.activeElement?.id`)).not.toBe("terminal-field");
 	await page.tap("button[aria-label^='Back to']");
 	await screen("worktree");
 	expect(await phone!.evaluate(`document.querySelector("[data-sheet]")`)).toBeNull();
@@ -382,7 +451,7 @@ test.skipIf(browserPath === null)("the phone's back gesture closes the Branch, R
 	await noSheet();
 	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree]") !== null`)).toBe(true);
 
-	await page.tap("[data-action-row=setup]");
+	await startFrom(page, "setup");
 	await sheetOpen("setup");
 	await goBack();
 	await noSheet();
@@ -436,7 +505,7 @@ test.skipIf(browserPath === null)("at 390 and 320 wide the Branch button of both
 		expect(width).toBe(small ? 320 : 390);
 		for (const shown of ["worktree", "terminal"]) {
 			if (shown === "terminal" && await phone!.evaluate(`document.querySelector("[data-screen=terminal]") === null`)) {
-				await page.tap("[data-action-row=shell]");
+				await startFrom(page, "shell");
 				await screen("terminal");
 			}
 			const fit = await phone!.evaluate<{ inside: boolean; clear: boolean; size: number[]; title: number; sideways: number }>(BUTTON_FITS(shown));
@@ -516,7 +585,7 @@ test.skipIf(browserPath === null)("back is refused while an action runs: the she
 
 test.skipIf(browserPath === null)("opening the Branch sheet on the Terminal screen takes the focus off the terminal's field", async () => {
 	const page = await openSessions(BRANCH);
-	await page.tap("[data-action-row=shell]");
+	await startFrom(page, "shell");
 	await screen("terminal");
 	await page.until(`!document.querySelector("#terminal-field").disabled`, "the terminal took input");
 	await page.tap("#terminal-field");
@@ -533,9 +602,8 @@ const sessionIds = () => phone!.evaluate<string[]>(`[...document.querySelectorAl
 test.skipIf(browserPath === null)("a saved agent's row starts it at once and opens its terminal (issue 813)", async () => {
 	const page = await openSessions(BRANCH);
 	const [agent] = await createMockEngine().listStartableAgents();
-	await page.until(`document.querySelector(${JSON.stringify(`[data-action-row="agent:${agent}"]`)})`, "the agent's row showed");
 	const before = (await sessionIds()).length;
-	await page.tap(`[data-action-row="agent:${agent}"]`);
+	await startFrom(page, `agent:${agent}`);
 	await screen("terminal");
 	await page.tap("[data-screen=terminal] .back");
 	await screen("worktree");
@@ -546,7 +614,7 @@ test.skipIf(browserPath === null)("the x of a running session asks first: Cancel
 	const page = await openSessions(BRANCH);
 	// A shell beside the sessions the demo has, so there is a running one to close and others to keep.
 	const had = (await sessionIds()).length;
-	await page.tap("[data-action-row=shell]");
+	await startFrom(page, "shell");
 	await screen("terminal");
 	await page.tap("[data-screen=terminal] .back");
 	await screen("worktree");

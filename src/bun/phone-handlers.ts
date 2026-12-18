@@ -20,7 +20,7 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
+export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -147,6 +147,8 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		finishOperation: request => sources.fileChanges.finishOperation(request),
 		// Issue 455. The bridge checked each shape (src/shared/phone/action-params.ts). The window's own functions check the listing, except the tag, which only changes the app's settings: it is set only in a repository in the list, and answers `unknown` otherwise, as the window's does.
 		listStartableAgents: () => sources.listStartableAgents(),
+		// Issue 950: names and registry ids only. The main process checks a typed command or a multiplexer of openTerminal again, as for the window.
+		listSessionStarts: () => sources.listSessionStarts(),
 		readSetupWait: repository => sources.readSetupWait(repository),
 		readHeadSubject: request => sources.worktrees.headSubject(request),
 		newWorktree: request => sources.worktrees.create(request),

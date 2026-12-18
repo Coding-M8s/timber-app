@@ -3742,3 +3742,114 @@ select.field-input {
 		margin-top: 0;
 	}
 }
+
+/* Start a session (issue 950): the plus on the Sessions tab and the sheet it opens. */
+
+.sessions-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-right: 8px;
+}
+
+.start-plus {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border: none;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--text-2);
+}
+
+.start-plus[aria-disabled="true"] {
+	opacity: 0.4;
+}
+
+.start-plus:not([aria-disabled="true"]):active {
+	background: var(--line);
+	color: var(--text);
+}
+
+/* With no session open, the plus is large and in the middle of the tab. */
+.scroller.sessions-empty {
+	display: flex;
+	flex-direction: column;
+}
+
+.start-empty {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+}
+
+.start-empty .empty {
+	text-align: center;
+}
+
+.start-plus.start-plus-large {
+	width: 72px;
+	height: 72px;
+	border: 1px solid var(--line);
+	border-radius: 50%;
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.start-command {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+}
+
+.start-command-row {
+	display: flex;
+	gap: 8px;
+}
+
+.start-command-field {
+	flex: 1;
+	min-width: 0;
+	height: 48px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--bg-pane);
+	font-family: var(--mono);
+}
+
+.start-command-field::placeholder {
+	color: var(--text-3);
+}
+
+.start-command-field:disabled {
+	opacity: 0.6;
+}
+
+.start-command-run {
+	flex: none;
+	width: 80px;
+}
+
+.start-command .sheet-note {
+	margin: 0;
+}
+
+/* A heading inside a sheet: the sheet gives the padding. */
+.sheet .group-name.sheet-group {
+	padding: 4px 0 0;
+}
+
+/* Sideways, the plus stays clear of the notch, as the session rows' x does. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+	.sessions-head {
+		padding-right: calc(var(--safe-right) + 8px);
+	}
+}

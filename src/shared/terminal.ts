@@ -195,6 +195,17 @@ export interface OpenTerminalRequest {
 	 */
 	agent?: string;
 	/**
+	 * A command the person typed (issue 950), such as `npm run dev`: text
+	 * typed into a new shell of theirs and run with Enter once the shell is
+	 * ready, as a command chop is, never an executable the main process
+	 * starts itself. So their aliases and functions work, and the session
+	 * stays their shell after the command ends. The session is named after
+	 * it. One line, no tab, at most `COMMAND_TEXT_LIMIT` characters
+	 * (`typedCommandProblem`). Not together with anything else that starts in
+	 * place of the shell, `review`, `resume`, `restore`, or `name`.
+	 */
+	command?: string;
+	/**
 	 * The name of a multiplexer in the saved Settings to start instead
 	 * of the shell, with `{session}` in its command replaced by a name made
 	 * from the repository and the worktree (`multiplexerSessionName` in
@@ -638,6 +649,23 @@ export function describeQuitRequest(live: number, kept = 0): { title: string; te
 
 /** The longest text a paste into a session may be, in characters. */
 export const PASTE_TEXT_LIMIT = 100_000;
+
+/** The longest command a person may type to start a session with (`OpenTerminalRequest.command`). */
+export const COMMAND_TEXT_LIMIT = 1000;
+
+/**
+ * Why a typed command (`OpenTerminalRequest.command`) cannot be typed into a
+ * shell, or null when it can: it is text that is not blank, of one line with
+ * no tab (a shell that has not turned bracketed paste on would take a tab
+ * for completion), and no control or invisible character.
+ */
+export function typedCommandProblem(text: unknown): string | null {
+	if (typeof text !== "string" || text.trim() === "") return "Type a command to run.";
+	if (text.length > COMMAND_TEXT_LIMIT) return `The command is longer than ${COMMAND_TEXT_LIMIT} characters.`;
+	if (/[\r\n\t]/.test(text)) return "The command must be one line, with no tab.";
+	if (!isSafeText(text)) return "The command has a control or invisible character.";
+	return null;
+}
 
 /**
  * What is wrong with text to paste into a session, or null when it can go.

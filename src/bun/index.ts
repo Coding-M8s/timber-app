@@ -1098,14 +1098,15 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 					configureFetching(result.preferences.fetch);
 					applyZoom(result.preferences.zoom);
 					applyAlertPreferences(result.preferences);
-					// A screen of a phone that lists the agents reads them again.
-					if (JSON.stringify(before.agents) !== JSON.stringify(result.preferences.agents)) tellPhone("agentsChanged", {});
+					// A screen of a phone that lists the agents, or the multiplexers beside them (issue 950), reads them again.
+					if (JSON.stringify([before.agents, before.multiplexers]) !== JSON.stringify([result.preferences.agents, result.preferences.multiplexers])) tellPhone("agentsChanged", {});
 				}
 				return result;
 			},
 			// Looks for the saved agents' executables only; nothing starts (see ./terminals.ts).
 			locateAgents: () => terminals.locateAgents(),
 			listStartableAgents: () => startableAgents(),
+			listSessionStarts: () => core.listSessionStarts(),
 			readSetupWait: ([repository]) => readSetupWait(repository),
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
@@ -1519,6 +1520,7 @@ function startPhoneBridgeNow(): void {
 			listSidebarTags: () => sidebarTags.list(),
 			listTags: async () => (await preferences.load()).tags,
 			listStartableAgents: () => startableAgents(),
+			listSessionStarts: () => core.listSessionStarts(),
 			readSetupWait: path => readSetupWait(path),
 			worktrees: { ...worktrees, pullRequest: createdByPhone },
 			sidebarTags,

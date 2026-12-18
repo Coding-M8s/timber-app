@@ -117,9 +117,13 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", false], ["Files", false], ["Pull request", false]]);
 		// Each session row can be tapped and has a chevron (issue 450); the note that it could not is gone.
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-session]")].every(row => row.tagName === "BUTTON" && row.querySelector(".chevron"))`)).toBe(true);
-		// The desktop here has no saved agent, so the only note is the one that says none can start (issue 813).
-		await phone!.until(`document.querySelector(".note") !== null`, "the desktop answered which agents can start");
+		// The desktop here has no saved agent, so the start sheet's only note is the one that says none can start (issues 813, 950).
+		expect(await phone!.evaluate(`document.querySelector(".note")`)).toBeNull();
+		await phone!.tap("[data-start-session]");
+		await phone!.until(`document.querySelector("[data-sheet=start] .note") !== null`, "the desktop answered which agents can start");
 		expect(await phone!.evaluate(`[...document.querySelectorAll(".note")].map(note => [note.dataset.note, note.textContent])`)).toEqual([["no-agent", NO_AGENT_FOUND]]);
+		await phone!.tap("[data-sheet=start] [data-action=cancel]");
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the start sheet closed");
 
 		await phone!.tap(`button[aria-label="Back to Workspace"]`);
 		await onScreen("workspace");

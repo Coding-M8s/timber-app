@@ -52,6 +52,7 @@ describe("the phone's handlers", () => {
 		fileList: { list: async request => (filesAsked.push(["files", request]), { outcome: "listed", files: [], complete: true }) },
 		textSearch: { search: async request => (filesAsked.push(["text", request]), { outcome: "found", matches: [], cut: null }) },
 		listStartableAgents: async () => ["Claude"],
+		listSessionStarts: async () => ({ agents: [{ name: "Claude", program: "claude" }], multiplexers: ["tmux"] }),
 		readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
 		worktrees: {
 			create: async request => (actionsAsked.push(["new", request]), { outcome: "cancelled" }),
@@ -121,6 +122,7 @@ describe("the phone's handlers", () => {
 	test("the Actions run the window's own functions with the request as checked", async () => {
 		const place = { repository: listed.path, worktree: `${listed.path}-feat` };
 		expect(await handlers.listStartableAgents(undefined)).toEqual(["Claude"]);
+		expect(await handlers.listSessionStarts(undefined)).toEqual({ agents: [{ name: "Claude", program: "claude" }], multiplexers: ["tmux"] });
 		expect(await handlers.readSetupWait(listed.path)).toEqual({ agent: true, workflows: {} });
 		expect(await handlers.readHeadSubject(place)).toBe("Subject");
 		expect(await handlers.newWorktree({ repository: listed.path, name: "idea", base: null })).toEqual({ outcome: "cancelled" });

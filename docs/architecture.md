@@ -3408,6 +3408,21 @@ every machine agrees. The rules are pure, in
   read, and the shell's history runs it again. Only the main process can
   pass a chop to `TerminalSessions.open`; the `openTerminal` request
   cannot.
+- **A typed command** (issue 950, `OpenTerminalRequest.command`). The one
+  thing an `openTerminal` request may type into a shell: a command the
+  person typed, such as `npm run dev`, from the phone's start sheet.
+  `typedCommandChopOf` in `src/shared/open-request.ts`, which
+  `checkOpenRequest` runs in the main process and the mock engine alike,
+  turns it into a command chop named after it (`cleanSessionName`, else
+  "Terminal"), typed in as above, so aliases and functions of the person's
+  interactive shell work. It is never an executable the main process
+  starts itself, as a phone may already type into a shell with
+  `writeTerminal`. It is one line, with no tab or control character, of at
+  most 1000 characters (`typedCommandProblem` in `src/shared/terminal.ts`),
+  and is refused with anything else that starts in place of the shell, a
+  chop, an editor, a review, `resume`, `restore`, or `name`. Restored after
+  a restart, the session is a plain shell with that name, and the command
+  does not run again.
 - **Sending a prompt chop** (`runChop` too). A prompt always goes to an
   agent in the active worktree, as typed input: one paste, then Enter. The
   window picks where (`promptTarget` in `src/mainview/agent-sessions.ts`):
@@ -12708,21 +12723,26 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   kept in `phone.json`, not in the preferences, and set with
   `Engine.setPhonePermission`. `readPermissions` and the broadcast
   `permissionsChanged` tell the page what to offer.
-- **Actions (issue 455, placed by issue 807).** The page shows them as "Open a
-  shell", "Run setup", and "Start <name>" for each saved agent (issue 813;
-  `useAgents` reads the names, `openAgent` sends the same `openTerminal` with
-  `agent`) at the end of the Sessions tab (`StartSession`, rows
-  from `startRows`) and "Rebase" and "Open pull request" in the Branch sheet
-  (`BranchSheet`, rows from `branchSheetRows`), which the Worktree screen owns and
-  draws over its own and the Terminal screen; `useBackCloses` lets the phone's
-  back gesture close a sheet. `listStartableAgents`, `readSetupWait`, and
+- **Actions (issue 455, placed by issues 807 and 950).** The Sessions tab's
+  plus opens the start sheet (`StartSheets` in
+  `src/phone/screens/StartSheet.tsx`, rows from `startRows` and `setupRow`):
+  a typed command, Terminal, each found agent with its icon, each saved
+  multiplexer (`useSessionStarts` reads them with `listSessionStarts`), and,
+  apart, Run setup; `startSession` sends one `openTerminal` for each. "Rebase"
+  and "Open pull request" are in the Branch sheet (`BranchSheet`, rows from
+  `branchSheetRows`), which the Worktree screen owns and draws over its own and
+  the Terminal screen. Each group of sheets is one `useSheets`
+  (`src/phone/use-sheets.ts`): one at a time, and `useBackCloses` lets the
+  phone's back gesture close it, unless something runs in it.
+  `listStartableAgents`, `listSessionStarts`, `readSetupWait`, and
   `readHeadSubject` are reads; `newWorktree`, `setWorktreeTag`, `openTerminal`,
   `rebaseWorktree`, and `createPullRequest` are writes. Their `params` are
   the readers of `src/shared/phone/action-params.ts`, which accept exactly one
   shape of each request: every field a phone never fills is fixed (`base`,
   `onto`, `reviewers`, a terminal's size), and a key not named there is
   refused, so a field added to a request later is refused until it is read.
-  `openTerminal` takes a shell, `agent`, or `timberWorktreeSetup: {}`, and
+  `openTerminal` takes a shell, or one of `agent`, `multiplexer`, `command`
+  (a typed command, see "A typed command"), or `timberWorktreeSetup: {}`, and
   never `arenaAttempt`, `workflowAgent`, or a workflow. `phoneHandlers` passes
   each call to the window's own function, and refuses `setWorktreeTag` for a
   repository not listed. `listStartableAgents` and `readSetupWait` share one

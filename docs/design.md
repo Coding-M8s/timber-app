@@ -4416,9 +4416,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   forgets the desktop and goes to Welcome, or leaves the demo. In the
   Workspace header the gear sits against the sun with no gap.
 - **Actions** (issues 455 and 807): rows of at least 44px on the surface, each a label
-  and a `text3` chevron. "Open a shell", "Run setup", and a "Start <name>" row for each saved
-  agent (issue 813) are the end of the
-  Sessions tab, under a "Start a session" group heading; when the agents were
+  and a `text3` chevron. Terminal, each saved agent, each saved multiplexer, and
+  Run setup are in the start sheet (see Start a session, issue 950); when the agents were
   read and none was found, a quiet 13px `text2` note under the rows says why; "Rebase onto <base>"
   (or "Rebase…") and "Open pull request…" are in the Branch sheet (see
   Branch). A row whose folder is missing is off, with the desktop's reason
@@ -4428,7 +4427,23 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   `bgPane` under "Runs on the desktop", then how it ended, Run in the `text`
   fill, and Cancel (Close once it worked). A conflict lists its files in mono
   and offers "Open a shell". A pull request's link is underlined `text` and
-  opens in a new tab. An agent starts when its row is pressed, with no sheet.
+  opens in a new tab. An agent starts when its row is pressed, with no sheet of its own.
+- **Start a session** (issue 950): with sessions open, the Sessions tab starts
+  with a "Sessions" group heading and, at its end, a plus of 44px by 44px in
+  `text2`, no fill, radius 10, a `line` fill while pressed; off at 40% opacity
+  while not connected. With none open, the plus is 72px, round, `bgRaised` with
+  a 1px `line` border and the icon in `text`, in the middle of the tab over the
+  13px `text2` "No sessions are open in this worktree." The plus opens a bottom
+  sheet titled "Start a session" (radius 16 on `bgRaised`): "Run a command" in
+  the 12px label style, a 48px mono field at 16px on `bgPane` (radius 12, 1px
+  `line`, placeholder `npm run dev` in `text3`) with an 80px Run in the `text`
+  fill beside it, and a `text2` note that it runs in the person's shell so
+  aliases work; then, edge to edge, Terminal (the shell icon), each agent (its
+  20px `AgentIcon`, or the generic agent icon), and each multiplexer (two panes
+  in `text2`), 56px rows; then a "Set up" heading and Run setup; then Cancel.
+  What did not start shows in the error color above the rows, and the typed
+  command stays. Sideways the plus keeps clear of the notch, and the sheet is
+  560px wide in the middle.
 - **Close a session** (issue 813): an x of 44px by 44px in `text2`, with no
   fill and radius 8, beside each session row's chevron on the Sessions tab, inside
   the same 1px `line` rule as its row. On a running session it opens a bottom
@@ -4481,9 +4496,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   closes the session (issue 813). A Done, Error, or crash nobody has seen has a
   "Mark read" button between the row and the x (issue 815: not inside the row, a
   44px target, `text2`, underlined, off while not connected); once read, on any
-  device, the row says "Done, seen" in `text3`, the desktop's words. After the
-  rows, a "Start a session" group heading and the rows "Open a shell", "Run
-  setup", and "Start <name>" for each saved agent (issues 807 and 813). After a
+  device, the row says "Done, seen" in `text3`, the desktop's words. The plus
+  over the rows starts a session (issue 950; see Start a session). After a
   session open on the phone is
   closed, on the desktop or from another phone, the list says "The session
   was closed." above the rows. An agent's icon is its

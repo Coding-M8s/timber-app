@@ -1,3 +1,4 @@
+import type { SessionStarts } from "./session-starts";
 import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
 import type { AgentId } from "./agent-registry";
@@ -540,6 +541,15 @@ export interface Engine {
 	 * carry commands (least exposure, as `listTags` and `readPullSetting`).
 	 */
 	listStartableAgents(): Promise<string[]>;
+	/**
+	 * What a new session can start with besides a plain shell, by name only,
+	 * as the window's "+" offers it (issue 950): the agents of
+	 * `listStartableAgents`, each with the agent of the registry it runs (an
+	 * id, for its icon, never a command), and every multiplexer saved in
+	 * Settings, Multiplexers. The phone's start sheet reads this; no command
+	 * and no path leave.
+	 */
+	listSessionStarts(): Promise<SessionStarts>;
 	/**
 	 * What Timber's settings for a repository in the list say about
 	 * `wait_for_setup` (`setupWaitOf` in ./setup-wait.ts, of the settings that

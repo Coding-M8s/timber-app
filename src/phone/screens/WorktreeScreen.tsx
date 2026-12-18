@@ -32,7 +32,7 @@ import type { ConflictActions } from "./ConflictParts";
 import { DiffScreen } from "./DiffScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesPanel } from "./FilesPanel";
-import { StartSession } from "./StartSession";
+import { StartSheets, useStartSheet } from "./StartSheet";
 import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
 import { BranchButton, Chevron, ClearIcon, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
@@ -54,7 +54,7 @@ export interface WorktreeScreenProps {
 	onBack: () => void;
 	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */
 	onReload: () => void;
-	/** A session the Start a session rows or a sheet started, to put in the page's list. The screen opens its terminal. */
+	/** A session the start sheet or another sheet started, to put in the page's list. The screen opens its terminal. */
 	onSession: (session: TerminalSession) => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
 	pullRequests?: PullRequestList | undefined;
@@ -69,7 +69,7 @@ type Tab = "sessions" | "changes" | "files" | "pull-request";
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
  * read-only diff of each file, and Commit with Pull and Push (issue 454), and Files, a read-only tree with a search by
- * name and a preview of each file (issue 822). The Sessions tab ends with Open a shell, Run setup, and the saved agents, and the header's
+ * name and a preview of each file (issue 822). The Sessions tab's plus opens the start sheet (issue 950), and the header's
  * Branch button opens Rebase and Open pull request (issue 807), over the Terminal screen too. Each session has an x
  * that closes it, after a question when it runs (issue 813). A session closed while open here goes back to the list
  * with a note.
@@ -77,7 +77,7 @@ type Tab = "sessions" | "changes" | "files" | "pull-request";
 export function WorktreeScreen(props: WorktreeScreenProps) {
 	const { engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onSession, pullRequests, initialTab, recentFiles } = props;
 	const [tab, setTab] = useState<Tab>(initialTab ?? "sessions");
-	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
+	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(sessions, openSession, onSession);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick);
 	const { commit } = changes;
@@ -94,12 +94,11 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	useEffect(() => {
 		if (!fileOpen) setDiffOf(null);
 	}, [fileOpen]);
-	const started = startedBy(onSession, open);
 	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status });
 
 	const branch = useBranchSheet();
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch: branch.open, fileChange, diffOf, setDiffOf });
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, fileChange, diffOf, setDiffOf });
 	const panels = over === null ? tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, onReload, pullRequests, pull }) : null;
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
@@ -112,7 +111,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 					{panels?.[tab]}
 				</main>
 			)}
-			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={started} onReload={onReload} />
+			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onReload={onReload} />
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);
@@ -144,7 +143,7 @@ function tabPanels(view: {
 	files: ReturnType<typeof useFiles>;
 	icons: ReturnType<typeof useFileIcons>;
 	commit: ReturnType<typeof useCommit>;
-	started: (session: TerminalSession) => void;
+	started: (session: TerminalSession, fresh: boolean) => void;
 	onReload: () => void;
 	pullRequests: PullRequestList | undefined;
 	pull: PullTab;
@@ -165,9 +164,28 @@ function tabPanels(view: {
 	};
 }
 
-/** What a session just started does: tell the app, and open its terminal. */
-const startedBy = (onSession: (session: TerminalSession) => void, open: (id: string) => void) => (session: TerminalSession) => {
+/**
+ * The session shown on the Terminal screen (`useOpenSession`), and the one started from this screen last, whose field
+ * takes the focus once it can be typed in (issue 950). `started` takes whether the start sheet started it; `opened` is
+ * for another sheet, such as a rebase's shell, whose session opens without the focus; `closeShown` goes back from a
+ * terminal, which opened again later was not just started.
+ */
+function useShownSession(sessions: readonly TerminalSession[], openSession: string | undefined, onSession: (session: TerminalSession) => void) {
+	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
+	const [fresh, setFresh] = useState<string | null>(null);
+	const started = startedBy(onSession, open, setFresh);
+	const opened = (session: TerminalSession) => started(session, false);
+	const closeShown = () => {
+		setFresh(null);
+		close();
+	};
+	return { shownSession, closedNote, open, fresh, started, opened, closeShown };
+}
+
+/** What a session just started does: tell the app, open its terminal, and, when `fresh` (the start sheet started it), mark it as the one whose field takes the focus. */
+const startedBy = (onSession: (session: TerminalSession) => void, open: (id: string) => void, setFresh: (id: string | null) => void) => (session: TerminalSession, fresh: boolean) => {
 	onSession(session);
+	setFresh(fresh ? session.id : null);
 	open(session.id);
 };
 
@@ -182,6 +200,8 @@ function screenOver(view: {
 	device: TerminalDevice | undefined;
 	onReload: () => void;
 	shownSession: TerminalSession | null;
+	/** The session started from this screen last, if any: its field takes the focus. */
+	fresh: string | null;
 	close: () => void;
 	changes: ReturnType<typeof useChanges>;
 	/** The Files tab's state, which holds a file open only while that tab is shown. */
@@ -196,9 +216,9 @@ function screenOver(view: {
 	diffOf: string | null;
 	setDiffOf: (path: string | null) => void;
 }): ReactNode {
-	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, close, changes, files, commit, onChanges, onBranch, fileChange, diffOf, setDiffOf } = view;
+	const { engine, repository, worktree, status, reloadTick, appearance, device, onReload, shownSession, fresh, close, changes, files, commit, onChanges, onBranch, fileChange, diffOf, setDiffOf } = view;
 	if (shownSession !== null) {
-		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={device} onBack={close} onBranch={onBranch} />;
+		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={device} focusField={fresh === shownSession.id} onBack={close} onBranch={onBranch} />;
 	}
 	if (onChanges && commit.shown !== null) {
 		const changed = () => {
@@ -411,19 +431,59 @@ function WorktreeHeader({ repository, worktree, status, onBack, onBranch }: { re
 /** Why Mark read does nothing while the phone has no connection. */
 const MARK_READ_OFF = "Not connected to Timber, so nothing can be marked read.";
 
-function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession) => void; onReload: () => void }) {
+/** Why the plus does nothing while the phone has no connection. */
+const START_OFF = "Not connected to Timber, so no session can start.";
+
+/** The plus that opens the start sheet (issue 950): small at the end of the Sessions heading, large in the middle of an empty tab. Off, with the reason, while not connected. */
+function StartButton({ large, connected, onOpen }: { large: boolean; connected: boolean; onOpen: () => void }) {
+	const size = large ? 28 : 14;
+	return (
+		<button
+			type="button"
+			className={large ? "start-plus start-plus-large" : "start-plus"}
+			data-start-session={large ? "large" : "small"}
+			aria-label="Start a session"
+			title={connected ? "Start a session" : START_OFF}
+			aria-disabled={!connected}
+			onClick={() => {
+				if (connected) onOpen();
+			}}
+		>
+			<svg aria-hidden="true" width={size} height={size} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+				<path d="M7 1.5v11M1.5 7h11" />
+			</svg>
+		</button>
+	);
+}
+
+function SessionsPanel({ engine, repository, worktree, sessions, closedNote, connected, onOpen, onSession, onReload }: { engine: PhoneEngine; repository: Repository; worktree: Worktree; sessions: readonly TerminalSession[]; closedNote: boolean; connected: boolean; onOpen: (id: string) => void; onSession: (session: TerminalSession, fresh: boolean) => void; onReload: () => void }) {
 	const list = useRef<HTMLDivElement>(null);
 	useKeepPlace(list);
 	const closing = useCloseSession(engine, sessions);
 	const { asking } = closing;
+	const start = useStartSheet();
+	const empty = sessions.length === 0;
 	return (
-		<div ref={list} className="scroller" role="tabpanel">
+		<div ref={list} className={empty ? "scroller sessions-empty" : "scroller"} role="tabpanel">
 			{closedNote && <p className="note" role="status">{SESSION_CLOSED_NOTE}</p>}
 			{closing.listProblem !== null && <p className="repository-problem" role="alert" data-problem="close">{closing.listProblem}</p>}
-			{sessions.length === 0
-				? <p className="empty">No sessions are open in this worktree.</p>
-				: sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onClose={() => closing.press(session)} />)}
-			<StartSession engine={engine} repository={repository} worktree={worktree} onSession={onSession} onReload={onReload} />
+			{empty
+				? (
+					<div className="start-empty">
+						<StartButton large connected={connected} onOpen={start.open} />
+						<p className="empty">No sessions are open in this worktree.</p>
+					</div>
+				)
+				: (
+					<>
+						<div className="sessions-head">
+							<div className="group-name">Sessions</div>
+							<StartButton large={false} connected={connected} onOpen={start.open} />
+						</div>
+						{sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onClose={() => closing.press(session)} />)}
+					</>
+				)}
+			<StartSheets engine={engine} repository={repository} worktree={worktree} sheet={start} onSession={onSession} onReload={onReload} />
 			{asking !== null && <CloseSheet session={asking} running={closing.closing.includes(asking.id)} problem={closing.sheetProblem} onClose={closing.confirm} onCancel={closing.cancel} />}
 		</div>
 	);

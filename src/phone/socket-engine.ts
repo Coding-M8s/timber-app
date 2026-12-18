@@ -375,6 +375,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onPermissionsChanged: listener => listen("permissionsChanged", listener),
 		runSyncAction: request => write("runSyncAction", request) as ReturnType<PhoneEngine["runSyncAction"]>,
 		listStartableAgents: () => call("listStartableAgents") as ReturnType<PhoneEngine["listStartableAgents"]>,
+		listSessionStarts: () => call("listSessionStarts") as ReturnType<PhoneEngine["listSessionStarts"]>,
 		readSetupWait: repository => call("readSetupWait", repository) as ReturnType<PhoneEngine["readSetupWait"]>,
 		readHeadSubject: request => call("readHeadSubject", request, readTimeoutMs) as ReturnType<PhoneEngine["readHeadSubject"]>,
 		newWorktree: request => write("newWorktree", request) as ReturnType<PhoneEngine["newWorktree"]>,

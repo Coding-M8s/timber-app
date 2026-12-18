@@ -10,7 +10,9 @@ import { createRepositoryTurns } from "../../src/bun/repository-turns";
 import { createTerminalSessions } from "../../src/bun/terminals";
 import { findTimber } from "../../src/bun/timber";
 import { createMockEngine } from "../../src/mainview/engine/mock";
+import type { AgentSetting } from "../../src/shared/agent";
 import type { Repository, Worktree } from "../../src/shared/model";
+import type { MultiplexerSetting } from "../../src/shared/multiplexer";
 import { isolatedEnvironment } from "../support/timber";
 import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
@@ -68,6 +70,16 @@ export function onScene(factory: EngineFactory, { merging = false } = {}): Scene
 	};
 }
 
+/**
+ * The agents and multiplexers both engines have saved, so `listSessionStarts` answers the same in each: an agent at a
+ * full path that is there, one that is not, and one multiplexer, which is never looked for.
+ */
+export const CONTRACT_AGENTS: AgentSetting[] = [
+	{ name: "Plain", command: "/bin/sh" },
+	{ name: "Gone", command: "/no/such/agent-executable" },
+];
+export const CONTRACT_MULTIPLEXERS: MultiplexerSetting[] = [{ name: "tmux", command: "tmux new-session -A -s {session}" }];
+
 /** A worktree of the scene, as the mock is given it. Fields the suites do not compare get plain values. */
 function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (typeof SCENE.worktrees)[number]): Worktree {
 	const path = primary ? scene.primary : scene.linked;
@@ -94,6 +106,10 @@ export const mockEngine: EngineFactory = async scene => {
 		engine.setFileChanges(scene.linked, [{ change: { area: "conflicted", kind: "conflicted", path: MERGING.conflicted, previousPath: null, added: null, removed: null, version: "", conflict }, patch: "" }]);
 		engine.setOperation(scene.linked, MERGING.operation);
 	}
+	const saved = await engine.savePreferences({ agents: CONTRACT_AGENTS, multiplexers: CONTRACT_MULTIPLEXERS });
+	if (saved.outcome !== "saved") throw new Error(`The mock's agents were not saved: ${JSON.stringify(saved)}`);
+	// The mock finds every full path; the one that is not on disk is acted out as missing.
+	engine.missingExecutables([CONTRACT_AGENTS[1]!.command]);
 	return {
 		engine,
 		async close() {
@@ -139,6 +155,8 @@ export const bunEngine: EngineFactory = async scene => {
 		onChange: () => {},
 		environment: { PATH: "/usr/bin:/bin", HOME: environment.HOME, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
 		closeMilliseconds: 500,
+		agents: async () => CONTRACT_AGENTS,
+		multiplexers: async () => CONTRACT_MULTIPLEXERS,
 	});
 	return {
 		engine: createEngineCore({ repositories, fileChanges, terminals }),

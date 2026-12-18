@@ -507,14 +507,64 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		await terminals.close(second);
 	});
 
-	test("an agent that does not start says why above the rows (issue 813)", async () => {
+	/** Opens the start sheet with the plus, and waits until a press in it is taken. */
+	async function openStart(): Promise<void> {
+		await phone!.tap("[data-start-session]");
+		await phone!.until(`document.querySelector("[data-sheet=start]")`, "the start sheet showed");
+		await Bun.sleep(RUN_GUARD_MS + 100);
+	}
+
+	test("an agent that does not start says why in the start sheet, which stays open (issues 813, 950)", async () => {
 		const { link } = startBridge({
-			handlers: { listStartableAgents: async () => ["Prober"], openTerminal: async () => ({ outcome: "not-listed", message: "The worktree is gone." }) },
+			handlers: { listSessionStarts: async () => ({ agents: [{ name: "Prober", program: null }], multiplexers: [] }), openTerminal: async () => ({ outcome: "not-listed", message: "The worktree is gone." }) },
 		});
 		await openSessionsTab(link);
+		await openStart();
 		await phone!.until(`document.querySelector('[data-action-row="agent:Prober"]')`, "the agent's row showed");
 		await phone!.tap(`[data-action-row="agent:Prober"]`);
-		await phone!.until(`document.querySelector("[data-problem=start]")?.textContent === "Prober did not start: The worktree is gone."`, "the tab said why");
+		await phone!.until(`document.querySelector("[data-sheet=start] [data-problem=start]")?.textContent === "Prober did not start: The worktree is gone."`, "the sheet said why");
+	});
+
+	test("while a start runs the back gesture keeps the start sheet, which then says why it did not start and keeps the command (issue 950)", async () => {
+		const release = Promise.withResolvers<void>();
+		const { link } = startBridge({
+			handlers: {
+				openTerminal: async () => {
+					await release.promise;
+					return { outcome: "not-listed", message: "The worktree is gone." };
+				},
+			},
+		});
+		await openSessionsTab(link);
+		await openStart();
+		await phone!.tap("[data-field=command]");
+		await phone!.type("make test");
+		await phone!.tap("[data-action=run-command]");
+		await phone!.until(`document.querySelector("[data-action=cancel]")?.disabled === true`, "the start runs");
+		await phone!.evaluate(`history.back()`);
+		await Bun.sleep(300);
+		expect(await phone!.evaluate(`document.querySelector("[data-sheet=start]") !== null`)).toBe(true);
+		release.resolve();
+		await phone!.until(`document.querySelector("[data-sheet=start] [data-problem=start]")?.textContent === "The command did not start: The worktree is gone."`, "the sheet said why");
+		expect(await phone!.evaluate(`document.querySelector("[data-field=command]").value`)).toBe("make test");
+		// Once nothing runs, back closes it.
+		await phone!.evaluate(`history.back()`);
+		await phone!.until(`!document.querySelector("[data-sheet]")`, "the sheet closed");
+	});
+
+	test("a typed command that does not start says why in the sheet and keeps what was typed, and the desktop got exactly the command (issue 950)", async () => {
+		const asked: unknown[] = [];
+		const { link } = startBridge({
+			handlers: { openTerminal: async request => (asked.push(request), { outcome: "not-found", command: "nope", executable: "nope", message: "nope was not found." }) },
+		});
+		await openSessionsTab(link);
+		await openStart();
+		await phone!.tap("[data-field=command]");
+		await phone!.type("ll --all");
+		await phone!.tap("[data-action=run-command]");
+		await phone!.until(`document.querySelector("[data-sheet=start] [data-problem=start]")?.textContent === "The command did not start: nope was not found."`, "the sheet said why");
+		expect(await phone!.evaluate(`document.querySelector("[data-field=command]").value`)).toBe("ll --all");
+		expect(asked).toEqual([{ repository: expect.any(String), worktree: expect.any(String), cols: 80, rows: 24, command: "ll --all" }]);
 	});
 
 	describe("the key row (issue 809)", () => {
