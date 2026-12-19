@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createECDH } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
@@ -281,25 +281,53 @@ describe("notifications in the phone file (issue 460)", () => {
 
 	test("no permission is given by default, one is kept once set, and a file from before it or a malformed one gives none (issue 817)", () => {
 		const first = open();
-		expect(first.permissions()).toEqual({ conflicts: false, edit: false });
+		expect(first.permissions()).toEqual({ conflicts: false, edit: false, repositories: false });
 		expect(setPermissionFor(first, "conflicts", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: true, edit: false });
+		expect(open().permissions()).toEqual({ conflicts: true, edit: false, repositories: false });
 		// Editing files is its own permission, also off until chosen (issue 823).
 		expect(setPermissionFor(first, "edit", true)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: true, edit: true });
+		expect(open().permissions()).toEqual({ conflicts: true, edit: true, repositories: false });
 		expect(setPermissionFor(first, "conflicts", false)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: true });
+		expect(open().permissions()).toEqual({ conflicts: false, edit: true, repositories: false });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		write({ ...stored, permissions: undefined });
-		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false, edit: false }]);
+		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: false, edit: false, repositories: false }]);
 		for (const bad of [{ conflicts: "yes" }, { edit: 1 }, [], "all", null]) {
 			write({ ...stored, permissions: bad });
 			expect(open().problem()).not.toBeNull();
-			expect(open().permissions()).toEqual({ conflicts: false, edit: false });
+			expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false });
 			expect(setPermissionFor(open(), "conflicts", true)).toBe(false);
 		}
 		expect(() => setPermissionFor(first, "toString" as never, true)).toThrow("not something phones can be allowed");
 		expect(() => setPermissionFor(first, "conflicts", "yes" as never)).toThrow("not something phones can be allowed");
+	});
+
+	test("adding and removing repositories is a permission of its own, and reads off in a file from before it (issue 914)", () => {
+		const first = open();
+		expect(setPermissionFor(first, "repositories", true)).toBe(true);
+		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: true });
+		const stored = JSON.parse(readFileSync(file, "utf8"));
+		write({ ...stored, permissions: { conflicts: true, edit: true } });
+		expect([open().problem(), open().permissions()]).toEqual([null, { conflicts: true, edit: true, repositories: false }]);
+		write({ ...stored, permissions: { repositories: "yes" } });
+		expect(open().problem()).not.toBeNull();
+		expect(open().permissions().repositories).toBe(false);
+	});
+
+	test("a permission whose save throws is off in memory, whether it was being turned on or off, and is saved when asked again (issue 914)", () => {
+		const store = open();
+		store.setPermission("conflicts", true);
+		// The folder is gone, so the file cannot be written.
+		rmSync(folder, { recursive: true, force: true });
+		expect(() => store.setPermission("repositories", true)).toThrow();
+		expect(() => store.setPermission("conflicts", false)).toThrow();
+		expect(store.permissions()).toEqual({ conflicts: false, edit: false, repositories: false });
+		// Asked again it is not taken as done, so it throws again, and reaches the file once that can be written.
+		expect(() => store.setPermission("conflicts", false)).toThrow();
+		mkdirSync(folder, { recursive: true });
+		store.setPermission("conflicts", false);
+		expect(existsSync(file)).toBe(true);
+		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false });
 	});
 
 	test("setNotifyFor sets one trigger's switch and no other, and an unknown trigger throws and changes nothing (issue 825)", () => {

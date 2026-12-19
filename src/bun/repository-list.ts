@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { lstat } from "node:fs/promises";
+import { basename, join } from "node:path";
 import type { AddRepositoryResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult } from "../shared/model";
 import { applyOrder, orderWithShown, sameOrder } from "../shared/repository-order";
 import { forgetGroup, forgetRepository } from "../shared/layout";
@@ -52,6 +53,9 @@ export interface RepositoryListOptions {
  * Adding and removing only ever change that file. Reading a repository is
  * read-only, and nothing in a repository or its folder is touched.
  */
+/** Why a change may not be saved now, in words for the person who asked for it, or null when it may. */
+export type WhyNot = () => string | null;
+
 export interface RepositoryList {
 	/**
 	 * Every saved repository. One that Git cannot read any more is still listed, as unavailable.
@@ -62,8 +66,20 @@ export interface RepositoryList {
 	add(): Promise<AddRepositoryResult>;
 	/** Add the repository that `folder` belongs to: its primary checkout or any of its worktrees. */
 	addFolder(folder: string): Promise<AddRepositoryResult>;
-	/** Forget a repository, named by the path of its primary checkout. Safe to call again. */
-	remove(path: string): Promise<RemoveRepositoryResult>;
+	/**
+	 * Add the repository whose primary checkout is `folder`, a real path (issue 914). Only a folder that is itself
+	 * a primary checkout counts: its `.git` is a folder of its own, not a file or a link, and Git and Timber name
+	 * exactly `folder`, so one that was swapped for a link since its real path was read is not added. Anything else, a
+	 * linked worktree or a folder inside a repository, answers `not-a-repository` and saves nothing. `whyNot` is asked
+	 * right before the save: words from it answer `failed` with them, and nothing is saved.
+	 */
+	addPrimary(folder: string, whyNot: WhyNot): Promise<AddRepositoryResult>;
+	/**
+	 * Forget a repository, named by the path of its primary checkout. Safe to call again. A phone's removal brings
+	 * `whyNot`, asked in this change's own turn with nothing awaited between it and the save, since the turn may be long
+	 * in coming: words from it answer `failed` with them, and nothing is forgotten.
+	 */
+	remove(path: string, whyNot?: WhyNot): Promise<RemoveRepositoryResult>;
 	/** Save the list in the order `order` names, by primary checkout. See `Engine.reorderRepositories`. */
 	reorder(order: readonly string[]): Promise<ReorderRepositoriesResult>;
 	/** Save the order of one repository's worktrees, by path. See `Engine.reorderWorktrees`. */
@@ -195,21 +211,34 @@ export function createRepositoryList(options: RepositoryListOptions): Repository
 		});
 	}
 
-	function addFolder(folder: string): Promise<AddRepositoryResult> {
+	/** Whether `folder` has a `.git` that is a real folder, not a file or a link. Asked before Git runs there. */
+	const hasOwnGit = (folder: string) => lstat(join(folder, ".git")).then(entry => entry.isDirectory(), () => false);
+
+	/**
+	 * Add what `folder` belongs to. With `primary`, only when `folder`, a real path, is itself the primary checkout, and
+	 * `whyNot` is asked right before the save.
+	 */
+	function addAt(folder: string, primary?: { whyNot: WhyNot }): Promise<AddRepositoryResult> {
 		if (overridden()) return Promise.resolve({ outcome: "overridden" });
 		return inTurn(async () => {
+			if (primary && !await hasOwnGit(folder)) return { outcome: "not-a-repository", folder };
 			const commonDir = await commonDirectory(folder);
+			// Compared with `folder` as it was checked, never resolved again: a link put in its place since would lead both sides to the same other folder.
+			if (primary && commonDir !== null && commonDir !== join(folder, ".git")) return { outcome: "not-a-repository", folder };
 			// Asking from a linked worktree answers with the repository it belongs to.
 			const read = commonDir === null ? null : await reader.find(folder);
 			if (commonDir === null || read === null || read.outcome === "not-a-repository") return { outcome: "not-a-repository", folder };
 			// Without Timber's answer the primary checkout is not known, so there is nothing to save.
 			if (read.outcome === "failed") return { outcome: "failed", message: read.message };
 			const { repository } = read;
+			if (primary && repository.path !== folder) return { outcome: "not-a-repository", folder };
 
 			const current = await settings();
 			const known = current.repositories.find(entry => entry.commonDir === commonDir || entry.path === repository.path);
 			if (known) return { outcome: "already-listed", repository: known.path };
 
+			const refused = primary?.whyNot() ?? null;
+			if (refused !== null) return { outcome: "failed", message: refused };
 			try {
 				await save({ ...current, repositories: [...current.repositories, { path: repository.path, commonDir }] });
 			} catch (error) {
@@ -218,6 +247,8 @@ export function createRepositoryList(options: RepositoryListOptions): Repository
 			return { outcome: "added", repository };
 		});
 	}
+
+	const addFolder = (folder: string) => addAt(folder);
 
 	/**
 	 * Run a change to the groups in turn with every other change to the file, and save once when it changes
@@ -280,6 +311,8 @@ export function createRepositoryList(options: RepositoryListOptions): Repository
 		},
 
 		addFolder,
+
+		addPrimary: (folder, whyNot) => addAt(folder, { whyNot }),
 
 		async reload(path) {
 			const mark = orderSaves;
@@ -402,12 +435,15 @@ export function createRepositoryList(options: RepositoryListOptions): Repository
 
 		place: (path, group, order) => changeGroups(list => placeIn(list, path, group, order)),
 
-		remove(path) {
+		remove(path, whyNot = () => null) {
 			if (overridden()) return Promise.resolve({ outcome: "overridden" });
 			return inTurn(async () => {
 				const current = await settings();
 				const repositories = current.repositories.filter(entry => entry.path !== path);
 				if (repositories.length === current.repositories.length) return { outcome: "removed" };
+				// Asked in this turn, with nothing awaited from here to the save.
+				const refused = whyNot();
+				if (refused !== null) return { outcome: "failed", message: refused };
 				// A collapsed group, a dismissed setup prompt, the board's list, its "Skip pull confirmation" and "Delete my review on Done", its icon, and its port address are remembered by this path, so they go with the entry, as its default agent does.
 				const next: Settings = { ...current, repositories };
 				if (current.layout) next.layout = forgetRepository(current.layout, path);

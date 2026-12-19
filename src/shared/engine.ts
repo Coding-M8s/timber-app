@@ -80,6 +80,7 @@ import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "./conflicts";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
+import type { AddHostRepositoryResult, HostFoldersResult } from "./host-folders";
 
 /** A remote of a repository: its name, such as `origin`, and the URL fetches use, without credentials. */
 export interface RepositoryRemote {
@@ -127,6 +128,22 @@ export interface Engine extends EngineEventSubscriptions {
 	 * folder.
 	 */
 	removeRepository(path: string): Promise<RemoveRepositoryResult>;
+	/**
+	 * List the folders of the machine the app runs on, for a phone that adds a
+	 * repository (issue 914): names only, in the home folder and no higher, with
+	 * hidden ones left out and the Git repositories marked. `path` null is the
+	 * home folder. A path that is not inside it, has `..`, or leads out by a link
+	 * is refused as `outside`. Read-only; nothing in a folder is read.
+	 */
+	listHostFolders(request: { path: string | null }): Promise<HostFoldersResult>;
+	/**
+	 * Add the repository whose primary checkout is `folder`, as the picker's add
+	 * does, but only for a folder inside the home folder that is itself a primary
+	 * checkout: a linked worktree or a folder inside a repository is refused as
+	 * `not-a-repository`. The list is saved. A phone may ask while Settings, Phone
+	 * allows it (the `repositories` phone permission).
+	 */
+	addRepositoryFolder(request: { folder: string }): Promise<AddHostRepositoryResult>;
 	/**
 	 * Save the order of the repositories in the list, each named by the path of
 	 * its primary checkout, so `listRepositories` answers in that order from

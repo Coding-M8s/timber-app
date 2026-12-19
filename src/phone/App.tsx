@@ -39,6 +39,8 @@ import { startBaseOf } from "./action-plan";
 import { createSetupWaits } from "./setup-waits";
 import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
 import { IssuesScreen } from "./screens/IssuesScreen";
+import { withListed } from "./repository-words";
+import { AddRepositoryScreen } from "./screens/AddRepositoryScreen";
 import { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
 import { WorktreeScreen } from "./screens/WorktreeScreen";
 
@@ -120,7 +122,9 @@ type Screen =
 	/** A repository's issues (issue 919), by path, opened from its header on Workspace. */
 	| { name: "issues"; repository: string }
 	/** The phone's own settings (issue 808), opened from Workspace's header. */
-	| { name: "settings" };
+	| { name: "settings" }
+	/** Add repository (issue 914): the desktop's folders, opened from the button at the end of the Workspace list. */
+	| { name: "add-repository" };
 
 export interface AppProps {
 	platform: PhonePlatform;
@@ -853,12 +857,31 @@ function screenOf(view: ScreenView) {
 	return deeperScreen(view, screen) ?? workspaceScreen(view);
 }
 
-/** A screen below Workspace: New worktree, the issues, Settings, or a worktree, or null when its repository or worktree is not in the list. */
+/** A screen below Workspace, or null when its repository or worktree is not in the list. */
 function deeperScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "new-worktree") return newWorktreeScreen(view, screen);
 	if (screen.name === "issues") return issuesScreen(view, screen);
+	return listlessScreen(view, screen) ?? worktreeScreen(view, screen);
+}
+
+/** A screen that needs no repository of the list, Settings or Add repository, or null for another. */
+function listlessScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "settings") return settingsScreen(view);
-	return worktreeScreen(view, screen);
+	return screen.name === "add-repository" ? addRepositoryScreen(view) : null;
+}
+
+/** Add repository, or null while there is no engine. Added goes to Workspace with the repository's row in the list, opened and in view. */
+function addRepositoryScreen({ phone, platform }: ScreenView) {
+	const engine = engineOf(phone);
+	if (engine === null) return null;
+	const { setScreen, setReveal, setWorkspace, workspace } = phone;
+	return <AddRepositoryScreen engine={engine} repositories={workspace.repositories} status={statusOf(phone)} onBack={() => setScreen({ name: "workspace" })} onAdded={repository => {
+		// The row is there at once; the desktop's own change reads the list again after it.
+		setWorkspace(before => ({ ...before, repositories: withListed(before.repositories, repository) }));
+		changeFolds(phone, platform, paths => openAround(paths, repository.path, workspace.groups));
+		setReveal(repository.path);
+		setScreen({ name: "workspace" });
+	}} />;
 }
 
 /** The phone's Settings screen. Disconnect forgets the desktop, or leaves the demo. */
@@ -1091,6 +1114,10 @@ function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, c
 				if (engine === null) return;
 				void reload(engine, path);
 				void readPulls(engine, path);
+			}}
+			onAddRepository={() => {
+				setReveal(null);
+				setScreen({ name: "add-repository" });
 			}}
 			onSettings={() => {
 				setReveal(null);

@@ -68,9 +68,18 @@ import type { PhoneUploadStore } from "./phone-uploads";
  */
 export const PHONE_IDLE_SECONDS = 60;
 
-/** The main process's handler for each phone method, called with the request's params, already checked (src/shared/phone/methods.ts). */
+/** The writes that wait for the repository list's turn (issue 914), so they ask right before they save whether the phone that asked is still there. */
+const ASKS_AGAIN = ["addRepositoryFolder", "removeRepository"] as const satisfies readonly PhoneEngineMethod[];
+type AsksAgain = typeof ASKS_AGAIN[number];
+const asksAgain = (method: PhoneMethod): method is AsksAgain => (ASKS_AGAIN as readonly string[]).includes(method);
+
+/**
+ * The main process's handler for each phone method, called with the request's params, already checked
+ * (src/shared/phone/methods.ts). One of `ASKS_AGAIN` is given `whyGone` too: why the phone may not go on, because it was
+ * removed, its connection was replaced or closed, or the bridge stopped, or null while it may.
+ */
 export type PhoneHandlers = {
-	[Method in PhoneEngineMethod]: (params: PhoneParams<Method>) => Promise<Awaited<ReturnType<Engine[Method]>>>;
+	[Method in PhoneEngineMethod]: (params: PhoneParams<Method>, ...more: Method extends AsksAgain ? [whyGone: () => string | null] : []) => Promise<Awaited<ReturnType<Engine[Method]>>>;
 };
 
 /** What the bridge reads of the terminal sessions to answer a subscribe and a size change (see ./terminals.ts). */
@@ -891,6 +900,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (entry.kind === "socket") return answerSocket(socket, method as AtOnce, params, reply, request.id);
 		// A request queued behind a removal reaches no handler, read or write (issue 813).
 		if (!stillConnected(socket)) return reply({ id: request.id, error: NOT_CONNECTED_AGAIN });
+		if (asksAgain(method)) return settle(reply, request.id, () => (handlers[method] as (params: unknown, whyGone: () => string | null) => Promise<unknown>)(params, () => !stopped && stillConnected(socket) ? null : NOT_CONNECTED_AGAIN));
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: READS_BUSY });

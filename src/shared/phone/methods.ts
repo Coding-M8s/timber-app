@@ -8,6 +8,7 @@ import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, read
 import { readChopsParams, readRunChopParams } from "./chop-params";
 import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
 import type { AppCode } from "./offer";
+import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
@@ -146,8 +147,15 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * reorderWorktrees, placeRepository, and moveRepositoryGroup are the window's
  * own calls, taken only in the shapes of ./order-params.ts. They change the
  * app's saved list alone, never anything in a repository or its folder. A
- * phone may not make, rename, or delete a group, or add or remove a
- * repository.
+ * phone may not make, rename, or delete a group.
+ *
+ * Issue 914 (add and remove repositories): listHostFolders, addRepositoryFolder,
+ * and removeRepository, taken only in the shapes of ./repository-params.ts, each
+ * with the `repositories` permission, so the bridge refuses them until Settings,
+ * Phone allows it. The main process checks every path to list or add again
+ * against the disk: the home folder and no higher, no hidden folder, no link
+ * that leads out. The window's own addRepository (a native
+ * picker) is not here. removeRepository only forgets an entry of the list.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -270,6 +278,10 @@ export const PHONE_METHODS = {
 	readPullRequestComments: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
 	readIssue: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
 	readIssueDetails: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueDetailsParams, params) },
+	// Issue 914: browse the folders of the desktop's home folder, add a repository found there, and forget one.
+	listHostFolders: { kind: "engine", writes: false, permission: "repositories", params: (params: unknown) => checked(readHostFoldersParams, params) },
+	addRepositoryFolder: { kind: "engine", writes: true, permission: "repositories", params: (params: unknown) => checked(readAddFolderParams, params) },
+	removeRepository: { kind: "engine", writes: true, permission: "repositories", params: (params: unknown) => checked(readRemovePathParams, params) },
 	// Issue 822: the file browser. Reads only; each request names a listed worktree and a path inside it (./files-params.ts).
 	listWorktreeFolder: { kind: "engine", writes: false, params: (params: unknown) => checked(readFolderParams, params) },
 	listWorktreeFiles: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileListParams, params) },

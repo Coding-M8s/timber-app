@@ -142,7 +142,7 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 	});
 
 	test("the sheet draws each choice as a pressable chip with its words, and while the phone is not connected the choices are off and it says why", () => {
-		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, onClose: ignore, move: { list: { repositories: sampleRepositories, groups, folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore } };
+		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, onRemove: ignore, onClose: ignore, move: { list: { repositories: sampleRepositories, groups, folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore } };
 		const off = renderToStaticMarkup(<ColorSheet {...props} connected={false} />);
 		expect(off).toContain('data-sheet="color"');
 		expect(off).toContain("Not connected to Timber, so nothing can be changed.");
@@ -159,7 +159,7 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 		// The host draws the sheet only while something is pressed.
 		const moves = { running: false, problem: null, said: "", run: async () => {}, step: async () => {}, note: ignore, dismiss: ignore };
 		const host = (pressed: PressedPart | null, problem: string | null = null) => renderToStaticMarkup(
-			<ColorSheetHost tags={props.tags} sidebarTags={props.sidebarTags} engine={null} connected press={{ list: props.move.list, look: NO_DRAG, moves: { ...moves, problem }, part: pressed, open: ignore, close: ignore }} />,
+			<ColorSheetHost tags={props.tags} sidebarTags={props.sidebarTags} engine={null} connected sessions={[]} press={{ list: props.move.list, look: NO_DRAG, moves: { ...moves, problem }, part: pressed, open: ignore, close: ignore }} />,
 		);
 		expect(host(null)).not.toContain("data-sheet");
 		expect(host(part)).toContain('data-sheet="color"');

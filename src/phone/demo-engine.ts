@@ -44,7 +44,17 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	await engine.createRepositoryGroup("Tools");
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal, see } = engine;
-	return Object.assign(engine, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive());
+	const { removeRepository, listTerminals, closeTerminal } = engine;
+	/** The sessions of a removed repository end with it, as the desktop ends them for a phone (issue 914). The mock leaves that to the window, as the desktop does for its own. */
+	const removing: Pick<Engine, "removeRepository"> = {
+		async removeRepository(path) {
+			const result = await removeRepository(path);
+			if (result.outcome !== "removed") return result;
+			for (const session of await listTerminals()) if (session.repository === path) await closeTerminal(session.id);
+			return result;
+		},
+	};
+	return Object.assign(engine, removing, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive());
 }
 
 /**
@@ -180,7 +190,7 @@ export function demoLive(): PhoneLive {
 		onAgentsChanged: () => () => undefined,
 		onChopOptionsChanged: () => () => undefined,
 		onPushChanged: () => () => undefined,
-		readPermissions: async () => ({ conflicts: true, edit: true }),
+		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true }),
 		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,

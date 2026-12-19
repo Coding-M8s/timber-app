@@ -132,8 +132,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   or whether the window itself shows. `onScreen` in src/mainview/on-screen.ts.
   Not the chosen tab, which `state.tab` holds even while a board covers it.
 - **Phone permission.** Something a paired phone may do only once Settings,
-  Phone allows it, off at the start, such as resolving merge conflicts or
-  editing files (`edit`, issue 823). The
+  Phone allows it, off at the start, such as resolving merge conflicts,
+  editing files (`edit`, issue 823), or adding and removing repositories
+  (`repositories`, issue 914). The
   bridge checks it at each request. `PhonePermission` in
   src/shared/phone/settings.ts.
 - **Pick, winner.** Picking an arena keeps one attempt, the winner, and

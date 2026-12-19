@@ -435,6 +435,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		reorderWorktrees: (repository, order) => quickWrite("reorderWorktrees", { repository, order }) as ReturnType<PhoneEngine["reorderWorktrees"]>,
 		placeRepository: (path, group, order) => quickWrite("placeRepository", { path, group, order }) as ReturnType<PhoneEngine["placeRepository"]>,
 		moveRepositoryGroup: (id, parent, before) => quickWrite("moveRepositoryGroup", { id, parent, before }) as ReturnType<PhoneEngine["moveRepositoryGroup"]>,
+		// Issue 914: the desktop answers these only with the `repositories` permission.
+		listHostFolders: request => call("listHostFolders", request, readTimeoutMs) as ReturnType<PhoneEngine["listHostFolders"]>,
+		addRepositoryFolder: request => write("addRepositoryFolder", request) as ReturnType<PhoneEngine["addRepositoryFolder"]>,
+		removeRepository: path => write("removeRepository", path) as ReturnType<PhoneEngine["removeRepository"]>,
 		onFetchChanged: listener => listen("fetchChanged", listener),
 		onSidebarChanged: listener => listen("sidebarChanged", listener),
 		onPullRequestsChanged: listener => listen("pullRequestsChanged", ({ repository }) => listener(repository)),

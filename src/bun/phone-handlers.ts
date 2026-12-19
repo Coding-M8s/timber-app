@@ -1,16 +1,19 @@
 import type { Engine } from "../shared/engine";
+import type { AddHostRepositoryResult, HostFoldersResult } from "../shared/host-folders";
 import type { IssueDetailsRequest } from "../shared/issue-details";
-import type { BranchSuggestion, OpenWorktreeRequest, Repository, Worktree, WorktreeCommandResult } from "../shared/model";
+import type { BranchSuggestion, OpenWorktreeRequest, RemoveRepositoryResult, Repository, Worktree, WorktreeCommandResult } from "../shared/model";
 import type { RunChopRequest, RunChopResult } from "../shared/chops";
 import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
+import { PERMISSION_REFUSED } from "../shared/phone/settings";
 import type { WorktreeFileRequest, WorktreeFileResult } from "../shared/worktree-files";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { Chops } from "./chops";
 import type { PhoneHandlers } from "./phone-bridge";
+import type { WhyNot } from "./repository-list";
 import { createListedIssues } from "./phone-issues";
 import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
@@ -62,6 +65,47 @@ export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "l
 	chops: Pick<Chops, "list" | "run">;
 	/** The window's own tag for a worktree (see ./sidebar-tags.ts). */
 	sidebarTags: Pick<SidebarTagStore, "setWorktreeTag" | "setHeaderColor">;
+	/** Whether phones may add and remove repositories now (the `repositories` phone permission). The bridge asks at each request; a write asks again right before it. */
+	mayChangeRepositories(): boolean;
+	/** The window's own folder listing for a phone, confined to the home folder (see ./host-folders.ts). */
+	listHostFolders(request: { path: string | null }): Promise<HostFoldersResult>;
+	/** How many files and review texts in the desktop's window are not saved, in any repository, as the window last said. */
+	unsavedOnDesktop(): number;
+	/** The confined add the window uses too. `whyNot` is asked right before the save. */
+	addRepositoryFolder(request: { folder: string }, whyNot: WhyNot): Promise<AddHostRepositoryResult>;
+	/** The window's own removal of a repository from the list, with what follows it. `whyNot` is asked right before the save. */
+	removeRepository(path: string, whyNot: WhyNot): Promise<RemoveRepositoryResult>;
+}
+
+/** Close every session that runs in a repository that left the list, one at a time. A close that fails does not stop the others. */
+async function closeSessionsOf(sources: Pick<PhoneHandlerSources, "listTerminals" | "terminals">, repository: string): Promise<void> {
+	const sessions = await sources.listTerminals();
+	for (const session of sessions) {
+		if (session.repository !== repository) continue;
+		try {
+			await sources.terminals.close(session.id);
+		} catch {
+			// The others still close.
+		}
+	}
+}
+
+/** What a phone is told when it removes a repository while the desktop's window has text that is not saved, which would go with it. */
+export const UNSAVED_ON_DESKTOP = "The desktop has edits that are not saved. Save or discard them there first.";
+
+/** Why a phone may not change the list now: it is no longer connected, or the permission is off. Null when it may. */
+const whyNoChange = (sources: Pick<PhoneHandlerSources, "mayChangeRepositories">, whyGone: WhyNot) => whyGone() ?? (sources.mayChangeRepositories() ? null : PERMISSION_REFUSED.repositories);
+
+/**
+ * Forgets a listed repository and ends its sessions. One that is not listed is removed already, and nothing is done. The
+ * window closes the file tabs of a repository that leaves the list, so it stays while any text there is not saved.
+ */
+async function removeListed(sources: PhoneHandlerSources, path: string, whyGone: WhyNot): Promise<RemoveRepositoryResult> {
+	if (!await sources.includes(path)) return { outcome: "removed" };
+	const result = await sources.removeRepository(path, () => whyNoChange(sources, whyGone) ?? (sources.unsavedOnDesktop() > 0 ? UNSAVED_ON_DESKTOP : null));
+	// Nothing runs in a repository that is no longer listed, whether or not the window is open.
+	if (result.outcome === "removed") await closeSessionsOf(sources, path);
+	return result;
 }
 
 /** The worktrees of a repository in the app's list as Timber lists them now, or none for any other path, which is never read. */
@@ -224,5 +268,9 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		reorderWorktrees: ({ repository, order }) => sources.reorderWorktrees(repository, order),
 		placeRepository: ({ path, group, order }) => sources.placeRepository(path, group, order),
 		moveRepositoryGroup: ({ id, parent, before }) => sources.moveRepositoryGroup(id, parent, before),
+		// Issue 914. The bridge asked the permission and checked each shape (src/shared/phone/repository-params.ts).
+		listHostFolders: request => sources.listHostFolders(request),
+		addRepositoryFolder: (request, whyGone) => sources.addRepositoryFolder(request, () => whyNoChange(sources, whyGone)),
+		removeRepository: (path, whyGone) => removeListed(sources, path, whyGone),
 	};
 }

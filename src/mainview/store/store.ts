@@ -2271,8 +2271,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let heardStates = 0;
 	let lastHeard: SidebarState | null = null;
 	let heldHeard = false;
-	const ownMovePending = () => pendingOrder !== null || groupChanges > 0 || pendingWorktreeOrders.size > 0;
-	/** Show the last state heard, if it has not been shown and no move of this window's own is unsaved. Parts that did not change are left alone. */
+	// The removals of this window's own that run, and the reads of a list that holds other repositories than the one shown
+	// (issue 914). A state heard meanwhile waits for the read: shown before it, a repository that is going would jump to the
+	// end of the list, out of its group, until the read takes it away.
+	let removals = 0;
+	let otherListReads = 0;
+	const ownMovePending = () => pendingOrder !== null || groupChanges > 0 || pendingWorktreeOrders.size > 0 || removals > 0 || otherListReads > 0;
+	/** Show the last state heard, if it has not been shown, no move or removal of this window's own is unsaved, and no list with other repositories is being read. Parts that did not change are left alone. */
 	function showHeard(): void {
 		if (!heldHeard || lastHeard === null || ownMovePending()) return;
 		heldHeard = false;
@@ -4259,26 +4264,53 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 	}
 
+	/**
+	 * Drop what this window remembers of a repository that left the list, as the engine dropped it from the file: its
+	 * collapsed group and dismissed setup prompt, its "Skip pull confirmation" and "Delete my review on Done" (so a Save of
+	 * the Pull section cannot write them back), its default agent, its icon, and its port address.
+	 */
+	function forgetRepositoryHere(path: string): void {
+		if (savedLayout) savedLayout = forgetRepository(savedLayout, path);
+		update({
+			layout: forgetRepository(state.layout, path),
+			preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(state.preferences.reviewDelete, path) },
+			repositoryAgents: state.repositoryAgents && forgetRepositoryAgent(state.repositoryAgents, path),
+			sidebarIcons: withIcon(state.sidebarIcons, { kind: "repository", path }, null),
+			portAddresses: withPortAddress(state.portAddresses, path, null),
+		});
+	}
+
+	/**
+	 * Take the last state heard: its order and groups, or when it holds other repositories than the list shown (a phone adds
+	 * and removes them too, issue 914), the list read again first, after any read that runs now. What this window remembers of
+	 * a repository that is gone goes once the list is read, so its group or rows do not change before they go. No toast, and no
+	 * change of what is selected. While a removal of this window's own runs it waits for that, which reads the list itself.
+	 */
+	function takeHeard(): void {
+		if (!heldHeard || lastHeard === null || removals > 0) return;
+		const told = new Set(lastHeard.repositories);
+		const shown = new Set(state.repositories.map(repository => repository.path));
+		const gone = [...shown].filter(path => !told.has(path));
+		if (gone.length === 0 && shown.size === told.size) return showHeard();
+		otherListReads++;
+		void reloadAll("all").finally(() => {
+			otherListReads--;
+			for (const path of gone) if (lastHeard?.repositories.includes(path) === false) forgetRepositoryHere(path);
+			showHeard();
+		});
+	}
+
 	function removeRepository(path: string): Promise<void> {
 		if (state.operations.some(operation => operation.kind === "remove-repository" && operation.repository === path)) return Promise.resolve();
+		removals++;
 		return track({ kind: "remove-repository", repository: path }, async () => {
 			const name = state.repositories.find(repository => repository.path === path)?.name ?? null;
 			try {
 				const result = await engine.removeRepository(path);
 				switch (result.outcome) {
 					case "removed":
-						// The engine forgot the repository's collapsed group and dismissed setup prompt along with it.
-						if (savedLayout) savedLayout = forgetRepository(savedLayout, path);
-						// The engine dropped its "Skip pull confirmation" too, so a Save of the Pull section cannot write it back.
-						update({
-							notice: null,
-							layout: forgetRepository(state.layout, path),
-							preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(state.preferences.reviewDelete, path) },
-							// The engine dropped its default agent, its icon, and its port address in the same save.
-							repositoryAgents: state.repositoryAgents && forgetRepositoryAgent(state.repositoryAgents, path),
-							sidebarIcons: withIcon(state.sidebarIcons, { kind: "repository", path }, null),
-							portAddresses: withPortAddress(state.portAddresses, path, null),
-						});
+						update({ notice: null });
+						forgetRepositoryHere(path);
 						await reloadAll("all");
 						showToast(describeRemoved(name ?? folderName(path)));
 						return;
@@ -4291,6 +4323,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				}
 			} catch (error) {
 				update({ notice: { kind: "failed", action: "remove", message: messageOf(error) } });
+			} finally {
+				removals--;
+				takeHeard();
 			}
 		});
 	}
@@ -6156,14 +6191,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				// groups, and a phone changes them too (issues 867, 913): take the tags at once and drop a read of them asked for before the
 				// event, and show the order and groups unless a move of this window's own is unsaved (then once it is). This window's own
 				// save fires the event as well, with what is already shown, so nothing changes then. The saved tags (`state.tags`, the
-				// preferences) are left alone: this window reads them itself.
+				// preferences) are left alone: this window reads them itself. A phone adds and removes repositories too (issue 914), so a
+				// list with other repositories in it is read again.
 				engine.onSidebarChanged(heard => {
 					tagAnswers++;
 					heardStates++;
 					lastHeard = heard;
 					heldHeard = true;
 					update({ sidebarTags: heard.sidebarTags });
-					showHeard();
+					takeHeard();
 				}),
 				// A phone created a pull request or pushed: read that repository's pull requests again, as after this window's own.
 				engine.onPullRequestsChanged(repository => void refreshPullRequests(repository)),
@@ -6837,14 +6873,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			try {
 				return await engine.phoneBridgeStatus();
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } };
+				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false } };
 			}
 		},
 		async setPhoneBridge(request) {
 			try {
 				return await engine.setPhoneBridge(request);
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } };
+				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false } };
 			}
 		},
 		// A failure is thrown, not made into a status: Settings keeps the status it shows (the bridge may be running) and says why.
