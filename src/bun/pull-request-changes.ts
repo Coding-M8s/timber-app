@@ -1,12 +1,6 @@
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { CreatePullRequestResult } from "../shared/timber-pr";
-
-export interface PullRequestChangesOptions {
-	/** Tell every paired phone that a repository's pull requests changed. */
-	phones(repository: string): void;
-	/** Tell the window the same. */
-	window(repository: string): void;
-}
+import type { EventHub } from "./event-hub";
 
 /**
  * When a pull request was created or a Push worked, a repository's pull
@@ -21,10 +15,10 @@ export interface PullRequestChanges {
 	synced(request: SyncActionRequest, result: SyncActionResult, byPhone: boolean): void;
 }
 
-export function createPullRequestChanges({ phones, window }: PullRequestChangesOptions): PullRequestChanges {
+export function createPullRequestChanges(events: Pick<EventHub, "tell" | "tellPhone">): PullRequestChanges {
 	const told = (repository: string, byPhone: boolean) => {
-		phones(repository);
-		if (byPhone) window(repository);
+		if (byPhone) events.tell("pullRequestsChanged", { repository });
+		else events.tellPhone("pullRequestsChanged", { repository });
 	};
 	return {
 		created(request, result, byPhone) {

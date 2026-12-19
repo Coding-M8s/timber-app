@@ -39,10 +39,15 @@ describe("sidebarStateOf", () => {
 		const colored: Settings = settings();
 		colored.groups = [{ id: "g-1", name: "Clients", color: 4 as const }];
 		expect(sameSidebarState(base, sidebarStateOf(colored))).toBe(false);
+		const first = settings().repositories[0]!;
+		expect(sameSidebarState(base, sidebarStateOf({ ...settings(), repositories: [{ ...first, worktreeTags: { "/r/one-wt/a": "done" } }, settings().repositories[1]!] }))).toBe(false);
+		expect(sameSidebarState(base, sidebarStateOf({ ...settings(), repositories: [{ ...first, color: 2 as const }, settings().repositories[1]!] }))).toBe(false);
+		expect(sameSidebarState(base, sidebarStateOf({ ...settings(), repositories: [{ ...first, worktreeOrder: ["/r/one-wt/a", "/r/one-wt/b"] }, settings().repositories[1]!] }))).toBe(false);
+		expect(sameSidebarState(base, sidebarStateOf({ ...settings(), groups: [...settings().groups, { id: "g-2", name: "More" }] }))).toBe(false);
 	});
 
 	test("a change to what the sidebar does not show is the same state", () => {
-		const other = { ...settings(), repositories: settings().repositories.map(entry => ({ ...entry, agent: "Claude Code" })) };
+		const other = { ...settings(), forcePushes: {}, repositories: settings().repositories.map(entry => ({ ...entry, agent: "Claude Code" })) };
 		expect(sameSidebarState(sidebarStateOf(settings()), sidebarStateOf(other))).toBe(true);
 	});
 });
