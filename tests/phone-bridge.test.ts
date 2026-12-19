@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
 import { FILE_ICONS_PATH } from "../src/shared/file-icons-path";
+import { createBotSwitch } from "../src/bun/bot-overviews";
+import type { ListedBot } from "../src/shared/bots";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, cacheControlOf, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
 import { phoneHandlers } from "../src/bun/phone-handlers";
@@ -299,13 +301,13 @@ describe("choosing the address and the handlers", () => {
 		expect(() => start({ handlers: { ...handlers, addRepository: async () => null } as unknown as PhoneHandlers }).bridge).toThrow();
 	});
 
-	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, and the Actions write, and resizing is not allowed", () => {
+	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "closeTerminal", "commitStaged", "createPullRequest", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -996,6 +998,40 @@ describe("removing a phone", () => {
 		}
 	});
 
+	test("a phone removed while its bot's list is read, or a bridge stopped then, turns no bot on (issue 917)", async () => {
+		for (const end of ["removed", "stopped"] as const) {
+			const listing = Promise.withResolvers<void>();
+			const asked = Promise.withResolvers<void>();
+			const done = Promise.withResolvers<unknown>();
+			const saved: boolean[] = [];
+			const listed = { name: "bug-fixer", approval: "approved", settings: {} } as unknown as ListedBot;
+			const bot = createBotSwitch({
+				listBots: async () => (asked.resolve(), await listing.promise, { state: "listed", slack: false, bots: [listed] }),
+				setEnabled: async (_repository, _name, on, whyNot) => {
+					const refused = whyNot?.() ?? null;
+					if (refused === null) saved.push(on);
+					return refused === null ? { ok: true } : { ok: false, message: refused };
+				},
+				dropSlack: () => {},
+				tellWindow: () => {},
+			});
+			const started = start({ handlers: { ...handlers, setBotEnabled: async ({ repository, name, on }, whyGone) => {
+				const result = await bot.byPhone(repository, name, on, whyGone);
+				done.resolve(result);
+				return result;
+			} } });
+			const held = scan(started);
+			const client = await connect(started.socketUrl, held);
+			void client.ask("setBotEnabled", { repository: "/r", name: "bug-fixer", on: true }).catch(() => undefined);
+			await asked.promise;
+			if (end === "removed") started.bridge.revoke(held.deviceId);
+			else started.bridge.stop();
+			listing.resolve();
+			expect([end, await done.promise]).toEqual([end, { ok: false, message: "This phone is not connected. Connect again." }]);
+			expect(saved).toEqual([]);
+		}
+	});
+
 	test("closeTerminal takes only a session's id, and answers null for one", async () => {
 		const { called, table } = counting();
 		const started = start({ handlers: table });
@@ -1130,6 +1166,26 @@ describe("removing a phone", () => {
 			expect(answer).not.toHaveProperty("result");
 		}
 		expect(reached).toHaveLength(4);
+	});
+
+	test("a removed phone's bot calls reach no handler, on the socket it had or a new one (issue 917)", async () => {
+		const asked: string[] = [];
+		const started = start({ handlers: {
+			...handlers,
+			readBotOverview: async () => (asked.push("read"), { state: "listed", bots: [] }),
+			setBotEnabled: async () => (asked.push("switch"), { ok: true }),
+		} });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		expect(await client.ask("readBotOverview", "/work/sample")).toEqual({ id: 1, result: { state: "listed", bots: [] } });
+		expect(await client.ask("setBotEnabled", { repository: "/work/sample", name: "bug-fixer", on: "yes" })).toMatchObject({ id: 2, error: expect.any(String) });
+		expect(asked.splice(0)).toEqual(["read"]);
+		started.bridge.revoke(held.deviceId);
+		client.socket.send(client.channel!.seal({ id: 3, method: "setBotEnabled", params: { repository: "/work/sample", name: "bug-fixer", on: true } }));
+		client.socket.send(client.channel!.seal({ id: 4, method: "readBotOverview", params: "/work/sample" }));
+		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
+		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
+		expect(asked).toEqual([]);
 	});
 
 	test("an id that is no device changes nothing", () => {
@@ -2328,14 +2384,16 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		const state = { repositories: ["/work/sample"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [] };
 		started.bridge.send("sidebarChanged", state);
 		started.bridge.send("pullRequestsChanged", { repository: "/work/sample" });
+		started.bridge.send("botsChanged", { repository: "/work/sample" });
 		started.bridge.send("agentsChanged", {});
 		started.bridge.send("pushChanged", { enabled: false });
 		const events = [
 			{ event: "sidebarChanged", data: state }, { event: "pullRequestsChanged", data: { repository: "/work/sample" } },
+			{ event: "botsChanged", data: { repository: "/work/sample" } },
 			{ event: "agentsChanged", data: {} }, { event: "pushChanged", data: { enabled: false } },
 		];
-		expect(await heard(one, 4)).toEqual(events);
-		expect(await heard(two, 4)).toEqual(events);
+		expect(await heard(one, 5)).toEqual(events);
+		expect(await heard(two, 5)).toEqual(events);
 	});
 
 	test("watchWorktree gives each socket its own owner, answers once the watch runs, and keeps only the place", async () => {

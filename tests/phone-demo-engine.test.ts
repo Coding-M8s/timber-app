@@ -358,3 +358,25 @@ test("Keep in the demo takes the arena's name, and the winner's sessions stop fi
 		outcome: "failed", ran: false, failure: { diagnostic: "claude-1 was already kept in this arena, so codex-1 cannot be kept. Nothing was run." },
 	});
 });
+
+test("the demo has bots in the window's words: one at work with its session, and a switch that is told to the listeners (issue 917)", async () => {
+	const engine = await createDemoEngine();
+	const { path } = (await engine.listRepositories()).find(repository => repository.name === "timber")!;
+	const read = async () => {
+		const overview = await engine.readBotOverview(path);
+		return new Map((overview.state === "listed" ? overview.bots : []).map(bot => [bot.name, bot]));
+	};
+	const bots = await read();
+	expect(bots.get("bug-fixer")).toMatchObject({ state: "on", approved: true, last: { text: "Started the agent for 128." }, worktrees: [{ key: "128" }] });
+	expect(bots.get("review-watcher")).toMatchObject({ state: "off", approved: true, canSwitch: true });
+	expect(bots.get("broken")!.state).toBe("invalid");
+	expect(bots.get("slack-fixer")!.slack!.tone).toBe("connected");
+	expect((await engine.listTerminals()).some(session => session.path === bots.get("bug-fixer")!.worktrees[0]!.path && session.kind === "agent")).toBe(true);
+	const heard: string[] = [];
+	const stop = engine.onBotsChanged(repository => heard.push(repository));
+	expect(await engine.setBotEnabled(path, "review-watcher", true)).toEqual({ ok: true });
+	expect((await read()).get("review-watcher")!.state).toBe("on");
+	stop();
+	await engine.setBotEnabled(path, "review-watcher", false);
+	expect(heard).toEqual([path]);
+});

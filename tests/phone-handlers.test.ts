@@ -22,6 +22,7 @@ describe("the phone's handlers", () => {
 	const fetchAsked: string[] = [];
 	const pullsAsked: string[] = [];
 	const workflowsAsked: Array<[string, string]> = [];
+	const botsAsked: unknown[][] = [];
 	const commentsAsked: unknown[] = [];
 	const issuesAsked: unknown[] = [];
 	const sourcesAsked: Array<[string, unknown]> = [];
@@ -112,6 +113,8 @@ describe("the phone's handlers", () => {
 		inspectArena: async request => (arenasAsked.push(["inspect", request]), { state: "failed", message: "none" }),
 		listSleepingAgents: async () => (arenasAsked.push(["sleeping", null]), ["w1"]),
 		pickArena: async request => (arenasAsked.push(["pick", request]), { outcome: "picked", pick: { name: request.arena, winner: request.winner, attempts: [], rename: null, renameReason: null } }),
+		readBotOverview: async path => (botsAsked.push(["read", path]), { state: "listed", bots: [] }),
+		setBotEnabled: async (repository, name, on, whyGone) => (botsAsked.push(["switch", repository, name, on, whyGone()]), { ok: true }),
 	};
 	const handlers = phoneHandlers(sources);
 
@@ -385,5 +388,12 @@ describe("the phone's handlers", () => {
 			outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${message} Nothing was run.`, output: null },
 		});
 		expect(arenasAsked).toEqual([]);
+	});
+
+	test("a repository's bots and a bot's switch run the window's own, and a repository that is not listed switches nothing (issue 917)", async () => {
+		expect(await handlers.readBotOverview(listed.path)).toEqual({ state: "listed", bots: [] });
+		expect(await handlers.setBotEnabled({ repository: listed.path, name: "bug-fixer", on: false }, () => "gone")).toEqual({ ok: true });
+		expect(await handlers.setBotEnabled({ repository: "/home/someone/secret", name: "bug-fixer", on: true }, () => null)).toEqual({ ok: false, message: "/home/someone/secret is not a repository in this app's list." });
+		expect(botsAsked).toEqual([["read", listed.path], ["switch", listed.path, "bug-fixer", false, "gone"]]);
 	});
 });

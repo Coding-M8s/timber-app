@@ -5,6 +5,7 @@ import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSiz
 import { type PhoneFileEditing, textDigest } from "../shared/phone/file-saves";
 import { NOT_SAVED } from "../shared/worktree-files";
 import { fromB64 } from "../shared/phone/secure-channel";
+import { demoBots } from "./demo-bots";
 import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
 import { addSampleArena, demoPick } from "./demo-arena";
 
@@ -23,7 +24,8 @@ export const DEMO_CONFLICT_WORKTREE = "/work/api-server-worktrees/feat-rate-limi
  * change here: its sample data goes into the mock engine, where the desktop's
  * window uses it too. The calls the bridge answers itself, following a
  * terminal (issue 450), are not the Engine's: `demoTerminals` answers them
- * from the mock engine's own read, output, and sizes.
+ * from the mock engine's own read, output, and sizes. What the desktop's window
+ * writes for a phone, its bots (issue 917), is in ./demo-bots.ts.
  */
 export async function createDemoEngine(): Promise<PhoneEngine> {
 	const [{ browserSampleTags, createMockEngine, sampleRepositories }, { conflictedSample, modifiedSample }] = await Promise.all([import("../mainview/engine/mock"), import("../mainview/engine/mock-file-changes")]);
@@ -46,6 +48,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	await addSampleArena(engine, timber);
 	// The mock's own calls, taken before the demo's `widenTerminal` replaces the mock's on the same object.
 	const { readTerminal, terminalSize, widenTerminal, see } = engine;
+	const bots = await demoBots(engine, timber.path, worktree);
 	const { removeRepository, listTerminals, closeTerminal } = engine;
 	/** The sessions of a removed repository end with it, as the desktop ends them for a phone (issue 914). The mock leaves that to the window, as the desktop does for its own. */
 	const removing: Pick<Engine, "removeRepository"> = {
@@ -56,7 +59,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 			return result;
 		},
 	};
-	return Object.assign(engine, removing, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive(), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive(), { pickArena: demoPick(engine) });
 }
 
 /**

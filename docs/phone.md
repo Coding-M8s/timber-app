@@ -494,7 +494,7 @@ for the screens.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, since issue 817 `permissionsChanged`, since issue 920 `sleepingChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. Issue 916 adds `chopsChanged` and `chopOptionsChanged`. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session: `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464). Since issue 867 it also passes `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged`, since issue 817 `permissionsChanged`, since issue 920 `sleepingChanged`, and `worktreeEdited`, which goes only to the phone that watches that worktree. Issue 916 adds `chopsChanged` and `chopOptionsChanged`, and issue 917 `botsChanged`. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issue 826), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -519,6 +519,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Worktree count in a repository header | `repositoryChanged` | That repository is read again. |
 | Fetch status: "fetching", its arrow, failure words | `fetchChanged` | At once, with no read. |
 | Pull requests on rows and headers | `pullRequestsChanged`, and the end of a fetch | That repository's pull requests are read again. |
+| Bots, in the Bots view | `botsChanged` for that repository | Read again quietly, from what the desktop holds. |
 | Sessions and their marks on rows | `terminalChanged` | At once, with no read. |
 | Output on an open Terminal screen | `terminalOutput` | Drawn as it arrives. |
 | Attention: the "needs you" banner and status marks | `terminalChanged` | At once, from the session list. |
@@ -609,7 +610,7 @@ there). A row is the output of the desktop's own `describeWorktreeRow`:
   than the answer.
 
 What stays at the row's defaults, since the phone has no such input: snooze,
-removals, sleeping agents' chips, port clashes, bots, and nested
+removals, sleeping agents' chips, port clashes, bot badges, and nested
 agents' rows. The repository header ends with + after Fetch (issue 806). The + is
 the same 36px icon button with the desktop's 11px plus, labelled and titled
 "New worktree in <repository>" from `describeRepositoryHead`. It opens the
@@ -3143,11 +3144,11 @@ The desktop's side panel opens Files, Changes, Chops, Bots, and Workflows. On
 the phone one button opens them all: **More**, at the end of the Worktree
 screen's tabs. It opens the Views sheet, with a row for each view the phone has,
 in the order and words of the desktop's side panel. Today these are Files,
-Changes, Chops, and [Workflows](#issue-918-workflows). Files and Changes keep their tabs, so they stay one tap
+Changes, Chops, [Bots](#issue-917-bots), and [Workflows](#issue-918-workflows). Files and Changes keep their tabs, so they stay one tap
 away. While a view without a tab shows, the button has that view's name and the
 underline of a chosen tab.
 
-**Adding a view**, such as Bots, takes its name in `ON_PHONE` in
+**Adding a view** takes its name in `ON_PHONE` in
 `src/phone/worktree-views.ts`, which gives it its row, and its panel in
 `tabPanels` in `src/phone/screens/WorktreeScreen.tsx`, which the type then asks
 for. Nothing else of the navigation changes.
@@ -3214,8 +3215,8 @@ only.
 
 - **Opening the app again**, after a close, a reload, or the phone putting it
   away, goes back to the worktree and the screen it was on: a session, a file,
-  a diff, or one of the Worktree screen's tabs or the views More opens (Chops
-  and Workflows), scrolled to where it was.
+  a diff, or one of the Worktree screen's tabs or the views More opens (Chops,
+  Bots, and Workflows), scrolled to where it was.
   Workspace shows until the list has been read. After a reconnect the page
   never left its screen, and an open file or terminal stays at its place though
   it is read or drawn again.
@@ -3234,8 +3235,8 @@ only.
 - **What is not, on purpose:** a commit message, the Commit and New worktree
   screens, a file's Preview choices, the Issues screen and an issue opened
   from it (issue 919), the Views sheet and the sheets of Chops and Workflows,
-  where the Chops and Workflows lists were scrolled to (they open at their
-  top), a file's diff opened from its Diff button (the file shows), and a
+  where the Chops, Bots, and Workflows lists were scrolled to (they open at
+  their top), a file's diff opened from its Diff button (the file shows), and a
   file's Previous and Next, which come back once it is opened from a list
   again, the start sheet, the conflict sheets, the connection log, and an
   arena's screen, its comparison, and its Keep sheet (issue 920). A
@@ -3380,6 +3381,75 @@ remembered (issue 911): the app opens on Workspace again.
 
 The screens were checked in a browser at phone sizes, upright and sideways,
 in the demo. No real phone has opened them yet.
+
+## Issue 917: bots
+
+The Bots view opens with More and shows the bots of the worktree's repository
+as the desktop's Bots view does, turns one on or off, and opens the session a
+bot started.
+Making, editing, and approving a bot, its log and skip list, the desktop's
+"Needs you" items, and connecting Slack stay on the desktop.
+
+- **What a phone is sent.** The desktop's window writes the rows in their
+  finished words (`botOverview` in `src/mainview/bot-overview-format.ts`, from
+  the same `botsPanelModel` its own view draws) and shares them with the main
+  process whenever they change. The main process keeps the latest per
+  repository in memory and answers `readBotOverview` from it, so a phone's
+  read runs no Timber and its words cannot differ from the window's. A row is
+  a name, its state, its summary, the problem, the newest log line with its
+  time, the Slack line, whether it has a switch and is approved, what the
+  switch does in the words of the desktop's tooltip ("Turn bug-fixer off. Its
+  approval stays."), and the worktrees whose agent it started, each with its
+  issue. Two shares at once are kept in the order they were made.
+- **What a phone is never sent.** A bot's file and its path, digests,
+  instructions, event texts, callers, and Slack app have no field in
+  `BotOverview` (`src/shared/bot-overview.ts`), and the main process reads
+  each field by name, so one added to a bot later does not go out by itself.
+  Slack's tokens never leave the main process at all. Texts that others write,
+  such as an error, a log line, Slack's reason, or an issue's title, pass
+  `withoutSecrets` on both sides: it hides Slack, GitHub, Linear, and
+  Atlassian tokens, socket addresses with their ticket, `Bearer` and `Basic`
+  values, `sk-` keys, AWS access key ids, a Slack address that posts, values
+  whose name ends in token, ticket, secret, password, or key, the two digests
+  in the log line of a bot that takes an issue, and a password in an address,
+  and cuts each text to 300 characters. A token is hidden also when a percent
+  code, a color code, or a name stands right before it. An address is hidden up
+  to its last `@`, and from its name on when it was cut before one. It knows
+  those shapes only. Names do go out: a log line may
+  say who called a bot in Slack, and the Slack line names a bot's owner, by
+  their Slack id when the name is not known.
+- **The switch.** `setBotEnabled` takes exactly a repository, a name, and on or
+  off (`src/shared/phone/bot-params.ts`). Turning on has Timber list the bots
+  first, and is refused unless the person approved that bot as it is now:
+  approving means reading its file, on the desktop. So a phone never adds a
+  made-up name to the saved approvals either. Right before the save that turns
+  one on, the main process asks whether the phone is still paired and connected
+  (`ASKS_AGAIN` in `src/bun/phone-bridge.ts`), so a phone removed while Timber
+  lists turns nothing on. No permission in Settings guards the switch. Turning
+  off always works, and
+  closes the bot's Slack connection at once. A refusal passes `withoutSecrets`
+  too, and says what is wrong: the bot waits for approval, its file is not
+  valid, or it cannot run as it is. Each answer has the window read the bots
+  again, so its row and its runner follow. The answer comes before that read
+  ends, so the pressed switch waits until the bots are read again; the others
+  wait only for the answer.
+- **Live.** `botsChanged` names a repository whose bots changed, for a switch on
+  either side, a new log line, a new session, or a Slack state. The phone reads
+  when the view opens, at that event, on a pull down, and when it is connected
+  again, not with each reload of the workspace. It never polls. A read also has the window read the
+  bots again, at most once in ten seconds, so a file changed while the
+  desktop's own Bots view is closed shows too, but only once a phone reads. Before the window's first read
+  after a start the phone says "Reading the bots.".
+- **After a reopen** (issue 911) Bots is shown again as the other views are, at
+  the top of its list, and reads the bots anew.
+- **The session.** The open agent sessions in the worktrees a bot started its
+  agent in, newest first, also one the person started there, as on the desktop.
+  One whose worktree is not in the phone's list is not shown. A session opens
+  on the Terminal screen of its own worktree, and going back from there leads
+  to that worktree, not to Bots, unless Bots was opened in it.
+- **The demo** writes the rows from the mock engine's sample bots
+  (`src/phone/demo-bots.ts`): `bug-fixer` is on and at work, `review-watcher`
+  is approved and off, and the others show each other state.
 
 ## Notifications (issue 460)
 

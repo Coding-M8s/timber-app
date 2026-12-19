@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { BotOverview } from "../../../src/shared/bot-overview";
 import { type EngineFactory, onScene } from "../engines";
 import { branchesPart, chopOptionsPart, repositoryPart } from "../projections";
 import { SCENE } from "../scene";
 
-/** Repository and worktree reads: `listRepositories`, `loadRepository`, `listBranches`, and `readChopOptions`. Every one is read-only. */
+/** Repository and worktree reads: `listRepositories`, `loadRepository`, `listBranches`, `readChopOptions`, and `readBotOverview` with what `shareBotOverview` gave it. Every one is read-only. */
 export function repositorySuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: repository and worktree reads`, () => {
 		const { scene, engine, readOnly } = onScene(factory);
@@ -58,6 +59,22 @@ export function repositorySuite(engineName: string, factory: EngineFactory): voi
 
 		test("readChopOptions of a repository not in the list answers null", async () => {
 			expect(await readOnly(() => engine().readChopOptions(scene().unlisted))).toBeNull();
+		});
+
+		test("readBotOverview says the bots are being read, then answers what was shared, with only an overview's own fields", async () => {
+			const row = { name: "fixer", on: true, state: "on", stateWords: "On", summary: null, problem: null, last: null, slack: null, canSwitch: true, switchHint: "Turn fixer off.", approved: true, worktrees: [] } as const;
+			await readOnly(async () => {
+				expect(await engine().readBotOverview(scene().primary)).toMatchObject({ state: "reading" });
+				await engine().shareBotOverview(scene().primary, { state: "listed", bots: [{ ...row, instructions: "x" }] } as unknown as BotOverview);
+				expect(await engine().readBotOverview(scene().primary)).toEqual({ state: "listed", bots: [{ ...row, worktrees: [] }] });
+				await engine().shareBotOverview(scene().primary, { state: "odd" } as unknown as BotOverview);
+				expect(await engine().readBotOverview(scene().primary)).toMatchObject({ state: "listed" });
+			});
+		});
+
+		test("readBotOverview of a repository not in the list fails, also after a share of it", async () => {
+			await engine().shareBotOverview(scene().unlisted, { state: "empty", message: "None." });
+			expect(await readOnly(() => engine().readBotOverview(scene().unlisted))).toEqual({ state: "failed", message: `${scene().unlisted} is not a repository in this app's list.` });
 		});
 	});
 }

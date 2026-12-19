@@ -10,6 +10,7 @@ import { readChopsParams, readRunChopParams } from "./chop-params";
 import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
 import type { AppCode } from "./offer";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
+import { readBotSwitchParams } from "./bot-params";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
 import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "./uploads";
@@ -164,6 +165,12 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * winner's sessions sleep, move, and start again as they do there. The
  * window's other arena calls (newArena, the presets, tools, and models) are
  * not here, and openTerminal takes no attempt from a phone.
+ *
+ * Issue 917 (bots): readBotOverview answers the rows of the window's Bots view
+ * (../bot-overview.ts), which hold no file, instruction, digest, or token, and
+ * setBotEnabled turns on only a bot the person approved on the desktop. The
+ * window's other bot and Slack calls (listBots, approveBot, newBot, the
+ * slack* calls) are not here.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -310,6 +317,9 @@ export const PHONE_METHODS = {
 	inspectArena: { kind: "engine", writes: false, params: (params: unknown) => checked(readInspectArenaParams, params) },
 	listSleepingAgents: { kind: "engine", writes: false, params: none },
 	pickArena: { kind: "engine", writes: true, params: (params: unknown) => checked(readPickArenaParams, params) },
+	// Issue 917: a repository's bots as the window shows them, and a bot's switch.
+	readBotOverview: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	setBotEnabled: { kind: "engine", writes: true, params: (params: unknown) => checked(readBotSwitchParams, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, params: none },
 	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },
@@ -363,7 +373,7 @@ export const MAX_SUBSCRIPTIONS = 4;
 /**
  * The events the bridge passes on to a paired phone, by name, with what each
  * carries: the window's own `terminalChanged` and `repositoryChanged`, to
- * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; so are `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged` (issue 867), and `sleepingChanged` (issue 920); `worktreeEdited` goes only to a phone that watches that worktree; and, only to a phone that follows that terminal, each
+ * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; so are `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged` (issue 867), `sleepingChanged` (issue 920), and `botsChanged` (issue 917); `worktreeEdited` goes only to a phone that watches that worktree; and, only to a phone that follows that terminal, each
  * `terminalOutput` part (with `reset` when the phone fell too far behind and
  * gets a fresh snapshot), each `terminalSize` change, and (issue 826) each
  * `shownAsked`: the desktop asking, before it pushes, whether the phone shows that
@@ -382,6 +392,8 @@ export interface PhoneEvents {
 	sidebarChanged: SidebarState;
 	/** A pull request was created or a Push worked in a repository, by its primary checkout. To every paired phone. */
 	pullRequestsChanged: { repository: string };
+	/** What the window shows of a repository's bots changed (issue 917). To every paired phone. */
+	botsChanged: { repository: string };
 	/** The saved agents changed in Settings. To every paired phone. */
 	agentsChanged: Record<string, never>;
 	/** The chops file of a repository may have changed, as `Engine.onChopsChanged`. To every paired phone. */
@@ -407,10 +419,10 @@ export interface PhoneShownAsked {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "sleepingChanged" | "pushChanged" | "permissionsChanged" | "noticeCleared" | "chopsChanged" | "chopOptionsChanged";
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "sleepingChanged" | "pushChanged" | "permissionsChanged" | "noticeCleared" | "chopsChanged" | "chopOptionsChanged" | "botsChanged";
 
 /** The Engine's listeners for those events, which the phone page answers too. */
-export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onChopsChanged";
+export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged" | "onChopsChanged" | "onBotsChanged";
 
 /**
  * The calls the bridge answers itself, as the page sees them: following a

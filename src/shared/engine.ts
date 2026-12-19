@@ -11,6 +11,7 @@ import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, Arena
 import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest, TakeBotOptions } from "./bots";
 import type { IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { BotNotice } from "./status-notices";
+import type { BotOverview } from "./bot-overview";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackMembersResult, SlackState } from "./slack";
 import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopOptions, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
@@ -1136,6 +1137,14 @@ export interface Engine extends EngineEventSubscriptions {
 	approveBot(repository: string, name: string, digest: string, workflowDigest: string): Promise<BotSettingResult>;
 	/** Turn a bot on or off on this machine, keeping its approval. Kept in the settings file. */
 	setBotEnabled(repository: string, name: string, on: boolean): Promise<BotSettingResult>;
+	/**
+	 * Share what the Bots view shows for a repository, for the phones (issue
+	 * 917): its rows in their finished words (./bot-overview.ts). The window
+	 * shares it whenever that changes, and the main process tells the phones.
+	 */
+	shareBotOverview(repository: string, overview: BotOverview): Promise<void>;
+	/** A repository's bots as the window last shared them, for a phone. Runs no Timber, and has the window read the bots again now and then. */
+	readBotOverview(repository: string): Promise<BotOverview>;
 	/**
 	 * What this machine keeps about a repository's bots besides approvals:
 	 * the worktrees they took, each with its bot, its issue as the take's

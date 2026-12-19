@@ -1,4 +1,5 @@
 import { BOT_TEMPLATES, type BotList, type BotSettings, type BotTemplate, type ListedBot, UNSUPPORTED_BOTS_MESSAGE, botCommand, botNewArguments } from "../shared/bots";
+import { BOTS_NOT_READ, type BotRowState } from "../shared/bot-overview";
 import { type SlackLine, slackLine } from "./slack-format";
 import type { BotItem, BotItemKind, BotLogEntry, BotsView } from "./store/bots-state";
 
@@ -11,13 +12,9 @@ export const BOTS_CLOSE_LABEL = "Hide the bots panel";
 export const BOTS_NEW_LABEL = "New bot";
 export const BOTS_NEEDS_YOU_HEADING = "Needs you";
 export const BOTS_NO_WORKTREE = "Select a worktree to see its repository's bots.";
-export const BOTS_NOT_READ = "Reading the bots.";
 export const BOTS_EMPTY = "No bots in .timber/bots yet. New bot writes one from a template.";
 export const BOTS_SKIP_HEADING = "Skipped";
 export const BOTS_LOG_EMPTY = "Nothing yet.";
-
-/** What a bot's row says it is. */
-export type BotRowState = "off" | "on" | "needs-approval" | "invalid" | "cannot-approve";
 
 export const BOT_STATE_WORDS: Readonly<Record<BotRowState, string>> = {
 	off: "Off",

@@ -433,7 +433,11 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 			isListed: async repository => repository === folder,
 			approvals: async () => approvals,
 			approve: async (repository, bot, digests) => void (approvals = withBotApproval(approvals, repository, bot, digests)),
-			setEnabled: async (repository, bot, on) => void (approvals = withBotEnabled(approvals, repository, bot, on)),
+			setEnabled: async (repository, bot, on, whyNot) => {
+				const refused = whyNot?.() ?? null;
+				if (refused === null) approvals = withBotEnabled(approvals, repository, bot, on);
+				return refused;
+			},
 			...change,
 		});
 		return { commands, approvals: () => approvals };
@@ -716,6 +720,9 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 		const elsewhere = join(root, "elsewhere");
 		expect(await commands.approve(elsewhere, "bug-fixer", DIGEST, WORKFLOW)).toMatchObject({ ok: false });
 		expect(await commands.setEnabled(elsewhere, "bug-fixer", true)).toMatchObject({ ok: false });
+		expect(approvals()).toEqual({});
+		// A reason given right before the save stops it, and is the answer (issue 917).
+		expect(await commands.setEnabled(folder, "bug-fixer", true, () => "The phone is gone.")).toEqual({ ok: false, message: "The phone is gone." });
 		expect(approvals()).toEqual({});
 	});
 

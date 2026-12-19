@@ -65,6 +65,12 @@ export const ENGINE_EVENTS = {
 	 */
 	pullRequestsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
 	/**
+	 * A repository's bots should be read again, named by its primary checkout
+	 * (issue 917): in the window, a phone turned a bot on or off or opened its
+	 * Bots view; on a phone, what the window shows changed.
+	 */
+	botsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
+	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or
 	 * failed. Never a message's text, and no token.

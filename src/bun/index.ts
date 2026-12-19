@@ -125,6 +125,7 @@ import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-w
 import { createSavedBotApprovals } from "./bot-approvals";
 import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
+import { createBotOverviews, createBotSwitch } from "./bot-overviews";
 import { createSlackApi } from "./slack-api";
 import { createSlackAnswers, withAnswerModes } from "./slack-answer";
 import { createSlackBots } from "./slack-bots";
@@ -356,7 +357,7 @@ const bots = createBotCommands({
 	isListed: path => repositories.includes(path),
 	approvals: () => botApprovals.load(),
 	approve: (repository, bot, digests) => botApprovals.approve(repository, bot, digests),
-	setEnabled: (repository, bot, on) => botApprovals.setEnabled(repository, bot, on),
+	setEnabled: (repository, bot, on, whyNot) => botApprovals.setEnabled(repository, bot, on, whyNot),
 	// The worktrees bots took and their skip lists, which a take keeps itself.
 	records: createSavedBotRecords(settings),
 	// A bot's agent starts as a prompt chop's does: from the saved Settings only, with the prompt read here.
@@ -414,6 +415,20 @@ async function listBots(repository: string): Promise<BotList> {
 	slackBots.sync(repository, list);
 	return list;
 }
+/** Have the window read a repository's bots again, for a phone (issue 917). */
+const readBotsAgain = (repository: string) => tell(`a change of the bots of ${repository}`, () => rpc.send.botsChanged({ repository }));
+/** The bots as the window shows them, for the phones, and a bot's switch from either side (see ./bot-overviews.ts). */
+const botOverviews = createBotOverviews({
+	includes: path => repositories.includes(path),
+	tellPhones: repository => tellPhone("botsChanged", { repository }),
+	tellWindow: readBotsAgain,
+});
+const botSwitch = createBotSwitch({
+	listBots,
+	setEnabled: (repository, name, on, whyNot) => bots.setEnabled(repository, name, on, whyNot),
+	dropSlack: (repository, name) => slackBots.drop(repository, name),
+	tellWindow: readBotsAgain,
+});
 const slackSetup = createSlackSetup({
 	tokens: slackTokens,
 	api: slackApi,
@@ -566,6 +581,7 @@ async function afterRepositoryRemoved(path: string): Promise<void> {
 	fetcher.remove(path);
 	reviewsSeen.remove(path);
 	slackBots.forget(path);
+	botOverviews.forget(path);
 	await watchRepositories();
 }
 
@@ -967,7 +983,7 @@ const terminals = createTerminalSessions({
 	},
 });
 // The requests answered from these parts alone, as the engine contract suites check them (see ./engine-core.ts).
-const core = createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences });
+const core = createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences, botOverviews });
 // An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
 // No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
 const typedWatch = createTypedWatch({
@@ -1276,12 +1292,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			createIssue: ([repository, request]) => issueCreator.create(repository, request),
 			newBot: ([repository, template, name]) => bots.create(repository, template, name),
 			approveBot: ([repository, name, digest, workflowDigest]) => bots.approve(repository, name, digest, workflowDigest),
-			setBotEnabled: async ([repository, name, on]) => {
-				const result = await bots.setEnabled(repository, name, on);
-				// A bot turned off stops listening to Slack at once; one turned on starts with the window's next list.
-				if (result.ok && !on) slackBots.drop(repository, name);
-				return result;
-			},
+			setBotEnabled: ([repository, name, on]) => botSwitch.byWindow(repository, name, on),
+			// What the Bots view shows, kept for the phones (see ./bot-overviews.ts). Never logged.
+			shareBotOverview: ([repository, overview]) => core.shareBotOverview(repository, overview),
+			readBotOverview: ([repository]) => core.readBotOverview(repository),
 			botRecords: ([repository]) => bots.records(repository),
 			retryBotKey: ([repository, name, key]) => bots.retry(repository, name, key),
 			// The prompt is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
@@ -1642,6 +1656,8 @@ function startPhoneBridgeNow(): void {
 			inspectArena: request => arenas.inspect(request),
 			listSleepingAgents: async () => sessionLayout.sleepingAgents(),
 			pickArena: windowPick.pick,
+			readBotOverview: repository => core.readBotOverview(repository),
+			setBotEnabled: (repository, name, on, whyGone) => botSwitch.byPhone(repository, name, on, whyGone),
 		}),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {

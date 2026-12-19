@@ -16,7 +16,7 @@ const blocked = { status: { state: "blocked" } } as unknown as Partial<TerminalS
 
 describe("the Views sheet (issue 916)", () => {
 	test("lists the side panel's views the phone has, in its order and words", () => {
-		expect(viewRows().map(row => [row.id, row.label])).toEqual([["files", "Files"], ["changes", "Changes"], ["chops", "Chops"], ["workflows", "Workflows"]]);
+		expect(viewRows().map(row => [row.id, row.label])).toEqual([["files", "Files"], ["changes", "Changes"], ["chops", "Chops"], ["bots", "Bots"], ["workflows", "Workflows"]]);
 	});
 
 	test("the button says More, and the name of a view that has no tab while it shows", () => {
