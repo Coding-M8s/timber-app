@@ -81,6 +81,15 @@ describe("Settings, Phone", () => {
 		expect(markup).toContain("Copy link");
 	});
 
+	test("a home-screen app's row says which phone added it, and a phone paired by the code says nothing of it (issue 860)", () => {
+		const markup = view({ status: ON, phones: [
+			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: false, addedFrom: null },
+			{ id: "b", name: "iPhone app", connected: false, lastSeen: null, push: false, addedFrom: "iPhone" },
+		] });
+		expect(markup).toContain("iPhone<span class=\"phone-row-state\"> · connected now</span>");
+		expect(markup).toContain("iPhone app<span class=\"phone-row-state\"> · added from iPhone · last seen never</span>");
+	});
+
 	test("lists phones as connected now or last seen, with Revoke", () => {
 		const markup = view({ phones: [
 			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: false },

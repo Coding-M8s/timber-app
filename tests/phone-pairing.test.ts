@@ -504,4 +504,30 @@ describe("a handover code (issue 860)", () => {
 		const text = readFileSync(file, "utf8");
 		for (const code of codes) expect(text).not.toContain(code.token);
 	});
+
+	test("the app keeps which phone added it across a restart, and adds no app of its own", () => {
+		const store = open();
+		const { device } = pair(store);
+		const code = store.newHandover(device!.id)!;
+		const app = store.acceptOffer(code.deviceId, key(), "iPhone app", code.token)!;
+		expect(app.from).toEqual({ id: device!.id, name: "iPhone" });
+		expect(store.device(device!.id)?.from).toBeNull();
+		const again = open();
+		expect(again.device(app.id)?.from).toEqual({ id: device!.id, name: "iPhone" });
+		expect(again.list().map(phone => [phone.name, phone.addedFrom])).toEqual([["iPhone", undefined], ["iPhone app", "iPhone"]]);
+		expect(again.newHandover(app.id)).toBeNull();
+		expect(again.newHandover(device!.id)).not.toBeNull();
+	});
+
+	test("a file from before it, with no origin on its phones, still loads, and a malformed origin is refused", () => {
+		const store = open();
+		const { device } = pair(store);
+		const saved = JSON.parse(readFileSync(file, "utf8")) as { devices: Record<string, unknown>[] };
+		expect(saved.devices[0]).not.toHaveProperty("from");
+		const older = open();
+		expect(older.problem()).toBeNull();
+		expect(older.device(device!.id)?.from).toBeNull();
+		writeFileSync(file, JSON.stringify({ ...saved, devices: [{ ...saved.devices[0], from: { id: 7 } }] }), { mode: 0o600 });
+		expect(open().problem()).not.toBeNull();
+	});
 });

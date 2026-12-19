@@ -16718,3 +16718,18 @@ Xvfb 21.1.12, both unpacked from their packages with `apt-get download`
 - Seen on a real iPhone with the build before this change: a phone paired at
   19:23 that evening connected again at 22:30, after the computer and Timber
   had restarted at 22:21. A restart of the phone was not checked.
+- After a third rebase, onto main at 6b3d45e6 (issue 919), and the rule that
+  an app a handover code made adds no app of its own, run on Linux x64 with
+  Bun 1.4.5: `bun run typecheck` and `bun run check:fallow:quick` exit 0;
+  `bunx --no-install fallow audit --base origin/main --format json` has no
+  `error` finding. `bun run test tests/phone-pairing.test.ts
+  tests/phone-bridge.test.ts tests/phone-section.test.tsx
+  tests/phone-settings-format.test.ts --parallel=1`: 211 pass, 0 fail.
+  `tests/phone-protocol.test.ts`, `tests/webkit-tests.test.ts`,
+  `tests/desktop-requests.test.ts`, `tests/phone-files-params.test.ts`, and
+  `tests/phone-home-screen.test.ts` pass, and
+  `tests/phone-home-screen-browser.test.ts` (9 pass) and
+  `tests/phone-connection-log-browser.test.ts` (3 pass) each pass alone. The
+  connection log's removed-phone test now waits for "Live" after Workspace
+  shows, since an iPhone tab loads once more after pairing; in CI it read the
+  label before that. Not run: the full suite, a real iPhone.

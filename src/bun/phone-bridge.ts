@@ -412,6 +412,9 @@ type Socket = ServerWebSocket<SocketState>;
 /** What a request from a phone that was removed, or whose connection was replaced, is told (issue 813). */
 const NOT_CONNECTED_AGAIN = "This phone is not connected. Connect again.";
 
+/** Why a home-screen app made by a handover code (issue 860) gets no code of its own: only a phone paired by the desktop's code adds apps. */
+const APP_ADDS_NO_APP = "newAppCode is not allowed from a home-screen app added from another phone. Add the app from Safari on the phone that paired with the desktop's code.";
+
 /**
  * How long a phone may keep a file of the page. The page and the service worker are looked for again by the browser,
  * so a new build reaches phones that have the old one. An icon's name carries no hash, and the Files rows ask for the
@@ -667,6 +670,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** The one-time code for the app made from this phone's page, for its live socket only. Throws the plain reason when the phone was removed. */
 	function newAppCode(socket: Socket): AppCode {
 		if (!stillConnected(socket)) throw new Error(NOT_CONNECTED_AGAIN);
+		if (pairing.device(socket.data.deviceId)?.from != null) throw new Error(APP_ADDS_NO_APP);
 		const code = pairing.newHandover(socket.data.deviceId);
 		if (code === null) throw new Error("This phone is no longer paired.");
 		return code;
