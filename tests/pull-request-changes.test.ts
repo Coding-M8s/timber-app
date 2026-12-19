@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createEventHub } from "../src/bun/event-hub";
 import { afterAnswer, createPullRequestChanges } from "../src/bun/pull-request-changes";
 import type { SyncActionRequest, SyncActionResult } from "../src/shared/sync-actions";
 import type { CreatePullRequestResult } from "../src/shared/timber-pr";
@@ -6,7 +7,15 @@ import type { CreatePullRequestResult } from "../src/shared/timber-pr";
 function setup() {
 	const phones: string[] = [];
 	const window: string[] = [];
-	const changes = createPullRequestChanges({ phones: repository => void phones.push(repository), window: repository => void window.push(repository) });
+	const events = createEventHub({
+		window: (name, wire) => {
+			if (name === "pullRequestsChanged") window.push((wire as { repository: string }).repository);
+		},
+		phones: (name, data) => {
+			if (name === "pullRequestsChanged") phones.push((data as { repository: string }).repository);
+		},
+	});
+	const changes = createPullRequestChanges(events);
 	return { changes, phones, window };
 }
 const request = { repository: "/r" };

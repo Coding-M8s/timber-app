@@ -12,8 +12,8 @@ import type { WorktreeFolderChange } from "./worktree-folders";
 
 /**
  * Who the main process tells an event to: the window, the paired phones, or
- * both. The window's side derives from every entry; the phone's side will
- * read the audience (issue 1034).
+ * both. The window's side derives from every entry; the phone's side reads
+ * the audience (issue 1034).
  */
 export type EngineEventAudience = "window" | "phones" | "both";
 
