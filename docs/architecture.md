@@ -195,7 +195,8 @@ Each event the main process tells the window is one entry of the
 `EngineEvents` map, `ENGINE_EVENTS` in `src/shared/engine-events.ts`
 (issue 1033). An entry's name is its bridge message, and its doc comment
 says what the event means. It names its audience (`window`, `phones`, or
-`both`), kept as its literal type for the phone side to read (issue 1034),
+`both`), kept as its literal type for the main-process hub and the phone side
+to read (issue 1034),
 and, when the payload on
 the wire wraps the value a listener gets (`repositoryChanged` crosses as
 `{ path }` and its listener gets the path), the `open` that takes the value
@@ -219,18 +220,38 @@ out. Payloads keep the shapes they had, so the main process's sends in
   an event with one `emit(name, value)` call, and the engine spreads the
   hub's subscriptions. A payload is copied once where it is told, so every
   listener of one event gets the same copy.
+- **The main process.** `createEventHub` in `src/bun/event-hub.ts` is the
+  main process's single event hub (issue 1034). `events.tell(name, wire)`
+  reads `ENGINE_EVENTS[name].audience` and sends to the window, the paired
+  phones, or both, each inside its own `try`/`catch` so a failure on one side
+  never stops the other. `events.tellPhone(name, data)` sends only to paired
+  phones, for phone-only broadcasts and for `pullRequestsChanged` after the
+  window made a pull request or pushed. `repositoryChanges` has one
+  subscription in `src/bun/index.ts`.
+- **The phone.** In `src/shared/phone/methods.ts`, `PhoneEvents` derives the
+  shared entries from `PhoneEngineEventName` and `EngineEventWire`, combined
+  with the phone-only broadcasts (`noticeCleared`, `agentsChanged`,
+  `pushChanged`, `permissionsChanged`) and per-socket events
+  (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`).
+  `PhoneBroadcast` and `PhoneEngineListener` derive from the same map. In
+  `src/phone/socket-engine.ts`, `EVENT_READERS` requires a reader for every
+  `PhoneEventName`, so typecheck fails if a phone event in the map lacks one,
+  and the `heard` listener map is built from its keys.
 - **Checked.** `tests/desktop-requests.test.ts` checks that the bridge's
-  messages are the map's events, and that the events for phones
-  (`PhoneEngineEventName`) are the ones of `PhoneBroadcast` the window
-  hears too. `tests/engine-events.test.ts` checks the hub's order and
-  stopping. The events suite (`tests/engine-contract/suites/events.ts`)
+  messages are the map's events, that the events for phones
+  (`PhoneEngineEventName`) match the broadcasts the window hears too, and
+  that their wire payloads and `PhoneEngineListener` match the map.
+  `tests/event-hub.test.ts` checks audience routing and failure isolation in
+  both directions. `tests/engine-events.test.ts` checks the window/mock hub's
+  order and stopping. The events suite (`tests/engine-contract/suites/events.ts`)
   subscribes to every entry on the mock and on the desktop engine's side,
   and on the desktop side hands each message in and checks its listeners
   hear the opened value until they stop. The main process's engine only
   sends events, so it has none to subscribe to.
 
-To add an event, add its entry to the map, its send in `src/bun/index.ts`,
-and its control in the mock.
+To add an event, add its entry to the map, its send in `src/bun/index.ts`
+(and its reader in `src/phone/socket-engine.ts` when phones hear it), and its
+control in the mock.
 
 ### Engine contract suites
 
@@ -13095,22 +13116,25 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   path, `dropUpload` an id, and `startUpload`, `uploadPart`, and `sendUploads`
   the shapes in `src/shared/phone/uploads.ts`. A request whose params a reader
   refuses gets an error without its handler being called.
-- **Live events (issues 452 and 867).** `bridge.send(event, data)` passes an
-  event on, sealed, to every paired phone, never to a socket still pairing.
-  The events are listed in `PhoneEvents` in `src/shared/phone/methods.ts`:
-  `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464), and
-  since issue 867 `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`,
-  and `pushChanged`, which go to every paired phone. `worktreeEdited` goes
-  only to the sockets that watch that worktree (`bridge.edited`). Each goes
-  beside the window's `tell`, each in its own `try`, so a failure on one side
-  never keeps the other from it. The window hears `sidebarChanged` from
-  `settings.onSaved` (`src/bun/sidebar-changes.ts`, which sends nothing when
-  the list is overridden or the sidebar draws the same), and hears
-  `pullRequestsChanged` for a pull request a phone made. The page hears them
-  through the Engine's own listeners, so `PhoneEngine` stays a part of the
-  Engine. `noticeCleared` (issue 827) also goes to every paired phone, but the
-  window has no listener for it, so `onNoticeCleared` is part of `PhonePush`
-  and not of the Engine.
+- **Live events (issues 452, 867, and 1034).** `bridge.send(event, data)` passes
+  an event on, sealed, to every paired phone, never to a socket still pairing.
+  The event types in `src/shared/phone/methods.ts` derive the shared entries
+  (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
+  and `pullRequestsChanged`) from `ENGINE_EVENTS` (`PhoneEngineEventName`),
+  beside the phone-only broadcasts (`agentsChanged`, `pushChanged`,
+  `permissionsChanged`, `noticeCleared`). `worktreeEdited` goes only to the
+  sockets that watch that worktree (`bridge.edited`). In `src/bun/index.ts`,
+  the event hub (`src/bun/event-hub.ts`) sends each event to the audience its
+  map entry names, each side in its own `try`/`catch` so a failure on one side
+  never keeps the other from it. `settings.onSaved` tells `sidebarChanged`
+  through the hub when `sidebarStateOf` differs (and nothing when the list is
+  overridden), and `src/bun/pull-request-changes.ts` tells
+  `pullRequestsChanged` through the hub (`tell` when a phone did it,
+  `tellPhone` when the window did). The page hears the shared events through
+  the Engine's own listeners, so `PhoneEngine` stays a part of the Engine.
+  `noticeCleared` (issue 827) also goes to every paired phone via `tellPhone`,
+  but the window has no listener for it, so `onNoticeCleared` is part of
+  `PhonePush` and not of the Engine.
 - **Watching a worktree, beats, and reconnecting (issue 867).** The page sends
   `watchWorktree` with the repository and worktree of its open Changes tab, or
   null. The bridge answers it itself (`watch` in `src/bun/phone-bridge.ts`):

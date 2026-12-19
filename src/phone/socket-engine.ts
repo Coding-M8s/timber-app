@@ -117,20 +117,20 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	let lastId = 0;
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
-	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
-		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(), noticeCleared: new Set(),
-		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), pushChanged: new Set(), permissionsChanged: new Set(), worktreeEdited: new Set(),
-	};
+	const heard = new Map<PhoneEventName, Set<(data: unknown) => void>>();
+	for (const name of PHONE_EVENT_NAMES) heard.set(name, new Set());
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
-		(heard[event] as Set<typeof listener>).add(listener);
-		return () => void (heard[event] as Set<typeof listener>).delete(listener);
+		const all = heard.get(event)!;
+		const call = listener as (data: unknown) => void;
+		all.add(call);
+		return () => void all.delete(call);
 	}
 	/** An event from the desktop, passed on only while connected. Malformed data is dropped. */
 	function hear(event: string, data: unknown): void {
 		if (connection.state !== "connected" || !Object.hasOwn(EVENT_READERS, event)) return;
 		const name = event as PhoneEventName;
 		const read = (EVENT_READERS[name] as (data: unknown) => PhoneEvents[typeof name] | null)(data);
-		if (read !== null) for (const listener of heard[name] as Set<(data: typeof read) => void>) listener(read);
+		if (read !== null) for (const listener of [...(heard.get(name) ?? [])]) listener(read);
 	}
 
 	function change(next: Connection): void {
@@ -447,7 +447,7 @@ function readShownAsked(data: unknown): PhoneEvents["shownAsked"] | null {
 }
 
 /** How each event the desktop passes on is read: what it carries, or null for anything malformed, which is dropped. */
-const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[Name] | null } = {
+const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => PhoneEvents[Name] | null } = {
 	terminalChanged: data => readTerminalChange(data),
 	repositoryChanged: data => {
 		const path = (data as { path?: unknown } | null)?.path;
@@ -480,6 +480,8 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 		return typeof place?.repository === "string" && place.repository !== "" && typeof place.worktree === "string" && place.worktree !== "" ? { repository: place.repository, worktree: place.worktree } : null;
 	},
 };
+
+const PHONE_EVENT_NAMES = Object.keys(EVENT_READERS) as PhoneEventName[];
 
 /** A fetch failure as the desktop sends it: one of the three kinds, what Git said, and when. */
 function isFetchFailure(value: unknown): boolean {

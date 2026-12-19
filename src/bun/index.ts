@@ -44,8 +44,10 @@ import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
 import { createShownFiles } from "./shown-files";
 import { createWorktreeEdits, editPlaceOf } from "./worktree-edits";
-import { createSidebarChanges } from "./sidebar-changes";
+import { createEventHub } from "./event-hub";
 import { afterAnswer, createPullRequestChanges } from "./pull-request-changes";
+import type { EngineEventName } from "../shared/engine-events";
+import { sameSidebarState, sidebarStateOf } from "../shared/sidebar-state";
 import type { CreatePullRequestRequest } from "../shared/timber-pr";
 import type { SyncActionRequest } from "../shared/sync-actions";
 import { createWorktreeFileList } from "./worktree-file-list";
@@ -142,7 +144,6 @@ import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMess
 import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
 import { type PairedPhone, type PhoneBridgeStatus, type PhonePermission, type PhoneTrigger } from "../shared/phone/settings";
-import type { PhoneBroadcast, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
 import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
@@ -247,6 +248,21 @@ const sidebarIcons = createSidebarIcons({ settings, pickFile });
 const sidebarTags = createSidebarTags(settings);
 const portAddresses = createPortAddresses(settings);
 const layout = createSavedLayout(settings);
+/**
+ * The phone bridge (see docs/phone.md and the end of this file), only while Let phones connect is on. Declared here,
+ * before the event hub and the terminal sessions that pass events on to it.
+ */
+let phoneBridge: PhoneBridge | null = null;
+/**
+ * The main process's single event hub (issue 1034): each `tell` sends to the
+ * window, the paired phones, or both according to `ENGINE_EVENTS`, and each
+ * side runs in its own try/catch. Both `rpc` and `phoneBridge` are read when an
+ * event fires, so they may finish starting below.
+ */
+const events = createEventHub({
+	window: (name, wire) => (rpc.send as unknown as Record<EngineEventName, (payload: unknown) => void>)[name](wire),
+	phones: (name, data) => phoneBridge?.send(name, data),
+});
 /*
  * The sessions that ran when the app last quit come back as sleeping chips (see ./session-layout.ts and docs/architecture.md, "After a
  * restart"). The file is read now and the window takes it once. It is written at quit, and while the app runs as sessions
@@ -258,7 +274,7 @@ const sessionsFile = sessionsFilePath(settingsFile);
 const sessionLayout = createSessionLayout({
 	file: sessionsFile,
 	owner: createSessionsOwner({ file: sessionsFile }),
-	handedOver: () => tell("the saved sessions handed over", () => rpc.send.savedSessionsHandedOver({})),
+	handedOver: () => events.tell("savedSessionsHandedOver", {}),
 	running: () => terminals.running(),
 	endedAgents: () => terminals.endedAgents(),
 	// Each session is checked in the folder its agent kept its conversations in when it started (see ./terminals.ts).
@@ -293,10 +309,7 @@ const worktrees = createWorktreeCommands({ timber: () => timber.current(), isLis
  * A pull request created or a Push that worked changes a repository's pull requests (issue 867): every phone is told, whichever
  * side did it, and the window too when a phone did it, since the window reads them itself after its own (see ./pull-request-changes.ts).
  */
-const pullRequestChanges = createPullRequestChanges({
-	phones: repository => tellPhone("pullRequestsChanged", { repository }),
-	window: repository => tell(`a change of the pull requests of ${repository}`, () => rpc.send.pullRequestsChanged({ repository })),
-});
+const pullRequestChanges = createPullRequestChanges(events);
 const createdByWindow = afterAnswer((request: CreatePullRequestRequest) => worktrees.pullRequest(request), (request, result) => pullRequestChanges.created(request, result, false));
 const createdByPhone = afterAnswer((request: CreatePullRequestRequest) => worktrees.pullRequest(request), (request, result) => pullRequestChanges.created(request, result, true));
 // Timber's recovery backups. Names and paths are the person's own, and what Timber printed is private: never log either (see ./backups.ts).
@@ -363,12 +376,12 @@ const slackBots = createSlackBots({
 	// The window makes the issue and replies in the call's thread, which only now may be written to (./slack-items.ts).
 	onIssueCall: call => {
 		slackItems.relayed(call);
-		tell("a Slack call", () => rpc.send.slackCall(call));
+		events.tell("slackCall", call);
 	},
 	// Answer mode stays in this process: a read-only agent answers in the thread (./slack-answer.ts).
 	onAnswerCall: (call, bot) => void slackAnswers.answer(call, bot),
-	onActivity: activity => tell("a Slack bot's activity", () => rpc.send.slackActivity(activity)),
-	onStateChanged: repository => tell("a Slack bot's state", () => rpc.send.slackStateChanged({ repository })),
+	onActivity: activity => events.tell("slackActivity", activity),
+	onStateChanged: repository => events.tell("slackStateChanged", { repository }),
 });
 /** The agents an answer bot may run, read as a bot's agent is (./slack-answer.ts). */
 const answerAgents = {
@@ -418,7 +431,7 @@ function heard(path: string): void {
 	refreshPolicy.changed(path);
 }
 // The chops file of each main checkout, and nothing else in it (see ./chops-watcher.ts). The window lists the chops again.
-const chopsWatcher = createChopsWatcher({ onChange: repository => tell(`a change to the chops of ${repository}`, () => rpc.send.chopsChanged({ repository })) });
+const chopsWatcher = createChopsWatcher({ onChange: repository => events.tell("chopsChanged", { repository }) });
 
 /*
  * Fetching (see docs/architecture.md, "Fetching"). Every repository in the list is fetched in the background on the
@@ -430,10 +443,7 @@ const gitRunner = createGitRunner();
 const fetcher = createFetcher({
 	runGit: gitRunner,
 	onChanged: heard,
-	onStatus: status => {
-		tell("where fetching stands", () => rpc.send.fetchChanged(status));
-		tellPhone("fetchChanged", status);
-	},
+	onStatus: status => events.tell("fetchChanged", status),
 	marks: await savedForcePushes.load(),
 	saveMarks: marks => void savedForcePushes.save(marks),
 	reviewRemote: async target => {
@@ -539,11 +549,11 @@ const worktreeFiles = createWorktreeFiles({ findRepository: path => repositories
 // The folders the file explorer shows, each watched alone, never what is below (see ./worktree-folders.ts).
 const worktreeFolders = createWorktreeFolders({
 	findRepository: path => repositories.findRecent(path),
-	onChange: change => tell(`a change in ${change.folder || "the folder"} of ${change.worktree}`, () => rpc.send.worktreeFolderChanged(change)),
+	onChange: change => events.tell("worktreeFolderChanged", change),
 });
 // The folders of the files the file tabs show, so a change to one shows at once (see ./shown-files.ts).
 const shownFiles = createShownFiles({
-	onNews: news => tell("news of a file in a tab", () => rpc.send.shownFileNews(news)),
+	onNews: news => events.tell("shownFileNews", news),
 });
 /*
  * The files of the worktrees the window and the phones show, watched for edits (see ./worktree-edits.ts and docs/architecture.md,
@@ -640,35 +650,12 @@ const fileManager = createFileManagerOpener({
 	findKnownRepository: path => repositories.findKnown(path),
 });
 
-/** Report to the window. It may not be connected yet, or be reloading; its first load reads everything anyway. */
-function tell(what: string, send: () => void): void {
-	try {
-		send();
-	} catch (error) {
-		console.warn(`Could not report ${what} to the window: ${messageOf(error)}`);
-	}
-}
-
 /*
  * A session whose status moves to Needs you, Done, Error, or crashed gets a desktop notification and a sound, as
  * Settings choose, when its worktree is not on screen in a focused window (see ../shared/status-notices.ts). A click
  * brings the window forward and shows it. A notification that no longer holds is withdrawn.
  */
 let attention: Attention = assumedAttention;
-/**
- * The phone bridge (see docs/phone.md and the end of this file), only while Let phones connect is on. Declared here,
- * before the terminal sessions that pass events on to it.
- */
-let phoneBridge: PhoneBridge | null = null;
-/** Pass an event on to the paired phones. Apart from `tell`, so a failure on either side never keeps the other from it. */
-function tellPhone<Name extends PhoneBroadcast>(event: Name, data: PhoneEvents[Name]): void {
-	if (phoneBridge === null) return;
-	try {
-		phoneBridge.send(event, data);
-	} catch (error) {
-		console.warn(`Could not pass ${event} on to the phones: ${messageOf(error)}`);
-	}
-}
 /** Hand the phones following a terminal what it printed, or that its size may have changed (issue 450). Never stops the window's own. */
 function tellPhoneTerminal(what: string, act: (bridge: PhoneBridge) => void): void {
 	if (phoneBridge === null) return;
@@ -712,7 +699,7 @@ const desktopNotices = createDesktopNotices({
 			// The session is still shown when the window cannot come forward.
 		}
 		// A bot's notice brings the window forward only: it has no session to show.
-		if (!isBotNoticeId(id)) tell("a session to show", () => rpc.send.showSession({ id }));
+		if (!isBotNoticeId(id)) events.tell("showSession", { id });
 	},
 });
 // Sounds play here, not in the window, so they play while it is hidden. The sounds made from notes are written to the
@@ -768,7 +755,7 @@ const phoneBells = createBellLimiter();
 /** Take a session's notifications back from every phone, its bell's too (issue 827): a phone closes them by the session. */
 function takeBackFromPhones(session: string): void {
 	phoneBells.seen(session);
-	tellPhone("noticeCleared", { session });
+	events.tellPhone("noticeCleared", { session });
 	void phonePush.clear(session).catch(error => console.warn(`Could not take back a phone's notification: ${messageOf(error)}`));
 }
 const phoneAlerts = createAlertRunner({
@@ -839,7 +826,7 @@ const shutdown = createShutdown({
 // Each record goes to the window, which opens a session only in a worktree the app lists.
 const handoffReady: Promise<string | null> = openHandoffFolder({
 	parent: process.env.XDG_RUNTIME_DIR || tmpdir(),
-	onHandoff: handoff => tell("a handed-off worktree", () => rpc.send.worktreeHandedOff(handoff)),
+	onHandoff: handoff => events.tell("worktreeHandedOff", handoff),
 	onProblem: message => console.warn(message),
 }).then(folder => shutdown.adopt(folder).path, error => {
 	console.warn(`Could not make the handoff folder, so timber new in a terminal stays in that terminal: ${messageOf(error)}`);
@@ -894,14 +881,13 @@ const terminals = createTerminalSessions({
 	},
 	// A Terminal chip an agent was typed into comes back as that agent, from the saved file only (see ./session-layout.ts).
 	typedAt: tag => sessionLayout.typedAt(tag),
-	onOutput: output => tell("terminal output", () => rpc.send.terminalOutput(output)),
+	onOutput: output => events.tell("terminalOutput", output),
 	// Every part, whether the window keeps up or not: a phone has its own back-pressure (see ./phone-bridge.ts).
 	onPart: part => tellPhoneTerminal("terminal output", bridge => bridge.output(part)),
 	onChange: change => {
-		tell("a terminal change", () => rpc.send.terminalChanged(change));
+		events.tell("terminalChanged", change);
 		// A session started, ended, closed, or changed its status: the saved sessions are written again, held back.
 		sessionLayout.changed();
-		tellPhone("terminalChanged", change);
 		alerts.changed(change);
 		// A Done push never holds the program's own message; the desktop's notice above keeps it.
 		phoneAlerts.changed(withoutDoneMessage(change));
@@ -961,7 +947,7 @@ const usage = createUsageReader({
 const sessionSleep = createSessionSleep({
 	layout: sessionLayout,
 	terminals,
-	tell: slept => tell("sessions put to sleep", () => rpc.send.sessionsSlept(slept)),
+	tell: slept => events.tell("sessionsSlept", slept),
 	idleMinutes: async () => (await preferences.load()).idleSleep,
 	attention: () => attention,
 });
@@ -1031,7 +1017,7 @@ const appUpdates = createAppUpdates({
 	liveCount: () => terminals.liveCount() - terminals.keptCount(),
 	// The person agreed, so the sessions are saved and end without another question, as for a restart.
 	restartInto: apply => quitGuard.confirmWith(apply),
-	onChange: state => tell("the app update", () => rpc.send.appUpdateChanged(state)),
+	onChange: state => events.tell("appUpdateChanged", state),
 });
 
 const rpc = BrowserView.defineRPC<AppRPC>({
@@ -1108,7 +1094,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 					applyZoom(result.preferences.zoom);
 					applyAlertPreferences(result.preferences);
 					// A screen of a phone that lists the agents, or the multiplexers beside them (issue 950), reads them again.
-					if (JSON.stringify([before.agents, before.multiplexers]) !== JSON.stringify([result.preferences.agents, result.preferences.multiplexers])) tellPhone("agentsChanged", {});
+					if (JSON.stringify([before.agents, before.multiplexers]) !== JSON.stringify([result.preferences.agents, result.preferences.multiplexers])) events.tellPhone("agentsChanged", {});
 				}
 				return result;
 			},
@@ -1440,8 +1426,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 	} satisfies BunHandlers,
 });
 
-// Pass every reported change on to the interface, which reloads that repository.
-repositoryChanges.subscribe(path => tell(`a change in ${path}`, () => rpc.send.repositoryChanged({ path })));
+// Pass every reported change on to the window and the paired phones, which reload that repository.
+repositoryChanges.subscribe(path => events.tell("repositoryChanged", { path }));
 
 /**
  * A different newest Timber release, or another Timber chosen in Settings: look for Timber again, and tell the
@@ -1449,7 +1435,7 @@ repositoryChanges.subscribe(path => tell(`a change in ${path}`, () => rpc.send.r
  */
 async function lookForTimberAgain(): Promise<void> {
 	console.log(describeTimberStatus(await timber.refresh()));
-	tell("the Timber status", () => rpc.send.timberChanged({}));
+	events.tell("timberChanged", {});
 }
 const checkTimberRelease = (check: Promise<boolean>) => void check.then(changed => changed ? lookForTimberAgain() : undefined);
 checkTimberRelease(releaseAtStart);
@@ -1487,7 +1473,7 @@ function phonesNow(): PairedPhone[] {
 	return phonePairing.list().map(phone => ({ ...phone, connected: live.has(phone.id) }));
 }
 
-const tellPhones = () => tell("the paired phones", () => rpc.send.phonesChanged({ phones: phonesNow() }));
+const tellPhones = () => events.tell("phonesChanged", { phones: phonesNow() });
 
 /** Why there is no https address although Tailscale is on, for the status. */
 let secureProblem: string | null = null;
@@ -1496,7 +1482,7 @@ let secureKeeper: SecureKeeper | null = null;
 
 const phoneStatus = (): PhoneBridgeStatus => bridgeStatus(phonePairing, phoneBridge, phoneProblem, secureProblem);
 
-const tellPhoneStatus = () => tell("the phone bridge's status", () => rpc.send.phoneStatusChanged(phoneStatus()));
+const tellPhoneStatus = () => events.tell("phoneStatusChanged", phoneStatus());
 
 /** A paired phone watches the workspace: while one is connected, changes reach it with the window hidden. */
 const watchPhones = () => watching.phone((phoneBridge?.connectedIds().size ?? 0) > 0);
@@ -1605,7 +1591,7 @@ function startPhoneBridgeNow(): void {
 function setPhoneNotifyNow(trigger: PhoneTrigger, enabled: boolean): PhoneBridgeStatus {
 	if (!setNotifyFor(phonePairing, trigger, enabled)) return phoneStatus();
 	// What `readPush` answers as `enabled`, for a screen of a phone that shows it.
-	tellPhone("pushChanged", { enabled: phonesNotified(phonePairing) });
+	events.tellPhone("pushChanged", { enabled: phonesNotified(phonePairing) });
 	phoneAlerts.review();
 	tellPhoneStatus();
 	return phoneStatus();
@@ -1613,7 +1599,7 @@ function setPhoneNotifyNow(trigger: PhoneTrigger, enabled: boolean): PhoneBridge
 
 function setPhonePermissionNow(permission: PhonePermission, enabled: boolean): PhoneBridgeStatus {
 	if (!setPermissionFor(phonePairing, permission, enabled)) return phoneStatus();
-	tellPhone("permissionsChanged", phonePairing.permissions());
+	events.tellPhone("permissionsChanged", phonePairing.permissions());
 	tellPhoneStatus();
 	return phoneStatus();
 }
@@ -1631,15 +1617,13 @@ function setPhoneBridgeNow(enabled: boolean): PhoneBridgeStatus {
 	return phoneStatus();
 }
 
-repositoryChanges.subscribe(path => tellPhone("repositoryChanged", { path }));
-
 // What the sidebar draws from the settings file: told to the window and the phones whenever a save changed it (issue 867).
 // Nothing while TIMBER_APP_REPOS names the list, since the file does not decide it then.
-settings.onSaved(createSidebarChanges({
-	overridden: () => overrideRepositoryPaths(process.env) !== null,
-	tellWindow: state => tell("a change of the sidebar", () => rpc.send.sidebarChanged(state)),
-	tellPhones: state => tellPhone("sidebarChanged", state),
-}));
+settings.onSaved((before, after) => {
+	if (overrideRepositoryPaths(process.env) !== null) return;
+	const state = sidebarStateOf(after);
+	if (!sameSidebarState(sidebarStateOf(before), state)) events.tell("sidebarChanged", state);
+});
 
 // A repository that left the list ends the watches of its worktrees (issue 867). Nothing while TIMBER_APP_REPOS names the list.
 settings.onSaved((before, after) => {
@@ -1660,8 +1644,8 @@ function showKeptSession(): void {
 	pendingHandoffs = [];
 	if (id === null && handoffs.length === 0) return;
 	setTimeout(() => {
-		for (const handoff of handoffs) tell("a handed-off worktree", () => rpc.send.worktreeHandedOff(handoff));
-		if (id !== null) tell("a session to show", () => rpc.send.showSession({ id }));
+		for (const handoff of handoffs) events.tell("worktreeHandedOff", handoff);
+		if (id !== null) events.tell("showSession", { id });
 	}, 100);
 }
 
@@ -1695,7 +1679,7 @@ if (hostClient !== null) {
 		terminals.adopt(found.sessions, session => sessionLayout.adopted(session));
 		if (found.show !== null) pendingShow = found.show;
 	});
-	hostClient.onHandoff(handoff => tell("a handed-off worktree", () => rpc.send.worktreeHandedOff(handoff)));
+	hostClient.onHandoff(handoff => events.tell("worktreeHandedOff", handoff));
 	const attached = await hostClient.attach().catch(() => null);
 	if (attached !== null) {
 		terminals.adopt(attached.sessions, session => sessionLayout.adopted(session));
@@ -1744,7 +1728,7 @@ reviewLinks.connect(() => {
 			// The link still waits for the window.
 		}
 	}
-	tell("a review link", () => rpc.send.reviewLinkArrived({}));
+	events.tell("reviewLinkArrived", {});
 });
 mainWindow.on("resize", () => windowMemory.changed());
 mainWindow.on("move", () => windowMemory.changed());

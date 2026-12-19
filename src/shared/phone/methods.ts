@@ -1,7 +1,6 @@
 import type { Engine } from "../engine";
-import type { RepositoryFetch } from "../git-fetch";
-import type { SidebarState } from "../sidebar-state";
-import type { TerminalChange, TerminalOutput } from "../terminal";
+import type { EngineEventSubscriptionName, EngineEventWire, PhoneEngineEventName } from "../engine-events";
+import type { TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readIssueListParams, readIssueSearchParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
@@ -270,36 +269,46 @@ export type TerminalSubscription =
 export const MAX_SUBSCRIPTIONS = 4;
 
 /**
- * The events the bridge passes on to a paired phone, by name, with what each
- * carries: the window's own `terminalChanged` and `repositoryChanged`, to
- * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; so are `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`, and `pushChanged` (issue 867); `worktreeEdited` goes only to a phone that watches that worktree; and, only to a phone that follows that terminal, each
- * `terminalOutput` part (with `reset` when the phone fell too far behind and
- * gets a fresh snapshot), each `terminalSize` change, and (issue 826) each
- * `shownAsked`: the desktop asking, before it pushes, whether the phone shows that
- * session, which the phone answers with `answerShown`.
+ * The events the bridge passes on to every paired phone, beyond the ones the
+ * window hears too (`PhoneEngineEventName` in ../engine-events.ts).
  */
-export interface PhoneEvents {
-	terminalChanged: TerminalChange;
-	repositoryChanged: { path: string };
-	fetchChanged: RepositoryFetch;
+interface PhoneOwnBroadcasts {
 	/** A session's notification was taken back (issue 827): it was seen, or no longer needs the person. Every paired phone closes its own. */
 	noticeCleared: { session: string };
-	terminalOutput: TerminalOutput;
-	terminalSize: PhoneTerminalSize;
-	shownAsked: PhoneShownAsked;
-	/** What the sidebar draws from the settings file changed (issue 867), as `Engine.onSidebarChanged`. To every paired phone. */
-	sidebarChanged: SidebarState;
-	/** A pull request was created or a Push worked in a repository, by its primary checkout. To every paired phone. */
-	pullRequestsChanged: { repository: string };
 	/** The saved agents changed in Settings. To every paired phone. */
 	agentsChanged: Record<string, never>;
 	/** The desktop's switch for notifying phones changed: what `readPush` answers as `enabled`. To every paired phone. */
 	pushChanged: { enabled: boolean };
 	/** What phones may do changed in Settings, Phone (issue 817): what `readPermissions` answers. To every paired phone. */
 	permissionsChanged: PhonePermissions;
+}
+
+/**
+ * The events the bridge sends only to the sockets concerned: a followed
+ * terminal's output (with `reset` when the phone fell too far behind and gets a
+ * fresh snapshot), its size, whether it shows a session (issue 826), and edits
+ * of a worktree the phone watches (`watchWorktree`).
+ */
+interface PhoneDirectEvents {
+	terminalOutput: TerminalOutput;
+	terminalSize: PhoneTerminalSize;
+	shownAsked: PhoneShownAsked;
 	/** Files of the worktree this phone watches changed (see `watchWorktree`). Only to a phone that watches that worktree. */
 	worktreeEdited: WatchedWorktree;
 }
+
+/** The events the map sends to phones too, with their wire payloads. */
+type PhoneEngineEvents = { [Name in PhoneEngineEventName]: EngineEventWire<Name> };
+
+/**
+ * Every event the bridge passes on to a paired phone, by name, with what each
+ * carries: the `EngineEvents` entries whose audience includes phones
+ * (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
+ * `pullRequestsChanged`), the phone-only broadcasts (`noticeCleared`,
+ * `agentsChanged`, `pushChanged`, `permissionsChanged`), and the per-socket
+ * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`).
+ */
+export type PhoneEvents = PhoneEngineEvents & PhoneOwnBroadcasts & PhoneDirectEvents;
 
 /** The desktop asking whether a phone shows a session: `ask` is the counter the answer carries back. */
 export interface PhoneShownAsked {
@@ -310,10 +319,10 @@ export interface PhoneShownAsked {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged" | "sidebarChanged" | "pullRequestsChanged" | "agentsChanged" | "pushChanged" | "permissionsChanged" | "noticeCleared";
+export type PhoneBroadcast = PhoneEngineEventName | keyof PhoneOwnBroadcasts;
 
-/** The Engine's listeners for those events, which the phone page answers too. */
-export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged" | "onSidebarChanged" | "onPullRequestsChanged";
+/** The Engine's listeners for those events, which the phone page answers too (`terminalOutput` comes per socket instead of broadcast). */
+export type PhoneEngineListener = EngineEventSubscriptionName<PhoneEngineEventName | "terminalOutput">;
 
 /**
  * The calls the bridge answers itself, as the page sees them: following a
