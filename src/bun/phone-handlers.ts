@@ -29,12 +29,14 @@ import type { WorktreeFolders } from "./worktree-folders";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "listArenas" | "inspectArena" | "listSleepingAgents" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup"> {
+export interface PhoneHandlerSources extends Pick<Engine, "readChopOptions" | "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "listArenas" | "inspectArena" | "listSleepingAgents" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup" | "readBotOverview"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
 	/** The window's own pick (see ./window-pick.ts). `whyGone` is asked before it starts, and right before a session ends and Timber runs. */
 	pickArena(request: PickArenaRequest, whyGone: WhyNot): Promise<PickArenaResult>;
+	/** A bot's switch as a phone may press it (see ./bot-overviews.ts). `whyGone` is asked right before the save that turns one on. */
+	setBotEnabled(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]>;
 	/** The window's own `loadRepository`. */
 	loadRepository(path: string): Promise<Repository | null>;
 	/** The window's own Changes reads, including the text of a changed file, and index writes, and its commit. */
@@ -282,5 +284,8 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		listHostFolders: request => sources.listHostFolders(request),
 		addRepositoryFolder: (request, whyGone) => sources.addRepositoryFolder(request, () => whyNoChange(sources, whyGone)),
 		removeRepository: (path, whyGone) => removeListed(sources, path, whyGone),
+		// Issue 917. Both sources check the list themselves; the switch also turns on only a bot approved on the desktop (./bot-overviews.ts).
+		readBotOverview: repository => sources.readBotOverview(repository),
+		setBotEnabled: async ({ repository, name, on }, whyGone) => await sources.includes(repository) ? sources.setBotEnabled(repository, name, on, whyGone) : { ok: false, message: notListed(repository) },
 	};
 }

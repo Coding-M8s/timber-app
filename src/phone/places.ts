@@ -62,7 +62,7 @@ const NOT_FINDING: FindPlace = { finding: false, mode: "names", wholeWord: false
 export const blankPlace = (): WorktreePlace => ({ tab: "sessions", showing: null, session: null, file: null, diff: null, compare: "uncommitted", folders: [], search: "", find: NOT_FINDING, folded: [], spots: {} });
 
 /** Every tab and view, by its type, so one added to `WorktreeTab` is never read back as Sessions. */
-const EACH_TAB: Record<WorktreeTab, true> = { sessions: true, changes: true, files: true, chops: true, workflows: true, "pull-request": true };
+const EACH_TAB: Record<WorktreeTab, true> = { sessions: true, changes: true, files: true, chops: true, bots: true, workflows: true, "pull-request": true };
 const TABS = Object.keys(EACH_TAB) as WorktreeTab[];
 const SHOWING = ["session", "file", "diff"] as const;
 const SPOTS: readonly SpotName[] = [...TABS, "file-names", "file-text", ...SHOWING];
@@ -228,7 +228,7 @@ export interface Start {
 }
 
 /** The last thing opened on each tab. */
-const LAST: Record<WorktreeTab, WorktreePlace["showing"]> = { sessions: "session", changes: "diff", files: "file", chops: null, workflows: null, "pull-request": null };
+const LAST: Record<WorktreeTab, WorktreePlace["showing"]> = { sessions: "session", changes: "diff", files: "file", chops: null, bots: null, workflows: null, "pull-request": null };
 
 /** What a worktree's screen starts with. A remembered session that is not `listed` any more is left out. */
 export function worktreeStart(place: WorktreePlace, entry: Entry, listed: (session: string) => boolean): Start {

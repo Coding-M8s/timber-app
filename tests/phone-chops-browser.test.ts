@@ -138,7 +138,7 @@ describe.skipIf(browserPath === null)("chops on the phone", () => {
 	test("in the demo, More opens every view, the tabs stay one tap away, the back gesture closes a sheet, and both kinds run", async () => {
 		await demoWorktree();
 		await tap("[data-action=views]");
-		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-sheet=views] .row-name")].map(each => each.textContent)`)).toEqual(["Files", "Changes", "Chops", "Workflows"]);
+		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-sheet=views] .row-name")].map(each => each.textContent)`)).toEqual(["Files", "Changes", "Chops", "Bots", "Workflows"]);
 		await tap("[data-action-row=files]");
 		await phone!.until(`document.querySelector("[data-panel=files]")`, "Files showed");
 		expect(await text(".tab[aria-selected=true]")).toBe("Files");

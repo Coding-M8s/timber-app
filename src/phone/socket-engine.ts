@@ -122,7 +122,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
 		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(), shownAsked: new Set(), noticeCleared: new Set(),
-		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), sleepingChanged: new Set(), pushChanged: new Set(), permissionsChanged: new Set(), worktreeEdited: new Set(), chopsChanged: new Set(), chopOptionsChanged: new Set(),
+		sidebarChanged: new Set(), pullRequestsChanged: new Set(), agentsChanged: new Set(), sleepingChanged: new Set(), pushChanged: new Set(), permissionsChanged: new Set(), worktreeEdited: new Set(), chopsChanged: new Set(), chopOptionsChanged: new Set(), botsChanged: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -447,6 +447,10 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onFetchChanged: listener => listen("fetchChanged", listener),
 		onSidebarChanged: listener => listen("sidebarChanged", listener),
 		onPullRequestsChanged: listener => listen("pullRequestsChanged", ({ repository }) => listener(repository)),
+		// Issue 917: the desktop answers the bots from memory; a switch turned on has Timber list them first.
+		readBotOverview: repository => call("readBotOverview", repository) as ReturnType<PhoneEngine["readBotOverview"]>,
+		setBotEnabled: (repository, name, on) => write("setBotEnabled", { repository, name, on }) as ReturnType<PhoneEngine["setBotEnabled"]>,
+		onBotsChanged: listener => listen("botsChanged", ({ repository }) => listener(repository)),
 		onAgentsChanged: listener => listen("agentsChanged", () => listener()),
 		onChopsChanged: listener => listen("chopsChanged", ({ repository }) => listener(repository)),
 		onChopOptionsChanged: listener => listen("chopOptionsChanged", () => listener()),
@@ -530,6 +534,7 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 	sidebarChanged: data => readSidebarState(data),
 	pullRequestsChanged: data => readRepositoryNamed(data),
 	chopsChanged: data => readRepositoryNamed(data),
+	botsChanged: data => readRepositoryNamed(data),
 	agentsChanged: data => readNothing(data),
 	chopOptionsChanged: data => readNothing(data),
 	sleepingChanged: data => {

@@ -742,6 +742,43 @@ describe("the runner in the store, over the mock engine", () => {
 		second.stop();
 	});
 
+	test("what the Bots view shows is shared for the phones, and a phone's switch is followed by the row and the runner (issue 917)", async () => {
+		const { engine, store, clock, stop } = await startedStore();
+		await turnOn(engine, "bug-fixer");
+		const shown = async () => {
+			const overview = await engine.readBotOverview(TIMBER);
+			return overview.state === "listed" ? overview.bots.find(bot => bot.name === "bug-fixer") : undefined;
+		};
+		const untilShown = async (holds: (row: NonNullable<Awaited<ReturnType<typeof shown>>>) => boolean, what: string) => {
+			for (let round = 0; round < 400; round += 1) {
+				const row = await shown();
+				if (row !== undefined && holds(row)) return;
+				clock.advance(0);
+				await Bun.sleep(5);
+			}
+			throw new Error(`Never happened: ${what}`);
+		};
+		engine.setBotIssues(TIMBER, "bug-fixer", [ISSUE]);
+		clock.advance(0);
+		await untilShown(row => row.worktrees.length === 1, "the worktree it works in is shared");
+		expect(await shown()).toMatchObject({ on: true, state: "on", worktrees: [{ key: "88", title: ISSUE.title }], last: { text: expect.any(String) } });
+		// A phone turns it off: the main process saves it and has the window read again.
+		await engine.setBotEnabled(TIMBER, "bug-fixer", false);
+		engine.announceBotsChange(TIMBER);
+		await untilShown(row => row.state === "off", "the window shows it off");
+		const list = store.getState().bots[TIMBER]!.list;
+		expect(list?.state === "listed" && list.bots.find(bot => bot.name === "bug-fixer")?.on).toBe(false);
+		const checks = () => engine.botCalls().filter(call => call.method === "checkBot").length;
+		const before = checks();
+		// And on again: it checks at once.
+		await engine.setBotEnabled(TIMBER, "bug-fixer", true);
+		engine.announceBotsChange(TIMBER);
+		await untilShown(row => row.state === "on", "the window shows it on");
+		clock.advance(0);
+		await until(() => checks() > before, "a check");
+		stop();
+	});
+
 	test("a dismissed staged item stays dismissed when the list is read again", async () => {
 		const { engine, store, clock, stop } = await startedStore();
 		await turnOn(engine, "bug-fixer", { level: "stage" });

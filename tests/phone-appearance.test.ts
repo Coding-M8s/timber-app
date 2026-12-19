@@ -257,6 +257,12 @@ const PAIRS: readonly Pair[] = [
 	{ what: "the agents summary's idle count", color: "text3", on: "bgApp", kind: "text" },
 	{ what: "Mark all read, and the commas between the counts", color: "text2", on: "bgApp", kind: "text" },
 	{ what: "Mark all read while pressed", color: "text", on: "line", kind: "text" },
+	// Bots (issue 917): each bot on the surface, with the desktop's colors for its state and its Slack line.
+	{ what: "a bot's name", color: "text", on: "surface", kind: "text" },
+	{ what: "a bot that is off, what its switch does, its summary, and its last line", color: "text2", on: "surface", kind: "text" },
+	{ what: "a bot that is on, and Slack connected", color: "ahead", on: "surface", kind: "text" },
+	{ what: "a bot that needs approval, and Slack connecting", color: "modified", on: "surface", kind: "text" },
+	{ what: "a bot that is invalid or cannot run, why, and Slack's connection lost", color: "error", on: "surface", kind: "text" },
 	{ what: "Mark read beside a session's row", color: "text2", on: "surface", kind: "text" },
 	{ what: "Mark read while pressed", color: "text", on: "line", kind: "text" },
 	{ what: "a read session's status, such as Done, seen", color: "text3", on: "surface", kind: "text" },

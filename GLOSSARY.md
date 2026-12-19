@@ -15,7 +15,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `ArenaAttempt` and `AttemptState` in src/shared/arenas.ts.
 - **Bot.** A file in a repository's `.timber/bots/` that watches its tracker
   and takes issues with a label or in a status. A bot needs approval and has
-  an on and off switch. src/shared/bots.ts, src/bun/bots.ts, the Bots view.
+  an on and off switch, which a phone can press too. src/shared/bots.ts,
+  src/bun/bots.ts, the Bots view.
+- **Bot overview.** The rows of the Bots view in their finished words, as a
+  phone is shown them: no file, instruction, or token of a bot.
+  src/shared/bot-overview.ts, src/bun/bot-overviews.ts.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.

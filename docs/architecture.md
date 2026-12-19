@@ -265,7 +265,8 @@ process's engine. Each suite makes its own scene, since some cases write.
   worktree list of each checkout as they were (`sceneFingerprint`).
 - **Covered so far.** Repository and worktree reads (`listRepositories`,
   `loadRepository`, `listBranches`), what the settings say about a
-  repository's chops (`readChopOptions`), the Changes view's list and its
+  repository's chops (`readChopOptions`), the bots the window shared for
+  the phones (`shareBotOverview`, `readBotOverview`), the Changes view's list and its
   index writes (`readFileChanges`, `stageFiles`, `unstageFiles`), a merge
   conflict resolved, continued, and aborted (`resolveConflict`,
   `finishOperation`), on a scene whose linked worktree is in a merge that
@@ -13011,6 +13012,18 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   lines; both take the pane's place from `use-viewport.ts`), which unit tests run.
   The Diff button's lists are kept by `afterUncommitted` and `afterBase` in
   `file-change-offer.ts`, which keep a list until its replacement answers. Rules are in [docs/phone.md](phone.md#issue-822-the-file-browser).
+- **Bots (issue 917).** What the window knows of its bots, such as the log, is
+  not in the main process, so the window shares it: the store's `update` hands
+  each change of `bots` or the repositories to `createBotOverviewShares`
+  (`src/mainview/store/bot-overviews.ts`), which calls `shareBotOverview` when
+  what a phone would show differs from what it shared last.
+  `src/bun/bot-overviews.ts` keeps the latest, sends `botsChanged`, answers
+  `readBotOverview`, and has `createBotSwitch`, which the window's and the
+  phone's `setBotEnabled` both run; the phone's also lists the bots first to
+  turn one on. The window hears `botsChanged` too, for a phone's switch or
+  read, and reads the bots again, which is what starts or stops the runner.
+  `BotOverview` in `src/shared/bot-overview.ts` is all a phone can be sent of a
+  bot. Rules are in [docs/phone.md](phone.md#issue-917-bots).
 - **Terminals (issue 450).** `createTerminalSessions` takes `onPart`, a
   second tap in `flush` that hears every part appended to a session's
   scrollback whether or not the window is `held`; only the window's
@@ -13226,7 +13239,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   The events are listed in `PhoneEvents` in `src/shared/phone/methods.ts`:
   `terminalChanged`, `repositoryChanged`, and `fetchChanged` (issue 464), and
   since issue 867 `sidebarChanged`, `pullRequestsChanged`, `agentsChanged`,
-  and `pushChanged`, and since issue 920 `sleepingChanged`, which go to every
+  and `pushChanged`, and since issue 920 `sleepingChanged` and issue 917 `botsChanged`, which go to every
   paired phone. `worktreeEdited` goes
   only to the sockets that watch that worktree (`bridge.edited`). Each goes
   beside the window's `tell`, each in its own `try`, so a failure on one side

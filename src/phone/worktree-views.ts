@@ -8,7 +8,7 @@ import type { ActionRow } from "./action-plan";
  * panel in `tabPanels` (./screens/WorktreeScreen.tsx): nothing else of the
  * navigation changes.
  */
-const ON_PHONE = ["files", "changes", "chops", "workflows"] as const satisfies readonly SidePanelView[];
+const ON_PHONE = ["files", "changes", "chops", "bots", "workflows"] as const satisfies readonly SidePanelView[];
 
 export type PhoneView = typeof ON_PHONE[number];
 

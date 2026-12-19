@@ -12,6 +12,7 @@ import type { AgentLookup } from "../shared/agent-lookup";
 import { messageOf } from "../shared/error-message";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../shared/terminal";
 import type { TimberStatus } from "../shared/model";
+import type { WhyNot } from "./repository-list";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import { describeTimberStatus } from "./timber";
 import { type TimberRecordOutput, runTimberRecord } from "./timber-record";
@@ -41,7 +42,8 @@ export interface BotCommandsOptions {
 	/** The saved bot approvals now (see ./bot-approvals.ts). */
 	approvals: () => Promise<BotApprovals>;
 	approve: (repository: string, bot: string, digests: BotDigests) => Promise<void>;
-	setEnabled: (repository: string, bot: string, on: boolean) => Promise<void>;
+	/** Answers why nothing was saved, when `whyNot` gave a reason right before the save, or null. */
+	setEnabled: (repository: string, bot: string, on: boolean, whyNot?: WhyNot) => Promise<string | null>;
 	/** The saved bot worktrees and skip lists (see ./bot-worktrees.ts). Without them, no take is kept and no agent starts. */
 	records?: Omit<SavedBotRecords, "pulled" | "done"> & Partial<Pick<SavedBotRecords, "pulled" | "done">>;
 	/** Run `timber pr` for a worktree, in the repository's turn (see ./worktree-commands.ts). Without it, no bot opens a pull request. */
@@ -97,8 +99,8 @@ export interface BotCommands {
 	create(repository: string, template: string, name: string): Promise<BotNewResult>;
 	/** Approve a pair of digests for a bot, kept app-side. */
 	approve(repository: string, name: string, digest: string, workflowDigest: string): Promise<BotSettingResult>;
-	/** Turn a bot on or off here, kept app-side. */
-	setEnabled(repository: string, name: string, on: boolean): Promise<BotSettingResult>;
+	/** Turn a bot on or off here, kept app-side. `whyNot` is asked right before the save, and its reason stops it. */
+	setEnabled(repository: string, name: string, on: boolean, whyNot?: WhyNot): Promise<BotSettingResult>;
 	/** The worktrees bots took here and their skip lists, read without Timber. */
 	records(repository: string): Promise<BotRecords>;
 	/** Take an issue off a bot's skip list, so its next check may offer it again. */
@@ -446,12 +448,12 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			});
 		},
 
-		async setEnabled(repository, name, on) {
+		async setEnabled(repository, name, on, whyNot) {
 			if (!isBotOperand(repository) || !isBotOperand(name) || typeof on !== "boolean") return { ok: false, message: "The request to turn a bot on or off is not complete. Nothing was saved." };
 			try {
 				if (!await isListed(repository)) return { ok: false, message: `${repository} is not a repository in the app's list.` };
-				await options.setEnabled(repository, name, on);
-				return { ok: true };
+				const refused = await options.setEnabled(repository, name, on, whyNot);
+				return refused === null ? { ok: true } : { ok: false, message: refused };
 			} catch (error) {
 				return { ok: false, message: `Could not turn ${name} ${on ? "on" : "off"}: ${messageOf(error)}.` };
 			}

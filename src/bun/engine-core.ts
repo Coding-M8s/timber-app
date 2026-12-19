@@ -1,5 +1,6 @@
 import { chopOptionsOf } from "../shared/chop-options";
 import type { Engine } from "../shared/engine";
+import type { BotOverviews } from "./bot-overviews";
 import { readBranches } from "./git-engine";
 import type { CommitHistory } from "./commit-history";
 import type { FileChanges } from "./file-changes";
@@ -41,6 +42,8 @@ export type EngineCore = Pick<Engine,
 	| "closeTerminal"
 	| "listSessionStarts"
 	| "readChopOptions"
+	| "shareBotOverview"
+	| "readBotOverview"
 >;
 
 export interface EngineCoreParts {
@@ -50,9 +53,10 @@ export interface EngineCoreParts {
 	commitHistory: CommitHistory;
 	trialSections: TrialSections;
 	preferences: Pick<SavedPreferences, "load">;
+	botOverviews: Pick<BotOverviews, "share" | "read">;
 }
 
-export function createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences }: EngineCoreParts): EngineCore {
+export function createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences, botOverviews }: EngineCoreParts): EngineCore {
 	return {
 		listRepositories: () => repositories.list(),
 		// Only a repository in the list, so a request cannot read Git, or run Timber, anywhere else.
@@ -79,5 +83,7 @@ export function createEngineCore({ repositories, fileChanges, terminals, commitH
 			const [saved, locations, pick] = await Promise.all([preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
 			return chopOptionsOf(saved, repository, saved.agents, locations, pick);
 		},
+		shareBotOverview: (repository, overview) => botOverviews.share(repository, overview),
+		readBotOverview: repository => botOverviews.read(repository),
 	};
 }

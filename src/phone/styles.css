@@ -812,18 +812,104 @@ button.status {
 	background: var(--text-3);
 }
 
-.switch[aria-checked="true"] {
+.switch[aria-checked="true"],
+.switch[data-on="true"] {
 	border-color: var(--text);
 	background: var(--text);
 }
 
-.switch[aria-checked="true"]::after {
+.switch[aria-checked="true"]::after,
+.switch[data-on="true"]::after {
 	left: 21px;
 	background: var(--surface);
 }
 
 .switch:disabled {
 	cursor: default;
+}
+
+/* Bots (issue 917): each bot a block on the surface, its switch in a target of 44px, and a row for each session it started. */
+.scroller.bots-view {
+	position: relative;
+	padding-bottom: calc(8px + var(--safe-bottom));
+}
+
+.bot {
+	padding: 8px 20px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.bot-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 44px;
+}
+
+.bot-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 15px;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.bot-state {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.bot-state-on,
+.bot-slack-connected {
+	color: var(--ahead);
+}
+
+.bot-state-needs-approval,
+.bot-slack-connecting {
+	color: var(--modified);
+}
+
+.bot-state-invalid,
+.bot-state-cannot-approve,
+.bot-problem,
+.bot-slack-lost {
+	color: var(--error);
+}
+
+.bot-switch {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: none;
+	background: transparent;
+}
+
+.bot-switch:disabled {
+	opacity: 0.5;
+}
+
+.bot-line {
+	margin: 2px 0 0;
+	font-size: 12px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.bot-line:not(.bot-problem, .bot-slack-connected, .bot-slack-connecting, .bot-slack-lost) {
+	color: var(--text-2);
+}
+
+.row.bot-session {
+	margin-top: 8px;
+	padding: 8px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
 }
 
 /* Dictation settings (issue 461): two rows in the push row's style, the pause with a slider and a box. */
@@ -4571,6 +4657,7 @@ select.sheet-input {
 	}
 
 	.row,
+	.bot,
 	.log-line,
 	.push-row {
 		padding-left: calc(var(--safe-left) + 20px);
@@ -4589,6 +4676,12 @@ select.sheet-input {
 	.commit-note {
 		padding-left: calc(var(--safe-left) + 20px);
 		padding-right: calc(var(--safe-right) + 20px);
+	}
+
+	/* Inside a bot's block, which is clear of the notch already. */
+	.row.bot-session {
+		padding-left: 12px;
+		padding-right: 12px;
 	}
 
 	.repository-name {

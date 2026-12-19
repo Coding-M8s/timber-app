@@ -87,6 +87,7 @@ import { type PullRequestControls, agentPullRequest, createMockPullRequests } fr
 import { type PullRequestCommentControls, createMockPullRequestComments } from "./mock-pull-request-comments";
 import { type BackupControls, createMockBackups } from "./mock-backups";
 import { type ArenaControls, createMockArenas } from "./mock-arenas";
+import { type BotOverview, UNREAD_BOTS, botsNotListed, readBotOverview } from "../../shared/bot-overview";
 import { type BotControls, SAMPLE_SLACK_APP, createMockBots } from "./mock-bots";
 import { type SlackControls, createMockSlack } from "./mock-slack";
 import { type ThemeFileControls, createMockThemeFiles } from "./mock-theme-files";
@@ -519,6 +520,8 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	announceChange(path: string): void;
 	/** Report that a phone created a pull request or pushed in a repository, as the main process would (see `Engine.onPullRequestsChanged`). */
 	announcePullRequestsChange(repository: string): void;
+	/** Report that a phone turned a bot of a repository on or off, as the main process would (see `Engine.onBotsChanged`). */
+	announceBotsChange(repository: string): void;
 	/**
 	 * Report that a repository changed every `milliseconds`, as the file watch does while an agent writes, or pass
 	 * null to stop (so does anything that is not above zero). With `adding`, each report first adds a new untracked file to the repository's worktrees that
@@ -1128,6 +1131,7 @@ export function createMockEngine(
 		lastSidebar = state;
 		emit("sidebarChanged", structuredClone(state));
 	}
+	const botOverviews = new Map<string, BotOverview>();
 	// The mock watches nothing: changes are acted out with `announceChange`. It only keeps what it was told.
 	let attended: Attention | null = null;
 	let unsaved = 0;
@@ -2474,6 +2478,13 @@ export function createMockEngine(
 			return run;
 		},
 		announcePullRequestsChange: repository => emit("pullRequestsChanged", repository),
+		// Kept as the main process keeps it, for `readBotOverview`.
+		async shareBotOverview(repository, overview) {
+			const read = readBotOverview(overview);
+			if (read !== null && current.some(each => each.path === repository)) botOverviews.set(repository, read);
+		},
+		readBotOverview: async repository => current.some(each => each.path === repository) ? structuredClone(botOverviews.get(repository) ?? UNREAD_BOTS) : botsNotListed(repository),
+		announceBotsChange: repository => emit("botsChanged", repository),
 		statusSeen: ({ id, kind }) => terminals.see(id, kind),
 		forcePushSeen(next) {
 			seen.push(structuredClone(next));

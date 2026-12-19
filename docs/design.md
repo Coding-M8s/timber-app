@@ -5010,6 +5010,19 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   desktop's" and "Save mine over it", a failed save, and "This file changed on
   the desktop and was read again." The File screen offers unsaved edits kept
   on the phone with how long ago they were kept, and Restore and Discard.
+- **Bots** (issue 917), a view opened with More: one block per bot on the surface, with a 1px `line` under
+  it. Its first line, 44px at least, has the name at 15px, weight 500, the
+  state in the desktop's words at 12px ("On" in `ahead`, "Needs approval" in
+  `modified`, "Invalid" and "Cannot run" in `error`, "Off" in `text2`), and
+  the switch of Settings in a 44 by 44px target. Under it, at 12px in `text2`:
+  what the switch does, in the words of the desktop's tooltip, the summary, the
+  problem in `error`, "Approve <bot> on the desktop to turn it on." in place of
+  a switch the phone cannot offer, the Slack line in the desktop's colors, and "Last, 10:32: " with the newest log line, with the day
+  before the time when it was not today. Each session it started is a row in an
+  8px rounded 1px `line` border: the agent's mark, the issue's key and title,
+  its status, and a chevron. Every switch is at half strength while the desktop
+  answers or is not connected, and the pressed one until its new state is read;
+  why it did not change shows in `error` above the list. Pull down to read again.
 - **Terminal** (issue 450): a header like the worktree's with a 44px back
   chevron ("Back to <worktree>"), the session's name in 16px semibold, and
   under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later

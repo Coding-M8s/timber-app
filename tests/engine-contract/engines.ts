@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createBotOverviews } from "../../src/bun/bot-overviews";
 import { type EngineCore, createEngineCore } from "../../src/bun/engine-core";
 import { createCommitHistory } from "../../src/bun/commit-history";
 import { createFileChanges } from "../../src/bun/file-changes";
@@ -199,12 +200,14 @@ export const bunEngine: EngineFactory = async scene => {
 		multiplexers: async () => CONTRACT_MULTIPLEXERS,
 		workflows: async () => CONTRACT_WORKFLOWS,
 	});
+	const botOverviews = createBotOverviews({ includes: path => repositories.includes(path), tellPhones: () => {}, tellWindow: () => {} });
 	return {
 		engine: createEngineCore({
 			repositories, fileChanges, terminals,
 			commitHistory: createCommitHistory({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
 			trialSections: createTrialSections({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
 			preferences,
+			botOverviews,
 		}),
 		async close() {
 			await terminals.closeAll();

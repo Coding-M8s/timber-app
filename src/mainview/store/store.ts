@@ -36,6 +36,7 @@ import { type ShownStatusKind, agentTurnEnded, shownStatus } from "../../shared/
 import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
+import { createBotOverviewShares } from "./bot-overviews";
 import { createSlackItems } from "./slack-items";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withSlackStates, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
@@ -2023,6 +2024,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}, SUGGESTION_SETTLE_MS);
 	}
 
+	const shareBots = createBotOverviewShares((repository, overview) => engine.shareBotOverview(repository, overview));
+
 	function update(change: Partial<AppState>): void {
 		const shownBefore = sessionShown(onScreen(state))?.id ?? null;
 		const reviewBefore = reviewShown(state);
@@ -2037,6 +2040,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (change.repositories) settleRemovals();
 		if (change.terminals) settleWaitingOrder();
 		if (change.terminals) wakeRunningSnoozes();
+		shareBots(state);
 		settleTurnStarts(change);
 		markSeen(terminalsBefore, shownBefore);
 		// A chip that woke keeps its tab's place, before anything draws it.
@@ -3552,6 +3556,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const result = answer as OpenTerminalResult | null;
 		if (result?.outcome === "opened") {
 			botAgentSessions.set(worktreePath, result.session.id);
+			// The engine kept that the agent started, which a phone shows the session by (issue 917).
+			void readBotRecords(repositoryPath);
 			return { ok: true, session: result.session.id };
 		}
 		return { ok: false, message: result === null ? "Another session was starting there, so no agent started." : result.message };
@@ -6216,6 +6222,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				}),
 				// A phone created a pull request or pushed: read that repository's pull requests again, as after this window's own.
 				engine.onPullRequestsChanged(repository => void refreshPullRequests(repository)),
+				// A phone turned a bot on or off, or shows the bots (issue 917): the row, the runner, and what the phones see follow the read.
+				engine.onBotsChanged(repository => {
+					if (state.repositories.some(each => each.path === repository)) void readBots(repository);
+				}),
 			];
 			// What was heard while the first answer was on its way is newer than it.
 			const heardFetches = new Set<string>();

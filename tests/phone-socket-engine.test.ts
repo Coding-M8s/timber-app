@@ -91,6 +91,7 @@ const answers: Record<string, unknown> = {
 	listHostFolders: { outcome: "listed", path: "/home/a", parent: null, folders: [{ name: "app", repository: true }], more: 0 },
 	addRepositoryFolder: { outcome: "missing", message: "none" },
 	removeRepository: { outcome: "removed" },
+	readBotOverview: { state: "listed", bots: [] }, setBotEnabled: { ok: true },
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
 	readPermissions: { conflicts: false, edit: true, repositories: false },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
@@ -1044,6 +1045,22 @@ describe("the events of issue 867 and the watchdog", () => {
 		for (const data of [{}, "x", null, []]) tell({ event: "chopOptionsChanged", data });
 		await engine.listTerminals();
 		expect(heard).toEqual(["/r", "options"]);
+		engine.close();
+	});
+
+	test("a bot's switch goes as one request, and botsChanged names its repository (issue 917)", async () => {
+		const { engine, tell } = await liveConnected();
+		const heard: string[] = [];
+		engine.onBotsChanged(repository => heard.push(repository));
+		expect(await engine.readBotOverview("/r")).toEqual({ state: "listed", bots: [] });
+		expect(asked.at(-1)).toBe("/r");
+		expect(await engine.setBotEnabled("/r", "bug-fixer", true)).toEqual({ ok: true });
+		expect(asked.at(-1)).toEqual({ repository: "/r", name: "bug-fixer", on: true });
+		tell({ event: "botsChanged", data: { repository: "/r" } });
+		tell({ event: "botsChanged", data: { repository: "" } });
+		tell({ event: "botsChanged", data: null });
+		await engine.listTerminals();
+		expect(heard).toEqual(["/r"]);
 		engine.close();
 	});
 

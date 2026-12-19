@@ -104,8 +104,8 @@ describe("what is saved", () => {
 	});
 });
 
-test("every tab and view reads back as itself, Chops and Workflows too, and a search left open as it was", () => {
-	for (const tab of ["sessions", "changes", "files", "chops", "workflows", "pull-request"] as const) {
+test("every tab and view reads back as itself, Chops, Bots, and Workflows too, and a search left open as it was", () => {
+	for (const tab of ["sessions", "changes", "files", "chops", "bots", "workflows", "pull-request"] as const) {
 		expect(readPlaces(JSON.stringify({ worktrees: [["w", { tab }]] })).worktrees.get("w")?.tab).toBe(tab);
 	}
 	const find = (value: unknown) => readPlaces(JSON.stringify({ worktrees: [["w", { find: value }]] })).worktrees.get("w")?.find;
@@ -167,7 +167,7 @@ describe("what a worktree's screen starts with", () => {
 		expect(worktreeStart(place({ ...left, tab: "changes", showing: "diff" }), { restored: true }, all)).toEqual({ ...nothing, tab: "changes", diff: DIFF });
 		// A session started from the Branch sheet is over another tab.
 		expect(worktreeStart(place({ ...left, tab: "changes", showing: "session" }), { restored: true }, all)).toEqual({ ...nothing, tab: "changes", session: "s" });
-		for (const tab of ["sessions", "changes", "files", "chops", "workflows", "pull-request"] as const) expect(worktreeStart(place({ ...left, tab }), { restored: true }, all)).toEqual({ ...nothing, tab });
+		for (const tab of ["sessions", "changes", "files", "chops", "bots", "workflows", "pull-request"] as const) expect(worktreeStart(place({ ...left, tab }), { restored: true }, all)).toEqual({ ...nothing, tab });
 	});
 
 	test("going into a worktree again shows its last tab with what was last open there", () => {
@@ -178,6 +178,7 @@ describe("what a worktree's screen starts with", () => {
 		expect(start("changes")).toEqual({ tab: "changes", session: null, file: null, diff: DIFF });
 		expect(start("pull-request")).toEqual({ tab: "pull-request", session: null, file: null, diff: null });
 		expect(start("chops")).toEqual({ tab: "chops", session: null, file: null, diff: null });
+		expect(start("bots")).toEqual({ tab: "bots", session: null, file: null, diff: null });
 		expect(start("workflows")).toEqual({ tab: "workflows", session: null, file: null, diff: null });
 		expect(worktreeStart(blankPlace(), {}, all)).toEqual({ tab: "sessions", session: null, file: null, diff: null });
 	});
