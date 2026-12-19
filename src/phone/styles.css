@@ -4886,3 +4886,101 @@ select.sheet-input {
 		display: none;
 	}
 }
+
+/* Add and remove repositories (issue 914). */
+
+.scroller.host-folders {
+	position: relative;
+	padding-bottom: calc(8px + var(--safe-bottom));
+}
+
+/* The folder's path is long and has no spaces: it wraps anywhere, so it never widens the page. */
+.host-path {
+	overflow-wrap: anywhere;
+	word-break: break-all;
+}
+
+.host-up {
+	min-height: 48px;
+	gap: 8px;
+	color: var(--text-2);
+}
+
+/* A folder: its button opens it, and Add stands beside that button. */
+.host-folder {
+	display: flex;
+	align-items: stretch;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.host-folder .row {
+	flex: 1 1 auto;
+	width: auto;
+	min-width: 0;
+	padding-right: 8px;
+	border-bottom: none;
+}
+
+/* With nothing beside it, the row itself keeps its chevron clear of the notch. */
+.host-folder .row:last-child {
+	padding-right: calc(var(--safe-right) + 12px);
+}
+
+.host-folder-add,
+.host-added {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 44px;
+	min-height: 44px;
+	align-self: center;
+	margin-right: calc(var(--safe-right) + 12px);
+	font-size: 13px;
+}
+
+.host-folder-add {
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text);
+}
+
+.host-folder-add:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.host-added {
+	padding: 0 4px;
+	color: var(--text-3);
+}
+
+/* Try again and Home folder, under why a folder could not be read. */
+.host-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 0 calc(var(--safe-right) + 16px) 8px calc(var(--safe-left) + 16px);
+}
+
+/* Add repository, at the end of the Workspace list and under "No repositories". */
+.add-repository {
+	margin: 16px calc(var(--safe-right) + 16px) 8px calc(var(--safe-left) + 16px);
+	min-height: 44px;
+}
+
+.add-repository[aria-disabled="true"] {
+	opacity: 0.4;
+}
+
+/* Remove repository, the last row of a repository's sheet, and the sheet that asks first. */
+.remove-row .row-name {
+	color: var(--error);
+}
+
+.sheet-warning {
+	color: var(--behind);
+}

@@ -810,6 +810,12 @@ change them here first when they change.
   checkbox (issue 460), followed by "Notify phones when an agent finishes" and
   "Notify phones when a terminal rings its bell" (issue 825), each its own
   switch. Each is off by default and disabled while Let phones connect is off.
+  A fourth checkbox, "Allow adding and removing repositories from phones" (issue
+  914), follows them with one line under it: "A phone can then browse the names
+  of folders in your home folder, hidden ones left out, and add a repository it
+  finds there. It can open terminals in a repository it adds, so turn this on
+  only for phones you trust." It is off by default and disabled while Let phones connect is
+  off.
   One line follows all three: "A phone turns notifications on in its own
   Timber page, opened from the HTTPS address and added to the home screen."
   A paired phone with notifications on shows "Notifications on" after its
@@ -822,6 +828,11 @@ change them here first when they change.
   off by default and disabled while Let phones connect is off, with one line:
   "A paired phone can change and save any text file of a listed worktree,
   ignored files such as .env included, but not Git's own files under .git."
+- Under it, "Allow adding and removing repositories from phones" (issue 914),
+  a checkbox of the same kind, with two lines: "A paired phone can browse the
+  names of folders in your home folder, hidden ones left out, add a repository
+  it finds there, and remove one from the list. It can open terminals in a
+  repository it adds, so turn this on only for phones you trust."
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository, group, or arena header) has no tooltip while the menu is open, and
@@ -4382,8 +4393,8 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 822, 912, and 919, see
-[docs/phone.md](phone.md)) has twelve screens, in Timber Light or Timber Dark
+The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 822, 912, 914, and
+919, see [docs/phone.md](phone.md)) has thirteen screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -4545,6 +4556,26 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   pushed or published. The Push box opens the Push sheet over the list; a
   failed or finished Push leaves a line with Dismiss. "Loading your
   workspace…", "No repositories", and a repository's failure in its place.
+  Under the last row, and under "No repositories", sits "Add repository"
+  (issue 914): a full-width `button-second` at least 44px tall with 16px
+  sides (beyond the notch sideways), off with its reason as its title
+  (`aria-disabled`, at 40% opacity) while the phone is not connected, which
+  opens the Add repository screen. The last row of a repository's sheet (the
+  one a press and hold opens, below) is "Remove repository", in the `error`
+  color (a 56px row, as Move up and Move down). While the phone is not connected
+  or the desktop does not allow it, the row is off and says why under its name.
+  It replaces the sheet in place with the confirm
+  sheet, which is the Close session sheet's shape: the title "Remove name?",
+  the repository's path in mono (wrapping anywhere, so it never widens the
+  sheet), "Only Timber's list changes. No file is deleted.", then, while sessions run in
+  the repository, a line in the `behind` color announced as an alert ("1
+  session runs here. Removing the repository ends it." or "N sessions run here.
+  Removing the repository ends them."), then a "Remove repository" button
+  outlined in `error` (it says "Removing…" while it runs) and Cancel. A refusal
+  or an error stays in the sheet in `error`; a removal closes it, and so does
+  the repository leaving the list. The
+  back gesture closes the open one unless a removal runs, and a tap on the
+  backdrop cancels unless one runs.
   Pull down to read the list again. There is no footer and no notification
   row (issue 808): the list scrolls to the bottom of the screen and ends
   8px plus `--safe-bottom` clear of the home indicator, so the last row is not under
@@ -4603,6 +4634,25 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   13px `text2`, and "n times, last <time>" under it when it repeated. With
   no line, "Nothing has happened yet." Copy by hand opens over it where the
   browser does not let the page copy.
+- **Add repository** (issue 914), from the button at the end of the Workspace
+  list: a header like Settings' with Back, "Add repository", and the
+  connection, then a scroller that never moves the page. First the folder's path
+  in 13px mono `text2`, wrapping anywhere. "Up" (a 48px row with a back chevron
+  in `text2`) when the folder has one above it inside the home folder. One row per
+  folder, at least 56px, whose button opens it, with a chevron; a Git repository
+  has "Git repository" under its name in 12px `text2`, and beside the row's button
+  (never inside it) an "Add" button, a 44px square at least, outlined in `line`,
+  or "Added" in `text3` when its path is already in the list. While an add runs
+  its button says "Adding…" and every Add is off; an add that did not add says
+  why in 13px `error` above the rows. Under the rows, "N more folders are not
+  shown." when the list was cut, or "No folders here." when it is empty;
+  "Loading…" while a folder is read. A folder that could not be read shows why in
+  `error` with "Try again" and, when it is not the home folder, "Home folder"
+  (48px buttons); while the desktop does not allow it (Settings, Phone), only the line that
+  says where to allow it, and the list comes by itself once it is allowed. Opening a folder starts it at the top, and only the newest folder asked
+  for shows. Added goes to Workspace with the repository open and its row in view.
+  Sideways, the path, rows, and buttons keep clear of the notch as the Workspace
+  rows do.
 - **Settings** (issue 808), from the gear in Workspace's header, in the demo
   too: a header like New worktree's with Back, "Settings", and the
   connection, then a scrolling list of rows on the surface, in this order.

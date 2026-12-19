@@ -88,8 +88,11 @@ const answers: Record<string, unknown> = {
 	readIssueStatuses: { ok: true, outcome: "found", statuses: [] },
 	updateIssue: { outcome: "failed", reason: "failed", message: "none", detail: null },
 	reorderRepositories: { outcome: "saved" }, reorderWorktrees: { outcome: "saved" }, placeRepository: { outcome: "overridden" }, moveRepositoryGroup: { outcome: "inside-itself" },
+	listHostFolders: { outcome: "listed", path: "/home/a", parent: null, folders: [{ name: "app", repository: true }], more: 0 },
+	addRepositoryFolder: { outcome: "missing", message: "none" },
+	removeRepository: { outcome: "removed" },
 	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
-	readPermissions: { conflicts: false, edit: true },
+	readPermissions: { conflicts: false, edit: true, repositories: false },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
 	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
 	watchWorktree: null,
@@ -285,12 +288,12 @@ describe("the page's Engine over the secure socket", () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		await engine.connect();
-		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true });
+		expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: true, repositories: false });
 		const sent = answers.readPermissions;
 		try {
-			for (const answer of [{ conflicts: true }, { conflicts: true, edit: "yes" }, null]) {
+			for (const answer of [{ conflicts: true, edit: true }, { conflicts: true, edit: "yes", repositories: false }, null]) {
 				answers.readPermissions = answer;
-				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false });
+				expect(await engine.readPermissions()).toEqual({ conflicts: false, edit: false, repositories: false });
 			}
 		} finally {
 			answers.readPermissions = sent;
@@ -393,6 +396,25 @@ describe("the page's Engine over the secure socket", () => {
 		for (const [at, method] of (["reorderRepositories", "reorderWorktrees", "placeRepository", "moveRepositoryGroup"] as const).entries()) expect(PHONE_METHODS[method].params(asked[at])).toEqual({ ok: true, value: asked[at] } as never);
 		engine.close();
 		await expect(engine.reorderRepositories(["/b", "/a"])).rejects.toThrow("Not connected to Timber.");
+	});
+
+	test("the folder list is a read, and the add and remove are writes that say they may still have run (issue 914)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		expect(await engine.listHostFolders({ path: null })).toMatchObject({ outcome: "listed", folders: [{ name: "app", repository: true }] });
+		expect(await engine.addRepositoryFolder({ folder: "/home/a/app" })).toEqual({ outcome: "missing", message: "none" });
+		expect(await engine.removeRepository("/home/a/app")).toEqual({ outcome: "removed" });
+		expect(asked).toEqual([{ path: null }, { folder: "/home/a/app" }, "/home/a/app"]);
+		engine.close();
+
+		const slowDesktop = fakeDesktop("pair", desktop, true);
+		const slow = engineFor(slowDesktop.origin, { timeoutMs: 50_000, readTimeoutMs: 50_000, writeTimeoutMs: 100 });
+		await slow.connect();
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.addRepositoryFolder({ folder: "/home/a/app" }));
+		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.removeRepository("/home/a/app"));
+		slow.close();
 	});
 
 	test("the pull request comments go over the socket with the repository and worktree asked", async () => {
@@ -1005,11 +1027,11 @@ describe("the events of issue 867 and the watchdog", () => {
 		const { engine, tell } = await liveConnected();
 		const heard: unknown[] = [];
 		engine.onPermissionsChanged(permissions => heard.push(permissions));
-		tell({ event: "permissionsChanged", data: { conflicts: true, edit: false, other: true } });
-		tell({ event: "permissionsChanged", data: { conflicts: false, edit: true } });
-		for (const data of [{ conflicts: "yes", edit: true }, { conflicts: true }, { conflicts: true, edit: 1 }, {}, null]) tell({ event: "permissionsChanged", data });
+		tell({ event: "permissionsChanged", data: { conflicts: true, edit: false, repositories: true, other: true } });
+		tell({ event: "permissionsChanged", data: { conflicts: false, edit: true, repositories: false } });
+		for (const data of [{ conflicts: "yes", edit: true, repositories: true }, { conflicts: true, edit: true }, { conflicts: true, edit: 1, repositories: true }, {}, null]) tell({ event: "permissionsChanged", data });
 		await engine.listTerminals();
-		expect(heard).toEqual([{ conflicts: true, edit: false }, { conflicts: false, edit: true }]);
+		expect(heard).toEqual([{ conflicts: true, edit: false, repositories: true }, { conflicts: false, edit: true, repositories: false }]);
 		engine.close();
 	});
 

@@ -136,8 +136,8 @@ file. The file holds:
   absent; a value that is not true or false makes the file unreadable, as for
   `notify`;
 - what phones may do only once it is allowed (`permissions`, issue 817):
-  `conflicts`, and since issue 823 `edit`, each off when absent, and checked
-  as `notify` is;
+  `conflicts`, since issue 823 `edit`, and since issue 914 `repositories`, each
+  off when absent, and checked as `notify` is;
 - the desktop's VAPID key pair for web push (issue 460), made on first need
   beside the secret key;
 - the paired devices: id, name, the phone's public key, a SHA-256 hash of
@@ -377,6 +377,11 @@ Issue 823 adds `readFileStamp`, for a listed worktree only, and three calls the
 bridge answers itself to save a file: `startFileSave`, `fileSavePart`, and
 `finishFileSave`, which carry `permission: "edit"` (see
 [Issue 823](#issue-823-editing-a-file)).
+Issue 914 adds the read `listHostFolders` and the writes `addRepositoryFolder`
+and `removeRepository`, each in one exact shape of
+`src/shared/phone/repository-params.ts`, which carry
+`permission: "repositories"` (see
+[Issue 914](#issue-914-add-and-remove-repositories)).
 Issue 862 adds the write `widenTerminal`, which lends a followed terminal
 columns while the phone is sideways (see
 [Turned sideways](#turned-sideways-issue-862)).
@@ -425,7 +430,8 @@ Issue 913 adds the writes `reorderRepositories`, `reorderWorktrees`,
 in the sidebar, taken only in the shapes of `src/shared/phone/order-params.ts`
 (see [Moving in the list](#moving-in-the-list-issue-913)). They change the app's
 saved list alone, never anything in a repository or its folder. A phone may not
-make, rename, or delete a group, or add or remove a repository.
+make, rename, or delete a group. Adding and removing a repository is
+[Issue 914](#issue-914-add-and-remove-repositories).
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -458,6 +464,13 @@ process then refuses what it refuses for the window. See the next section
 for the screens.
 
 ## What a phone's calls run
+
+- `listHostFolders` lists the folders of the desktop's home folder, one level
+  at a time, by names only (`src/bun/host-folders.ts`). `addRepositoryFolder`
+  adds the repository whose main folder it names, as the window's picker would
+  after the person chose it, and `removeRepository` forgets a repository of
+  the list, as the window's does. All three first ask the switch (Settings,
+  Phone) and call nothing else while it is off.
 
 - `listRepositories` runs exactly what the window's does: `timber ls` for
   each repository in the list, the same tidying of the settings file (tags
@@ -507,6 +520,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Changes list, on the Changes tab | `worktreeEdited` for that worktree, and `repositoryChanged` | Read again quietly, with no strip. |
 | Conflict choices, Continue, and Abort on the Changes tab | `permissionsChanged` | Shown or hidden at once, with no read. |
 | Edit on the File screen, and Save in the editor (issue 823) | `permissionsChanged` | Allowed or stopped at once, with no read. |
+| Add repository's folders, and Remove repository in a repository's sheet (issue 914) | `permissionsChanged` | Offered or refused at once. A folder that does not show yet is read once allowed. |
 | An open file, on the File screen and in the editor (issue 823) | None: its stamp is asked for | Read again when its stamp changes, looked at every 2.5 seconds while it shows. |
 | Open diff | The same as the Changes list | Read again quietly. |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
@@ -1166,6 +1180,105 @@ wrap long titles and branch names rather than push the page sideways.
   `TrackerField` are used as they are; the page draws them with its own CSS.
 - **The demo** answers the issue and branch reads on the mock engine.
 
+## Issue 914: add and remove repositories
+
+A phone can add a repository of the desktop's disk to Timber's list and
+remove one from it. The looks are in [design](design.md#phone).
+
+- **Off until turned on.** Settings, Phone has "Allow adding and removing
+  repositories from phones", under "Let phones edit files". It is the phone
+  permission `repositories`, kept with `conflicts` and `edit` (issues 817 and
+  823): off by default, also in a file from before it, and it needs Let phones
+  connect. The three calls carry `permission: "repositories"` in the allowlist,
+  so while it is off the bridge refuses each of them before its handler, and
+  before it reads what was asked, with "Adding and removing repositories from
+  phones is off. Turn it on in Settings, Phone, on the desktop."
+  (`PERMISSION_REFUSED.repositories`). So a phone learns nothing about the home
+  folder then, not even whether a path exists. An add and a removal ask it once
+  more in the list's own turn, right before the list is saved, also when they
+  waited behind another change. They ask there too whether the phone is still
+  connected and the bridge still runs, so turning the permission off, removing
+  the phone, or turning Let phones connect off stops one on its way. A permission
+  that is turned off stays off until Timber ends, even when `phone.json` could not
+  be saved; Settings says that it was not.
+- **Text that is not saved on the desktop.** The window closes the file tabs and
+  the review of a repository that leaves the list. So a phone's removal is
+  refused while the window holds any edited file or review text that is not
+  saved, in any repository: "The desktop has edits that are not saved. Save or
+  discard them there first." The sheet that asks shows it, and nothing is
+  closed, forgotten, or removed. Remove in the window itself is as before.
+- **On the page.** Every phone hears the permission change (`permissionsChanged`).
+  While it is off, the Add repository screen shows that line alone, and
+  "Remove repository" is off with the line under it; both follow the setting at
+  once. "Add repository" at the end of Workspace stays, and leads to the line.
+  "Remove repository" is the last row of the repository's sheet (press and hold
+  its header, or its More button, issues 912 and 913), and a second sheet asks
+  first. Both sheets keep the repository's path and look the repository up in
+  the list as it is now, so its name and the count of its sessions are live,
+  and the sheet closes when the repository leaves the list.
+- **Reopening (issue 911).** The Add repository screen is not kept: the app
+  reopens on Workspace. A kept worktree of a repository that was removed since
+  is not in the list, so the app opens Workspace then too.
+- **Which folders.** The home folder and what is below it, and nothing else.
+  The list starts at the home folder (`path` null) and never goes above it.
+  Hidden folders (a name that starts with a dot) are left out of every list and
+  refused when asked for, and so are names with control characters or ones that
+  turn text around or draw nothing. A repository elsewhere, or in a hidden folder, is
+  added at the desktop.
+- **Links.** A path is refused by its words first (not absolute, a NUL or a
+  line break, a `..` segment, outside the home folder, through a hidden
+  folder), whether or not it exists. Then its real path is worked out, and only
+  that path is used after: a link in the home folder that leads out of it, into
+  a hidden folder, or nowhere is refused as `outside`, and so is anything named
+  behind it, whether or not it exists.
+- **Only a main folder.** A folder is a Git repository in the list when its
+  `.git` is a folder of its own. `addRepositoryFolder` adds a folder only when it
+  is such a main folder, with the same check made again before the list is
+  saved. A linked worktree, or a folder inside a repository, answers
+  `not-a-repository` and saves nothing. So does the home folder itself, even
+  when it is a repository (dotfiles), since its hidden folders would then be
+  read as a worktree's files. Git runs in a folder only once its own `.git` was
+  seen.
+- **Names only.** A listing holds folder names, and for each whether it is a
+  repository. Nothing in a folder is read except one `lstat` of its `.git`. A
+  folder with more than 500 folders is cut at 500 and the answer says how many
+  more (`more`).
+- **Removing.** `removeRepository` changes only Timber's list: no file, branch,
+  or ref is touched. The desktop ends the sessions that run in the repository,
+  since nothing can run in a repository that is not listed. A repository that
+  is not in the list answers `removed` again. When the list comes from
+  `TIMBER_APP_REPOS` (`overridden`), neither add nor remove can change it, and
+  the page says so.
+- **What the window does.** After either change the desktop sends
+  `sidebarChanged`, and the page reads the list again by itself
+  (`src/phone/workspace-reads.ts`). The desktop window reads its own list
+  again at once too, so its sidebar shows the change without a toast or a
+  change of what is selected. A repository that was removed stays in its place
+  and its group there until that list is read.
+- **The words on the page.** Every answer that is not an add or a removal is
+  put in words by `src/phone/repository-words.ts`: already listed, not the main
+  folder of a Git repository, nothing added, the override, and the desktop's
+  own message for `outside`, `missing`, and `failed`. A call that throws
+  (not connected, not allowed, no answer in time) shows its message. A listing that failed
+  or was still loading is asked again when the phone connects again or is allowed again.
+- **The folder limit is a second line of defense.** A paired phone can already
+  run any command by typing in a terminal (see "What a phone may call"). The
+  folder limit keeps this feature small and its mistakes cheap, but it is not
+  what stands between a phone and the desktop; secure pairing and Revoke are.
+  On a desktop with no repository listed, this permission is what gives a phone a
+  terminal, since it can open one in a repository it adds. Settings says so.
+
+### Not checked on a real phone
+
+Checked in headless Chrome and on real temporary repositories only. A person
+with an iPhone and a desktop still has to check:
+
+- Adding and removing a real repository through the page over the network,
+  on the home folder of a real account.
+- The repository's sheet and the sheet that asks in Safari and in the home-screen app,
+  including the back gesture while a sheet is open.
+- That nothing is under the notch or the home bar sideways.
+
 ## Timber Light and agent marks
 
 Issue 457 gave the page Timber Light and each agent's mark.
@@ -1294,9 +1407,9 @@ what the page holds.
   is saved there. Open http://localhost:5174/ in a desktop browser at a phone
   size (the device toolbar of its developer tools). A built page, including
   the one the bridge serves, never starts in the demo by itself.
-- **Its groups (issue 913).** The demo makes two groups, "Services" holding
-  api-server and an empty "Tools", so a repository, a group, and a worktree can
-  all be moved. They are the demo's alone, not the mock engine's defaults.
+- **Its groups (issue 913).** The demo has two groups: the sample "Clients",
+  holding api-server, and an empty "Tools" that the demo makes, so a repository,
+  a group, and a worktree can all be moved.
 - **Later phone issues add their sample data.** The demo answers as the whole
   mock engine, typed as `PhoneEngine`. A later issue that adds an Engine call
   to `src/shared/phone/methods.ts` adds that call's sample data to the mock

@@ -8,8 +8,10 @@ import { DEFAULT_CUSTOM_COLOR, customColorNotes } from "../../mainview/color-pic
 import { COLOR_SHEET_OFF, type HeaderChoice, type SheetChoice, colorSheet, headerName, headerTarget, saveOutcome, tagSheet } from "../color-sheet";
 import { type PressedPart, movableOfPart } from "../press";
 import { useBackCloses } from "../use-back-closes";
+import type { TerminalSession } from "../../shared/terminal";
 import type { ListPress } from "../use-list-press";
 import { MoveOutcome, MoveRows, type MoveRowsProps } from "./MoveRows";
+import { RemoveRepositoryHost, RemoveRow } from "./RemoveRepositorySheet";
 
 export interface ColorSheetProps {
 	/** What was pressed, as the list has it now. */
@@ -22,16 +24,29 @@ export interface ColorSheetProps {
 	connected: boolean;
 	/** The list the thing is moved in, and the move that runs or did not happen (issue 913). */
 	move: Pick<MoveRowsProps, "list" | "running" | "problem" | "onMove" | "onDismiss">;
+	/** Remove repository was chosen in a repository's sheet (issue 914). */
+	onRemove: () => void;
 	onClose: () => void;
 }
 
+/**
+ * The open sheet: a thing's own, or once Remove repository was chosen in a repository's, the one that asks first. Its
+ * thing is the one it was opened for, by path, as the list has it now; the key starts another thing's sheet afresh.
+ */
+function PressedSheet({ sessions, ...props }: Omit<ColorSheetProps, "onRemove"> & { sessions: readonly TerminalSession[] }) {
+	const [removing, setRemoving] = useState(false);
+	const { part, engine, onClose } = props;
+	if (removing && part.kind === "repository" && engine !== null) return <RemoveRepositoryHost engine={engine} repository={part.repository} sessions={sessions} onClose={onClose} />;
+	return <ColorSheet {...props} onRemove={() => setRemoving(true)} />;
+}
+
 /** The sheet while a row or header is pressed, and how a drag ended while no sheet is open to say it. */
-export function ColorSheetHost({ press, ...props }: Omit<ColorSheetProps, "part" | "move" | "onClose"> & { press: ListPress }) {
+export function ColorSheetHost({ press, ...props }: Omit<ColorSheetProps, "part" | "move" | "onRemove" | "onClose"> & { press: ListPress; sessions: readonly TerminalSession[] }) {
 	const { list, moves, part, close } = press;
 	const { running, problem, said, step, dismiss } = moves;
 	return (
 		<>
-			{part !== null && list !== null && <ColorSheet part={part} {...props} move={{ list, running, problem, onMove: direction => void step(movableOfPart(part), direction), onDismiss: dismiss }} onClose={close} />}
+			{part !== null && list !== null && <PressedSheet key={JSON.stringify(movableOfPart(part))} part={part} {...props} move={{ list, running, problem, onMove: direction => void step(movableOfPart(part), direction), onDismiss: dismiss }} onClose={close} />}
 			<MoveOutcome problem={part === null ? problem : null} said={said} onDismiss={dismiss} />
 		</>
 	);
@@ -42,9 +57,9 @@ export function ColorSheetHost({ press, ...props }: Omit<ColorSheetProps, "part"
  * a repository's or group's header, with the desktop's own choices, and then its moves (issue 913). A choice saves at
  * once and closes the sheet; one the desktop refused, or that got no answer, stays here in the desktop's words. A move
  * leaves it open, for the next one. What shows follows the list, so a change made on the desktop while the sheet is
- * open shows in it.
+ * open shows in it. A repository's ends in Remove repository (issue 914).
  */
-export function ColorSheet({ part, tags, sidebarTags, engine, connected, move, onClose }: ColorSheetProps) {
+export function ColorSheet({ part, tags, sidebarTags, engine, connected, move, onRemove, onClose }: ColorSheetProps) {
 	const sheet = useRef<HTMLDivElement>(null);
 	// The focus goes in, to the sheet itself, so a screen reader reads its name first, and the keyboard of a field that had it goes away.
 	useEffect(() => sheet.current?.focus(), []);
@@ -54,7 +69,13 @@ export function ColorSheet({ part, tags, sidebarTags, engine, connected, move, o
 		onClose();
 		return true;
 	});
-	const body = { sidebarTags, saving, off: !connected || engine === null, moves: <MoveRows movable={movableOfPart(part)} connected={connected && engine !== null} {...move} /> };
+	const rows = (
+		<>
+			<MoveRows movable={movableOfPart(part)} connected={connected && engine !== null} {...move} />
+			{part.kind === "repository" && engine !== null && <RemoveRow engine={engine} connected={connected} busy={saving.busy || move.running} onRemove={onRemove} />}
+		</>
+	);
+	const body = { sidebarTags, saving, off: !connected || engine === null, rows };
 	return (
 		<div className="sheet-backdrop" data-sheet="color" onClick={event => {
 			if (event.target === event.currentTarget && !saving.busy) onClose();
@@ -89,12 +110,12 @@ interface BodyProps {
 	saving: ReturnType<typeof useSaving>;
 	/** The desktop cannot be asked now: no choice can be made, and the sheet says so. */
 	off: boolean;
-	/** The rows that move the thing, after its choices. */
-	moves: ReactNode;
+	/** The rows after its choices: the ones that move the thing, and a repository's Remove repository. */
+	rows: ReactNode;
 }
 
 /** A worktree's tags: its title, what it is now, and a chip for each saved tag. */
-function TagBody({ part, tags, sidebarTags, saving, off, moves }: BodyProps & { part: Extract<PressedPart, { kind: "worktree" }>; tags: readonly Tag[] }) {
+function TagBody({ part, tags, sidebarTags, saving, off, rows }: BodyProps & { part: Extract<PressedPart, { kind: "worktree" }>; tags: readonly Tag[] }) {
 	const words = tagSheet(tags, sidebarTags, part);
 	return (
 		<>
@@ -102,13 +123,13 @@ function TagBody({ part, tags, sidebarTags, saving, off, moves }: BodyProps & { 
 			<p className="sheet-note" data-note="now">{words.note}</p>
 			{off && <p className="commit-blocker" data-blocker="sheet">{COLOR_SHEET_OFF}</p>}
 			<Choices label="Tags" disabled={off || saving.busy} choices={words.choices} onChoose={tag => void saving.save("the tag", engine => engine.setWorktreeTag({ repository: part.repository.path, worktree: part.worktree.path, tag }))} />
-			{moves}
+			{rows}
 		</>
 	);
 }
 
 /** A header's colors: the five, Custom..., and No color, or the picker once Custom... was chosen. */
-function ColorBody({ part, sidebarTags, saving, off, moves }: BodyProps & { part: Exclude<PressedPart, { kind: "worktree" }> }) {
+function ColorBody({ part, sidebarTags, saving, off, rows }: BodyProps & { part: Exclude<PressedPart, { kind: "worktree" }> }) {
 	// The custom color being picked, or null while the choices show.
 	const [picking, setPicking] = useState<CustomTagColor | null>(null);
 	const words = colorSheet(sidebarTags, part);
@@ -121,7 +142,7 @@ function ColorBody({ part, sidebarTags, saving, off, moves }: BodyProps & { part
 			{picking === null
 				? <Choices label="Colors" disabled={off || saving.busy} choices={words.choices} onChoose={(choice: HeaderChoice) => choice.kind === "custom" ? setPicking(isCustomTagColor(words.current) ? words.current : DEFAULT_CUSTOM_COLOR) : set(choice.color)} />
 				: <CustomColor name={headerName(part)} color={picking} disabled={off || saving.busy} onChange={setPicking} onSave={() => set(picking)} onBack={() => setPicking(null)} />}
-			{picking === null && moves}
+			{picking === null && rows}
 		</>
 	);
 }

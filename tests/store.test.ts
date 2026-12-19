@@ -132,9 +132,9 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		checkForAppUpdate: async () => ({ kind: "idle" }),
 		onAppUpdateChanged: () => () => {},
 		installAppUpdate: async () => ({ outcome: "failed", message: "Not acted out here." }),
-		phoneBridgeStatus: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } }),
-		setPhoneBridge: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } }),
-		setPhoneNotify: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false } }),
+		phoneBridgeStatus: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false } }),
+		setPhoneBridge: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false } }),
+		setPhoneNotify: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false } }),
 		testPhoneNotify: async () => {},
 		newPhoneOffer: async () => { throw new Error("Not acted out here."); },
 		listPhones: async () => [],
@@ -236,6 +236,9 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 			sidebarListeners.add(listener);
 			return () => void sidebarListeners.delete(listener);
 		},
+		// Adding and removing from a phone has its own tests in phone-repositories.test.ts.
+		listHostFolders: async () => ({ outcome: "failed", message: "Not acted out here." }),
+		addRepositoryFolder: async () => ({ outcome: "failed", message: "Not acted out here." }),
 		onPullRequestsChanged: () => () => {},
 		forcePushSeen: () => {},
 		statusSeen: () => {},
@@ -826,6 +829,72 @@ describe("adding a repository", () => {
 
 		store.dismissNotice();
 		expect(store.getState().notice).toBeNull();
+	});
+});
+
+describe("a repository added or removed by a phone (issue 914)", () => {
+	test("the sidebar's own event shows an added repository and drops a removed one, with no toast and the selection left alone", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine);
+		store.start();
+		await settle();
+		store.select(FEATURE_ID);
+		const selected = store.getState().selection;
+
+		// As the main process does when a phone adds one: the window's own add did not run.
+		expect(await engine.addRepositoryFolder({ folder: samplePickableRepository.path })).toMatchObject({ outcome: "added" });
+		await settle();
+		expect(store.getState().repositories.map(repository => repository.path)).toContain(samplePickableRepository.path);
+		expect(store.getState().selection).toEqual(selected);
+		expect(store.getState().toasts).toEqual([]);
+
+		expect(await engine.removeRepository(samplePickableRepository.path)).toEqual({ outcome: "removed" });
+		await settle();
+		expect(store.getState().repositories.map(repository => repository.path)).not.toContain(samplePickableRepository.path);
+		expect(store.getState().selection).toEqual(selected);
+		expect(store.getState().toasts).toEqual([]);
+	});
+
+	test("removing the repository that is selected moves the selection to one that is still listed", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine);
+		store.start();
+		await settle();
+		store.select(FEATURE_ID);
+		await engine.removeRepository(TIMBER);
+		await settle();
+		expect(store.getState().repositories.map(repository => repository.path)).toEqual([API_SERVER]);
+		expect(JSON.stringify(store.getState().selection)).not.toContain(`${TIMBER}/`);
+		expect(store.getState().selection).not.toBe(FEATURE_ID);
+	});
+
+	test("a removed repository's remembered settings are dropped with it", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine);
+		store.start();
+		await settle();
+		store.toggleGroup(API_SERVER);
+		expect(store.getState().layout.collapsed).toContain(API_SERVER);
+		await engine.removeRepository(API_SERVER);
+		await settle();
+		expect(store.getState().repositories.map(repository => repository.path)).toEqual([TIMBER]);
+		expect(store.getState().layout.collapsed).not.toContain(API_SERVER);
+	});
+
+	test("a change of order alone is shown without reading the list again", async () => {
+		const engine = createMockEngine();
+		let reads = 0;
+		const list = engine.listRepositories;
+		engine.listRepositories = () => (reads++, list());
+		const store = createAppStore(engine);
+		store.start();
+		await settle();
+		const before = reads;
+		expect(before).toBeGreaterThan(0);
+		await engine.reorderRepositories([API_SERVER, TIMBER]);
+		await settle();
+		expect(store.getState().repositories.map(repository => repository.path)).toEqual([API_SERVER, TIMBER]);
+		expect(reads).toBe(before);
 	});
 });
 
@@ -1712,11 +1781,18 @@ describe("a sidebar state heard from the engine (issue 913)", () => {
 	});
 
 	test("never drops or adds a repository, and leaves a worktree order that is absent alone", async () => {
-		const { store, hear } = await loadedStore();
+		const { store, hear, lists } = await loadedStore();
 		const others = worktreePaths(store, API_SERVER);
+		// A state with other repositories has the list read again (issue 914), and only that read adds or drops one.
+		const readAgain = async () => {
+			lists.shift()!.resolve(structuredClone(sampleRepositories));
+			await settle();
+		};
 		hear(stateOf({ repositories: ["/work/never-listed", API_SERVER] }));
+		await readAgain();
 		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
 		hear(stateOf({ repositories: [], worktreeOrders: { "/work/never-listed": ["/x"] } }));
+		await readAgain();
 		expect(paths(store).sort()).toEqual([API_SERVER, TIMBER].sort());
 		expect(worktreePaths(store, API_SERVER)).toEqual(others);
 	});
@@ -1729,6 +1805,57 @@ describe("a sidebar state heard from the engine (issue 913)", () => {
 		hear(stateOf({ groups: structuredClone(WORK) }));
 		expect(store.getState().repositories).toBe(before);
 		expect(store.getState().repositoryGroups).toBe(groups);
+	});
+
+	const without = (path: string) => structuredClone(sampleRepositories).filter(repository => repository.path !== path);
+
+	test("a repository removed here stays in its place and its group until the list is read without it (issue 914)", async () => {
+		const { store, hear, removes, lists } = await loadedStore();
+		const HOME: RepositoryGroups = { groups: OTHER.groups, membership: {} };
+		hear(stateOf({ groups: OTHER }));
+		const removing = store.removeRepository(TIMBER);
+		await settle();
+		// The save tells the state without it before the removal answers.
+		hear(stateOf({ repositories: [API_SERVER], groups: HOME }));
+		await settle();
+		expect([paths(store), store.getState().repositoryGroups]).toEqual([[TIMBER, API_SERVER], OTHER]);
+		expect(lists).toHaveLength(0);
+		removes.shift()!.resolve({ outcome: "removed" });
+		await settle();
+		expect([paths(store), store.getState().repositoryGroups]).toEqual([[TIMBER, API_SERVER], OTHER]);
+		lists.shift()!.resolve(without(TIMBER));
+		await removing;
+		expect([paths(store), store.getState().repositoryGroups]).toEqual([[API_SERVER], HOME]);
+		expect(lists).toHaveLength(0);
+	});
+
+	test("what is heard while a removal here fails is shown once it failed (issue 914)", async () => {
+		const { store, hear, removes } = await loadedStore();
+		const removing = store.removeRepository(TIMBER);
+		await settle();
+		hear(stateOf({ repositories: [API_SERVER, TIMBER], groups: WORK }));
+		expect(paths(store)).toEqual([TIMBER, API_SERVER]);
+		removes.shift()!.resolve({ outcome: "failed", message: "No disk." });
+		await removing;
+		expect(paths(store)).toEqual([API_SERVER, TIMBER]);
+		expect(store.getState().repositoryGroups).toEqual(WORK);
+	});
+
+	test("a repository a phone removed stays in its place, folded and in its group, until the list is read without it (issue 914)", async () => {
+		const { store, hear, lists } = await loadedStore();
+		const HOME: RepositoryGroups = { groups: OTHER.groups, membership: {} };
+		hear(stateOf({ groups: OTHER }));
+		store.toggleGroup(TIMBER);
+		hear(stateOf({ repositories: [API_SERVER], groups: HOME }));
+		await settle();
+		expect([paths(store), store.getState().repositoryGroups]).toEqual([[TIMBER, API_SERVER], OTHER]);
+		expect(store.getState().layout.collapsed).toContain(TIMBER);
+		lists.shift()!.resolve(without(TIMBER));
+		await settle();
+		expect([paths(store), store.getState().repositoryGroups]).toEqual([[API_SERVER], HOME]);
+		expect(store.getState().layout.collapsed).not.toContain(TIMBER);
+		expect(store.getState().toasts).toEqual([]);
+		expect(lists).toHaveLength(0);
 	});
 
 	test("is held while a move of the list is unsaved, and shown once it is saved", async () => {

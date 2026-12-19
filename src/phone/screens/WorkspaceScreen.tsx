@@ -68,6 +68,8 @@ export interface WorkspaceScreenProps {
 	onRevealed: () => void;
 	/** A Push ran, or tried to: read that repository and its pull requests again. */
 	onSynced: (path: string) => void;
+	/** Open Add repository (issue 914). */
+	onAddRepository: () => void;
 	/** Open the Settings screen: Notify this phone, dictation, and Disconnect. */
 	onSettings: () => void;
 	/** Where the list is scrolled to (issue 911). Absent means not kept, as in the demo. */
@@ -89,7 +91,7 @@ export interface HomeView {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -151,10 +153,32 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} folded={folded} onToggleFold={onToggleFold}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
+				<AddRepositoryButton listed={repositories !== null} connected={connected} onAdd={onAddRepository} />
 			</div>
-			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} />
+			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} sessions={sessions} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 		</main>
+	);
+}
+
+const ADD_REPOSITORY_OFF = "Not connected to Timber, so no repository can be added.";
+
+/** Add repository (issue 914), at the end of the list and under "No repositories". Nothing until the list was read. Off, with the reason, while the phone is not connected. */
+function AddRepositoryButton({ listed, connected, onAdd }: { listed: boolean; connected: boolean; onAdd: () => void }) {
+	if (!listed) return null;
+	return (
+		<button
+			type="button"
+			className="button-second add-repository"
+			data-action="add-repository"
+			title={connected ? "Add repository" : ADD_REPOSITORY_OFF}
+			aria-disabled={!connected}
+			onClick={() => {
+				if (connected) onAdd();
+			}}
+		>
+			Add repository
+		</button>
 	);
 }
 

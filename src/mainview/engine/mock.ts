@@ -103,6 +103,8 @@ import type { ShownFileNews, ShownFileWatch } from "../../shared/shown-files";
 import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
 import { type ChopsControls, createMockChops } from "./mock-chops";
 import { type PortControls, createMockPorts } from "./mock-ports";
+import type { AddHostRepositoryResult } from "../../shared/host-folders";
+import { createMockHostFolders } from "./mock-host-folders";
 import { type PhoneControls, createMockPhone } from "./mock-phone";
 import { withUnansweredReads } from "./unanswered-reads";
 
@@ -1058,6 +1060,19 @@ export function createMockEngine(
 		current = [...current, found];
 		return { outcome: "added", repository: found };
 	};
+	// What a phone sees of the pretend disk, and the add it makes from there (issue 914).
+	const hostFolders = createMockHostFolders(() => [...onDisk.values()]);
+	const addFolderFound = (folder: string): AddHostRepositoryResult => {
+		const found = hostFolders.locate(folder);
+		if (found.outcome === "outside" || found.outcome === "missing") return found;
+		if (found.outcome === "folder") return { outcome: "not-a-repository", folder };
+		const listed = current.find(repository => repository.path === folder);
+		if (listed) return { outcome: "already-listed", repository: listed.path };
+		const repository = onDisk.get(folder);
+		if (!repository?.available) return { outcome: "not-a-repository", folder };
+		current = [...current, repository];
+		return { outcome: "added", repository };
+	};
 	// The default agents repositories name live in memory too, by the primary checkout. None to start with.
 	let repositoryAgents: RepositoryAgents = {};
 	// The groups live in memory too, beside the list, by the same rules as the main process. None to start with.
@@ -1880,6 +1895,12 @@ export function createMockEngine(
 		}),
 		async addRepository() {
 			const result = structuredClone(add());
+			checkSidebar();
+			return result;
+		},
+		listHostFolders: async request => hostFolders.list(request),
+		async addRepositoryFolder({ folder }) {
+			const result = structuredClone(addFolderFound(folder));
 			checkSidebar();
 			return result;
 		},

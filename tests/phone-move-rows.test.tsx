@@ -32,7 +32,7 @@ const rowOf = (markup: string, id: "up" | "down") => markup.match(new RegExp(`<b
 describe("Move up and Move down in a thing's sheet", () => {
 	test("come after the tags, in one modal dialog that can take the focus, with where the thing is now in a polite live line, and Close", () => {
 		const repository = list.repositories[0]!;
-		const markup = renderToStaticMarkup(<ColorSheet part={{ kind: "worktree", repository, worktree: repository.worktrees[1]! }} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} engine={{} as never} connected move={{ list, running: false, problem: null, onMove: ignore, onDismiss: ignore }} onClose={ignore} />);
+		const markup = renderToStaticMarkup(<ColorSheet part={{ kind: "worktree", repository, worktree: repository.worktrees[1]! }} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} engine={{} as never} connected move={{ list, running: false, problem: null, onMove: ignore, onDismiss: ignore }} onRemove={ignore} onClose={ignore} />);
 		expect(markup).toContain('role="dialog" aria-modal="true" tabindex="-1" aria-label="Tag of fix"');
 		expect(markup).toContain('aria-live="polite" data-move-here="true">Place: 2 of 3</p>');
 		expect(markup.lastIndexOf("data-choice=")).toBeLessThan(markup.indexOf("data-move-step="));

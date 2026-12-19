@@ -1691,6 +1691,20 @@ The app keeps its own list of repositories, so it is the same after a restart.
   so is one that Timber cannot list, with Timber's diagnostic. The request has no time limit, because the picker stays
   open for as long as the person likes. The picker call blocks the main
   process, so other requests wait until it closes.
+- **Adding from a phone (issue 914).** `Engine.listHostFolders` and
+  `Engine.addRepositoryFolder` serve a phone, which has no picker
+  (`src/bun/host-folders.ts`, `RepositoryList.addPrimary`). Folders are only the
+  home folder and below, hidden ones left out, and the real path (links
+  resolved) is the only one used after the check. A folder is added only when it
+  is itself a primary checkout, with the check made again inside the save's turn,
+  where Git and Timber must name exactly the real path that was checked. Right
+  before the save `whyNot` is asked: the phone permission `repositories` (the
+  bridge has asked it before the request was read), and whether the phone is
+  still connected and the bridge still runs, which the bridge hands to these two
+  writes (`ASKS_AGAIN` in `src/bun/phone-bridge.ts`). The window's own
+  calls for the same two need no permission. A removal from a phone asks the
+  same in `RepositoryList.remove`, and that the window holds no text that is not
+  saved, then ends the sessions of the repository after the list changed.
 - **Duplicates.** Two folders are the same repository when Git reports the
   same common directory for them (`git rev-parse --git-common-dir`, with links
   resolved), whatever path was picked. Picking a listed repository again
@@ -12814,8 +12828,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
 - **`src/bun/phone-pairing.ts`.** The phone store. `phone.json` sits beside
   the settings file and holds the desktop's secret key, whether phones may
   connect, the paired devices (a SHA-256 hash of each token, never the
-  token, and the phone's public key), and the revoked devices (id and
-  public key). It is written through a temporary file and renamed, with mode
+  token, and the phone's public key), the revoked devices (id and
+  public key), and what phones may do (`permissions`). It is written through a temporary file and renamed, with mode
   0600, and a wider mode is tightened on load. A file that cannot be read
   turns the bridge off with the reason, and is never overwritten. Uninstall's
   forget settings deletes it. The one pairing offer and the handover codes
@@ -13072,7 +13086,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `PERMISSION_REFUSED` without calling the handler while it is off. They are
   kept in `phone.json`, not in the preferences, and set with
   `Engine.setPhonePermission`. `readPermissions` and the broadcast
-  `permissionsChanged` tell the page what to offer.
+  `permissionsChanged` tell the page what to offer. A permission whose save
+  fails is off in memory, whichever way it was being changed.
+  Issue 914 adds the third, `repositories`, carried by `listHostFolders`,
+  `addRepositoryFolder`, and `removeRepository`.
 - **Saving a file from a phone (issue 823).** The second permission, `edit`,
   is carried by `startFileSave`, `fileSavePart`, and `finishFileSave`, which
   the bridge answers itself through `PhoneFileSaves`
@@ -13180,7 +13197,13 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   the list is overridden or the sidebar draws the same). Its store takes the tags
   and colors from it at once, and since issue 913 the order and the groups too
   (`src/mainview/store/heard-sidebar.ts`), once no move of its own waits to be
-  saved. It also hears
+  saved. Since issue 914 a different set of repository paths in it makes the
+  window read its list again, after any read that runs, with no toast and no
+  change of what is selected (`takeHeard` in `src/mainview/store/store.ts`).
+  Until that read, and while a removal of its own runs, the window shows neither
+  the order nor the groups it heard, so a repository that is going stays where
+  it is until it goes; what the window remembered of it is dropped then. It
+  also hears
   `pullRequestsChanged` for a pull request a phone made. The page hears them
   through the Engine's own listeners, so `PhoneEngine` stays a part of the
   Engine. `noticeCleared` (issue 827) also goes to every paired phone, but the
@@ -13226,7 +13249,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   any other folder. `phoneBridge` is declared before the terminal sessions,
   whose changes it passes on.
   The Engine calls for the phone section are `phoneBridgeStatus`,
-  `setPhoneBridge`, `newPhoneOffer`, `listPhones`, and `revokePhone`, with
+  `setPhoneBridge`, `setPhoneNotify`, `newPhoneOffer`, `listPhones`, and `revokePhone`, with
   the `phonesChanged` rpc message sent on pair, connect, disconnect, and
   revoke, and `phoneStatusChanged` when the https address comes or goes (`src/shared/engine.ts`, `src/shared/rpc.ts`). The mock engine
   answers the same calls, with its mock phones in `src/mainview/engine/mock-phone.ts`.

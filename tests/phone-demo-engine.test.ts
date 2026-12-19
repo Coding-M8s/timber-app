@@ -22,6 +22,33 @@ test("the demo engine lists the sample repositories, and sample agents and a she
 	for (const session of sessions) expect(worktrees.has(session.worktree)).toBe(true);
 });
 
+test("removing a repository in the demo ends its sessions and leaves the others (issue 914)", async () => {
+	const engine = await createDemoEngine();
+	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
+	expect(await engine.removeRepository(timber.path)).toEqual({ outcome: "removed" });
+	expect((await engine.listRepositories()).map(repository => repository.path)).not.toContain(timber.path);
+	expect((await engine.listTerminals()).map(session => session.name)).toEqual(["Docs pass"]);
+});
+
+test("the demo's folders are listed from its home folder down, and only a repository that is not listed yet is added (issue 914)", async () => {
+	const engine = await createDemoEngine();
+	const home = await engine.listHostFolders({ path: null });
+	if (home.outcome !== "listed") throw new Error(home.message);
+	expect([home.path, home.parent, home.more]).toEqual(["/work", null, 0]);
+	const marks = Object.fromEntries(home.folders.map(folder => [folder.name, folder.repository]));
+	expect(marks).toMatchObject({ "docs-site": true, notes: false, timber: true });
+	expect(await engine.listHostFolders({ path: "/work/notes" })).toEqual({ outcome: "listed", path: "/work/notes", parent: "/work", folders: [{ name: "drafts", repository: false }, { name: "ideas", repository: false }], more: 0 });
+	for (const path of ["/etc", "/work/../etc"]) expect(await engine.listHostFolders({ path })).toMatchObject({ outcome: "outside" });
+	expect(await engine.listHostFolders({ path: "/work/none" })).toMatchObject({ outcome: "missing" });
+
+	expect(await engine.addRepositoryFolder({ folder: "/work/docs-site" })).toMatchObject({ outcome: "added", repository: { path: "/work/docs-site" } });
+	expect(await engine.addRepositoryFolder({ folder: "/work/docs-site" })).toEqual({ outcome: "already-listed", repository: "/work/docs-site" });
+	expect(await engine.addRepositoryFolder({ folder: "/work/notes" })).toEqual({ outcome: "not-a-repository", folder: "/work/notes" });
+	expect(await engine.addRepositoryFolder({ folder: "/etc" })).toMatchObject({ outcome: "outside" });
+	expect(await engine.addRepositoryFolder({ folder: "/work/none" })).toMatchObject({ outcome: "missing" });
+	expect((await engine.listRepositories()).filter(repository => repository.path === "/work/docs-site")).toHaveLength(1);
+});
+
 test("each demo engine is its own: closing or renaming a session in one leaves the other as it was", async () => {
 	const first = await createDemoEngine();
 	const second = await createDemoEngine();
@@ -228,7 +255,7 @@ test("the demo edits its own pretend files, and refuses a save over a text it di
 		if (answer.outcome === "read" && answer.content.kind === "text") file ??= { path, text: answer.content.text };
 	}
 	const request = { ...place, path: file!.path };
-	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true });
+	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true });
 	expect((await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest("other") })).outcome).toBe("changed");
 	expect(await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest(file!.text) })).toEqual({ outcome: "saved", path: file!.path });
 	expect(await engine.readWorktreeFile(request)).toMatchObject({ content: { text: "mine\n" } });

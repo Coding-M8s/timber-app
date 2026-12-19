@@ -8,7 +8,7 @@ import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
 import { type Attention, assumedAttention, openedSession } from "../shared/attention";
 import { type ForcePushMarks, withForcePushes } from "../shared/git-fetch";
-import type { Repository } from "../shared/model";
+import type { RemoveRepositoryResult, Repository } from "../shared/model";
 import type { BotList } from "../shared/bots";
 import { type Preferences, defaultPreferences } from "../shared/preferences";
 import { sameTimberChoice } from "../shared/timber-choice";
@@ -71,7 +71,8 @@ import { createReviewerReader } from "./reviewers";
 import { createReviews } from "./reviews";
 import { createPullRequestReader } from "./pull-requests";
 import { createPullRequestCommentsReader } from "./pull-request-comments";
-import { createRepositoryList } from "./repository-list";
+import { addConfinedFolder, createHostFolders } from "./host-folders";
+import { type WhyNot, createRepositoryList } from "./repository-list";
 import { createRepositoryReader } from "./repository-reader";
 import { readReviewRemote } from "./review-rounds";
 import type { FetchSetting } from "../shared/fetch-setting";
@@ -255,6 +256,8 @@ let backgroundFetching = false;
 // engine contract suites (tests/engine-contract/engines.ts): change both.
 const listings = createRecentListings(createRepositoryReader(() => timber.current(), process.env, configuredBase, undefined, () => backgroundFetching), { listing: pace.listing, watching: path => watcher.watching(path) });
 const repositories = createRepositoryList({ settingsFile, settings, pickFolder, reader: listings });
+// The folders a phone may browse, and the window's own calls for them: the home folder and no higher (issue 914).
+const hostFolders = createHostFolders();
 const sidebarIcons = createSidebarIcons({ settings, pickFile });
 const sidebarTags = createSidebarTags(settings);
 const portAddresses = createPortAddresses(settings);
@@ -543,6 +546,28 @@ function watchRepositories(): Promise<void> {
 	return watchSync;
 }
 void watchRepositories();
+
+/** What follows a repository added, from the window or a phone. */
+async function afterRepositoryAdded(): Promise<void> {
+	await watchRepositories();
+}
+
+/** What follows a repository removed, from the window or a phone: what watches and remembers it lets go. */
+async function afterRepositoryRemoved(path: string): Promise<void> {
+	fetcher.remove(path);
+	reviewsSeen.remove(path);
+	slackBots.forget(path);
+	await watchRepositories();
+}
+
+/** Forget a repository for the window, or for a phone, which brings `whyNot`. Nothing in the repository or its folder changes. */
+async function removeListedRepository(path: string, whyNot?: WhyNot): Promise<RemoveRepositoryResult> {
+	const result = await repositories.remove(path, whyNot);
+	if (result.outcome === "removed") await afterRepositoryRemoved(path);
+	// Also after a failure, as the window always did: what is watched is read from the list again.
+	else await watchRepositories();
+	return result;
+}
 
 const done = createDone({ timber: () => timber.current(), findRepository: path => repositories.find(path) });
 // Staging, unstaging, and committing run in the repository's turn, and the window reads the repository again (see ./git-writes.ts).
@@ -1061,17 +1086,15 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listRepositories: () => listMarkedRepositories(),
 			addRepository: async () => {
 				const result = await repositories.add();
-				if (result.outcome === "added") await watchRepositories();
+				if (result.outcome === "added") await afterRepositoryAdded();
 				return result;
 			},
-			removeRepository: async ([path]) => {
-				const result = await repositories.remove(path);
-				if (result.outcome === "removed") {
-					fetcher.remove(path);
-					reviewsSeen.remove(path);
-					slackBots.forget(path);
-				}
-				await watchRepositories();
+			removeRepository: ([path]) => removeListedRepository(path),
+			// Issue 914: the same confined calls a phone makes, which the window needs no permission for.
+			listHostFolders: ([request]) => hostFolders.list(request),
+			addRepositoryFolder: async ([{ folder }]) => {
+				const result = await addConfinedFolder(hostFolders, repositories, folder);
+				if (result.outcome === "added") await afterRepositoryAdded();
 				return result;
 			},
 			reorderRepositories: ([order]) => repositories.reorder(order),
@@ -1588,6 +1611,16 @@ function startPhoneBridgeNow(): void {
 			readIssueDetails: request => issueDetails.read(request),
 			fetchStatuses: async () => fetcher.statuses(),
 			fetchNow: repository => fetcher.fetchNow(repository),
+			// Issue 914: the permission is read again at each write, and the folders, the add, and the removal are the window's own.
+			mayChangeRepositories: () => phonePairing.permissions().repositories,
+			listHostFolders: request => hostFolders.list(request),
+			unsavedOnDesktop: () => unsavedFiles,
+			addRepositoryFolder: async ({ folder }, whyNot) => {
+				const result = await addConfinedFolder(hostFolders, repositories, folder, whyNot);
+				if (result.outcome === "added") await afterRepositoryAdded();
+				return result;
+			},
+			removeRepository: (path, whyNot) => removeListedRepository(path, whyNot),
 		}),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {

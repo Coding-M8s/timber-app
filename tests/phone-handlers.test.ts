@@ -102,6 +102,11 @@ describe("the phone's handlers", () => {
 		reorderWorktrees: async (...args) => (placesAsked.push(["worktrees", ...args]), { outcome: "saved" }),
 		placeRepository: async (...args) => (placesAsked.push(["place", ...args]), { outcome: "overridden" }),
 		moveRepositoryGroup: async (...args) => (placesAsked.push(["group", ...args]), { outcome: "too-deep" }),
+		mayChangeRepositories: () => false,
+		unsavedOnDesktop: () => 0,
+		listHostFolders: async () => ({ outcome: "failed", message: "not used" }),
+		addRepositoryFolder: async () => ({ outcome: "failed", message: "not used" }),
+		removeRepository: async () => ({ outcome: "failed", message: "not used" }),
 	};
 	const handlers = phoneHandlers(sources);
 

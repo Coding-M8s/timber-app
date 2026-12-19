@@ -12,7 +12,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup"> = {
+export const otherReads: Pick<PhoneHandlers, "listHostFolders" | "addRepositoryFolder" | "removeRepository" | "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readChangedFile" | "readTerminal" | "writeTerminal" | "readPullSetting" | "readShowIgnoredFiles" | "readFileStamp" | "listWorktreeFolder" | "listWorktreeFiles" | "readWorktreeFile" | "readImageFile" | "searchWorktreeText" | "listChops" | "readChopOptions" | "runChop" | "stageFiles" | "unstageFiles" | "commitStaged" | "resolveConflict" | "finishOperation" | "runSyncAction" | "listStartableAgents" | "listSessionStarts" | "readSetupWait" | "listWorkflows" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "setHeaderColor" | "setHeaderColor" | "openTerminal" | "closeTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "readPullRequestComments" | "readIssue" | "readIssueDetails" | "fetchStatuses" | "fetchNow" | "readIssueTrackers" | "listIssues" | "searchIssues" | "readMoveSupport" | "readIssueStatuses" | "updateIssue" | "listBranches" | "openWorktree" | "reorderRepositories" | "reorderWorktrees" | "placeRepository" | "moveRepositoryGroup"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -69,6 +69,9 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	reorderWorktrees: async () => ({ outcome: "failed", message: "not used" }),
 	placeRepository: async () => ({ outcome: "failed", message: "not used" }),
 	moveRepositoryGroup: async () => ({ outcome: "failed", message: "not used" }),
+	listHostFolders: async () => ({ outcome: "failed", message: "not used" }),
+	addRepositoryFolder: async () => ({ outcome: "failed", message: "not used" }),
+	removeRepository: async () => ({ outcome: "failed", message: "not used" }),
 };
 
 /** A stand-in for the window's Changes reads, for a test that never opens the Changes tab. */
@@ -93,7 +96,7 @@ export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open" | "cl
 
 /**
  * Stand-ins for the window's Pull, Push, Pull setting, new worktree, rebase, pull request, head subject, tag,
- * startable agents, setup wait, pull requests, groups, fetching, and the file browser (Show ignored files, files, folders, the file list, and the text search), for a test that never uses them.
+ * startable agents, setup wait, pull requests, groups, fetching, adding and removing repositories, and the file browser (Show ignored files, files, folders, the file list, and the text search), for a test that never uses them.
  */
 export const noSyncSources = {
 	readShowIgnoredFiles: async () => false,
@@ -136,4 +139,10 @@ export const noSyncSources = {
 	reorderWorktrees: async (_repository: string, _order: string[]) => ({ outcome: "failed" as const, message: "not used" }),
 	placeRepository: async (_path: string, _group: string | null, _order?: string[]) => ({ outcome: "failed" as const, message: "not used" }),
 	moveRepositoryGroup: async (_id: string, _parent: string | null, _before: string | null) => ({ outcome: "failed" as const, message: "not used" }),
+	// Issue 914: phones may not, and nothing else is used.
+	mayChangeRepositories: () => false,
+	unsavedOnDesktop: () => 0,
+	listHostFolders: otherReads.listHostFolders,
+	addRepositoryFolder: otherReads.addRepositoryFolder,
+	removeRepository: otherReads.removeRepository,
 };

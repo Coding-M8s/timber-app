@@ -152,6 +152,7 @@ export interface PhonePairing {
 	setNotifyBell(notify: boolean): void;
 	/** What paired phones may do beyond the rest (issue 817). Each is off until chosen. */
 	permissions(): PhonePermissions;
+	/** Throws when phone.json cannot be written. One that was being turned on is then off again; one that was being turned off stays off. */
 	setPermission(permission: PhonePermission, enabled: boolean): void;
 	/** The desktop's VAPID keys, made and saved the first time they are asked for. */
 	vapidKeys(): VapidKeys;
@@ -331,6 +332,8 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	let misses = 0;
 	/** The unused handover codes, oldest first. */
 	let handovers: Handover[] = [];
+	/** Whether the last change of a permission reached the file. */
+	let permissionsSaved = true;
 
 	function save(): void {
 		if (problem !== null) return;
@@ -514,9 +517,19 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		},
 		permissions: () => allowedOf(data.permissions),
 		setPermission(permission, enabled) {
-			if ((data.permissions?.[permission] === true) === enabled) return;
-			data.permissions = { ...data.permissions, [permission]: enabled };
-			save();
+			const before = data.permissions ?? {};
+			// One turned off that did not reach the file is saved again when it is asked again, and not taken as done.
+			if (permissionsSaved && (before[permission] === true) === enabled) return;
+			data.permissions = { ...before, [permission]: enabled };
+			permissionsSaved = false;
+			try {
+				save();
+				permissionsSaved = true;
+			} catch (error) {
+				// What did not reach the file must not stay on in memory. Off holds until the app ends, saved or not.
+				if (enabled) data.permissions = before;
+				throw error;
+			}
 		},
 		vapidKeys() {
 			if (data.vapid == null) {
