@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
+import { createEventHub } from "../src/bun/event-hub";
 import { createFileChanges } from "../src/bun/file-changes";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { phoneHandlers } from "../src/bun/phone-handlers";
@@ -12,14 +13,13 @@ import { type RefreshPolicy, createRefreshPolicy } from "../src/bun/refresh-poli
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { type SettingsHolder, createSettingsHolder } from "../src/bun/settings";
-import { createSidebarChanges } from "../src/bun/sidebar-changes";
 import { type SidebarTagStore, createSidebarTags } from "../src/bun/sidebar-tags";
 import { type WorktreeEdits, createWorktreeEdits } from "../src/bun/worktree-edits";
 import { createWatching } from "../src/bun/watching";
 import type { Attention } from "../src/shared/attention";
 import { defaultPreferences } from "../src/shared/preferences";
 import { serializeSettings } from "../src/shared/settings";
-import type { SidebarState } from "../src/shared/sidebar-state";
+import { type SidebarState, sameSidebarState, sidebarStateOf } from "../src/shared/sidebar-state";
 import type { WatchedWorktree } from "../src/shared/phone/watch-params";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { noSyncSources, noTerminals } from "./support/phone";
@@ -102,12 +102,17 @@ beforeAll(async () => {
 		stop: () => real.stop(),
 		keepRepositories: repositories => real.keepRepositories(repositories),
 	};
-	// As src/bun/index.ts: what the sidebar draws, told to the window and the phones after a save that changed it.
-	settings.onSaved(createSidebarChanges({
-		overridden: () => false,
-		tellWindow: state => void seen.windowStates.push(state),
-		tellPhones: state => bridge?.send("sidebarChanged", state),
-	}));
+	// As src/bun/index.ts: what the sidebar draws, told to the window and the phones through the event hub after a save that changed it.
+	const events = createEventHub({
+		window: (name, wire) => {
+			if (name === "sidebarChanged") seen.windowStates.push(wire as SidebarState);
+		},
+		phones: (name, data) => bridge?.send(name, data),
+	});
+	settings.onSaved((before, after) => {
+		const state = sidebarStateOf(after);
+		if (!sameSidebarState(sidebarStateOf(before), state)) events.tell("sidebarChanged", state);
+	});
 	handlers = phoneHandlers({
 		listRepositories: () => {
 			seen.listReads += 1;

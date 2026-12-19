@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Engine } from "../src/shared/engine";
-import type { EngineEventName, EngineEventSubscriptions, PhoneEngineEventName } from "../src/shared/engine-events";
-import type { PhoneBroadcast } from "../src/shared/phone/methods";
+import type { EngineEventName, EngineEventSubscriptionName, EngineEventSubscriptions, EngineEventWire, PhoneEngineEventName } from "../src/shared/engine-events";
+import type { PhoneBroadcast, PhoneEngineListener, PhoneEvents } from "../src/shared/phone/methods";
 import type { AppRPC, BunHandlers, EngineRequestName, WireArguments } from "../src/shared/rpc";
 import { engineRequests, type OwnParts, REQUEST_TIME_LIMITS, type SendRequest, withoutTrailingUndefined } from "../src/mainview/engine/desktop-requests";
 import { createMockEngine } from "../src/mainview/engine/mock";
@@ -27,6 +27,8 @@ const windowHearsEveryEvent: Same<keyof AppRPC["webview"]["messages"], EngineEve
 const eventsKeepTheirWire: Same<AppRPC["webview"]["messages"]["repositoryChanged"], { path: string }> = true;
 // Every phone event of the map is one the bridge broadcasts to phones, and every broadcast the window hears too is in the map for phones.
 const phoneAudienceMatchesTheBroadcasts: Same<PhoneEngineEventName, Extract<PhoneBroadcast, EngineEventName>> = true;
+const phoneEventsKeepMapWires: Same<Pick<PhoneEvents, PhoneEngineEventName>, { [Name in PhoneEngineEventName]: EngineEventWire<Name> }> = true;
+const phoneEngineListenersMatchTheMap: Same<PhoneEngineListener, EngineEventSubscriptionName<PhoneEngineEventName | "terminalOutput">> = true;
 const requestsTakeTheArguments: Same<AppRPC["bun"]["requests"]["reorderWorktrees"]["params"], [repository: string, order: string[]]> = true;
 const statusSeenIsAMessageTheEngineSends: Same<AppRPC["bun"]["messages"]["statusSeen"], Parameters<Engine["statusSeen"]>[0]> = true;
 const handlersTakeNullForALeftOutArgument: Same<WireArguments<[name: string, repository?: string]>, [name: string, repository?: string | null]> = true;
@@ -37,7 +39,7 @@ describe("the bridge's types", () => {
 	});
 
 	test("derive every event from the EngineEvents map", () => {
-		expect([windowHearsEveryEvent, eventsKeepTheirWire, phoneAudienceMatchesTheBroadcasts]).toEqual([true, true, true]);
+		expect([windowHearsEveryEvent, eventsKeepTheirWire, phoneAudienceMatchesTheBroadcasts, phoneEventsKeepMapWires, phoneEngineListenersMatchTheMap]).toEqual([true, true, true, true, true]);
 	});
 });
 
