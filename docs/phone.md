@@ -299,10 +299,12 @@ A paired phone chooses the push endpoint, so it can make the desktop send an
 opaque, encrypted POST to any https host (no redirects are followed). A paired
 phone is already trusted with terminals.
 
-A paired phone can pair one more: the code for its home-screen app (issue
-860) makes a new row in Paired phones. Revoking the first phone voids its
-unused codes and leaves an app already paired, so a lost phone with both is
-two rows to revoke.
+A phone paired by the desktop's code can add home-screen apps: the code for
+each app (issue 860) makes a new row in Paired phones, which says which phone
+added it. An app added that way cannot add more. Revoking the first phone
+voids its unused codes and leaves an app already paired, so a lost phone with
+both is two rows to revoke (see
+[An app added from a paired page](#an-app-added-from-a-paired-page-issue-860)).
 
 ## What issue 449 did
 
@@ -2050,7 +2052,14 @@ paired." until Close is pressed.
   address shows Confirm first. The icon keeps this address for good, so a
   paired app finds the spent code there each time, drops it, and connects.
 - **Its own row.** It shows as "iPhone app" or "iPad app" in Paired phones,
-  beside "iPhone" or "iPad" for the browser. Revoking one leaves the other.
+  beside "iPhone" or "iPad" for the browser, with "added from" and the name of
+  the phone that added it. Revoking one leaves the other.
+- **Who can add an app.** A paired browser tab, paired by the desktop's code,
+  can add apps. An app cannot add more: the desktop refuses `newAppCode` from
+  a phone a handover code made, and an app on the home screen never asks for
+  one. The desktop keeps which phone added each app in `phone.json`. Revoking
+  the phone does not revoke the apps already added from it, so revoke their
+  rows too.
 - **The code** works once and for 10 minutes, lives in memory only, and is
   void once the phone that asked for it is revoked or Timber restarts. A phone
   has at most four unused ones. It does not touch the QR code on offer.

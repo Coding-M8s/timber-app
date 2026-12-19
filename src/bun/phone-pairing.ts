@@ -41,6 +41,14 @@ interface StoredDevice {
 	lastSeen: number | null;
 	/** The phone's web push subscription (issue 460). Absent in a file from before it. */
 	push?: PushSubscriptionData | null;
+	/** The paired phone whose handover code made this one, a home-screen app (issue 860), by its id and its name then. Absent for a phone paired by the desktop's offer, and in a file from before it. */
+	from?: DeviceOrigin;
+}
+
+/** Which paired phone a home-screen app was added from (issue 860). */
+export interface DeviceOrigin {
+	id: string;
+	name: string;
 }
 
 interface StoredRevoked {
@@ -73,6 +81,8 @@ export interface PhoneDevice {
 	phoneKey: Uint8Array;
 	pairedAt: number;
 	lastSeen: number | null;
+	/** The phone it was added from by a handover code, or null when it paired by the desktop's offer. */
+	from: DeviceOrigin | null;
 }
 
 /** Wrong tries that void the short code of one offer. The QR token still works until the offer ends. */
@@ -89,6 +99,8 @@ interface Handover extends Pick<AppCode, "deviceId" | "token"> {
 	expiresAt: number;
 	/** The paired phone that asked for it. Revoking that phone voids it. */
 	from: string;
+	/** That phone's name when it asked, kept with the app it makes. */
+	fromName: string;
 }
 
 /** The pairing offer in memory. */
@@ -207,6 +219,22 @@ function storedDevice(each: unknown): StoredDevice | null {
 	return push === null ? { id, name, phoneKey, tokenHash, pairedAt, lastSeen } : { id, name, phoneKey, tokenHash, pairedAt, lastSeen, push };
 }
 
+/** A stored device, with the phone it was added from when it has one. Null when either is malformed. */
+function storedDeviceWithOrigin(each: unknown): StoredDevice | null {
+	const device = storedDevice(each);
+	if (device === null) return null;
+	const from = storedOrigin((each as Record<string, unknown>).from);
+	if (from === undefined) return null;
+	return from === null ? device : { ...device, from };
+}
+
+/** A stored origin (issue 860), null when there is none, as in a file from before it, or undefined when it is malformed. */
+function storedOrigin(value: unknown): DeviceOrigin | null | undefined {
+	if (value === undefined) return null;
+	const { id, name } = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+	return typeof id === "string" && typeof name === "string" ? { id, name } : undefined;
+}
+
 /** A stored subscription, null when there is none, or undefined when it is malformed. */
 function storedPush(value: unknown): PushSubscriptionData | null | undefined {
 	if (value === undefined || value === null) return null;
@@ -275,7 +303,7 @@ function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; 
 	const { v, enabled, secretKey, devices, revoked } = value;
 	if (v !== 1 || typeof enabled !== "boolean" || !Array.isArray(devices) || !Array.isArray(revoked)) return bad;
 	if (secretKey !== null && !isKey(secretKey)) return bad;
-	const kept = readAll(devices as unknown[], storedDevice);
+	const kept = readAll(devices as unknown[], storedDeviceWithOrigin);
 	const removed = readAll(revoked as unknown[], storedRevoked);
 	if (kept === null || removed === null) return bad;
 	const { notify, notifyDone, notifyBell } = value;
@@ -339,7 +367,7 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	}
 
 	const toDevice = (stored: StoredDevice): PhoneDevice => ({
-		id: stored.id, name: stored.name, phoneKey: fromB64(stored.phoneKey)!, pairedAt: stored.pairedAt, lastSeen: stored.lastSeen,
+		id: stored.id, name: stored.name, phoneKey: fromB64(stored.phoneKey)!, pairedAt: stored.pairedAt, lastSeen: stored.lastSeen, from: stored.from ?? null,
 	});
 
 	function usableOffer(deviceId: string): PendingOffer | null {
@@ -406,8 +434,10 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		},
 		offerFor: usableOffer,
 		newHandover(from) {
-			if (!data.devices.some(each => each.id === from)) return null;
-			const made: Handover = { from, deviceId: b64url(nacl.randomBytes(12)), token: b64url(nacl.randomBytes(32)), expiresAt: now() + OFFER_LIFE_MS };
+			const asking = data.devices.find(each => each.id === from);
+			// A home-screen app made by a handover adds no more (issue 860): only a phone paired by the desktop's offer does.
+			if (asking === undefined || asking.from !== undefined) return null;
+			const made: Handover = { from, fromName: asking.name, deviceId: b64url(nacl.randomBytes(12)), token: b64url(nacl.randomBytes(32)), expiresAt: now() + OFFER_LIFE_MS };
 			const own = handovers.filter(each => each.from === from && now() < each.expiresAt);
 			const dropped = own.slice(0, Math.max(0, own.length - MAX_HANDOVERS + 1));
 			handovers = [...handovers.filter(each => now() < each.expiresAt && !dropped.includes(each)), made];
@@ -429,7 +459,10 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		acceptOffer(deviceId, phoneKey, name, token) {
 			const spend = spender(deviceId, token);
 			if (spend === null) return null;
-			const stored: StoredDevice = { id: deviceId, name, phoneKey: b64(phoneKey), tokenHash: sha256(token).toString("hex"), pairedAt: now(), lastSeen: now() };
+			// The token matched, so a handover for this id is the code it used: the app keeps which phone added it.
+			const handover = usableHandover(deviceId);
+			const made: StoredDevice = { id: deviceId, name, phoneKey: b64(phoneKey), tokenHash: sha256(token).toString("hex"), pairedAt: now(), lastSeen: now() };
+			const stored: StoredDevice = handover === null ? made : { ...made, from: { id: handover.from, name: handover.fromName } };
 			const { devices, revoked } = data;
 			data.devices = [...devices.filter(each => each.id !== deviceId), stored];
 			data.revoked = revoked.filter(each => each.id !== deviceId);
@@ -459,7 +492,8 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			save();
 			return true;
 		},
-		list: () => data.devices.map(stored => ({ id: stored.id, name: stored.name, lastSeen: stored.lastSeen, push: stored.push != null })),
+		// Only an app added from another phone says so, so the rows of the others stay as they were.
+		list: () => data.devices.map(stored => ({ id: stored.id, name: stored.name, lastSeen: stored.lastSeen, push: stored.push != null, ...(stored.from === undefined ? {} : { addedFrom: stored.from.name }) })),
 		notify: () => data.notify === true,
 		setNotify(notify) {
 			if (data.notify === notify) return;

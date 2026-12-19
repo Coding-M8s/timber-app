@@ -2554,6 +2554,21 @@ describe("the home-screen app's handover (issue 860)", () => {
 		started.bridge.newOffer();
 		expect(await (await fetch(`${started.origin}/offer`)).text()).not.toContain(code.deviceId);
 	});
+
+	test("an app the code made is refused a code of its own, while the tab paired by the desktop's code still gets one", async () => {
+		const { started, held, browser, app } = await handedOver();
+		const opened = await connect(started.socketUrl, app, { name: "iPhone app" });
+		expect(await opened.ask("newAppCode")).toMatchObject({ error: expect.stringContaining("newAppCode is not allowed from a home-screen app") });
+		expect(started.pairing.list().map(phone => [phone.name, phone.addedFrom])).toEqual([["iPhone", undefined], ["iPhone app", "iPhone"]]);
+		expect(await browser.ask("newAppCode")).toMatchObject({ result: { deviceId: expect.any(String), token: expect.any(String) } });
+		expect(started.pairing.device(app.deviceId)?.from).toEqual({ id: held.deviceId, name: "iPhone" });
+	});
+
+	test("a phone removed behind the bridge's back is refused a code, and none is made", async () => {
+		const { started, held, browser } = await handedOver();
+		started.pairing.revoke(held.deviceId);
+		expect(await browser.ask("newAppCode")).toMatchObject({ error: "This phone is not connected. Connect again." });
+	});
 });
 
 describe("the log of refusals (issue 860)", () => {

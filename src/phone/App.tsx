@@ -285,11 +285,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 	}, [platform]);
 
 	const connect: Connect = useCallback(async (saved, pairing) => {
-		// A desktop wins over the demo.
-		leaveDemo(phone);
-		phone.setupWaits.dropAll();
-		// Another desktop may hold another repository at the same path.
-		if (pairing !== null) phone.issueBoards.current.clear();
+		leaveForDesktop(phone, pairing);
 		engine.current?.close();
 		const next = createSocketEngine({
 			origin: saved.origin,
@@ -301,8 +297,8 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 			onSeen: session => void closeNotice(platform.push, session),
 		});
 		engine.current = next;
-		// A home-screen app pairs by its own code with no Confirm screen, so what is pending counts as a pairing too.
-		watchConnection(phone, platform, next, pairing !== null || isPending(platform, saved));
+		// Pair on Confirm keeps the desktop as pending, and so does a home-screen app that pairs by its own code with no Confirm screen.
+		watchConnection(phone, platform, next, isPending(platform, saved));
 		next.onTerminalChanged(change => {
 			if (engine.current === next) phone.setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, change) }));
 		});
@@ -339,6 +335,14 @@ function useConnectionState(platform: PhonePlatform) {
 		return () => document.removeEventListener("visibilitychange", changed);
 	}, []);
 	return { connection, setConnection, log, cameBack };
+}
+
+/** A desktop wins over the demo, and the issues boards start afresh for a desktop being paired. */
+function leaveForDesktop(phone: PhoneState, pairing: Offered | null) {
+	leaveDemo(phone);
+	phone.setupWaits.dropAll();
+	// Another desktop may hold another repository at the same path.
+	if (pairing !== null) phone.issueBoards.current.clear();
 }
 
 /** Keeps what just paired. Safari has read this page's manifest by then, so a tab loads once more for the one that pairs the app. */

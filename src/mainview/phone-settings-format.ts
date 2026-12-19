@@ -15,9 +15,10 @@ export function describeLastSeen(lastSeen: number | null, now: number): string {
 	return new Date(lastSeen).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
 
-/** The text after a phone's name: " · connected now" or " · last seen 5 minutes ago". */
-export function describePhoneState(phone: { connected: boolean; lastSeen: number | null }, now: number): string {
-	return phone.connected ? "connected now" : `last seen ${describeLastSeen(phone.lastSeen, now)}`;
+/** The text after a phone's name: " · connected now" or " · last seen 5 minutes ago", and which phone added it when it is a home-screen app (issue 860). */
+export function describePhoneState(phone: { connected: boolean; lastSeen: number | null; addedFrom?: string | null }, now: number): string {
+	const state = phone.connected ? "connected now" : `last seen ${describeLastSeen(phone.lastSeen, now)}`;
+	return phone.addedFrom == null ? state : `added from ${phone.addedFrom} · ${state}`;
 }
 
 /** The QR code of a link as one SVG path of black squares on a grid with a quiet zone of 4 modules, plus the grid's size. */

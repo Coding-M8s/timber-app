@@ -63,4 +63,6 @@ export interface PairedPhone {
 	lastSeen: number | null;
 	/** Whether the desktop holds a push subscription for it. */
 	push: boolean;
+	/** The name of the phone it was added from as a home-screen app (issue 860). Absent, or null, when it paired by the desktop's code. */
+	addedFrom?: string | null;
 }
