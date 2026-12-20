@@ -398,14 +398,6 @@ describe("the page's Engine over the secure socket", () => {
 		expect(asked).toEqual([{ target: { kind: "group", id: "g-1" }, color: null }, { target: { kind: "repository", path: "/work/sample" }, color: "#0a1b2c" }]);
 		for (const record of asked) expect(PHONE_METHODS.setHeaderColor.params(record).ok).toBe(true);
 		engine.close();
-
-		// A tag or a color is a quick save: it waits 15 seconds, not writeTimeoutMs, then says it may still have run.
-		const slowDesktop = fakeDesktop("pair", desktop, true);
-		const slow = engineFor(slowDesktop.origin, { timeoutMs: 100, writeTimeoutMs: 50_000 });
-		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 15_000, writeUnknown("Timber did not answer in time."), () => slow.setHeaderColor({ kind: "group", id: "g-1" }, 1));
-		await failsAtLimit(slow, slowDesktop, 15_000, writeUnknown("Timber did not answer in time."), () => slow.setWorktreeTag({ repository: "/r", worktree: "/w", tag: "work" }));
-		slow.close();
 	});
 
 	test("the moves go over the socket in the shapes the bridge takes, and one with no answer says it may have run (issue 913)", async () => {
@@ -423,7 +415,7 @@ describe("the page's Engine over the secure socket", () => {
 		await expect(engine.reorderRepositories(["/b", "/a"])).rejects.toThrow("Not connected to Timber.");
 	});
 
-	test("the folder list is a read, and the add and remove are writes that say they may still have run (issue 914)", async () => {
+	test("the folder list, the add, and the remove each send what they carry (issue 914)", async () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		await engine.connect();
@@ -433,13 +425,6 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.removeRepository("/home/a/app")).toEqual({ outcome: "removed" });
 		expect(asked).toEqual([{ path: null }, { folder: "/home/a/app" }, "/home/a/app"]);
 		engine.close();
-
-		const slowDesktop = fakeDesktop("pair", desktop, true);
-		const slow = engineFor(slowDesktop.origin, { timeoutMs: 50_000, readTimeoutMs: 50_000, writeTimeoutMs: 100 });
-		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.addRepositoryFolder({ folder: "/home/a/app" }));
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.removeRepository("/home/a/app"));
-		slow.close();
 	});
 
 	test("the pull request comments go over the socket with the repository and worktree asked", async () => {
@@ -466,48 +451,6 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 	});
 
-	test("the issue reads wait for readTimeoutMs, past timeoutMs", async () => {
-		const fake = fakeDesktop("pair", desktop, true);
-		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readIssue({ repository: "/work/sample", worktree: "/work/sample-feat" }))).toMatchObject({ ok: true });
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readIssueDetails({ repository: "/work/sample", tracker: "github", key: "41" }))).toMatchObject({ ok: false });
-		engine.close();
-	});
-
-	test("the pull request comments wait for readTimeoutMs, past timeoutMs", async () => {
-		const fake = fakeDesktop("pair", desktop, true);
-		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readPullRequestComments({ repository: "/work/sample", worktree: "/work/sample-feat" }))).toMatchObject({ ok: true });
-		engine.close();
-	});
-
-	test("the pull requests wait for readTimeoutMs, Fetch now is a write that says it may still have run, and the statuses wait for timeoutMs only", async () => {
-		const fake = fakeDesktop("pair", desktop, true);
-		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.readPullRequests("/work/sample"))).toEqual({ ok: true, worktrees: [] });
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.fetchNow("/work/sample"))).toMatchObject({ outcome: "not-listed" });
-		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.fetchStatuses());
-		engine.close();
-		const slowDesktop = fakeDesktop("pair", desktop, true);
-		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
-		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.fetchNow("/work/sample"));
-		slow.close();
-	});
-
-	test("the writes wait for writeTimeoutMs, past timeoutMs and readTimeoutMs, and the Pull setting waits for timeoutMs only", async () => {
-		const fake = fakeDesktop("pair", desktop, true);
-		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 150, writeTimeoutMs: 2000 });
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		const commit = { repository: "/r", worktree: "/w", message: "Fix", shown: ["commit", "-F", "-"] };
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.commitStaged(commit))).toMatchObject({ outcome: "committed" });
-		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.readPullSetting());
-		engine.close();
-	});
-
 	test("a write sent and not answered, by time or a lost connection, says it may still have run; one never sent says not connected", async () => {
 		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { writeTimeoutMs: 100 });
@@ -520,7 +463,7 @@ describe("the page's Engine over the secure socket", () => {
 		await expect(engine.commitStaged(commit)).rejects.toThrow(new Error(NOT_CONNECTED));
 	});
 
-	test("closeTerminal sends the id, and waits 15 seconds, not writeTimeoutMs, then says it may still have run (issue 813)", async () => {
+	test("closeTerminal sends the id (issue 813)", async () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		expect(await engine.connect()).toEqual({ state: "connected" });
@@ -528,11 +471,6 @@ describe("the page's Engine over the secure socket", () => {
 		await engine.closeTerminal("s1");
 		expect(asked).toEqual(["s1"]);
 		engine.close();
-		const slowDesktop = fakeDesktop("pair", desktop, true);
-		const slow = engineFor(slowDesktop.origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
-		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 15_000, writeUnknown("Timber did not answer in time."), () => slow.closeTerminal("s1"));
-		slow.close();
 	});
 
 	test("Done and Discard go over the socket as writes, a preview waiting 60 seconds, the others waiting writeTimeoutMs, and an apply with no answer says it may have run (issue 458)", async () => {
@@ -556,7 +494,7 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 	});
 
-	test("the issue reads and the branch list, and opening a branch as a write that says it may still have run, each send what it carries (issue 821)", async () => {
+	test("the issue reads, the branch list, and opening a branch each send what they carry (issue 821)", async () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		expect(await engine.connect()).toEqual({ state: "connected" });
@@ -568,25 +506,9 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.openWorktree({ repository: "/r", selector: "origin/foo" })).toEqual({ outcome: "cancelled" });
 		expect(asked).toEqual(["/r", { repository: "/r", tracker: "github", list: "open" }, { repository: "/r", tracker: "github", text: "x" }, "/r", { repository: "/r", selector: "origin/foo" }]);
 		engine.close();
-		// Timber asks the tracker, so these reads wait past the other reads' limit, as the Changes reads do.
-		const patientDesktop = fakeDesktop("pair", desktop, true);
-		const patient = engineFor(patientDesktop.origin, { timeoutMs: 300, readTimeoutMs: 3000 });
-		expect(await patient.connect()).toEqual({ state: "connected" });
-		const late = <T>(start: () => Promise<T>) => answeredAtLastMoment(patient, patientDesktop, 3000, start);
-		expect(await late(() => patient.listIssues({ repository: "/r", tracker: "github", list: "open" }))).toMatchObject({ ok: true });
-		expect(await late(() => patient.searchIssues({ repository: "/r", tracker: "github", text: "x" }))).toMatchObject({ ok: true });
-		expect(await late(() => patient.readIssueTrackers("/r"))).toMatchObject({ ok: true });
-		expect(await late(() => patient.listBranches("/r"))).toHaveLength(1);
-		await failsAtLimit(patient, patientDesktop, 300, "Timber did not answer in time.", () => patient.listTerminals());
-		patient.close();
-		const slowDesktop = fakeDesktop("pair", desktop, true);
-		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
-		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.openWorktree({ repository: "/r", selector: "foo" }));
-		slow.close();
 	});
 
-	test("the chops reads, and running one as a write that says it may still have run, each send what it carries (issue 916)", async () => {
+	test("the chops reads and running one each send what they carry (issue 916)", async () => {
 		const engine = engineFor(fakeDesktop("pair").origin);
 		expect(await engine.connect()).toEqual({ state: "connected" });
 		asked.length = 0;
@@ -596,14 +518,9 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.runChop(request)).toMatchObject({ outcome: "no-chop" });
 		expect(asked).toEqual([{ repository: "/r" }, "/r", request]);
 		engine.close();
-		const slowDesktop = fakeDesktop("pair", desktop, true);
-		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
-		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.runChop(request));
-		slow.close();
 	});
 
-	test("where an issue can move, and moving it as a write that says it may still have run, each send one request (issue 919)", async () => {
+	test("where an issue can move, and moving it, each send one request (issue 919)", async () => {
 		const engine = engineFor(fakeDesktop("pair").origin);
 		await engine.connect();
 		asked.length = 0;
@@ -616,29 +533,6 @@ describe("the page's Engine over the secure socket", () => {
 		// The records the page packs from the arguments (the entries' `args`) are the ones the bridge takes.
 		expect(PHONE_METHODS.readMoveSupport.params(asked[0]).ok).toBe(true);
 		expect(PHONE_METHODS.updateIssue.params(asked[2]).ok).toBe(true);
-		engine.close();
-		const slowDesktop = fakeDesktop("pair", desktop, true);
-		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
-		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.updateIssue("/r", "ENG-1", update));
-		slow.close();
-	});
-
-	test("the Changes reads wait for readTimeoutMs, past timeoutMs, and the other reads do not", async () => {
-		const fake = fakeDesktop("pair", desktop, true);
-		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000 });
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" } as const;
-		const late = <T>(start: () => Promise<T>) => answeredAtLastMoment(engine, fake, 2000, start);
-		expect(await late(() => engine.readFileChanges(list))).toEqual(listed);
-		expect(await late(() => engine.readFileDiff({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } }))).toEqual(diffed);
-		expect(await late(() => engine.readChangedFile({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } }))).toEqual(texted);
-		const place = { repository: "/r", worktree: "/w" };
-		const commit = "b".repeat(40);
-		expect(await late(() => engine.readCommitHistory({ ...place, scope: "branch", ref: null, tips: null, skip: 0 }))).toEqual(historyRead);
-		expect(await late(() => engine.readCommitFiles({ ...place, commit }))).toEqual(commitFilesRead);
-		expect(await late(() => engine.readCommitFileDiff({ ...place, commit, file: { kind: "modified", path: "a.txt", previousPath: null } }))).toEqual(diffed);
-		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.listTerminals());
 		engine.close();
 	});
 

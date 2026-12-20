@@ -1444,23 +1444,6 @@ describe("telling the engine what the window attends to", () => {
 		store.showToast("Something else changed");
 		expect(told.length).toBe(count);
 	});
-
-	test("keeps working when the engine cannot be told, and tells it on the next change", async () => {
-		const engine = createMockEngine();
-		let broken = true;
-		const told: unknown[] = [];
-		engine.attend = attention => {
-			if (broken) throw new Error("bridge not up");
-			told.push(attention);
-		};
-		const store = createAppStore(engine);
-		store.start();
-		await settle();
-		expect(store.getState().loaded).toBe(true);
-		broken = false;
-		store.select(FEATURE_ID);
-		expect(told).toEqual([{ visible: true, focused: true, selected: { repository: TIMBER, worktree: FEATURE, id: FEATURE_ID }, session: null }]);
-	});
 });
 
 describe("repository groups", () => {

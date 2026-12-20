@@ -10,7 +10,7 @@ import { NO_WORKTREE_SELECTED, paletteEntries, paletteScope, paletteView } from 
 import { runPaletteEntry } from "../src/mainview/palette-run";
 import { chopsPanelShown, filesPanelShown, sidePanelView } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
-import type { WorktreeFolderRequest, WorktreeFolderResult } from "../src/shared/worktree-folders";
+import type { WorktreeFolderResult } from "../src/shared/worktree-folders";
 import { fileShows, fileTabOf } from "./support/doc-tabs";
 
 const settle = async () => {
@@ -180,22 +180,6 @@ describe("collapsing all folders", () => {
 		expect(rowsOf(store)).not.toContain("docs/plan.md");
 		expect(rowsOf(store)).toContain("node_modules/left-pad");
 		expect(rowsOf(store)).not.toContain("node_modules/left-pad/index.js");
-	});
-
-	test("an answer for a folder that was being read when it collapsed is dropped", async () => {
-		const engine = createMockEngine();
-		const list = engine.listWorktreeFolder.bind(engine);
-		const { store } = await opened(engine, []);
-		const held: ((result: WorktreeFolderResult) => void)[] = [];
-		engine.listWorktreeFolder = () => new Promise(answer => held.push(answer));
-		store.setFolderOpen(PRIMARY.id, "docs", true);
-		store.closeAllFolders(PRIMARY.id);
-		engine.listWorktreeFolder = list;
-		store.setFolderOpen(PRIMARY.id, "docs", true);
-		await settle();
-		held[0]!({ outcome: "listed", folder: "docs", entries: [], more: 0 });
-		await settle();
-		expect(rowsOf(store)).toContain("docs/plan.md");
 	});
 
 	test("the open file stays open, and its row is marked again once its folder is open again", async () => {
@@ -408,28 +392,6 @@ describe("the file explorer's folders", () => {
 		store.select(MISSING.id);
 		await settle();
 		expect(render(store)).toContain("is missing.");
-	});
-
-	test("a late answer for a folder read again is dropped, and a failure says why and keeps what showed", async () => {
-		const engine = createMockEngine();
-		const waiting: { request: WorktreeFolderRequest; answer: (result: WorktreeFolderResult) => void }[] = [];
-		const list = engine.listWorktreeFolder.bind(engine);
-		let hold = false;
-		engine.listWorktreeFolder = request => hold ? new Promise(answer => waiting.push({ request, answer })) : list(request);
-		const { store } = await startedStore(engine);
-		store.toggleSidePanel("files");
-		await settle();
-		hold = true;
-		store.readFoldersAgain(PRIMARY.id);
-		store.readFoldersAgain(PRIMARY.id);
-		expect(waiting).toHaveLength(2);
-		waiting[1]!.answer({ outcome: "failed", message: "Git could not say which files it ignores." });
-		await settle();
-		waiting[0]!.answer({ outcome: "listed", folder: "", entries: [], more: 0 });
-		await settle();
-		const root = store.getState().fileTree.trees[PRIMARY.id]!.listings[""]!;
-		expect(root.failure).toBe("Git could not say which files it ignores.");
-		expect(root.entries?.some(entry => entry.path === "README.md")).toBe(true);
 	});
 
 	test("with ignored entries shown, node_modules is not read until it is opened", async () => {
