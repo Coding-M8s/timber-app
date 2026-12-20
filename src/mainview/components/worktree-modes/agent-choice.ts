@@ -1,6 +1,6 @@
 import { type AgentSetting, agentCommand, describeAgentCommand, findAgent } from "../../../shared/agent";
 import { type AgentLocation, type AgentLookup, type MissingPick, type RepositoryPick, agentFound, agentMark, agentsLocated, defaultAgent, describeMissingPick, isFullPath, lookupOf, whyNoDefaultAgent } from "../../../shared/agent-lookup";
-import { type AgentSignIn, isSignedOut } from "../../../shared/agent-sign-in";
+import { type AgentSignIn, isSignedOut, signInOf, signInOffer } from "../../../shared/agent-sign-in";
 import { describeCommandLine } from "../../../shared/command-line";
 import type { ReportedWorktree } from "../../../shared/model";
 import { WORKTREE_PLACEHOLDER, describeTimberCommand } from "../../../shared/timber-result";
@@ -201,6 +201,20 @@ function blockedAgentHint(chosen: AgentSetting, lookup: AgentLookup | null): str
 	}
 	if (lookup?.state === "unusable") return `${chosen.name} cannot start: ${lookup.message}`;
 	return null;
+}
+
+/**
+ * The agent the Agent field offers Sign in for (issue 348): the one picked
+ * from Settings, when it can start, says it is signed out, and its login is
+ * known, with that login as one line. Null otherwise, and while a workflow's
+ * own agent starts.
+ */
+export function signInChoice(plan: AgentPlan, locations: readonly AgentLocation[] | null, signIns: readonly AgentSignIn[] | null): { agent: string; login: string } | null {
+	if (plan.source === "workflow" || plan.agent === null) return null;
+	const chosen = plan.agent;
+	if (blockedAgentHint(chosen, lookupOf(locations, chosen)) !== null || !isSignedOut(signIns, chosen)) return null;
+	const login = signInOffer(signInOf(signIns, chosen));
+	return login === null ? null : { agent: chosen.name, login };
 }
 
 /**

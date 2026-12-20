@@ -20,10 +20,11 @@ export type TerminalState =
 /**
  * What a session runs: the person's shell, a coding agent from Settings or
  * from a workflow, which starts the agent's command instead of the shell, a
- * Timber command such as `timber open --setup`, or the person's terminal
- * editor, which "Open in editor" starts.
+ * Timber command such as `timber open --setup`, the person's terminal
+ * editor, which "Open in editor" starts, a multiplexer from Settings, or an
+ * agent's own login, which Sign in starts (issue 348).
  */
-export const SESSION_KINDS = ["terminal", "agent", "timber", "editor", "multiplexer"] as const;
+export const SESSION_KINDS = ["terminal", "agent", "timber", "editor", "multiplexer", "sign-in"] as const;
 export type SessionKind = typeof SESSION_KINDS[number];
 
 /** One session in a pseudo terminal, in one worktree. A worktree can have several. */
@@ -268,6 +269,20 @@ export interface OpenTerminalRequest {
 	 */
 	workflowAgent?: { workflow: string; agent?: string; override?: true; prompt?: string; shown?: string | null };
 	/**
+	 * Sign in to the agent of this name in the saved Settings with its own
+	 * login (issue 348), instead of the shell, as a session of kind
+	 * "sign-in": exactly the executable found for the saved row, which must
+	 * be named as the agent's own, then the registry's login arguments
+	 * (`AgentDefinition.signIn.login`), with the row's config folder. Nothing
+	 * else of the row, and nothing of the request, is run. `shown` is the
+	 * command the person saw (`loginCommandLine`): nothing starts when the
+	 * row's login differs from it now. It is compared, never run. When the
+	 * login ends, the session stays ended; it is not saved at quit. Not
+	 * together with anything else that starts in place of the shell, a chop,
+	 * a review, `resume`, `restore`, or `name`.
+	 */
+	signIn?: { agent: string; shown: string };
+	/**
 	 * For an agent from Settings: the conversation to go back to, as saved
 	 * when the app last quit. Only a UUID is read. The main process resumes
 	 * it when the agent is one it can resume and the conversation is still
@@ -369,7 +384,7 @@ export const TERMINAL_UNSUPPORTED_REASON =
 /** The longest name a session can have, in characters. */
 export const SESSION_NAME_LIMIT = 40;
 
-const KIND_NAMES: Record<SessionKind, string> = { terminal: "Terminal", agent: "Agent", timber: "Timber", editor: "Editor", multiplexer: "Multiplexer" };
+const KIND_NAMES: Record<SessionKind, string> = { terminal: "Terminal", agent: "Agent", timber: "Timber", editor: "Editor", multiplexer: "Multiplexer", "sign-in": "Sign in" };
 
 /** The name of a session that runs a worktree's setup scripts. */
 export const WORKTREE_SETUP_SESSION_NAME = "Setup";

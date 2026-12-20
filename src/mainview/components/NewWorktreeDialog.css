@@ -37,3 +37,9 @@
 	font: inherit;
 	line-height: 1.45;
 }
+
+/* Sign in for the chosen agent that says it is signed out (issue 348), right under its note. */
+.agent-field-sign-in {
+	display: flex;
+	margin-top: -4px;
+}

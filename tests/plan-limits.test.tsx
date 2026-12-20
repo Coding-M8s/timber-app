@@ -403,7 +403,7 @@ describe("the switch in Settings, Agents", () => {
 		expect(model.canSave).toBe(true);
 		expect(model.agents).toEqual([CLAUDE, { ...CODEX, planLimits: false }]);
 		expect(agentsDraftModel(drafts, DEFAULT_AGENTS).canSave).toBe(false);
-		const signIns: AgentSignIn[] = [{ setting: CODEX, agent: "codex", shown: "codex login status", signIn: { state: "signed-in" } }];
+		const signIns: AgentSignIn[] = [{ setting: CODEX, agent: "codex", shown: "codex login status", signIn: { state: "signed-in" }, login: "codex login" }];
 		expect(agentSignInLine(model.agents[1]!, DEFAULT_AGENTS, located(CODEX), signIns)).not.toBeNull();
 	});
 

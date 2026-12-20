@@ -20,6 +20,8 @@ import { StatusHookDialog, StatusHookLine } from "./StatusHookParts";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "../../../shared/agent-skill";
 import { AgentReviewsGroup } from "./AgentReviewsGroup";
 import { AgentSkillGroup } from "./AgentSkillGroup";
+import { NO_SIGN_IN_PLACE, type SignInPlace, settingsSignInPlace } from "../../sign-in-format";
+import { SignInDialog } from "../SignInDialog";
 import { NameCommandFields, draftHandlers, useSavedDrafts } from "./AgentDraftRows";
 import { agentsSavable, firstFoundLabel, generatePick, shownGenerateOption } from "./agents-section-parts";
 
@@ -54,6 +56,12 @@ export interface AgentsSectionViewProps {
 	agentSkill?: { view: AgentSkillView | null; onRun: (action: AgentSkillAction) => Promise<AgentSkillResult> };
 	/** The multiplexers' names, which an agent's name must also differ from. */
 	multiplexerNames?: readonly string[];
+	/**
+	 * Sign in to a saved agent with its own login (issue 348): where the
+	 * session starts, or null when there is no worktree to start it in, and
+	 * what Run in the dialog does. No Sign in is offered when left out.
+	 */
+	signIn?: { place: SignInPlace | null; onRun: (agent: string, login: string, place: SignInPlace) => void };
 }
 
 /** The status of a row, only while it is as saved: a row being edited says nothing until it is saved and read again. */
@@ -76,8 +84,10 @@ interface HookDialogState {
 
 /** The Agents section as drawn from its data, so it can be tested without a window. */
 export function AgentsSectionView(props: AgentsSectionViewProps) {
-	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys, agentSkill, multiplexerNames } = props;
+	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys, agentSkill, multiplexerNames, signIn } = props;
 	const { dialog, setDialog, dialogView, closeDialog, confirmHook } = useHookDialog(hooks, onHook);
+	// The agent whose Sign in dialog shows, and the login it shows.
+	const [signingIn, setSigningIn] = useState<{ agent: string; login: string } | null>(null);
 	const hintId = useId();
 	const idPrefix = useId();
 	const model = agentsDraftModel(drafts, saved, multiplexerNames);
@@ -93,7 +103,7 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 		pendingFocus.current = { kind: "removed", index: drafts.findIndex(draft => draft.key === key) };
 		onRemove(key);
 	};
-	const rows: AgentRowsContext = { saved, locations, signIns, model, idPrefix, hintId, hooks, onEdit, remove, openHook: setDialog, usageKeys, keyRows: keyRowsOf(model) };
+	const rows: AgentRowsContext = { saved, locations, signIns, model, idPrefix, hintId, hooks, onEdit, remove, openHook: setDialog, usageKeys, keyRows: keyRowsOf(model), signIn: signInRows(signIn, setSigningIn) };
 	return (
 		<SettingsSection
 			title="Agents"
@@ -109,6 +119,7 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 			{usageKeys && planLimitsGroup(usageKeys, model)}
 			{agentSkill && <AgentSkillGroup view={agentSkill.view} onRun={agentSkill.onRun} />}
 			{dialog !== null && dialogView?.hook && hookDialog({ dialog, hook: dialogView.hook, reports: dialogView.reports, closeDialog, confirmHook, onCopy, setDialog })}
+			{signInDialog(signingIn, signIn, () => setSigningIn(null))}
 		</SettingsSection>
 	);
 }
@@ -282,6 +293,8 @@ interface AgentRowsContext {
 	usageKeys: UsageKeyProps | undefined;
 	/** The card that holds each key field, by agent (`keyRowsOf`). */
 	keyRows: ReadonlyMap<AgentId, number>;
+	/** Where Sign in runs, and how its dialog opens; left out when none is offered. */
+	signIn: { place: SignInPlace | null; open: (asked: { agent: string; login: string }) => void } | undefined;
 }
 
 /** One agent's card: its fields and what is wrong with them, then, set apart, how it stands. */
@@ -403,14 +416,20 @@ function lookupLine(agent: AgentSetting, { saved, locations }: AgentRowsContext)
 	return line && <p className={line.missing ? "field-error" : "field-hint"}>{line.text}</p>;
 }
 
-function signInLine(agent: AgentSetting, { saved, locations, signIns }: AgentRowsContext) {
+function signInLine(agent: AgentSetting, { saved, locations, signIns, signIn }: AgentRowsContext) {
 	const line = agentSignInLine(agent, saved, locations, signIns);
 	if (line === null) return null;
+	const login = signIn === undefined ? null : line.login;
+	const button = login !== null && signIn !== undefined && (
+		<button type="button" className="button quiet" disabled={signIn.place === null} aria-label={`Sign in to ${agent.name}`} onClick={() => signIn.open({ agent: agent.name, login })}>Sign in…</button>
+	);
 	return (
-		<div className="agent-sign-in">
+		<div className={!button ? "agent-sign-in" : line.signedOut ? "agent-sign-in agent-sign-in-row" : "agent-sign-in agent-sign-in-row agent-sign-in-inline"}>
 			{line.signedOut
 				? <p className="field-error" role="status">Sign-in: {line.text}</p>
 				: <p className="field-hint"><span className="agent-status-label">Sign-in</span> {line.text}</p>}
+			{button && (line.signedOut ? <div className="agent-status-buttons">{button}</div> : button)}
+			{button && signIn?.place === null && <p className="field-hint">{NO_SIGN_IN_PLACE}</p>}
 		</div>
 	);
 }
@@ -436,6 +455,22 @@ interface HookDialogProps {
 	confirmHook: () => Promise<void>;
 	onCopy: ((text: string) => void) | undefined;
 	setDialog: (dialog: HookDialogState) => void;
+}
+
+/** Where the rows' Sign in runs, and how its dialog opens, or undefined when none is offered. */
+function signInRows(signIn: AgentsSectionViewProps["signIn"], open: (asked: { agent: string; login: string }) => void): AgentRowsContext["signIn"] {
+	return signIn === undefined ? undefined : { place: signIn.place, open };
+}
+
+/** The Sign in dialog for the agent asked about, while there is a worktree to run its login in. */
+function signInDialog(asked: { agent: string; login: string } | null, signIn: AgentsSectionViewProps["signIn"], close: () => void) {
+	const place = signIn?.place ?? null;
+	if (asked === null || signIn === undefined || place === null) return null;
+	const run = () => {
+		close();
+		signIn.onRun(asked.agent, asked.login, place);
+	};
+	return <SignInDialog agent={asked.agent} login={asked.login} place={place} onClose={close} onRun={run} />;
 }
 
 function hookDialog({ dialog, hook, reports, closeDialog, confirmHook, onCopy, setDialog }: HookDialogProps) {
@@ -573,7 +608,8 @@ function useAgentDrafts(saved: readonly AgentSetting[]) {
 /** The Agents section of Settings: the list of agents, edited row by row and saved with its own Save. */
 export function AgentsSection() {
 	const store = useStore();
-	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents, agentUsageKeys, agentSkill } = useAppState();
+	const app = useAppState();
+	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents, agentUsageKeys, agentSkill } = app;
 	useAgentChecks(store, saved);
 	const { fromSaved, drafts, save, change, commit, reset } = useAgentDrafts(saved);
 	const multiplexerNames = useAppState().preferences.multiplexers.map(multiplexer => multiplexer.name);
@@ -639,6 +675,7 @@ export function AgentsSection() {
 			usageKeys={{ keys: agentUsageKeys, onSet: (agent, key) => store.setAgentUsageKey(agent, key) }}
 			agentSkill={{ view: agentSkill, onRun: action => store.changeAgentSkill(action) }}
 			multiplexerNames={multiplexerNames}
+			signIn={{ place: settingsSignInPlace(app), onRun: (agent, login, place) => void store.signInAgent({ agent, shown: login, repository: place.repository, worktree: place.worktree }, "settings") }}
 		/>
 		{/* How agents in sessions review (issue 775): app-wide switches, saved at once, so outside the agents' form. */}
 		<AgentReviewsGroup />

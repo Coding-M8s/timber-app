@@ -37,9 +37,10 @@ import { rebasePausedIn } from "./read-git";
 import { killProcessTree, membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
 import { type PseudoTerminal, type StartPseudoTerminal, startPseudoTerminal } from "./pseudo-terminal";
 import { subfolderIn } from "./worktree-subfolder";
+import { findRowAgent } from "./agent-ask";
 import { messageOf } from "../shared/error-message";
 import {
-	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, requestedSignInOf, resolveCommandOf, savedAgentCalled, setupCommandOf, signInLaunchOf, workflowAgentOf,
 } from "../shared/open-request";
 import { type SessionStarts, sessionStartsOf } from "../shared/session-starts";
 import { batchRefusal, conversationPick, deliveredTextOf, lookupRefusal, nextPromptWait, savedPartsOf, sessionBaseOf } from "./terminals-parts";
@@ -561,8 +562,8 @@ export interface AgentLaunch {
 	section: string;
 	/** Other names to look for when the executable is not on the PATH, such as `zeditor` for `zed`. */
 	otherNames?: readonly string[];
-	/** "editor" for the person's terminal editor: a session of that kind, not an agent. Only "Open in editor" starts one. "multiplexer" for a multiplexer from Settings. */
-	kind?: "editor" | "multiplexer";
+	/** "editor" for the person's terminal editor: a session of that kind, not an agent. Only "Open in editor" starts one. "multiplexer" for a multiplexer from Settings. "sign-in" for an agent's own login, which only Sign in starts. */
+	kind?: "editor" | "multiplexer" | "sign-in";
 	/** The session is named `name` as it is, not by the naming setting: an arena attempt, named by its label everywhere. */
 	fixedName?: boolean;
 	/** Set on top of the session's environment, and taken out of it, as Timber asks for an arena attempt. */
@@ -598,6 +599,29 @@ function launchOfMultiplexer(multiplexer: MultiplexerSetting, sessionName: strin
 	return {
 		ok: true,
 		launch: { name: multiplexer.name, executable: built.executable, arguments: built.arguments, words: { what: multiplexer.name, command: `The command of ${multiplexer.name}`, section }, section, kind: "multiplexer" },
+	};
+}
+
+/**
+ * An agent's own login from Settings (issue 348): the executable found for
+ * the saved row, which must be named as the agent's own, with only the
+ * registry's login arguments, and the row's config folder as the agent's
+ * folder variable. Nothing else of the row runs, and nothing of the request.
+ */
+function launchOfSignIn(agent: AgentSetting, shown: string, place: { searchPath: string; home: string; windows: boolean }): { ok: true; launch: AgentLaunch } | { ok: false; result: OpenTerminalResult } {
+	const section = "Settings, Agents";
+	const words = { what: agent.name, command: `The command of ${agent.name}`, section };
+	const row = findRowAgent(agent, setting => locateAgent(setting, place.searchPath, place.windows));
+	const login = signInLaunchOf(agent.name, row, shown);
+	if (!login.ok) return login;
+	const kept = conversationsOf(row!.agent);
+	const own = kept === null ? null : expandConfigFolder(agent.configFolder, place.home);
+	return {
+		ok: true,
+		launch: {
+			name: `Sign in to ${agent.name}`, executable: login.executable, arguments: login.arguments, words, section, kind: "sign-in", fixedName: true,
+			...(kept !== null && own !== null ? { environment: { [kept.folderVariable]: own } } : {}),
+		},
 	};
 }
 
@@ -1256,6 +1280,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (windows && isWindowsBatch(lookup.path)) return { ok: false, result: batchRefusal(lookup.path, argv, launch.name, launch.section) };
 		if (launch.kind === "editor") return { ok: true, kind: "editor", base: launch.name, argv, command: describeCommandLine(argv), ...plain };
 		if (launch.kind === "multiplexer") return { ok: true, kind: "multiplexer", base: launch.name, argv, command: describeCommandLine(argv), ...plain };
+		// A login runs as the registry gives it: no conversation, resume, or status hook is added.
+		if (launch.kind === "sign-in") return { ok: true, kind: "sign-in", base: launch.name, argv, command: describeCommandLine(argv), ...(launch.environment ? { environment: launch.environment } : {}), ...plain };
 		return agentStartOf(launch, lookup.path, resume, settings, typed);
 	}
 
@@ -1403,6 +1429,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		agent: AgentSetting | null;
 		/** The multiplexer from Settings that starts, asked for by name. */
 		multiplexer: MultiplexerSetting | null;
+		/** An agent's own login from Settings, which Sign in starts (issue 348). */
+		signIn: AgentLaunch | null;
 		run: TimberRun | null;
 		workflowLaunch: AgentLaunch | null;
 		/** The agent typed into the saved Terminal chip this shell opens again, from the saved file only, never from the request. */
@@ -1693,13 +1721,20 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!setup.ok) return setup;
 		const workflow = await workflowOf(request, asked.agent);
 		if (!workflow.ok) return workflow;
+		const signIn = await signInOf(request, checked.chop, editor);
+		if (!signIn.ok) return signIn;
 		// A shell restored from a Terminal chip an agent was typed into: that agent, in its conversation, from the saved file only, never from the request.
-		const otherStart = attempt.launch !== null || editor !== undefined || workflow.agent !== null || request.workflowAgent !== undefined || checked.chop !== undefined;
+		const otherStart = startsBesideShell(request, { editor, chop: checked.chop, attempt: attempt.launch, agent: workflow.agent, signIn: signIn.launch });
 		const typedSaved = setup.run === null && multiplexer.multiplexer === null && !otherStart && request.resume === undefined
 			? typedAt(request.restore) : null;
 		if (multiplexer.multiplexer !== null && otherStart) return refused("failed", "A multiplexer cannot start together with an agent, a workflow, an arena attempt, an editor, or a chop. Nothing was started.");
 		const typedRows = typedSaved?.row !== undefined ? await agents().catch((): readonly AgentSetting[] => []) : [];
-		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, multiplexer: multiplexer.multiplexer, run: setup.run, workflowLaunch: workflow.launch, typedSaved, typedRows } };
+		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, multiplexer: multiplexer.multiplexer, signIn: signIn.launch, run: setup.run, workflowLaunch: workflow.launch, typedSaved, typedRows } };
+	}
+
+	/** Whether a request starts something other than a shell or a multiplexer: an arena attempt, an editor, an agent or a workflow's, a chop, or a login. */
+	function startsBesideShell(request: OpenTerminalRequest, found: { editor: AgentLaunch | undefined; chop: ChopInput | undefined; attempt: AgentLaunch | null; agent: AgentSetting | null; signIn: AgentLaunch | null }): boolean {
+		return found.attempt !== null || found.editor !== undefined || found.agent !== null || request.workflowAgent !== undefined || found.chop !== undefined || found.signIn !== null;
 	}
 
 	/** Whether a new session starts in the host. Asked only where a host can run, so with the setting off the host is never touched. */
@@ -1735,13 +1770,22 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const timberOfSession = await timber().then(sessionTimberOf, () => null);
 		const folder = await statusFolder().catch(() => null);
 		const consequence = notStartedWords({
-			attempt: attempt?.name ?? null, agent: (agent ?? plan.multiplexer)?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: plan.editor !== undefined, setup: run?.what ?? null, chop,
+			attempt: attempt?.name ?? null, agent: (agent ?? plan.multiplexer ?? plan.signIn)?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: plan.editor !== undefined, setup: run?.what ?? null, chop,
 		});
 		// Only a session that runs a Timber command, which may change the repository, waits for Timber to list it again.
 		const finders = run === null && findKnownRepository !== undefined ? { known: findKnownRepository, fresh: findRepository } : findRepository;
 		const listed = await findListedWorktree(finders, request.repository, request.worktree, consequence);
 		if (!listed.ok) return { ok: false, result: { outcome: "not-listed", message: listed.message } };
 		return { ok: true, plan: { ...plan, naming, keep, reviews, handoff, timberOfSession, folder, worktree: listed.worktree } };
+	}
+
+	/** The login Sign in asks for, decided as in the mock (`requestedSignInOf`, `signInLaunchOf`), or null when it asks for none. Never falls back to a shell. */
+	async function signInOf(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; launch: AgentLaunch | null } | OpenRefusal> {
+		const asked = requestedSignInOf(request, chop, editor);
+		if (!asked.ok || asked.signIn === null) return asked.ok ? { ok: true, launch: null } : asked;
+		const found = await savedAgent(asked.signIn.agent);
+		if (!found.ok) return found;
+		return launchOfSignIn(found.agent, asked.signIn.shown, { searchPath: environment.PATH ?? environment.Path ?? "", home: environment.HOME || homedir(), windows });
 	}
 
 	/** The agent from Settings the request names, or null when it names none. A request for one never falls back to a shell. */
@@ -1825,6 +1869,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function launchFor(plan: OpenPlan): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
 		if (plan.agent !== null) return launchOfSetting(plan.agent);
 		if (plan.multiplexer !== null) return launchOfMultiplexer(plan.multiplexer, multiplexerSessionName(plan.request.repository, plan.worktree.branch, plan.request.worktree));
+		if (plan.signIn !== null) return { ok: true, launch: plan.signIn };
 		return { ok: true, launch: plan.attempt ?? plan.workflowLaunch ?? plan.editor ?? null };
 	}
 
@@ -1834,7 +1879,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const launched = launchFor(plan);
 		if (!launched.ok) return launched.result;
 		// Only an agent from Settings or a shell gets what was saved before a restart, never a Timber command, an arena attempt, or a workflow's own agent.
-		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null) && plan.multiplexer === null;
+		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null) && plan.multiplexer === null && plan.signIn === null;
 		const saved = savedPartsOf(request, ownLaunch, agent !== null, chop);
 		const { launch, start, typed } = typedOrPlanned(plan, launched.launch, saved.resume);
 		if (!start.ok) return start.result;

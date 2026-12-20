@@ -1,5 +1,6 @@
 import { type AgentSetting, sameAgentSettings } from "./agent";
-import type { AgentId, AgentSignInStatus } from "./agent-registry";
+import type { AgentId, AgentLogin, AgentSignInStatus } from "./agent-registry";
+import { describeCommandLine } from "./command-line";
 
 /**
  * Whether each saved agent is signed in, as its own status command says. Pure:
@@ -35,6 +36,12 @@ export interface AgentSignIn {
 	/** The command as one line for showing, or null when the registry has none for the agent. */
 	shown: string | null;
 	signIn: SignInState;
+	/**
+	 * The agent's own login as one line for showing (`loginCommandLine`), or
+	 * null when the registry has none for it or the row's executable is not
+	 * named as the agent's own (issue 348).
+	 */
+	login: string | null;
 }
 
 /** What a status command came to, in the main process only: its output can hold an email address. */
@@ -103,4 +110,26 @@ export function signInOf(signIns: readonly AgentSignIn[] | null, setting: AgentS
 /** Whether a row's agent is known to be signed out. */
 export function isSignedOut(signIns: readonly AgentSignIn[] | null, setting: AgentSetting): boolean {
 	return signInOf(signIns, setting)?.signIn.state === "signed-out";
+}
+
+/** A saved row's login as one line: its executable as typed, then the registry's arguments, and nothing else of the row. */
+export function loginCommandLine(executable: string, login: AgentLogin): string {
+	return describeCommandLine([executable, ...login.arguments]);
+}
+
+/**
+ * Whether Sign in is offered for an agent in this state (issue 348): signed
+ * out, or not known because the app knows no status command, it took too
+ * long, or its answer was not understood. Not for a wrapper, which is never
+ * run, a key that is set, with which the agent already works, or a command
+ * that could not start, as its login would not either.
+ */
+export function offersSignIn(signIn: SignInState): boolean {
+	if (signIn.state === "signed-out") return true;
+	return signIn.state === "not-known" && (signIn.reason === "no-command" || signIn.reason === "too-long" || signIn.reason === "unreadable");
+}
+
+/** The login Sign in shows and runs for an answer, or null when it offers none. */
+export function signInOffer(answer: AgentSignIn | null): string | null {
+	return answer !== null && answer.login !== null && offersSignIn(answer.signIn) ? answer.login : null;
 }

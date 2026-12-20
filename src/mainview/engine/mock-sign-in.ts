@@ -1,7 +1,7 @@
 import { type AgentSetting, agentCommand, rowAgent } from "../../shared/agent";
 import { type AgentLocation, lookupOf } from "../../shared/agent-lookup";
 import { type AgentId, agentByExecutable } from "../../shared/agent-registry";
-import type { AgentSignIn, SignInState } from "../../shared/agent-sign-in";
+import { type AgentSignIn, type SignInState, loginCommandLine } from "../../shared/agent-sign-in";
 import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
 
@@ -30,11 +30,12 @@ export function createMockSignIns(agents: () => readonly AgentSetting[], locate:
 				if (!built.ok || lookupOf(locations, setting)?.state !== "found") return [];
 				const agent = rowAgent(setting, built.executable);
 				if (agent === null) return [];
-				const answer = { setting: { ...setting }, agent: agent.id };
-				const { status } = agent.signIn;
+				const { status, login } = agent.signIn;
+				const own = agentByExecutable(built.executable)?.id === agent.id;
+				const answer = { setting: { ...setting }, agent: agent.id, login: own && login !== null ? loginCommandLine(built.executable, login) : null };
 				if (status === null) return [{ ...answer, shown: null, signIn: { state: "not-known", reason: "no-command" } }];
 				const shown = describeCommandLine([built.executable, ...status.arguments]);
-				if (agentByExecutable(built.executable)?.id !== agent.id) return [{ ...answer, shown, signIn: { state: "not-known", reason: "not-asked" } }];
+				if (!own) return [{ ...answer, shown, signIn: { state: "not-known", reason: "not-asked" } }];
 				return [{ ...answer, shown, signIn: states.get(agent.id) ?? { state: "signed-in" } }];
 			});
 		},

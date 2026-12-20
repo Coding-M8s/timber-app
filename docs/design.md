@@ -3521,7 +3521,12 @@ logins. The app never reads a tracker login and never signs in.
   Windows, and can still be picked; the hint then says it will not start.
   One that was found but says it is signed out is marked "(signed out)", and
   the hint of a picked one says "Codex says it is signed out."; it is
-  picked and started as before. Signed in and not known are not marked.
+  picked and started as before. When its login is known, a quiet Sign in…
+  under the hint opens the Sign in dialog (issue 348), which runs the login
+  in the repository's primary checkout. Run puts the New worktree dialog
+  aside, with everything typed in it, and chooses the login's session; the
+  dialog shows again, as it was, once that session ends or is closed, with
+  the mark asked again. Signed in and not known are not marked.
   The hint says when the picked agent is the repository's default. With none
   that can start, the repository's default missing, or before the app has
   looked, None is picked and the hint says why, naming the missing one. A
@@ -3880,6 +3885,23 @@ logins. The app never reads a tracker login and never signs in.
   seconds.", "codex login status gave an answer the app does not know.", or,
   for a wrapper, "The app does not ask claude-work, as it is not named
   claude." A row being edited, not found, or not asked yet has none.
+  A row whose agent's login is known (issue 348) gets a quiet Sign in… on
+  its Sign-in line while it is signed out, or not known because the app
+  knows no status command, it took too long, or its answer was not known:
+  beside a quiet line, and under the error line when signed out. Not for a
+  wrapper, a key that is set, or a command that could not start. It opens
+  the Sign in dialog over Settings, titled "Sign in to Codex", with the
+  exact login in a command box ("codex login"), "Runs Codex's own login in
+  a new session in <worktree>. Answer its questions there, and finish in
+  the browser if it opens one.", and a quiet note that the app keeps no
+  token, key, or anything the login prints and asks again once the session
+  ends; Run and Cancel. Run closes Settings and chooses a session named
+  "Sign in to Codex" in the selected worktree, or the first repository's
+  primary checkout. With no repository, Sign in… is off, and a hint says
+  "Add a repository to sign in from here: the login runs in a session in
+  one of its worktrees." The session shows how the login ended and stays
+  ended, as a Timber command's does; whether each agent is signed in is
+  asked again at once.
   A saved row whose agent is known gets a status line under its other
   lines (issue 350); a row being edited shows none until it is saved. An
   agent that reports through OSC 7501 says "Status  Reports working, needs

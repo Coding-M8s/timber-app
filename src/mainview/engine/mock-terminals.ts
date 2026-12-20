@@ -2,7 +2,7 @@ import { type AgentReviewSetting, agentReviewVariables, defaultAgentReviewSettin
 import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../../shared/sleep";
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
-import { type AgentSetting, agentCommand } from "../../shared/agent";
+import { type AgentSetting, agentCommand, rowAgent } from "../../shared/agent";
 import { type MultiplexerSetting, findMultiplexer, multiplexerCommand, multiplexerSessionName } from "../../shared/multiplexer";
 import type { ArenaLaunch } from "../../shared/arenas";
 import type { AgentLookup } from "../../shared/agent-lookup";
@@ -19,7 +19,7 @@ import {
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
 import { type ShownStatusKind, recordsForWindow, withRecordChange, withSeen } from "../../shared/session-status";
-import { agentById } from "../../shared/agent-registry";
+import { agentByExecutable, agentById } from "../../shared/agent-registry";
 import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
@@ -29,7 +29,7 @@ import {
 import { notFoundOnPath } from "../../shared/search-path";
 import type { WorkflowList } from "../../shared/workflows";
 import {
-	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, overridesWorkflow, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, requestedSignInOf, resolveCommandOf, savedAgentCalled, setupCommandOf, signInLaunchOf, workflowAgentOf,
 } from "../../shared/open-request";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 import { createPaneReports } from "../../shared/pane-reports";
@@ -347,6 +347,28 @@ export function agentOf(request: OpenTerminalRequest, agents: () => readonly Age
 	return savedAgentCalled(agents(), asked.name);
 }
 
+/**
+ * The login Sign in asks for (issue 348), decided as the main process
+ * decides it (`requestedSignInOf`, `signInLaunchOf`), or null when it asks
+ * for none. No file is followed in the browser: the executable's own name
+ * says whether it is the agent's, and one acted out as `missing` is not found.
+ */
+export function signInOf(
+	request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown, agents: () => readonly AgentSetting[], missing: readonly string[],
+): { ok: true; launch: MockLaunch | null } | OpenRefusal {
+	const asked = requestedSignInOf(request, chop, editor);
+	if (!asked.ok || asked.signIn === null) return asked.ok ? { ok: true, launch: null } : asked;
+	const saved = savedAgentCalled(agents(), asked.signIn.agent);
+	if (!saved.ok) return saved;
+	const { agent } = saved;
+	const built = agentCommand(agent);
+	const known = built.ok && !missing.includes(built.executable) ? rowAgent(agent, built.executable) : null;
+	const row = built.ok && known !== null ? { executable: built.executable, agent: known, own: agentByExecutable(built.executable)?.id === known.id } : null;
+	const login = signInLaunchOf(agent.name, row, asked.signIn.shown);
+	if (!login.ok) return login;
+	return { ok: true, launch: { name: `Sign in to ${agent.name}`, executable: login.executable, arguments: login.arguments, command: `The command of ${agent.name}`, section: "Settings, Agents" } };
+}
+
 /** The multiplexer from Settings the request names, or null when it names none, decided as the main process decides it. */
 export function multiplexerOf(request: OpenTerminalRequest, agent: AgentSetting | null, multiplexers: () => readonly MultiplexerSetting[]): { ok: true; multiplexer: MultiplexerSetting | null } | OpenRefusal {
 	if (request.multiplexer === undefined) return { ok: true, multiplexer: null };
@@ -544,7 +566,7 @@ export function ownStartOf(executable: string, args: string[]): { resumable: Res
  * only a new one, else none, for an editor, a multiplexer, setup, or a shell.
  */
 export function startedOf(
-	parts: { agent: AgentSetting | null; launch: MockLaunch | null; editor: MockEditorLaunch | undefined; multiplexer: MultiplexerSetting | null; setup: string[] | null; attempt: MockAttempt | null },
+	parts: { agent: AgentSetting | null; launch: MockLaunch | null; editor: MockEditorLaunch | undefined; multiplexer: MultiplexerSetting | null; setup: string[] | null; attempt: MockAttempt | null; signIn?: boolean },
 	shelled: { shell: string; args: string[] }, resume: string | null, gone: readonly string[],
 ): { started: { resumable: ResumableAgent | null; conversation: string | null }; shell: string; args: string[] } {
 	const { agent, launch, setup, attempt } = parts;
@@ -553,7 +575,8 @@ export function startedOf(
 		return { started, ...commandOf({ shell: shelled.shell, args: started.args }, setup, attempt) };
 	}
 	const commanded = commandOf(shelled, setup, attempt);
-	const own = parts.editor === undefined && parts.multiplexer === null && setup === null && (attempt !== null || launch !== null);
+	// A login runs as the registry gives it, with no conversation added.
+	const own = parts.editor === undefined && parts.multiplexer === null && parts.signIn !== true && setup === null && (attempt !== null || launch !== null);
 	const started = own ? ownStartOf(commanded.shell, commanded.args) : { resumable: null, conversation: null, args: commanded.args };
 	return { started, shell: commanded.shell, args: started.args };
 }
@@ -580,6 +603,8 @@ export interface MockSessionParts {
 	agent: AgentSetting | null;
 	/** The multiplexer that starts, whose launch is `launch`. */
 	multiplexer?: MultiplexerSetting | null;
+	/** Whether `launch` is an agent's own login, which Sign in starts (issue 348). */
+	signIn?: boolean;
 	setup: string[] | null;
 	savedName: string | null;
 	shell: string;
@@ -587,7 +612,8 @@ export interface MockSessionParts {
 }
 
 /** The kind of session the parts start. */
-export function sessionKindOf(parts: Pick<MockSessionParts, "editor" | "launch" | "attempt" | "setup" | "multiplexer">): TerminalSession["kind"] {
+export function sessionKindOf(parts: Pick<MockSessionParts, "editor" | "launch" | "attempt" | "setup" | "multiplexer" | "signIn">): TerminalSession["kind"] {
+	if (parts.signIn) return "sign-in";
 	if (parts.editor) return "editor";
 	if (parts.multiplexer) return "multiplexer";
 	if (parts.launch || parts.attempt) return "agent";
@@ -601,6 +627,8 @@ export function sessionBaseNameOf(request: OpenTerminalRequest, parts: MockSessi
 	if (attempt) return attempt.label;
 	if (request.timberWorktreeSetup) return WORKTREE_SETUP_SESSION_NAME;
 	if (request.timberRebaseResolve) return REBASE_RESOLVE_SESSION_NAME;
+	// A login is named as it is, not by the naming setting, as the main process names it.
+	if (parts.signIn && launch) return launch.name;
 	return parts.savedName ?? sessionNameBase(naming(), launch ? launch.name : "Terminal", branch, launch !== null);
 }
 
@@ -609,7 +637,8 @@ export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Wo
 	const { chop, shell, args } = parts;
 	// No file is followed in the browser: the pretend executable's own name gives its agent, and through `env`, the program it runs, which also names the chip's shell.
 	// Only a row from Settings is read through env, as in the main process.
-	const launched = parts.launch !== null || parts.attempt !== null;
+	// A login is no agent session: it has no program of its own.
+	const launched = (parts.launch !== null || parts.attempt !== null) && parts.signIn !== true;
 	const words = launched && parts.agent !== null && parts.attempt === null ? mockAgentWords(shell, args, parts.agent.agent ?? null) : null;
 	const program = launched ? agentProgram(words?.executable ?? shell, null, parts.agent?.agent) : null;
 	return {
@@ -1014,18 +1043,21 @@ export function createMockTerminals(
 		const { setup } = setupRead;
 		const { agent } = chosen;
 		const { multiplexer } = setupRead;
+		const signIn = signInOf(request, chop, editor, agents, missing);
+		if (!signIn.ok) return signIn.result;
 		const starter = agent ?? multiplexer;
 		const worktree = findWorktree(request.repository, request.worktree);
 		if (!worktree) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent: starter, setup })} Refresh the list.` };
 		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt);
-		const launched = multiplexer ? multiplexerLaunchOf(multiplexer, multiplexerSessionName(request.repository, worktree.branch, request.worktree)) : launchOf(editor, agent, chosen.launch);
+		const launched = multiplexer ? multiplexerLaunchOf(multiplexer, multiplexerSessionName(request.repository, worktree.branch, request.worktree))
+			: signIn.launch !== null ? { ok: true as const, launch: signIn.launch } : launchOf(editor, agent, chosen.launch);
 		if (!launched.ok) return launched.result;
 		const { launch } = launched;
 		const shelled = launchedShell(launch, editor, starter, missing);
 		if (!shelled.ok) return shelled.result;
-		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt }, shelled, resume, goneConversations);
+		const { started, shell, args } = startedOf({ agent, launch, editor, multiplexer, setup, attempt, signIn: signIn.launch !== null }, shelled, resume, goneConversations);
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
-		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, setup, savedName, shell, args };
+		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, signIn: signIn.launch !== null, setup, savedName, shell, args };
 		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
 		const session = keptIfWanted(opened);
 		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews());

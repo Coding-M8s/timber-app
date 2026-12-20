@@ -819,6 +819,16 @@ export interface AppState {
 	 */
 	agentSignIns: readonly AgentSignIn[] | null;
 	/**
+	 * The New worktree dialog put aside while an agent's login runs, which
+	 * its Sign in started (issue 348): `dialog` is its request, taken out of
+	 * `dialog` meanwhile so the window is not held as by an open dialog, and
+	 * `session` the login's session, null while it starts. The dialog stays
+	 * drawn but closed, with everything in it, and is `dialog` again once that
+	 * session ends or is closed, unless another dialog opened meanwhile, which
+	 * drops it. Null when none waits.
+	 */
+	signInWait: { dialog: DialogRequest; session: string | null } | null;
+	/**
 	 * The plan limits of the saved agents whose clients give them, one for
 	 * each account, as the engine last said (`Engine.agentUsage`). Null until
 	 * it has answered. Asked at start, when the window gets the focus back,
@@ -1216,6 +1226,7 @@ export const initialState: AppState = {
 	preferencesProblem: null,
 	agentLocations: null,
 	agentSignIns: null,
+	signInWait: null,
 	agentUsage: null,
 	agentUsageLoading: false,
 	agentUsageRefreshing: null,
@@ -1531,7 +1542,7 @@ export function selectionForRepository(repositories: readonly Repository[], repo
 }
 
 /** The selected worktree and its repository as data, or null when nothing is selected. */
-export function selectedWorktree(state: AppState): { repository: Repository; worktree: Worktree } | null {
+export function selectedWorktree(state: Pick<AppState, "selection" | "repositories">): { repository: Repository; worktree: Worktree } | null {
 	if (!state.selection) return null;
 	const { repository: repositoryPath, worktree: worktreeId } = state.selection;
 	const repository = state.repositories.find(candidate => candidate.path === repositoryPath);

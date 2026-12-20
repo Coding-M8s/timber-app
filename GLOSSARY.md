@@ -177,7 +177,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   everywhere until the state changes. Needs you is never read; a restart of
   the app forgets it.
 - **Session, chip.** A session is one process in a pseudo terminal in a
-  worktree: a terminal, an agent, Timber, an editor, or a multiplexer. Its
+  worktree: a terminal, an agent, Timber, an editor, a multiplexer, or an
+  agent's own login that Sign in started (a sign-in session, issue 348). Its
   chip is its tab in the Workspace panes, and the docs often say "chip" for
   the session as people see it. `TerminalSession` and `SessionKind` in
   src/shared/terminal.ts. "Chip" also names small labels, such as the review
@@ -201,6 +202,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   tags, and the header colors. Sent as `sidebarChanged` to the window and the
   phones after a save changes it. `SidebarState` in src/shared/sidebar-state.ts;
   made in src/bun/sidebar-changes.ts.
+- **Sign in (an agent).** Run an agent's own login, from the registry's
+  `signIn.login`, in a sign-in session the person sees, after showing the
+  exact command (issue 348). The app keeps nothing the login prints. Not
+  Timber's sign-in to a tracker or host, which Settings checks.
+  `offersSignIn` in src/shared/agent-sign-in.ts; `OpenTerminalRequest.signIn`
+  in src/shared/terminal.ts.
 - **Sleep, snooze.** Both free memory. A session sleeps: its chip stays with a
   hollow dot, and Start brings it back in the same conversation. A worktree
   is snoozed: its sessions stay asleep until Wake. The person, the idle

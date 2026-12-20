@@ -564,6 +564,18 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 */
 	loadAgentSignIns(maxAge?: number): Promise<void>;
 	/**
+	 * Sign in to a saved agent with its own login (issue 348), in a new
+	 * session of kind "sign-in" in a worktree, which is then chosen so the
+	 * agent's prompts and browser flow can be answered there. `shown` is the
+	 * login the person saw (`AgentSignIn.login`): the engine starts nothing
+	 * when the row's login differs now. From Settings, Settings closes; from
+	 * the New worktree dialog, the dialog is put aside as it is
+	 * (`signInWait`) and shows again once the login ends. Whether each agent
+	 * is signed in is asked again when the session ends or is closed. Never
+	 * throws.
+	 */
+	signInAgent(request: { agent: string; shown: string; repository: string; worktree: string }, from: "settings" | "new-worktree"): Promise<void>;
+	/**
 	 * Ask again for the saved agents' plan limits (`agentUsage`). With
 	 * `maxAge`, in milliseconds, only when the last time it asked is older.
 	 * The main process still asks each client at most once in 5 minutes. An
@@ -5441,6 +5453,45 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ agentStarts: starts === undefined ? others : { ...others, [repositoryPath]: starts } });
 	}
 
+	async function signInAgent(request: { agent: string; shown: string; repository: string; worktree: string }, from: "settings" | "new-worktree"): Promise<void> {
+		const worktree = worktreeAt(request.repository, request.worktree);
+		if (!worktree) {
+			showToast(`${request.worktree} is not in the list now, so the login of ${request.agent} was not started.`, true);
+			return;
+		}
+		const dialog = state.dialog;
+		const waiting = from === "new-worktree" && dialog?.kind === "new-worktree" ? { dialog, session: null } : null;
+		// The dialog leaves `dialog`, so the window is not held as by an open one, and waits, still drawn but closed, in `signInWait`.
+		update({ dialog: null, signInWait: waiting, tab: "workspace" });
+		wantTerminalFocus(worktree.id);
+		select(worktree.id);
+		const id = await openTerminal({ repository: request.repository, worktree: worktree.path, cols: 80, rows: 24, signIn: { agent: request.agent, shown: request.shown } });
+		if (id === null) {
+			const problem = state.terminalProblem?.agent === `Sign in to ${request.agent}` ? " The terminal pane says why." : "";
+			showToast(`The login of ${request.agent} did not start.${problem}`, true);
+		}
+		const still = waiting !== null && state.signInWait?.dialog === waiting.dialog;
+		if (!still) return;
+		// It may have ended already while the answer was on its way, or never started: the dialog shows again at once.
+		const running = id !== null && state.terminals.some(session => session.id === id && session.state.kind === "running");
+		if (running) update({ signInWait: { dialog: waiting.dialog, session: id } });
+		else showWaitingDialog();
+	}
+
+	/** Show the dialog a login put aside again, unless another dialog took its place meanwhile. */
+	function showWaitingDialog(): void {
+		const waiting = state.signInWait;
+		if (waiting === null) return;
+		update({ signInWait: null, ...(state.dialog === null ? { dialog: waiting.dialog } : {}) });
+	}
+
+	/** When a login that Sign in started ends or is closed: ask again whether each agent is signed in, and show the dialog it put aside. */
+	function signInEnded(before: TerminalSession | undefined, change: TerminalChange): void {
+		if (before?.kind !== "sign-in" || before.state.kind !== "running" || change.session?.state.kind === "running") return;
+		if (state.signInWait?.session === change.id) showWaitingDialog();
+		void loadAgentSignIns(0);
+	}
+
 	function openTerminalIn(repositoryPath: string, worktreePath: string): void {
 		const worktree = worktreeAt(repositoryPath, worktreePath);
 		if (!worktree) return;
@@ -5650,6 +5701,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (change.session) update({ terminals: withTerminal(state.terminals, change.id, change.session) });
 		else update(withoutSession(state, change.id));
 		settleSetupEnding(change);
+		signInEnded(sessionBefore, change);
 		botSessionChanged(change.session ?? sessionBefore);
 		// A new agent's prompt went, or could not: say so, since the person may be looking elsewhere.
 		const prompt = change.session?.prompt;
@@ -5982,6 +6034,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function openDialog(request: DialogRequest): void {
+		// A dialog put aside for a login does not come back over one opened since (issue 348).
+		if (state.signInWait !== null) update({ signInWait: null });
 		// Neither Done, Rebase, Set base, a sync action, nor Set up with Timber starts on a worktree that Timber is removing.
 		if (offWhileRemoving(request) && removingId(request.repository, request.worktree)) return;
 		if (request.kind === "sync-action" && request.action === "pull" && request.ended === undefined) {
@@ -6308,6 +6362,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		setPlanLimitsColors,
 		locateAgents,
 		loadAgentSignIns,
+		signInAgent,
 		loadAgentUsage,
 		refreshAgentUsage: name => loadAgentUsage(0, name === undefined ? { fresh: true } : { fresh: true, name }),
 		useUsageReset,

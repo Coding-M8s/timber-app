@@ -2582,6 +2582,26 @@ sleep 5
 					expect(await sessions.savedPrograms()).toEqual([{ name: "Claude Personal", agent: "claude" }, { name: "Plain", agent: null }]);
 				});
 			});
+
+			test("Sign in runs the row's executable with only the registry's login and the row's folder, and stays ended once it ends (issue 348)", async () => {
+				startRows([{ name: "Codex Work", command: "codex --full-auto", configFolder: "~/.codex-work" }, personal]);
+				const opened = await sessions.open({ repository, worktree, cols: 80, rows: 24, signIn: { agent: "Codex Work", shown: "codex login" } });
+				if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+				await shows(opened.session.id, "ARGS:login\r\n");
+				await shows(opened.session.id, `DIR:${join(root, ".codex-work")}`);
+				expect(opened.session).toMatchObject({ kind: "sign-in", name: "Sign in to Codex Work" });
+				expect(opened.session.program).toBeUndefined();
+				// Not a session the save at quit keeps, so a restart never runs the login again.
+				expect(sessions.running()).toEqual([]);
+				// The stand-in's own shell ends, and with it the login: no shell takes its place.
+				sessions.write(opened.session.id, "exit\r");
+				expect(await until(() => sessions.list()[0]?.state.kind === "exited")).toBe(true);
+				expect(sessions.list()[0]).toMatchObject({ kind: "sign-in" });
+				// A wrapper is never run to sign in, and a login that changed since it was shown starts nothing.
+				expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, signIn: { agent: "Claude Personal", shown: "claude-personal auth login" } })).toMatchObject({ outcome: "not-configured" });
+				expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, signIn: { agent: "Codex Work", shown: "codex login --device-auth" } })).toMatchObject({ outcome: "not-configured" });
+				expect(sessions.list()).toHaveLength(1);
+			});
 		});
 
 		describe("an agent typed into a terminal", () => {

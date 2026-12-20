@@ -464,7 +464,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		if (state().operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return null;
 		let opened: string | null = null;
 		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, setup, or Timber resolving a rebase.
-		const agent = request.agent ?? request.multiplexer ?? (request.workflowAgent ? requestedWorkflowAgentLabel(request.workflowAgent) : null) ?? timberCommandName(request);
+		const agent = request.agent ?? request.multiplexer ?? (request.signIn ? `Sign in to ${request.signIn.agent}` : null) ?? (request.workflowAgent ? requestedWorkflowAgentLabel(request.workflowAgent) : null) ?? timberCommandName(request);
 		const asking = host.track({ kind: "open-terminal", worktree: key, agent }, async () => {
 			let message: string;
 			let command: string | null = null;
