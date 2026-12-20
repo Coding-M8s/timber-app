@@ -3059,7 +3059,8 @@ logins. The app never reads a tracker login and never signs in.
   The open file keeps up with the disk by itself, as other editors do, so
   there is no button to read it again. While its file tab shows in a pane, its
   folder is watched, so a change shows at once (checked every 2 seconds
-  where it cannot be watched), and an edit an agent makes, a second one to a
+  where it cannot be watched; a file written all the time, such as a log,
+  is read at most every 2 seconds), and an edit an agent makes, a second one to a
   file that is modified already too, shows in place: the caret line and
   column, the scroll, an open search bar, and the Markdown view (Rendered,
   Source, Edit) stay as they were, kept inside the text when it got

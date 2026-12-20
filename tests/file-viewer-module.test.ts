@@ -52,20 +52,22 @@ function setup() {
 	let saveUnheard = false;
 	const heldSaves: (() => void)[] = [];
 	const reads: string[] = [];
+	// When each read began, by the clock.
+	const readTimes: number[] = [];
 	const stamps: string[] = [];
 	const saves: WorktreeFileWriteRequest[] = [];
 	const reloads: string[] = [];
 	let stampsRunning = 0;
 	let mostStampsRunning = 0;
-	const timers: { task: () => void; milliseconds: number; cancelled: boolean }[] = [];
+	const timers: { task: () => void; milliseconds: number; at: number; cancelled: boolean }[] = [];
 	// What the module asked the main process to watch, oldest first.
 	const watches: ShownFileWatch[] = [];
 	// Whether the window is watched, and whether the bridge to the main process throws, as before it is up.
 	const watching = { window: true, fails: false };
 	// The tabs the panes of worktree `W` show, besides its own file tab.
 	const paneTabs: string[] = [];
-	// The clock, which stands still unless each stamp is said to take some time.
-	const clock = { time: 0, perStamp: 0 };
+	// The clock, which stands still unless each stamp or read is said to take some time.
+	const clock = { time: 0, perStamp: 0, perRead: 0 };
 
 	/** Answer now, or once the test lets held answers go: what the disk holds then. */
 	function answer<T>(hold: boolean, held: (() => void)[], value: () => T): Promise<T> {
@@ -86,11 +88,19 @@ function setup() {
 		engine: {
 			readWorktreeFile: request => {
 				reads.push(keyOf(request));
-				return answer(holdReads, heldReads, () => readAt(keyOf(request), request.path));
+				readTimes.push(clock.time);
+				return answer(holdReads, heldReads, () => readAt(keyOf(request), request.path)).then(result => {
+					clock.time += clock.perRead;
+					return result;
+				});
 			},
 			readFileOutside: request => {
 				reads.push(keyOf(request));
-				return answer(holdReads, heldReads, () => readAt(keyOf(request), request.path));
+				readTimes.push(clock.time);
+				return answer(holdReads, heldReads, () => readAt(keyOf(request), request.path)).then(result => {
+					clock.time += clock.perRead;
+					return result;
+				});
 			},
 			readImageFile: () => Promise.reject(new Error("no pictures here")),
 			readFileStamp: async request => {
@@ -121,7 +131,7 @@ function setup() {
 			module.follow();
 		},
 		schedule: (task, milliseconds) => {
-			const timer = { task, milliseconds, cancelled: false };
+			const timer = { task, milliseconds, at: clock.time, cancelled: false };
 			timers.push(timer);
 			return () => {
 				timer.cancelled = true;
@@ -142,6 +152,7 @@ function setup() {
 		shown,
 		module,
 		reads,
+		readTimes,
 		stamps,
 		saves,
 		reloads,
@@ -201,6 +212,20 @@ function setup() {
 				timer.cancelled = true;
 				timer.task();
 			}
+			await settle();
+		},
+		/** Move the clock on by `milliseconds`, running each check the module asked for on the way, when it is due. */
+		async advance(milliseconds: number) {
+			const end = clock.time + milliseconds;
+			for (;;) {
+				const due = timers.filter(timer => !timer.cancelled && timer.at + timer.milliseconds <= end).sort((a, b) => a.at + a.milliseconds - (b.at + b.milliseconds))[0];
+				if (!due) break;
+				clock.time = Math.max(clock.time, due.at + due.milliseconds);
+				due.cancelled = true;
+				due.task();
+				await settle();
+			}
+			clock.time = end;
 			await settle();
 		},
 	};
@@ -494,6 +519,8 @@ describe("the watch of the shown files (issue 923)", () => {
 		await settle();
 		expect(viewer.watches.length).toBe(asked);
 		viewer.write(W, "notes.txt", { text: "not heard" });
+		// A check read the file just now: the next one may read it once 2 seconds are up.
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
 		await viewer.tick();
 		expect(textOf(viewer.view())).toBe("not heard");
 		expect(viewer.watches.length).toBe(asked + 1);
@@ -569,5 +596,169 @@ describe("the watch of the shown files (issue 923)", () => {
 		// The check after the save finds the new stamp and reads the file, as it is on disk now.
 		expect(viewer.reads.length).toBe(reads + 1);
 		expect(viewer.timers.at(-1)?.milliseconds).toBe(COVERED_FILE_CHECK_MILLISECONDS);
+	});
+});
+
+describe("a file written all the time (issue 1015)", () => {
+	/** A covered file of worktree `W`, open and shown, with the clock at `start`. */
+	async function coveredFile(start = 10_000) {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("covered");
+		await settle();
+		await viewer.advance(start);
+		return viewer;
+	}
+
+	test("a covered file that changes every 100 ms is read at most once every 2 seconds", async () => {
+		const viewer = await coveredFile();
+		const reads = viewer.readTimes.length;
+		for (let change = 1; change <= 100; change += 1) {
+			viewer.write(W, "notes.txt", { text: `line ${change}` });
+			viewer.news("changed");
+			await settle();
+			await viewer.advance(100);
+		}
+		const times = viewer.readTimes.slice(reads);
+		expect(times.length).toBeGreaterThanOrEqual(5);
+		for (let index = 1; index < times.length; index += 1) expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(FILE_CHECK_MILLISECONDS);
+		// Once the writing stops, the last change is read when its 2 seconds are up.
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
+		expect(textOf(viewer.view())).toBe("line 100");
+	});
+
+	test("a change heard within 2 seconds of a read is read once they are up, not at the 30 second check", async () => {
+		const viewer = await coveredFile();
+		viewer.write(W, "notes.txt", { text: "one" });
+		viewer.news("changed");
+		await settle();
+		const readAt = viewer.readTimes.at(-1)!;
+		await viewer.advance(300);
+		viewer.write(W, "notes.txt", { text: "two" });
+		viewer.news("changed");
+		await settle();
+		expect(textOf(viewer.view())).toBe("one");
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
+		expect(textOf(viewer.view())).toBe("two");
+		expect(viewer.readTimes.at(-1)).toBe(readAt + FILE_CHECK_MILLISECONDS);
+		// The change waited, and the watch had told of it: no new watch is asked for.
+		expect(viewer.watches.at(-1)?.files).toEqual([{ repository: REPO, worktree: "/repo/w", path: "notes.txt" }]);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(COVERED_FILE_CHECK_MILLISECONDS);
+	});
+
+	test("the first change after a quiet spell is read with no wait", async () => {
+		const viewer = await coveredFile();
+		viewer.write(W, "notes.txt", { text: "one" });
+		viewer.news("changed");
+		await settle();
+		await viewer.advance(FILE_CHECK_MILLISECONDS * 3);
+		const reads = viewer.reads.length;
+		viewer.write(W, "notes.txt", { text: "two" });
+		viewer.news("changed");
+		await settle();
+		expect(viewer.reads.length).toBe(reads + 1);
+		expect(textOf(viewer.view())).toBe("two");
+	});
+
+	test("a save here is read back at once, however soon after a check read the file", async () => {
+		const viewer = await coveredFile();
+		viewer.write(W, "notes.txt", { text: "agent" });
+		viewer.news("changed");
+		await settle();
+		const reads = viewer.reads.length;
+		viewer.module.change(W, { mode: "edit", draft: "mine" });
+		expect(await viewer.module.save(W)).toBe(true);
+		await settle();
+		expect(viewer.reads.length).toBe(reads + 1);
+	});
+
+	test("a file that comes into view again is read at once, however soon after a check read it", async () => {
+		const viewer = await coveredFile();
+		viewer.write(W, "notes.txt", { text: "one" });
+		viewer.news("changed");
+		await settle();
+		viewer.shown.workspace = null;
+		viewer.module.follow();
+		viewer.write(W, "notes.txt", { text: "two" });
+		viewer.shown.workspace = W;
+		viewer.module.follow();
+		await settle();
+		expect(textOf(viewer.view())).toBe("two");
+	});
+
+	test("the wait after a read ends with the file's view: shown again, a change that soon after is not read before its own 2 seconds", async () => {
+		const viewer = await coveredFile();
+		viewer.write(W, "notes.txt", { text: "one" });
+		viewer.news("changed");
+		await settle();
+		await viewer.advance(1000);
+		viewer.shown.workspace = null;
+		viewer.module.follow();
+		await viewer.advance(500);
+		viewer.write(W, "notes.txt", { text: "two" });
+		viewer.shown.workspace = W;
+		viewer.module.follow();
+		await settle();
+		expect(textOf(viewer.view())).toBe("two");
+		const readAt = viewer.readTimes.at(-1)!;
+		// The wait of the first read, called off as the file left view, would end 2 seconds after it, 500 ms from now.
+		await viewer.advance(600);
+		viewer.write(W, "notes.txt", { text: "three" });
+		viewer.news("changed");
+		await settle();
+		expect(textOf(viewer.view())).toBe("two");
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
+		expect(textOf(viewer.view())).toBe("three");
+		expect(viewer.readTimes.at(-1)).toBe(readAt + FILE_CHECK_MILLISECONDS);
+	});
+
+	test("stopping calls off the wait after a read", async () => {
+		const viewer = await coveredFile();
+		viewer.write(W, "notes.txt", { text: "one" });
+		viewer.news("changed");
+		await settle();
+		viewer.module.stop();
+		expect(viewer.timers.filter(timer => !timer.cancelled)).toEqual([]);
+	});
+
+	test("an uncovered file written all the time is read at most once every 2 seconds too", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("uncovered");
+		await settle();
+		const reads = viewer.readTimes.length;
+		for (let change = 1; change <= 50; change += 1) {
+			viewer.write(W, "notes.txt", { text: `line ${change}` });
+			await viewer.advance(100);
+		}
+		const times = viewer.readTimes.slice(reads);
+		expect(times.length).toBeGreaterThanOrEqual(2);
+		for (let index = 1; index < times.length; index += 1) expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(FILE_CHECK_MILLISECONDS);
+	});
+
+	test("one file that waits does not hold back another", async () => {
+		const viewer = await coveredFile();
+		await viewer.showInPane("pane", "plan.md");
+		viewer.write(W, "notes.txt", { text: "one" });
+		await viewer.tick();
+		viewer.write(W, "notes.txt", { text: "two" });
+		viewer.write(W, "plan.md", { text: "plan" });
+		await viewer.tick();
+		expect(textOf(viewer.view())).toBe("one");
+		expect(textOf(viewer.state.files.pane)).toBe("plan");
+	});
+
+	test("the time a read takes counts in the wait after the check", async () => {
+		const viewer = await coveredFile();
+		viewer.clock.perRead = 100;
+		viewer.write(W, "notes.txt", { text: "one" });
+		viewer.news("changed");
+		await settle();
+		// The read took 100 ms: the news after the check waits 1 second.
+		viewer.news("changed");
+		await settle();
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(1000);
 	});
 });
