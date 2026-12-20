@@ -8104,17 +8104,23 @@ edited and saved in a small editor.
   reports every local change, and the file is plain: its folder's real path
   is the path as written (under the worktree's real path for a worktree
   file), and it is not a link and has one name, so no change happens to it
-  in a folder nobody watches. Otherwise **uncovered**: a path that breaks
+  in a folder nobody watches. Otherwise it is uncovered, and the news says
+  why (issue 1016): **watched** when its folder's watch runs but may miss a
+  change to it, for a link, a hard link, a path through a link, or a file
+  system not known to report every change (anything but Linux's local ones
+  so far); **unwatched** when no watch runs for it, for a path that breaks
   the rules of `readFileStamp`, a missing folder, a folder past the cap, a
-  watch that could not start, a link, a hard link, or a file system not
-  known to report every change (anything but Linux's local ones so far).
+  watch that could not start, or a watch lost.
   Then, for an event in the folder that names the file, or no name, it says
   **changed**, once its events settle (100 ms quiet, 500 ms at most, as the
   watched worktree). Before it says so, one `lstat` of the file: a file
   made as a link or as another name of a file after the ask, or a plain
-  file replaced by a link, is told **uncovered** first. It stays uncovered,
+  file replaced by a link, is told **watched** first. It stays watched,
   on the 2 second check, until the window asks again; the watch never
-  turns a file covered by itself. A second name given to a plain file
+  turns a file covered by itself. Since the window does not ask again for
+  a change to a file only watched, a link that a save by rename replaces
+  with a plain file, or a file whose other name goes, stays watched until
+  the next ask, when the shown files change. A second name given to a plain file
   later is not heard: on Linux the events name the new name, not the
   shown file. Bun's watch can drop an event that lands while the one
   before it is handled, so, as the session status watch, the file is
@@ -8123,11 +8129,11 @@ edited and saved in a small editor.
   modification or change time moved (issue 1017). An event that names the
   folder itself, as Bun reports the folder's removal, or no name, looks at
   the folder: gone, or another inode, means the watch hears nothing more,
-  and its files are uncovered and changed. A watch that breaks says the
+  and its files are unwatched and changed. A watch that breaks says the
   same. Nothing there reads a file's content, runs Git or Timber, or
   writes anything; a watch that cannot start is told once per
   folder. The window drops news of an older ask. A
-  change, and a file covered or uncovered, checks the shown files as soon
+  change, and news of how a file is covered, checks the shown files as soon
   as the last check allows (ten times as long after it ended as it took,
   also for news that comes while a check runs), so a slow disk is not
   kept busy; a file covered
@@ -8149,18 +8155,28 @@ edited and saved in a small editor.
   watch. The
   timed check runs at once when a file comes into view and then
   `FILE_CHECK_MILLISECONDS` (2 s) after the last check answered while any
-  shown file is uncovered, or `COVERED_FILE_CHECK_MILLISECONDS` (30 s,
+  shown file is uncovered (watched or unwatched), or
+  `COVERED_FILE_CHECK_MILLISECONDS` (30 s,
   `src/shared/shown-files.ts`, as `COVERED_POLL_MILLISECONDS` for a covered
   worktree) while all are, in case a watch missed something, and at least
   ten times as long as that check took (`checkOpenFiles` in
   `src/mainview/store/file-viewer.ts`; see
   [the file viewer module](#the-file-viewer-module)). A check that finds a
-  change no watch told of, to an uncovered file or a covered one, asks for
-  the watch again, and each ask looks at every folder again: one removed
-  and made again, as a branch switch or a clean build does, or one whose
-  folder above was renamed away and made again, which no event tells of, is
-  watched again. Until then, as for an event Bun drops, the timed check
-  finds the change. A save here
+  change to an unwatched file, or one no watch told of to a covered file,
+  asks for the watch again, and each ask looks at every folder again: one
+  removed and made again, as a branch switch or a clean build does, or one
+  whose folder above was renamed away and made again, which no event tells
+  of, is watched again. Until then, as for an event Bun drops, the timed
+  check finds the change. A change to a file only watched asks nothing,
+  since another ask would find its watch running and answer watched again:
+  on macOS, Windows, and network shares, and for links, each change costs
+  one stamp and one read, not a new ask too. A file only watched whose
+  folder is removed is told unwatched when its watch hears the removal, so
+  its next change asks again. One whose folder above is renamed away and
+  made again, which no event tells of, stays on the dead watch and the 2
+  second check until the shown files change and the window asks again.
+  Until the news of a new ask comes, a file covered
+  counts as unwatched and a file only watched stays watched. A save here
   checks the shown files when it answers, since the watch's news of its
   own write came while it ran, when no stamp is kept. A check is
   `readFileStamp` on the `Engine` contract (`stamp` in
@@ -8468,8 +8484,9 @@ and `follow` last.
   that leads out with and without unsaved edits, and the disk check (a
   file just read is not read again, a stamp heard while saving is not
   kept, another file shown while a check runs, a save that wrote nothing),
-  and the watch (what is asked and when, covered and uncovered, a change
-  heard, an older ask, a save while covered).
+  and the watch (what is asked and when, covered, watched, and unwatched,
+  which changes ask again, a change heard, an older ask, a save while
+  covered).
   `tests/shown-files.test.ts` runs the main process's side on real
   folders: a write, a save by rename, a delete, and the file made again
   heard; an ignored file and a file outside; links, hard links, a missing

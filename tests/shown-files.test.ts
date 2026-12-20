@@ -169,27 +169,31 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		expect(news).toEqual([{ ask: 1, file, news: "covered" }]);
 	});
 
-	test("a file system not known to hear every change is uncovered, and changes are still told", async () => {
+	test("a file system not known to hear every change is watched, not unwatched, and changes are still told", async () => {
 		const file = outsideFile("network.md");
 		writeFileSync(file.path, "far\n");
 		const { shown, of, changes } = watcher(false);
 		await shown.watch({ ask: 1, files: [file] });
-		expect(of(file)).toEqual(["uncovered"]);
+		expect(of(file)).toEqual(["watched"]);
 		writeFileSync(file.path, "farther\n");
 		await until(() => changes(file) === 1, "a write");
+		// Its watch runs: nothing says unwatched, so the window's check that finds the change asks nothing more (issue 1016).
+		expect(new Set(of(file))).toEqual(new Set(["watched", "changed"]));
+		await shown.watch({ ask: 2, files: [file] });
+		expect(of(file).at(-1)).toBe("watched");
 	});
 
-	test("a file whose folder is missing, and paths that break the rules, are uncovered and watch nothing", async () => {
+	test("a file whose folder is missing, and paths that break the rules, are unwatched and watch nothing", async () => {
 		const missing = outsideFile("nowhere/plan.md");
 		const relative: ShownFile = { path: "notes/plan.md" };
 		const stepsOut: ShownFile = { repository, worktree: repository, path: "../notes/plan.md" };
 		const { shown, news, warnings } = watcher();
 		await shown.watch({ ask: 1, files: [missing, relative, stepsOut] });
-		expect(news.map(each => each.news)).toEqual(["uncovered", "uncovered", "uncovered"]);
+		expect(news.map(each => each.news)).toEqual(["unwatched", "unwatched", "unwatched"]);
 		expect(warnings).toEqual([]);
 	});
 
-	test("a file reached through a link, or with another name, is uncovered", async () => {
+	test("a file reached through a link, or with another name, is watched, not covered", async () => {
 		mkdirSync(join(root, "real"));
 		writeFileSync(join(root, "real", "target.md"), "target\n");
 		symlinkSync(join(root, "real"), join(outside, "linked-folder"));
@@ -201,10 +205,10 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		const hardLink = outsideFile("one-name.md");
 		const { shown, of } = watcher();
 		await shown.watch({ ask: 1, files: [throughFolder, link, hardLink] });
-		expect([of(throughFolder), of(link), of(hardLink)]).toEqual([["uncovered"], ["uncovered"], ["uncovered"]]);
+		expect([of(throughFolder), of(link), of(hardLink)]).toEqual([["watched"], ["watched"], ["watched"]]);
 	});
 
-	test("a removed folder makes its files uncovered and changed, and asking again once it is back covers them", async () => {
+	test("a removed folder makes its files unwatched and changed, and asking again once it is back covers them", async () => {
 		const folder = join(outside, "build");
 		mkdirSync(folder);
 		const file = outsideFile("build/report.md");
@@ -212,7 +216,7 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		const { shown, of, changes } = watcher();
 		await shown.watch({ ask: 1, files: [file] });
 		rmSync(folder, { recursive: true });
-		await until(() => of(file).includes("uncovered"), "the folder removed");
+		await until(() => of(file).includes("unwatched"), "the folder removed");
 		const heard = changes(file);
 		expect(heard).toBeGreaterThan(0);
 
@@ -225,6 +229,27 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		expect(of(file).at(-1)).toBe("covered");
 		writeFileSync(file.path, "third\n");
 		await until(() => changes(file) === heard + 1, "a write in the folder made again");
+	});
+
+	test("a file only watched whose folder is removed turns unwatched and changed, and asking again once it is back watches it again", async () => {
+		const folder = join(outside, "share");
+		mkdirSync(folder);
+		const file = outsideFile("share/report.md");
+		writeFileSync(file.path, "first\n");
+		const { shown, of, changes } = watcher(false);
+		await shown.watch({ ask: 1, files: [file] });
+		expect(of(file)).toEqual(["watched"]);
+		rmSync(folder, { recursive: true });
+		// No watch runs now: the window's next check that finds a change asks again (issue 1016).
+		await until(() => of(file).includes("unwatched"), "the folder removed");
+		const heard = changes(file);
+
+		mkdirSync(folder);
+		writeFileSync(file.path, "second\n");
+		await shown.watch({ ask: 2, files: [file] });
+		expect(of(file).at(-1)).toBe("watched");
+		writeFileSync(file.path, "third\n");
+		await until(() => changes(file) > heard, "a write in the folder made again");
 	});
 
 	test("watching nothing ends every watch, and nothing more is told", async () => {
@@ -252,7 +277,7 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		expect(news.length).toBe(1);
 	});
 
-	test("past the most folders, the files of the rest are uncovered", async () => {
+	test("past the most folders, the files of the rest are unwatched", async () => {
 		mkdirSync(join(outside, "a"));
 		mkdirSync(join(outside, "b"));
 		const inA = outsideFile("a/x.md");
@@ -260,7 +285,7 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		const inB = outsideFile("b/x.md");
 		const { shown, of } = watcher(true, 1);
 		await shown.watch({ ask: 1, files: [inA, inB, alsoInA] });
-		expect([of(inA), of(alsoInA), of(inB)]).toEqual([["covered"], ["covered"], ["uncovered"]]);
+		expect([of(inA), of(alsoInA), of(inB)]).toEqual([["covered"], ["covered"], ["unwatched"]]);
 	});
 
 	test("a folder above renamed away and made again is watched again at the next ask", async () => {
@@ -281,7 +306,7 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		await until(() => changes(file) === 1, "a write in the folder made again");
 	});
 
-	test("a folder that cannot be watched is uncovered, and told once however often it is asked for", async () => {
+	test("a folder that cannot be watched is unwatched, and told once however often it is asked for", async () => {
 		const file = outsideFile("refused.md");
 		const refuse: WatchDirectory = () => {
 			throw Object.assign(new Error("no more watches"), { code: "ENOSPC" });
@@ -289,11 +314,11 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		const { shown, of, warnings } = watcher(true, undefined, refuse);
 		await shown.watch({ ask: 1, files: [file] });
 		await shown.watch({ ask: 2, files: [file] });
-		expect(of(file)).toEqual(["uncovered", "uncovered"]);
+		expect(of(file)).toEqual(["unwatched", "unwatched"]);
 		expect(warnings.length).toBe(1);
 	});
 
-	test("a watch that breaks makes its files uncovered and changed, and a report on its way is called off at close", async () => {
+	test("a watch that breaks makes its files unwatched and changed, and a report on its way is called off at close", async () => {
 		const file = outsideFile("broken.md");
 		let fail: (error: unknown) => void = () => {};
 		let event: (name: string | null) => void = () => {};
@@ -305,16 +330,16 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		const { shown, of, warnings } = watcher(true, undefined, pretend);
 		await shown.watch({ ask: 1, files: [file] });
 		fail(new Error("gone"));
-		expect(of(file)).toEqual(["covered", "uncovered", "changed"]);
+		expect(of(file)).toEqual(["covered", "unwatched", "changed"]);
 		expect(warnings.length).toBe(1);
 		await shown.watch({ ask: 2, files: [file] });
 		event("broken.md");
 		shown.close();
 		await Bun.sleep(150);
-		expect(of(file)).toEqual(["covered", "uncovered", "changed", "covered"]);
+		expect(of(file)).toEqual(["covered", "unwatched", "changed", "covered"]);
 	});
 
-	test("a missing file made as a link, or as another name of a file, turns uncovered, then changed", async () => {
+	test("a missing file made as a link, or as another name of a file, turns watched, then changed", async () => {
 		writeFileSync(join(root, "link-target.md"), "target\n");
 		writeFileSync(join(outside, "first-name.md"), "first\n");
 		const symlinked = outsideFile("later-link.md");
@@ -326,11 +351,11 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		symlinkSync(join(root, "link-target.md"), symlinked.path);
 		linkSync(join(outside, "first-name.md"), hardLinked.path);
 		await until(() => of(symlinked).includes("changed") && of(hardLinked).includes("changed"), "the links made");
-		expect(of(symlinked).slice(0, 3)).toEqual(["covered", "uncovered", "changed"]);
-		expect(of(hardLinked).slice(0, 3)).toEqual(["covered", "uncovered", "changed"]);
+		expect(of(symlinked).slice(0, 3)).toEqual(["covered", "watched", "changed"]);
+		expect(of(hardLinked).slice(0, 3)).toEqual(["covered", "watched", "changed"]);
 	});
 
-	test("a plain file replaced by a link turns uncovered, then changed", async () => {
+	test("a plain file replaced by a link turns watched, then changed", async () => {
 		writeFileSync(join(root, "replacement.md"), "elsewhere\n");
 		const file = outsideFile("replaced.md");
 		writeFileSync(file.path, "plain\n");
@@ -341,8 +366,8 @@ describe.skipIf(windows)("watching the folders of the files in tabs", () => {
 		symlinkSync(join(root, "replacement.md"), join(outside, ".replaced.md.link"));
 		renameSync(join(outside, ".replaced.md.link"), file.path);
 		await until(() => of(file).includes("changed"), "the link renamed over it");
-		expect(of(file).slice(0, 3)).toEqual(["covered", "uncovered", "changed"]);
-		expect(of(file).filter(each => each === "uncovered").length).toBe(1);
+		expect(of(file).slice(0, 3)).toEqual(["covered", "watched", "changed"]);
+		expect(of(file).filter(each => each === "watched").length).toBe(1);
 	});
 
 	test("a change whose event is dropped is told at the look once more, and a file left alone is told once", async () => {

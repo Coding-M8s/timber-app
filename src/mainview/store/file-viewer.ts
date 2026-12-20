@@ -1,7 +1,7 @@
 import type { Engine } from "../../shared/engine";
 import { relativePathProblem } from "../../shared/file-changes";
 import type { Schedule } from "../../shared/schedule";
-import { COVERED_FILE_CHECK_MILLISECONDS, type ShownFileNews, shownFileKey } from "../../shared/shown-files";
+import { COVERED_FILE_CHECK_MILLISECONDS, type ShownFileCover, type ShownFileNews, shownFileKey } from "../../shared/shown-files";
 import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteResult, textToSave } from "../../shared/worktree-files";
 import { afterSave, canEditFile, canTickTasks, editableFileText, fileText, hasUnsavedEdits, initialFileMode } from "../file-view-format";
 import { toggleTask as toggledTask } from "../markdown-format";
@@ -58,7 +58,8 @@ export interface FileViewerHost {
 type FileRequest = WorktreeFileRequest | OutsideFileRequest;
 
 /**
- * A shown file as the disk check knows it: what checks it, its last stamp, and whether a watch covers it. A check that
+ * A shown file as the disk check knows it: what checks it, its last stamp, and how well a watch covers it, as the main
+ * process last said (unwatched until it says, or once a new ask was sent while it was covered). A check that
  * reads it starts `lately`, a wait of `FILE_CHECK_MILLISECONDS` (what calls it off, or null once it is over), and a new
  * stamp found meanwhile `waits` for its end. The wait goes through the host's `schedule`, as the checks do, so one clock
  * says when both are due.
@@ -67,7 +68,7 @@ interface CheckedFile {
 	key: string;
 	request: FileRequest;
 	stamp: string | null;
-	covered: boolean;
+	cover: ShownFileCover;
 	lately: (() => void) | null;
 	waits: boolean;
 }
@@ -105,7 +106,7 @@ export function createFileViewer(host: FileViewerHost) {
 	 * but no sooner than `FILE_CHECK_MILLISECONDS` after a check last read it
 	 * (issue 1015): a new stamp before then waits, and the shown files are
 	 * checked again once the time is up. `checkedFiles` are the files that
-	 * show, by tab id, with their last stamps, whether a watch covers them,
+	 * show, by tab id, with their last stamps, how well a watch covers them,
 	 * whether a check read them lately, and whether a change waits; each
 	 * starts from the stamp `read` took before its latest read (`stampsRead`,
 	 * by tab id), so a file read just now is not read again.
@@ -126,11 +127,15 @@ export function createFileViewer(host: FileViewerHost) {
 	let lastCheck = { ended: 0, took: 0 };
 	/** The number of the last ask to watch the shown files; news of an older ask is dropped. */
 	let watchAsk = 0;
-	/** The shown files the main process was last asked to watch (see ./told.ts). Each ask has a new number, and nothing is covered until the news of that ask says so. */
+	/**
+	 * The shown files the main process was last asked to watch (see ./told.ts). Each ask has a new number, and nothing is
+	 * covered until the news of that ask says so. A file only watched stays so until then: a change found meanwhile sends
+	 * no other ask.
+	 */
 	const watched = told((files: FileRequest[]) => {
 		watchAsk += 1;
 		heardChanges.clear();
-		for (const [id, checked] of checkedFiles) if (checked.covered) checkedFiles.set(id, { ...checked, covered: false });
+		for (const [id, checked] of checkedFiles) if (checked.cover === "covered") checkedFiles.set(id, { ...checked, cover: "unwatched" });
 		engine.watchShownFiles({ ask: watchAsk, files });
 	}, files => JSON.stringify(files.map(shownFileKey).sort()));
 
@@ -252,8 +257,8 @@ export function createFileViewer(host: FileViewerHost) {
 
 	/**
 	 * Tell the main process which files to watch when they are not the ones it
-	 * was told, or `again`, as after a change to a file no watch covers: its
-	 * folder may be back.
+	 * was told, or `again`, as after a change to a file no watch runs for, or
+	 * one its watch did not hear: its folder may be back (issue 1016).
 	 */
 	function tellWatch(again = false): void {
 		const files = [...new Map([...checkedFiles.values()].map(checked => [shownFileKey(checked.request), checked.request])).values()];
@@ -261,15 +266,15 @@ export function createFileViewer(host: FileViewerHost) {
 		watched.update(files);
 	}
 
-	/** News of a shown file from the main process: what it says changes whether it is covered, and the shown files are checked soon. */
+	/** News of a shown file from the main process: what it says changes how well a watch covers it, and the shown files are checked soon. */
 	function heard(news: ShownFileNews): void {
 		if (news.ask !== watchAsk) return;
 		const key = shownFileKey(news.file);
 		const ids = [...checkedFiles].filter(([, checked]) => shownFileKey(checked.request) === key).map(([id]) => id);
 		if (ids.length === 0) return;
-		if (news.news !== "changed") for (const id of ids) checkedFiles.set(id, { ...checkedFiles.get(id)!, covered: news.news === "covered" });
+		if (news.news !== "changed") for (const id of ids) checkedFiles.set(id, { ...checkedFiles.get(id)!, cover: news.news });
 		else heardChanges.add(key);
-		// A covered file is checked once now, for a change made before its watch ran; an uncovered one goes back to the short wait.
+		// A covered file is checked once now, for a change made before its watch ran; one not covered goes back to the short wait.
 		checkSoon();
 	}
 
@@ -288,12 +293,12 @@ export function createFileViewer(host: FileViewerHost) {
 	}
 
 	/** What the check knows of a file that shows: what it knew, while the tab shows the same file, or the stamp its last read took. */
-	function checkedFileOf(id: string, check: { key: string; request: FileRequest }, covered: boolean): CheckedFile {
+	function checkedFileOf(id: string, check: { key: string; request: FileRequest }, cover: ShownFileCover): CheckedFile {
 		const known = checkedFiles.get(id);
-		if (known?.key === check.key) return { ...known, ...check, covered };
+		if (known?.key === check.key) return { ...known, ...check, cover };
 		const stamped = stampsRead.get(id);
 		// A file that comes into view reads at once: no read by a check to wait after.
-		return { ...check, stamp: stamped?.key === check.key ? stamped.stamp : null, covered, lately: null, waits: false };
+		return { ...check, stamp: stamped?.key === check.key ? stamped.stamp : null, cover, lately: null, waits: false };
 	}
 
 	/** The waits after a read of the files that no longer show, as they were in `before`, are called off. */
@@ -311,10 +316,10 @@ export function createFileViewer(host: FileViewerHost) {
 			return;
 		}
 		const fresh = [...shown].some(([id, check]) => checkedFiles.get(id)?.key !== check.key);
-		// A second tab of a file a watch covers is covered too.
+		// A second tab of a file takes its cover.
 		const before = checkedFiles;
-		const covered = new Set([...checkedFiles.values()].filter(checked => checked.covered).map(checked => shownFileKey(checked.request)));
-		checkedFiles = new Map([...shown].map(([id, check]) => [id, checkedFileOf(id, check, covered.has(shownFileKey(check.request)))]));
+		const covers = new Map([...checkedFiles.values()].map(checked => [shownFileKey(checked.request), checked.cover]));
+		checkedFiles = new Map([...shown].map(([id, check]) => [id, checkedFileOf(id, check, covers.get(shownFileKey(check.request)) ?? "unwatched")]));
 		endWaitsGone(before);
 		tellWatch();
 		if (shown.size === 0 || fresh) {
@@ -344,7 +349,9 @@ export function createFileViewer(host: FileViewerHost) {
 	 * is at least `FILE_CHECK_MILLISECONDS` after this one ended, or
 	 * `COVERED_FILE_CHECK_MILLISECONDS` while a watch covers every shown file,
 	 * and ten times as long as it took, so a slow disk is not kept busy. A
-	 * change no watch covered asks for the watch again.
+	 * change found to a file no watch runs for, or that its covering watch did
+	 * not tell of, asks for the watch again; one to a file only watched does
+	 * not, since asking again would not cover it (issue 1016).
 	 */
 	async function checkOpenFiles(): Promise<void> {
 		cancelFileCheck = null;
@@ -389,7 +396,7 @@ export function createFileViewer(host: FileViewerHost) {
 			return;
 		}
 		if (shownFiles().size > 0 && cancelFileCheck === null) {
-			const every = [...checkedFiles.values()].every(checked => checked.covered) ? COVERED_FILE_CHECK_MILLISECONDS : FILE_CHECK_MILLISECONDS;
+			const every = [...checkedFiles.values()].every(checked => checked.cover === "covered") ? COVERED_FILE_CHECK_MILLISECONDS : FILE_CHECK_MILLISECONDS;
 			cancelFileCheck = host.schedule(() => void checkOpenFiles(), Math.max(every, lastCheck.took * 10));
 		}
 	}
@@ -405,9 +412,10 @@ export function createFileViewer(host: FileViewerHost) {
 	/**
 	 * One shown file's stamp, and a read when it is new, no sooner than
 	 * `FILE_CHECK_MILLISECONDS` after a check last read it: until then the
-	 * stamp is not kept, and the change waits. True when it was new
-	 * and no watch told of it: none covers the file, or the one that does
-	 * heard nothing, as after a folder above it was renamed and made again.
+	 * stamp is not kept, and the change waits. True when it was new and asks
+	 * for the watch again: no watch runs for the file, or the one that covers
+	 * it heard nothing, as after a folder above it was renamed and made again.
+	 * Never for a file only watched: asking again would not cover it.
 	 * A change that waited was judged when it was first found.
 	 */
 	async function checkOne(id: string, key: string, request: FileRequest, told: ReadonlySet<string>): Promise<boolean> {
@@ -436,15 +444,15 @@ export function createFileViewer(host: FileViewerHost) {
 	/** A shown file found with the new stamp `stamp`: read now, or once the wait after the last read is over. True as `checkOne` says. */
 	async function readChanged(id: string, checked: CheckedFile, stamp: string, told: ReadonlySet<string>): Promise<boolean> {
 		const { key, request } = checked;
-		const unheard = !checked.waits && (!told.has(shownFileKey(request)) || !checked.covered);
+		const asksAgain = !checked.waits && (checked.cover === "unwatched" || (checked.cover === "covered" && !told.has(shownFileKey(request))));
 		if (checked.lately !== null) {
 			checkedFiles.set(id, { ...checked, waits: true });
-			return unheard;
+			return asksAgain;
 		}
 		const lately = host.schedule(() => readWaitEnded(id, key), FILE_CHECK_MILLISECONDS);
 		checkedFiles.set(id, { ...checked, stamp, lately, waits: false });
 		await read(id);
-		return unheard;
+		return asksAgain;
 	}
 
 	/** Load from disk, once the draft may go: the draft, which holds nothing unsaved now, goes, and a new editor starts from the file. */
