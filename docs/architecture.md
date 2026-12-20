@@ -8125,7 +8125,22 @@ edited and saved in a small editor.
   as the last check allows (ten times as long after it ended as it took,
   also for news that comes while a check runs), so a slow disk is not
   kept busy; a file covered
-  is checked once at once, for a change made before its watch ran. The
+  is checked once at once, for a change made before its watch ran. A check
+  waits for the reads its new stamps start, so the time of a read counts in
+  that back-off as the stamp's does; one slow read holds the next check of
+  every shown file, a file that comes into view included, for at most the
+  time limits of the requests that read makes (its stamp, the file, and a
+  link's target or a picture read whole). A file a check read is not read again by a check
+  for `FILE_CHECK_MILLISECONDS` (2 s; issue 1015): a new stamp found
+  sooner is not kept, the change waits, and when the 2 s are up the shown
+  files are checked again, so a file written all the time, such as a log an
+  agent appends to, is read at most every 2 s, and the last change is read
+  once its 2 s are up. The first change after a quiet spell reads at once.
+  A save here, and a file that comes into view, read at once too. News
+  heard while a change waits still checks the stamps, which costs one
+  metadata look per shown file; whether a watch told of the change is
+  judged when it is first found, so the read after the wait asks for no
+  watch. The
   timed check runs at once when a file comes into view and then
   `FILE_CHECK_MILLISECONDS` (2 s) after the last check answered while any
   shown file is uncovered, or `COVERED_FILE_CHECK_MILLISECONDS` (30 s,
@@ -8428,8 +8443,9 @@ and `follow` last.
   one shows, and stops checking while none shows; the store says whether
   the window shows (`watching`). It tells the engine the shown files when
   they change (`tellWatch`), and `heard` takes the news of them, which the
-  store passes on from `onShownFileNews`. The next check waits on the
-  store's `schedule`, so tests pass their own clock. A check that is
+  store passes on from `onShownFileNews`. The next check, and the wait of
+  a file a check just read (`lately`, issue 1015), wait on the store's
+  `schedule`, so tests pass their own clock. A check that is
   running when another file shows, or news comes, ends first, and the files
   are checked right after. `stop` calls the clock off and tells the engine
   to watch nothing as the store stops.
