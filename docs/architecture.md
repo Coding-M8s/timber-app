@@ -8525,6 +8525,44 @@ and `follow` last.
   links, a missing folder, and a removed one; the cap, a newer ask, and
   watching nothing.
 
+### The sidebar arrangement module
+
+`src/mainview/store/sidebar-arrangement.ts` (issue 1079) owns the sidebar
+arrangement (see GLOSSARY.md): the pending, saved and heard copies of the
+repository order, each repository's worktree order, and the groups. The
+store composes it (`createSidebarArrangement`) with a `Pick` of the state,
+its `update`, its full and one-repository reloads (`readList`,
+`readRepository`), and `forgetRepositoryHere` (`forget`).
+`AppState.repositories` and `repositoryGroups` stay the only copy of what
+is shown; the module keeps no copy of its own.
+
+- **Changes.** `moveRepositories`, `moveWorktrees` and `changeGroups` show a
+  change at once and queue the call that saves it after every save asked for
+  before, so each builds on the last. A move only the latest of its kind
+  saves. A failed move reads the list (or the repository) again. A change
+  of the groups that failed puts back the groups last saved and the order
+  before it, without a read; one the engine refused for its place puts back
+  the groups only, and a refused name is said under the name field.
+- **Reads.** A list read takes `beginRead()` before it asks. The groups read
+  beside it show only when no change of them is on its way and no state was
+  heard since (`groups`); the answer keeps a pending order
+  (`inPendingOrder`, `withPendingWorktrees`); and once it is shown, a state
+  heard meanwhile is shown over it (`ended`).
+- **Heard states.** `hear` takes a `sidebarChanged` state. It waits while a
+  change of the window's own is pending, while a removal of a repository
+  runs (`beginRemoval`, `endRemoval`), and while a list with other
+  repositories in it is read; such a read is asked for by `takeHeard`, which
+  forgets the repositories that are gone once it answered. A heard state is
+  saved, so a later failed change puts its groups back.
+
+Beside it, `src/mainview/store/saved-setting.ts` keeps the simpler rule of
+the settings the window reads and changes too, the icons, port addresses,
+tags, and default agents: a read that began before a change answered, or
+that answers while one is on its way, is dropped. The tags' answer can also
+come from `sidebarChanged` (`answered()`), and the default agents' from a
+save of the preferences. `tests/sidebar-arrangement.test.ts` and
+`tests/saved-setting.test.ts` test both without a window.
+
 ### The arena sessions module
 
 `src/mainview/store/arena-sessions.ts` owns what the app does around
@@ -13567,11 +13605,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/bun/pull-request-changes.ts` tells `pullRequestsChanged` through the hub
   (`tell` when a phone did it, `tellPhone` when the window did). The window's
   store takes the tags and colors from `sidebarChanged` at once, and since
-  issue 913 the order and the groups too (`src/mainview/store/heard-sidebar.ts`),
-  once no move of its own waits to be saved. Since issue 914 a different set of
-  repository paths in it makes the window read its list again, after any read
-  that runs, with no toast and no change of what is selected (`takeHeard` in
-  `src/mainview/store/store.ts`). Until that read, and while a removal of its
+  issue 913 the order and the groups too (the sidebar arrangement module,
+  `src/mainview/store/sidebar-arrangement.ts`), once no move of its own waits
+  to be saved. Since issue 914 a different set of repository paths in it makes
+  the window read its list again, after any read that runs, with no toast and
+  no change of what is selected (`takeHeard` in the same module). Until that
+  read, and while a removal of its
   own runs, the window shows neither the order nor the groups it heard, so a
   repository that is going stays where it is until it goes; what the window
   remembered of it is dropped then. The page hears the shared events through

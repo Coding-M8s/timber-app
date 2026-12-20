@@ -56,7 +56,7 @@ import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptS
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShownViews } from "../../shared/side-panel-order";
 import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
-import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
+import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
@@ -69,7 +69,7 @@ import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
 import { type PortAddressResult, withPortAddress } from "../../shared/port-addresses";
 import { type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIconResult, withIcon } from "../../shared/sidebar-icons";
 import { type HeaderTarget, type SidebarTagsResult, type TagColor, WORK_TAG_ID, describeTagsProblem } from "../../shared/worktree-tags";
-import { type RepositoryGroups, emptyGroups, groupChainOf, moveGroupAmong, placeInOrder, shownOrder, stepAmongSiblings, stepGroupAmongSiblings } from "../../shared/repository-groups";
+import { groupChainOf, moveGroupAmong, placeInOrder, shownOrder, stepAmongSiblings, stepGroupAmongSiblings } from "../../shared/repository-groups";
 import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
@@ -113,8 +113,8 @@ import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../wait
 import { withTurnStarts } from "../turn-edits";
 import { type Ticket, latestRead, latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
-import { sameGroups, withHeardOrders } from "./heard-sidebar";
-import type { SidebarState } from "../../shared/sidebar-state";
+import { savedSetting } from "./saved-setting";
+import { createSidebarArrangement } from "./sidebar-arrangement";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { isOpenAlready, movesOpenFiles, newFileView, reopened } from "./open-file";
@@ -2119,73 +2119,33 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * full list or by a reload of that repository alone.
 	 */
 	const reloads = latestReads<string>({ until: "shown" });
-	// The order the person moved the repositories into, until the engine has saved it, so a list read meanwhile keeps it.
-	let pendingOrder: string[] | null = null;
-	const orderMoves = latestRead();
-	// Saves run one after another, so the last move is the one saved last.
-	let orderSaves: Promise<void> = Promise.resolve();
-	// The same for each repository's worktrees, until the engine has saved the order the person moved them into.
-	const pendingWorktreeOrders = new Map<string, string[]>();
-	const worktreeMoves = latestReads<string>();
-	/** `repository` with its worktrees in the order that is waiting to be saved, if one is. */
-	const withPendingWorktrees = (repository: Repository): Repository => {
-		const pending = pendingWorktreeOrders.get(repository.path);
-		return pending ? { ...repository, worktrees: applyOrder(repository.worktrees, pending) } : repository;
-	};
-	// The groups as the engine last saved them, so a save that fails can put them back.
-	let savedGroups: RepositoryGroups = emptyGroups();
-	// Group changes asked for that have not answered yet. A list read meanwhile keeps the groups on screen.
-	let groupChanges = 0;
-	// The states a phone's change made the engine tell this window (issue 913): how many, the last, and whether it is
-	// still to be shown. It is held while a move of this window's own is unsaved, and shown once none is. A read asked for
-	// before one was heard may answer with the older list, so it counts them, and the last one is shown over such an answer.
-	let heardStates = 0;
-	let lastHeard: SidebarState | null = null;
-	let heldHeard = false;
-	// The removals of this window's own that run, and the reads of a list that holds other repositories than the one shown
-	// (issue 914). A state heard meanwhile waits for the read: shown before it, a repository that is going would jump to the
-	// end of the list, out of its group, until the read takes it away.
-	let removals = 0;
-	let otherListReads = 0;
-	const ownMovePending = () => pendingOrder !== null || groupChanges > 0 || pendingWorktreeOrders.size > 0 || removals > 0 || otherListReads > 0;
-	/** Show the last state heard, if it has not been shown, no move or removal of this window's own is unsaved, and no list with other repositories is being read. Parts that did not change are left alone. */
-	function showHeard(): void {
-		if (!heldHeard || lastHeard === null || ownMovePending()) return;
-		heldHeard = false;
-		const repositories = withHeardOrders(state.repositories, lastHeard);
-		const groupsChanged = !sameGroups(state.repositoryGroups, lastHeard.groups);
-		// What is saved now, so a change that fails later puts these groups back and not older ones.
-		savedGroups = lastHeard.groups;
-		if (repositories === state.repositories && !groupsChanged) return;
-		update({
-			...(repositories === state.repositories ? {} : { repositories: [...repositories] }),
-			...(groupsChanged ? { repositoryGroups: lastHeard.groups } : {}),
-		});
-	}
-	// Icon changes asked for that have not answered yet, and how many have answered. A read of the icons asked for
-	// before one answered may be older than it, so it is not shown.
-	let iconChanges = 0;
-	let iconAnswers = 0;
-	// The same for port addresses.
-	let portAddressChanges = 0;
-	let portAddressAnswers = 0;
+	// The order of the repositories and of their worktrees, and the groups: what is pending, saved and heard (see ./sidebar-arrangement.ts).
+	const arrangement = createSidebarArrangement({
+		state: () => state,
+		update,
+		readList: () => reloadAll("all"),
+		readRepository: path => reloadOne(path),
+		forget: path => forgetRepositoryHere(path),
+	});
+	// Settings read from the engine that the window changes too: a read that began before a change answered is dropped (see ./saved-setting.ts).
+	const icons = savedSetting();
+	const portAddresses = savedSetting();
+	// The tags and header colors, which `sidebarChanged` also answers.
+	const tags = savedSetting();
+	// The repositories' default agents, answered by a save of the preferences.
+	const picks = savedSetting();
 	/** Read the port addresses again, unless one was saved while they were read: the store has that one already. Unread, what was known stays. */
 	async function readPortAddresses(): Promise<void> {
-		const before = portAddressAnswers;
+		const read = portAddresses.beginRead();
 		const addresses = await engine.listPortAddresses().catch(() => null);
-		if (addresses && portAddressChanges === 0 && portAddressAnswers === before) update({ portAddresses: addresses });
+		if (addresses && read.current()) update({ portAddresses: addresses });
 	}
-	// The same for tags and header colors.
-	let tagChanges = 0;
-	let tagAnswers = 0;
 	/** Read the tags again, unless one was set while they were read: the store has that one already. Unread, what was known stays. */
 	async function readSidebarTags(): Promise<void> {
-		const before = tagAnswers;
-		const tags = await engine.listSidebarTags().catch(() => null);
-		if (tags && tagChanges === 0 && tagAnswers === before) update({ sidebarTags: tags });
+		const read = tags.beginRead();
+		const listed = await engine.listSidebarTags().catch(() => null);
+		if (listed && read.current()) update({ sidebarTags: listed });
 	}
-	// How many saves of the repositories' default agents have answered, so an older read of them is dropped too.
-	let pickAnswers = 0;
 
 	/** The saved groups, read beside the list. They come from the settings, so this is no second read of a repository. */
 	const readGroups = () => engine.listRepositoryGroups().catch(() => null);
@@ -2193,10 +2153,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const reloadAll = mergeOverlapping<"all">(() => track({ kind: "reload-all" }, async () => {
 		const reload = reloads.beginEvery();
 		try {
-			const answersBefore = iconAnswers;
-			const heardBefore = heardStates;
-			const picksBefore = pickAnswers;
-			const [listed, groups, icons, picks] = await Promise.all([
+			const iconsRead = icons.beginRead();
+			const arranged = arrangement.beginRead();
+			const picksRead = picks.beginRead();
+			const [listed, groups, listedIcons, listedPicks] = await Promise.all([
 				// The tags after the list: the listing drops the tags of worktrees that are gone before it answers.
 				engine.listRepositories().finally(() => void readSidebarTags()), readGroups(), engine.listSidebarIcons().catch(() => null),
 				// Unread, what was known stays. Never read, no default agent is known, and none starts.
@@ -2204,19 +2164,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				readPortAddresses(),
 			]);
 			// A state heard while this was read is newer, and is shown over it below.
-			if (groups && groupChanges === 0 && heardStates === heardBefore) {
-				savedGroups = groups;
-				update({ repositoryGroups: groups });
-			}
+			arranged.groups(groups);
 			// They come from the settings too, unless an icon was set while they were read: the store has that one already.
-			if (icons && iconChanges === 0 && iconAnswers === answersBefore) update({ sidebarIcons: icons });
+			if (listedIcons && iconsRead.current()) update({ sidebarIcons: listedIcons });
 			// A repository that was reloaded on its own after this list was asked for keeps that newer data.
 			const read = listed.map(repository => {
 				const current = state.repositories.find(candidate => candidate.path === repository.path);
 				const newer = reload.stale(repository.path) !== false;
-				return withPendingWorktrees((newer && current) || keepLastGood(current, repository));
+				return arrangement.withPendingWorktrees((newer && current) || keepLastGood(current, repository));
 			});
-			const repositories = pendingOrder ? applyOrder(read, pendingOrder) : read;
+			const repositories = arrangement.inPendingOrder(read);
 			reload.show();
 			const shownBefore = state.repositories;
 			// A refresh of everything is the person's: the reads of the changes that follow show it.
@@ -2225,7 +2182,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			update({
 				repositories,
 				// With the repositories, so one is never shown without its default agent.
-				...(picks && picksBefore === pickAnswers ? { repositoryAgents: picks } : {}),
+				...(listedPicks && picksRead.current() ? { repositoryAgents: listedPicks } : {}),
 				loaded: true,
 				selection: reconcileSelection(repositories, state.selection),
 				main: keptMain(state.main, repositories),
@@ -2241,10 +2198,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			catchUpAgentParents();
 			restoreOnce();
 			fetchIfPushed(shownBefore, repositories);
-			if (heardStates !== heardBefore) {
-				heldHeard = true;
-				showHeard();
-			}
+			arranged.ended();
 			// A review link clicked before the list was read, as when the click started the app, is offered now.
 			if (!reviewLinkTaken) {
 				reviewLinkTaken = true;
@@ -2458,7 +2412,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** One reload of a repository, untracked: `reloadOne` shows it as an operation, the file watch does not. Overlapping calls merge, so reloads stay in order. */
 	const reloadMerged = mergeOverlapping<string>(async path => {
 		const reload = reloads.begin(path);
-		const heardBefore = heardStates;
+		const arranged = arrangement.beginRead();
 		// A full list asked for after this reload has already answered: it is the newer picture.
 		const stale = () => reload.stale() !== false;
 		try {
@@ -2471,7 +2425,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const shownBefore = state.repositories;
 			if (state.operations.some(operation => operation.kind === "reload-all" || (operation.kind === "reload-repository" && operation.repository === path))) changesView.askedFor(path);
 			const selectedBefore = selectedId();
-			const repositories = state.repositories.map(current => current.path === path ? withPendingWorktrees(keepLastGood(current, repository)) : current);
+			const repositories = state.repositories.map(current => current.path === path ? arrangement.withPendingWorktrees(keepLastGood(current, repository)) : current);
 			update({
 				repositories,
 				selection: reconcileSelection(repositories, state.selection),
@@ -2487,10 +2441,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void refreshAgentParents(path);
 			fetchIfPushed(shownBefore, repositories);
 			// A state heard while this was read is newer than the answer.
-			if (heardStates !== heardBefore) {
-				heldHeard = true;
-				showHeard();
-			}
+			arranged.ended();
 			// The main checkout's file may have changed with its branch: read the chops on screen again.
 			if (state.chops?.repository === path) void readChops(path);
 			// A pull or a save may have changed a bot file: a list read before is read again, so a changed bot shows needs approval.
@@ -2576,7 +2527,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome === "saved" && save.show()) {
 			preferencesSaved = true;
 			const before = state.preferences.agents;
-			if (result.repositoryAgents !== undefined) pickAnswers++;
+			if (result.repositoryAgents !== undefined) picks.answered();
 			update({ preferences: result.preferences, preferencesProblem: null, ...(result.repositoryAgents === undefined ? {} : { repositoryAgents: result.repositoryAgents }) });
 			followSavedAgents(before, result.preferences.agents);
 			// A tag removed moved its worktrees back to Work in the same save.
@@ -4185,29 +4136,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 	}
 
-	/**
-	 * Take the last state heard: its order and groups, or when it holds other repositories than the list shown (a phone adds
-	 * and removes them too, issue 914), the list read again first, after any read that runs now. What this window remembers of
-	 * a repository that is gone goes once the list is read, so its group or rows do not change before they go. No toast, and no
-	 * change of what is selected. While a removal of this window's own runs it waits for that, which reads the list itself.
-	 */
-	function takeHeard(): void {
-		if (!heldHeard || lastHeard === null || removals > 0) return;
-		const heard = new Set(lastHeard.repositories);
-		const shown = new Set(state.repositories.map(repository => repository.path));
-		const gone = [...shown].filter(path => !heard.has(path));
-		if (gone.length === 0 && shown.size === heard.size) return showHeard();
-		otherListReads++;
-		void reloadAll("all").finally(() => {
-			otherListReads--;
-			for (const path of gone) if (lastHeard?.repositories.includes(path) === false) forgetRepositoryHere(path);
-			showHeard();
-		});
-	}
-
 	function removeRepository(path: string): Promise<void> {
 		if (state.operations.some(operation => operation.kind === "remove-repository" && operation.repository === path)) return Promise.resolve();
-		removals++;
+		arrangement.beginRemoval();
 		return track({ kind: "remove-repository", repository: path }, async () => {
 			const name = state.repositories.find(repository => repository.path === path)?.name ?? null;
 			try {
@@ -4229,8 +4160,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			} catch (error) {
 				update({ notice: { kind: "failed", action: "remove", message: messageOf(error) } });
 			} finally {
-				removals--;
-				takeHeard();
+				arrangement.endRemoval();
 			}
 		});
 	}
@@ -4247,95 +4177,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const before = state.repositories.map(repository => repository.path);
 		const order = moveInOrder(before, path, index);
 		if (order.every((candidate, at) => candidate === before[at])) return Promise.resolve();
-		const move = orderMoves.begin();
-		pendingOrder = order;
-		update({ notice: null, repositories: applyOrder(state.repositories, order) });
-
-		const save = async () => {
-			// A later move is already on screen and will save itself.
-			if (!move.latest()) return;
-			let failure: AppState["notice"] = null;
-			try {
-				const result = await engine.reorderRepositories(order);
-				if (result.outcome === "overridden") failure = { kind: "overridden" };
-				if (result.outcome === "failed") failure = { kind: "failed", action: "reorder", message: result.message };
-			} catch (error) {
-				failure = { kind: "failed", action: "reorder", message: messageOf(error) };
-			}
-			if (!move.latest()) return;
-			pendingOrder = null;
-			if (failure) {
-				update({ notice: failure });
-				// Read the list again, so it shows the order that is saved.
-				await reloadAll("all");
-			}
-			showHeard();
-		};
-		orderSaves = orderSaves.then(save);
-		return orderSaves;
+		return arrangement.moveRepositories(order, () => engine.reorderRepositories(order));
 	}
 
-	/**
-	 * Ask the engine for a change to the groups, after every move and group change asked for before it, so each
-	 * builds on what the last one saved. `order` is the whole new order when the change shows a new one at once,
-	 * and `before` the order to put back if it fails. Answers whether it was saved.
-	 */
-	function changeGroups(call: () => Promise<RepositoryGroupsResult>, shown: { order: string[]; before: string[] } | null, onSaved?: (groups: RepositoryGroups) => void, moving = false): Promise<boolean> {
-		// Only a change that shows a new order takes its place in line: one that does not leaves a move's save alone.
-		const move = shown ? orderMoves.begin() : null;
-		if (shown) pendingOrder = shown.order;
-		groupChanges++;
-		const run = orderSaves.then(async () => {
-			let result: RepositoryGroupsResult;
-			try {
-				result = await call();
-			} catch (error) {
-				result = { outcome: "failed", message: messageOf(error) };
-			}
-			groupChanges--;
-			if (move?.latest()) pendingOrder = null;
-			const settled = settleGroupChange(result, shown, onSaved, moving);
-			showHeard();
-			return settled;
-		});
-		orderSaves = run.then(() => {}, () => {});
-		return run;
-	}
-
-	/** Take in the engine's answer to a change of the groups. Whether it was saved. */
-	function settleGroupChange(result: RepositoryGroupsResult, shown: { order: string[]; before: string[] } | null, onSaved: ((groups: RepositoryGroups) => void) | undefined, moving: boolean): boolean {
-		switch (result.outcome) {
-			case "saved":
-				savedGroups = result.groups;
-				// A later change already on screen answers for itself.
-				if (groupChanges === 0 || !shown) update({ repositoryGroups: result.groups });
-				if (state.groupNameProblem) update({ groupNameProblem: null });
-				onSaved?.(result.groups);
-				return true;
-			case "name-empty":
-				update({ groupNameProblem: { kind: "empty" } });
-				return false;
-			case "name-taken":
-				// A move has no name field to say it under, so the sidebar's notice says it.
-				if (moving) update({ notice: { kind: "group-refused", reason: "name-taken", name: result.name }, repositoryGroups: savedGroups });
-				else update({ groupNameProblem: { kind: "taken", name: result.name } });
-				return false;
-			case "inside-itself":
-			case "too-deep":
-				// Only when the groups changed on the way, as checked before asking.
-				update({ notice: { kind: "group-refused", reason: result.outcome }, repositoryGroups: savedGroups });
-				return false;
-			case "overridden":
-			case "failed":
-				// Put back what is saved, without reading anything again.
-				update({
-					notice: result.outcome === "overridden" ? { kind: "overridden" } : { kind: "failed", action: "group", message: result.message },
-					repositoryGroups: savedGroups,
-					...(shown ? { repositories: applyOrder(state.repositories, shown.before) } : {}),
-				});
-				return false;
-		}
-	}
+	const changeGroups = arrangement.changeGroups;
 
 	const pathsOnScreen = () => state.repositories.map(repository => repository.path);
 
@@ -4367,32 +4212,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// The rows moved among, then the rest (an arena's attempts and agent worktrees) as they were, in their order.
 		const order = orderWithShown(repository.worktrees.map(worktree => worktree.path), moved);
 		if (order.every((path, at) => path === repository.worktrees[at]?.path)) return Promise.resolve();
-		const move = worktreeMoves.begin(repository.path);
-		pendingWorktreeOrders.set(repository.path, order);
-		update({ notice: null, repositories: state.repositories.map(candidate => candidate.path === repository.path ? { ...candidate, worktrees: applyOrder(candidate.worktrees, order) } : candidate) });
-
-		const save = async () => {
-			// A later move of this repository is already on screen and will save itself.
-			if (!move.latest()) return;
-			let failure: AppState["notice"] = null;
-			try {
-				const result = await engine.reorderWorktrees(repository.path, order);
-				if (result.outcome === "overridden") failure = { kind: "overridden" };
-				if (result.outcome === "failed") failure = { kind: "failed", action: "reorder", message: result.message };
-			} catch (error) {
-				failure = { kind: "failed", action: "reorder", message: messageOf(error) };
-			}
-			if (!move.latest()) return;
-			pendingWorktreeOrders.delete(repository.path);
-			if (failure) {
-				update({ notice: failure });
-				// Read the repository again, so it shows the order that is saved.
-				await reloadOne(repository.path);
-			}
-			showHeard();
-		};
-		orderSaves = orderSaves.then(save);
-		return orderSaves;
+		return arrangement.moveWorktrees(repository.path, order, () => engine.reorderWorktrees(repository.path, order));
 	}
 
 	function moveWorktree(repository: string, path: string, before: string | null): Promise<void> {
@@ -4463,47 +4283,38 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	async function setSidebarIcon(target: IconTarget, choice: IconChoice | null): Promise<SidebarIconResult> {
 		let result: SidebarIconResult;
-		iconChanges++;
 		try {
-			result = await engine.setSidebarIcon(target, choice);
+			result = await icons.change(() => engine.setSidebarIcon(target, choice), answer => {
+				if (answer.outcome === "saved") update({ sidebarIcons: answer.icons });
+			});
 		} catch (error) {
 			return { outcome: "failed", message: messageOf(error) };
-		} finally {
-			iconChanges--;
-			iconAnswers++;
 		}
-		if (result.outcome === "saved") update({ sidebarIcons: result.icons });
 		return result;
 	}
 
 	async function setPortAddress(repository: string, template: string | null): Promise<PortAddressResult> {
 		let result: PortAddressResult;
-		portAddressChanges++;
 		try {
-			result = await engine.setPortAddress(repository, template);
+			result = await portAddresses.change(() => engine.setPortAddress(repository, template), answer => {
+				if (answer.outcome === "saved") update({ portAddresses: answer.addresses });
+			});
 		} catch (error) {
 			return { outcome: "failed", message: messageOf(error) };
-		} finally {
-			portAddressChanges--;
-			portAddressAnswers++;
 		}
-		if (result.outcome === "saved") update({ portAddresses: result.addresses });
 		return result;
 	}
 
 	async function changeTags(ask: () => Promise<SidebarTagsResult>, what: string): Promise<SidebarTagsResult> {
 		let result: SidebarTagsResult;
-		tagChanges++;
 		try {
-			result = await ask();
+			result = await tags.change(ask, answer => {
+				if (answer.outcome === "saved") update({ sidebarTags: answer.tags });
+			});
 		} catch (error) {
 			result = { outcome: "failed", message: messageOf(error) };
-		} finally {
-			tagChanges--;
-			tagAnswers++;
 		}
-		if (result.outcome === "saved") update({ sidebarTags: result.tags });
-		else showToast(describeTagsProblem(result, what), true);
+		if (result.outcome !== "saved") showToast(describeTagsProblem(result, what), true);
 		return result;
 	}
 
@@ -6135,12 +5946,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				// preferences) are left alone: this window reads them itself. A phone adds and removes repositories too (issue 914), so a
 				// list with other repositories in it is read again.
 				engine.onSidebarChanged(heard => {
-					tagAnswers++;
-					heardStates++;
-					lastHeard = heard;
-					heldHeard = true;
+					tags.answered();
 					update({ sidebarTags: heard.sidebarTags });
-					takeHeard();
+					arrangement.hear(heard);
 				}),
 				// A phone created a pull request or pushed: read that repository's pull requests again, as after this window's own.
 				engine.onPullRequestsChanged(repository => void refreshPullRequests(repository)),

@@ -742,8 +742,8 @@ phone makes the engine's own calls, and the desktop saves the order in its
 settings file. The save is told as `sidebarChanged` to the window and every
 phone, so each shows it with no refresh, and it is there after a restart. The
 window takes the order and the groups from that event
-(`src/mainview/store/heard-sidebar.ts`), and holds it back while a move of its
-own is not saved yet.
+(`src/mainview/store/sidebar-arrangement.ts`), and holds it back while a move
+of its own is not saved yet.
 
 - **The rules are the desktop's.** `src/phone/moves.ts` works out the places
   with the sidebar's own functions: a worktree moves only inside its
