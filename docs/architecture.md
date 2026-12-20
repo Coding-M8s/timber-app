@@ -2246,6 +2246,13 @@ repository through the path described [above](#shared-state-and-live-updates).
   also reports the selected worktree's repository, at most once in 2
   seconds. Until the window has said anything it counts as shown, so a
   webview that never sends these events still gets every change.
+  What the window last told the engine through `attend`, and through
+  `forcePushSeen`, `reviewSeen`, `watchWorktreeFolders`, and
+  `watchShownFiles`, is kept by one helper, `told`
+  (`src/mainview/store/told.ts`): it tells the engine only a value whose
+  key changed, and forgets a value whose call threw, as it does while the
+  bridge is not up yet, so the next change tells it again. There is no
+  timer.
   The same reports set `data-away` on the page's root while the window is
   hidden or not focused (`markAway`), which stops the stylesheet's endless
   animations.
@@ -8724,7 +8731,9 @@ call `update`, and `update()` calls its `follow` at the same point as
 always, after the opened review is fetched and before the file viewer's `follow`. Its
 interface is `follow` (keep the shown worktree's tree, read what shows
 again when it comes back into view, and tell the engine the folders to
-watch, only when they change), `readFolder`, `toggle` (open or close one
+watch, only when they change, through `told`; the first time it tells
+the engine even when nothing shows, so the watches of a window loaded
+again end), `readFolder`, `toggle` (open or close one
 folder), `closeAll`, `readShownFolders`, `showNewFile` (the folders on the
 way to a file just made), `heard` (a change the watch reported), and
 `repositoryChanged`. The store's members `setFolderOpen`,

@@ -60,7 +60,8 @@ function setup() {
 	const timers: { task: () => void; milliseconds: number; cancelled: boolean }[] = [];
 	// What the module asked the main process to watch, oldest first.
 	const watches: ShownFileWatch[] = [];
-	const watching = { window: true };
+	// Whether the window is watched, and whether the bridge to the main process throws, as before it is up.
+	const watching = { window: true, fails: false };
 	// The tabs the panes of worktree `W` show, besides its own file tab.
 	const paneTabs: string[] = [];
 	// The clock, which stands still unless each stamp is said to take some time.
@@ -101,7 +102,10 @@ function setup() {
 				stampsRunning -= 1;
 				return stamp;
 			},
-			watchShownFiles: watch => void watches.push(structuredClone(watch)),
+			watchShownFiles: watch => {
+				if (watching.fails) throw new Error("the bridge is not up");
+				watches.push(structuredClone(watch));
+			},
 			writeWorktreeFile: request => {
 				saves.push(request);
 				if (saveUnheard) return Promise.reject(new Error("the bridge is down"));
@@ -386,6 +390,19 @@ describe("the watch of the shown files (issue 923)", () => {
 		viewer.module.follow();
 		viewer.module.follow();
 		expect(viewer.watches).toEqual([{ ask: 1, files: [] }]);
+	});
+
+	test("a watch the main process could not be asked for is asked for again on the next change, with a new number", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.watching.fails = true;
+		await viewer.open(W, "notes.txt");
+		expect(viewer.watches).toEqual([]);
+		viewer.watching.fails = false;
+		viewer.module.follow();
+		viewer.module.follow();
+		expect(viewer.watches.map(watch => watch.files)).toEqual([[notes]]);
+		expect(viewer.watches[0]!.ask).toBeGreaterThan(1);
 	});
 
 	test("the shown file is watched, and no longer once its tab closes, the Workspace tab is covered, or the window hides", async () => {

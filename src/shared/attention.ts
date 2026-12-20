@@ -48,13 +48,14 @@ export interface AttendedWorktree {
 export const assumedAttention: Attention = { visible: true, focused: true, selected: null, session: null };
 
 export function sameAttention(left: Attention, right: Attention): boolean {
-	return left.visible === right.visible
-		&& left.focused === right.focused
-		&& left.selected?.repository === right.selected?.repository
-		&& left.selected?.worktree === right.selected?.worktree
-		&& left.selected?.id === right.selected?.id
-		&& left.session === right.session
-		&& sameWorktrees(left.busy ?? [], right.busy ?? []);
+	return attentionKey(left) === attentionKey(right);
+}
+
+/** One string for what the main process hears of an attention: equal for two attentions exactly when `sameAttention` holds. Left-out busy worktrees count as none. */
+export function attentionKey(attention: Attention): string {
+	const place = (worktree: AttendedWorktree) => [worktree.repository, worktree.worktree, worktree.id];
+	const { visible, focused, selected, session, busy } = attention;
+	return JSON.stringify([visible, focused, selected ? place(selected) : null, session, (busy ?? []).map(place)]);
 }
 
 /**
@@ -66,10 +67,6 @@ export function sameAttention(left: Attention, right: Attention): boolean {
 export function openedSession(before: Attention, next: Attention): string | null {
 	if (!next.visible || !next.focused || next.session === null) return null;
 	return before.visible && before.focused && before.session === next.session ? null : next.session;
-}
-
-function sameWorktrees(left: readonly AttendedWorktree[], right: readonly AttendedWorktree[]): boolean {
-	return left.length === right.length && left.every((worktree, index) => worktree.repository === right[index]!.repository && worktree.worktree === right[index]!.worktree && worktree.id === right[index]!.id);
 }
 
 /**

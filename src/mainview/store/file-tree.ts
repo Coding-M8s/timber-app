@@ -6,13 +6,16 @@ import { type FolderListing, type WorktreeTree, parentFolders, readingListing, s
 import { latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
 import type { AppState } from "./state";
+import { told } from "./told";
 
 /*
  * The Files panel's tree: its folder reads, its Git status marks, and what
  * the engine watches (see docs/architecture.md, "The file tree module").
  * Each read of a folder is a latest read, so only the latest answer for it
- * lands. What the engine was last asked to watch is kept, so it is told only
- * of a change, and the worktree it watched, so folders shown again after the
+ * lands. What the engine was last asked to watch is kept (see ./told.ts), so
+ * it is told only of a change, the first time too, when nothing shows: a
+ * window loaded again ends what the one before had watched. The worktree it
+ * watched is kept too, so folders shown again after the
  * panel was hidden or another worktree selected are read again. It is the
  * only writer of `fileTree`. The store composes it (see ./store.ts) and calls
  * `follow` at the end of every update, before the file viewer's.
@@ -39,7 +42,7 @@ export interface FileTreeHost {
 export function createFileTree(host: FileTreeHost) {
 	const { engine } = host;
 	const folderReads = latestReads<string>();
-	let watchedFolders: string | null = null;
+	const watchedFolders = told((watch: WorktreeFolderWatch | null) => engine.watchWorktreeFolders(watch));
 	let watchedTree: string | null = null;
 	/** Whether the folders of `watchedTree` were last read with ignored entries, so a change of Show ignored files reads them again. */
 	let treeShowsIgnored: boolean | null = null;
@@ -133,19 +136,6 @@ export function createFileTree(host: FileTreeHost) {
 		return watch;
 	}
 
-	/** Keep the engine watching the folders that show, or nothing. */
-	function tellWatchedFolders(watch: WorktreeFolderWatch | null): void {
-		const key = watch === null ? null : JSON.stringify(watch);
-		if (key === watchedFolders) return;
-		try {
-			engine.watchWorktreeFolders(watch);
-			watchedFolders = key;
-		} catch {
-			// The bridge may not be up yet. The next change tells the engine again.
-			watchedFolders = null;
-		}
-	}
-
 	return {
 		readFolder,
 		readShownFolders,
@@ -169,7 +159,8 @@ export function createFileTree(host: FileTreeHost) {
 					watchedTree = null;
 					markedWorktree = null;
 				}
-				tellWatchedFolders(watch);
+				// Keep the engine watching the folders that show, or nothing.
+				watchedFolders.update(watch);
 			} finally {
 				following = false;
 			}
