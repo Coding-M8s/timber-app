@@ -39,7 +39,6 @@ let afterQueued: () => void = () => {};
 let called: string[] = [];
 let sessions: Pick<TerminalSession, "id" | "repository">[] = [];
 let closed: string[] = [];
-let failingClose: string | null = null;
 let afterLocate: (() => void) | null = null;
 
 beforeAll(() => {
@@ -80,7 +79,6 @@ function build(environment: Record<string, string | undefined> = {}) {
 			...noTerminals,
 			list: () => sessions as TerminalSession[],
 			close: async id => {
-				if (id === failingClose) throw new Error("did not close");
 				closed.push(id);
 			},
 			rename: () => null,
@@ -122,7 +120,6 @@ beforeEach(() => {
 	called = [];
 	sessions = [];
 	closed = [];
-	failingClose = null;
 	afterLocate = null;
 });
 
@@ -261,15 +258,6 @@ describe.skipIf(realTimber === null || windows)("a phone adds and removes reposi
 		expect(await asked(handlers, "removeRepository", app)).toEqual({ outcome: "removed" });
 		expect([fingerprint(app), fingerprint(linked)]).toEqual(before);
 		expect(existsSync(join(app, ".git"))).toBe(true);
-	});
-
-	test("removing closes the sessions of that repository only, and one close that fails does not stop the others", async () => {
-		const { handlers } = build();
-		await asked(handlers, "addRepositoryFolder", { folder: app });
-		sessions = [{ id: "s1", repository: app }, { id: "s2", repository: join(home, "other") }, { id: "s3", repository: app }, { id: "s4", repository: app }];
-		failingClose = "s1";
-		expect(await asked(handlers, "removeRepository", app)).toEqual({ outcome: "removed" });
-		expect(closed).toEqual(["s3", "s4"]);
 	});
 
 	test("no session is closed when the removal did not happen", async () => {

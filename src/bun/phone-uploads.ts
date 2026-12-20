@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { messageOf } from "../shared/error-message";
 import type { PasteResult } from "../shared/terminal";
+import { createUploadLedger, isWhole } from "../shared/phone/upload-ledger";
 import type { UploadSend, UploadStart } from "../shared/phone/uploads";
 
 /**
@@ -23,6 +24,9 @@ import type { UploadSend, UploadStart } from "../shared/phone/uploads";
  * removed, and at the start of the app (`pending/` is wiped). A file that
  * went stays 7 days, which the sweep enforces, once at the start and then
  * daily.
+ *
+ * What may be sent, and when a part follows the last one, is the shared
+ * ledger's (src/shared/phone/upload-ledger.ts), which the demo uses too.
  */
 
 const PENDING = "pending";
@@ -96,7 +100,7 @@ interface Upload {
 	/** When it began, in milliseconds. */
 	began: number;
 	received: number;
-	/** Open while parts come, null once whole. */
+	/** Open while parts come, closed once whole. */
 	fd: number | null;
 	/** The folder made for this file, under `pending/` and then `sent/`. */
 	directory: string;
@@ -110,7 +114,8 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 	const pending = join(folder, PENDING);
 	const sent = join(folder, SENT);
 	/** Every file not sent, oldest first. */
-	const uploads = new Map<string, Upload>();
+	const uploads = createUploadLedger<Upload>();
+	const of = (deviceId: string) => (upload: Upload) => upload.deviceId === deviceId;
 
 	/** The folder and the two under it, 0700, whatever the umask. Throws when one is a link, which would lead the sweep elsewhere. */
 	function ensureFolders(): void {
@@ -133,7 +138,7 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 
 	function remove(upload: Upload): void {
 		release(upload);
-		uploads.delete(upload.id);
+		uploads.drop(upload.id);
 		try {
 			rmSync(upload.directory, { recursive: true, force: true });
 		} catch (error) {
@@ -141,15 +146,8 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 		}
 	}
 
-	/** The upload of this phone, or why it may not be used. Another phone's id says what an unknown one does. */
-	function own(deviceId: string, id: string): Upload {
-		const upload = uploads.get(id);
-		if (upload === undefined || upload.deviceId !== deviceId) throw new Error("This file is not being attached. Attach it again.");
-		return upload;
-	}
-
 	function dropWhere(matches: (upload: Upload) => boolean): void {
-		for (const upload of [...uploads.values()]) if (matches(upload)) remove(upload);
+		for (const upload of uploads.files()) if (matches(upload)) remove(upload);
 	}
 
 	/** Remove what waited too long to be sent, and the sent folders past their time. */
@@ -178,7 +176,7 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 
 	function start(deviceId: string, owner: object, request: UploadStart): { id: string } {
 		const name = savedName(request.name);
-		const mine = [...uploads.values()].filter(upload => upload.deviceId === deviceId);
+		const mine = uploads.files().filter(of(deviceId));
 		for (const old of mine.slice(0, Math.max(0, mine.length - (MAX_UNSENT - 1)))) remove(old);
 		ensureFolders();
 		const directory = mkdtempSync(join(pending, "u-"));
@@ -190,25 +188,23 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 			throw new Error(`Timber could not save this file: ${messageOf(error)}`);
 		}
 		const id = randomUUID();
-		uploads.set(id, { id, deviceId, owner, size: request.size, began: now(), received: 0, fd, directory, name });
+		uploads.add({ id, deviceId, owner, size: request.size, began: now(), received: 0, fd, directory, name });
 		return { id };
 	}
 
 	function part(deviceId: string, owner: object, { id, offset, bytes }: { id: string; offset: number; bytes: Uint8Array }): void {
-		const upload = own(deviceId, id);
-		if (upload.owner !== owner) throw new Error("This file was started on another connection. Attach it again.");
-		if (upload.fd === null) throw new Error("This file is already whole.");
-		if (offset !== upload.received) throw new Error(`This part starts at ${offset}, but ${upload.received} bytes came. Attach the file again.`);
-		if (offset + bytes.length > upload.size) throw new Error("This part goes past the end of the file.");
+		// Another phone's id says what an unknown one does.
+		if (uploads.own(id, of(deviceId)).owner !== owner) throw new Error("This file was started on another connection. Attach it again.");
+		// Counted before it is written: a write that fails drops the file, so the count is never seen.
+		const { file: upload, whole } = uploads.part(id, offset, bytes.length);
 		try {
 			let written = 0;
-			while (written < bytes.length) written += writeSync(upload.fd, bytes, written);
+			while (written < bytes.length) written += writeSync(upload.fd!, bytes, written);
 		} catch (error) {
 			remove(upload);
 			throw new Error(`Timber could not save this file: ${messageOf(error)}`);
 		}
-		upload.received += bytes.length;
-		if (upload.received === upload.size) release(upload);
+		if (whole) release(upload);
 	}
 
 	/** Move an upload's folder under `parent`, keeping its name. A move that fails is told and leaves it where it was. */
@@ -237,18 +233,6 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 		return true;
 	}
 
-	/** The whole files of this phone, in the order asked, or why they cannot go. */
-	function wholeFiles(deviceId: string, ids: readonly string[]): Upload[] | string {
-		const batch: Upload[] = [];
-		for (const id of ids) {
-			const upload = uploads.get(id);
-			if (upload === undefined || upload.deviceId !== deviceId) return "A file is no longer on the desktop. Remove it and attach it again.";
-			if (upload.fd !== null) return "A file has not finished coming. Wait for it, or remove it.";
-			batch.push(upload);
-		}
-		return batch;
-	}
-
 	/** Count a sent file's days from now. */
 	function stamp(upload: Upload): void {
 		const at = new Date(now());
@@ -260,13 +244,13 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 	}
 
 	function send(deviceId: string, request: UploadSend): PasteResult {
-		const batch = wholeFiles(deviceId, request.ids);
+		const batch = uploads.whole(request.ids, of(deviceId));
 		if (typeof batch === "string") return refusal(batch);
 		ensureFolders();
 		if (!move(batch, pending, sent)) return refusal("Timber could not move the files to send them. Try again.");
 		batch.forEach(stamp);
 		const result = deliver(request.session, batch.map(upload => join(upload.directory, upload.name)), request.text);
-		if (result.outcome === "pasted") for (const upload of batch) uploads.delete(upload.id);
+		if (result.outcome === "pasted") uploads.usedUp(batch);
 		// Nothing was typed, so the files wait for another Enter.
 		else move(batch, sent, pending);
 		return result;
@@ -276,13 +260,13 @@ export function createPhoneUploads(options: PhoneUploadsOptions): PhoneUploadSto
 		start,
 		part,
 		drop: (deviceId, id) => {
-			const upload = uploads.get(id);
-			if (upload !== undefined && upload.deviceId === deviceId) remove(upload);
+			const upload = uploads.files().find(each => each.id === id && each.deviceId === deviceId);
+			if (upload !== undefined) remove(upload);
 		},
 		send,
-		closed: owner => dropWhere(upload => upload.owner === owner && upload.fd !== null),
+		closed: owner => dropWhere(upload => upload.owner === owner && !isWhole(upload)),
 		forget: deviceId => dropWhere(upload => upload.deviceId === deviceId),
-		stopped: () => dropWhere(upload => upload.fd !== null),
+		stopped: () => dropWhere(upload => !isWhole(upload)),
 		sweep,
 	};
 }

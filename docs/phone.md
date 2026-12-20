@@ -1559,6 +1559,16 @@ what the page holds.
   `src/phone/demo-arena.ts`), which can be compared and kept.
   The mock engine is loaded when the demo starts, so a phone that never taps
   Try the demo does not load it.
+- **Its uploads, saves, and removals follow the desktop's rules (issue
+  1080).** The demo does not copy them: attached files are counted by the
+  desktop's ledger (`src/shared/phone/upload-ledger.ts`), a save is refused by
+  the desktop's check that the file still holds the text the edit started from
+  (`changedSinceOpened` and `saveIfUnchanged` in
+  `src/shared/phone/file-saves.ts`), and a removed repository's sessions end
+  as the desktop ends them (`src/shared/phone/remove-with-sessions.ts`). So
+  the demo refuses in the desktop's words, such as "This part starts at 0, but
+  3 bytes came. Attach the file again." The demo keeps only how many bytes of
+  a file came, not the bytes.
 - **A merge with a conflict (issue 817).** The api-server worktree
   `feat-rate-limit-headers` is in the middle of a merge with one file in
   conflict. The demo allows the conflict actions.
@@ -2328,6 +2338,10 @@ Enter:
 - A sent file stays 7 days from the day it was sent. The sweep runs at the
   start of the app and every 24 hours after that.
 - Uninstall's forget settings deletes `phone-uploads/` as well.
+
+Whether a part follows the last one, whether a file is whole, and using files
+up when they are sent are the ledger's rules (`src/shared/phone/upload-ledger.ts`,
+tested in `tests/phone-upload-ledger.test.ts`), which the demo counts by too.
 
 ### Refused names and revoked phones
 
@@ -3366,12 +3380,15 @@ Next (issue 915) are not there while editing; they are back with the preview.
   the list of paired phones short, and revoke a phone that is lost.
 - **The demo** edits the mock engine's sample files in memory, with editing
   allowed, and keeps its drafts in memory only, dropped when the demo is left.
+  Its save is refused by the desktop's own rule (`changedSinceOpened`, through
+  `saveIfUnchanged`, issue 1080).
 - **Not checked on a real phone.** Everything above ran in headless Chrome on
   Linux.
 
 The tests are `tests/phone-file-saves.test.ts` (save, conflict, the
 permission, a revoked phone, a path outside the worktree, and untouched refs,
-on a real repository), `tests/phone-edit-session.test.ts` (the pure steps: line
+on a real repository), `tests/phone-save-if-unchanged.test.ts` (the rule that
+the file still holds the text the edit started from, which the demo shares), `tests/phone-edit-session.test.ts` (the pure steps: line
 endings, what a read means, drafts), `tests/phone-bridge.test.ts` (the calls,
 their order, and their refusal while `edit` is off), `tests/phone-section.test.tsx`
 (the checkbox), `tests/shown-files.test.ts` (a save from a phone is news of the

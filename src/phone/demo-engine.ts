@@ -2,11 +2,11 @@ import type { Engine } from "../shared/engine";
 import type { Repository } from "../shared/model";
 import type { MockEngine } from "../mainview/engine/mock";
 import type { PhoneEngine, PhoneHandover, PhoneLive, PhonePush, PhoneTerminalSize, PhoneTerminals } from "../shared/phone/methods";
-import { type PhoneFileEditing, textDigest } from "../shared/phone/file-saves";
-import { NOT_SAVED } from "../shared/worktree-files";
-import { fromB64 } from "../shared/phone/secure-channel";
+import { type PhoneFileEditing, saveIfUnchanged } from "../shared/phone/file-saves";
+import { removeWithSessions } from "../shared/phone/remove-with-sessions";
+import { createUploadLedger } from "../shared/phone/upload-ledger";
 import { demoBots } from "./demo-bots";
-import { type PhoneUploads, uploadProblem } from "../shared/phone/uploads";
+import { type PhoneUploads, readUploadPartParams, readUploadSendParams, readUploadStartParams } from "../shared/phone/uploads";
 import { addSampleArena, demoPick } from "./demo-arena";
 
 /** The sample worktree the demo leaves in the middle of a merge. */
@@ -50,14 +50,9 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const { readTerminal, terminalSize, widenTerminal, see } = engine;
 	const bots = await demoBots(engine, timber.path, worktree);
 	const { removeRepository, listTerminals, closeTerminal } = engine;
-	/** The sessions of a removed repository end with it, as the desktop ends them for a phone (issue 914). The mock leaves that to the window, as the desktop does for its own. */
+	/** The sessions of a removed repository end with it, by the desktop's own rule for a phone (issue 914). The mock leaves that to the window, as the desktop does for its own. */
 	const removing: Pick<Engine, "removeRepository"> = {
-		async removeRepository(path) {
-			const result = await removeRepository(path);
-			if (result.outcome !== "removed") return result;
-			for (const session of await listTerminals()) if (session.repository === path) await closeTerminal(session.id);
-			return result;
-		},
+		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
 	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal, terminalSize, widenTerminal, see }), demoPush(), demoUploads(), demoFileEditing(engine), demoLive(), { pickArena: demoPick(engine) });
 }
@@ -135,54 +130,40 @@ export function demoPush(): PhonePush & PhoneHandover {
 }
 
 /**
- * Files in the demo (issue 866): held in memory only, as the desktop holds them in a folder. A file is whole once
- * its size has come; sending needs every id to be a whole file, and uses them up. Nothing is typed anywhere.
+ * Files in the demo (issue 866), by the desktop's own readers and ledger (issue 1080), so a part out of order, a
+ * file not whole, and one sent already are refused in the desktop's words. Only the counts are kept: nothing reads
+ * the bytes, and nothing is typed anywhere.
  */
 export function demoUploads(): PhoneUploads {
-	const files = new Map<string, { size: number; received: number }>();
+	const files = createUploadLedger<{ id: string; size: number; received: number }>();
 	let last = 0;
 	return {
-		async startUpload({ name, size }) {
-			const problem = uploadProblem({ name, size });
-			if (problem !== null) throw new Error(problem);
+		async startUpload(request) {
+			const { size } = readUploadStartParams(request);
 			last += 1;
 			const id = `demo-upload-${last}`;
-			files.set(id, { size, received: 0 });
+			files.add({ id, size, received: 0 });
 			return { id };
 		},
-		async uploadPart({ id, offset, data }) {
-			const file = files.get(id);
-			if (file === undefined) throw new Error("This file is not being sent.");
-			const bytes = fromB64(data);
-			if (bytes === null || offset !== file.received || file.received + bytes.length > file.size) throw new Error("This part does not follow the last one.");
-			file.received += bytes.length;
+		async uploadPart(part) {
+			const { id, offset, bytes } = readUploadPartParams(part);
+			files.part(id, offset, bytes.length);
 		},
 		async dropUpload(id) {
-			files.delete(id);
+			files.drop(id);
 		},
-		async sendUploads({ ids }) {
-			const unusable = ids.some(id => {
-				const file = files.get(id);
-				return file === undefined || file.received !== file.size;
-			});
-			if (unusable) return { outcome: "refused", message: "A file is not whole or was already sent. Remove it and attach it again." };
-			for (const id of ids) files.delete(id);
+		async sendUploads(request) {
+			const batch = files.whole(readUploadSendParams(request).ids);
+			if (typeof batch === "string") return { outcome: "refused", message: batch };
+			files.usedUp(batch);
 			return { outcome: "pasted" };
 		},
 	};
 }
 
-/** Editing in the demo (issue 823): the mock engine's own pretend disk, with the desktop's check that the file still holds the text the edit started from. */
+/** Editing in the demo (issue 823): the mock engine's own pretend disk, with the desktop's rule that the file still holds the text the edit started from (issue 1080). */
 export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "writeWorktreeFile">): PhoneFileEditing {
-	return {
-		async saveWorktreeFile({ text, base, ...file }) {
-			const now = await engine.readWorktreeFile(file);
-			if (now.outcome !== "read") return now;
-			if (now.content.kind !== "text" || textDigest(now.content.text) !== base) return { outcome: "changed", path: file.path, content: now.content, message: `${file.path} changed on the desktop since it was opened. ${NOT_SAVED}` };
-			const answer = await engine.writeWorktreeFile({ ...file, text, expected: now.content.text });
-			return answer.outcome === "saved" ? { outcome: "saved", path: answer.path } : answer;
-		},
-	};
+	return { saveWorktreeFile: request => saveIfUnchanged(engine, request) };
 }
 
 /**

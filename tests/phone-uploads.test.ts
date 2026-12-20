@@ -127,23 +127,16 @@ describe("a file sent in parts", () => {
 		expect(basename(delivered[0]!.paths[0]!)).toBe("file.jpg");
 	});
 
-	test("a wrong offset, too many bytes, and a part after completion are refused, and the file goes on", () => {
+	// Which parts follow the last one is the shared ledger's rule, tested in ./phone-upload-ledger.test.ts.
+	test("a part that does not follow is refused, writes nothing, and the file goes on", () => {
 		const store = make();
 		const content = bytes(100);
 		const { id } = store.start(phone, socket, { name: "a.bin", size: 100 });
 		store.part(phone, socket, { id, offset: 0, bytes: content.slice(0, 40) });
 		expect(() => store.part(phone, socket, { id, offset: 0, bytes: content.slice(0, 40) })).toThrow("starts at 0, but 40");
-		expect(() => store.part(phone, socket, { id, offset: 50, bytes: content.slice(50, 90) })).toThrow("starts at 50, but 40");
-		expect(() => store.part(phone, socket, { id, offset: 40, bytes: bytes(61) })).toThrow("past the end");
 		store.part(phone, socket, { id, offset: 40, bytes: content.slice(40) });
-		expect(() => store.part(phone, socket, { id, offset: 100, bytes: bytes(1) })).toThrow("already whole");
 		expect(send(store, [id])).toEqual({ outcome: "pasted" });
 		expect(Buffer.from(readFileSync(delivered[0]!.paths[0]!)).equals(Buffer.from(content))).toBe(true);
-	});
-
-	test("an unknown id is refused", () => {
-		const store = make();
-		expect(() => store.part(phone, socket, { id: "nope", offset: 0, bytes: bytes(1) })).toThrow("not being attached");
 	});
 
 	test("a part from another connection of the phone is refused", () => {

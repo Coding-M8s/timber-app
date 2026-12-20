@@ -1792,7 +1792,9 @@ The app keeps its own list of repositories, so it is the same after a restart.
   `src/shared/phone/methods.ts`). The window's own
   calls for the same two need no permission. A removal from a phone asks the
   same in `RepositoryList.remove`, and that the window holds no text that is not
-  saved, then ends the sessions of the repository after the list changed.
+  saved, then ends the sessions of the repository after the list changed
+  (`removeWithSessions` in `src/shared/phone/remove-with-sessions.ts`, which
+  the demo's removal shares, issue 1080).
 - **Duplicates.** Two folders are the same repository when Git reports the
   same common directory for them (`git rev-parse --git-common-dir`, with links
   resolved), whatever path was picked. Picking a listed repository again
@@ -13456,7 +13458,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   (`src/bun/worktree-files.ts`, the window's own write and its rules). Its
   refusal check asks again, with nothing awaited between it and the write, that
   `edit` is allowed, that the phone is still on its live connection, and that
-  the file holds the text the edit started from (by its digest). No event is
+  the file holds the text the edit started from (by its digest,
+  `changedSinceOpened` in `src/shared/phone/file-saves.ts`, which the demo's
+  `saveIfUnchanged` shares, issue 1080). No event is
   added for a save: the main process calls `refreshPolicy.changed` for the
   repository, as for an edit the window makes, and a desktop tab that shows
   the file hears it through the watch of the shown files (issue 923). The
@@ -13510,7 +13514,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/shared/phone/uploads.ts` holds the limits, the readers of the four
   upload calls, and `uploadProblem`, the one name and size check both ends
   use: the bridge refuses with its words, and the page marks a file refused
-  before it is sent. `src/bun/phone-uploads.ts` (`createPhoneUploads`) owns
+  before it is sent. `src/shared/phone/upload-ledger.ts` (`createUploadLedger`)
+  holds what was started, what came, whether a file is whole, and using files
+  up on send, with the words a refused part or send gets; the desktop's store
+  and the demo both count by it (issue 1080). `src/bun/phone-uploads.ts` (`createPhoneUploads`) owns
   `phone-uploads/` beside the settings file, each file as its own folder
   under `pending/` or `sent/`, and `sendAttachments` in `src/bun/terminals.ts`
   types the paths and the text. The bridge's `uploadsFor` and `answerUpload`
