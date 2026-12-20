@@ -1,23 +1,25 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { CurrentDesktop } from "./current-desktop";
 import type { PhonePlatform } from "./platform";
+import { useKept } from "./use-kept";
 import { type RecentFiles, type RecentFilesView, readRecentFiles, serializeRecentFiles, withRecentFile } from "./recent-files";
 
 /** The recent files a desktop's phone keeps, and the demo's own, which are never saved. */
-interface Kept {
+interface SavedAndDemo {
 	saved: RecentFiles;
 	demo: RecentFiles;
 }
 
 /**
  * The files opened lately, by worktree (issue 915): saved on this phone for a real desktop, in memory only in the
- * demo, nowhere else, and cleared when the desktop is forgotten (`forget`) or the demo is left (`leaveDemo`).
+ * demo, nowhere else, and cleared when the desktop is forgotten or the demo is left, as the current desktop says.
  */
-export function useRecentFiles(platform: PhonePlatform, demoActive: boolean) {
-	const [kept, setKept] = useState<Kept>(() => ({ saved: readRecentFiles(platform.recentFiles.get()), demo: new Map() }));
+export function useRecentFiles(platform: PhonePlatform, desktop: CurrentDesktop, demoActive: boolean): RecentFilesView {
+	const [kept, setKept] = useState<SavedAndDemo>(() => ({ saved: readRecentFiles(platform.recentFiles.get()), demo: new Map() }));
 	const now = useRef(kept);
 	const inDemo = useRef(demoActive);
 	inDemo.current = demoActive;
-	const keep = useCallback((change: Partial<Kept>) => {
+	const keep = useCallback((change: Partial<SavedAndDemo>) => {
 		now.current = { ...now.current, ...change };
 		setKept(now.current);
 	}, []);
@@ -28,10 +30,12 @@ export function useRecentFiles(platform: PhonePlatform, demoActive: boolean) {
 		platform.recentFiles.set(serializeRecentFiles(saved));
 	}, [keep, platform]);
 	const view = useMemo<RecentFilesView>(() => ({ files: demoActive ? kept.demo : kept.saved, record }), [demoActive, kept, record]);
-	const forget = useCallback(() => {
-		platform.recentFiles.clear();
-		keep({ saved: new Map() });
-	}, [keep, platform]);
-	const leaveDemo = useCallback(() => keep({ demo: new Map() }), [keep]);
-	return { view, forget, leaveDemo };
+	useKept(desktop, {
+		forget() {
+			platform.recentFiles.clear();
+			keep({ saved: new Map() });
+		},
+		leaveDemo: () => keep({ demo: new Map() }),
+	});
+	return view;
 }

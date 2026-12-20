@@ -188,10 +188,12 @@ export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "write
 /**
  * The demo has no files to watch: watching a worktree resolves, and what the desktop would tell about its agents, its
  * notifications, and edits never happens. The mock engine's own `onSidebarChanged` and `onPullRequestsChanged` fire
- * when the demo changes the sidebar.
+ * when the demo changes the sidebar. Its fetches show only Fetch now's answer, as before the current desktop wired
+ * the demo as it wires a desktop (issue 1078): the mock's `fetchChanged` is not passed on.
  */
-export function demoLive(): PhoneLive {
+export function demoLive(): PhoneLive & Pick<PhoneEngine, "onFetchChanged"> {
 	return {
+		onFetchChanged: () => () => undefined,
 		onAgentsChanged: () => () => undefined,
 		onChopOptionsChanged: () => () => undefined,
 		onSleepingChanged: () => () => undefined,

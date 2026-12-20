@@ -1,19 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { PhoneHandlers } from "../src/bun/phone-bridge";
-import { createPhonePairing } from "../src/bun/phone-pairing";
 import { otherReads } from "./support/phone";
 import type { Repository } from "../src/shared/model";
-import { BUSY_REASON, UNKNOWN_REASON } from "../src/phone/App";
 import { browserPath, openPhonePage } from "./support/browser";
-import { EMPTY, confirmField, connectionShown, onScreen, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, startBridge, stores, usePhone } from "./support/phone-page";
+import { EMPTY, confirmField, connectionShown, onScreen, pairWith, phone, savedDesktop, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
 
 /*
  * The phone page as it ships, served by the real bridge and opened in headless Chrome at a phone's size, once
  * paired: a desktop that forgets the phone or goes away, coming back to the front, a repository change heard during
- * a read, a link to another desktop, and a busy desktop. Pairing is in ./phone-page-browser.test.ts, which also fails
- * where Timber is installed and Chrome is not (split from it for CI time, issue 584).
+ * a read, and a link to another desktop. How each answer of the desktop settles is in ./phone-current-desktop.test.ts.
+ * Pairing is in ./phone-page-browser.test.ts, which also fails where Timber is installed and Chrome is not (split from
+ * it for CI time, issue 584).
  */
 
 setUpPhonePage();
@@ -39,25 +36,6 @@ describe.skipIf(browserPath === null)("the paired phone page's connection", () =
 		await Bun.sleep(1000);
 		expect(await phone!.evaluate(`document.querySelector("[data-screen]").dataset.screen`)).toBe("confirm");
 		expect(await phone!.evaluate(`window.socketsOpened`)).toBe(0);
-	});
-
-	test("a desktop that no longer knows this phone says so and the phone forgets it", async () => {
-		const first = startBridge({ handlers: EMPTY });
-		await pairWith(first.link());
-		await onScreen("workspace");
-		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
-		const file = join(root, `store-${stores}`, "phone.json");
-		first.bridge.stop();
-		await phone!.until(`document.querySelector("[data-connection]").textContent === "Not connected"`, "the page lost the desktop");
-
-		// The same keys, with no device and no removal on record.
-		const stored = JSON.parse(readFileSync(file, "utf8")) as { devices: unknown[]; revoked: unknown[] };
-		writeFileSync(file, JSON.stringify({ ...stored, devices: [], revoked: [] }));
-		startBridge({ handlers: EMPTY, port: first.port, pairing: createPhonePairing({ file, desktopName: "Test desktop" }) });
-		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-		await onScreen("welcome");
-		expect(await reasonShown()).toBe(UNKNOWN_REASON);
-		expect(await savedDesktop()).toBeNull();
 	});
 
 	test("when the desktop goes, every screen says Not connected, and the page connects again when it comes back to the front", async () => {
@@ -166,19 +144,5 @@ describe.skipIf(browserPath === null)("the paired phone page's connection", () =
 		await phone!.open(`${here.origin}/`);
 		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
-	});
-
-	test("a desktop busy with other sockets says so, not that it cannot be reached", async () => {
-		const { link, origin } = startBridge({ handlers: EMPTY });
-		const waiting = await Promise.all([1, 2, 3, 4].map(() => new Promise<WebSocket>(opened => {
-			const socket = new WebSocket(`${origin.replace("http", "ws")}/ws`);
-			socket.addEventListener("open", () => opened(socket), { once: true });
-		})));
-		try {
-			await pairWith(link());
-			await phone!.until(`document.querySelector(".field-error")?.textContent === ${JSON.stringify(BUSY_REASON)}`, "the busy desktop was named");
-		} finally {
-			for (const socket of waiting) socket.close();
-		}
 	});
 });

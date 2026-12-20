@@ -7,7 +7,7 @@ import type { Repository, Worktree } from "../src/shared/model";
 import { AGENTS } from "../src/shared/agent-registry";
 import type { TerminalSession } from "../src/shared/terminal";
 import { NO_OFFER_REASON } from "../src/phone/app-parts";
-import { USED_REASON } from "../src/phone/App";
+import { USED_REASON } from "../src/phone/app-parts";
 import { BROWSER_EMPTY_NOTE } from "../src/phone/home-screen";
 import { browserPath, openPhonePage } from "./support/browser";
 import { EMPTY, confirmField, disconnectFromSettings, onScreen, openSettings, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, shownRows, startBridge, usePhone } from "./support/phone-page";
@@ -318,22 +318,6 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelector("[data-connection]")?.textContent === "Live" && document.querySelector(".empty")?.textContent === "No repositories"`, "the link left the demo");
 		expect(await phone!.evaluate(`document.querySelectorAll("button[data-worktree]").length`)).toBe(0);
 		expect(await savedDesktop()).not.toBeNull();
-	});
-
-	test("a bad link that arrives while the demo loads does not end in the demo", async () => {
-		const { origin } = startBridge({ handlers: EMPTY });
-		usePhone(await openPhonePage(`${origin}/`));
-		await onScreen("welcome");
-		// The tap and the link in one task: the demo's chunk is still loading when the link arrives.
-		await phone!.evaluate(`(() => { document.querySelector(".button-second").click(); location.hash = "#short"; })()`);
-		await phone!.until(`document.querySelector("#pairing-reason")`, "the reason showed");
-		const reason = await reasonShown();
-		// Give a late demo start time to open over it; it must not.
-		await new Promise(done => setTimeout(done, 800));
-		expect(await reasonShown()).toBe(reason);
-		expect(await phone!.evaluate(`document.querySelector("[data-screen=workspace]")`)).toBeNull();
-		expect(await phone!.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();
-		expect(await savedDesktop()).toBeNull();
 	});
 
 	test("Disconnect in the demo keeps a saved desktop", async () => {

@@ -1471,6 +1471,45 @@ the page says it cannot reach Timber at the desktop's address and keeps the
 saved desktop. If the desktop answers but refuses the phone, the phone
 forgets the desktop, as described under Revoke and Re-pairing.
 
+## The current desktop (issue 1078)
+
+The current desktop is the paired desktop, or the demo, that the page talks to
+now, and what the phone keeps for it until it leaves. One plain module holds
+it, `src/phone/current-desktop.ts`, with no React, so it is tested without a
+browser (`tests/phone-current-desktop.test.ts`).
+
+- **One engine.** It holds the desktop's socket engine or the demo's mock
+  engine, never both. Connecting leaves the demo, and starting the demo ends
+  the socket. A socket's answer counts only while that socket is still held,
+  and a start of the demo counts only while no link, connect, or later start
+  came first.
+- **The same events for both.** It wires `terminalChanged`,
+  `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
+  `pullRequestsChanged`, and `sleepingChanged` to the workspace reads for
+  whichever engine it holds, and stops them when that engine leaves. The demo
+  tells no fetch or sleeping changes (`demoLive` in `src/phone/demo-engine.ts`).
+- **Outcomes, not screens.** A connect answers `connected`; `failed` (busy,
+  taken over, or unreachable, which proves nothing); `refused` (a pairing
+  refused, which forgets only the pairing); `forgotten` (the saved desktop
+  refused or removed this phone); `stale` (still stale after its one reload);
+  or `gone` (something later came first, or the page reloads). The page
+  chooses the screen and the words of Welcome.
+- **What it keeps registers its own exits.** Each thing the phone keeps for a
+  desktop says, where it is made, what it does when the engine ends, when the
+  page's view is dropped, when the demo is left, when the saved desktop is
+  forgotten, when a pairing starts, and when another desktop's pairing takes
+  the saved one's place. The exits nest: forgetting and leaving the demo drop
+  the view first, and every exit ends the engine.
+
+| Kept | Cleared on |
+| --- | --- |
+| Setup waits | The engine ends (closed, replaced, lost, or revoked) |
+| The workspace, the waiting order, the Keep notice | A drop |
+| Issues boards | A drop, and a pairing started from Confirm |
+| The demo's folds, recent files, and drafts | Leaving the demo |
+| Saved folds, recent files, drafts, the icon's number, and, for a removed phone, its notifications | Forget |
+| Where the person left off | Forget, and another desktop's pairing kept |
+
 ## The connection log (issue 824)
 
 One status line cannot tell a dropped Wi-Fi, a Tailscale address that does
