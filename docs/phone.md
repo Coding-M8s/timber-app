@@ -399,7 +399,7 @@ Issue 819 adds three reads for the Pull request tab: `readPullRequestComments`
 (`timber __app-pr comments`), `readIssue` (`timber __app-issue`), and
 `readIssueDetails` (`timber __app-issue <key> --details`). Each runs Timber over
 the network, so each may take up to 30 seconds and waits as long as a Changes
-read (`readTimeoutMs`), not as long as a write. The first two take exactly a
+read (`wait: "read"`), not as long as a write. The first two take exactly a
 repository and a worktree, both text and not empty (`readWorktreeRequestParams`);
 the third takes a repository, one of `github`, `jira`, or `linear`, and a key of
 that tracker's shape. Each is answered only for a repository in the app's list,
@@ -472,6 +472,52 @@ exactly that request, with `shown` or `target` as the phone showed them, and
 refuses any other shape with a reason, without calling the handler. The main
 process then refuses what it refuses for the window. See the next section
 for the screens.
+
+### The table of methods (issue 1035)
+
+Each entry of `PHONE_METHODS` says, as data, everything both ends need to know
+about one method:
+
+- `kind`: who answers. `engine` is one of the desktop's own `Engine` calls,
+  answered by the main process's handler; `socket` is one the bridge answers
+  itself, per connection; `hello` is the sealed frame before any request.
+- `writes`: the bridge's meaning only. A writing call is answered only on an
+  encrypted connection, is never shared with an equal call in flight, and does
+  not count against the reads in flight (`src/bun/phone-bridge.ts`).
+- `wait`: how long the page waits for an answer. `answer` waits 15 seconds,
+  `read` as long as a Changes read (60 seconds), and `write` as long as a Pull
+  may take (25 minutes, `WRITE_TIMEOUT_MS`). A `write` that was sent and got
+  no answer, by time or a lost connection, says it may still have run on the
+  desktop (`writeUnknown`); the others say only that no answer came. `wait`
+  and `writes` differ on purpose: typing, lending columns, saying a session is
+  seen, a file's parts, the uploads' parts, and a new app code are writes for
+  the bridge but plain
+  `answer` calls on the page, which never says they may have run.
+- `waitMs`: a wait of its own, in place of its class's, keeping the class's
+  words: 15 seconds for `setWorktreeTag`, `setHeaderColor`, and
+  `closeTerminal`; 30 seconds for the four moves of the Workspace list and
+  `sendUploads`; 60 seconds for `previewDone` and `finishFileSave`. These do not
+  follow the page's `timeoutMs`, `readTimeoutMs`, or `writeTimeoutMs` options,
+  which the page itself never sets.
+- `args`: for an `Engine` call of more than one argument, the name each
+  argument takes in the one record the request carries, in order (for example
+  `readMoveSupport(repository, tracker)` sends `{ repository, tracker }`). A call
+  of one argument sends it as it is, unless it names it (`reorderRepositories`
+  sends `{ order }`). The type of the table checks that a call names as many
+  arguments as it takes.
+- `params`: what the bridge accepts from a request, and why it refuses one.
+- `permission`: the setting of Settings, Phone a call needs, if any.
+
+The page's engine (`src/phone/socket-engine.ts`) derives every `engine` request
+from the table in one loop, so a new plain request is a table entry, its
+handler, and a test of its params, with no change to the page's engine. Only
+these are written by hand there: `writeTerminal`, which waits for nothing,
+`widenTerminal`, `seeTerminal`, `answerShown`, following a terminal, saving a
+file in parts, the uploads, the other `socket` methods, and the listeners. They
+still take their waits from the table. `tests/phone-socket-engine.test.ts`
+sends every method of the table to a desktop that does not answer and checks
+its wait and words: by a list pinned by hand for the methods there were when
+the table came, and by its own entry for one added later.
 
 ## What a phone's calls run
 
@@ -867,7 +913,8 @@ first.
   listed, a command that differs from the one shown, and an upstream that
   changed.
 - **Timeouts.** A write waits up to 25 minutes on the phone, for hooks,
-  signing, and push (`WRITE_TIMEOUT_MS` in `src/phone/socket-engine.ts`).
+  signing, and push (`wait: "write"` in `PHONE_METHODS`, `WRITE_TIMEOUT_MS` in
+  `src/phone/socket-engine.ts`).
   That is longer than the desktop's own worst case, a Pull's 10-minute fetch
   and 10-minute merge, so the desktop answers first. The window gives them no
   limit. The reads keep their own timeouts.
@@ -2592,7 +2639,7 @@ desktop shows the same way (see [What updates by itself](#what-updates-by-itself
 and the sheet follows the list while it is open. A refusal or a failure stays in
 the sheet in the words of `describeTagsProblem`. While the phone is not
 connected the choices are off and the sheet says why. A choice waits 15 seconds
-(`timeoutMs`), not as long as a commit, since the sheet stays open while it waits. When its worktree,
+(its `waitMs` in `PHONE_METHODS`), not as long as a commit, since the sheet stays open while it waits. When its worktree,
 repository, or group leaves the list, the sheet closes.
 
 ### The call `setHeaderColor`
@@ -2717,7 +2764,7 @@ desktop reads the saved command itself, as its + does. The request is exactly
 - **What a phone sends.** `closeTerminal` takes only a session's id, text and not
   empty, and runs the same close as the window's x. An id that is gone is a no-op
   and answers null. It is a write, so it is answered only on an encrypted
-  connection. On the page it waits 15 seconds (`timeoutMs`), not as long as
+  connection. On the page it waits 15 seconds (its `waitMs`), not as long as
   a Pull, since a close takes about 2 seconds; one with no answer says it may
   still have run.
 - **A removed phone is refused both.** The bridge now checks, before it calls any
