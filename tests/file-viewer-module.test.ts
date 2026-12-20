@@ -544,13 +544,13 @@ describe("the watch of the shown files (issue 923)", () => {
 		expect(viewer.watches.length).toBe(asked);
 	});
 
-	test("an uncovered file goes back to the 2 second check, and news of an older ask is dropped", async () => {
+	test("an unwatched file goes back to the 2 second check, and news of an older ask is dropped", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		await viewer.open(W, "notes.txt");
 		viewer.news("covered");
 		await settle();
-		viewer.news("uncovered");
+		viewer.news("unwatched");
 		await settle();
 		expect(viewer.timers.at(-1)?.milliseconds).toBe(FILE_CHECK_MILLISECONDS);
 		const stamps = viewer.stamps.length;
@@ -560,11 +560,11 @@ describe("the watch of the shown files (issue 923)", () => {
 		expect(viewer.timers.at(-1)?.milliseconds).toBe(FILE_CHECK_MILLISECONDS);
 	});
 
-	test("a change the timed check finds on an uncovered file asks for the watch again, since its folder may be back", async () => {
+	test("a change the timed check finds on an unwatched file asks for the watch again, since its folder may be back", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		await viewer.open(W, "notes.txt");
-		viewer.news("uncovered");
+		viewer.news("unwatched");
 		await settle();
 		const asked = viewer.watches.length;
 		await viewer.tick();
@@ -574,6 +574,68 @@ describe("the watch of the shown files (issue 923)", () => {
 		expect(textOf(viewer.view())).toBe("made again");
 		expect(viewer.watches.length).toBe(asked + 1);
 		expect(viewer.watches.at(-1)?.files).toEqual([notes]);
+	});
+
+	test("a change the timed check finds on a file only watched asks nothing more, and it stays on the 2 second check (issue 1016)", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("watched");
+		await settle();
+		const asked = viewer.watches.length;
+		viewer.write(W, "notes.txt", { text: "second" });
+		await viewer.tick();
+		expect(textOf(viewer.view())).toBe("second");
+		// Its watch told nothing of this change, and asking again would not cover it.
+		expect(viewer.watches.length).toBe(asked);
+		viewer.write(W, "notes.txt", { text: "third" });
+		viewer.news("changed");
+		await settle();
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
+		expect(textOf(viewer.view())).toBe("third");
+		expect(viewer.watches.length).toBe(asked);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(FILE_CHECK_MILLISECONDS);
+	});
+
+	test("a file only watched whose folder is removed and made again is asked for again after its next change", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("watched");
+		await settle();
+		// The folder went: its watch is lost.
+		viewer.news("unwatched");
+		viewer.news("changed");
+		await settle();
+		const asked = viewer.watches.length;
+		viewer.write(W, "notes.txt", { text: "made again" });
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
+		expect(textOf(viewer.view())).toBe("made again");
+		expect(viewer.watches.length).toBe(asked + 1);
+		expect(viewer.watches.at(-1)?.files).toEqual([notes]);
+	});
+
+	test("a second tab of a file only watched is watched too, and a new ask keeps it so until its news comes", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.news("watched");
+		await settle();
+		await viewer.showInPane("pane", "notes.txt");
+		const asked = viewer.watches.length;
+		viewer.write(W, "notes.txt", { text: "second" });
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
+		expect(textOf(viewer.state.files.pane)).toBe("second");
+		expect(viewer.watches.length).toBe(asked);
+
+		viewer.write(W, "plan.md", { text: "plan" });
+		await viewer.showInPane("other", "plan.md");
+		// Showing another file asks once; its news has not come when the next change is found.
+		expect(viewer.watches.length).toBe(asked + 1);
+		viewer.write(W, "notes.txt", { text: "third" });
+		await viewer.advance(FILE_CHECK_MILLISECONDS);
+		expect(textOf(viewer.view())).toBe("third");
+		expect(viewer.watches.length).toBe(asked + 1);
 	});
 
 	test("a covered file saved here is read back when the save answers, not at the next timed check", async () => {
@@ -722,11 +784,11 @@ describe("a file written all the time (issue 1015)", () => {
 		expect(viewer.timers.filter(timer => !timer.cancelled)).toEqual([]);
 	});
 
-	test("an uncovered file written all the time is read at most once every 2 seconds too", async () => {
+	test("a file only watched, written all the time, is read at most once every 2 seconds too", async () => {
 		const viewer = setup();
 		viewer.write(W, "notes.txt", { text: "first" });
 		await viewer.open(W, "notes.txt");
-		viewer.news("uncovered");
+		viewer.news("watched");
 		await settle();
 		const reads = viewer.readTimes.length;
 		for (let change = 1; change <= 50; change += 1) {

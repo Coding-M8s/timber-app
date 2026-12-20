@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { messageOf } from "../shared/error-message";
 import { relativePathProblem } from "../shared/file-changes";
 import { type Schedule, scheduleWithTimer } from "../shared/schedule";
-import { MAX_SHOWN_FOLDERS, type ShownFile, type ShownFileNews, type ShownFileWatch, shownFileKey } from "../shared/shown-files";
+import { MAX_SHOWN_FOLDERS, type ShownFile, type ShownFileCover, type ShownFileNews, type ShownFileWatch, shownFileKey } from "../shared/shown-files";
 import { isCompletePath } from "../shared/worktree-files";
 import { hearsEveryChange } from "./local-file-system";
 import { type DirectoryWatch, type WatchDirectory, watchWithNode } from "./repository-watcher";
@@ -67,7 +67,7 @@ interface Folder {
 	path: string;
 	/** The folder's inode when its watch started: another one there means it was made again, and the watch hears nothing more. */
 	inode: bigint | null;
-	/** Null when it could not be watched, or its watch broke or lost its folder. */
+	/** Null when it could not be watched, or its watch broke or lost its folder: its files are unwatched. */
 	watch: DirectoryWatch | null;
 	/** Its file system reports every local change. */
 	hears: boolean;
@@ -164,16 +164,18 @@ async function inodeOf(folder: string): Promise<bigint | null> {
  * - An event that names a shown file, or no name, tells the window it
  *   changed once its events settle. The window reads its stamp and decides.
  *   Before telling, an `lstat` of the file: a link, or a file with another
- *   name, is told uncovered first. Bun's watch can drop an event that lands
+ *   name, is told watched first. Bun's watch can drop an event that lands
  *   while the one before it is handled, so the file is looked at once more
  *   `lookAgainMilliseconds` later, and told changed again only when its
  *   `lstat` moved.
  * - A file is covered while its folder's watch runs on a file system that
- *   reports every local change, and it is plain (see `placeOf`). Each ask is
- *   answered with covered or uncovered for each of its files, with the ask's
- *   number. A watch that breaks, or whose folder goes or is made again,
- *   makes its files uncovered and changed; the window's next check after a
- *   change asks again, which watches the folder again if it is back.
+ *   reports every local change, and it is plain (see `placeOf`); watched
+ *   while the watch runs but may miss a change to it; unwatched while no
+ *   watch runs for it. Each ask is answered with one of the three for each
+ *   of its files, with the ask's number. A watch that breaks, or whose
+ *   folder goes or is made again, makes its files unwatched and changed; the
+ *   window's next check after a change to an unwatched file asks again,
+ *   which watches the folder again if it is back (issue 1016).
  * - Nothing here reads a file's content, runs Git or Timber, or writes
  *   anything. A warning names a folder and nothing else.
  */
@@ -193,7 +195,11 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 	let current = 0;
 
 	const tell = (file: ShownFile, news: ShownFileNews["news"]) => onNews({ ask: current, file, news });
-	const covered = (folder: Folder, watched: Watched) => folder.watch !== null && folder.hears && watched.plain;
+	/** Covered while its folder's watch runs on a file system that hears every change and it is plain; watched while the watch runs anyway. */
+	const coverOf = (folder: Folder, watched: Watched): ShownFileCover => {
+		if (folder.watch === null) return "unwatched";
+		return folder.hears && watched.plain ? "covered" : "watched";
+	};
 
 	function stopTimers(watched: Watched): void {
 		watched.cancelQuiet?.();
@@ -212,7 +218,7 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 
 	/**
 	 * Look at the file, and tell what it found unless its reports were called
-	 * off meanwhile: uncovered when it is no longer plain, then changed when
+	 * off meanwhile: watched when it is no longer plain, then changed when
 	 * `always`, or when its stamp moved since the last change told. A change
 	 * told is looked at once more later.
 	 */
@@ -223,7 +229,7 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 		// A newer ask may have found it plain before this look: the link found here wins, the safe way.
 		if (watched.plain && !found.plain) {
 			watched.plain = false;
-			tell(watched.file, "uncovered");
+			tell(watched.file, "watched");
 		}
 		watched.stamp = found.stamp;
 		tell(watched.file, "changed");
@@ -248,13 +254,13 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 		watched.cancelMost ??= schedule(due, mostMilliseconds);
 	}
 
-	/** The folder's watch heard nothing more, or broke: its files are uncovered and may have changed. */
+	/** The folder's watch heard nothing more, or broke: its files are unwatched and may have changed. */
 	function lose(folder: Folder): void {
 		folder.watch?.close();
 		folder.watch = null;
 		for (const watched of folder.files.values()) {
 			quiet(watched);
-			tell(watched.file, "uncovered");
+			tell(watched.file, "unwatched");
 			tell(watched.file, "changed");
 		}
 	}
@@ -305,7 +311,7 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 		start(folder);
 	}
 
-	/** The folder's shown files are these now, and each is told whether it is covered. A file still shown keeps a report on its way. */
+	/** The folder's shown files are these now, and each is told how well a watch covers it. A file still shown keeps a report on its way. */
 	function keepFiles(folder: Folder, shown: readonly Placed[]): void {
 		const before = folder.files;
 		folder.files = new Map(shown.map(({ file, key, place }) => {
@@ -314,7 +320,7 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 			return [key, Object.assign(watched, { file, name: place.name, plain: place.plain })];
 		}));
 		for (const [key, watched] of before) if (!folder.files.has(key)) quiet(watched);
-		for (const watched of folder.files.values()) tell(watched.file, covered(folder, watched) ? "covered" : "uncovered");
+		for (const watched of folder.files.values()) tell(watched.file, coverOf(folder, watched));
 	}
 
 	return {
@@ -332,7 +338,7 @@ export function createShownFiles(dependencies: ShownFilesDependencies): ShownFil
 			for (const folder of [...folders.values()]) if (!byFolder.has(folder.path)) closeFolder(folder);
 			for (const each of looked) keepWatching(each);
 			for (const [path, shown] of byFolder) keepFiles(folders.get(path)!, shown);
-			for (const file of unplaced) tell(file, "uncovered");
+			for (const file of unplaced) tell(file, "unwatched");
 		},
 
 		close() {

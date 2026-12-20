@@ -202,7 +202,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   shown file tab, or one in a pane, while the window and its Workspace tab
   show. The main process watches its folder and says when it changed; it is
   **covered** while that watch is known to hear every change to it, so the
-  window checks it every 30 seconds, not every 2. `ShownFile` in
+  window checks it every 30 seconds, not every 2. Otherwise it is
+  **watched** while that watch runs but may miss a change (a link, or a
+  file system not known to report every change), and **unwatched** while
+  no watch runs for it. A change the window finds that no watch told of
+  asks for the watch again, but not for a watched file. (A watched worktree
+  is another thing.) `ShownFileCover` and `ShownFile` in
   src/shared/shown-files.ts; src/bun/shown-files.ts; `checkOpenFiles` in
   src/mainview/store/file-viewer.ts.
 - **Sidebar state.** What the sidebar draws that only the settings file

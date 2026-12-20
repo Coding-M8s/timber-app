@@ -1563,8 +1563,10 @@ export interface Engine extends EngineEventSubscriptions {
 	 * The files of the file tabs in sight, whenever they change, with the
 	 * window's number for this ask; no files when none shows, or the window is
 	 * hidden. The machine watches the folder of each, never what is below, and
-	 * answers each file of the ask through `onShownFileNews`: covered or
-	 * uncovered, then changed whenever something happened to it (issue 923).
+	 * answers each file of the ask through `onShownFileNews`: covered,
+	 * watched (its watch may miss a change), or unwatched (no watch runs for
+	 * it), then changed whenever something happened to it (issues 923 and
+	 * 1016).
 	 * Reads no file and runs no Git. Nothing comes back.
 	 */
 	watchShownFiles(watch: ShownFileWatch): void;

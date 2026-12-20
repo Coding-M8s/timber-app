@@ -732,7 +732,8 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	/**
 	 * Tell the window news of a shown file, as the main process does. The
 	 * pretend main process says nothing by itself, so its shown files stay
-	 * uncovered and are checked every 2 seconds.
+	 * unwatched: they are checked every 2 seconds, and a change found asks
+	 * for the watch again.
 	 */
 	tellShownFile(news: ShownFileNews): void;
 	/**
