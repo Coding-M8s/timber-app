@@ -12729,9 +12729,21 @@ What the agent prints on screen is still never read, parsed, or answered.
     which is how the variable is named in the process Electrobun starts.
     The registry entry stays after an uninstall.
   - *macOS.* Electrobun's `Utils.showNotification` shows it with the text
-    as it is; whether anything there reads markup is not known. It cannot
-    answer a click, take the place of an earlier one, or be withdrawn:
-    Electrobun 2.0.6 has no way to. Not tried.
+    as it is (`electrobunNotice` in `src/bun/desktop-notices.ts`). Its id is
+    a hash of the session's, so a session's new notification takes the place
+    of the one before. The session goes with it as data and comes back with
+    a click (`Utils.onNotificationClick`, `clickedSession`), which brings
+    the window forward and sends `showSession`. It is silent when the app
+    plays its own sound, and otherwise macOS plays its sound. The limit:
+    Electrobun 2.0.8 cannot withdraw one, so a notification that no longer
+    holds, or is left after quitting, stays until the person clears it. A
+    click on one after the app quit is not promised to show its session.
+    macOS lets a process show notifications only when the identifier in its
+    code signature is its bundle's. The main process is the bundled `bun`,
+    signed under another, so the build signs it again, ad hoc, under the
+    app's identifier (`scripts/sign-main-process.ts`, Electrobun's
+    `postBuild` hook). Without that macOS refuses every notification and
+    asks the person nothing; Electrobun only logs it.
   - *Agents on Windows.* Windows' ConPTY drops an OSC sequence written to a
     program's input, so the answer to the OSC 7501 probe never arrives,
     and an agent that waits for it, such as Claude Code, reports nothing:
@@ -14328,9 +14340,9 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
 - **Where it looks.** `release.baseUrl` in `electrobun.config.ts` is
   `https://github.com/Coding-M8s/timber-app/releases/latest/download`, and
   the build stamps it into the app's `Resources/version.json`. The updater
-  asks for `<baseUrl>/stable-<os>-x64-update-v2.json` (falling back to
-  `-update.json`), and the bundle that manifest names,
-  `stable-<os>-x64-Timber.tar.zst`. GitHub serves the files of the newest
+  asks for `<baseUrl>/stable-<os>-x64-update.json`, then for the bundle's
+  checksum, `stable-<os>-x64-checksum.json`, and the bundle the manifest
+  names, `stable-<os>-x64-Timber.tar.zst`. GitHub serves the files of the newest
   published release that is not a pre-release under `latest/download`, so a
   draft is never offered and a pre-release never either. The updater adds a
   `?<random hex>` to each address; GitHub ignores it (tried with a public

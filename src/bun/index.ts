@@ -94,7 +94,7 @@ import { createTypedWatch } from "./typed-watch";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createSessionsOwner } from "./sessions-owner";
 import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
-import { createDesktopNotices } from "./desktop-notices";
+import { clickedSession, createDesktopNotices } from "./desktop-notices";
 import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
 import { sessionBusAddress } from "./dbus";
 import { connectNotificationServer } from "./notification-server";
@@ -711,26 +711,33 @@ async function connectWindowsToasts() {
 		throw error;
 	}
 }
+/** A notification was clicked: bring the window forward and show its session. */
+function showClickedNotice(id: string): void {
+	try {
+		mainWindow.activate();
+	} catch {
+		// The session is still shown when the window cannot come forward.
+	}
+	// A bot's notice brings the window forward only: it has no session to show.
+	if (!isBotNoticeId(id)) events.tell("showSession", { id });
+}
 const desktopNotices = createDesktopNotices({
 	path: searchPath,
 	connect: () => (process.platform === "win32" ? connectWindowsToasts() : connectNotificationServer(sessionBusAddress(process.env))),
 	fallback: notice => {
 		try {
-			Utils.showNotification({ title: notice.title, body: notice.body });
+			Utils.showNotification(notice);
 		} catch (error) {
 			console.warn(`Could not show a notification: ${messageOf(error)}`);
 		}
 	},
 	// The activation token is not handed on: the window is an X11 one under XWayland (see docs/architecture.md).
-	onClick: id => {
-		try {
-			mainWindow.activate();
-		} catch {
-			// The session is still shown when the window cannot come forward.
-		}
-		// A bot's notice brings the window forward only: it has no session to show.
-		if (!isBotNoticeId(id)) events.tell("showSession", { id });
-	},
+	onClick: showClickedNotice,
+});
+// macOS: Electrobun shows the notification, so it reports the click too.
+Utils.onNotificationClick(click => {
+	const session = clickedSession(click);
+	if (session !== null) showClickedNotice(session);
 });
 // Sounds play here, not in the window, so they play while it is hidden. The sounds made from notes are written to the
 // cache folder the first time they play; the recorded ones play from the app's own sounds folder.

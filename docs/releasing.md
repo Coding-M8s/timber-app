@@ -25,7 +25,7 @@ apps update to it once it is published (see
 4. **Check the draft.** Under Releases, the draft "Timber v0.2.0" holds
    `linux-x64-Timber-Setup.tar.gz`, `win-x64-Timber-Setup.zip`, the update
    files (`stable-linux-x64-Timber.tar.zst`, `stable-linux-x64-update.json`,
-   `stable-linux-x64-update-v2.json`, and the same three for `win`), and
+   `stable-linux-x64-checksum.json`, and the same three for `win`), and
    `SHA256SUMS.txt`. Its notes are `.github/release-notes.md` followed by
    the pull requests GitHub lists since the last release. Install each
    build on a clean machine and start it before publishing.

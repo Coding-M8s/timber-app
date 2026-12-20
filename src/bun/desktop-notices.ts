@@ -20,8 +20,8 @@ export interface DesktopNoticeDependencies {
 	connect?: () => Promise<NotificationServer>;
 	/** Start a program, never through a shell, without waiting for it. Tests pass their own. */
 	spawn?: (argv: string[]) => void;
-	/** Show a notification that cannot answer a click, as Electrobun's `Utils.showNotification` does. macOS, and Windows without the toast script. */
-	fallback: (notice: { title: string; body: string }) => void;
+	/** Show a notification with Electrobun's `Utils.showNotification`. macOS, and Windows without the toast script. */
+	fallback: (notice: ElectrobunNotice) => void;
 	/** The person clicked the notification of this session. The token, when the server sent one, lets the window come forward on Wayland. */
 	onClick: (session: string, token: string | null) => void;
 }
@@ -29,6 +29,18 @@ export interface DesktopNoticeDependencies {
 export interface ShowOptions {
 	/** The app plays its own sound with it, so the server is asked to keep quiet. */
 	withSound: boolean;
+}
+
+/** What Electrobun's `Utils.showNotification` is given. */
+export interface ElectrobunNotice {
+	/** The same for every notification of a session, so macOS puts a newer one in the place of the one before. */
+	id: string;
+	title: string;
+	body: string;
+	/** The app plays its own sound with it, so the system plays none. */
+	silent: boolean;
+	/** Comes back with a click, on macOS only. */
+	data: { session: string };
 }
 
 export interface DesktopNotices {
@@ -64,6 +76,22 @@ export function noticeArguments(executable: string, notice: Pick<StatusNotice, "
 	return [executable, "--app-name=Timber", "--", notice.title, plainBody(notice.body)];
 }
 
+/**
+ * A notice as Electrobun shows it. Its id is a hash of the session's, since
+ * Electrobun refuses an id over 256 bytes and a bot notice's can be longer.
+ */
+export function electrobunNotice(notice: StatusNotice, { withSound }: ShowOptions): ElectrobunNotice {
+	const id = new Bun.CryptoHasher("sha256").update(notice.session).digest("hex");
+	return { id, title: notice.title, body: notice.body, silent: withSound, data: { session: notice.session } };
+}
+
+/** The session of a click Electrobun reports, or null when the notification was not one of `electrobunNotice`'s. */
+export function clickedSession(click: { data?: unknown }): string | null {
+	const { data } = click;
+	if (typeof data !== "object" || data === null || !("session" in data)) return null;
+	return typeof data.session === "string" ? data.session : null;
+}
+
 function spawnDetached(argv: string[]): void {
 	Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 }
@@ -80,8 +108,10 @@ function spawnDetached(argv: string[]): void {
  * Without a bus, `notify-send` shows it by argv, and a click does nothing.
  * On Windows the server is the app's toast script (./windows-toasts.ts),
  * which keeps the same rules; when it cannot start, Electrobun shows it.
- * On macOS Electrobun shows it, which can neither answer a click nor be
- * replaced or withdrawn: Electrobun 2.0.6 has no way to.
+ * On macOS Electrobun shows it: a newer one takes the place of the session's
+ * last by its id, and a click arrives as Electrobun's own event, which the
+ * main process listens to (`clickedSession`). Electrobun 2.0.8 has no way to
+ * withdraw one.
  */
 export function createDesktopNotices(dependencies: DesktopNoticeDependencies): DesktopNotices {
 	const { path, platform = process.platform, now = Date.now, connect, spawn = spawnDetached, fallback, onClick } = dependencies;
@@ -146,9 +176,9 @@ export function createDesktopNotices(dependencies: DesktopNoticeDependencies): D
 		return server;
 	};
 
-	const withoutBus = (notice: StatusNotice) => {
+	const withoutBus = (notice: StatusNotice, options: ShowOptions) => {
 		if (platform !== "linux") {
-			fallback({ title: notice.title, body: notice.body });
+			fallback(electrobunNotice(notice, options));
 			return;
 		}
 		const executable = Bun.which("notify-send", { PATH: path });
@@ -175,7 +205,7 @@ export function createDesktopNotices(dependencies: DesktopNoticeDependencies): D
 				const connected = await bus();
 				if (stopped) return;
 				if (connected === null) {
-					withoutBus(notice);
+					withoutBus(notice, options);
 					return;
 				}
 				const { server: notifications, capabilities } = connected;
@@ -207,7 +237,7 @@ export function createDesktopNotices(dependencies: DesktopNoticeDependencies): D
 					sessions.set(id, notice.session);
 				} catch (error) {
 					// A call that timed out may still show later, so showing it again another way would show it twice.
-					if (!(error instanceof DBusTimeoutError)) withoutBus(notice);
+					if (!(error instanceof DBusTimeoutError)) withoutBus(notice, options);
 				}
 			});
 		},

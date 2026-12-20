@@ -78,6 +78,8 @@ export default {
 		linux: { bundleCEF: false, icon: "icons/icon.png" },
 		win: { bundleCEF: false, icon: "icons/icon.ico" },
 	},
+	// macOS: without it, the system refuses every notification of the app.
+	scripts: { postBuild: "./scripts/sign-main-process.ts" },
 	release: {
 		// Where an installed app looks for updates: the files of the newest published, non-prerelease GitHub release,
 		// which the release workflow attaches. Drafts are not seen. See docs/releasing.md.
