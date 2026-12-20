@@ -4,7 +4,7 @@ import { KIND_LABELS } from "./changes-format";
 /**
  * The Git status marks of the file explorer's rows: a letter on each changed
  * file and a dot on each folder above one. Pure, so it can be tested without
- * a window. The store reads the uncommitted changes with `readFileChanges`,
+ * a window. The file tree module (./store/file-tree.ts) reads the uncommitted changes with `readFileChanges`,
  * always as `git status` lists them whatever the Changes view compares with,
  * and keeps these marks on the worktree's tree (see ./file-tree.ts).
  */

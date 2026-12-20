@@ -8539,7 +8539,7 @@ wrote and never mentioned can be found.
   (100), shallowest first, and a change is reported through
   `onWorktreeFolderChanged` once its events settle (`QUIET_MILLISECONDS`),
   or `MOST_MILLISECONDS` after the first while they keep coming, `.git`
-  left out. The store reads that folder again. It also reads every
+  left out. The file tree module (`heard`) reads that folder again. It also reads every
   folder that shows again when the repository changes, since what Git
   ignores may have changed with it, and when the panel shows a worktree
   again after it was hidden or another worktree was selected.
@@ -8573,7 +8573,7 @@ wrote and never mentioned can be found.
   reports as one entry, such as a nested repository (`nested/`), is marked
   under its path. `rowMark` gives a row its letter or its count, and
   `describeRowMark` the words its tooltip and `aria-description` add, after
-  "Ignored" when it is. The store's `readFileMarks` asks the existing
+  "Ignored" when it is. The file tree module reads the marks (`readFileMarks`, inside it): it asks the existing
   `readFileChanges` with `compare: "uncommitted"` always, never the Changes
   view's chosen comparison, and keeps the result as `marks` on the
   worktree's tree, so it is forgotten with it. It is not an operation
@@ -8714,6 +8714,39 @@ wrote and never mentioned can be found.
   the mock counts as ignored. `timberMock.setWorktreeFile` tells the window
   that the folder changed, as the main process does, when that folder is
   watched.
+
+### The file tree module
+
+`src/mainview/store/file-tree.ts` owns the Files panel's tree: its folder
+reads, its marks, and what the engine watches, and is the only writer of
+`fileTree`. The store composes it (`createFileTree`) before anything can
+call `update`, and `update()` calls its `follow` at the same point as
+always, after the opened review is fetched and before the file viewer's `follow`. Its
+interface is `follow` (keep the shown worktree's tree, read what shows
+again when it comes back into view, and tell the engine the folders to
+watch, only when they change), `readFolder`, `toggle` (open or close one
+folder), `closeAll`, `readShownFolders`, `showNewFile` (the folders on the
+way to a file just made), `heard` (a change the watch reported), and
+`repositoryChanged`. The store's members `setFolderOpen`,
+`closeAllFolders`, and `readFoldersAgain` are one-line calls into it, and
+`createFile` stays in the store, which opens the new file.
+
+- **The host.** The store gives it the engine's `listWorktreeFolder`,
+  `readFileChanges`, and `watchWorktreeFolders`, the state, `update`,
+  whether the store runs (`attending`), and `shown`: the selected worktree
+  while the Files panel shows, as the listed objects themselves, since a
+  worktree listed as a new object reads its marks again.
+- **Re-entry.** `follow` writes through `update`, which calls `follow`
+  again; a guard turns the inner call away, as before the move.
+- **Tests.** `tests/file-tree-module.test.ts` drives it with a fake engine,
+  whose folder lists and marks answer when a test lets them, and plain
+  state, with no store or component: the first look, the panel hidden and
+  shown, another worktree and back, a folder gone, Show ignored files, a
+  worktree listed anew or moved, gone trees, the watch told once and again
+  after it failed, the latest answer of a folder, a folder closed
+  meanwhile or gone, a failed read, a new file's folders, the watch's news
+  and a repository's change, and the marks read one at a time, kept on
+  failure, and dropped for a replaced tree.
 
 ## Quick open
 
