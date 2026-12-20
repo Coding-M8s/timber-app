@@ -53,6 +53,19 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   later. `startsAsTyped` and `agentStartArguments` in
   src/shared/agent-resume.ts; docs/architecture.md, "Going back to a
   conversation".
+- **Covered.** A watch target is **covered** when its watch runs, every file
+  system it needs reports local changes (`hearsEveryChange` in
+  src/bun/local-file-system.ts), and the target is complete (for a shown
+  file, it is not a link and has one name only; for a watched worktree, its
+  listings were whole and uncapped, no submodule is recorded, and every
+  wanted folder and its Git directory are watched). Otherwise it is
+  **watched** (the watch runs, but may miss a change) or **unwatched** (no
+  watch runs). While covered, the timed stamp check runs every 30 seconds as
+  a safety net; while watched or unwatched, it runs at the target's short
+  wait (4 seconds for a watched worktree, 2 seconds for a shown file). A
+  missed change on an unwatched or covered target restarts the watch; on a
+  watched target it does not. `WatchCoverage` and `coveredWatch` in
+  src/bun/covered-watch.ts.
 - **Default agent.** The agent that starts when nothing picked or named one:
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and
@@ -200,15 +213,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   in src/shared/chops.ts.
 - **Shown file.** The file of a file tab in sight: the selected worktree's
   shown file tab, or one in a pane, while the window and its Workspace tab
-  show. The main process watches its folder and says when it changed; it is
-  **covered** while that watch is known to hear every change to it, so the
-  window checks it every 30 seconds, not every 2. Otherwise it is
-  **watched** while that watch runs but may miss a change (a link, or a
-  file system not known to report every change), and **unwatched** while
-  no watch runs for it. A change the window finds that no watch told of
-  asks for the watch again, but not for a watched file. (A watched worktree
-  is another thing.) `ShownFileCover` and `ShownFile` in
-  src/shared/shown-files.ts; src/bun/shown-files.ts; `checkOpenFiles` in
+  show. The main process watches its folder and runs its timed check through
+  `coveredWatch`, and tells the window only when it changed
+  (`shownFileNews`). Whether it is **covered**, **watched**, or
+  **unwatched** follows **Covered** above, with waits of 2 seconds and
+  30 seconds. (A watched worktree is another thing.) `ShownFile` and
+  `ShownFileNews` in src/shared/shown-files.ts; src/bun/shown-files.ts;
   src/mainview/store/file-viewer.ts.
 - **Sidebar state.** What the sidebar draws that only the settings file
   holds: the repository list and order, each worktree order, the groups, the
@@ -250,10 +260,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   a change in them shows at once: the window's selected worktree while the
   window is visible, and a phone's worktree while its Changes tab is open.
   `WatchedPlace` and `createWorktreeEdits` in src/bun/worktree-edits.ts;
-  `WatchedWorktree` in src/shared/phone/watch-params.ts. It is **covered**
-  while its watches are known to hear every change its Git status would show,
-  so the timed check of it runs every 30 seconds, not every 4: `onCoverage`
-  there, and `cover` in src/bun/refresh-policy.ts.
+  `WatchedWorktree` in src/shared/phone/watch-params.ts. Whether it is
+  **covered**, **watched**, or **unwatched** follows **Covered** above,
+  with waits of 4 seconds and 30 seconds. While `worktree-edits.ts` watches
+  a worktree, `refresh-policy.ts` skips its fallback poll for it
+  (`watched`).
 - **Workflow.** A named workflow Timber offers for a repository: a name, a
   description, and an agent command, from the machine's defaults and the
   repository's `.timber.toml`. src/shared/workflows.ts, src/bun/workflows.ts.

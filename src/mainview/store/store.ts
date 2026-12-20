@@ -6095,7 +6095,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onRepositoryChanged(repositoryChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
-				// A file a file tab shows changed, or its watch started or ended: check the shown files (issue 923).
+				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
 				engine.onShownFileNews(news => fileViewer.heard(news)),
 				engine.onTerminalChanged(change => {
 					// Until the first list answers, changes wait, and are applied on top of it.

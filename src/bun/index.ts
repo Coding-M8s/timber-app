@@ -451,9 +451,10 @@ const slackSetup = createSlackSetup({
  * selected worktree for edits now and then. What they report goes out through `repositoryChanges`.
  */
 let watchTargets: readonly WatchTarget[] = [];
+const readWorktreeStamp = createWorktreeStamps({ targets: () => watchTargets });
 const refreshPolicy = createRefreshPolicy({
 	announce: path => pace.announce(path),
-	readStamp: createWorktreeStamps({ targets: () => watchTargets }),
+	readStamp: readWorktreeStamp,
 	onReturn: () => void watchRepositories(),
 });
 /** A change heard in a repository: listings read before it are not reused, and the policy decides when to tell the window. */
@@ -609,11 +610,12 @@ const shownFiles = createShownFiles({
  */
 const worktreeEdits = createWorktreeEdits({
 	find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+	readStamp: readWorktreeStamp,
 	onEdited: place => {
 		tellPhoneTerminal("an edit of a worktree", bridge => bridge.edited(place));
 		refreshPolicy.changed(place.repository);
 	},
-	onCoverage: (place, covered) => refreshPolicy.cover(place, covered),
+	onWatching: (place, active) => refreshPolicy.watched(place, active),
 });
 // Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });

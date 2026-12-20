@@ -730,10 +730,9 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	/** The files the window last asked to be watched (`watchShownFiles`), or null before it asked. */
 	watchedShownFiles(): ShownFileWatch | null;
 	/**
-	 * Tell the window news of a shown file, as the main process does. The
-	 * pretend main process says nothing by itself, so its shown files stay
-	 * unwatched: they are checked every 2 seconds, and a change found asks
-	 * for the watch again.
+	 * Tell the window that a shown file changed, as the main process does. The
+	 * pretend main process does not watch or poll by itself, so tests emit
+	 * `tellShownFile` to drive disk changes.
 	 */
 	tellShownFile(news: ShownFileNews): void;
 	/**
