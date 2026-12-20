@@ -75,7 +75,7 @@ function missingWords(attempt: ArenaAttempt): string {
 }
 
 /** The agent session a tile shows: the newest one that is or was an agent, as Compare reads it (`isAgentSession`). */
-function newestAgent(sessions: readonly TerminalSession[]): TerminalSession | null {
+export function newestAgent(sessions: readonly TerminalSession[]): TerminalSession | null {
 	return sessions.filter(isAgentSession).at(-1) ?? null;
 }
 

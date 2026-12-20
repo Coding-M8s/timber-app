@@ -9,6 +9,7 @@ import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
 import type { SettingsSection } from "./store/state";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
+import { ORCHESTRATION_SETTINGS_TEXT } from "./orchestration-format";
 import { COMPOSITING_TEXT } from "./rendering-format";
 import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-format";
 
@@ -99,6 +100,10 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		// Timber's handoff, for the machine and then one repository, whose heading names it (issue 779).
 		...inGroup("Rebase conflicts", ["Resolve rebase conflicts as"]),
 		{ label: "Rebase conflicts in this repository" },
+	],
+	orchestration: [
+		...inGroup(ORCHESTRATION_SETTINGS_TEXT.group, [ORCHESTRATION_SETTINGS_TEXT.label]),
+		{ label: ORCHESTRATION_SETTINGS_TEXT.place, group: ORCHESTRATION_SETTINGS_TEXT.group, keywords: ["side by side", "beside", "under"] },
 	],
 	chops: [
 		...inGroup("Behaviour", ["Use chops", "Play each chop's sound"]),

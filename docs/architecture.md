@@ -5799,6 +5799,65 @@ join the sprint and the assigned list as the main process does, so GitHub's
 done issue 7 drops out and the board says the list may be incomplete
 (`true` undoes it).
 
+### Orchestration board
+
+A repository's workers on one screen (issue 1090; docs/design.md,
+Orchestration board). It adds no `Engine` request or event: everything it
+shows is state the window already holds, so it has no contract suite case.
+
+- **The preference.** `showOrchestration` in `Preferences`
+  (`src/shared/preferences.ts`), false by default and for a file saved
+  before it, and `orchestrationPlace`, `"below"` by default or `"beside"`
+  (`ORCHESTRATION_PLACES`). `boardRows` in `RepositorySection.tsx` draws the
+  Issues and Orchestration rows as two list items, or as one
+  `li.board-rows` holding both buttons on one line. Settings, Orchestration
+  (`components/settings/OrchestrationSection.tsx`, after Agents in
+  `SETTINGS_SECTIONS` and the Workflow group of `SETTINGS_NAV_GROUPS`) saves
+  both with the section's Save; its words are `ORCHESTRATION_SETTINGS_TEXT` in
+  `src/mainview/orchestration-format.ts`, which the Settings search lists.
+- **Showing it.** `state.main` is `{ kind: "orchestration", repository }`,
+  set by `store.openOrchestration` from the Orchestration row
+  (`OrchestrationRow`), which does nothing while the preference is off or
+  for a repository not in the list. `onScreen` gives it only while the
+  preference is on (`mainShown` in `src/mainview/on-screen.ts`), so turning
+  it off shows the selected worktree at once with no store step, as a gone
+  arena does; `state.main` keeps it until something else is chosen, so
+  turning it on again before then shows the board again. The row sits in
+  `RepositorySection`'s first slot after the Issues row, in its own `<li>`,
+  and `focusFirstWorktree` skips both rows.
+- **Workers and groups.** `workersOf` in `src/mainview/orchestration-format.ts`
+  (pure) takes a repository's worktrees with `issue.kind === "linked"`, the
+  primary checkout too, from `groupArenaRows(...).plain`, so an arena's
+  attempts are left out exactly as the sidebar matches them. Each tile's
+  session is the newest agent session (`newestAgent` from
+  `arena-dashboard-format.ts`), its status `alertStatus`, so a subagent that
+  needs you counts as the sidebar and the title bar count it, and an agent's
+  sleeping chip makes it "Asleep" (`sleepsAnAgent`). The issue's title is
+  the window's linked-issue read (`state.issues`) while it answers for the
+  same link; otherwise the key shows alone. The pull request is
+  `pullRequestOf(state.pullRequests[repository])`, in
+  `describePullRequestMarkers`'s flags, the sidebar row's own, so GitHub and
+  Bitbucket read the same as there; a failed list leaves it null. Changes
+  are `describeBaseCounts(...).flag` and `describeChanges`. The group is
+  `workerGroup` in `src/shared/worker-groups.ts`, shared so the phone (issue
+  1093) and a Queued group (issue 1092) use the same rule, with
+  `WORKER_GROUP_ORDER` and `describeWorkerSummary`. The row's count is
+  `needsYouCount` of the same tiles, so it is the number of tiles in Needs
+  you.
+- **The tile.** `ScreenTile` and `SessionScreen` in
+  `components/ScreenTile.tsx` (rules in `ScreenTile.css`, classes
+  `.screen-tile*`) are the arena dashboard's tile, taken out of
+  `ArenaDashboard.tsx` unchanged so both boards draw the same part.
+  `SessionScreen`'s preview draws only while an `IntersectionObserver` sees
+  the tile, which counts the board's scrolling groups clipping it, so a
+  tile scrolled out of view draws no screen. `OrchestrationBoard.tsx` draws
+  the board; only `.orchestration-groups` scrolls, `position: relative`.
+- **The mock.** `bun run dev:web` lists `browserTimberRepository`, the
+  timber sample with spike/new-idea linked to issue 51 and two worktrees
+  more at its end, fix/sidebar-search (idle, its issue's title unread) and
+  fix/stale-fetch (merged #57), so every group shows. Tests that use
+  `sampleRepositories` see the timber sample as before.
+
 ## Recovery backups
 
 Timber can keep a private backup of a worktree: its commit, pinned by a ref
@@ -6054,8 +6113,9 @@ run from `src/bun/arenas.ts`.
   chip shows letters.
 - **The dashboard** (issue 782). `state.main` names what the main pane
   shows in place of the selected worktree: null for the worktree, `{ kind:
-  "board", repository }`, or `{ kind: "arena", repository, arena }`, set by
-  `store.showArena` from the arena's header. Every choice of a worktree,
+  "board", repository }`, `{ kind: "orchestration", repository }` (issue
+  1090, see Orchestration board), or `{ kind: "arena", repository, arena }`,
+  set by `store.showArena` from the arena's header. Every choice of a worktree,
   session, tab, or file writes `main: null`, so the board and the dashboard
   never show together, and the compiler finds every place that must. Read
   what shows through `onScreen` in `src/mainview/on-screen.ts`, which drops a

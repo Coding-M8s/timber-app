@@ -1,0 +1,121 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+
+/**
+ * The Orchestration board (issue 1090) in a real browser, over the mock
+ * engine: the Settings switch shows its row under Issues, the row opens the
+ * board, twelve workers each draw their agent's screen only while their
+ * tile is in view, only the groups scroll, Open lands in the worker's
+ * session with the keyboard in it, and turning the switch off hides the row
+ * and shows the selected worktree again. Skipped where no browser is
+ * installed.
+ */
+
+const STORE = "window.timberTestStore";
+const ENGINE = "window.timberTestEngine";
+const REPOSITORY = "/work/timber";
+const WORKERS = 12;
+const BOARD = ".orchestration-board";
+const ROW = `[data-repository="${REPOSITORY}"] .orchestration-row`;
+const tileOf = (branch: string) => `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-detail")?.textContent.endsWith(${JSON.stringify(branch)}))`;
+const screenText = (branch: string) => `(${tileOf(branch)}?.querySelector(".screen-tile-terminal .xterm-rows")?.textContent ?? "")`;
+const branchOf = (index: number) => `issue-${index + 100}`;
+
+describe.skipIf(browserPath === null || process.platform === "win32")("the Orchestration board in a real browser", () => {
+	let page: BrowserPage;
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+		await page.resize(1100, 640);
+		// Twelve worktrees linked to issues, each with an agent at work.
+		await page.evaluate(`(async () => {
+			const repositories = structuredClone(${STORE}.getState().repositories);
+			const timber = repositories.find(repository => repository.path === ${JSON.stringify(REPOSITORY)});
+			const template = timber.worktrees.find(worktree => !worktree.primary);
+			for (let index = 0; index < ${WORKERS}; index++) {
+				const branch = "issue-" + (index + 100);
+				const path = "/work/timber-worktrees/" + branch;
+				timber.worktrees.push({ ...template, id: "/work/timber/.git\\0verified\\0" + path, path, canonicalPath: path, branch, issue: { kind: "linked", tracker: "github", key: String(index + 100), url: "https://github.com/example/timber/issues/" + (index + 100) } });
+			}
+			${ENGINE}.setRepositories(repositories);
+			await ${STORE}.reloadRepository(${JSON.stringify(REPOSITORY)});
+			for (let index = 0; index < ${WORKERS}; index++) {
+				await ${STORE}.openTerminal({ repository: ${JSON.stringify(REPOSITORY)}, worktree: "/work/timber-worktrees/issue-" + (index + 100), cols: 80, rows: 24, agent: "Claude Code" });
+			}
+		})()`);
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	test("off at first: no row under Issues", async () => {
+		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(ROW)}) === null`)).toBe(true);
+	});
+
+	test("turned on, the row sits under Issues and opens the board", async () => {
+		await page.evaluate(`${STORE}.savePreferences({ showOrchestration: true })`);
+		await page.until(`document.querySelector(${JSON.stringify(ROW)}) !== null`, "the Orchestration row");
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[data-repository="${REPOSITORY}"] .row')].slice(0, 2).map(row => row.className.split(" ")[1])`))
+			.toEqual(["issues-row", "orchestration-row"]);
+		await page.click(ROW);
+		await page.until(`document.querySelector("${BOARD}") !== null`, "the board");
+		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(ROW)}).getAttribute("aria-current")`)).toBe("true");
+		await page.until(`document.querySelectorAll("${BOARD} .screen-tile").length >= ${WORKERS}`, "a tile for every worker");
+	});
+
+	test("only the groups scroll: the page stays the window's height", async () => {
+		const sizes = await page.evaluate<{ page: number; window: number; scrolls: boolean; position: string }>(`({
+			page: document.documentElement.scrollHeight, window: innerHeight,
+			scrolls: document.querySelector(".orchestration-groups").scrollHeight > document.querySelector(".orchestration-groups").clientHeight,
+			position: getComputedStyle(document.querySelector(".orchestration-groups")).position,
+		})`);
+		expect(sizes).toEqual({ page: 640, window: 640, scrolls: true, position: "relative" });
+	});
+
+	test("with twelve workers, a tile scrolled out of view draws no screen until it comes into view", async () => {
+		const first = branchOf(0);
+		const last = branchOf(WORKERS - 1);
+		await page.until(`${screenText(first)}.trim() !== ""`, "the first tile's screen drawn");
+		expect((await page.evaluate<string>(screenText(last))).trim()).toBe("");
+		await page.evaluate(`${tileOf(last)}.scrollIntoView()`);
+		await page.until(`${screenText(last)}.trim() !== ""`, "the last tile's screen drawn once in view");
+		await page.evaluate(`document.querySelector(".orchestration-groups").scrollTop = 0`);
+	});
+
+	test("Open lands in the worker's session with the keyboard in it", async () => {
+		const branch = branchOf(0);
+		await page.evaluate(`${tileOf(branch)}.querySelector('button[aria-label="Open ${branch}"]').setAttribute("data-under-test", "")`);
+		await page.click("[data-under-test]");
+		await page.until(`document.querySelector("${BOARD}") === null`, "the worker's workspace");
+		await page.until(`document.activeElement?.classList.contains("xterm-helper-textarea") === true`, "the keyboard in the session");
+		expect(await page.evaluate<string | undefined>(`${STORE}.getState().terminals.find(session => session.id === ${STORE}.getState().shownSessions[${STORE}.getState().selection.worktree])?.path`))
+			.toBe(`/work/timber-worktrees/${branch}`);
+	});
+
+	test("beside Issues, the two rows share one line, each name whole, in the sidebar's width", async () => {
+		await page.evaluate(`${STORE}.savePreferences({ orchestrationPlace: "beside" })`);
+		await Bun.sleep(100);
+		const rows = await page.evaluate<{ sameLine: boolean; whole: boolean; inside: boolean }>(`(() => {
+			const pair = document.querySelector('[data-repository="${REPOSITORY}"] .board-rows');
+			const [issues, orchestration] = [pair.querySelector(".issues-row"), pair.querySelector(".orchestration-row")];
+			const names = [...pair.querySelectorAll(".row-name")];
+			const one = issues.getBoundingClientRect(), other = orchestration.getBoundingClientRect(), box = pair.getBoundingClientRect();
+			return {
+				sameLine: Math.abs(one.top - other.top) < 1,
+				whole: names.every(name => name.scrollWidth <= name.clientWidth),
+				inside: other.right <= box.right + 0.5,
+			};
+		})()`);
+		expect(rows).toEqual({ sameLine: true, whole: true, inside: true });
+		await page.evaluate(`${STORE}.savePreferences({ orchestrationPlace: "below" })`);
+	});
+
+	test("turning the switch off while the board shows hides the row and shows the selected worktree again", async () => {
+		await page.click(ROW);
+		await page.until(`document.querySelector("${BOARD}") !== null`, "the board again");
+		await page.evaluate(`${STORE}.savePreferences({ showOrchestration: false })`);
+		await page.until(`document.querySelector("${BOARD}") === null && document.querySelector(${JSON.stringify(ROW)}) === null`, "the board and the row gone");
+		expect(await page.evaluate<number>(`${STORE}.getState().terminals.filter(session => session.state.kind === "running").length`)).toBeGreaterThanOrEqual(WORKERS);
+	});
+});

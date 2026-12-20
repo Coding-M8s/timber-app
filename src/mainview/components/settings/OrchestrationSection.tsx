@@ -1,0 +1,74 @@
+import { useId } from "react";
+import { ORCHESTRATION_PLACES, type OrchestrationPlace } from "../../../shared/preferences";
+import { ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT } from "../../orchestration-format";
+import { useAppState } from "../../store/react";
+import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
+
+/** What the section saves: whether the row shows, and where it sits. */
+export interface OrchestrationDraft {
+	shown: boolean;
+	place: OrchestrationPlace;
+}
+
+export interface OrchestrationSectionViewProps {
+	draft: OrchestrationDraft;
+	saved: OrchestrationDraft;
+	save: SectionSave;
+	onEdit: (change: Partial<OrchestrationDraft>) => void;
+	onSave: () => void;
+}
+
+/** The Orchestration section as drawn from its data, so it can be tested without a window. */
+export function OrchestrationSectionView({ draft, saved, save, onEdit, onSave }: OrchestrationSectionViewProps) {
+	const hintId = useId();
+	const placeHintId = useId();
+	const changed = draft.shown !== saved.shown || draft.place !== saved.place;
+	return (
+		<SettingsSection title="Orchestration" description={ORCHESTRATION_SETTINGS_TEXT.description} save={save} canSave={changed} onSave={onSave}>
+			<SettingsGroup title={ORCHESTRATION_SETTINGS_TEXT.group} description={ORCHESTRATION_SETTINGS_TEXT.groupDescription}>
+				<SettingsRows>
+					<div className="field">
+						<label className="check">
+							<input type="checkbox" role="switch" checked={draft.shown} aria-describedby={hintId} onChange={event => onEdit({ shown: event.target.checked })} />
+							<span className="check-text">{ORCHESTRATION_SETTINGS_TEXT.label}</span>
+						</label>
+						<span id={hintId} className="field-hint">{ORCHESTRATION_SETTINGS_TEXT.hint}</span>
+					</div>
+					<div className="field">
+						<fieldset className="settings-choice" disabled={!draft.shown} aria-describedby={placeHintId}>
+							<legend className="field-label">{ORCHESTRATION_SETTINGS_TEXT.place}</legend>
+							{ORCHESTRATION_PLACES.map(place => (
+								<label key={place} className="check">
+									<input type="radio" name="orchestration-place" value={place} checked={draft.place === place} onChange={() => onEdit({ place })} />
+									<span className="check-text">{ORCHESTRATION_PLACE_LABELS[place]}</span>
+								</label>
+							))}
+						</fieldset>
+						<span id={placeHintId} className="field-hint">{ORCHESTRATION_SETTINGS_TEXT.placeHint}</span>
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
+		</SettingsSection>
+	);
+}
+
+/**
+ * Settings, Orchestration (issue 1090): the Show Orchestration switch, off at
+ * first, and where the row sits, under Issues or beside it, saved with the
+ * section's Save. They show, hide, or move the Orchestration row of each
+ * repository at once.
+ */
+export function OrchestrationSection() {
+	const { preferences } = useAppState();
+	const saved: OrchestrationDraft = { shown: preferences.showOrchestration, place: preferences.orchestrationPlace };
+	const { draft, save, change, commit } = useDraftSection(saved);
+	return (
+		<OrchestrationSectionView
+			draft={draft}
+			saved={saved}
+			save={save}
+			onEdit={edit => change(current => ({ ...current, ...edit }))}
+			onSave={() => void commit({ showOrchestration: draft.shown, orchestrationPlace: draft.place })}
+		/>
+	);
+}

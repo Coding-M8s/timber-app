@@ -31,7 +31,13 @@ export const sampleIssueLinks: Readonly<Record<string, IssueLink>> = {
 	"billing feat/tax-rules": link("linear", "BILL-30", "https://linear.app/example/issue/BILL-30/tax-rules"),
 	"billing fix/unreadable": { kind: "invalid", reason: "malformed" },
 	"docs-site feat/search": link("github", "7", "https://github.com/example/docs-site/issues/7"),
+	// Listed only by `bun run dev:web`, for the Orchestration board (issue 1090).
+	"timber fix/sidebar-search": link("github", "52", "https://github.com/example/timber/issues/52"),
+	"timber fix/stale-fetch": link("github", "53", "https://github.com/example/timber/issues/53"),
 };
+
+/** The issue `bun run dev:web` links spike/new-idea to, so the Orchestration board has a worker at work with no pull request (issue 1090). */
+export const browserSpikeIssue: IssueLink = link("github", "51", "https://github.com/example/timber/issues/51");
 
 const issue = (from: IssueLink & { kind: "linked" }, title: string, status: Issue["status"], assignee: string | null): Issue => ({
 	tracker: from.tracker,
@@ -47,12 +53,15 @@ const sampleIssues: Readonly<Record<string, (from: IssueLink & { kind: "linked" 
 	"github 41": from => issue(from, "Look up GitHub issues by number", { name: "Open", category: "open" }, "octo-sam"),
 	"jira TIM-88": from => issue(from, "Timber fails on macOS without GNU tools", { name: "In Review", category: "in-progress" }, "Alex Doe"),
 	"linear API-17": from => issue(from, "Send rate limit headers", { name: "Done", category: "closed" }, null),
+	"github 51": from => issue(from, "Try a new idea for the sidebar", { name: "Open", category: "open" }, "octo-sam"),
+	"github 53": from => issue(from, "Fetch again after a stale answer", { name: "Closed", category: "closed" }, "octo-sam"),
 };
 
 /** Sample failures, by tracker and key, as Timber would answer them. */
 const sampleIssueFailures: Readonly<Record<string, { reason: IssueFailureReason; diagnostic: string }>> = {
 	"jira BILL-12": { reason: "offline", diagnostic: "Jira could not be reached; check connectivity and try again." },
 	"linear BILL-30": { reason: "sign-in-needed", diagnostic: "Linear credentials are missing. Run timber setup to save a personal API key, or supply LINEAR_API_KEY." },
+	"github 52": { reason: "offline", diagnostic: "GitHub could not be reached; check connectivity and try again." },
 	"github 7": { reason: "not-found", diagnostic: "GitHub has no issue at the linked address, or it is hidden from this login." },
 };
 

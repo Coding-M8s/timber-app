@@ -10,6 +10,7 @@
  */
 export const WEBKIT_TESTS = [
 	"tests/arena-dashboard-browser.test.ts",
+	"tests/orchestration-board-browser.test.ts",
 	"tests/bots-browser.test.ts",
 	"tests/diff-search-browser.test.ts",
 	"tests/generate-box-browser.test.ts",

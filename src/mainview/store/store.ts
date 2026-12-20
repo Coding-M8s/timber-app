@@ -362,6 +362,13 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 */
 	openBoard(repository: string): void;
 	/**
+	 * Show a repository's Orchestration board (issue 1090) in place of the
+	 * selected worktree, whose sessions keep running. It reads nothing of its
+	 * own. Nothing happens while Settings does not show Orchestration, or for
+	 * a repository not in the list.
+	 */
+	openOrchestration(repository: string): void;
+	/**
 	 * Show an arena's dashboard (issue 782) in place of the selected worktree,
 	 * whose sessions keep running. Choosing a worktree puts it away. A
 	 * repository that is not listed is ignored.
@@ -6058,6 +6065,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!state.repositories.some(candidate => candidate.path === repository)) return;
 			if (state.main?.kind !== "board" || state.main.repository !== repository) update({ main: { kind: "board", repository } });
 			void refreshBoard(repository);
+		},
+		openOrchestration(repository) {
+			if (!state.preferences.showOrchestration || !state.repositories.some(candidate => candidate.path === repository)) return;
+			if (state.main?.kind !== "orchestration" || state.main.repository !== repository) update({ main: { kind: "orchestration", repository } });
 		},
 		refreshBoard,
 		openIssueDetails: detailsOnBoard,

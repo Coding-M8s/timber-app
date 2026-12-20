@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect } from "react";
+import { OrchestrationBoard } from "./OrchestrationBoard";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { workspaceKindLabel } from "../workspace-actions-format";
 import { describeSavedBase } from "../base-format";
@@ -210,9 +211,10 @@ export function Workspace() {
 	const store = useStore();
 	const state = useAppState();
 	const selection = selectedWorktree(state);
-	// A repository's issues board, or an arena's dashboard, shows in place of the selected worktree, whose sessions keep running.
+	// A repository's issues board, its Orchestration board, or an arena's dashboard, shows in place of the selected worktree, whose sessions keep running.
 	const main = onScreen(state);
 	if (main.kind === "board") return <IssuesBoard key={main.repository} repository={main.repository} />;
+	if (main.kind === "orchestration") return <OrchestrationBoard key={main.repository} repository={main.repository} />;
 	if (main.kind === "arena") return <ArenaDashboard key={`${main.repository}\0${main.arena}`} repository={main.repository} arena={main.arena} />;
 	if (!selection) return emptyWorkspace(store, state);
 

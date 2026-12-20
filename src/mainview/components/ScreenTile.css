@@ -1,0 +1,109 @@
+/*
+ * One agent's tile (ScreenTile.tsx), shared by an arena's dashboard and the
+ * Orchestration board: a head, a line under it, the live screen of its
+ * session in a box of fixed height that clips it, since a transform does not
+ * shrink the space a box takes, and a foot. A tile that needs you has the
+ * highlighted border.
+ */
+.screen-tile {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	overflow: hidden;
+}
+
+.screen-tile.highlighted {
+	border-color: var(--behind);
+}
+
+.screen-tile-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px 2px;
+}
+
+.screen-tile-label {
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.screen-tile-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	margin-left: auto;
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.screen-tile-status.seen {
+	color: var(--text-3);
+}
+
+.screen-tile-detail {
+	margin: 0;
+	padding: 0 10px 6px;
+	color: var(--text-3);
+	font-size: 12px;
+}
+
+.screen-tile-screen {
+	border-block: 1px solid var(--line);
+	background: var(--bg-pane);
+	cursor: pointer;
+}
+
+.screen-tile-frame {
+	position: relative;
+	height: 160px;
+	overflow: hidden;
+}
+
+/* The pane's color behind its rows is set over xterm.js's own in terminal-xterm.css, outside the layers. */
+.screen-tile-terminal {
+	position: absolute;
+	top: 0;
+	left: 0;
+	transform-origin: top left;
+	pointer-events: none;
+}
+
+.screen-tile-note {
+	display: grid;
+	place-items: center;
+	height: 162px;
+	margin: 0;
+	padding: 10px;
+	border-block: 1px solid var(--line);
+	color: var(--text-3);
+	font-size: 12px;
+	text-align: center;
+}
+
+.screen-tile-foot {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	padding: 6px 10px 8px;
+	font-size: 12px;
+}
+
+.screen-tile-changes {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	color: var(--text-2);
+}
+
+.screen-tile-actions {
+	display: flex;
+	gap: 10px;
+	margin-left: auto;
+}

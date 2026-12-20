@@ -20,6 +20,7 @@ import { WorktreeRows } from "./WorktreeRows";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
+import { OrchestrationRow } from "./OrchestrationBoard";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
 import { headerColor, tagOf, worktreeTagId } from "../../shared/worktree-tags";
@@ -478,6 +479,28 @@ function agentList(props: ListProps, parent: Worktree, list: AgentListRows | und
 	return <AgentWorktreeList list={list} look={look} onToggle={() => store.toggleAgentList(parent.path)} render={worktree => rowOf(props, worktree)} />;
 }
 
+/**
+ * The Issues row, and the Orchestration row while Settings shows it, under
+ * Issues or beside it on one line, as Settings places it (issue 1090).
+ */
+function boardRows(preferences: Pick<AppState["preferences"], "showOrchestration" | "orchestrationPlace">, repository: string) {
+	if (!preferences.showOrchestration) return <li><IssuesRow repository={repository} /></li>;
+	if (preferences.orchestrationPlace === "beside") {
+		return (
+			<li className="board-rows">
+				<IssuesRow repository={repository} />
+				<OrchestrationRow repository={repository} />
+			</li>
+		);
+	}
+	return (
+		<>
+			<li><IssuesRow repository={repository} /></li>
+			<li><OrchestrationRow repository={repository} /></li>
+		</>
+	);
+}
+
 /** The worktrees of an open section, the issues board first. */
 function worktreeList(props: ListProps, rows: ShownRows) {
 	const { repository, query } = props;
@@ -489,8 +512,8 @@ function worktreeList(props: ListProps, rows: ShownRows) {
 				repository={repository.path}
 				worktrees={rows.agents.top}
 				movable={movable}
-				// The board comes first in each repository. While a filter is typed, only worktrees are searched, so it steps aside.
-				first={query === "" && <li><IssuesRow repository={repository.path} /></li>}
+				// The board comes first in each repository, then its Orchestration board while Settings shows it (issue 1090). While a filter is typed, only worktrees are searched, so they step aside.
+				first={query === "" && boardRows(props.state.preferences, repository.path)}
 				render={worktree => rowOf(props, worktree, undefined, movable)}
 				after={worktree => agentList(props, worktree, rows.agents.lists.get(worktree.path))}
 			/>

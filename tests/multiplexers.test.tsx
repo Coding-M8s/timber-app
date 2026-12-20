@@ -174,8 +174,9 @@ describe("the + menu with multiplexers", () => {
 		expect(sessionMenuChoice(items, 6)).toBeNull();
 	});
 
-	test("the sidebar names the section, and Settings lists it right after Agents", () => {
-		expect(SETTINGS_SECTIONS.indexOf("multiplexers")).toBe(SETTINGS_SECTIONS.indexOf("agents") + 1);
+	test("the sidebar names the section, and Settings lists it after Agents and Orchestration", () => {
+		expect(SETTINGS_SECTIONS.indexOf("multiplexers")).toBe(SETTINGS_SECTIONS.indexOf("orchestration") + 1);
+		expect(SETTINGS_SECTIONS.indexOf("orchestration")).toBe(SETTINGS_SECTIONS.indexOf("agents") + 1);
 		expect(SETTINGS_SECTION_LABELS.multiplexers).toBe("Multiplexers");
 	});
 
