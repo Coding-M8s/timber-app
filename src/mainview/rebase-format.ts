@@ -96,6 +96,12 @@ export function ontoBases(worktree: Pick<Worktree, "branch">, bases: readonly Ba
 }
 
 /**
+ * Said of a commit base, saved from a commit or a tag (issue 847): it has no
+ * upstream to follow, so rebasing onto it again brings in nothing new.
+ */
+export const COMMIT_BASE_STAYS = "A commit base has no upstream to follow: rebasing onto it again brings in nothing new. To follow a branch, rebase onto that branch, and Timber saves it.";
+
+/**
  * The line under Onto, about what is in the field now: what Timber does when
  * it is empty, that Timber saves it, or that it is the saved base. Null when
  * the list itself names it as the saved base.
@@ -105,7 +111,7 @@ export function describeOnto(base: SavedBase | null, entry: BaseEntry, bases: re
 	const saved = savedBaseArgument(base);
 	if (onto === null) return describeEmptyOnto(base, remotes);
 	if (onto === saved && bases?.some(branch => branch.selector === saved)) return null;
-	if (onto === saved) return base?.kind === "commit" ? `Commit ${shortBase(saved)}, the base saved for this worktree, by its full hash.` : "The base saved for this worktree.";
+	if (onto === saved) return base?.kind === "commit" ? `Commit ${shortBase(saved)}, the base saved for this worktree, by its full hash. ${COMMIT_BASE_STAYS}` : "The base saved for this worktree.";
 	const fetched = bases?.some(branch => branch.kind === "remote" && branch.selector === onto) ? "Timber fetches it first, and saves" : "Timber saves";
 	return `${fetched} it as this worktree's base for next time.`;
 }
@@ -113,7 +119,7 @@ export function describeOnto(base: SavedBase | null, entry: BaseEntry, bases: re
 function describeEmptyOnto(base: SavedBase | null, remotes: readonly string[] | undefined): string {
 	if (base?.kind === "unassigned") return "No saved base. Left empty, Timber picks one from its settings.";
 	if (base?.kind === "assigned") return `Left empty, Timber chooses, starting with the saved base, ${shortBase(base.ref, remotes)}.`;
-	if (base?.kind === "commit") return `Left empty, Timber chooses, starting with the saved base, ${shortCommit(base.commit)}.`;
+	if (base?.kind === "commit") return `Left empty, Timber chooses, starting with the saved base, ${shortCommit(base.commit)}. ${COMMIT_BASE_STAYS}`;
 	return "Left empty, Timber chooses the base.";
 }
 

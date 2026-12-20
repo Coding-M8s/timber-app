@@ -13,6 +13,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Attempt.** One agent's worktree in an arena, named by a label such as
   `codex-1`. A sidebar row is matched to it by path, never by branch.
   `ArenaAttempt` and `AttemptState` in src/shared/arenas.ts.
+- **Base backup.** The branch `backup/<branch>-<YYYYMMDD-HHMMSS>` Sync base
+  makes of a local base's own commits before it moves the base, and Undo
+  deletes. Not a Timber backup (`timber backup`), which snapshots a
+  worktree. `backupBranchName` in src/shared/base-ref.ts.
 - **Bot.** A file in a repository's `.timber/bots/` that watches its tracker
   and takes issues with a label or in a status. A bot needs approval and has
   an on and off switch, which a phone can press too. src/shared/bots.ts,
@@ -285,6 +289,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   keeps held chips until they move to the new worktree or are dropped.
   `holdChips` in src/mainview/store/terminal-sessions.ts.
   src/shared/sleep.ts, src/bun/session-sleep.ts.
+- **Start from.** The base a new worktree starts from, typed in New branch or
+  Start work: a local branch, a remote branch (fetched first), a tag, or a
+  commit. Timber is given its exact name (`BaseRead.argument` in
+  src/shared/base-ref.ts).
+- **Sync base.** Bring a local Start from base up to its upstream from the
+  field, with Git: a fast-forward, or, for a base with commits of its own,
+  a base backup first and then a move, which Undo puts back. Not Pull, which
+  is a worktree row's action. `syncBaseSteps` in src/shared/base-ref.ts.
 - **Task line.** One line a program appends to its session's status file
   (`TIMBER_APP_STATUS`) to report a task: the pairs of an OSC 7501 report
   with `id` required, such as `id=advisor-review:state=working`. For a

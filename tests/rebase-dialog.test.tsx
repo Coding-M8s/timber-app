@@ -6,7 +6,7 @@ import { createMockEngine, sampleMergedAdminRepository, sampleRepositories, samp
 import { MOCK_RESOLVE_FAILURE } from "../src/mainview/engine/mock-terminals";
 import {
 	RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, HANDOFF_SETTINGS_LINK, SEND_NOTE_HINT, SEND_TO_AGENT, SEND_TO_AGENT_TITLE, SEND_TO_AGENT_WHY,
-	type RebaseConflicts, type SendReason, describeDirty, describeOnto, describeRewrites, ontoBases, rebasePlan, resolveChoice,
+	type RebaseConflicts, type SendReason, COMMIT_BASE_STAYS, describeDirty, describeOnto, describeRewrites, ontoBases, rebasePlan, resolveChoice,
 } from "../src/mainview/rebase-format";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
@@ -158,6 +158,9 @@ describe("the Rebase dialog", () => {
 		const markup = render({ worktree, onto: initialOnto(worktree.base) });
 		expect(ontoValue(markup)).toBe("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432");
 		expect(markup).toContain("Commit 9f8e7d6, the base saved for this worktree, by its full hash.");
+		// A commit base, saved from a commit or a tag, has no upstream to follow (issue 847).
+		expect(markup).toContain("A commit base has no upstream to follow: rebasing onto it again brings in nothing new.");
+		expect(describeOnto(worktree.base, typedBase(""), [])).toBe(`Left empty, Timber chooses, starting with the saved base, 9f8e7d6. ${COMMIT_BASE_STAYS}`);
 		expect(markup).toContain(`timber rebase --base 9f8e7d6c5b4a39281706f5e4d3c2b1a098765432 --result-file &lt;temporary file&gt; -- ${FEATURE}`);
 	});
 

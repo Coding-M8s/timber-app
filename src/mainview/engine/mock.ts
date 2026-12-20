@@ -1,4 +1,5 @@
 import type { WorktreeFileResult } from "../../shared/worktree-files";
+import { actOutSyncBase, actOutUndoSyncBase, fetchMockBase, readMockBase } from "./mock-base-refs";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import { type StatusHookControls, createMockStatusHooks } from "./mock-status-hooks";
 import { type AgentSkillControls, createMockAgentSkill } from "./mock-agent-skill";
@@ -1201,6 +1202,8 @@ export function createMockEngine(
 	const changeSync = (path: string, branch: string, change: (sync: SyncState | null) => SyncState | null): boolean =>
 		changeWorktree(path, branch, candidate => ({ ...candidate, sync: change(candidate.sync) }));
 
+	// The sync of each base Sync base moved, by repository and branch, for its Undo.
+	const syncedBases = new Map<string, SyncState | null>();
 	// The Done dialog. As in the main process, what a preview printed stays here and the interface gets a name for it.
 	const ignored = new Map<string, readonly string[]>(Object.entries(sampleIgnored));
 	const heldPreviews = new Map<string, { text: string; repository: string; path: string; options: DoneOptions; expiresAt: number }>();
@@ -2054,6 +2057,39 @@ export function createMockEngine(
 		},
 		setHeadSubject(path, subject) {
 			headSubjects.set(path, subject);
+		},
+		readBase: request => read(() => {
+			const found = current.find(repository => repository.path === request.repository && repository.available);
+			return found && request.base.trim() !== "" ? readMockBase(found, request.base, listedBranches(found) ?? []) : null;
+		}),
+		async fetchBaseBranch(request) {
+			const found = current.find(repository => repository.path === request.repository && repository.available);
+			if (!found) return { outcome: "failed", message: `${request.repository} is not a repository in this app's list. Nothing was run.` };
+			return fetchMockBase(found, request.remote, request.branch);
+		},
+		async syncBase(request) {
+			const found = current.find(repository => repository.path === request.repository && repository.available);
+			if (!found) return { outcome: "refused", message: `${request.repository} is not a repository in this app's list. Nothing was changed.` };
+			const { result, level } = actOutSyncBase(found, request);
+			// The branch's worktree, if it has one, is level with its upstream after, until Undo puts it back.
+			if (level) changeSync(found.path, request.branch, sync => {
+				syncedBases.set(`${found.path}\0${request.branch}`, sync);
+				return sync?.kind === "tracking" ? { ...sync, ahead: 0, behind: 0 } : sync;
+			});
+			return structuredClone(result);
+		},
+		async undoSyncBase(request) {
+			if (!current.some(repository => repository.path === request.repository && repository.available)) {
+				return { outcome: "refused", message: `${request.repository} is not a repository in this app's list. Nothing was changed.` };
+			}
+			const result = actOutUndoSyncBase(request);
+			const key = `${request.repository}\0${request.branch}`;
+			if (result.outcome === "undone" && syncedBases.has(key)) {
+				const before = syncedBases.get(key) ?? null;
+				syncedBases.delete(key);
+				changeSync(request.repository, request.branch, () => before);
+			}
+			return structuredClone(result);
 		},
 		listBranches: path => read(() => {
 			const found = current.find(repository => repository.path === path && repository.available);

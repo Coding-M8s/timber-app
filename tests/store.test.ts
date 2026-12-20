@@ -209,6 +209,10 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		moveRepositoryGroup: async () => ({ outcome: "saved", groups: { groups: [], membership: {} } }),
 		placeRepository: async () => ({ outcome: "saved", groups: { groups: [], membership: {} } }),
 		listBranches: async () => null,
+		readBase: async () => null,
+		fetchBaseBranch: async () => ({ outcome: "failed", message: "Not acted out here." }),
+		syncBase: async () => ({ outcome: "refused", message: "Not acted out here." }),
+		undoSyncBase: async () => ({ outcome: "refused", message: "Not acted out here." }),
 		newWorktree: request => new Promise((resolve, reject) => {
 			commands.push({ kind: "new", request, path: request.repository, resolve, reject });
 		}),

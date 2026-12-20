@@ -40,6 +40,11 @@
 	overflow-wrap: anywhere;
 }
 
+/* The one action a toast may offer, such as Undo. */
+.toast-action {
+	flex: none;
+}
+
 .toast-dismiss {
 	width: 24px;
 	height: 24px;

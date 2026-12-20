@@ -36,6 +36,7 @@ import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, C
 import type { TrialSectionsRequest, TrialSectionsResult } from "./trial-sections";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { Layout } from "./layout";
+import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "./base-ref";
 import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ShowInFileManagerRequest, ShowInFileManagerResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
 import type { Preferences } from "./preferences";
 import type { RepositoryAgentChange, RepositoryAgents } from "./repository-agents";
@@ -397,6 +398,37 @@ export interface Engine extends EngineEventSubscriptions {
 	 * never retried here. Read the list after every outcome.
 	 */
 	setWorktreeBase(request: SetBaseRequest): Promise<SetBaseResult>;
+	/**
+	 * What a typed "Start from" base names in a repository from the list, read
+	 * from Git without changing anything: a local branch with how it stands
+	 * against its upstream and where it is checked out, a branch of a remote, a
+	 * tag, a commit, or nothing (see ./base-ref.ts). `argument` is the exact
+	 * name `timber new --base` is given. Null for a repository not in the list.
+	 */
+	readBase(request: BaseReadRequest): Promise<BaseRead | null>;
+	/**
+	 * Fetch the one remote branch a base names, before `timber new` starts from
+	 * it. The command is `remoteFetchStep` in ./base-ref.ts, so the interface
+	 * can show it first. It runs as one fetch of the repository, never beside
+	 * another, and nothing ever prompts.
+	 */
+	fetchBaseBranch(request: BaseFetchRequest): Promise<BaseFetchResult>;
+	/**
+	 * Sync base: bring a local branch up to its upstream, in the same turn as
+	 * the other commands of its repository. The commands are `syncBaseSteps` in
+	 * ./base-ref.ts, so the interface can show them before asking. A branch
+	 * with commits of its own is first kept on the backup branch the request
+	 * names. Nothing runs when the branch, its upstream, or where it is checked
+	 * out is no longer what the request names, or when the worktree that has it
+	 * checked out has uncommitted changes. Read the list after every outcome.
+	 */
+	syncBase(request: SyncBaseRequest): Promise<SyncBaseResult>;
+	/**
+	 * Undo a Sync base that kept a backup branch: move the branch back to the
+	 * backup's commit and delete the backup, with `undoSyncBaseSteps` in
+	 * ./base-ref.ts. Nothing runs when either branch moved since.
+	 */
+	undoSyncBase(request: UndoSyncBaseRequest): Promise<UndoSyncBaseResult>;
 	/**
 	 * Publish a worktree's branch and open a pull request for it by running
 	 * `timber pr --result-file` in a repository from the list, and answer how

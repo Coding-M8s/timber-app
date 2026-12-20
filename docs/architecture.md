@@ -2701,6 +2701,69 @@ engine call, one dialog, and one kind of row control.
   its entry, in the settings file and on screen. Push always asks: it runs
   a Timber command, and every Timber command is shown before it runs.
 
+## The Start from base and Sync base
+
+The "Start from" field of New branch and Start work (issue 847) takes any
+ref: a local branch, a remote branch, a tag, or a commit. Timber's
+`new --base` takes only a branch or a full commit hash, refuses a tag and an
+abbreviated hash, and does not fetch a remote base
+(Coding-M8s/timber#337), so the app reads the text first and gives Timber
+an exact name.
+
+- **The words (`src/shared/base-ref.ts`).** Pure. `readBaseText` reads typed
+  text against the refs (`parseBaseRefs` of `baseRefArguments`) and the
+  remotes, in Timber's order for branches (`resolveBase`): a full hash, a
+  full ref, `<remote>/<branch>` for a known remote, longest remote first,
+  a local branch, a branch of exactly one remote, a tag, an abbreviated
+  hash. A hash is looked up (`readHashBase`). The answer, `BaseRead`, has
+  the `argument` Timber is given: `refs/heads/<branch>`,
+  `refs/remotes/<remote>/<branch>`, or a full hash (a tag's commit). A
+  remote branch with a known remote is a remote base even when it was
+  never fetched. `remoteFetchStep` fetches one remote branch;
+  `syncBaseSteps` and `undoSyncBaseSteps` are Sync base's commands, which
+  the window shows before they run (`describeBaseStep`).
+- **The main process (`src/bun/base-refs.ts`).** `read` runs only
+  read-only Git: `for-each-ref`, `remote`, `rev-parse --verify --quiet
+  --end-of-options` for a hash, `branchSyncArguments` for a local branch's
+  upstream, and `worktree list --porcelain` with `status --porcelain
+  --untracked-files=no` for where it is checked out and whether that
+  checkout has uncommitted changes. `fetchRemote` checks the remote is one
+  of the repository's and the branch name with `check-ref-format`, as
+  Timber does, then fetches through the fetcher's turn (`fetchWith`).
+  `sync` and `undo` run in the repository's turn: they read the branch,
+  its upstream, and its checkout again, refuse when any is not what the
+  shown commands named, or when the checkout has uncommitted changes, and
+  then run the steps. Moving a branch no worktree has checked out uses
+  `git fetch .` (fast-forward only) or `git branch --force`, which both
+  refuse a branch in use in any worktree, never `update-ref`. A diverged
+  branch's commits go to `backup/<branch>-<YYYYMMDD-HHMMSS>` first, made
+  without `--force`, and Undo deletes it with `update-ref -d` only while it
+  is at that commit. This is plain Git, as Pull is: Timber has no command to
+  sync or back up a branch, and none of it creates, rebases, or removes a
+  worktree.
+- **The engine.** `readBase`, `fetchBaseBranch`, `syncBase`, and
+  `undoSyncBase` are in the built handler set (`createEngineCore`), window
+  only. The repositories contract suite runs `readBase` and the refusals of
+  the other three on both engines; the contract scene has no remote, so
+  their runs are tested on real repositories with a bare remote in
+  tests/base-refs.test.ts. A move that fails after the backup was made
+  deletes the backup again (`update-ref -d`, only at the branch's commit).
+  A fetch of a remote base that fails for a branch fetched before lets the
+  window go on from that fetch, as offline; `missing` says the remote has
+  no such branch. Each of the three waits without a time limit
+  (`REQUEST_TIME_LIMITS`). The mock acts all four out
+  (`src/mainview/engine/mock-base-refs.ts`), with one tag, `v1.0.0`.
+- **The window.** `useBaseRead` and `StartFromField`
+  (`src/mainview/components/worktree-modes/start-from-field.tsx`) read the
+  text once typing pauses, latest read only. `src/mainview/base-read-format.ts`
+  words the hint, keeps Create off for a base that names nothing or is still
+  being read (one Git could not read goes to Timber as typed), builds the footer's
+  command (`newWorktreeCommand`), runs the fetch before `timber new`
+  (`newWorktreeFrom`), and words Sync base and its toast. Sync base asks
+  first when Pull asks (`confirmsPull`). A toast may carry one action
+  (`Toast.action`), drawn by `Toasts`, which runs it and dismisses the toast;
+  such a toast stays `TOAST_ACTION_MILLISECONDS`.
+
 ## Reporting outcomes
 
 Every operation reports how it ended in the same way.

@@ -5,6 +5,9 @@ import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine
 import { createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import { createSettingsHolder } from "../../src/bun/settings";
 import { readBranches } from "../../src/bun/git-engine";
+import { createBaseRefs } from "../../src/bun/base-refs";
+import { createGitRunner } from "../../src/bun/fetch-git";
+import { createRepositoryTurns } from "../../src/bun/repository-turns";
 import { findTimber } from "../../src/bun/timber";
 import { createMockEngine } from "../../src/mainview/engine/mock";
 import { mockHash } from "../../src/mainview/engine/mock-history";
@@ -27,7 +30,7 @@ export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "closeTerminal"
-	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase"
 >;
 
 export interface RunningEngine {
@@ -222,6 +225,8 @@ function bunEngineBy(by: By): EngineFactory {
 			repositories,
 			shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
 			readBranches,
+			// The scene has no remote, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
+			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
 			preferences,
 			botOverviews,
 			sessionLayout: { restored: () => {}, attend: () => {}, changed: () => void (heard.layoutSaves += 1) },
@@ -240,7 +245,7 @@ function bunEngineBy(by: By): EngineFactory {
 }
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview"] as const;
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

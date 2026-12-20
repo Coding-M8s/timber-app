@@ -23,7 +23,7 @@ export interface PullSectionViewProps {
 export const PULL_SECTION_TEXT = {
 	description: "When Pull shows its Git commands before they run, kept in the app's settings and never in a repository.",
 	confirmation: "Push always shows its dialog.",
-	askHint: "When this is off, Pull runs at once in every repository. A pull that Git refuses, or that fails, still opens the dialog with what Git said.",
+	askHint: "When this is off, Pull runs at once in every repository. A pull that Git refuses, or that fails, still opens the dialog with what Git said. Sync base, in the Start from field of a new worktree, asks or not as Pull does.",
 	skipOn: "Pull runs at once in each repository turned on here.",
 	skipOff: "Ask before pulling is off, so no repository asks. These take effect when it is on again.",
 	none: "No repositories are in the app yet.",

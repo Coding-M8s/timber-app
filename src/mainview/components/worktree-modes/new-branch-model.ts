@@ -1,7 +1,7 @@
 import { issueSelector } from "../../../shared/issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, ReportedWorktree, WorktreeCommandResult } from "../../../shared/model";
-import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../../shared/timber-result";
-import { newWorktreeArguments } from "../../../shared/worktree-commands";
+import type { BaseRead } from "../../../shared/base-ref";
+import { newWorktreeCommand, newWorktreeFrom } from "../../base-read-format";
 import { folderName } from "../../format";
 import type { AppStore } from "../../store/store";
 import { type ModeRun, setupCommand } from "./agent-choice";
@@ -70,14 +70,15 @@ export function canCreate(fields: NewBranchFields): boolean {
 /**
  * The command the mode runs next, as shown in the dialog's footer. It is
  * worded from the same request and the same argument builder the engine runs:
- * `timber new` from the form, or the setup session's command once the
- * worktree exists. `workflow` and `tracker` are the ones `timber new` would
+ * `timber new` from the form, after the fetch of a remote base, or the setup
+ * session's command once the worktree exists. `base` is what the base field
+ * names (see ../../base-read-format.ts). `workflow` and `tracker` are the ones `timber new` would
  * use from the form.
  */
-export function shownCommand(repository: string, state: Pick<NewBranchState, "fields" | "step">, workflow: string | null = null, tracker: IssueTracker | null = null): string {
+export function shownCommand(repository: string, state: Pick<NewBranchState, "fields" | "step">, workflow: string | null = null, tracker: IssueTracker | null = null, base: BaseRead | null = null): string {
 	const { step } = state;
 	return step.kind === "form"
-		? describeTimberCommand(newWorktreeArguments(newWorktreeRequest(repository, state.fields, workflow, tracker), RESULT_FILE_PLACEHOLDER))
+		? newWorktreeCommand(newWorktreeRequest(repository, state.fields, workflow, tracker), base)
 		: setupCommand(step.worktree.path, step.workflow);
 }
 
@@ -142,11 +143,11 @@ export interface NewBranchModel {
 	 * which runs nothing here. Either way a run that worked reports the
 	 * worktree as created, because this mode made it.
 	 */
-	/** `tag` is given to the worktree if Timber creates one (see `AppStore.newWorktree`). */
-	run(workflow?: string | null, tracker?: IssueTracker | null, tag?: string): Promise<ModeRun>;
+	/** `tag` is given to the worktree if Timber creates one (see `AppStore.newWorktree`). `base` is what the base field names: a remote one is fetched first. */
+	run(workflow?: string | null, tracker?: IssueTracker | null, tag?: string, base?: BaseRead | null): Promise<ModeRun>;
 }
 
-type Actions = Pick<AppStore, "newWorktree" | "readIssueTrackers"> & Partial<Pick<AppStore, "keptIssueTrackers">>;
+type Actions = Pick<AppStore, "newWorktree" | "readIssueTrackers" | "fetchBaseBranch"> & Partial<Pick<AppStore, "keptIssueTrackers">>;
 
 /** `repository` is the path of the primary checkout the worktree is created in. `workflow` is the Workflow field's first pick, as from a row of the Workflows view (issue 831). */
 export function createNewBranchModel(store: Actions, repository: string, workflow: string | null = null): NewBranchModel {
@@ -177,13 +178,13 @@ export function createNewBranchModel(store: Actions, repository: string, workflo
 			const trackers = await store.readIssueTrackers(repository);
 			if (read === latestRead) update({ trackers });
 		},
-		async run(workflow = null, tracker = null, tag) {
+		async run(workflow = null, tracker = null, tag, base = null) {
 			const { step } = state;
 			if (step.kind === "setup") {
 				const label = reportedLabel(step.worktree);
 				return { outcome: { ok: true, toast: `Opened ${label}` }, created: step.worktree, setup: step.worktree, workflow: step.workflow, startedToast: `Setup started in ${label}` };
 			}
-			const result = await store.newWorktree(newWorktreeRequest(repository, state.fields, workflow, tracker), tag);
+			const result = await newWorktreeFrom(store, newWorktreeRequest(repository, state.fields, workflow, tracker), base, request => store.newWorktree(request, tag));
 			const { run, kept } = afterNew(result);
 			if (kept) update({ step: { kind: "setup", worktree: kept, workflow } });
 			return { ...run, workflow };

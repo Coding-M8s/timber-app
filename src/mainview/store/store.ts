@@ -1,4 +1,6 @@
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
+import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
+import { describeSynced, describeUndone, undoCommands } from "../base-read-format";
 import { createReviewComments } from "./review-comments";
 import { CONFLICTS_SEND_TEXT, type PastedWords, RESOLVE_ALREADY_RUNNING, backupNotMade, conflictsWords, describeBackupMade, describeBackupWarning } from "../rebase-format";
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
@@ -156,7 +158,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
+	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownNow, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, docId, shownDoc, docsOf, fileTabsOf, type DiffTab, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
@@ -480,7 +482,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * Say briefly that an operation worked, or with `problem` that one failed
 	 * where the details are kept. The toast disappears on its own.
 	 */
-	showToast(text: string, problem?: boolean): void;
+	/** Show a toast. One with an `action`, such as Undo, stays longer. */
+	showToast(text: string, problem?: boolean, action?: ToastAction): void;
 	/** Put a toast away before its time is up. */
 	dismissToast(id: number): void;
 	/** Collapse or open the group of a repository, named by the path of its primary checkout, and remember it. */
@@ -1102,6 +1105,15 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	 * not be read, which only means there is nothing to pick from.
 	 */
 	listBranches(repository: string): Promise<BranchSuggestion[] | null>;
+	/** What a typed "Start from" base names (see `Engine.readBase`). Null when it could not be read, which only means the text goes to Timber as typed. */
+	readBase(request: BaseReadRequest): Promise<BaseRead | null>;
+	/** Fetch the remote branch a base names, before `timber new` starts from it. A request that fails is a failure with a message. */
+	fetchBaseBranch(request: BaseFetchRequest): Promise<BaseFetchResult>;
+	/**
+	 * Sync base, then a toast that says how it ended and, when a backup was
+	 * kept, offers Undo. Reads the repository again either way. Never throws.
+	 */
+	syncBase(request: SyncBaseRequest): Promise<SyncBaseResult>;
 	/**
 	 * Read a repository's named workflows into `workflowLists`, for the
 	 * Workflows view. The latest read of each repository wins. Never throws.
@@ -2112,10 +2124,38 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (state.toasts.some(toast => toast.id === id)) update({ toasts: state.toasts.filter(toast => toast.id !== id) });
 	}
 
-	function showToast(text: string, problem = false): void {
+	function showToast(text: string, problem = false, action?: ToastAction): void {
 		const id = ++lastToast;
-		update({ toasts: [...state.toasts, problem ? { id, text, problem } : { id, text }] });
-		toastTimers.set(id, schedule(() => dismissToast(id), TOAST_MILLISECONDS));
+		const toast: Toast = { id, text, ...(problem ? { problem: true } : {}), ...(action ? { action } : {}) };
+		update({ toasts: [...state.toasts, toast] });
+		toastTimers.set(id, schedule(() => dismissToast(id), action ? TOAST_ACTION_MILLISECONDS : TOAST_MILLISECONDS));
+	}
+
+	/** Sync base, its toast, and the Undo it offers (see ../base-read-format.ts). */
+	async function syncBase(request: SyncBaseRequest): Promise<SyncBaseResult> {
+		let result: SyncBaseResult;
+		try {
+			result = await engine.syncBase(request);
+		} catch (error) {
+			result = { outcome: "failed", ran: true, command: null, message: `The request did not finish: ${messageOf(error)}. Check the branch before trying again.` };
+		}
+		const said = describeSynced(result, request);
+		const undo = said.undo;
+		showToast(said.text, said.problem, undo === null ? undefined : { label: "Undo", title: `Runs ${undoCommands(undo).join(", then ")}`, run: () => void undoSyncBase(undo) });
+		await reloadOne(request.repository);
+		return result;
+	}
+
+	async function undoSyncBase(request: UndoSyncBaseRequest): Promise<void> {
+		let result: UndoSyncBaseResult;
+		try {
+			result = await engine.undoSyncBase(request);
+		} catch (error) {
+			result = { outcome: "failed", ran: true, command: null, message: `The request did not finish: ${messageOf(error)}. Check the branch before trying again.` };
+		}
+		const said = describeUndone(result, request);
+		showToast(said.text, said.problem);
+		await reloadOne(request.repository);
 	}
 
 	async function track(operation: Operation, task: () => Promise<void>): Promise<void> {
@@ -6198,6 +6238,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return null;
 			}
 		},
+		async readBase(request) {
+			try {
+				return await engine.readBase(request);
+			} catch {
+				return null;
+			}
+		},
+		async fetchBaseBranch(request) {
+			try {
+				return await engine.fetchBaseBranch(request);
+			} catch (error) {
+				return { outcome: "failed", message: `Could not fetch the base: ${messageOf(error)}.` };
+			}
+		},
+		syncBase: request => syncBase(request),
 		listWorkflows: repository => engine.listWorkflows(repository),
 		async readWorkflowList(repository) {
 			const reading = workflowListReads.begin(repository);

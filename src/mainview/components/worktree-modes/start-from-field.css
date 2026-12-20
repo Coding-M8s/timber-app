@@ -1,0 +1,24 @@
+/* The "Start from" field of a new worktree: the text, what it names, and Sync base under it. */
+.start-from {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.start-from-sync {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+}
+
+/* Sync base's commands, shown before they run, in the look of a dialog's command (Dialogs.css), quieter. */
+.start-from-commands {
+	color: var(--text-3);
+}
+
+.start-from-ask {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}

@@ -20,6 +20,10 @@ export const REQUEST_TIME_LIMITS = {
 	// A fetch, a fast-forward, and Git hooks take as long as they take.
 	runSyncAction: Infinity,
 	setWorktreeBase: Infinity,
+	// A fetch, then a fast-forward or a reset, and Git hooks take as long as they take.
+	fetchBaseBranch: Infinity,
+	syncBase: Infinity,
+	undoSyncBase: Infinity,
 	// A push and GitHub take as long as they take. Timber stops each GitHub request after ten seconds.
 	createPullRequest: Infinity,
 	// The main process reads the list first, and stops a stuck preview after 30 seconds.
