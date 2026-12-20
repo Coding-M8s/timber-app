@@ -220,6 +220,15 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   30 seconds. (A watched worktree is another thing.) `ShownFile` and
   `ShownFileNews` in src/shared/shown-files.ts; src/bun/shown-files.ts;
   src/mainview/store/file-viewer.ts.
+- **Sidebar arrangement.** The order of the repositories and of each one's
+  worktrees, and the groups, as saved in the desktop's settings and shared
+  with phones. Part of the **sidebar state**, without the tags and header
+  colors. The window shows a change of its own at once, keeps it over a list
+  read until it is saved, puts the last saved arrangement back when a save
+  fails, and holds one heard from a phone until no change, removal, or read
+  of another list of its own is pending. Not a chop's arrangement
+  (`ChopArrangement`). `createSidebarArrangement` in
+  src/mainview/store/sidebar-arrangement.ts.
 - **Sidebar state.** What the sidebar draws that only the settings file
   holds: the repository list and order, each worktree order, the groups, the
   tags, and the header colors. Sent as `sidebarChanged` to the window and the
