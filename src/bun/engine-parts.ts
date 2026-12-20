@@ -1,0 +1,110 @@
+import type { TimberStatus } from "../shared/model";
+import { type BotOverviews, createBotOverviews } from "./bot-overviews";
+import { type CommitHistory, createCommitHistory } from "./commit-history";
+import type { ConfiguredBaseReader } from "./configured-base";
+import { type FileChanges, createFileChanges } from "./file-changes";
+import { type GitWrites, createGitWrites } from "./git-writes";
+import { type SavedPreferences, createSavedPreferences } from "./preferences";
+import { type RecentListings, type RecentListingsOptions, createRecentListings } from "./recent-listings";
+import { type RepositoryList, createRepositoryList } from "./repository-list";
+import { createRepositoryReader } from "./repository-reader";
+import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
+import type { SettingsHolder } from "./settings";
+import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "./terminals";
+import { type TrialSections, createTrialSections } from "./trial-sections";
+import { type WorktreeTextSearch, createWorktreeTextSearch } from "./worktree-text-search";
+
+/*
+ * The parts the engine core answers from (see ./engine-core.ts), built in one
+ * place for the app (./index.ts) and for the engine contract suites
+ * (tests/engine-contract/engines.ts). What differs between the two is an
+ * option here, never a second way of building a part.
+ *
+ * Two stages, since the app makes other parts between them that these need,
+ * or that need these: the list first (`createListParts`), then the sessions
+ * and what reads a worktree's Git (`createSessionParts`).
+ */
+
+export interface ListPartsOptions {
+	settingsFile: string;
+	settings: SettingsHolder;
+	/** Open the native folder picker. Null when the person cancelled. */
+	pickFolder: () => Promise<string | null>;
+	/** Where Timber is, as of the last look (see ./timber.ts). */
+	timber: () => Promise<TimberStatus>;
+	/** The environment Git, Timber, and the saved preferences are read with. The app's own by default. */
+	environment?: Record<string, string | undefined>;
+	/** One reader of Timber's base and remote settings, shared with the fetcher. A reader of its own by default. */
+	configuredBase?: ConfiguredBaseReader;
+	/** Whether background fetching is on, so the copies of reviews count. On by default. */
+	fetchedReviews?: () => boolean;
+	/** The pace of the listings and which watch hears a repository (see ./recent-listings.ts). Left out, every read reads again. */
+	listings?: RecentListingsOptions;
+	warn?: (message: string) => void;
+	/** Who hears that the bots of a repository changed (see ./bot-overviews.ts). */
+	bots: { tellPhones(repository: string): void; tellWindow(repository: string): void };
+}
+
+export interface ListParts {
+	/** The listings the list reads through, kept for the read-only views (see ./recent-listings.ts). */
+	listings: RecentListings;
+	repositories: RepositoryList;
+	preferences: SavedPreferences;
+	botOverviews: BotOverviews;
+}
+
+export function createListParts(options: ListPartsOptions): ListParts {
+	const { settingsFile, settings, pickFolder, timber, environment = process.env, configuredBase, fetchedReviews, listings, warn, bots } = options;
+	const reader = createRecentListings(createRepositoryReader(timber, environment, configuredBase, undefined, fetchedReviews), listings);
+	const repositories = createRepositoryList({ settingsFile, settings, pickFolder, reader, environment, ...warn && { warn } });
+	const preferences = createSavedPreferences(settings, environment);
+	const botOverviews = createBotOverviews({ includes: path => repositories.includes(path), ...bots });
+	return { listings: reader, repositories, preferences, botOverviews };
+}
+
+export interface SessionPartsOptions {
+	/** The turns shared with every command that changes a repository. Turns of their own by default. */
+	turns?: RepositoryTurns;
+	/** Told after Git wrote (see ./git-writes.ts). */
+	onWritten?: (repository: string) => void;
+	/** The base an arena's attempt is compared with (see ./file-changes.ts). */
+	attemptBase?: Parameters<typeof createFileChanges>[0]["attemptBase"];
+	/** Everything the terminal sessions take but the finders, which are the list's. */
+	terminals: Omit<TerminalDependencies, "findRepository" | "findKnownRepository">;
+}
+
+export interface SessionParts {
+	writes: GitWrites;
+	fileChanges: FileChanges;
+	terminals: TerminalSessions;
+	commitHistory: CommitHistory;
+	trialSections: TrialSections;
+	textSearch: WorktreeTextSearch;
+	/**
+	 * The phones' own instances, the same finders. A page read of the history stops the one still running for the same
+	 * worktree, and a new text search stops the one before, so a phone sharing the window's would stop the window's
+	 * graph or search (issues 818 and 915).
+	 */
+	phone: { commitHistory: CommitHistory; textSearch: WorktreeTextSearch };
+}
+
+export function createSessionParts({ repositories }: Pick<ListParts, "repositories">, options: SessionPartsOptions): SessionParts {
+	const { turns = createRepositoryTurns(), onWritten, attemptBase, terminals } = options;
+	const find = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
+	const writes = createGitWrites({ findRepository: path => repositories.find(path), turns, ...onWritten && { onWritten } });
+	return {
+		writes,
+		// A read of the changes uses the last listing, so an edit does not run `timber ls` before it (issue 867); the writes keep their own finder.
+		fileChanges: createFileChanges({ ...attemptBase && { attemptBase }, findRepository: find, writes }),
+		terminals: createTerminalSessions({
+			...terminals,
+			findRepository: path => repositories.find(path),
+			// Opening a session asks the last listing first; Setup and every refusal read again (see ./listed-worktree.ts).
+			findKnownRepository: path => repositories.findKnown(path),
+		}),
+		commitHistory: createCommitHistory({ findRepository: find }),
+		trialSections: createTrialSections({ findRepository: find }),
+		textSearch: createWorktreeTextSearch({ findRepository: find }),
+		phone: { commitHistory: createCommitHistory({ findRepository: find }), textSearch: createWorktreeTextSearch({ findRepository: find }) },
+	};
+}

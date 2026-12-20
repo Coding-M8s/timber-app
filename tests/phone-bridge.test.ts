@@ -13,7 +13,7 @@ import { createBotSwitch } from "../src/bun/bot-overviews";
 import type { ListedBot } from "../src/shared/bots";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, cacheControlOf, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
-import { phoneHandlers } from "../src/bun/phone-handlers";
+import { phoneTable } from "./support/engine-parts";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { spawnSync } from "node:child_process";
 import { createECDH } from "node:crypto";
@@ -21,7 +21,7 @@ import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
 import { ManualClock } from "./support/manual-clock";
-import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
+import { noFileChanges, noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, b64url, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
@@ -629,14 +629,7 @@ describe("the encrypted session", () => {
 
 	test("the Changes reads answer through the handlers, and a refused shape answers an error and keeps the socket", async () => {
 		const seen: unknown[] = [];
-		const table = phoneHandlers({
-			listRepositories: async () => [],
-			listTerminals: async () => [],
-			listSidebarTags: () => otherReads.listSidebarTags(undefined),
-			listTags: () => otherReads.listTags(undefined),
-			includes: async () => false,
-			loadRepository: async () => null,
-			...noSyncSources,
+		const table = phoneTable({
 			fileChanges: {
 				...noFileChanges,
 				read: async request => {
@@ -652,7 +645,13 @@ describe("the encrypted session", () => {
 					return { outcome: "unavailable", message: "none" };
 				},
 			},
-			terminals: noTerminals,
+			terminals: {
+				...noTerminals,
+				list: () => [],
+				rename: () => null,
+				sessionStarts: async () => ({ agents: [], multiplexers: [] }),
+				locateAgents: async () => [],
+			},
 		});
 		const { client } = await paired({ handlers: table });
 		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" };
@@ -1031,6 +1030,7 @@ describe("removing a phone", () => {
 			const saved: boolean[] = [];
 			const listed = { name: "bug-fixer", approval: "approved", settings: {} } as unknown as ListedBot;
 			const bot = createBotSwitch({
+				includes: async () => true,
 				listBots: async () => (asked.resolve(), await listing.promise, { state: "listed", slack: false, bots: [listed] }),
 				setEnabled: async (_repository, _name, on, whyNot) => {
 					const refused = whyNot?.() ?? null;

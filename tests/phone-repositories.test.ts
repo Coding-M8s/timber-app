@@ -3,14 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addConfinedFolder, createHostFolders } from "../src/bun/host-folders";
-import { UNSAVED_ON_DESKTOP, phoneHandlers } from "../src/bun/phone-handlers";
+import { UNSAVED_ON_DESKTOP } from "../src/bun/phone-handlers";
 import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { MAX_HOST_FOLDERS } from "../src/shared/host-folders";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import type { TerminalSession } from "../src/shared/terminal";
-import { noFileChanges, noSyncSources, noTerminals } from "./support/phone";
+import { phoneTable } from "./support/engine-parts";
+import { noTerminals } from "./support/phone";
 import { windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, makeRepository, realTimber } from "./support/timber";
 
@@ -77,27 +78,27 @@ function build(environment: Record<string, string | undefined> = {}) {
 		afterLocate?.();
 		return found;
 	} };
-	const handlers = phoneHandlers({
-		...noSyncSources,
-		listRepositories: async () => [],
-		listSidebarTags: async () => ({}) as never,
-		listTags: async () => [],
-		loadRepository: async () => null,
-		fileChanges: noFileChanges,
-		listTerminals: () => sessions as TerminalSession[],
-		terminals: { ...noTerminals, close: async id => {
-			if (id === failingClose) throw new Error("did not close");
-			closed.push(id);
-		} },
-		includes: async path => {
+	const handlers = phoneTable({
+		terminals: {
+			...noTerminals,
+			list: () => sessions as TerminalSession[],
+			close: async id => {
+				if (id === failingClose) throw new Error("did not close");
+				closed.push(id);
+			},
+			rename: () => null,
+			sessionStarts: async () => ({ agents: [], multiplexers: [] }),
+			locateAgents: async () => [],
+		},
+		repositories: { ...list, includes: async path => {
 			called.push("includes");
 			const listed = await list.includes(path);
 			afterIncludes?.();
 			return listed;
-		},
+		} },
 		mayChangeRepositories: () => allow,
 		unsavedOnDesktop: () => unsaved,
-		listHostFolders: request => (called.push("listHostFolders"), hostFolders.list(request)),
+		reads: { listHostFolders: request => (called.push("listHostFolders"), hostFolders.list(request)) },
 		addRepositoryFolder: ({ folder }, whyNot) => (called.push("addRepositoryFolder"), addConfinedFolder(watched, list, folder, whyNot)),
 		removeRepository: (path, whyNot) => {
 			called.push("removeRepository");

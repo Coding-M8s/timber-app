@@ -6,7 +6,6 @@ import { build } from "vite";
 import { createEventHub } from "../src/bun/event-hub";
 import { createFileChanges } from "../src/bun/file-changes";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
 import { type RefreshPolicy, createRefreshPolicy } from "../src/bun/refresh-policy";
@@ -22,7 +21,7 @@ import { serializeSettings } from "../src/shared/settings";
 import { type SidebarState, sameSidebarState, sidebarStateOf } from "../src/shared/sidebar-state";
 import type { WatchedWorktree } from "../src/shared/phone/watch-params";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { noSyncSources, noTerminals } from "./support/phone";
+import { quietTable } from "./support/phone-page";
 import { pressAndHold } from "./support/phone-press";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
 
@@ -114,16 +113,16 @@ beforeAll(async () => {
 		const state = sidebarStateOf(after);
 		if (!sameSidebarState(sidebarStateOf(before), state)) events.tell("sidebarChanged", state);
 	});
-	handlers = phoneHandlers({
-		listRepositories: () => {
-			seen.listReads += 1;
-			return repositories.list();
+	handlers = quietTable({
+		shown: {
+			list: () => {
+				seen.listReads += 1;
+				return repositories.list();
+			},
+			reload: path => repositories.reload(path),
 		},
-		listTerminals: async () => [],
-		listSidebarTags: () => sidebarTags.list(),
-		listTags: async () => (await settings.current()).preferences?.tags ?? defaultPreferences().tags,
-		includes: path => repositories.includes(path),
-		loadRepository: path => repositories.reload(path),
+		repositories: { includes: path => repositories.includes(path), listGroups: () => repositories.listGroups() },
+		reads: { listTags: async () => (await settings.current()).preferences?.tags ?? defaultPreferences().tags },
 		fileChanges: {
 			...fileChanges,
 			read: request => {
@@ -131,10 +130,7 @@ beforeAll(async () => {
 				return fileChanges.read(request);
 			},
 		},
-		terminals: noTerminals,
-		...noSyncSources,
 		sidebarTags,
-		listRepositoryGroups: () => repositories.listGroups(),
 	});
 });
 

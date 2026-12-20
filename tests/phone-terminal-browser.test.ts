@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
@@ -13,7 +12,7 @@ import type { TerminalOutput } from "../src/shared/terminal";
 import { SESSION_CLOSED_NOTE } from "../src/phone/phone-format";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { noFileChanges, noSyncSources, otherReads } from "./support/phone";
+import { quietTable } from "./support/phone-page";
 
 /*
  * Issue 450 end to end: the phone page as it ships, served by the real bridge on 127.0.0.1, over the main process's
@@ -126,16 +125,11 @@ function startBridge(options: { port?: number; pairing?: PhonePairing; handlers?
 		host: "127.0.0.1",
 		port: options.port ?? 0,
 		pageFolder,
-		handlers: { ...phoneHandlers({
-			listRepositories: async () => [repository],
-			listTerminals: () => terminals.list(),
-			listSidebarTags: () => otherReads.listSidebarTags(undefined),
-			listTags: () => otherReads.listTags(undefined),
-			includes: async path => path === repository.path,
-			loadRepository: async () => repository,
-			fileChanges: noFileChanges,
-			terminals,
-			...noSyncSources,
+		handlers: { ...quietTable({
+			shown: { list: async () => [repository], reload: async () => repository },
+			repositories: { includes: async path => path === repository.path },
+			// The sessions' own list, reads, typing, opening, and closing; what starts an agent stays the quiet one.
+			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
 		}), ...options.handlers },
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),

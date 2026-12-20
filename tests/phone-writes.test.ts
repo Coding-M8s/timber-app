@@ -11,7 +11,6 @@ import { createSettingsHolder, writeSettings } from "../src/bun/settings";
 import { createWorktreeCommands } from "../src/bun/worktree-commands";
 import { createGitWrites } from "../src/bun/git-writes";
 import { type PhoneHandlers } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { countUnpushed } from "../src/bun/repository-reader";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import { createSyncActions } from "../src/bun/sync-actions";
@@ -23,10 +22,11 @@ import { describeGitCommand } from "../src/shared/index-writes";
 import type { Repository, Worktree } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/methods";
 import { type SyncActionKind, actionTargetOf, describeSyncStep, syncActionSteps } from "../src/shared/sync-actions";
-import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
+import { phoneTable } from "./support/engine-parts";
+import { otherReads } from "./support/phone";
 import { windows } from "./support/runtime";
 import { git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber, REAL_TIMBER_TIMEOUT_MS } from "./support/timber";
-import { DEFAULT_TAGS, REVIEW_TAG_ID, emptySidebarTags, worktreeTagId } from "../src/shared/worktree-tags";
+import { REVIEW_TAG_ID, worktreeTagId } from "../src/shared/worktree-tags";
 
 /*
  * The phone's writes (issue 454) against real temporary repositories. Each request is built by the phone's own
@@ -87,16 +87,9 @@ describe.skipIf(windows)("the phone stages, unstages, and commits as the window 
 		const findRepository = async (path: string) => (path === primary ? listed : null);
 		const writes = createGitWrites({ findRepository, turns: createRepositoryTurns(), onWritten: () => {}, environment: ISOLATED });
 		const fileChanges = createFileChanges({ findRepository, writes });
-		const handlers = phoneHandlers({
-			listRepositories: async () => [listed],
-			listTerminals: () => [],
-			listSidebarTags: async () => emptySidebarTags(),
-			listTags: async () => [...DEFAULT_TAGS],
-			includes: async path => path === primary,
-			loadRepository: async () => listed,
+		const handlers = phoneTable({
+			shown: { list: async () => [listed], reload: async () => listed },
 			fileChanges,
-			terminals: noTerminals,
-			...noSyncSources,
 		});
 		return { primary, linked, fileChanges, handlers };
 	}
@@ -412,19 +405,7 @@ describe.skipIf(windows || realTimber === null)("the phone makes a worktree and 
 			temporaryRoot: scratch,
 		});
 		const sidebarTags = createSidebarTags(holder, {});
-		const handlers = phoneHandlers({
-			listRepositories: async () => [],
-			listTerminals: () => [],
-			listSidebarTags: () => sidebarTags.list(),
-			listTags: async () => [...DEFAULT_TAGS],
-			includes: async path => path === primary,
-			loadRepository: async () => null,
-			fileChanges: noFileChanges,
-			terminals: noTerminals,
-			...noSyncSources,
-			worktrees,
-			sidebarTags,
-		});
+		const handlers = phoneTable({ worktrees, sidebarTags });
 
 		const made = await send(handlers, "newWorktree", { repository: primary, name: "phone idea", base: null }) as Awaited<ReturnType<typeof worktrees.create>>;
 		if (made.outcome !== "succeeded") throw new Error(`Timber did not create it: ${JSON.stringify(made)}`);
@@ -454,7 +435,7 @@ describe.skipIf(windows || realTimber === null)("the phone makes a worktree and 
 			environment: isolatedEnvironment(folder),
 			temporaryRoot: scratch,
 		});
-		const handlers = phoneHandlers({ ...noSyncSources, includes: async (path: string) => path === primary, fileChanges: noFileChanges, terminals: noTerminals, worktrees } as never);
+		const handlers = phoneTable({ worktrees });
 		const commit = (where: string, text: string, message: string) => {
 			writeFileSync(join(where, "shared.txt"), text);
 			git(where, "add", "shared.txt");

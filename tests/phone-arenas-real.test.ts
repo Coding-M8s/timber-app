@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createArenaCommands } from "../src/bun/arenas";
 import { createFileChanges } from "../src/bun/file-changes";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { createWindowPick } from "../src/bun/window-pick";
 import { askedPick } from "../src/mainview/engine/pick-asked";
 import { type ArenaSessionsHost, createArenaSessions } from "../src/mainview/store/arena-sessions";
@@ -15,7 +14,8 @@ import { PHONE_METHODS } from "../src/shared/phone/methods";
 import type { SleepOutcome } from "../src/shared/sleep";
 import type { TerminalSession } from "../src/shared/terminal";
 import { manualClock } from "./support/clock";
-import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
+import { phoneTable } from "./support/engine-parts";
+import { noFileChanges } from "./support/phone";
 import { windows } from "./support/runtime";
 import { fingerprint, git, gitIdentity, isolatedEnvironment, listedWorktrees, makeRepository, readyAt, realTimber } from "./support/timber";
 
@@ -98,22 +98,19 @@ async function world(name: string) {
 		unsavedWorktrees: () => unsaved.window,
 	};
 	const windowPicks = createArenaSessions(host);
-	const windowPick = createWindowPick({ ask: request => askedPick([asked => windowPicks.pickAsked(asked)], request), unsavedWorktrees: () => unsaved.told });
-	const handlers = phoneHandlers({
-		...noSyncSources,
-		listRepositories: async () => [await listing()],
-		listTerminals: () => [],
-		listSidebarTags: () => otherReads.listSidebarTags(undefined),
-		listTags: () => otherReads.listTags(undefined),
-		includes: async path => path === repository,
-		loadRepository: async () => null,
+	const isListed = async (path: string) => path === repository;
+	const windowPick = createWindowPick({ ask: request => askedPick([asked => windowPicks.pickAsked(asked)], request), unsavedWorktrees: () => unsaved.told, isListed });
+	const handlers = phoneTable({
+		shown: { list: async () => [await listing()], reload: async () => null },
 		fileChanges: { ...noFileChanges, ...(({ read, diff, readChangedFile }) => ({ read, diff, readChangedFile }))(createFileChanges({ findRepository: async path => path === repository ? listing() : null, attemptBase: (path, worktree) => commands.attemptBase(path, worktree) })) },
-		terminals: noTerminals,
 		listArenas: path => commands.list(path),
-		inspectArena: request => commands.inspect(request),
-		listSleepingAgents: async () => [],
+		arenas: {
+			inspect: request => commands.inspect(request),
+			pick: async () => { throw new Error("A phone's pick goes through the window."); },
+		},
+		reads: { listSleepingAgents: async () => [] },
 		// The main process asks the window, whose own pick runs the command.
-		pickArena: windowPick.pick,
+		windowPick,
 	});
 	return { base, repository, winner, other, commands, handlers, environment, slept, held, unsaved, ended };
 }
@@ -289,7 +286,7 @@ describe.skipIf(arenaTimber === null || windows)("a phone's arena calls, with th
 
 	test("a pick the window could not run is told as unknown through the phone's handlers, and nothing changed when it never started", async () => {
 		const w = await world("unheard");
-		const unheard = phoneHandlers({ ...noSyncSources, listRepositories: async () => [], listTerminals: () => [], listSidebarTags: () => otherReads.listSidebarTags(undefined), listTags: () => otherReads.listTags(undefined), includes: async path => path === w.repository, loadRepository: async () => null, fileChanges: noFileChanges, terminals: noTerminals, pickArena: createWindowPick({ ask: async () => { throw new Error("no window"); }, unsavedWorktrees: () => [] }).pick });
+		const unheard = phoneTable({ windowPick: createWindowPick({ ask: async () => { throw new Error("no window"); }, unsavedWorktrees: () => [], isListed: async path => path === w.repository }) });
 		const before = fingerprint(w.base);
 		const answer = await unheard.pickArena({ repository: w.repository, arena: "demo", winner: "manual-1", takeName: false }, stays);
 		expect(answer).toMatchObject({ outcome: "failed", ran: true, pick: null });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type PhoneHandlerSources, phoneHandlers } from "../src/bun/phone-handlers";
+import type { EngineCoreParts } from "../src/bun/engine-core";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { boardView, labelRead, shownIssues } from "../src/mainview/store/issue-board";
 import { moveStatusKey } from "../src/mainview/store/issue-moves";
@@ -8,6 +8,7 @@ import type { IssueListResult } from "../src/shared/issue-lists";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import { READS_BUSY } from "../src/shared/phone/protocol";
 import { noQuickFilters } from "../src/shared/quick-filters";
+import { phoneTable } from "./support/engine-parts";
 
 /** The phone's issues board (issue 919) over the mock engine: what it reads, in which order, and what it does when a read or a move fails. */
 const TIMBER = "/work/timber";
@@ -169,7 +170,12 @@ describe("over the desktop's own handlers, which answer only for issues a phone 
 		const engine = createMockEngine();
 		/** The desktop's side, as after the bridge started: no issue listed yet. */
 		const desktop = (): BoardEngine => {
-			const handlers = phoneHandlers({ ...engine, includes: async (path: string) => path === TIMBER } as unknown as PhoneHandlerSources);
+			const handlers = phoneTable({
+				// Only whether a repository is listed is asked of the list here.
+				repositories: { includes: async (path: string) => path === TIMBER } as Partial<EngineCoreParts["repositories"]> as EngineCoreParts["repositories"],
+				shown: { list: () => engine.listRepositories(), reload: path => engine.loadRepository(path) },
+				reads: engine,
+			});
 			return {
 				readIssueTrackers: handlers.readIssueTrackers, listIssues: handlers.listIssues, readIssueDetails: handlers.readIssueDetails, readIssueStatuses: handlers.readIssueStatuses,
 				readMoveSupport: (repository, tracker) => handlers.readMoveSupport({ repository, tracker }),

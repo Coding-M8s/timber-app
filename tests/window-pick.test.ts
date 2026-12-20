@@ -30,6 +30,16 @@ describe("the main process asking the window to run a phone's pick (issue 920)",
 		}
 	});
 
+	test("a repository that is not in the app's list is refused as not run, and the window is never asked (issue 1036)", async () => {
+		const asked: PickArenaRequest[] = [];
+		const { pick } = createWindowPick({ ask: async asking => (asked.push(asking), picked), unsavedWorktrees: () => [], isListed: async path => path === "/r" });
+		expect(await pick({ ...request, repository: "/home/someone/secret" }, stays)).toEqual({
+			outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: "/home/someone/secret is not a repository in this app's list. Nothing was run.", output: null },
+		});
+		expect(asked).toEqual([]);
+		expect(await pick(request, stays)).toEqual(picked);
+	});
+
 	test("waits for minutes, not Electrobun's 15 seconds, and not forever", () => {
 		expect(WINDOW_PICK_TIME_LIMIT_MS).toBeGreaterThan(5 * 60 * 1000);
 		expect(Number.isFinite(WINDOW_PICK_TIME_LIMIT_MS)).toBe(true);

@@ -1,89 +1,270 @@
+import { type Attention, assumedAttention, openedSession } from "../shared/attention";
 import { chopOptionsOf } from "../shared/chop-options";
 import type { Engine } from "../shared/engine";
+import type { BunHandlers } from "../shared/rpc";
+import type { BranchSuggestion, Repository, SavePreferencesResult } from "../shared/model";
+import type { PhoneEngineMethod } from "../shared/phone/methods";
+import type { Preferences } from "../shared/preferences";
+import type { TerminalChange } from "../shared/terminal";
+import type { ArenaCommands } from "./arenas";
 import type { BotOverviews } from "./bot-overviews";
-import { readBranches } from "./git-engine";
 import type { CommitHistory } from "./commit-history";
+import type { EventHub } from "./event-hub";
 import type { FileChanges } from "./file-changes";
+import { type PhoneCore, type PhoneRuleParts, phoneCore } from "./phone-handlers";
+import { withoutDoneMessage } from "./phone-push";
 import type { SavedPreferences } from "./preferences";
-import type { RepositoryList } from "./repository-list";
+import type { RepositoryList, WhyNot } from "./repository-list";
+import type { SessionLayout } from "./session-layout";
+import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
 import type { TrialSections } from "./trial-sections";
+import type { WindowPick } from "./window-pick";
+import type { WorktreeCommands } from "./worktree-commands";
+import { editPlaceOf } from "./worktree-edits";
+import type { WorktreeFileList } from "./worktree-file-list";
+import type { WorktreeFiles } from "./worktree-files";
+import type { WorktreeFolders } from "./worktree-folders";
+import type { WorktreeTextSearch } from "./worktree-text-search";
+
+/** Who a built handler set answers: the window, or the paired phones (see docs/phone.md). */
+export type By = "window" | "phone";
 
 /**
- * The requests of the `Engine` contract that the main process answers from
- * its parts alone, with plain arguments. The handler table in ./index.ts
- * calls these, and so do the engine contract suites in
- * tests/engine-contract/, which build the same parts on a temporary
- * repository and check that the mock engine answers as these do.
- *
- * Left out on purpose, and kept in ./index.ts: the force-push marks, sidebar
- * tags, and seen reviews added to `listRepositories` and `loadRepository`,
- * and the quit save told what came of `openTerminal`. They are about the
- * app's own state, not the repository. How the parts are built is written
- * twice, in ./index.ts and in tests/engine-contract/engines.ts: change both.
+ * The requests of the `Engine` contract the core answers: every one a phone may
+ * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
+ * contract suites check.
  */
-export type EngineCore = Pick<Engine,
-	| "listRepositories"
-	| "loadRepository"
-	| "listBranches"
-	| "readFileChanges"
-	| "stageFiles"
-	| "unstageFiles"
-	| "resolveConflict"
-	| "finishOperation"
-	| "readCommitHistory"
-	| "readCommitFiles"
-	| "readCommitFileDiff"
-	| "readTrialSections"
-	| "listTerminals"
-	| "openTerminal"
-	| "readTerminal"
-	| "renameTerminal"
-	| "closeTerminal"
-	| "listSessionStarts"
-	| "readChopOptions"
-	| "shareBotOverview"
-	| "readBotOverview"
->;
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "shareBotOverview" | "savePreferences";
 
-export interface EngineCoreParts {
-	repositories: Pick<RepositoryList, "list" | "reload" | "includes" | "agentOf">;
-	fileChanges: Pick<FileChanges, "read" | "stage" | "unstage" | "resolveConflict" | "finishOperation">;
-	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "rename" | "close" | "sessionStarts" | "locateAgents">;
+/**
+ * The window's build: the core's requests with `Engine`'s signatures, and the
+ * glue of the window's own messages that is a decision and not a send: typing,
+ * `attend`, and where a terminal change goes.
+ */
+export type WindowCore = Pick<Engine, CoreRequest | "writeTerminal"> & {
+	/** How the window is, and which worktree is selected (see `Engine.attend`). */
+	attend(next: Attention): void;
+	/** The window's attention as it last said. */
+	attention(): Attention;
+	/** A terminal session changed: the window, the saved sessions, and the alerts of the desktop and the phones hear it. */
+	terminalChanged(change: TerminalChange): void;
+};
+
+/** The requests the core passes to a part as they are: the window's and a phone's are the same call. */
+const PLAIN_REQUESTS = [
+	"listTags", "readPullSetting", "readShowIgnoredFiles", "listStartableAgents", "readSetupWait", "listWorkflows",
+	"readIssueTrackers", "listIssues", "searchIssues", "readMoveSupport", "readIssueStatuses", "updateIssue",
+	"readIssue", "readIssueDetails", "readPullRequests", "readPullRequestComments", "fetchStatuses", "fetchNow",
+	"listHostFolders", "listSleepingAgents", "listChops", "runChop",
+] as const satisfies readonly CoreRequest[];
+type PlainRequest = typeof PLAIN_REQUESTS[number];
+
+/**
+ * Everything the core answers from. Built for the app in ./index.ts, partly by
+ * ./engine-parts.ts, which builds the parts the engine contract suites build too
+ * (tests/engine-contract/engines.ts); the suites give the others inert stand-ins.
+ */
+export interface EngineCoreParts extends PhoneRuleParts {
+	repositories: Pick<RepositoryList, "includes" | "agentOf" | "listGroups" | "reorder" | "reorderWorktrees" | "place" | "moveGroup">;
+	/**
+	 * The list as the window shows it: in the app, with the force-push marks, the tags of worktrees gone forgotten, and
+	 * the reviews seen marked (see ./index.ts). A phone is answered the same list.
+	 */
+	shown: { list(): Promise<Repository[]>; reload(path: string): Promise<Repository | null> };
+	/** The branches of a repository, local and remote, as Git lists them (`readBranches` of ./git-engine.ts). Asked only for one in the list. */
+	readBranches(path: string): Promise<BranchSuggestion[] | null>;
+	preferences: Pick<SavedPreferences, "load" | "save">;
+	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
+	terminals: Pick<TerminalSessions, "list" | "open" | "read" | "write" | "rename" | "close" | "sessionStarts" | "locateAgents">;
+	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
+	textSearch: Pick<WorktreeTextSearch, "search">;
+	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	trialSections: TrialSections;
-	preferences: Pick<SavedPreferences, "load">;
 	botOverviews: Pick<BotOverviews, "share" | "read">;
+	/** A bot's switch, as each side may press it (see ./bot-overviews.ts). */
+	botSwitch: {
+		byWindow(repository: string, name: string, on: boolean): ReturnType<Engine["setBotEnabled"]>;
+		byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]>;
+	};
+	sidebarTags: Pick<SidebarTagStore, "list" | "setWorktreeTag" | "setHeaderColor">;
+	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "headSubject">;
+	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
+	createPullRequest(request: Parameters<Engine["createPullRequest"]>[0], by: By): ReturnType<Engine["createPullRequest"]>;
+	runSyncAction(request: Parameters<Engine["runSyncAction"]>[0], by: By): ReturnType<Engine["runSyncAction"]>;
+	files: Pick<WorktreeFiles, "read" | "readImage" | "stamp">;
+	folders: Pick<WorktreeFolders, "list">;
+	fileList: Pick<WorktreeFileList, "list">;
+	/** The arenas as the window lists them, remembering which can take a header color (see ./sidebar-tags.ts). */
+	listArenas: Engine["listArenas"];
+	arenas: Pick<ArenaCommands, "inspect" | "pick">;
+	/** The window's own pick, which a phone's pick runs through (see ./window-pick.ts). */
+	windowPick: Pick<WindowPick, "pick" | "whyNot">;
+	/** The confined add of a folder, with what follows it. `whyNot` is asked right before the save. */
+	addRepositoryFolder(request: { folder: string }, whyNot?: WhyNot): ReturnType<Engine["addRepositoryFolder"]>;
+	/** The removal of a repository from the list, with what follows it. `whyNot` is asked right before the save. */
+	removeRepository(path: string, whyNot?: WhyNot): ReturnType<Engine["removeRepository"]>;
+	/** The plain reads and writes of other parts, as the window calls them. */
+	reads: Pick<Engine, PlainRequest>;
+	/** What hears the window's attention and the terminal changes. */
+	sessionLayout: Pick<SessionLayout, "restored" | "changed" | "attend">;
+	events: Pick<EventHub, "tell" | "tellPhone">;
+	alerts: { changed(change: TerminalChange): void; review(): void };
+	phoneAlerts: { changed(change: TerminalChange): void; review(): void };
+	phoneBells: { changed(change: TerminalChange): void };
+	/** A session came forward in the window: its alerts are seen, on the desktop and on the phones. */
+	seeSession(id: string): void;
+	/** What is watched and fetched follows what the window shows (see ./watching.ts). */
+	watching: { window(attention: Attention): void };
+	worktreeEdits: { want(owner: string, place: ReturnType<typeof editPlaceOf>): Promise<void> };
+	/** What the app does after a save of the preferences, besides the phones' `agentsChanged`: Timber, fetching, zoom, alerts. */
+	afterPreferencesSaved(before: Preferences, after: Preferences): void;
 }
 
-export function createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences, botOverviews }: EngineCoreParts): EngineCore {
+/** The core's requests, as the window and a phone both ask them. */
+function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "attention" | "terminalChanged" | "savePreferences"> {
+	const { repositories, fileChanges, terminals, reads } = parts;
+	// Each asked of `reads` when called, so a part may be given late.
+	const plain = Object.fromEntries(PLAIN_REQUESTS.map(name => [name, (...args: unknown[]) => (reads[name] as (...given: unknown[]) => unknown)(...args)])) as Pick<Engine, PlainRequest>;
 	return {
-		listRepositories: () => repositories.list(),
+		...plain,
+		listRepositories: () => parts.shown.list(),
 		// Only a repository in the list, so a request cannot read Git, or run Timber, anywhere else.
-		loadRepository: async path => await repositories.includes(path) ? repositories.reload(path) : null,
-		listBranches: async repository => await repositories.includes(repository) ? readBranches(repository) : null,
+		loadRepository: async path => await repositories.includes(path) ? parts.shown.reload(path) : null,
+		listBranches: async repository => await repositories.includes(repository) ? parts.readBranches(repository) : null,
+		listRepositoryGroups: () => repositories.listGroups(),
+		reorderRepositories: order => repositories.reorder(order),
+		reorderWorktrees: (repository, order) => repositories.reorderWorktrees(repository, order),
+		// The window sends a missing order as null.
+		placeRepository: (path, group, order) => repositories.place(path, group, order ?? undefined),
+		moveRepositoryGroup: (id, parent, before) => repositories.moveGroup(id, parent, before),
+		addRepositoryFolder: request => parts.addRepositoryFolder(request),
+		removeRepository: path => parts.removeRepository(path),
+		previewDone: request => parts.done.preview(request),
+		applyDone: request => parts.done.apply(request),
+		listSidebarTags: () => parts.sidebarTags.list(),
+		setWorktreeTag: request => parts.sidebarTags.setWorktreeTag(request),
+		setHeaderColor: (target, color) => parts.sidebarTags.setHeaderColor(target, color),
 		readFileChanges: request => fileChanges.read(request),
+		readFileDiff: request => fileChanges.diff(request),
+		readChangedFile: request => fileChanges.readChangedFile(request),
 		stageFiles: request => fileChanges.stage(request),
 		unstageFiles: request => fileChanges.unstage(request),
+		commitStaged: request => fileChanges.commit(request),
+		discardFiles: request => fileChanges.discard(request),
 		resolveConflict: request => fileChanges.resolveConflict(request),
 		finishOperation: request => fileChanges.finishOperation(request),
-		readCommitHistory: request => commitHistory.read(request),
-		readCommitFiles: request => commitHistory.files(request),
-		readCommitFileDiff: request => commitHistory.fileDiff(request),
-		readTrialSections: request => trialSections.read(request),
+		readCommitHistory: request => parts.commitHistory.read(request),
+		readCommitFiles: request => parts.commitHistory.files(request),
+		readCommitFileDiff: request => parts.commitHistory.fileDiff(request),
+		readTrialSections: request => parts.trialSections.read(request),
 		listTerminals: async () => terminals.list(),
-		openTerminal: request => terminals.open(request),
+		async openTerminal(request) {
+			// What came of opening a saved session again tells the quit save whether to keep the saved one.
+			try {
+				const result = await terminals.open(request);
+				parts.sessionLayout.restored(request.restore, result.outcome);
+				return result;
+			} catch (error) {
+				parts.sessionLayout.restored(request.restore, "failed");
+				throw error;
+			}
+		},
 		readTerminal: async id => terminals.read(id),
+		writeTerminal: (id, data) => terminals.write(id, data),
 		renameTerminal: async (id, name) => terminals.rename(id, name),
 		closeTerminal: id => terminals.close(id),
 		listSessionStarts: () => terminals.sessionStarts(),
 		// The default agent is looked for as a prompt chop looks for it when it runs (see ./chops.ts).
 		readChopOptions: async repository => {
 			if (!await repositories.includes(repository)) return null;
-			const [saved, locations, pick] = await Promise.all([preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
+			const [saved, locations, pick] = await Promise.all([parts.preferences.load(), terminals.locateAgents(), repositories.agentOf(repository)]);
 			return chopOptionsOf(saved, repository, saved.agents, locations, pick);
 		},
-		shareBotOverview: (repository, overview) => botOverviews.share(repository, overview),
-		readBotOverview: repository => botOverviews.read(repository),
+		readHeadSubject: request => parts.worktrees.headSubject(request),
+		newWorktree: request => parts.worktrees.create(request),
+		openWorktree: request => parts.worktrees.open(request),
+		rebaseWorktree: request => parts.worktrees.rebase(request),
+		createPullRequest: request => parts.createPullRequest(request, "window"),
+		runSyncAction: request => parts.runSyncAction(request, "window"),
+		listWorktreeFolder: request => parts.folders.list(request),
+		listWorktreeFiles: request => parts.fileList.list(request),
+		readWorktreeFile: request => parts.files.read(request),
+		readImageFile: request => parts.files.readImage(request),
+		readFileStamp: request => parts.files.stamp(request),
+		searchWorktreeText: request => parts.textSearch.search(request),
+		listArenas: repository => parts.listArenas(repository),
+		inspectArena: request => parts.arenas.inspect(request),
+		pickArena: request => parts.arenas.pick(request, parts.windowPick.whyNot(request)),
+		shareBotOverview: (repository, overview) => parts.botOverviews.share(repository, overview),
+		readBotOverview: repository => parts.botOverviews.read(repository),
+		setBotEnabled: (repository, name, on) => parts.botSwitch.byWindow(repository, name, on),
 	};
+}
+
+/** A save of the preferences; a phone that lists the agents, or the multiplexers beside them (issue 950), reads them again. */
+async function savePreferences(parts: Pick<EngineCoreParts, "preferences" | "events" | "afterPreferencesSaved">, ...[change, repositoryAgents]: Parameters<Engine["savePreferences"]>): Promise<SavePreferencesResult> {
+	const before = await parts.preferences.load();
+	const result = await parts.preferences.save(change, repositoryAgents);
+	if (result.outcome !== "saved") return result;
+	parts.afterPreferencesSaved(before, result.preferences);
+	if (JSON.stringify([before.agents, before.multiplexers]) !== JSON.stringify([result.preferences.agents, result.preferences.multiplexers])) parts.events.tellPhone("agentsChanged", {});
+	return result;
+}
+
+/**
+ * The one built handler set (issue 1036): the requests the window and a phone
+ * both ask, answered from the same parts, so a step added to one reaches the
+ * other. `by` decides only what differs on purpose, written in ./phone-handlers.ts:
+ * which pull request and Pull or Push tell a phone did it, the bot switch, the
+ * add and removal of a repository, the arena pick, Done and Discard, the
+ * phones' own history and text search instances, and the checks a phone's
+ * reach is narrowed by.
+ *
+ * Left out on purpose, and kept in ./index.ts: the window's calls a phone
+ * never makes and the suites do not check, which call one part each.
+ */
+export function createEngineCore(parts: EngineCoreParts, options: { by: "window" }): WindowCore;
+export function createEngineCore(parts: EngineCoreParts, options: { by: "phone" }): PhoneCore;
+export function createEngineCore(parts: EngineCoreParts, { by }: { by: By }): WindowCore | PhoneCore {
+	const shared = sharedRequests(parts);
+	if (by === "phone") return phoneCore(shared, parts);
+	let attention: Attention = assumedAttention;
+	return {
+		...shared,
+		savePreferences: (...args) => savePreferences(parts, ...args),
+		attention: () => attention,
+		attend(next) {
+			// Phones are pushed with the desktop in front too (issue 460), so only a session coming forward counts as seen.
+			const opened = openedSession(attention, next);
+			attention = next;
+			// The selected worktree and its shown chip, for the save at quit.
+			parts.sessionLayout.attend(next);
+			parts.alerts.review();
+			parts.phoneAlerts.review();
+			if (opened !== null) parts.seeSession(opened);
+			parts.watching.window(next);
+			// The selected worktree is event driven while the window shows, as a phone's is: no wait for the next check.
+			void parts.worktreeEdits.want("window", editPlaceOf(next));
+		},
+		terminalChanged(change) {
+			parts.events.tell("terminalChanged", change);
+			// A session started, ended, closed, or changed its status: the saved sessions are written again, held back.
+			parts.sessionLayout.changed();
+			parts.alerts.changed(change);
+			// A Done push never holds the program's own message; the desktop's notice above keeps it.
+			parts.phoneAlerts.changed(withoutDoneMessage(change));
+			parts.phoneBells.changed(change);
+		},
+	};
+}
+
+/** The window's request handlers of the core's requests (see `BunHandlers` in src/shared/rpc.ts): each takes its `Engine` arguments as an array. */
+export type WindowRequests = Pick<BunHandlers["requests"], CoreRequest>;
+
+/** Each of the core's requests as the window's bridge calls it, with its arguments as an array. */
+export function windowRequests(core: WindowCore): WindowRequests {
+	const glue = new Set<string>(["attend", "attention", "terminalChanged", "writeTerminal"]);
+	return Object.fromEntries(Object.entries(core).filter(([name]) => !glue.has(name)).map(([name, request]) => [name, (args: unknown[]) => (request as (...given: unknown[]) => unknown)(...args)])) as unknown as WindowRequests;
 }

@@ -24,7 +24,9 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * Everything a phone may ask the desktop, as data. The bridge refuses any
  * other method, and refuses to start with a handler that is not here, or
  * without one for a method here that is the desktop's own call. Each later
- * phone issue adds its calls here and a handler in src/bun/phone-handlers.ts.
+ * phone issue adds its calls here, answered by the one built handler set
+ * (`createEngineCore` in src/bun/engine-core.ts), and a phone's own rule, if
+ * any, in src/bun/phone-handlers.ts.
  * Writes came with issue 450 (typing) and issue 454 (stage, commit, pull,
  * push); issue 455 adds the Actions: a new worktree and its tag, a shell, an
  * agent or setup in a terminal, a rebase, and a pull request.

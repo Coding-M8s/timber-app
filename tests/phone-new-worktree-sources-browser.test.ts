@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 import { build } from "vite";
 import { readBranches } from "../src/bun/git-engine";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
@@ -19,7 +18,7 @@ import type { NewWorktreeRequest } from "../src/shared/model";
 import { serializeSettings } from "../src/shared/settings";
 import { DEFAULT_TAGS } from "../src/shared/worktree-tags";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { noFileChanges, noSyncSources, noTerminals } from "./support/phone";
+import { quietParts, quietTable } from "./support/phone-page";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
 
 /*
@@ -91,29 +90,28 @@ beforeAll(async () => {
 		environment,
 		temporaryRoot: scratch,
 	});
-	const handlers = phoneHandlers({
-		listRepositories: () => repositories.list(),
-		listTerminals: async () => [],
-		listSidebarTags: async () => createSidebarTags(holder, {}).list(),
-		listTags: async () => [...DEFAULT_TAGS],
-		includes: path => repositories.includes(path),
-		loadRepository: path => {
-			listings.forget(path);
-			return repositories.reload(path);
+	const handlers = quietTable({
+		shown: {
+			list: () => repositories.list(),
+			reload: path => {
+				listings.forget(path);
+				return repositories.reload(path);
+			},
 		},
-		fileChanges: noFileChanges,
-		terminals: noTerminals,
-		...noSyncSources,
+		repositories: { includes: path => repositories.includes(path) },
 		// The real `timber open`, so a branch makes a real worktree; a stand-in `timber new`, which an issue would send to the network.
-		worktrees: { ...noSyncSources.worktrees, open: request => real.open(request), create: async request => (created.push(request), { outcome: "cancelled" }) },
+		worktrees: { ...quietParts().worktrees!, open: request => real.open(request), create: async request => (created.push(request), { outcome: "cancelled" }) },
 		readBranches: path => readBranches(path),
-		readIssueTrackers: async () => ({ ok: true, defaultTracker: "github", available: availableTrackers, githubRepository: "o/r", githubProject: null }),
-		listIssues: async request => {
-			listAsked.push(request);
-			await listGate;
-			return listed;
+		reads: {
+			listTags: async () => [...DEFAULT_TAGS],
+			readIssueTrackers: async () => ({ ok: true, defaultTracker: "github", available: availableTrackers, githubRepository: "o/r", githubProject: null }),
+			listIssues: async request => {
+				listAsked.push(request);
+				await listGate;
+				return listed;
+			},
+			searchIssues: async () => ({ ok: true, outcome: "found", issues: [], truncated: false }),
 		},
-		searchIssues: async () => ({ ok: true, outcome: "found", issues: [], truncated: false }),
 		sidebarTags: createSidebarTags(holder, {}),
 	});
 	mkdirSync(join(root, "store"));
