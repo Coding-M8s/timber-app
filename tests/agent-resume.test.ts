@@ -158,8 +158,13 @@ describe("the arguments an agent starts with", () => {
 		for (const conversation of [{ resume: ID }, { fresh: ID }, null]) expect(agentStartArguments("amp", ["-m", "x"], conversation)).toEqual(["-m", "x"]);
 	});
 
-	test("Gemini CLI, OpenCode, and GitHub Copilot CLI start as typed: their ways back are not verified yet", () => {
-		for (const executable of ["gemini", "opencode", "copilot"]) expect(resumableAgent(executable, [])).toBeNull();
+	test("OpenCode and GitHub Copilot CLI start as typed: their ways back are not verified yet", () => {
+		for (const executable of ["opencode", "copilot"]) expect(resumableAgent(executable, [])).toBeNull();
+		for (const conversation of [{ resume: ID }, { fresh: ID }]) expect(agentStartArguments(resumableAgent("copilot", []), ["--yolo"], conversation)).toEqual(["--yolo"]);
+	});
+
+	test("gemini, no longer an agent of the registry (issue 1061), starts as typed, a custom command", () => {
+		expect(resumableAgent("gemini", [])).toBeNull();
 		for (const conversation of [{ resume: ID }, { fresh: ID }]) expect(agentStartArguments(resumableAgent("gemini", []), ["--yolo"], conversation)).toEqual(["--yolo"]);
 	});
 

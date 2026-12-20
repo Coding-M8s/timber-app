@@ -67,7 +67,7 @@ import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setti
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SleepOutcome, SleepRequest } from "./sleep";
-import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
+import type { RetiredHookRequest, RetiredHookResult, RetiredHookView, StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
 import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalSession, TerminalReading } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
@@ -625,6 +625,21 @@ export interface Engine extends EngineEventSubscriptions {
 	 * The script stays, for other installs of the app that may use it.
 	 */
 	removeStatusHook(request: StatusHookRequest): Promise<StatusHookResult>;
+	/**
+	 * The entries an earlier version of the app added to Gemini CLI's
+	 * `~/.gemini/settings.json` for its status hook, which it no longer
+	 * offers (issue 1061), or null when none are there. Found whatever the
+	 * saved rows run. Only the app's entries leave the main process, never
+	 * the rest of the file. Nothing is written.
+	 */
+	retiredStatusHook(): Promise<RetiredHookView | null>;
+	/**
+	 * Take the app's retired Gemini CLI entries out of that file, as checked
+	 * by `token`, and nothing else: every other key and value parses the
+	 * same after. A file left with nothing in it is deleted. The script
+	 * stays, as other hooks run it.
+	 */
+	removeRetiredStatusHook(request: RetiredHookRequest): Promise<RetiredHookResult>;
 	/**
 	 * Timber's agent skill, as `timber skills status --global --json` says it
 	 * now, in the home folder, run once more with `CLAUDE_CONFIG_DIR` set to

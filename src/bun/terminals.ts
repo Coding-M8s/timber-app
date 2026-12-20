@@ -29,6 +29,7 @@ import type { Workflow, WorkflowList } from "../shared/workflows";
 import { type SessionTimber, TIMBER_CLI_VARIABLE, searchPathKey, sessionTimberOf, withFolderFirst } from "./timber";
 import { conversationExists, conversationFolder } from "./agent-conversations";
 import { type AdoptedSession, endedKey } from "./session-layout";
+import { withKnownAgents } from "./kept-agents";
 import type { HostPort, KeptSession, KeptTerminal } from "./kept-sessions";
 import type { KeptCarry } from "../shared/host-protocol";
 import { type ExecutableWords, findExecutable, isWindowsBatch, locateAgent } from "./find-executable";
@@ -2301,7 +2302,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** Take over one session the host held, and tell the window. */
-	function adoptOne(item: KeptSession, port: HostPort, match: Parameters<TerminalSessions["adopt"]>[1]): TerminalSession {
+	function adoptOne(kept: KeptSession, port: HostPort, match: Parameters<TerminalSessions["adopt"]>[1]): TerminalSession {
+		// An agent an earlier version knew and this one dropped runs on with no agent and no mark (issue 1061).
+		const item = withKnownAgents(kept);
 		const { session: record } = item;
 		const from = match?.({ id: record.id, worktree: record.worktree, kind: record.kind === "agent" ? "agent" : "terminal", conversation: item.carry?.conversation ?? null }) ?? null;
 		const folders = port.folders();

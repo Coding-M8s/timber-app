@@ -350,7 +350,7 @@ function serialize(value: JsonObject): string {
 	return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-/** Whether a hook entry (Cursor's, or an item of a Gemini CLI definition's `hooks`) is one of the app's. */
+/** Whether a hook entry, such as Cursor's, is one of the app's. */
 const isOwnEntry = (entry: Json, scriptPath: string) => isObject(entry) && isOwnCommand(entry.command, scriptPath);
 
 /** An agent's JSON file as read, with its `hooks` (an empty object when it has none). */
@@ -493,34 +493,22 @@ export function planCursorHooks(text: string | null, hook: EntriesHook, scriptPa
 
 /** The keys of Gemini CLI's `hooks` that hold its settings, not an event's entries (`HOOKS_CONFIG_FIELDS` in 0.70.0). */
 const GEMINI_HOOK_SETTINGS = new Set(["enabled", "disabled", "notifications"]);
-/** The name Gemini CLI shows for the app's entries, as in its `/hooks` list. */
-export const GEMINI_HOOK_NAME = "timber-app-status";
-
-/**
- * The command of the app's entry for Gemini CLI. Gemini CLI takes text a
- * failed hook printed as its answer: a missing script, which `bash` reports
- * with exit 127, would deny every prompt. So whatever the script does, the
- * entry prints nothing and exits 0. Null as `hookCommand` is.
- */
-export function geminiCommand(scriptPath: string, agent: string, event: string): string | null {
-	const command = hookCommand(scriptPath, agent, event);
-	return command === null ? null : `${command} 2>/dev/null || true`;
-}
-
-/** The definition the app writes for one event: a matcher when the registry gives one, and one command, its timeout in milliseconds. */
-function ownGeminiDefinition(hook: EntriesHook, scriptPath: string, agent: string, event: { event: string; matcher?: string }): JsonObject {
-	const command: JsonObject = { type: "command", name: GEMINI_HOOK_NAME, command: geminiCommand(scriptPath, agent, event.event) ?? "", timeout: hook.timeout * 1000 };
-	return event.matcher === undefined ? { hooks: [command] } : { matcher: event.matcher, hooks: [command] };
-}
-
 /** Gemini CLI's events in its `hooks`, without the keys that hold its settings. */
 function geminiEvents(hooks: JsonObject): [string, Json][] {
 	return Object.entries(hooks).filter(([event]) => !GEMINI_HOOK_SETTINGS.has(event));
 }
 
-/** Whether a Gemini CLI definition holds a command of the app's. */
+/**
+ * Whether an item of a Gemini CLI definition's `hooks` is one of the app's
+ * retired entries: its command runs the app's script for the agent
+ * `gemini`, so an entry of the app's for any other agent in the same file
+ * is never taken for one.
+ */
+const isRetiredEntry = (entry: Json, scriptPath: string) => isObject(entry) && typeof entry.command === "string" && entry.command.startsWith(`'${scriptPath}' gemini `);
+
+/** Whether a Gemini CLI definition holds a retired command of the app's. */
 function holdsOwn(definition: Json, scriptPath: string): boolean {
-	return ((definition as JsonObject).hooks as Json[]).some(entry => isOwnEntry(entry, scriptPath));
+	return ((definition as JsonObject).hooks as Json[]).some(entry => isRetiredEntry(entry, scriptPath));
 }
 
 /** Why one of Gemini CLI's events is not a list of definitions, each with a `hooks` list, or null. */
@@ -532,16 +520,6 @@ function geminiListProblem(hooks: JsonObject): string | null {
 	return null;
 }
 
-/** A Gemini CLI file with the app's definitions added after any already there. */
-function geminiInstalled(file: HooksFile, hook: EntriesHook, wanted: JsonObject): string {
-	const nextHooks: JsonObject = { ...file.hooks };
-	for (const { event } of hook.events) {
-		const list = file.hooks[event];
-		nextHooks[event] = [...(Array.isArray(list) ? list : []), ...(wanted[event] as Json[])];
-	}
-	return serialize({ ...file.parsed, hooks: nextHooks });
-}
-
 /** One event's definitions without the app's commands. */
 function keptDefinitions(list: JsonObject[], scriptPath: string): Json[] {
 	const kept: Json[] = [];
@@ -551,7 +529,7 @@ function keptDefinitions(list: JsonObject[], scriptPath: string): Json[] {
 			continue;
 		}
 		// Only the app's commands go: a definition that holds another command keeps it, and one left with none goes.
-		const others = (definition.hooks as Json[]).filter(entry => !isOwnEntry(entry, scriptPath));
+		const others = (definition.hooks as Json[]).filter(entry => !isRetiredEntry(entry, scriptPath));
 		if (others.length > 0) kept.push({ ...definition, hooks: others });
 	}
 	return kept;
@@ -575,31 +553,43 @@ function geminiRemoved(file: HooksFile, scriptPath: string): string | null {
 	return Object.keys(next).length === 0 ? null : serialize(next);
 }
 
+/** The retired Gemini CLI hook's file, as parts of a path in the home folder (issue 1061). */
+export const RETIRED_GEMINI_FILE = [".gemini", "settings.json"] as const;
+
+/** What the app found of its own in Gemini CLI's `settings.json`, and the file without it. */
+export interface RetiredHookPlan {
+	/** The app's definitions as they are now in the file, one per line, for Remove to show. Empty when there are none. */
+	present: string[];
+	/** The file holds comments, which a rewrite would drop: it is never written, and the entries are taken out by hand. */
+	comments: boolean;
+	/** The file holds a value that would not be written back as it is: never written either. */
+	unsafe: boolean;
+	/** The file without the app's definitions: null when nothing would be left in it, so it goes; undefined when there is nothing to take out or it cannot be written. */
+	removed: string | null | undefined;
+}
+
 /**
- * Read Gemini CLI's `settings.json` (null when there is none) for the app's
- * hook of `agent`, and plan what turning it on or off writes. Its `hooks`
- * maps an event to a list of definitions, each with an optional `matcher`
- * and a `hooks` list of commands. The app's definitions are those holding a
- * command of the app's. Only those are added or taken out: every other key
- * and value parses the same after, as for Cursor.
+ * Read Gemini CLI's `settings.json` (null when there is none) for the
+ * definitions an earlier version of the app added for its status hook, which
+ * it no longer offers, since Gemini CLI is deprecated (issue 1061). Its
+ * `hooks` maps an event to a list of definitions, each with an optional
+ * `matcher` and a `hooks` list of commands; the app's are those holding a
+ * command that runs its script for the agent `gemini`. Only those are
+ * taken out: every other key
+ * and value parses the same after. A file that is not there, or cannot be
+ * read as Gemini CLI reads it, has nothing the app can tell apart as its own.
  */
-export function planGeminiSettings(text: string | null, hook: EntriesHook, scriptPath: string, agent: string): HookPlan {
-	const wanted: JsonObject = {};
-	for (const event of hook.events) wanted[event.event] = [ownGeminiDefinition(hook, scriptPath, agent, event)];
-	const entries = serialize({ hooks: wanted });
-
-	// A new file is all the app's: the text shown is the whole file.
-	if (text === null) return newFilePlan(entries);
+export function planRetiredGeminiHook(text: string | null, scriptPath: string): RetiredHookPlan {
+	const none: RetiredHookPlan = { present: [], comments: false, unsafe: false, removed: undefined };
+	if (text === null) return none;
 	const file = readHooksFile(text, () => null, geminiListProblem);
-	if ("broken" in file) return brokenPlan(file.broken, entries);
-
-	// The app's definitions, wherever they are, and whether they are exactly what it writes.
-	const isOwn = (definition: Json) => holdsOwn(definition, scriptPath);
-	const scan = scanOwn(geminiEvents(file.hooks) as [string, Json[]][], wanted, isOwn);
-	return assemblePlan(file, entries, scan, missingEvents(hook, file.hooks, isOwn), {
-		install: () => geminiInstalled(file, hook, wanted),
-		remove: () => geminiRemoved(file, scriptPath),
-	});
+	if ("broken" in file) return none;
+	const present: string[] = [];
+	for (const [event, list] of geminiEvents(file.hooks) as [string, Json[]][]) {
+		for (const definition of list) if (holdsOwn(definition, scriptPath)) present.push(`"${event}": ${JSON.stringify(definition)}`);
+	}
+	const writable = !file.comments && !file.unsafe;
+	return { present, comments: file.comments, unsafe: file.unsafe, removed: writable && present.length > 0 ? geminiRemoved(file, scriptPath) : undefined };
 }
 
 /** Plan an agent's hook from its file, by the format the registry names. */
@@ -607,8 +597,6 @@ export function planHook(text: string | null, hook: AgentHook, scriptPath: strin
 	switch (hook.format) {
 		case "cursor-hooks":
 			return planCursorHooks(text, hook, scriptPath, agent);
-		case "gemini-settings":
-			return planGeminiSettings(text, hook, scriptPath, agent);
 		case "opencode-plugin":
 			return planPlugin(text, hook);
 	}
@@ -692,4 +680,35 @@ export interface StatusHookResult {
 	message: string;
 	/** Every saved row again, as found after. */
 	hooks: StatusHookView[];
+}
+
+/**
+ * The entries an earlier version of the app added to Gemini CLI's
+ * `settings.json` for its status hook, which it no longer offers (issue
+ * 1061). Only the app's own definitions leave the main process, never the
+ * rest of the file.
+ */
+export interface RetiredHookView {
+	/** The file, with `~` for the home folder. */
+	file: string;
+	/** The app's definitions as they are in the file now, one per line. */
+	present: string[];
+	/** Why the app does not write the file, so they are taken out by hand, or null. */
+	byHand: string | null;
+	/** A hash of the file's bytes as read, which Remove checks before writing. */
+	token: string;
+}
+
+/** Take the app's retired entries out, as last shown. */
+export interface RetiredHookRequest {
+	/** `RetiredHookView.token` as shown. */
+	token: string;
+}
+
+export interface RetiredHookResult {
+	/** As `StatusHookResult.outcome`. */
+	outcome: StatusHookResult["outcome"];
+	message: string;
+	/** The entries found after, or null when none are left. */
+	retired: RetiredHookView | null;
 }

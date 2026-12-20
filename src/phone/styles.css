@@ -1438,7 +1438,7 @@ button.status {
 	color: var(--text-3);
 }
 
-/* The one-color marks are drawn in the text color, as on the desktop; Claude's and Gemini's keep their own colors. */
+/* The one-color marks are drawn in the text color, as on the desktop; Claude's keeps its own color. */
 .session .agent-icon {
 	color: var(--text);
 }

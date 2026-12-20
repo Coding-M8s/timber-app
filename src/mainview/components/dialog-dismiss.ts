@@ -91,3 +91,20 @@ function focusLost(): boolean {
 function giveFocusBack(opener: Element | null): void {
 	if (focusLost() && opener instanceof HTMLElement && opener.isConnected) opener.focus();
 }
+
+/**
+ * Show a dialog as a modal once it is drawn, and again when `key` changes,
+ * with the button that changes nothing (`cancel`) holding the keyboard
+ * first, as in every dialog that removes something. Closed when it goes.
+ */
+export function useModalOnShow(key?: unknown): { dialog: RefObject<HTMLDialogElement | null>; cancel: RefObject<HTMLButtonElement | null> } {
+	const dialog = useRef<HTMLDialogElement>(null);
+	const cancel = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		const element = dialog.current;
+		if (element && !element.open) element.showModal();
+		cancel.current?.focus();
+		return () => element?.close();
+	}, [key]);
+	return { dialog, cancel };
+}

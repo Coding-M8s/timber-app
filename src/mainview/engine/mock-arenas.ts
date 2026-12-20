@@ -62,14 +62,15 @@ interface MockArenaOptions {
 
 /**
  * What a Timber with every native tool lists, as `timber __app-arena tools`
- * printed it in Timber 0.5.2: the registry's agents, one of which (Amp) ends
+ * printed it in Timber 0.5.2, without Gemini CLI, which the app no longer
+ * offers (issue 1061): the registry's agents, one of which (Amp) ends
  * after its task, and Antigravity CLI last, with effort.
  */
 export const sampleArenaTools: ArenaToolList = {
 	state: "listed",
 	tools: [
 		...["codex", "claude", "cursor"].map(tool => ({ tool, effort: true, interactive: true })),
-		...["gemini", "grok", "opencode", "copilot", "qwen"].map(tool => ({ tool, effort: false, interactive: true })),
+		...["grok", "opencode", "copilot", "qwen"].map(tool => ({ tool, effort: false, interactive: true })),
 		{ tool: "amp", effort: false, interactive: false },
 		{ tool: "pi", effort: false, interactive: true },
 		{ tool: "antigravity", effort: true, interactive: true },

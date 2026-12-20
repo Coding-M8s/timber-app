@@ -1928,10 +1928,9 @@ sleep 5
 				expect(result.session.command).toContain(`--session-id ${conversation} 'Read the task'`);
 			});
 
-			test("an attempt of Gemini CLI, Grok Build, OpenCode, or Copilot CLI is that agent's session, for its mark", async () => {
+			test("an attempt of Grok Build, OpenCode, or Copilot CLI is that agent's session, for its mark", async () => {
 				// Each pretend agent is named as the real one, and takes the prompt as Timber passes it to that tool.
 				const prompts: Record<string, string[]> = {
-					gemini: ["--model", "gemini-3-pro", "--prompt-interactive=Read the task"],
 					grok: ["--model", "grok-5", "--", "Read the task"],
 					opencode: ["--model", "provider/model", "--prompt=Read the task"],
 					copilot: ["--model", "gpt-6", "--interactive=Read the task"],

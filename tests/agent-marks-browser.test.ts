@@ -7,8 +7,8 @@ import { AGENTS } from "../src/shared/agent-registry";
  * Each agent of the registry's mark in a real browser, over the mock engine:
  * a session of each, started from its preset, shows its mark on its chip and
  * on its worktree's row, drawn and in view, in Timber Light and Timber
- * Dark. A one-color mark is the theme's text color; Gemini's spark is its
- * gradient. Skipped where no browser is installed.
+ * Dark. A one-color mark is the theme's text color. Skipped where no
+ * browser is installed.
  */
 
 const STORE = "window.timberTestStore";
@@ -44,10 +44,6 @@ function expectMark(agent: Agent, place: string, mark: Drawn | null): string[] {
 	expect(mark, `${agent.name} on its ${place}`).not.toBeNull();
 	expect(mark!.width).toBeGreaterThan(0);
 	expect(mark!.height).toBeGreaterThan(0);
-	if (typeof agent.mark.fill !== "string") {
-		expect(mark!.gradientFound, `${agent.name}'s gradient on its ${place}`).toBe(true);
-		return [];
-	}
 	if (agent.mark.fill === "currentColor") {
 		// The theme's text color, as a worktree's name is drawn.
 		for (const fill of mark!.fills) expect(fill).toBe(mark!.text);

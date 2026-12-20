@@ -100,7 +100,7 @@ describe("two accounts of one agent", () => {
 		expect(usageSetting(CLAUDE, claude, true)).toBe(CLAUDE);
 		expect(usageSetting({ name: "Claude Personal", command: "claude-personal", agent: "claude", configFolder: " ~/.claude-personal " }, claude, false)).toEqual({ name: "Claude Personal", command: "claude", configFolder: "~/.claude-personal" });
 		expect(usageSetting({ name: "Claude wrapped", command: "claude-work", agent: "claude" }, claude, false)).toBeNull();
-		expect(usageSetting({ name: "Gemini CLI", command: "gemini" }, agentById("gemini"), true)).toBeNull();
+		expect(usageSetting({ name: "GitHub Copilot CLI", command: "copilot" }, agentById("copilot"), true)).toBeNull();
 		// Antigravity CLI has no config folder variable: a wrapper of it is never asked, folder or not.
 		expect(usageSetting({ name: "Antigravity work", command: "agy-work", agent: "antigravity", configFolder: "~/.agy-work" }, agentById("antigravity"), false)).toBeNull();
 	});

@@ -1313,17 +1313,18 @@ change them here first when they change.
   color holds the shape and the agent's initial; the tooltip names the
   agent. The agents the app knows show their makers' official marks there
   instead of letters, and on their chip: Claude Code (Claude's spark, in
-  its orange), Codex (OpenAI's mark), Cursor CLI (Cursor's cube), Gemini
-  CLI (Gemini's spark, in its gradient), Antigravity CLI (Antigravity's
-  mark), Grok Build (Grok's mark), OpenCode (OpenCode's mark, its inner
+  its orange), Codex (OpenAI's mark), Cursor CLI (Cursor's cube),
+  Antigravity CLI (Antigravity's mark), Grok Build (Grok's mark), OpenCode (OpenCode's mark, its inner
   square faint), GitHub Copilot CLI (GitHub's Copilot mark), Qwen Code
   (Qwen Code's mark), Amp (Amp's wordmark), and Pi (Pi's mark); Qwen Code
   0.28.4, Amp 0.0.1795809628-g8ae72c, and Pi 1.7.0 are the versions tested,
   with the others' in docs/architecture.md. Antigravity CLI 1.5.28 was run
-  only for its sign-in check, not in a session. Every mark but Claude's and Gemini's is drawn in
-  the theme's text color, so it reads in light and dark themes alike. Each
+  only for its sign-in check, not in a session. Every mark but Claude's is
+  drawn in the theme's text color, so it reads in light and dark themes alike. Each
   is its maker's trademark, shown only to say which agent a session runs.
-  An agent that reports nothing shows as running.
+  An agent that reports nothing shows as running. Gemini CLI is deprecated
+  and is not an agent of the app (issue 1061): a session that runs `gemini`
+  is a custom command, with letters for its mark.
 - An agent's tasks (subagents and background tasks) that still run, or
   reported an error, show as a small count beside its mark on its chip, in
   the shape and color of the most urgent one, so a task that needs you shows
@@ -2133,7 +2134,7 @@ logins. The app never reads a tracker login and never signs in.
   terminal takes the mouse, the app writes nothing: Claude Code, Codex,
   and OpenCode in full screen copy by themselves, and the app never writes
   over what they copied. Under one that takes the mouse without copying,
-  such as Gemini CLI or Copilot CLI, Shift+drag selects and copies. On
+  such as Copilot CLI, Shift+drag selects and copies. On
   macOS xterm forces a selection only with Option and an option the app
   leaves off, so nothing copies there while a program takes the mouse.
   Ctrl+Shift+C, Ctrl+C in the editor, and Cmd+C on macOS, still copy.
@@ -3363,7 +3364,7 @@ logins. The app never reads a tracker login and never signs in.
   attempts (a tool with an optional model and effort, or a saved preset, and
   how many runs), and an optional start point. The tools are the agents the
   Timber found runs natively, by their names in Settings, Agents (Codex,
-  Claude Code, Cursor CLI, and, with a Timber that lists them, Gemini CLI,
+  Claude Code, Cursor CLI, and, with a Timber that lists them,
   Grok Build, OpenCode, GitHub Copilot CLI, Qwen Code, Amp, Pi, and
   Antigravity CLI), then "Manual (no agent)", then the presets. Amp is "Amp (one turn, no
   replies)", as in Timber's own picker, since Timber lists it as not
@@ -3896,7 +3897,7 @@ logins. The app never reads a tracker login and never signs in.
   "Sign-in  Signed in, says claude auth status --json.", with the command
   that was run; "Sign-in: Signed out, says codex login status." in the error
   color; or "Sign-in  Not known." and why, such as "The app knows no command
-  of Gemini CLI that says.", "codex login status took longer than 5
+  of Grok Build that says.", "codex login status took longer than 5
   seconds.", "codex login status gave an answer the app does not know.", or,
   for a wrapper, "The app does not ask claude-work, as it is not named
   claude." A row being edited, not found, or not asked yet has none.
@@ -3921,11 +3922,10 @@ logins. The app never reads a tracker login and never signs in.
   lines (issue 350); a row being edited shows none until it is saved. An
   agent that reports through OSC 7501 says "Status  Reports working, needs
   you, and done itself." (the states it reports). An agent with a status
-  hook (Cursor CLI, Gemini CLI) says, after the label "Status hook" in
+  hook (Cursor CLI, and OpenCode 1's plugin) says, after the label "Status hook" in
   `--text-2`: "Off. Its sessions show only running or exited." with a
   quiet Turn on…; "On, in ~/.cursor/hooks.json. Reports working and done;
-  not needs you." or "On, in ~/.gemini/settings.json. Reports working,
-  needs you, and done." with Remove…; or, in the error color, "Status hook changed: <why>
+  not needs you." with Remove…; or, in the error color, "Status hook changed: <why>
   Checked against <version>. The app does not rewrite it." with Show what
   differs… and Remove…, or "Status hook broken: <why> Fix it by hand, then
   open Settings, Agents again." with no button. When the app does not write
@@ -3959,8 +3959,8 @@ logins. The app never reads a tracker login and never signs in.
   block. Its note, and the Off line after "Off.", say "Only OpenCode 1
   needs the plugin, and without it those sessions show only running or
   exited. OpenCode 2 reports its status itself and does not load it." A hook
-  the registry marks as never run (Gemini CLI's) ends its note and its On
-  line "Not yet checked by running <agent>." Remove shows the file it deletes and says
+  the registry marks as never run would end its note and its On line "Not
+  yet checked by running <agent>."; none is now. Remove shows the file it deletes and says
   "Your other plugins stay as they are."; by hand, the plugin to save
   (Close and Copy, no Done, as there is no script) or the file to delete
   (Close); what differs shows the file now and as the app writes it.
@@ -4428,6 +4428,23 @@ logins. The app never reads a tracker login and never signs in.
   where updating stands and "Check for updates". A look that failed, such
   as offline, is said there in plain text and nowhere else: no banner, no
   alert, no dialog.
+- **Old Gemini CLI entries (issue 1061):** Gemini CLI is deprecated, and the
+  app no longer offers its status hook. While entries an earlier version
+  added are still in `~/.gemini/settings.json`, a banner across the top, beside
+  the update banners, says "Gemini CLI is deprecated, and the app no longer
+  offers its status hook. The entries an earlier version added are still in
+  ~/.gemini/settings.json." with "Later" and "Remove…". Later hides it for
+  this run only, so it comes back at the next start until the entries are
+  gone. Remove… opens a dialog, "Remove the old Gemini CLI entries": "Takes
+  these entries out of ~/.gemini/settings.json. Everything else in the file
+  stays as it is, and a file left with nothing in it is deleted.", the block
+  "Entries to take out", and Cancel and Remove, in the danger style. Nothing
+  is written before Remove. For a file the app does not write (a link,
+  comments, or a value it could not write back), the dialog is "Take out the
+  old Gemini CLI entries" and says "Take these entries out of
+  ~/.gemini/settings.json yourself; everything else in it can stay.", with
+  only Close. Not shown on Windows. Antigravity CLI's files are not read or
+  changed.
 - **Uninstall:** the last group of Settings, About. The first button only shows
   what would be removed and the command; "Uninstall and quit" is the
   dangerous one, and Cancel has the focus. The saved repository list stays
@@ -5253,9 +5270,8 @@ and for an agent that needs you, blue for outgoing commits and running or
 working agents, yellow and green for file changes (green also for an agent
 that is done), red for destructive state, for errors, for a closed pull
 request, and for a crashed agent, amber for rewritten state, and purple for a
-merged pull request. The only colors not from a theme are inside two agents'
-marks, which are part of them: Claude's own orange in its spark, and the
-gradient of Gemini's spark.
+merged pull request. The only color not from a theme is inside an agent's
+mark, which is part of it: Claude's own orange in its spark.
 
 Tag colors are the one exception to color as meaning: they tell kinds of
 worktrees apart and carry no status. Each theme has five, `--tag-1` to

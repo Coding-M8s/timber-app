@@ -124,7 +124,7 @@ describe("a terminal copies only when no program would copy for itself", () => {
 		for (const tracking of ["x10", "vt200", "drag", "any"]) expect(copies(tracking, NONE)).toBe(false);
 	});
 
-	test("a program takes the mouse without copying (Gemini CLI, Copilot CLI): Shift+drag forces a selection, and copies", () => {
+	test("a program takes the mouse without copying (Copilot CLI): Shift+drag forces a selection, and copies", () => {
 		for (const tracking of ["vt200", "drag", "any"]) expect(copies(tracking, SHIFT)).toBe(true);
 	});
 

@@ -33,7 +33,7 @@ const TASK = "PRIVATE_TASK_SENTINEL: make login faster";
 /** What every Timber with arenas for apps runs, and what one with every native tool offers. */
 const OLDER = offeredArenaTools({ state: "older" });
 const EVERY = offeredArenaTools(sampleArenaTools);
-const NEW_TOOLS = ["gemini", "grok", "opencode", "copilot", "qwen", "amp", "pi"] as const;
+const NEW_TOOLS = ["grok", "opencode", "copilot", "qwen", "amp", "pi"] as const;
 
 async function startedStore(engine = createMockEngine([...sampleRepositories, sampleStatesRepository])) {
 	const clock = manualClock();
@@ -119,7 +119,6 @@ describe("arena words and rules", () => {
 			{ value: "tool:codex", label: "Codex" },
 			{ value: "tool:claude", label: "Claude Code" },
 			{ value: "tool:cursor", label: "Cursor CLI" },
-			{ value: "tool:gemini", label: "Gemini CLI" },
 			{ value: "tool:grok", label: "Grok Build" },
 			{ value: "tool:opencode", label: "OpenCode" },
 			{ value: "tool:copilot", label: "GitHub Copilot CLI" },
@@ -143,7 +142,9 @@ describe("arena words and rules", () => {
 		expect(groupAgent("preset:stub", EVERY, [{ name: "stub", tool: "wrapper" }])).toBeNull();
 		expect(groupAgent("tool:manual", EVERY, [])).toBeNull();
 		// A tool the Timber found does not run has no mark either: it is not offered.
-		expect(groupAgent("tool:gemini", OLDER, [])).toBeNull();
+		expect(groupAgent("tool:grok", OLDER, [])).toBeNull();
+		// Timber still lists gemini, but the app no longer offers it (issue 1061), so it has no mark either.
+		expect(groupAgent("tool:gemini", EVERY, [])).toBeNull();
 		// Antigravity CLI takes a model and an effort, as Codex and Claude Code do, and shows its mark; a Timber without it offers neither.
 		expect(takesModel("tool:antigravity")).toBe(true);
 		expect(takesEffort("tool:antigravity", EVERY)).toBe(true);
@@ -154,13 +155,13 @@ describe("arena words and rules", () => {
 
 	test("a group whose tool is not offered takes the first one offered, and a tool without effort drops the effort typed", () => {
 		const groups: ArenaGroupDraft[] = [
-			{ choice: "tool:gemini", model: "gemini-3-pro", effort: "high", runs: "1" },
+			{ choice: "tool:grok", model: "grok-5", effort: "high", runs: "1" },
 			{ choice: "tool:claude", model: "opus", effort: "high", runs: "1" },
 			{ choice: "tool:manual", model: "x", effort: "y", runs: "1" },
 			{ choice: "preset:stub", model: "", effort: "", runs: "1" },
 		];
 		expect(fitGroups(groups, EVERY)).toEqual([
-			{ choice: "tool:gemini", model: "gemini-3-pro", effort: "", runs: "1" },
+			{ choice: "tool:grok", model: "grok-5", effort: "", runs: "1" },
 			{ choice: "tool:claude", model: "opus", effort: "high", runs: "1" },
 			{ choice: "tool:manual", model: "", effort: "", runs: "1" },
 			{ choice: "preset:stub", model: "", effort: "", runs: "1" },
@@ -288,12 +289,13 @@ describe("the Arena mode of the New worktree dialog", () => {
 	test("offers each tool the Timber found runs, with its agent's mark, a model, and an effort only where Timber takes one", () => {
 		const older = frame();
 		for (const name of ["Codex", "Claude Code", "Cursor CLI"]) expect(older).toContain(`>${name}</option>`);
-		for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi", "Antigravity CLI"]) expect(older).not.toContain(name);
+		for (const name of ["Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi", "Antigravity CLI"]) expect(older).not.toContain(name);
 		expect(older).toContain('class="agent-icon agent-icon-codex"');
 
 		for (const tool of NEW_TOOLS) {
 			const markup = frame({ tools: EVERY, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }] });
-			for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi"]) expect(markup).toContain(`>${name}</option>`);
+			for (const name of ["Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp (one turn, no replies)", "Pi"]) expect(markup).toContain(`>${name}</option>`);
+			expect(markup).not.toContain("Gemini CLI");
 			expect(markup).toContain(`class="agent-icon agent-icon-${tool}"`);
 			expect(markup).toMatch(/<input [^>]*role="combobox"[^>]*placeholder="Tool default" value="some-model"\/>/);
 			expect(markup).toContain('<input class="field-input" disabled="" placeholder="Not for this tool" spellCheck="false" value=""/>');
@@ -391,7 +393,7 @@ describe("creating an arena from the app", () => {
 		expect(markup).toMatch(/class="workspace-title" title="arena\/demo\/codex-1"/);
 	});
 
-	test("an arena of Gemini CLI, Grok Build, OpenCode, Copilot CLI, Qwen Code, Amp, and Pi attempts, each with a model, gives each attempt's chip its agent's mark", async () => {
+	test("an arena of Grok Build, OpenCode, Copilot CLI, Qwen Code, Amp, and Pi attempts, each with a model, gives each attempt's chip its agent's mark", async () => {
 		const { store, engine } = await startedStore();
 		const result = await store.newArena({
 			repository: TIMBER, name: "agents", task: TASK, base: null,
@@ -400,7 +402,7 @@ describe("creating an arena from the app", () => {
 		});
 		await settle();
 		expect(result.outcome).toBe("created");
-		expect(engine.lastArenaTask()!.command).toContain("--tool=gemini --model=gemini/model --runs=1 --tool=grok --model=grok/model --runs=1 --tool=opencode --model=opencode/model --runs=1 --tool=copilot --model=copilot/model --runs=1 --tool=qwen --model=qwen/model --runs=1 --tool=amp --model=amp/model --runs=1 --tool=pi --model=pi/model --runs=1");
+		expect(engine.lastArenaTask()!.command).toContain("--tool=grok --model=grok/model --runs=1 --tool=opencode --model=opencode/model --runs=1 --tool=copilot --model=copilot/model --runs=1 --tool=qwen --model=qwen/model --runs=1 --tool=amp --model=amp/model --runs=1 --tool=pi --model=pi/model --runs=1");
 		const sessions = store.getState().terminals.filter(session => session.path.includes("arena-agents"));
 		expect(sessions.map(session => [session.name, session.kind, session.program])).toEqual(NEW_TOOLS.map(tool => [`${tool}-1`, "agent", tool]));
 		// Grok Build, Qwen Code, and Pi take the id of a new conversation, which Timber puts first (issue 1043).
@@ -446,7 +448,7 @@ describe("creating an arena from the app", () => {
 	test("a Timber that does not list the new tools refuses them, so none is made", async () => {
 		const { store, engine } = await startedStore();
 		engine.setArenaTools({ state: "older" });
-		const result = await store.newArena({ repository: TIMBER, name: "older", task: TASK, base: null, groups: [{ kind: "tool", tool: "gemini", model: null, effort: null, runs: 2 }] });
+		const result = await store.newArena({ repository: TIMBER, name: "older", task: TASK, base: null, groups: [{ kind: "tool", tool: "grok", model: null, effort: null, runs: 2 }] });
 		await settle();
 		expect(result).toMatchObject({ outcome: "failed", arena: null, failure: { diagnostic: expect.stringContaining("No matching agent tool. Choices: codex, claude, cursor, manual.") } });
 		expect(store.getState().terminals.filter(session => session.path.includes("arena-older"))).toEqual([]);
@@ -454,8 +456,8 @@ describe("creating an arena from the app", () => {
 
 	test("an effort for a tool Timber asks for none is refused in Timber's words, so none is made", async () => {
 		const { store } = await startedStore();
-		const result = await store.newArena({ repository: TIMBER, name: "effort", task: TASK, base: null, groups: [{ kind: "tool", tool: "gemini", model: null, effort: "high", runs: 2 }] });
-		expect(result).toMatchObject({ outcome: "failed", arena: null, failure: { diagnostic: expect.stringContaining("Gemini CLI effort is not supported in arena; use its native default.") } });
+		const result = await store.newArena({ repository: TIMBER, name: "effort", task: TASK, base: null, groups: [{ kind: "tool", tool: "grok", model: null, effort: "high", runs: 2 }] });
+		expect(result).toMatchObject({ outcome: "failed", arena: null, failure: { diagnostic: expect.stringContaining("Grok Build effort is not supported in arena; use its native default.") } });
 	});
 
 	test("a repository whose Timber has no arenas for apps has no tools action either", async () => {

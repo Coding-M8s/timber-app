@@ -5,8 +5,9 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { type AgentHook, type AgentId, agentById } from "../shared/agent-registry";
 import { messageOf } from "../shared/error-message";
 import {
-	type HookDetails, type HookState, STATUS_HOOK_SCRIPT, type StatusHookRequest, type StatusHookResult, type StatusHookView,
-	hookCommand, hookKind, hookedAgent, planHook, reportedStates,
+	type HookDetails, type HookState, RETIRED_GEMINI_FILE, type RetiredHookRequest, type RetiredHookResult, type RetiredHookView,
+	STATUS_HOOK_SCRIPT, type StatusHookRequest, type StatusHookResult, type StatusHookView,
+	hookCommand, hookKind, hookedAgent, planHook, planRetiredGeminiHook, reportedStates,
 } from "../shared/status-hooks";
 
 /** An agent's file larger than this is not read: hook files are a few kilobytes. */
@@ -44,11 +45,17 @@ export interface StatusHookFilesDependencies {
  *   Written to a temporary file beside it with the same mode, then renamed
  *   over it. No backup copy is kept: the file can hold secrets.
  * - Nothing of the file but the app's entries leaves this module.
+ *
+ * The entries an earlier version added to Gemini CLI's `settings.json`,
+ * whose hook the app no longer offers (issue 1061), are found and taken out
+ * the same way, whatever the saved rows run (`retired`, `removeRetired`).
  */
 export interface StatusHookFiles {
 	list(): Promise<StatusHookView[]>;
 	install(request: StatusHookRequest): Promise<StatusHookResult>;
 	remove(request: StatusHookRequest): Promise<StatusHookResult>;
+	retired(): Promise<RetiredHookView | null>;
+	removeRetired(request: RetiredHookRequest): Promise<RetiredHookResult>;
 }
 
 /** What the agent's file is, read. */
@@ -340,9 +347,54 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 		return ["done", removedMessage(details.agentName, details.file, own, removed === null)];
 	}
 
+	/** The app's retired Gemini CLI entries, with the file as read, or null when there are none it can tell apart. */
+	async function inspectRetired(): Promise<{ view: RetiredHookView; file: FileRead; removed: string | null | undefined } | null> {
+		if (!supported) return null;
+		const path = join(home, ...RETIRED_GEMINI_FILE);
+		const file = await readAgentFile(path);
+		if (file.unreadable !== null) return null;
+		const plan = planRetiredGeminiHook(file.text, scriptPath);
+		if (plan.present.length === 0) return null;
+		const byHand = planByHand(file.byHand, plan, shown(path));
+		return { view: { file: shown(path), present: plan.present, byHand, token: file.token }, file, removed: byHand === null ? plan.removed : undefined };
+	}
+
+	async function retired(): Promise<RetiredHookView | null> {
+		return (await inspectRetired())?.view ?? null;
+	}
+
+	/** Take the retired entries out, if the file is still as shown. */
+	async function removeRetiredFound(request: RetiredHookRequest): Promise<Reply> {
+		const found = await inspectRetired();
+		if (found === null) return ["refused", "The app's Gemini CLI entries are not there. Nothing was written."];
+		const { view, file, removed } = found;
+		if (view.token !== request.token) return changedSince(view.file);
+		if (view.byHand !== null || removed === undefined) return ["refused", `${view.byHand ?? `${view.file} cannot be written.`} Nothing was written.`];
+		try {
+			return await writeRetired(file, removed, view, request.token);
+		} catch (error) {
+			return ["failed", `Could not write ${view.file}: ${messageOf(error)}.`];
+		}
+	}
+
+	/** Write the file without the retired entries, or delete it when nothing is left, if it is still as shown. */
+	async function writeRetired(file: FileRead, removed: string | null, view: RetiredHookView, token: string): Promise<Reply> {
+		if ((await readAgentFile(file.path)).token !== token) return changedSince(view.file);
+		if (removed === null) await unlink(file.path);
+		else await replace(file.path, removed, file.mode);
+		return ["done", removed === null ? `The app's Gemini CLI entries were taken out, and ${view.file}, left empty, was deleted.` : `The app's Gemini CLI entries were taken out of ${view.file}.`];
+	}
+
+	async function removeRetired(request: RetiredHookRequest): Promise<RetiredHookResult> {
+		const [outcome, message] = await removeRetiredFound(request);
+		return { outcome, message, retired: await retired() };
+	}
+
 	return {
 		list,
 		install: request => change(request, "install"),
 		remove: request => change(request, "remove"),
+		retired,
+		removeRetired,
 	};
 }

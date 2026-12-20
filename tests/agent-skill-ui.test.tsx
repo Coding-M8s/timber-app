@@ -10,7 +10,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import type { AgentSetting } from "../src/shared/agent";
 import { type AgentSkillResult, type AgentSkillTarget, type AgentSkillView, agentSkillCommand } from "../src/shared/agent-skill";
 
-const shared = (more: Partial<AgentSkillTarget> = {}): AgentSkillTarget => ({ id: "shared", agents: ["codex", "gemini"], path: "/home/you/.agents/skills/timber/SKILL.md", detected: true, state: "missing", ...more });
+const shared = (more: Partial<AgentSkillTarget> = {}): AgentSkillTarget => ({ id: "shared", agents: ["codex", "copilot"], path: "/home/you/.agents/skills/timber/SKILL.md", detected: true, state: "missing", ...more });
 const claude = (more: Partial<AgentSkillTarget> = {}): AgentSkillTarget => ({ id: "claude", agents: ["claude"], path: "/home/you/.claude/skills/timber/SKILL.md", detected: true, state: "missing", ...more });
 const status = (...targets: AgentSkillTarget[]): AgentSkillView => ({ kind: "status", status: { timberVersion: "0.5.0", targets, configFolders: targets.flatMap(target => target.configFolder === undefined ? [] : [target.configFolder]) } });
 const personal = (more: Partial<AgentSkillTarget> = {}): AgentSkillTarget => claude({ path: "/home/you/.claude-personal/skills/timber/SKILL.md", configFolder: "/home/you/.claude-personal", ...more });
@@ -27,7 +27,7 @@ describe("the Agent skill group's words", () => {
 	test("each target says how it stands, with its path, and Install runs the command shown", () => {
 		const model = describeAgentSkill(status(shared(), claude({ detected: false })))!;
 		expect(model.lines).toEqual([
-			{ id: "shared", label: "Shared folder", text: "Not installed. Read by Codex and Gemini CLI.", path: "/home/you/.agents/skills/timber/SKILL.md", tone: "hint" },
+			{ id: "shared", label: "Shared folder", text: "Not installed. Read by Codex and GitHub Copilot CLI.", path: "/home/you/.agents/skills/timber/SKILL.md", tone: "hint" },
 			{ id: "claude", label: "Claude Code", text: "Not installed. Claude Code was not found, so Install skips it.", path: "/home/you/.claude/skills/timber/SKILL.md", tone: "hint" },
 		]);
 		expect(model.buttons).toEqual([{ action: "install", label: "Install", command: "timber skills install --global" }]);
@@ -37,7 +37,7 @@ describe("the Agent skill group's words", () => {
 	test("installed shows Remove only; an edited stub warns and is left to the person", () => {
 		expect(describeAgentSkill(status(shared({ state: "current" }), claude({ state: "current" })))!.buttons).toEqual([{ action: "remove", label: "Remove", command: "timber skills remove --global" }]);
 		const edited = describeAgentSkill(status(shared({ state: "modified" }), claude({ state: "current" })))!;
-		expect(edited.lines[0]).toMatchObject({ tone: "warning", text: "Changed by hand, or not written by Timber, so Timber leaves it alone. Read by Codex and Gemini CLI." });
+		expect(edited.lines[0]).toMatchObject({ tone: "warning", text: "Changed by hand, or not written by Timber, so Timber leaves it alone. Read by Codex and GitHub Copilot CLI." });
 		expect(edited.buttons.map(button => button.label)).toEqual(["Remove"]);
 		// Timber leaves an edited stub alone without --force, so Remove alone would only fail.
 		expect(describeAgentSkill(status(shared({ state: "modified" }), claude()))!.buttons.map(button => button.label)).toEqual(["Install"]);
