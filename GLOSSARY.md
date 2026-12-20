@@ -66,6 +66,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   missed change on an unwatched or covered target restarts the watch; on a
   watched target it does not. `WatchCoverage` and `coveredWatch` in
   src/bun/covered-watch.ts.
+- **Current desktop.** The paired desktop, or the demo, that the phone page
+  talks to now, and what the phone keeps for it until it leaves: the workspace
+  read from it, the waiting order, setup waits, issues boards, and, for a saved
+  desktop, its folds, recent files, drafts, and places. Each kept thing says what
+  it does when the demo is left, when the desktop is dropped (lost for good,
+  stale, or a refused pairing), and when it is forgotten (refused, removed, or
+  Disconnect). `createCurrentDesktop` in src/phone/current-desktop.ts.
 - **Default agent.** The agent that starts when nothing picked or named one:
   the repository's agent from Settings, Agents, else the first saved agent
   whose executable was found, else none. `defaultAgent` and

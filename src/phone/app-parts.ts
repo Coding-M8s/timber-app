@@ -10,6 +10,28 @@ import type { Connection, SocketEngine } from "./socket-engine";
 
 /** What the page says when the same phone paired again in another tab. */
 export const TAKEN_OVER_REASON = "Timber is open in another tab on this phone. Come back to this tab to take over again.";
+export const USED_REASON = "This code was wrong, used, or is too old. Press New code in Settings, Phone on the desktop and scan again.";
+export const REMOVED_REASON = "This phone was removed on the desktop.";
+export const UNKNOWN_REASON = "This desktop no longer knows this phone. Press New code in Settings, Phone on the desktop and scan again.";
+export const STALE_REASON = "This page is older than Timber on your desktop. Close this tab and open the link again.";
+export const BUSY_REASON = "Timber is busy with other connections. Try again in a moment.";
+
+/** What the page says when nothing answered at the desktop's `origin`. */
+export function unreachableReason(origin: string): string {
+	const { host, protocol } = new URL(origin);
+	const where = protocol === "https:" ? "has Tailscale on" : "is on the same Wi-Fi";
+	return `Could not reach Timber at ${host}. Check that Let phones connect is on in Settings, Phone and that this phone ${where}.`;
+}
+
+/** What the page says for a connection that did not open and proves nothing about the pairing. */
+export function failureReason(result: Connection, origin: string): string {
+	if (result.state === "busy") return BUSY_REASON;
+	if (result.state === "lost" && result.replaced) return TAKEN_OVER_REASON;
+	return unreachableReason(origin);
+}
+
+/** Why the page forgets the saved desktop, for each answer of `settleStep` that makes it. */
+export const FORGET_REASONS = { removed: REMOVED_REASON, used: USED_REASON, unknown: UNKNOWN_REASON };
 
 /** Set before the one reload a stale page does, so a page that is still stale after it does not reload again. */
 const RELOADED_KEY = "timber-phone-reloaded-for";

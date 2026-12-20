@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { createPhonePairing } from "../src/bun/phone-pairing";
-import { REMOVED_REASON, USED_REASON } from "../src/phone/App";
+import { REMOVED_REASON, USED_REASON } from "../src/phone/app-parts";
 import { APP_EMPTY_NOTE, APP_LOST_REASON, BROWSER_EMPTY_NOTE, LEFT_NOTE, UNREADABLE_REASON } from "../src/phone/home-screen";
 import { browserPath, openPhonePage } from "./support/browser";
 import { EMPTY, disconnectFromSettings, onScreen, pairWith, phone, reasonShown, root, savedDesktop, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";

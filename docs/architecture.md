@@ -13711,7 +13711,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `TerminalView` keeps its own spot, since xterm's scrollback is not an
   element that scrolls. What is remembered is in
   [phone.md](phone.md#issue-911-reopen-where-you-left-off).
-- **The live page (`src/phone/App.tsx`, `src/phone/workspace-reads.ts`).**
+- **The live page (`src/phone/App.tsx`, `src/phone/workspace-reads.ts`, `src/phone/current-desktop.ts`).**
   A `terminalChanged` replaces,
   adds, or removes that session at once (`withTerminalChange`). A
   `repositoryChanged` reads that repository again with `loadRepository` and
@@ -13739,14 +13739,34 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `sampleRepositories` with no saved sessions, opens a sample Claude Code
   agent and a zsh shell in a linked worktree of timber, and returns the mock
   engine itself typed as `PhoneEngine`, so a call added to the allowlist
-  later is answered by the mock without a change here. `App.tsx` keeps it in
-  a ref beside the socket engine, and the workspace reads go to whichever
-  is there; no socket is created while it runs, a link
+  later is answered by the mock without a change here. The current desktop
+  holds it in place of the socket engine, and the workspace reads go to whichever
+  is held; no socket is created while it runs, a link
   or Pair on Confirm leaves it, and Disconnect there clears it and leaves the
   saved desktop alone. The dev server (`bun run dev:phone`, port 5174) starts
   in the demo through `__PHONE_DEMO__`, set by `vite.phone.config.ts` only
   for `serve`, and by the browser tests' page build for its demo page
   (see [screenshot tests](#screenshot-tests)).
+- **The current desktop (`src/phone/current-desktop.ts`).** Issue 1078. One
+  plain module, no React, holds the engine the page talks to: the desktop's
+  socket or the demo's mock, tagged `socket` or `demo`. It wires the same six
+  engine events (`terminalChanged`, `repositoryChanged`, `fetchChanged`,
+  `sidebarChanged`, `pullRequestsChanged`, `sleepingChanged`) to the workspace
+  reads for either, and stops them when the engine leaves, so no listener
+  checks which engine is current. It connects, settles the answer (keeps a
+  pairing, forgets on a refusal, reloads a stale page once), and follows the
+  connection into the connection log. It answers each connect with an outcome
+  (`connected`, `failed`, `refused`, `forgotten`, `stale`, or `gone` when a
+  later connect, demo, or forget came first), and `App.tsx` maps outcomes to
+  screens. What the phone keeps for a desktop registers its exits where it is
+  made, through `useKept` (`src/phone/use-kept.ts`): `ended` (setup waits),
+  `drop` (the workspace, the waiting order, the Keep notice, the issues
+  boards), `leaveDemo` (the demo's folds, recent files, and drafts), `forget`
+  (the saved folds, recent files, drafts, places, the icon's number, and
+  notifications), `pairing`, and `replaced`. The exits nest: every exit ends the
+  engine, and leaving the demo or forgetting drops first. `App.tsx` reads its
+  snapshot with `useSyncExternalStore`. Tested without a browser in
+  `tests/phone-current-desktop.test.ts`.
 
 ## First-run setup
 

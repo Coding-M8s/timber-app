@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { otherReads } from "./support/phone";
 import type { Repository } from "../src/shared/model";
-import { REMOVED_REASON, STALE_REASON, USED_REASON } from "../src/phone/App";
+import { REMOVED_REASON, STALE_REASON } from "../src/phone/app-parts";
 import { NO_AGENT_FOUND } from "../src/phone/action-plan";
 import { browserPath, openPhonePage } from "./support/browser";
 import { fingerprint, git, realTimber } from "./support/timber";
@@ -170,31 +170,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(pairing.list()).toEqual([]);
 	});
 
-	test("a link that was used already says so in a fresh browser, and leaves the first phone paired", async () => {
-		const { bridge, link } = startBridge({ handlers: EMPTY });
-		const used = link();
-		await pairWith(used);
-		await onScreen("workspace");
-		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
-		const first = phone!;
-
-		// A second phone, with no storage of the first one's, opens the same link.
-		const second = await openPhonePage(used);
-		try {
-			usePhone(second);
-			await onScreen("confirm");
-			await second.tap(".button-main");
-			await second.until(`document.querySelector("[data-screen=welcome]")`, "the Welcome screen showed");
-			expect(await reasonShown()).toBe(USED_REASON);
-			expect(await second.evaluate(`localStorage.getItem("timber-phone-desktop")`)).toBeNull();
-			expect(bridge.connectedIds().size).toBe(1);
-		} finally {
-			usePhone(first);
-			await second.close();
-		}
-	});
-
-	test("with no saved desktop it shows Welcome, and a bad link, an unreachable desktop, and a refusal each say why", async () => {
+	test("with no saved desktop it shows Welcome, and a bad link, a paste, and an unreachable desktop each say why", async () => {
 		const { origin, link } = startBridge({ handlers: EMPTY });
 		usePhone(await openPhonePage(`${origin}/`));
 		await onScreen("welcome");
@@ -224,7 +200,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone!.tap(".button-main");
 		await phone!.until(`document.querySelector(".field-error")?.textContent.startsWith("Could not reach Timber at 127.0.0.1:${gone.port}")`, "the unreachable desktop was named");
 
-		// A pasted good link goes to Confirm, and pairs.
+		// A pasted good link goes to Confirm, and pairs. How each other answer settles is in tests/phone-current-desktop.test.ts.
 		await phone!.tap(".button-second");
 		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
