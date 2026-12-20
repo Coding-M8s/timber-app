@@ -1,0 +1,72 @@
+import type { PullRequestState } from "./pull-requests";
+import type { ShownStatusKind } from "./session-status";
+
+/**
+ * The groups of the Orchestration board (issue 1090): where each worker, a
+ * worktree linked to an issue, stands. Pure, and shared, so the desktop's
+ * board, its sidebar row, and the phone (issue 1093) group workers by the
+ * same rule.
+ */
+export type WorkerGroup = "needs-you" | "merged" | "pull-request" | "working" | "idle";
+
+/** What decides a worker's group: its newest agent session's status, and its pull request's state. */
+export interface WorkerStanding {
+	/** The shown status of the worker's newest agent session, or null when it has none, as when its agent sleeps or never started. */
+	agent: ShownStatusKind | null;
+	/** The state of the worker's pull request, or null when it has none or it could not be read. */
+	pullRequest: PullRequestState | null;
+}
+
+/**
+ * The one group a worker is in. The first rule that fits decides: its agent
+ * needs you, whatever its pull request says; its pull request is merged; it
+ * has an open or draft pull request; its agent works, or runs without
+ * reporting a status; and otherwise it is idle, as when its agent is done,
+ * ended, asleep, or not started. A pull request closed without merging puts
+ * it in neither pull request group.
+ */
+export function workerGroup({ agent, pullRequest }: WorkerStanding): WorkerGroup {
+	if (agent === "needs-you") return "needs-you";
+	if (pullRequest === "merged") return "merged";
+	if (pullRequest === "open" || pullRequest === "draft") return "pull-request";
+	if (agent === "working" || agent === "unknown") return "working";
+	return "idle";
+}
+
+/** The order the board draws its groups in, top to bottom. */
+export const WORKER_GROUP_ORDER: readonly WorkerGroup[] = ["needs-you", "pull-request", "working", "idle", "merged"];
+
+/** Each group's name, as its heading on the board says it. */
+export const WORKER_GROUP_NAMES: Readonly<Record<WorkerGroup, string>> = {
+	"needs-you": "Needs you",
+	"pull-request": "Pull request open",
+	"working": "Working",
+	"idle": "Idle",
+	"merged": "Merged",
+};
+
+const SUMMARY_WORDS: Readonly<Record<WorkerGroup, (count: number) => string>> = {
+	"needs-you": count => count === 1 ? "1 needs you" : `${count} need you`,
+	"pull-request": count => count === 1 ? "1 pull request open" : `${count} pull requests open`,
+	"working": count => `${count} working`,
+	"idle": count => `${count} idle`,
+	"merged": count => `${count} merged`,
+};
+
+/** How many workers are in each group. */
+export function countWorkerGroups(groups: readonly WorkerGroup[]): Record<WorkerGroup, number> {
+	const counts: Record<WorkerGroup, number> = { "needs-you": 0, "merged": 0, "pull-request": 0, "working": 0, "idle": 0 };
+	for (const group of groups) counts[group] += 1;
+	return counts;
+}
+
+/**
+ * The board's summary line, in the board's order, leaving out a group with
+ * no workers: "1 needs you, 1 pull request open, 2 working, 1 merged".
+ * "No workers" when there are none.
+ */
+export function describeWorkerSummary(groups: readonly WorkerGroup[]): string {
+	const counts = countWorkerGroups(groups);
+	const parts = WORKER_GROUP_ORDER.flatMap(group => counts[group] === 0 ? [] : [SUMMARY_WORDS[group](counts[group])]);
+	return parts.length === 0 ? "No workers" : parts.join(", ");
+}

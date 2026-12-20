@@ -70,7 +70,7 @@ import { type TimberConfigControls, createMockTimberConfig } from "./mock-timber
 import { type IssueTrackerControls, createMockIssueTrackers } from "./mock-issue-trackers";
 import type { TimberConfigScope } from "../../shared/timber-config";
 import { type WorkflowControls, createMockWorkflows } from "./mock-workflows";
-import { type IssueControls, createMockIssues, sampleIssueLinks } from "./mock-issues";
+import { type IssueControls, browserSpikeIssue, createMockIssues, sampleIssueLinks } from "./mock-issues";
 import { type ReviewArtifactControls, createMockReviewArtifacts } from "./mock-review-artifacts";
 import { type ReviewerControls, createMockReviewers } from "./mock-reviewers";
 import { type ReviewControls, createMockReviews } from "./mock-reviews";
@@ -401,8 +401,31 @@ export function sampleParentsAmong(paths: readonly string[]): Record<string, str
 	return Object.fromEntries(Object.entries(sampleAgentWorktreeParents).filter(([child, parent]) => listed.has(child) && listed.has(parent)));
 }
 
+/**
+ * The timber sample as `bun run dev:web` lists it, with a worker in every
+ * group of the Orchestration board (issue 1090): fix/macos-portability needs
+ * you, feat/github-issue-lookup has a pull request open, spike/new-idea,
+ * linked here alone, has its agent at work, fix/sidebar-search is idle with
+ * an issue whose title could not be read, and fix/stale-fetch is merged.
+ * The two new worktrees come last, so the rows before them stay where tests
+ * of the usual sample find them.
+ */
+export const browserTimberRepository: Repository = {
+	...sampleRepositories[0]!,
+	worktrees: [
+		...sampleRepositories[0]!.worktrees.map(listed => listed.branch === "spike/new-idea" ? { ...listed, issue: browserSpikeIssue } : listed),
+		worktree("timber", "fix/sidebar-search", {
+			changes: sampleChanges(1, 0),
+			baseCounts: { kind: "counted", ahead: 2, behind: 0 },
+		}),
+		worktree("timber", "fix/stale-fetch", {
+			sync: { kind: "gone", upstream: "origin/fix/stale-fetch" },
+		}),
+	],
+};
+
 /** What `bun run dev:web` lists: every row state, agent worktrees under their session's worktree, and a repository that is unavailable. */
-export const browserSampleRepositories: Repository[] = [...sampleRepositories, sampleStatesRepository, sampleMergedRepository, sampleAgentsRepository, sampleUnavailableRepository];
+export const browserSampleRepositories: Repository[] = [browserTimberRepository, ...sampleRepositories.slice(1), sampleStatesRepository, sampleMergedRepository, sampleAgentsRepository, sampleUnavailableRepository];
 
 /**
  * A repository on the pretend disk that is not in the list yet. The mock's

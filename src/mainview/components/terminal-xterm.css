@@ -16,7 +16,7 @@
 	background-color: var(--bg-pane);
 }
 
-/* An arena tile's preview, behind its rows, the same way. */
-.arena-tile-terminal .xterm .xterm-viewport {
+/* A screen tile's preview, on an arena's dashboard or the Orchestration board, behind its rows, the same way. */
+.screen-tile-terminal .xterm .xterm-viewport {
 	background-color: var(--bg-pane);
 }

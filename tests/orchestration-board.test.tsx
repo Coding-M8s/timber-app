@@ -1,0 +1,317 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "../src/mainview/App";
+import { OrchestrationBoardView } from "../src/mainview/components/OrchestrationBoard";
+import { type OrchestrationDraft, OrchestrationSectionView } from "../src/mainview/components/settings/OrchestrationSection";
+import { titleBarNames } from "../src/mainview/components/TitleBar";
+import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { describeRowMarkers } from "../src/mainview/format";
+import { boardShown, onScreen, orchestrationShown, sessionShown, worktreeShown } from "../src/mainview/on-screen";
+import { type WorkerSources, type WorkerTile, describeWorkerChanges, needsYouCount, workersOf } from "../src/mainview/orchestration-format";
+import type { IssueEntry } from "../src/mainview/store/state";
+import { createAppStore } from "../src/mainview/store/store";
+import type { ArenaList } from "../src/shared/arenas";
+import type { IssueLink, Repository, Worktree } from "../src/shared/model";
+import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
+import type { TerminalSession } from "../src/shared/terminal";
+import { manualClock } from "./support/clock";
+
+/**
+ * The Orchestration board (issue 1090): who is a worker, what each tile
+ * says, the view, and how the store shows the board while Settings shows
+ * Orchestration.
+ */
+
+const settle = async () => {
+	for (let round = 0; round < 12; round++) await Bun.sleep(0);
+};
+const TIMBER = "/work/timber";
+
+const linked = (key: string): IssueLink => ({ kind: "linked", tracker: "github", key, url: `https://github.com/example/timber/issues/${key}` });
+const worktree = (path: string, fields: Partial<Worktree> = {}): Worktree => ({
+	id: `id:${path}`, path, canonicalPath: path, branch: path.split("/").at(-1)!, head: null, primary: false, detached: false, locked: false, prunable: false, pathExists: true,
+	changes: { kind: "known", modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null, ...fields,
+});
+const session = (id: string, path: string, fields: Partial<TerminalSession> = {}): TerminalSession => ({
+	id, repository: TIMBER, worktree: `id:${path}`, path, name: id, shell: "/bin/zsh", kind: "agent", state: { kind: "running" }, status: null, children: [], ...fields,
+} as TerminalSession);
+const pull = (number: number, fields: Partial<PullRequest> = {}): PullRequest => ({
+	number, url: `https://github.com/example/timber/pull/${number}`, title: "", state: "open", baseBranch: "main",
+	checks: { summary: "failing", passing: 1, failing: 1, pending: 0, runs: [] }, review: "changes-requested", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: true, ...fields,
+});
+const pulls = (entries: Record<string, PullRequest>, host: "github" | "bitbucket" = "github"): PullRequestList => ({
+	ok: true, host,
+	worktrees: Object.entries(entries).map(([path, pullRequest]) => ({ path, branch: path.split("/").at(-1)!, outcome: "found" as const, pullRequest })),
+});
+const found = (key: string, title: string): IssueEntry => ({
+	tracker: "github", key,
+	lookup: { ok: true, outcome: "found", issue: { tracker: "github", key, url: `https://github.com/example/timber/issues/${key}`, title, status: { name: "Open", category: "open" }, assignee: null } },
+});
+
+function sources(fields: Partial<WorkerSources> & { sessions?: TerminalSession[] } = {}): WorkerSources {
+	const { sessions = [], ...rest } = fields;
+	return { arenas: undefined, pullRequests: undefined, issues: {}, sessionsOf: listed => sessions.filter(candidate => candidate.path === listed.path), asleep: () => false, seen: {}, ...rest };
+}
+const repositoryOf = (worktrees: Worktree[]) => ({ worktrees, remotes: ["origin"] });
+
+describe("who is a worker", () => {
+	test("a worktree linked to an issue, the primary checkout too, and no other", () => {
+		const workers = workersOf(repositoryOf([
+			worktree("/w/main", { primary: true, issue: linked("1") }),
+			worktree("/w/linked", { issue: linked("2") }),
+			worktree("/w/plain", { issue: { kind: "none" } }),
+			worktree("/w/old", { issue: null }),
+			worktree("/w/broken", { issue: { kind: "invalid", reason: "malformed" } }),
+		]), sources());
+		expect(workers.map(worker => worker.worktree.path)).toEqual(["/w/main", "/w/linked"]);
+	});
+
+	test("an arena's attempt is never a worker, even when linked to an issue", () => {
+		const arenas = {
+			state: "listed",
+			arenas: [{
+				name: "demo", outcome: "read", base: { ref: "refs/heads/main", commit: "abc" }, createdAt: null, ticket: null, active: false, winner: null,
+				attempts: [{ label: "codex-1", tool: "codex", preset: "codex", model: null, effort: null, branch: "arena/demo/codex-1", path: "/w/codex-1", state: "launched", stage: "launched", git: "ok", archive: null }],
+			}],
+		} as ArenaList;
+		const workers = workersOf(repositoryOf([worktree("/w/codex-1", { issue: linked("3") }), worktree("/w/linked", { issue: linked("4") })]), sources({ arenas }));
+		expect(workers.map(worker => worker.worktree.path)).toEqual(["/w/linked"]);
+	});
+});
+
+describe("a worker's tile in words", () => {
+	test("its issue's key and title, or the key alone when the title was not read or answers for another link", () => {
+		const issues: Record<string, IssueEntry> = {
+			"id:/w/a": found("1", "Fix the thing"),
+			"id:/w/b": { tracker: "github", key: "2", lookup: { ok: true, outcome: "failed", reason: "offline", diagnostic: "offline" } },
+			"id:/w/c": found("9", "Another issue"),
+		};
+		const workers = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") }), worktree("/w/b", { issue: linked("2") }), worktree("/w/c", { issue: linked("3") })]), sources({ issues }));
+		expect(workers.map(worker => [worker.key, worker.title])).toEqual([["#1", "Fix the thing"], ["#2", null], ["#3", null]]);
+	});
+
+	test("the agent's state in the arena dashboard's words, its name, and the worktree's name", () => {
+		const workers = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") }), worktree("/w/b", { issue: linked("2") }), worktree("/w/c", { issue: linked("3") })]), sources({
+			sessions: [session("s1", "/w/a", { program: "codex", status: { state: "blocked", kind: "permission" } as TerminalSession["status"] })],
+			asleep: listed => listed.path === "/w/b",
+		}));
+		expect(workers.map(worker => [worker.words, worker.agent, worker.name, worker.group])).toEqual([
+			["Needs you: approval", "Codex", "a", "needs-you"],
+			["Asleep", null, "b", "idle"],
+			["Not started", null, "c", "idle"],
+		]);
+		expect(workers[2]!.note).toBe("No agent runs in this worktree.");
+	});
+
+	test("a subagent that needs you puts the worker in Needs you, as the sidebar counts it", () => {
+		const children = [{ id: "review", path: ["review"], title: "review", state: "blocked", kind: "permission", message: null, progress: null }] as unknown as TerminalSession["children"];
+		const [worker] = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") })]), sources({
+			sessions: [session("s1", "/w/a", { status: { state: "working" } as TerminalSession["status"], children })],
+		}));
+		expect(worker!.group).toBe("needs-you");
+	});
+
+	test("its changes in the sidebar's words: commits ahead of its base, then modified and untracked files", () => {
+		const ahead = worktree("/w/a", { base: { kind: "assigned", ref: "refs/remotes/origin/main" }, baseCounts: { kind: "counted", ahead: 4, behind: 1 }, changes: { kind: "known", modified: ["x", "y"], untracked: ["z"] } });
+		expect(describeWorkerChanges(ahead, ["origin"])).toEqual(["4\u00a0ahead, 1\u00a0behind\u00a0base", "2 modified, 1 untracked"]);
+		expect(describeWorkerChanges(worktree("/w/b"))).toEqual(["Clean"]);
+	});
+
+	test("its pull request's number, checks, and review match the sidebar row's flags, on GitHub and on Bitbucket", () => {
+		for (const host of ["github", "bitbucket"] as const) {
+			const listed = worktree("/w/a", { issue: linked("1") });
+			const list = pulls({ "/w/a": pull(38, { review: "review-required" }) }, host);
+			const [worker] = workersOf(repositoryOf([listed]), sources({ pullRequests: list }));
+			const row = describeRowMarkers(listed, list.ok ? list.worktrees[0]! : null, null, host).filter(marker => marker.place === "pull-request");
+			expect(worker!.pull?.flags).toEqual(row.map(marker => marker.text));
+			expect(worker!.pull?.flags).toEqual(["#38", "checks fail", "review required"]);
+			expect(worker!.pull?.sentence).toContain(host === "bitbucket" ? "waits for its reviewers" : "needs an approving review");
+		}
+	});
+
+	test("a closed pull request is in neither pull request group, and a draft is open", () => {
+		const workers = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") }), worktree("/w/b", { issue: linked("2") }), worktree("/w/c", { issue: linked("3") })]), sources({
+			pullRequests: pulls({ "/w/a": pull(1, { state: "closed" }), "/w/b": pull(2, { state: "draft" }), "/w/c": pull(3, { state: "merged" }) }),
+		}));
+		expect(workers.map(worker => [worker.group, worker.pull?.open])).toEqual([["idle", false], ["pull-request", true], ["merged", false]]);
+	});
+
+	test("a repository whose pull requests could not be read still groups its workers by their agents", () => {
+		const workers = workersOf(repositoryOf([worktree("/w/a", { issue: linked("1") })]), sources({
+			pullRequests: { ok: false, reason: "offline", message: "offline" } as unknown as PullRequestList,
+			sessions: [session("s1", "/w/a", { status: { state: "working" } as TerminalSession["status"] })],
+		}));
+		expect(workers.map(worker => [worker.group, worker.pull])).toEqual([["working", null]]);
+	});
+
+	test("the row's count is the number of workers in Needs you", () => {
+		expect(needsYouCount([{ group: "needs-you" }, { group: "merged" }, { group: "needs-you" }])).toBe(2);
+		expect(needsYouCount([])).toBe(0);
+	});
+});
+
+describe("the board's view", () => {
+	const tile = (fields: Partial<WorkerTile>): WorkerTile => ({
+		worktree: worktree("/w/a"), key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, name: "a",
+		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
+	});
+	const view = (workers: WorkerTile[]) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+
+	test("with no workers, says so and names Start work on the Issues board", () => {
+		const markup = view([]);
+		expect(markup).toContain("No workers yet");
+		expect(markup).toContain("Use Start work on an issue on the Issues board to start one.");
+		expect(markup).toContain("No workers</p>");
+	});
+
+	test("draws the groups in order with their counts, leaves out empty ones, and a merged worker on one line", () => {
+		const open = { number: 38, url: "https://github.com/example/timber/pull/38", open: true, flags: ["#38", "checks fail"], sentence: "Checks fail." };
+		const merged = { number: 57, url: "https://github.com/example/timber/pull/57", open: false, flags: ["#57 merged"], sentence: "Merged." };
+		const markup = view([
+			tile({ worktree: worktree("/w/m"), group: "merged", key: "#5", title: "Old", pull: merged }),
+			tile({ worktree: worktree("/w/n"), group: "needs-you", words: "Needs you", pull: open, name: "n" }),
+		]);
+		expect([...markup.matchAll(/<h3[^>]*>([^<]*)<span class="orchestration-group-count">(\d+)/g)].map(match => `${match[1]} ${match[2]}`)).toEqual(["Needs you 1", "Merged 1"]);
+		expect(markup).toContain('<article class="screen-tile highlighted"');
+		expect(markup).toContain("#38 · checks fail");
+		expect(markup).toContain('aria-label="Open pull request #38"');
+		expect(markup).toContain(">Open pull request</button>");
+		expect(markup).toContain('aria-label="Open n"');
+		expect(markup).toContain(">Open pull request #57</button>");
+		expect(markup).toContain("1 needs you, 1 merged");
+	});
+});
+
+describe("Settings, Orchestration", () => {
+	const below = { shown: false, place: "below" } as const;
+	const section = (draft: OrchestrationDraft, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={draft} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} />);
+
+	test("has one group with the switch, where the row sits, their hints, and what turning it off does not do", () => {
+		const markup = section(below);
+		expect(markup.match(/role="switch"/g)).toHaveLength(1);
+		expect(markup.match(/type="radio"/g)).toHaveLength(2);
+		expect(markup).toContain("Orchestration board");
+		expect(markup).toContain("Show Orchestration");
+		expect(markup).toContain("Adds an Orchestration row next to Issues in each repository.");
+		expect(markup).toContain(">Under Issues<");
+		expect(markup).toContain(">Beside Issues<");
+		expect(markup).toContain("it stops no agent and removes no worktree.");
+	});
+
+	test("where the row sits is off while the switch is off", () => {
+		expect(section(below)).toMatch(/<fieldset[^>]*disabled/);
+		expect(section({ shown: true, place: "below" })).not.toMatch(/<fieldset[^>]*disabled/);
+	});
+
+	test("Save waits for a change from what is saved, of either choice", () => {
+		expect(section(below)).toContain('aria-disabled="true"');
+		expect(section({ shown: true, place: "below" })).toContain('aria-disabled="false"');
+		expect(section({ shown: false, place: "beside" })).toContain('aria-disabled="false"');
+	});
+});
+
+describe("showing the Orchestration board", () => {
+	async function started(shown = true) {
+		const engine = createMockEngine(sampleRepositories);
+		const store = createAppStore(engine, manualClock().schedule);
+		store.start();
+		await settle();
+		if (shown) await store.savePreferences({ showOrchestration: true });
+		return { store, engine };
+	}
+	const sampleWorktree = (branch: string) => (sampleRepositories[0] as Repository).worktrees.find(candidate => candidate.branch === branch)!;
+
+	test("off at first: no row in the sidebar, and opening the board does nothing", async () => {
+		const { store } = await started(false);
+		expect(renderToStaticMarkup(<App store={store} />)).not.toContain("orchestration-row");
+		store.openOrchestration(TIMBER);
+		expect(orchestrationShown(onScreen(store.getState()))).toBeNull();
+	});
+
+	test("the row sits under Issues at first, and beside it, on one line, once Settings places it there", async () => {
+		const { store } = await started();
+		let markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).not.toContain("board-rows");
+		expect(markup).toMatch(/<li><button[^>]*class="row issues-row[^"]*"[\s\S]*?<\/li><li><button[^>]*class="row orchestration-row/);
+		await store.savePreferences({ orchestrationPlace: "beside" });
+		markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup.match(/<li class="board-rows"><button[^>]*class="row issues-row[^"]*"[\s\S]*?<\/button><button[^>]*class="row orchestration-row/g)).toHaveLength(sampleRepositories.length);
+		await store.savePreferences({ showOrchestration: false });
+		markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).not.toContain("board-rows");
+		expect(markup).not.toContain("orchestration-row");
+	});
+
+	test("the row opens the board in place of the selected worktree, and the title names it", async () => {
+		const { store } = await started();
+		const selected = store.getState().selection;
+		let markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup.match(/class="row orchestration-row"/g)).toHaveLength(sampleRepositories.length);
+		store.openOrchestration(TIMBER);
+		const state = store.getState();
+		expect(onScreen(state)).toEqual({ kind: "orchestration", repository: TIMBER });
+		expect(state.selection).toEqual(selected);
+		expect(sessionShown(onScreen(state))).toBeNull();
+		expect(titleBarNames(state).branch).toBe("Orchestration");
+		markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).toMatch(/class="row orchestration-row selected" aria-current="true"/);
+		expect(markup).toContain('aria-label="Orchestration of timber"');
+		expect(markup).toContain("#41 Look up GitHub issues by number: Not started");
+	});
+
+	test("a worker moves to Needs you when its agent asks, with no reload, whatever its pull request says, and the row counts it", async () => {
+		const { store, engine } = await started();
+		store.openOrchestration(TIMBER);
+		const lookup = sampleWorktree("feat/github-issue-lookup");
+		await store.openTerminal({ repository: TIMBER, worktree: lookup.path, cols: 80, rows: 24, agent: "Claude Code" });
+		await settle();
+		const agent = store.getState().terminals.find(candidate => candidate.path === lookup.path)!;
+		let markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).not.toContain("orchestration-row-count");
+		engine.agentStatus(agent.id, "state=blocked:kind=permission");
+		await settle();
+		markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).toContain("1 needs you");
+		expect(markup).toMatch(/class="orchestration-row-count"[^>]*>1</);
+		expect(markup).toContain("#41 Look up GitHub issues by number: Needs you: approval");
+	});
+
+	test("a worker moves between groups when its pull request changes, with no reload", async () => {
+		const { store, engine } = await started();
+		const lookup = sampleWorktree("feat/github-issue-lookup");
+		const groupOf = () => renderToStaticMarkup(<App store={store} />).includes('Pull request open<span class="orchestration-group-count">2');
+		store.openOrchestration(TIMBER);
+		engine.announcePullRequestsChange(TIMBER);
+		await settle();
+		expect(groupOf()).toBe(true);
+		engine.setPullRequests(TIMBER, { ok: true, host: "github", worktrees: [{ path: lookup.path, branch: lookup.branch!, outcome: "found", pullRequest: pull(42, { state: "merged" }) }] });
+		engine.announcePullRequestsChange(TIMBER);
+		await settle();
+		const markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).toContain(">Open pull request #42</button>");
+		expect(markup).toContain('Merged<span class="orchestration-group-count">1');
+		expect(markup).not.toContain("Pull request open<span");
+	});
+
+	test("turning Orchestration off shows the selected worktree again and hides the row; on again brings the row back", async () => {
+		const { store } = await started();
+		store.openOrchestration(TIMBER);
+		await store.savePreferences({ showOrchestration: false });
+		expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
+		expect(renderToStaticMarkup(<App store={store} />)).not.toContain("orchestration-row");
+		await store.savePreferences({ showOrchestration: true });
+		expect(renderToStaticMarkup(<App store={store} />)).toContain("orchestration-row");
+	});
+
+	test("choosing a worktree or the issues board puts the board away", async () => {
+		const { store } = await started();
+		store.openOrchestration(TIMBER);
+		store.select(store.getState().selection!.worktree);
+		expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
+		store.openOrchestration(TIMBER);
+		store.openBoard(TIMBER);
+		expect(boardShown(onScreen(store.getState()))).toBe(TIMBER);
+		store.openOrchestration("/work/not-listed");
+		expect(boardShown(onScreen(store.getState()))).toBe(TIMBER);
+	});
+});

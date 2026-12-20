@@ -660,7 +660,7 @@ export type DialogRequest =
 	| { kind: "new-issue"; repository: string; tracker: IssueTracker };
 
 /** The sections of the Settings dialog, in the order they are listed. */
-export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "multiplexers", "chops", "shortcuts", "phone", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
+export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
 /**
  * Rebase a worktree. `paused` opens it on a rebase already stopped on
  * conflicts, with its files, worktree name, and note, as the Send dialog and
@@ -698,9 +698,10 @@ export type SettingsFocusGroup = "tracking" | "bitbucket" | "agent" | "workflows
 export const WORKSPACE_TABS = ["workspace", "pull-request", "review"] as const;
 export type WorkspaceTab = typeof WORKSPACE_TABS[number];
 
-/** What the main pane can show in place of the selected worktree: a repository's issues board, or an arena's dashboard (issue 782). */
+/** What the main pane can show in place of the selected worktree: a repository's issues board, its Orchestration board (issue 1090), or an arena's dashboard (issue 782). */
 export type MainView =
 	| { kind: "board"; repository: string }
+	| { kind: "orchestration"; repository: string }
 	| { kind: "arena"; repository: string; arena: string };
 
 /** Why the layout could not be read on start, or could not be saved. What is on screen stays as it is. */

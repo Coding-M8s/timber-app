@@ -45,6 +45,9 @@ function useBoard(repository: string): BoardView {
 }
 
 /** The board's row in the sidebar, first in each repository. It shows the sprint's name once a read found one. */
+/** What the Issues row says on hover, its sprint after it, which shows there alone when the row sits beside Orchestration's. */
+const ISSUES_ROW_TITLE = "The repository's issues: its open issues, the current sprint, those assigned to you, or yours in the sprint";
+
 export function IssuesRow({ repository }: { repository: string }) {
 	const store = useStore();
 	const state = useAppState();
@@ -57,7 +60,7 @@ export function IssuesRow({ repository }: { repository: string }) {
 			type="button"
 			className={selected ? "row issues-row selected" : "row issues-row"}
 			aria-current={selected}
-			title="The repository's issues: its open issues, the current sprint, those assigned to you, or yours in the sprint"
+			title={label === null ? ISSUES_ROW_TITLE : `${ISSUES_ROW_TITLE}. ${label}`}
 			onClick={() => store.openBoard(repository)}
 		>
 			<span className="row-line">

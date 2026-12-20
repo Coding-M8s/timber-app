@@ -193,7 +193,7 @@ describe("the dashboard's view", () => {
 		expect(markup).toContain("Worktree missing. Timber made it at /w/codex-3.");
 		expect(markup).not.toContain('aria-label="Open codex-3"');
 		// A tile with a session shows its screen; the others say why they have none.
-		expect(markup.match(/class="arena-tile-screen"/g)).toHaveLength(1);
+		expect(markup.match(/class="screen-tile-screen"/g)).toHaveLength(1);
 		expect(markup).toContain("A manual attempt has no agent. Open it to work in it yourself.");
 	});
 
@@ -251,7 +251,7 @@ describe("showing an arena's dashboard", () => {
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toMatch(/<button type="button" class="arena-head selected" aria-current="true"/);
 		expect(markup).toContain('aria-label="Arena demo"');
-		expect(markup.match(/<article class="arena-tile/g)).toHaveLength(3);
+		expect(markup.match(/<article class="screen-tile/g)).toHaveLength(3);
 		expect(markup).toContain('aria-label="manual-1: Manual"');
 		// No worktree row is the one shown.
 		expect(markup).not.toMatch(/class="row[^"]* selected"/);

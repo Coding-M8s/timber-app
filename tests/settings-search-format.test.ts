@@ -42,6 +42,11 @@ describe("the Settings search", () => {
 		expect(rows("blame line")).toEqual([found]);
 	});
 
+	test("finds the Orchestration section and its one switch (issue 1090)", () => {
+		expect(rows("show orchestration")).toEqual(["setting: Show Orchestration (Workflow › Orchestration › Orchestration board)"]);
+		expect(rows("side by side")).toEqual(["setting: Orchestration row (Workflow › Orchestration › Orchestration board)"]);
+	});
+
 	test("ignores case and needs every typed word, in any order", () => {
 		expect(rows("JIRA token")).toEqual([
 			"setting: Jira API token (Timber › Machine › Issue tracking)",

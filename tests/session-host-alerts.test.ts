@@ -191,8 +191,15 @@ describe.skipIf(process.platform === "win32")("the host's reading is the app's",
 				tracker.hook(line, null);
 				await Bun.sleep(80);
 			}
+			// The app passes on a session's records after a short wait (its flush), and lines the scan read just now may not be passed on yet: wait for the two to agree, then compare.
+			const appSide = () => {
+				const app = sessions.list().find(session => session.id === sessionId)!;
+				return { status: app.status, children: app.children };
+			};
+			const hostSide = () => ({ status: tracker.status().root, children: tracker.status().children });
+			await until(() => Bun.deepEquals(appSide(), hostSide()), 2000);
 			const app = sessions.list().find(session => session.id === sessionId)!;
-			expect({ status: app.status, children: app.children }).toEqual({ status: tracker.status().root, children: tracker.status().children });
+			expect(appSide()).toEqual(hostSide());
 			return { app, host: tracker.status() };
 		} finally {
 			sessions.killAll();

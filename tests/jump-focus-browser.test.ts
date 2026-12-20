@@ -243,7 +243,7 @@ describe.skipIf(skipped)("jumping to an arena attempt's agent from its dashboard
 		await page.press("Enter");
 		await landsIn(page, await attempt("codex-1"), "Enter on a tile's Open");
 		await dashboard();
-		const screen = `[...document.querySelectorAll(".arena-tile")].find(tile => tile.querySelector(".arena-tile-label")?.textContent === "codex-2").querySelector(".arena-tile-screen")`;
+		const screen = `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-label")?.textContent === "codex-2").querySelector(".screen-tile-screen")`;
 		await page.clickAt(await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${screen}.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`));
 		await landsIn(page, await attempt("codex-2"), "a click on a tile's screen");
 	}, 30_000);

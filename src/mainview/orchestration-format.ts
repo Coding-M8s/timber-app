@@ -1,0 +1,185 @@
+import { agentById } from "../shared/agent-registry";
+import type { ArenaList } from "../shared/arenas";
+import type { OrchestrationPlace } from "../shared/preferences";
+import type { Repository, Worktree } from "../shared/model";
+import { type PullRequestList, type PullRequestState, pullRequestOf } from "../shared/pull-requests";
+import { type ShownStatus, alertStatus, describeShownStatus } from "../shared/session-status";
+import type { TerminalSession } from "../shared/terminal";
+import { type WorkerGroup, workerGroup } from "../shared/worker-groups";
+import { newestAgent } from "./arena-dashboard-format";
+import { groupArenaRows } from "./arena-format";
+import { describeBaseCounts } from "./base-format";
+import { describeChanges, worktreeLabel } from "./format";
+import { issueKeyLabel } from "./issue-format";
+import { describePullRequestMarkers } from "./pull-request-format";
+import { type SeenStatuses, isSeen } from "./seen-status";
+import type { IssueEntry } from "./store/state";
+
+/**
+ * What the Orchestration board (issue 1090) shows of each worker, in words.
+ * Pure, so it is tested without a window. A worker is a worktree Timber
+ * lists as linked to an issue, unless it is an arena's attempt. Everything
+ * here comes from what the window already reads: the worktree list, the
+ * linked issues' titles, the pull requests, and the sessions.
+ */
+
+/** The sidebar row's name, and the board's title. */
+export const ORCHESTRATION_LABEL = "Orchestration";
+
+/** The Settings section's words (issue 1090). */
+export const ORCHESTRATION_SETTINGS_TEXT = {
+	description: "A board of each repository's workers, the worktrees linked to an issue, with every agent's live screen.",
+	group: "Orchestration board",
+	groupDescription: "Turning it off only hides the row and the board: it stops no agent and removes no worktree.",
+	label: "Show Orchestration",
+	hint: "Adds an Orchestration row next to Issues in each repository.",
+	place: "Orchestration row",
+	placeHint: "Beside Issues puts the two rows on one line, each as wide as its name. Off while Show Orchestration is off.",
+} as const;
+
+/** The choices of where the Orchestration row sits. */
+export const ORCHESTRATION_PLACE_LABELS: Readonly<Record<OrchestrationPlace, string>> = {
+	below: "Under Issues",
+	beside: "Beside Issues",
+};
+
+/** What the board says with no workers. */
+export const NO_WORKERS_TEXT = {
+	title: "No workers yet",
+	text: "A worker is a worktree linked to an issue. Use Start work on an issue on the Issues board to start one.",
+} as const;
+
+/** A worker's pull request, in the words of its worktree's row in the sidebar. */
+export interface WorkerPullRequest {
+	number: number;
+	url: string;
+	/** Whether it is open or a draft, so the tile shows its checks and review, and "Open pull request" beside Open. */
+	open: boolean;
+	/** Its number and state, then its checks and review while open, as the row's flags say them: "#38", "checks fail", "changes requested". */
+	flags: string[];
+	/** The flags' sentences, for a tooltip. */
+	sentence: string;
+}
+
+export interface WorkerTile {
+	worktree: Worktree;
+	/** The linked issue's key, as the app writes it: "#41", "TIM-88". */
+	key: string;
+	/** The issue's title, or null when it could not be read, or not yet: the key shows alone then. */
+	title: string | null;
+	/** The newest agent session, running or ended, whose screen the tile shows, or null. */
+	session: TerminalSession | null;
+	/** The status's shape and color, or null with no agent session. */
+	status: ShownStatus | null;
+	/** Whether the person has seen this Done, Error, or crash, so it shows quiet as in the sidebar. */
+	seen: boolean;
+	/** The agent's state in the arena dashboard's words: "Working", "Needs you: approval", "Asleep", "Not started". */
+	words: string;
+	/** The agent's name, or null with no agent session. */
+	agent: string | null;
+	/** The worktree's name, as the sidebar says it. */
+	name: string;
+	/** For a tile with no screen to show: why, in a sentence. */
+	note: string | null;
+	/** Its changes in the sidebar's words: commits ahead of its base, then its modified and untracked files. */
+	changes: string[];
+	/** Its pull request, or null when it has none or it could not be read. */
+	pull: WorkerPullRequest | null;
+	group: WorkerGroup;
+}
+
+/** What the workers are read from: what the store already holds. */
+export interface WorkerSources {
+	arenas: ArenaList | undefined;
+	pullRequests: PullRequestList | undefined;
+	issues: Readonly<Record<string, IssueEntry>>;
+	sessionsOf: (worktree: Worktree) => readonly TerminalSession[];
+	/** Whether an agent's chip sleeps in the worktree. */
+	asleep: (worktree: Worktree) => boolean;
+	seen: SeenStatuses;
+}
+
+/** The issue title Timber read for the worktree's link, while it still links that issue. */
+function issueTitle(worktree: Worktree, entry: IssueEntry | undefined): string | null {
+	if (worktree.issue?.kind !== "linked" || entry === undefined) return null;
+	if (entry.tracker !== worktree.issue.tracker || entry.key !== worktree.issue.key) return null;
+	const { lookup } = entry;
+	return lookup.ok && lookup.outcome === "found" && lookup.issue.title.trim() !== "" ? lookup.issue.title : null;
+}
+
+/** The worktree's pull request and its state, in the row's words: the same flags, from `describePullRequestMarkers`. Null when it has none or the list could not be read. */
+function workerPullRequest(worktree: Worktree, list: PullRequestList | undefined): { pull: WorkerPullRequest; state: PullRequestState } | null {
+	const entry = pullRequestOf(list, worktree.path);
+	if (entry?.outcome !== "found") return null;
+	const { pullRequest } = entry;
+	const markers = describePullRequestMarkers(entry, list?.ok ? list.host : undefined);
+	const open = pullRequest.state === "open" || pullRequest.state === "draft";
+	return {
+		pull: { number: pullRequest.number, url: pullRequest.url, open, flags: markers.map(marker => marker.text), sentence: markers.map(marker => marker.tooltip).join(" ") },
+		state: pullRequest.state,
+	};
+}
+
+/** The worktree's changes in the sidebar's words: "4 ahead of base", then "3 modified, 1 untracked" or "Clean". */
+export function describeWorkerChanges(worktree: Worktree, remotes?: readonly string[]): string[] {
+	const fromBase = describeBaseCounts(worktree.base, worktree.baseCounts, remotes);
+	return [...fromBase === null ? [] : [fromBase.flag], describeChanges(worktree)];
+}
+
+/** The agent's name: the registry's for an agent it knows, else the session's own. */
+function agentName(session: TerminalSession): string {
+	return session.program === undefined ? session.name : agentById(session.program).label;
+}
+
+/** The agent part of a tile: its session, status, words, and why it shows no screen. */
+function agentPart(worktree: Worktree, sources: WorkerSources): Pick<WorkerTile, "session" | "status" | "seen" | "words" | "agent" | "note"> {
+	const session = newestAgent(sources.sessionsOf(worktree));
+	if (session !== null) {
+		// As the sidebar and the title bar count it: a subagent that needs you makes the session need you.
+		const { status } = alertStatus(session);
+		return { session, status, seen: isSeen(sources.seen, session), words: describeShownStatus(status), agent: agentName(session), note: null };
+	}
+	if (sources.asleep(worktree)) {
+		return { session: null, status: null, seen: false, words: "Asleep", agent: null, note: "Its agent is asleep. Open the worktree and Start brings it back in its conversation." };
+	}
+	return { session: null, status: null, seen: false, words: "Not started", agent: null, note: "No agent runs in this worktree." };
+}
+
+/** One worker's tile. */
+export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?: readonly string[]): WorkerTile | null {
+	if (worktree.issue?.kind !== "linked") return null;
+	const agent = agentPart(worktree, sources);
+	const found = workerPullRequest(worktree, sources.pullRequests);
+	return {
+		worktree,
+		key: issueKeyLabel(worktree.issue.tracker, worktree.issue.key),
+		title: issueTitle(worktree, sources.issues[worktree.id]),
+		...agent,
+		name: worktreeLabel(worktree),
+		changes: describeWorkerChanges(worktree, remotes),
+		pull: found?.pull ?? null,
+		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null }),
+	};
+}
+
+/**
+ * The workers of one repository, in the sidebar's order: its worktrees
+ * linked to an issue, the primary checkout too, less the attempts of an
+ * arena, matched as the sidebar matches them (`groupArenaRows`).
+ */
+export function workersOf(repository: Pick<Repository, "worktrees" | "remotes">, sources: WorkerSources): WorkerTile[] {
+	return groupArenaRows(repository.worktrees, sources.arenas).plain.flatMap(worktree => workerTile(worktree, sources, repository.remotes) ?? []);
+}
+
+/** How many workers need you: the count on the Orchestration row, and the tiles in Needs you. */
+export function needsYouCount(workers: readonly Pick<WorkerTile, "group">[]): number {
+	return workers.filter(worker => worker.group === "needs-you").length;
+}
+
+/** A worker's heading: the issue's key, then its title when it was read. */
+export function describeWorkerIssue(worker: Pick<WorkerTile, "key" | "title">): string {
+	return worker.title === null ? worker.key : `${worker.key} ${worker.title}`;
+}
+
+/** The button on a merged worker's line, and beside Open on a tile with an open pull request. */
+export const openPullRequestLabel = (number: number | null) => number === null ? "Open pull request" : `Open pull request #${number}`;

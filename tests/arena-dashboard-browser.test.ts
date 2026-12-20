@@ -15,7 +15,7 @@ const ENGINE = "window.timberTestEngine";
 const REPOSITORY = "/work/timber";
 const BOARD = ".arena-dashboard";
 const sessionId = (name: string) => `${STORE}.getState().terminals.find(session => session.name === ${JSON.stringify(name)}).id`;
-const tileOf = (label: string) => `[...document.querySelectorAll(".arena-tile")].find(tile => tile.querySelector(".arena-tile-label")?.textContent === ${JSON.stringify(label)})`;
+const tileOf = (label: string) => `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-label")?.textContent === ${JSON.stringify(label)})`;
 /** The running sessions in an attempt's folder, its agent or a shell. */
 const sessionsIn = (label: string) => `${STORE}.getState().terminals.filter(session => session.path.endsWith("arena-demo-${label}") && session.state.kind === "running").length`;
 /** Marks a tile's button by its text, so it can be clicked as a selector. */
@@ -33,8 +33,8 @@ const QUESTION = `${tileOf("amp-1")}?.querySelector(".arena-tile-question")`;
  * scroll in place, as Chrome does, so a button pressed before then moves
  * away from under the pointer: Start agent on amp-1 fell below the window.
  */
-const compared = (label: string) => `(${tileOf(label)}?.querySelector(".arena-tile-changes")?.textContent ?? "").includes("Uncommitted:")`;
-const screenText = (label: string) => `[...document.querySelectorAll(".arena-tile")].find(tile => tile.querySelector(".arena-tile-label")?.textContent === ${JSON.stringify(label)})?.querySelector(".arena-tile-terminal .xterm-rows")?.textContent ?? ""`;
+const compared = (label: string) => `(${tileOf(label)}?.querySelector(".screen-tile-changes")?.textContent ?? "").includes("Uncommitted:")`;
+const screenText = (label: string) => `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-label")?.textContent === ${JSON.stringify(label)})?.querySelector(".screen-tile-terminal .xterm-rows")?.textContent ?? ""`;
 
 describe.skipIf(browserPath === null || process.platform === "win32")("an arena's dashboard in a real browser", () => {
 	let page: BrowserPage;
@@ -60,16 +60,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 
 	test("the header shows the dashboard and stays selected, with a tile for every attempt", async () => {
 		expect(await page.evaluate<string | null>(`document.querySelector(".arena-head").getAttribute("aria-current")`)).toBe("true");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".arena-tile-label")].map(label => label.textContent)`))
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".screen-tile-label")].map(label => label.textContent)`))
 			.toEqual(["codex-1", "codex-2", "codex-3", "claude-1", "claude-2", "manual-1", "amp-1"]);
-		expect(await page.evaluate<string>(`document.querySelector(".arena-tile.bucket-manual .arena-tile-note").textContent`)).toBe("A manual attempt has no agent. Open it to work in it yourself.");
+		expect(await page.evaluate<string>(`document.querySelector(".screen-tile.bucket-manual .screen-tile-note").textContent`)).toBe("A manual attempt has no agent. Open it to work in it yourself.");
 	});
 
 	test("a tile's screen draws its session live, shrunk to the tile and never past it", async () => {
 		await page.until(`(${screenText("codex-2")}).trim() !== ""`, "codex-2's screen drawn");
 		await page.evaluate(`${ENGINE}.printInto(${sessionId("codex-2")}, "\\r\\nDASHBOARD_LIVE_LINE\\r\\n")`);
 		await page.until(`(${screenText("codex-2")}).includes("DASHBOARD_LIVE_LINE")`, "the new line on codex-2's screen");
-		const fits = await page.evaluate<boolean[]>(`[...document.querySelectorAll(".arena-tile-frame")].map(frame => {
+		const fits = await page.evaluate<boolean[]>(`[...document.querySelectorAll(".screen-tile-frame")].map(frame => {
 			const outer = frame.getBoundingClientRect();
 			const screen = frame.querySelector(".xterm-screen")?.getBoundingClientRect();
 			return screen !== undefined && screen.width > 0 && screen.width <= outer.width + 0.5;
@@ -80,8 +80,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 
 	test("a tile's screen shows the pane's color behind its rows, over xterm.js's own", async () => {
 		const colors = await page.evaluate<{ screen: string; viewports: string[] }>(`({
-			screen: getComputedStyle(document.querySelector(".arena-tile-screen")).backgroundColor,
-			viewports: [...document.querySelectorAll(".arena-tile-terminal .xterm-viewport")].map(viewport => getComputedStyle(viewport).backgroundColor),
+			screen: getComputedStyle(document.querySelector(".screen-tile-screen")).backgroundColor,
+			viewports: [...document.querySelectorAll(".screen-tile-terminal .xterm-viewport")].map(viewport => getComputedStyle(viewport).backgroundColor),
 		})`);
 		expect(colors.viewports.length).toBe(6);
 		expect(new Set(colors.viewports)).toEqual(new Set([colors.screen]));
@@ -108,9 +108,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 
 	test("Start agent on a tile starts that attempt's agent and the dashboard stays", async () => {
 		await page.evaluate(`${STORE}.closeTerminal(${sessionId("codex-3")})`);
-		const tile = `[...document.querySelectorAll(".arena-tile")].find(tile => tile.querySelector(".arena-tile-label")?.textContent === "codex-3")`;
+		const tile = `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-label")?.textContent === "codex-3")`;
 		await page.until(`${tile}?.getAttribute("aria-label") === "codex-3: Not started"`, "codex-3 not started");
-		await page.evaluate(`${tile}.querySelector(".arena-tile-actions .text-button").setAttribute("data-start", "")`);
+		await page.evaluate(`${tile}.querySelector(".screen-tile-actions .text-button").setAttribute("data-start", "")`);
 		await page.click(`[data-start]`);
 		await page.until(`${tile}?.getAttribute("aria-label") === "codex-3: Running"`, "codex-3 running again");
 		await page.until(`(${screenText("codex-3")}).trim() !== ""`, "codex-3's new screen drawn");

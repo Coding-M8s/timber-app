@@ -5,6 +5,7 @@ import { SETTINGS_SECTIONS, type SettingsSection } from "../store/state";
 import { AboutSection } from "./settings/AboutSection";
 import { AgentsSection } from "./settings/AgentsSection";
 import { MultiplexersSection } from "./settings/MultiplexersSection";
+import { OrchestrationSection } from "./settings/OrchestrationSection";
 import { ChopsSection } from "./settings/ChopsSection";
 import { EditorSection } from "./settings/EditorSection";
 import { PhoneSection } from "./settings/PhoneSection";
@@ -42,6 +43,7 @@ const SECTION_VIEWS: Record<SettingsSection, ComponentType> = {
 	rendering: RenderingSection,
 	editor: EditorSection,
 	agents: AgentsSection,
+	orchestration: OrchestrationSection,
 	multiplexers: MultiplexersSection,
 	chops: ChopsSection,
 	shortcuts: ShortcutsSection,

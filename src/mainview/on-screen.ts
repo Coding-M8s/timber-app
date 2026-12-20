@@ -4,8 +4,8 @@ import { type AppState, type DiffTab, type FileView, type MainView, type Workspa
 
 /**
  * What the main pane shows right now (see "On screen" in GLOSSARY.md). A
- * repository's issues board or an arena's dashboard covers the selected
- * worktree in every tab. Otherwise the selected worktree shows: in its
+ * repository's issues board, its Orchestration board, or an arena's
+ * dashboard covers the selected worktree in every tab. Otherwise the selected worktree shows: in its
  * Workspace tab, the file or diff tab shown there, or else its chosen chip's
  * session; `worktree` when nothing more specific shows (its Pull request or
  * Review tab, or a Workspace tab whose chosen chip sleeps or that has none).
@@ -19,6 +19,7 @@ import { type AppState, type DiffTab, type FileView, type MainView, type Workspa
  */
 export type OnScreen =
 	| { kind: "board"; repository: string }
+	| { kind: "orchestration"; repository: string }
 	| { kind: "arena"; repository: string; arena: string }
 	| { kind: "session"; worktree: string; session: TerminalSession }
 	| { kind: "file"; worktree: string; view: FileView }
@@ -28,7 +29,7 @@ export type OnScreen =
 
 /** The parts of the app's state that decide what is on screen. */
 export type OnScreenState = Pick<AppState,
-	"tab" | "selection" | "main" | "repositories" | "arenas" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "shownDocs" | "files" | "diffs" | "commitDiffs">;
+	"tab" | "selection" | "main" | "repositories" | "arenas" | "terminals" | "savedChips" | "settledChips" | "shownSessions" | "shownDocs" | "files" | "diffs" | "commitDiffs" | "preferences">;
 
 /** What the main pane shows: see `OnScreen`. */
 export function onScreen(state: OnScreenState): OnScreen {
@@ -52,23 +53,31 @@ export function onScreen(state: OnScreenState): OnScreen {
 
 /**
  * The board or dashboard that covers the selected worktree, or null when
- * the worktree shows: the issues board of a repository in the list, or the
- * dashboard of an arena the sidebar still has a header for
- * (`groupArenaRows`). An arena whose attempts are gone, as after a pick
- * whose winner took the arena's name, leaves the worktree showing.
+ * the worktree shows: the issues board of a repository in the list, its
+ * Orchestration board while Settings shows Orchestration, or the dashboard
+ * of an arena the sidebar still has a header for (`groupArenaRows`). An
+ * arena whose attempts are gone, as after a pick whose winner took the
+ * arena's name, leaves the worktree showing, and so does turning
+ * Orchestration off while its board shows.
  */
-function mainShown(state: Pick<AppState, "main" | "repositories" | "arenas">): MainView | null {
+function mainShown(state: Pick<AppState, "main" | "repositories" | "arenas" | "preferences">): MainView | null {
 	const { main } = state;
 	if (main === null) return null;
 	const repository = state.repositories.find(candidate => candidate.path === main.repository);
 	if (!repository) return null;
 	if (main.kind === "board") return main;
+	if (main.kind === "orchestration") return state.preferences.showOrchestration ? main : null;
 	return groupArenaRows(repository.worktrees, state.arenas[repository.path]).arenas.some(arena => arena.name === main.arena) ? main : null;
 }
 
 /** The repository whose issues board is on screen, or null. */
 export function boardShown(on: OnScreen): string | null {
 	return on.kind === "board" ? on.repository : null;
+}
+
+/** The repository whose Orchestration board is on screen, or null. */
+export function orchestrationShown(on: OnScreen): string | null {
+	return on.kind === "orchestration" ? on.repository : null;
 }
 
 /** The selected worktree, while it shows in any of its tabs: no board or dashboard covers it. */

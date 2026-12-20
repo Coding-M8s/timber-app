@@ -19,6 +19,7 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSection, string> = {
 	rendering: "Rendering",
 	editor: "Editor",
 	agents: "Agents",
+	orchestration: "Orchestration",
 	multiplexers: "Multiplexers",
 	chops: "Chops",
 	shortcuts: "Shortcuts",
@@ -41,7 +42,7 @@ export const TIMBER_SETTINGS_SECTIONS: readonly SettingsSection[] = ["executable
  */
 export const SETTINGS_NAV_GROUPS: readonly { label: string; sections: readonly SettingsSection[] }[] = [
 	{ label: "Appearance", sections: ["layout", "tags", "theme", "terminal", "rendering"] },
-	{ label: "Workflow", sections: ["editor", "agents", "multiplexers", "chops", "shortcuts", "phone"] },
+	{ label: "Workflow", sections: ["editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone"] },
 	{ label: "Activity", sections: ["notifications", "fetch", "pull"] },
 	{ label: "Timber", sections: TIMBER_SETTINGS_SECTIONS },
 ];

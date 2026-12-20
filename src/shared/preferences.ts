@@ -53,6 +53,13 @@ export type PlanLimitsPlace = typeof PLAN_LIMITS_PLACES[number];
 export const AGENT_CHIPS_PLACES = ["after-name", "right"] as const;
 export type AgentChipsPlace = typeof AGENT_CHIPS_PLACES[number];
 
+/**
+ * Where the Orchestration row sits in each repository (issue 1090): under
+ * the Issues row, or beside it, the two sharing one line.
+ */
+export const ORCHESTRATION_PLACES = ["below", "beside"] as const;
+export type OrchestrationPlace = typeof ORCHESTRATION_PLACES[number];
+
 export interface Preferences {
 	/** Which side of the window the sidebar is on. */
 	sidebarSide: SidebarSide;
@@ -132,6 +139,15 @@ export interface Preferences {
 	 * and so is a file saved before it. Off, Git is not asked.
 	 */
 	showLineBlame: boolean;
+	/**
+	 * Whether each repository has an Orchestration row under its Issues row,
+	 * which opens the Orchestration board (issue 1090). Off by default, and so
+	 * is a file saved before it. Off, the row and the board are hidden; no
+	 * agent stops and no worktree goes.
+	 */
+	showOrchestration: boolean;
+	/** Where the Orchestration row sits: under the Issues row (the default), or beside it on one line. */
+	orchestrationPlace: OrchestrationPlace;
 	/**
 	 * The coding agents the "+" menu of a worktree's sessions starts, in menu
 	 * order. Claude Code and Codex until a list is saved; a saved empty list
@@ -430,6 +446,18 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	showLineBlame: {
 		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	showOrchestration: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	orchestrationPlace: {
+		fallback: () => "below",
+		read: value => ORCHESTRATION_PLACES.includes(value as OrchestrationPlace) ? value as OrchestrationPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

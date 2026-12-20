@@ -126,6 +126,8 @@ export const samplePullRequests: Readonly<Record<string, PullRequest>> = {
 		runs: [build("test", "passing")],
 		viewerIsAuthor: false,
 	}),
+	// Listed only by `bun run dev:web`: a merged worker on the Orchestration board (issue 1090).
+	"fix/stale-fetch": pullRequest(57, "timber", "Fetch again after a stale answer", { state: "merged", review: "approved" }),
 	// The storefront repository, after several pull requests merged (issue 162).
 	"feat/coupons": pullRequest(61, "storefront", "Apply coupons at checkout", { state: "merged", review: "approved" }),
 	"chore/ci-cache": pullRequest(62, "storefront", "Cache dependencies in CI", { state: "merged", review: "approved" }),

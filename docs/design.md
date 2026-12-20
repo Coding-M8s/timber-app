@@ -879,7 +879,8 @@ change them here first when they change.
   leaves its repository: the places are the other rows of its own list, so a
   pointer above them lands first, below them last, and over another
   repository, a group, or outside the sidebar lands at one of those two ends,
-  never in another place. The Issues row stays first, backups stay last, and
+  never in another place. The Issues row stays first, with the Orchestration
+  row under it or beside it while Settings shows it, backups stay last, and
   an arena's attempts keep to their arena and do not move. While a filter is
   typed nothing moves, the rows do not say they can, and with only one row
   there is nothing to move. The order is saved per repository by worktree
@@ -2030,6 +2031,74 @@ logins. The app never reads a tracker login and never signs in.
   columns are not the Project's, the issue's options are read when it is
   picked up.
 
+## Orchestration board
+
+A repository's workers on one screen (issue 1090): every worktree linked to
+an issue, with its agent's live screen, the ones that need you first. A
+worker is a worktree Timber lists as linked to an issue, however it was
+made (Start work, a bot, or the command line), the primary checkout too,
+unless it is an arena's attempt.
+
+- **The switch.** Settings, Orchestration, in the Workflow group after
+  Agents, has one group, "Orchestration board", with one switch, "Show
+  Orchestration", and the hint "Adds an Orchestration row next to Issues in
+  each repository." Under it, "Orchestration row" chooses where the row
+  sits: "Under Issues", the default, or "Beside Issues", off while the
+  switch is off. Both save with the section's Save. The group says that
+  turning it off only hides the row and the board: it stops no agent and
+  removes no worktree. It is off on a new install and after an update, and
+  nothing asks about it at start. The Settings search finds it.
+- **The row.** With the switch on, an "Orchestration" row sits under the
+  Issues row of each repository, with a grid of four squares. Beside Issues,
+  the two rows share one line, each as wide as its name; the Issues row's
+  sprint then shows only in its hover text, and each half is still its own
+  button that the keyboard reaches. It shows, in
+  an amber pill at its right, how many workers need you, and nothing when
+  none does. It opens the board in place of the workspace, as the Issues
+  row opens the issues board, and stays selected while the board shows; the
+  title bar says "repository / Orchestration". While a filter is typed, it
+  steps aside with the Issues row. Choosing a worktree, a session, or the
+  issues board puts the board away. Turning the switch off hides the row at
+  once and, while the board shows, shows the selected worktree again.
+- **The board.** A header with "Orchestration", the repository's name, and
+  a summary such as "1 needs you, 1 pull request open, 2 working, 1
+  merged", which leaves out a group with no workers. Under it, the groups,
+  each with its name and count, in the order Needs you, Pull request open,
+  Working, Idle, Merged; a group with no workers is not drawn. Only the
+  groups scroll, never the window. With no workers, the board says "No
+  workers yet" and "A worker is a worktree linked to an issue. Use Start
+  work on an issue on the Issues board to start one."
+- **The groups.** Each worker is in one group, the first rule that fits
+  deciding: Needs you, its newest agent session needs you (a subagent that
+  needs you counts, as in the sidebar), whatever its pull request says;
+  Merged, its pull request is merged and its worktree is still there; Pull
+  request open, its pull request is open or a draft; Working, its agent is
+  working or runs without reporting a status; Idle, every other, as when
+  its agent is done, ended, asleep, or not started. A pull request closed
+  without merging puts it in neither pull request group, and a repository
+  whose pull requests cannot be read still shows its workers in the others.
+- **A tile**, in Needs you, Pull request open, Working, and Idle, is the arena
+  dashboard's tile, one shared part: its head has the issue's key ("#41",
+  "TIM-88") and title, or the key alone when the title could not be read,
+  and the agent's state in the dashboard's words ("Working", "Needs you:
+  approval", "Running", "Asleep", "Not started"); under them, the agent's
+  name and the worktree's name. Its middle is the live, read-only screen of
+  the worker's newest agent session, drawn only while the tile is in view,
+  or why there is none ("No agent runs in this worktree."). Its foot has
+  the worktree's changes in the sidebar's words ("4 ahead, 1 behind base",
+  "6 modified, 1 untracked", "Clean") and, for an open pull request, its
+  number, checks, and review as the row's flags say them ("#38 · checks
+  fail · changes requested"), on GitHub and on Bitbucket. "Open" selects
+  the worktree and puts the keyboard in that session; a click on the
+  screen does the same. Beside it, a tile with an open pull request has
+  "Open pull request", which opens it in the browser. A tile in Needs you
+  has the amber border.
+- **Merged** is one line for each worker: its key, its title, and a button
+  "Open pull request #57". Cleaning up a merged worker stays with Done.
+- **What it reads.** Nothing new: the worktree list and its links, the
+  linked issues' titles the window already reads, the pull requests and
+  changes the sidebar already has, and the sessions.
+
 ## Workspace
 
 - **Arena dashboard (Beta, issue 782).** An arena's header in the sidebar
@@ -2042,7 +2111,7 @@ logins. The app never reads a tracker login and never signs in.
   command that counts their changes, `timber arena pick <arena> --inspect
   --json`. Under it, one tile per attempt Timber lists, in Timber's order,
   wrapping at 300 pixels and up; only the tiles scroll, never the window.
-  Each tile has:
+  Each tile, the same part as the Orchestration board's, has:
   - the attempt's label, and what it runs ("codex, gpt-5, high effort",
     "manual");
   - its agent's status, from its newest agent session, in the sidebar's

@@ -1,12 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type ArenaInspection, arenaInspectCommand, arenaLaunchCommand, arenaOf } from "../../shared/arenas";
-import { type ArenaTile, arenaTiles, describeArenaSummary, previewPlacement } from "../arena-dashboard-format";
+import { type ArenaTile, arenaTiles, describeArenaSummary } from "../arena-dashboard-format";
 import { ARENA_BETA_NOTE, BETA, describeArenaHeader, groupArenaRows, startAgainNote } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
-import type { AppStore } from "../store/store";
 import { sessionsOf, sleepsAnAgent } from "../store/state";
-import type { TerminalPreview } from "../terminal-preview";
-import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
+import { ScreenTile, SessionScreen } from "./ScreenTile";
 import { useArenaTools } from "./use-arena-tools";
 
 /** How long the dashboard waits after an attempt's files or commits change before it counts the changes again. */
@@ -68,53 +66,33 @@ export function ArenaDashboardView(props: ArenaDashboardViewProps) {
 	);
 }
 
-function tileGlyph(tile: ArenaTile) {
-	if (tile.status !== null) return <StatusGlyph status={tile.status} seen={tile.seen} />;
-	return tile.bucket === "not-started" ? <NotStartedGlyph /> : null;
-}
-
 function tileOf(props: ArenaDashboardViewProps, tile: ArenaTile) {
 	const { onOpen, screen } = props;
-	const classes = ["arena-tile", `bucket-${tile.bucket}`, tile.worktree === null ? "missing" : ""].filter(Boolean).join(" ");
-	return (
-		<article className={classes} aria-label={`${tile.label}: ${tile.words}`}>
-			<div className="arena-tile-head">
-				<span className="arena-tile-label">{tile.label}</span>
-				<span className={`arena-tile-status${tile.status ? ` status-${tile.status.kind}` : ""}${tile.seen ? " seen" : ""}`}>
-					{tileGlyph(tile)}
-					{tile.words}
-				</span>
-			</div>
-			<p className="arena-tile-tool">{tile.tool}</p>
-			{tile.session !== null && tile.worktree !== null
-				? (
-					// The Open button is the way in by keyboard and for assistive technology; a click on the screen does the same.
-					<div className="arena-tile-screen" aria-hidden="true" title={`Open ${tile.label}'s workspace`} onClick={() => onOpen(tile)}>
-						{screen?.(tile)}
-					</div>
-				)
-				: <p className="arena-tile-note">{tile.note}</p>}
-			{tileFoot(props, tile)}
-		</article>
-	);
-}
-
-/** A tile's changes and actions, and its question while it asks before starting its one-turn agent. */
-function tileFoot(props: ArenaDashboardViewProps, tile: ArenaTile) {
 	const agent = props.starting === tile.label ? tile.oneTurnAgent : null;
 	return (
-		<>
-			<div className="arena-tile-foot">
-				<span className="arena-tile-changes">{tile.changes.map(line => <span key={line}>{line}</span>)}</span>
-				{tile.worktree !== null && (
-					<span className="arena-tile-actions">
-						{tile.offersAgent && agent === null && startAgentButton(props, tile)}
-						<button type="button" className="text-button" aria-label={`Open ${tile.label}`} onClick={() => props.onOpen(tile)}>Open</button>
-					</span>
-				)}
-			</div>
-			{agent !== null && <StartQuestion {...props} tile={tile} agent={agent} />}
-		</>
+		<ScreenTile
+			label={`${tile.label}: ${tile.words}`}
+			name={tile.label}
+			words={tile.words}
+			status={tile.status}
+			seen={tile.seen}
+			notStarted={tile.bucket === "not-started"}
+			detail={tile.tool}
+			screen={tile.session !== null && tile.worktree !== null ? screen?.(tile) ?? false : null}
+			onScreenClick={() => onOpen(tile)}
+			screenTitle={`Open ${tile.label}'s workspace`}
+			note={tile.note}
+			changes={tile.changes}
+			actions={tile.worktree === null ? undefined : (
+				<>
+					{tile.offersAgent && agent === null && startAgentButton(props, tile)}
+					<button type="button" className="text-button" aria-label={`Open ${tile.label}`} onClick={() => props.onOpen(tile)}>Open</button>
+				</>
+			)}
+			after={agent !== null && <StartQuestion {...props} tile={tile} agent={agent} />}
+			highlighted={tile.bucket === "needs-you"}
+			className={[`bucket-${tile.bucket}`, tile.worktree === null ? "missing" : ""].filter(Boolean).join(" ")}
+		/>
 	);
 }
 
@@ -140,59 +118,6 @@ function StartQuestion(props: ArenaDashboardViewProps & { tile: ArenaTile; agent
 				<button type="button" className="text-button" autoFocus onClick={onCancelStart}>Cancel</button>
 				<button type="button" className="text-button" onClick={() => onConfirmStart(tile)}>{`Start ${agent}`}</button>
 			</span>
-		</div>
-	);
-}
-
-/**
- * The live screen of one session: its own read-only terminal, loaded only in
- * a window as the session terminals are, drawn at the session's size and
- * shrunk to the tile's width, with the rows down to its cursor in sight. It
- * draws only while the tile is on screen.
- */
-function SessionScreen({ store, id }: { store: AppStore; id: string }) {
-	const frame = useRef<HTMLDivElement>(null);
-	const host = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		const box = frame.current;
-		const inner = host.current;
-		if (!box || !inner) return;
-		let preview: TerminalPreview | null = null;
-		let gone = false;
-		const fit = () => {
-			const screen = inner.querySelector<HTMLElement>(".xterm-screen");
-			if (!screen || screen.offsetWidth === 0) return;
-			const { rows, cursor } = preview?.rows() ?? { rows: 1, cursor: 0 };
-			const { scale, top } = previewPlacement({ width: box.clientWidth, height: box.clientHeight }, { width: screen.offsetWidth, height: screen.offsetHeight }, rows, cursor);
-			inner.style.transform = `translate(0, ${top}px) scale(${scale})`;
-		};
-		const resized = new ResizeObserver(() => fit());
-		resized.observe(box);
-		const seen = new IntersectionObserver(entries => preview?.show(entries.some(entry => entry.isIntersecting)));
-		void import("../terminal-preview").then(module => {
-			if (gone) return;
-			let waiting = false;
-			// At most once a frame, however often the session prints.
-			preview = module.createTerminalPreview(store, id, inner, () => {
-				if (waiting) return;
-				waiting = true;
-				requestAnimationFrame(() => {
-					waiting = false;
-					if (!gone) fit();
-				});
-			});
-			seen.observe(box);
-		});
-		return () => {
-			gone = true;
-			resized.disconnect();
-			seen.disconnect();
-			preview?.dispose();
-		};
-	}, [store, id]);
-	return (
-		<div className="arena-tile-frame" ref={frame}>
-			<div className="arena-tile-terminal" ref={host} />
 		</div>
 	);
 }

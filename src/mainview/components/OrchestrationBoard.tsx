@@ -1,0 +1,184 @@
+import type { ReactNode } from "react";
+import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
+import { describeWaiting } from "../waiting";
+import {
+	NO_WORKERS_TEXT, ORCHESTRATION_LABEL, type WorkerTile,
+	describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
+} from "../orchestration-format";
+import { onScreen, orchestrationShown } from "../on-screen";
+import { useAppState, useStore } from "../store/react";
+import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
+import type { AppStore } from "../store/store";
+import { ScreenTile, SessionScreen } from "./ScreenTile";
+
+/** The workers of one repository, as the store holds them now. */
+function workersIn(state: AppState, repository: string): WorkerTile[] {
+	const listed = state.repositories.find(candidate => candidate.path === repository);
+	if (listed === undefined) return [];
+	return workersOf(listed, {
+		arenas: state.arenas[repository],
+		pullRequests: state.pullRequests[repository],
+		issues: state.issues,
+		sessionsOf: worktree => sessionsOf(state, worktree.id),
+		asleep: worktree => sleepsAnAgent(state, worktree.id),
+		seen: state.seenStatuses,
+	});
+}
+
+/**
+ * The Orchestration row in the sidebar (issue 1090), under the Issues row of
+ * each repository while Settings shows Orchestration. It says how many
+ * workers need you, and nothing when none does.
+ */
+export function OrchestrationRow({ repository }: { repository: string }) {
+	const store = useStore();
+	const state = useAppState();
+	const selected = orchestrationShown(onScreen(state)) === repository;
+	const waiting = needsYouCount(workersIn(state, repository));
+	return (
+		<button
+			type="button"
+			className={selected ? "row orchestration-row selected" : "row orchestration-row"}
+			aria-current={selected}
+			title="The repository's workers, the worktrees linked to an issue, with every agent's live screen"
+			onClick={() => store.openOrchestration(repository)}
+		>
+			<span className="row-line">
+				<svg className="orchestration-row-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
+					<rect x="1.5" y="1.5" width="4" height="4" rx="1" />
+					<rect x="7.5" y="1.5" width="4" height="4" rx="1" />
+					<rect x="1.5" y="7.5" width="4" height="4" rx="1" />
+					<rect x="7.5" y="7.5" width="4" height="4" rx="1" />
+				</svg>
+				<span className="row-name">{ORCHESTRATION_LABEL}</span>
+				{waiting > 0 && <span className="orchestration-row-count" title={describeWaiting(waiting)} aria-label={describeWaiting(waiting)}>{waiting}</span>}
+			</span>
+		</button>
+	);
+}
+
+export interface OrchestrationBoardViewProps {
+	/** The repository's name. */
+	name: string;
+	workers: readonly WorkerTile[];
+	onOpen: (worker: WorkerTile) => void;
+	onOpenPullRequest: (url: string) => void;
+	/** The live screen of a worker's session, drawn only in a window. */
+	screen?: (worker: WorkerTile) => ReactNode;
+}
+
+/** A worker's tile, in Needs you, Pull request open, Working, or Idle. */
+function workerTileOf(props: OrchestrationBoardViewProps, worker: WorkerTile) {
+	const issue = describeWorkerIssue(worker);
+	const open = worker.pull?.open ? worker.pull : null;
+	return (
+		<ScreenTile
+			label={`${issue}: ${worker.words}`}
+			name={<>{worker.key}{worker.title !== null && <span className="orchestration-title"> {worker.title}</span>}</>}
+			words={worker.words}
+			status={worker.status}
+			seen={worker.seen}
+			notStarted={worker.status === null && worker.words === "Not started"}
+			detail={[worker.agent, worker.name].filter(Boolean).join(" · ")}
+			screen={worker.session !== null ? props.screen?.(worker) ?? false : null}
+			onScreenClick={() => props.onOpen(worker)}
+			screenTitle={`Open ${worker.name}`}
+			note={worker.note}
+			changes={open === null ? worker.changes : [...worker.changes, open.flags.join(" · ")]}
+			actions={(
+				<>
+					{open !== null && <button type="button" className="text-button" title={open.sentence} aria-label={openPullRequestLabel(open.number)} onClick={() => props.onOpenPullRequest(open.url)}>{openPullRequestLabel(null)}</button>}
+					<button type="button" className="text-button" aria-label={`Open ${worker.name}`} onClick={() => props.onOpen(worker)}>Open</button>
+				</>
+			)}
+			highlighted={worker.group === "needs-you"}
+		/>
+	);
+}
+
+/** A merged worker: one line, with its issue and a way to its pull request. */
+function mergedLine(props: OrchestrationBoardViewProps, worker: WorkerTile) {
+	const { pull } = worker;
+	return (
+		<li key={worker.worktree.id} className="orchestration-merged">
+			<span className="orchestration-merged-key">{worker.key}</span>
+			{worker.title !== null && <span className="orchestration-merged-title">{worker.title}</span>}
+			{pull !== null && <button type="button" className="text-button" title={pull.sentence} onClick={() => props.onOpenPullRequest(pull.url)}>{openPullRequestLabel(pull.number)}</button>}
+		</li>
+	);
+}
+
+function groupOf(props: OrchestrationBoardViewProps, group: WorkerGroup, workers: readonly WorkerTile[]) {
+	const id = `orchestration-group-${group}`;
+	return (
+		<section key={group} className={`orchestration-group group-${group}`} aria-labelledby={id}>
+			<h3 id={id} className="orchestration-group-title">
+				{WORKER_GROUP_NAMES[group]}
+				<span className="orchestration-group-count">{workers.length}</span>
+			</h3>
+			{group === "merged"
+				? <ul className="orchestration-merged-list">{workers.map(worker => mergedLine(props, worker))}</ul>
+				: <ul className="orchestration-tiles">{workers.map(worker => <li key={worker.worktree.id}>{workerTileOf(props, worker)}</li>)}</ul>}
+		</section>
+	);
+}
+
+/**
+ * A repository's Orchestration board (issue 1090), in place of the selected
+ * worktree: a header with a summary, then every worker in its group, the ones
+ * that need you first. Only the groups scroll; the window never does. It
+ * holds no state; `OrchestrationBoard` gives it what the store has.
+ */
+export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
+	const { name, workers } = props;
+	return (
+		<main className="workspace orchestration-board" aria-label={`${ORCHESTRATION_LABEL} of ${name}`}>
+			<header className="orchestration-header">
+				<div className="orchestration-heading">
+					<h2>{ORCHESTRATION_LABEL}</h2>
+					<span className="orchestration-repository">{name}</span>
+				</div>
+				<p className="orchestration-summary" role="status">{describeWorkerSummary(workers.map(worker => worker.group))}</p>
+			</header>
+			<div className="orchestration-groups">
+				{workers.length === 0
+					? (
+						<div className="board-quiet" role="status">
+							<p className="board-quiet-title">{NO_WORKERS_TEXT.title}</p>
+							<p className="board-quiet-text">{NO_WORKERS_TEXT.text}</p>
+						</div>
+					)
+					: WORKER_GROUP_ORDER.flatMap(group => {
+						const inGroup = workers.filter(worker => worker.group === group);
+						return inGroup.length === 0 ? [] : [groupOf(props, group, inGroup)];
+					})}
+			</div>
+		</main>
+	);
+}
+
+/** Open lands in the worker's newest agent session with the keyboard in it, or in its Workspace tab when it has none. */
+function openWorker(store: AppStore, worker: WorkerTile): void {
+	if (worker.session !== null) {
+		store.revealSession(worker.session.id);
+		return;
+	}
+	store.select(worker.worktree.id);
+	store.showTab("workspace");
+}
+
+/** The Orchestration board of the repository the store shows. */
+export function OrchestrationBoard({ repository }: { repository: string }) {
+	const store = useStore();
+	const state = useAppState();
+	const listed = state.repositories.find(candidate => candidate.path === repository);
+	return (
+		<OrchestrationBoardView
+			name={listed?.name ?? repository}
+			workers={workersIn(state, repository)}
+			onOpen={worker => openWorker(store, worker)}
+			onOpenPullRequest={url => void store.openLink(url)}
+			screen={worker => worker.session && <SessionScreen key={worker.session.id} store={store} id={worker.session.id} />}
+		/>
+	);
+}

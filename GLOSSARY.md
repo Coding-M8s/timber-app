@@ -158,12 +158,21 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   webview. It never touches Git, files, or processes; it asks the `Engine`
   contract. Not the main process (`src/bun`).
 - **On screen.** What the main pane shows now: a repository's issues board,
-  an arena's dashboard, or the selected worktree in its chosen tab, and in
+  its Orchestration board, an arena's dashboard, or the selected worktree in its chosen tab, and in
   its Workspace tab the shown file tab, diff tab, or chip's session. A board
   or a dashboard covers every tab of the worktree. It is about the main pane
   only: not the side panel, the other panes of the Workspace tab, dialogs,
   or whether the window itself shows. `onScreen` in src/mainview/on-screen.ts.
   Not the chosen tab, which `state.tab` holds even while a board covers it.
+- **Orchestration board.** A repository's workers on one screen (issue 1090),
+  opened from the Orchestration row under its Issues row while Settings,
+  Orchestration shows it (off at first). Each worker is in one group: Needs
+  you, Merged, Pull request open (open or draft), Working, or Idle, the first
+  rule that fits deciding (`workerGroup` in src/shared/worker-groups.ts), and
+  drawn in the order Needs you, Pull request open, Working, Idle, Merged. A
+  tile shows the worker's newest agent session live, as an arena's dashboard
+  does. src/mainview/components/OrchestrationBoard.tsx. Not the issues board,
+  which lists a tracker's issues, linked or not.
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,
   editing files (`edit`, issue 823), adding and removing repositories
@@ -297,6 +306,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   The phone's Workflows view lists the same ones, to start one on the worktree
   shown or in a new one. src/phone/screens/WorkflowsPanel.tsx.
   Not the Workflow group of Settings, Shortcuts.
+- **Worker.** A worktree Timber lists as linked to an issue, however it was
+  made (Start work, a bot, or the command line), the primary checkout too,
+  unless it is an arena's attempt. What the Orchestration board shows.
+  `workersOf` in src/mainview/orchestration-format.ts. Not an agent: a worker
+  may have no agent session, or several.
 - **Worktree.** A Git worktree as Timber lists it (`timber ls --json`), one
   row in the sidebar; the primary checkout is one too. It is known by its
   common Git directory and its path, never by its branch or label.

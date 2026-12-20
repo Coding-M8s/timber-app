@@ -87,7 +87,7 @@ describe("the desktop's stylesheets", () => {
 		const css = cssText(join(MAINVIEW, "components/terminal-xterm.css"));
 		expect(css).not.toContain("!important");
 		expect(css).toContain("\n.terminal-host .xterm .xterm-viewport {");
-		expect(css).toContain("\n.arena-tile-terminal .xterm .xterm-viewport {");
+		expect(css).toContain("\n.screen-tile-terminal .xterm .xterm-viewport {");
 	});
 
 	test("styles.css declares the layer order first, then holds only imports, the fonts, the tokens, and the resets", () => {
