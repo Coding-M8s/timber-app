@@ -2,10 +2,11 @@ import { tmpdir } from "node:os";
 import { cappedText } from "./capped-text";
 import type { AgentSetting } from "../shared/agent";
 import type { AgentLookup } from "../shared/agent-lookup";
-import type { AgentClientUsage, AgentId } from "../shared/agent-registry";
+import type { AgentClientUsage, AgentId, AgentKeyUsage } from "../shared/agent-registry";
 import type { AgentSignIn } from "../shared/agent-sign-in";
-import { type AgentUsage, UNAVAILABLE, USAGE_FLOOR_MILLISECONDS, USAGE_MILLISECONDS, USAGE_PROTOCOLS, type UsageReading, type UsageResetOutcome, usageSetting, usageTime } from "../shared/agent-usage";
-import { type UsageRequest, cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../shared/cursor-usage";
+import { type AgentUsage, UNAVAILABLE, USAGE_FLOOR_MILLISECONDS, USAGE_MILLISECONDS, USAGE_PROTOCOLS, type UsageReading, type UsageRequest, type UsageResetOutcome, usageSetting, usageTime } from "../shared/agent-usage";
+import { cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../shared/cursor-usage";
+import { openCodeUsageRequest, readOpenCodeUsage } from "../shared/opencode-usage";
 import { type RowAgent, findRowAgent, inEmptyFolder } from "./agent-ask";
 import { agentRunEnvironment, runOnce } from "./run-agent";
 
@@ -126,7 +127,7 @@ const ANSWER_BYTES = 64 * 1024;
  * never sent on to another host.
  */
 async function requestJson(fetcher: NonNullable<UsageReaderDependencies["fetch"]>, request: UsageRequest, signal: AbortSignal): Promise<{ status: number; body: unknown }> {
-	const response = await fetcher(request.url, { method: "POST", headers: request.headers, body: request.body, redirect: "error", signal });
+	const response = await fetcher(request.url, { method: request.method, headers: request.headers, ...(request.body === null ? {} : { body: request.body }), redirect: "error", signal });
 	const text = await cappedText(response, ANSWER_BYTES);
 	if (text === null) return { status: response.status, body: null };
 	try {
@@ -150,6 +151,22 @@ async function askCursor(fetcher: NonNullable<UsageReaderDependencies["fetch"]>,
 	return answered.status >= 200 && answered.status < 300 ? readCursorUsage(answered.body) : UNAVAILABLE;
 }
 
+/**
+ * OpenCode Go's limits with the person's key (../shared/opencode-usage.ts):
+ * one request to its documented usage endpoint. Nothing of the answer but
+ * the windows is kept, and it is not logged.
+ */
+async function askOpenCode(fetcher: NonNullable<UsageReaderDependencies["fetch"]>, key: string, signal: AbortSignal): Promise<UsageReading> {
+	const answered = await requestJson(fetcher, openCodeUsageRequest(key), signal);
+	return readOpenCodeUsage(answered.status, answered.body);
+}
+
+/** How each vendor is asked with a key, by the protocol its recipe names. */
+const KEY_PROTOCOLS: Record<AgentKeyUsage["protocol"], (fetcher: NonNullable<UsageReaderDependencies["fetch"]>, key: string, signal: AbortSignal) => Promise<UsageReading>> = {
+	"cursor-dashboard": askCursor,
+	"opencode-go": askOpenCode,
+};
+
 /** What is known of one account: when it was last asked, what it said, and a question under way. */
 interface Account {
 	askedAt: number | null;
@@ -165,8 +182,8 @@ interface Account {
 
 /**
  * Asks each saved agent's own client for its plan limits, with the usage
- * recipe of the registry, or for Cursor asks Cursor with the key the person
- * saved (see docs/architecture.md, "Plan limits").
+ * recipe of the registry, or for Cursor and OpenCode asks their vendor with
+ * the key the person saved (see docs/architecture.md, "Plan limits").
  *
  * - A client asks its vendor: the app reads none of the agent's files. What
  *   the client prints can hold an account's id: it stays here, is read for
@@ -181,10 +198,11 @@ interface Account {
  *   answered (Claude Code, Codex) is stopped then; one that ends on its own
  *   (Antigravity CLI) gets no input and is waited for, and an exit code
  *   other than 0 reads unavailable.
- * - An agent read with a key (Cursor) runs nothing and gets no status
- *   command: with no key saved it reads "no-key" without a request, and with
- *   one the main process makes the two requests of ../shared/cursor-usage.ts
- *   itself, with no redirect followed, in the same time a client gets.
+ * - An agent read with a key (Cursor, OpenCode) runs nothing and gets no
+ *   status command: with no key saved it reads "no-key" without a request,
+ *   and with one the main process makes the requests of its protocol
+ *   (`KEY_PROTOCOLS`: Cursor's two, OpenCode Go's one) itself, with no
+ *   redirect followed, in the same time a client gets.
  * - At most once in 5 minutes for each account, whatever happened: an
  *   answer, a failure, a timeout, or the limits turned off and on again.
  *   Only a new key is asked at once (`keyChanged`), and Refresh asks every
@@ -261,12 +279,12 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 		});
 	}
 
-	async function probeKey(saved: string, account: Account): Promise<UsageReading> {
+	async function probeKey(recipe: AgentKeyUsage, saved: string, account: Account): Promise<UsageReading> {
 		const stop = new AbortController();
 		const own = () => stop.abort();
 		account.kill = own;
 		try {
-			return await askCursor(fetcher, saved, AbortSignal.any([stop.signal, AbortSignal.timeout(timeoutMilliseconds)]));
+			return await KEY_PROTOCOLS[recipe.protocol](fetcher, saved, AbortSignal.any([stop.signal, AbortSignal.timeout(timeoutMilliseconds)]));
 		} catch {
 			return UNAVAILABLE;
 		} finally {
@@ -289,7 +307,7 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 		if (!fresh && account.askedAt !== null && time >= account.askedAt && time - account.askedAt < USAGE_FLOOR_MILLISECONDS) return Promise.resolve();
 		account.askedAt = time;
 		const generation = account.generation;
-		const asking = recipe.source === "key" ? probeKey(saved!, account) : probeClient(entry.asked, entry.row, recipe, entry.env, account);
+		const asking = recipe.source === "key" ? probeKey(recipe, saved!, account) : probeClient(entry.asked, entry.row, recipe, entry.env, account);
 		const running: Promise<void> = asking
 			.then(reading => {
 				if (account.generation === generation && !stopped) account.reading = { ...usageTime(reading, now()), reading };

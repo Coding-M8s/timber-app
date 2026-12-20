@@ -504,6 +504,38 @@ describe("Cursor's plan limits, with a key the person gives (issue 556)", () => 
 	});
 });
 
+describe("OpenCode Go's plan limits, with a key the person pastes (issue 1062)", () => {
+	const OPENCODE: AgentSetting = { name: "OpenCode", command: "opencode" };
+	const noop = () => {};
+
+	test("Settings, Agents: an OpenCode row asks OpenCode with a key, and its field says the key is OpenCode Go's and how to show none", () => {
+		const rows = [OPENCODE];
+		const model = agentsDraftModel(agentDraftsOf(rows), rows);
+		expect(model.rows.map(row => row.limits)).toEqual([{ agent: "opencode", name: "OpenCode", source: "key" }]);
+		const located = rows.map(agent => ({ name: agent.name, command: agent.command, lookup: { state: "found" as const, path: `/usr/local/bin/${agent.command}` } }));
+		const view = renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf(rows)} saved={rows} locations={located} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} usageKeys={{ keys: { agents: [], problem: null }, onSet: async () => null }} />);
+		expect(view.match(/OpenCode API key for plan limits/g)).toHaveLength(1);
+		expect(view).toContain("OpenCode has no command that prints its plan limits");
+		expect(view).toContain("as a personal key of an account with OpenCode Go");
+		expect(view).toContain("turn off Show plan limits on its row");
+		expect(view).toContain("is sent only to OpenCode");
+	});
+
+	test("the mock engine reads no-key until a key is saved, then OpenCode Go's 5-hour, weekly, and monthly windows", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		await store.savePreferences({ agents: [OPENCODE] });
+		await settle();
+		expect(store.getState().agentUsage?.map(usage => [usage.agent, usage.reading.state])).toEqual([["opencode", "no-key"]]);
+		await store.setAgentUsageKey("opencode", "key_abc");
+		await settle();
+		const reading = store.getState().agentUsage?.[0]?.reading;
+		expect(reading?.state === "read" && reading.windows.map(window => window.label)).toEqual(["5-hour", "Weekly", "Monthly"]);
+	});
+});
+
 describe("Antigravity's plan limits, through agy usage --json (issue 740)", () => {
 	const AGY: AgentSetting = { name: "Antigravity", command: "agy" };
 

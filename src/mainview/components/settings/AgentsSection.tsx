@@ -170,7 +170,7 @@ function perRepositoryGroup(repositoryDefaults: AgentsSectionViewProps["reposito
 
 /**
  * The card that holds each key field: the first row whose agent's plan
- * limits are read with a key, such as Cursor's, by that agent.
+ * limits are read with a key, such as Cursor's or OpenCode's, by that agent.
  */
 function keyRowsOf(model: AgentsDraftModel): ReadonlyMap<AgentId, number> {
 	const rows = new Map<AgentId, number>();

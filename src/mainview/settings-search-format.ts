@@ -3,6 +3,7 @@ import { AGENT_REVIEWS_TEXT } from "./components/settings/agent-reviews-text";
 import { SIDE_PANEL_SIDE_LABEL } from "./side-panel-format";
 import { SIDE_PANEL_ORDER_LABEL } from "./rail-order";
 import { PLAN_LIMITS_COLOR_LABELS } from "./plan-limits-colors";
+import { AGENTS } from "../shared/agent-registry";
 import { wordsOf } from "../shared/issue-search";
 import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { AGENT_STATUS_LABEL, SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
@@ -92,7 +93,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...inGroup("Sessions", ["Put idle agents to sleep"]),
 		...inGroup("Writing text", ["Generate text with"]),
 		{ label: "Per repository" },
-		...inGroup("Plan limits", ["Cursor API key for plan limits"]),
+		...inGroup("Plan limits", AGENTS.flatMap(agent => agent.usage?.source === "key" ? [`${agent.label} API key for plan limits`] : [])),
 		{ label: "Agent skill" },
 		...inGroup(AGENT_REVIEWS_TEXT.title, [AGENT_REVIEWS_TEXT.timberReviews, AGENT_REVIEWS_TEXT.publish]),
 		// Timber's handoff, for the machine and then one repository, whose heading names it (issue 779).

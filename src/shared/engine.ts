@@ -569,8 +569,9 @@ export interface Engine extends EngineEventSubscriptions {
 	 * are on and that were found. Claude Code, Codex, and Antigravity CLI:
 	 * their own executable, named as the agent's own, is asked, at most once in 5 minutes, and a row
 	 * signed out is not asked; the app reads no credential file and calls no
-	 * usage service for them. Cursor: the main process asks Cursor itself
-	 * with the API key saved by `setAgentUsageKey` (./cursor-usage.ts), also
+	 * usage service for them. Cursor and OpenCode: the main process asks the
+	 * vendor itself with the API key saved by `setAgentUsageKey`
+	 * (./cursor-usage.ts, ./opencode-usage.ts), also
 	 * at most once in 5 minutes, and answers "no-key" without a request when
 	 * there is none. The last reading is answered in between. With `fresh`,
 	 * as on the readout's Refresh, every account is asked now, whatever the 5
@@ -579,7 +580,7 @@ export interface Engine extends EngineEventSubscriptions {
 	 * account's is. A reading's `readAt` is when the client says its numbers
 	 * are from, when that is earlier, and `stale` says they were 5 minutes
 	 * old or more when read (Claude Code, issue 677). Only the windows and
-	 * that time are answered, never what a client printed or Cursor sent.
+	 * that time are answered, never what a client printed or a vendor sent.
 	 * Safe to call again.
 	 */
 	agentUsage(request?: { fresh?: boolean; name?: string }): Promise<AgentUsage[]>;

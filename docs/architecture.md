@@ -11281,8 +11281,8 @@ person as signed out, as an Antigravity CLI session started there would be.
 
 `Engine.agentUsage` gives the plan limits of the saved agents whose limits
 can be read: Claude Code and Codex (issue 555) and Antigravity CLI (issue
-740) through their own clients, never around them, and Cursor with a user
-API key the person pastes in Settings (issue 556). The rule holds for every
+740) through their own clients, never around them, and Cursor (issue 556)
+and OpenCode (issue 1062) with an API key the person pastes in Settings. The rule holds for every
 agent: the app never reads an agent's credentials, from a file or the
 system keychain, and never calls a vendor's usage service with them (such as `api.anthropic.com/api/oauth/usage`
 or ChatGPT's `backend-api/wham/usage`, which other tools call with the
@@ -11302,7 +11302,8 @@ third-party client called with Antigravity's token, or such an endpoint, so
 the names are kept out of the code and its comments.
 It allows one name, the token field of Cursor's key exchange, once, in
 `src/shared/cursor-usage.ts`, and checks that no other file names Cursor's
-host.
+host, and that only `src/shared/opencode-usage.ts` names OpenCode Go's
+usage endpoint.
 
 | Agent | Run | Sent on standard input | Answer |
 | --- | --- | --- | --- |
@@ -11371,20 +11372,66 @@ An answer with neither is `unavailable`. A 401 or 403 from the exchange is
 the models of the Auto bucket, all dropped; its `spendLimitUsage` gave only
 the team's pooled use, so it shows no On-demand window.
 
+**OpenCode** (issue 1062). OpenCode 2.4.1 prints no plan limits: `opencode
+stats` shows usage statistics kept on this computer, and no other command
+gives limits. Its subscription, OpenCode Go, documents a usage endpoint
+(https://opencode.ai/docs/go/, read on 2026-12-20): `GET
+https://opencode.ai/inference/go/v1/usage` with a personal API key made in
+the OpenCode Console (`opencode.ai/console`) as a bearer token. So, as for
+Cursor, the person pastes such a key in Settings, Agents, and the main
+process makes that one request (`openCodeUsageRequest` and
+`readOpenCodeUsage` in `src/shared/opencode-usage.ts`). No OpenCode file or
+sign-in is read. A run without a key on 2026-12-20 answered 401
+`AuthError`; the 200 and 403 answers are the documentation's examples, not
+run, since no OpenCode Go key was at hand.
+
+| Answer | Read as |
+| --- | --- |
+| `usage.rolling`, `usage.weekly`, `usage.monthly`, each `percent` (0 to 100 used) and `resetsAt` (ISO) | "5-hour", "Weekly", "Monthly"; a window without a `percent` is left out, and a `resetsAt` that is not an ISO date and time is no reset time |
+| each window's `status` (`ok`, or `rate-limited` once used up) | dropped: the percent says as much |
+| 401 (no such key), or 403 whose `error.type` is `EntitlementError` (a key OpenCode Go does not cover) | `key-rejected` |
+
+Another status, a 403 of another kind (which a proxy or a block on the
+way may answer, and which says nothing of the key), or an answer with no
+window, is `unavailable`. OpenCode
+with another provider's key has no plan to show: the row's "Show plan
+limits" switch turns it off.
+
+**No meter** (issue 1062), settled from vendor documentation on 2026-12-20.
+None of these clients was installed or run for it; the versions are the
+last ones run for other work. Issue 1069 runs each and adds a recipe where
+one can be read.
+
+- **GitHub Copilot CLI** (last run as 1.0.116). GitHub documents a person's
+  premium requests on GitHub.com, and in the CLI only as a warning near the
+  limit. Its REST report of a user's premium requests
+  (`/users/{username}/settings/billing/premium_request/usage`) gives how
+  many were used, not the plan's allowance, so no percent.
+- **Qwen Code** (last run as 0.28.4). Its free Qwen OAuth tier, the only
+  plan it had, ended on 2026-04-15; otherwise it bills the person's own API
+  key, which has no plan.
+- **Amp** (last run as 0.0.1795809628). Its pricing page says `amp usage`
+  prints the credit balance, but what it prints is not documented, and it
+  was not run.
+- **Pi** (last run as 1.7.0). It has no plan of its own: it runs on the
+  person's provider keys or signs in to another vendor's plan, whose limits
+  are that vendor's.
+
 - **The key** (`src/bun/agent-keys.ts`). `agent-keys.json` beside the
   settings file, `{ "v": 1, "keys": { "cursor": "..." } }`, made with mode
   0600 (which holds on Linux and macOS only), written and synced to a
   temporary file renamed over it, as `phone.json` is, in the settings folder,
   made if missing; a file others can read is made private when read. One
-  key for each agent whose recipe reads with a key (Cursor alone); a key for
-  another is refused. A key is one line without spaces, of 4096 characters
+  key for each agent whose recipe reads with a key (Cursor and OpenCode); a
+  key for another is refused. A key is one line without spaces, of 4096 characters
   at most (`cleanAgentKey` in `src/shared/agent-usage.ts`, which the mock
   engine shares); anything else is refused and the saved key stays. A file
   this version cannot read is left as it is and no key is used; saving or
   removing a key then replaces it with a file holding only that change, and
   its message says so. `Engine.agentUsageKeys` answers which agents have a key, never a
   key; `Engine.setAgentUsageKey` saves one or removes it with null. The key
-  never goes to the window, a log, or anywhere but Cursor's host.
+  never goes to the window, a log, or anywhere but its agent's vendor:
+  Cursor's host, or OpenCode Go's usage endpoint.
 - **The shape.** `src/shared/agent-usage.ts` is pure: the window model
   (`label`, `percentUsed`, `resetsAt`, `model`, null for the plan's own),
   a reading (`read` with its windows, `not-signed-in`, `no-key` and
@@ -11398,7 +11445,9 @@ the team's pooled use, so it shows no On-demand window.
   monthly, else 5-hour, and the secondary weekly. A percent is held to 0 to
   100. Anything else is `unavailable`. Cursor's requests and readers
   (`cursorExchangeRequest`, `cursorUsageRequest`, `readCursorExchange`,
-  `readCursorUsage`) are in `src/shared/cursor-usage.ts`. Another agent
+  `readCursorUsage`) are in `src/shared/cursor-usage.ts`, and OpenCode's
+  (`openCodeUsageRequest`, `readOpenCodeUsage`) in
+  `src/shared/opencode-usage.ts`. Another agent
   adds a recipe and a protocol entry; the reader, the store, and the
   readout stay.
 - **Which rows.** As for signing in (`src/bun/agent-ask.ts`, shared with
@@ -11414,7 +11463,8 @@ the team's pooled use, so it shows no On-demand window.
   one account and one reading, under the first row's name. Cursor runs nothing, so any found row that runs it, a wrapper too, is
   its row; it has one key, so all its rows are one account, even with
   different `CURSOR_CONFIG_DIR` folders, and one reading under the first
-  row's name.
+  row's name. OpenCode, read with a key, is the same: any found row that
+  runs it is its row, and all its rows are one account.
 - **How it runs** (`src/bun/agent-usage.ts`). First the row's status command
   (`SignInReader.readOne`): signed out gives `not-signed-in` and the client
   is not run; not known still asks. Then the found executable with the
@@ -11423,12 +11473,14 @@ the team's pooled use, so it shows no On-demand window.
   folder and without the session variables. `runOnce` gained `stopWhen`:
   the input stays open, and once the answer is in what the client printed it
   is killed with its process group, which is not late. One that takes over
-  20 seconds is killed and `unavailable`. Cursor gets no status command and nothing runs: with no key
+  20 seconds is killed and `unavailable`. An agent read with a key, such as Cursor, gets no status command and nothing runs: with no key
   it reads `no-key` at once, with no request and without starting the
   5 minutes; with one, the two requests go with `redirect: "error"`, so
   neither the key nor the token follows a redirect to another host, an
   answer is read only until it passes 64 KiB, which is then not used, and both requests share the same 20
-  seconds; a failure is `unavailable`.
+  seconds; a failure is `unavailable`. OpenCode is the same, with its one
+  `GET`, which sends no body. Each keyed protocol is one entry of
+  `KEY_PROTOCOLS` in `src/bun/agent-usage.ts`.
 - **Claude Code's last numbers** (issue 677). Claude Code's usage request
   (`GET /api/oauth/usage`, made by the client, never the app) answers 429
   when many readers share one login, and Claude Code then does not ask
@@ -11470,7 +11522,7 @@ the team's pooled use, so it shows no On-demand window.
   asked. A used Codex reset asks its own account again the same way, so the
   other agents are not asked before their 5 minutes. The floor counts from
   the question, never from a reading's `readAt`. Opening the readout, the window's focus
-  back, and a save still wait the 5 minutes. One more exception: a new Cursor key (`UsageReader.keyChanged`)
+  back, and a save still wait the 5 minutes. One more exception: a new key of an agent read with one, Cursor's or OpenCode's (`UsageReader.keyChanged`),
   drops the reading and stops a question under way, which then keeps
   nothing, and is asked at the next read, since it may be another account;
   the same key saved again, or a key removed, drops the reading but keeps
@@ -11478,7 +11530,7 @@ the team's pooled use, so it shows no On-demand window.
 - **Off.** Turning a row's limits off drops its reading, kills a question
   under way, and keeps nothing it answers. The store drops it from the
   readout at once.
-- **What leaves.** Only the windows, and the time a client gives for them. What a client printed or Cursor
+- **What leaves.** Only the windows, and the time a client gives for them. What a client printed or a vendor
   answered stays in the main process's memory, is never logged or stored,
   and no part of it is in the answer.
 - **When.** The store (`agentUsage`) asks at start, when the window gets the
@@ -11496,7 +11548,9 @@ the team's pooled use, so it shows no On-demand window.
   window above the button. The mock engine (`src/mainview/engine/mock-usage.ts`)
   answers sample readings for the rows that would be asked, Cursor's too:
   it starts with a Cursor key saved, has no Cursor row by default, and
-  reads `no-key` once the key is removed. Its Antigravity has Gemini's
+  reads `no-key` once the key is removed. OpenCode starts without a key, so
+  an OpenCode row reads `no-key` until one is saved, then OpenCode Go's
+  5-hour, Weekly, and Monthly windows. Its Antigravity has Gemini's
   windows and a "Claude and GPT models" group, one window of which has no
   reset time. Its Codex has two resets; using
   one empties the plan's windows, and a repeated attempt key answers
@@ -11529,8 +11583,8 @@ the team's pooled use, so it shows no On-demand window.
   - A change of key or of the limits' switch does not stop a reset under
     way, since a reset once sent is the person's. Quitting kills it.
   - Claude Code 2.1.337 has no resets. Its `get_usage` answer has none, and
-    no control request uses one. Cursor has none either. Neither has a
-    `reset` in its protocol, so neither shows the button.
+    no control request uses one. Cursor and OpenCode have none either. None of them has a
+    `reset` in its protocol, so none shows the button.
   - Checked against Codex CLI 0.173.0's own schema
     (`codex app-server generate-json-schema` and `generate-ts`, where the
     method is not marked experimental). It was not run against a real

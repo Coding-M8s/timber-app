@@ -1,4 +1,4 @@
-/* The API key of an agent whose plan limits are read with one, such as Cursor's (issue 556), in the Plan limits group. */
+/* The API key of an agent whose plan limits are read with one, such as Cursor's or OpenCode's (issues 556 and 1062), in the Plan limits group. */
 .agent-usage-key > p {
 	margin: 0;
 }

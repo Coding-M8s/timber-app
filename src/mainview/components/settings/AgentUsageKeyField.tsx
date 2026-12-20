@@ -19,8 +19,8 @@ export function keyAgentsOf(rows: readonly { limits: { agent: AgentId; source: "
 }
 
 /**
- * The API key of an agent whose plan limits are read with one (issue 556),
- * such as Cursor's: pasted and saved at once, apart from the section's
+ * The API key of an agent whose plan limits are read with one (issues 556
+ * and 1062), such as Cursor's or OpenCode's: pasted and saved at once, apart from the section's
  * Save, since it is kept by the main process in a file of its own and never
  * comes back to the window. Once saved it says so and can be removed, which
  * clears its reading.
@@ -72,7 +72,7 @@ export function AgentUsageKeyField({ agent, keys, onSet }: { agent: AgentId } & 
 			)}
 			{(problem ?? fileProblem) !== null && <p className="field-error" role="alert">{problem ?? fileProblem}</p>}
 			<p id={`${id}-hint`} className="field-hint">
-				{definition.name} shows its plan limits only in its own window, so the app asks {definition.label} for them with a user API key you make in {recipe.keyFrom}.
+				{definition.name} has no command that prints its plan limits, so the app asks {definition.label} for them with an API key you make in {recipe.keyFrom}. To show none, turn off Show plan limits on its row.
 				The key is kept in agent-keys.json beside the app's settings, made readable only by you on Linux and macOS, and is sent only to {definition.label}, at most every 5 minutes. The app never reads {definition.name}'s own sign-in.
 				Removing the key clears its last reading.
 			</p>

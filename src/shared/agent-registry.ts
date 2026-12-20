@@ -110,14 +110,15 @@ export interface AgentClientUsage {
 
 /**
  * How an agent's plan limits are read with an API key the person pastes in
- * Settings, Agents, when its own client has no way to print them (issue
- * 556): the main process asks the vendor with that key alone, never with a
- * credential of the agent's (see ./cursor-usage.ts).
+ * Settings, Agents, when its own client has no way to print them (issues
+ * 556 and 1062): the main process asks the vendor with that key alone, never
+ * with a credential of the agent's (see ./cursor-usage.ts and
+ * ./opencode-usage.ts).
  */
 export interface AgentKeyUsage {
 	source: "key";
 	/** How the vendor is asked, and how its answer is read. */
-	protocol: "cursor-dashboard";
+	protocol: "cursor-dashboard" | "opencode-go";
 	/** Where the person makes a key, in words for Settings. */
 	keyFrom: string;
 	/** When and how the requests were checked. */
@@ -806,7 +807,21 @@ const ROWS = [
 		 * 2026-11-25, reports itself through OSC 7501 as `opencode`, with
 		 * `idle` where others say `done` (see ./program-status.ts).
 		 */
-		usage: null,
+		/*
+		 * OpenCode's client prints no plan limits: `opencode stats` of OpenCode
+		 * 2.4.1 shows usage statistics kept on this computer. Its subscription,
+		 * OpenCode Go, documents a usage endpoint that answers a personal API
+		 * key made in the OpenCode Console, with its 5-hour, weekly, and
+		 * monthly windows (see ./opencode-usage.ts). OpenCode with another
+		 * provider's key has no plan of its own to show, and the row's "Show
+		 * plan limits" switch turns the meter off.
+		 */
+		usage: {
+			source: "key",
+			protocol: "opencode-go",
+			keyFrom: "the OpenCode Console (opencode.ai/console), as a personal key of an account with OpenCode Go",
+			checked: "OpenCode Go's documented usage endpoint (opencode.ai/docs/go), read on 2026-12-20; its 401 run without a key that day, its 200 and 403 from the docs, not run",
+		},
 		answer: null,
 		status: {
 			source: "hook",
@@ -860,6 +875,17 @@ const ROWS = [
 		 * this in 1.0.106, which was not run, so an older one should show only
 		 * running or exited. While it asks whether to trust a folder it reports `idle`.
 		 */
+		/*
+		 * No meter, settled from GitHub's documentation on 2026-12-20 (issue
+		 * 1062), not run: Copilot CLI was last run as 1.0.116, for its status
+		 * above, and its usage was not checked then. GitHub's documentation
+		 * shows a person's premium requests on GitHub.com, and in the CLI only
+		 * as a warning near the limit, with no command that prints them. GitHub's
+		 * REST report of a user's premium requests
+		 * (`/users/{username}/settings/billing/premium_request/usage`) gives
+		 * how many were used but not the plan's allowance, so no percent. Issue
+		 * 1069 runs the current client to look for a headless form.
+		 */
 		usage: null,
 		answer: null,
 		status: { source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"] },
@@ -912,6 +938,14 @@ const ROWS = [
 		 * `qwen-code`, with no probe, so it gets no status hook. It reports
 		 * working, a permission it asks for, and the end of a turn.
 		 */
+		/*
+		 * No meter, settled from Qwen Code's documentation on 2026-12-20 (issue
+		 * 1062), not run: Qwen Code was last run as 0.28.4, for its status
+		 * above. Its free Qwen OAuth
+		 * tier, the only plan it had, ended on 2026-04-15, and otherwise it
+		 * bills the person's own API key, which has no plan. Issue 1069 checks
+		 * the current client for a command that prints a quota.
+		 */
 		usage: null,
 		answer: null,
 		status: { source: "osc-7501", app: "qwen", reports: ["working", "blocked", "done"] },
@@ -955,6 +989,13 @@ const ROWS = [
 		 * for its shell tool, since by default it asks none), and the end of a turn. It
 		 * reports nothing, not even `idle`, until it gets its first input, so
 		 * `silentUntilInput` lets a prompt wait for its bracketed paste instead.
+		 */
+		/*
+		 * No meter yet (issue 1062), not run: Amp was last run as
+		 * 0.0.1795809628, for its status above. Amp's pricing page (ampcode.com/docs/pricing, read on
+		 * 2026-12-20) says `amp usage` prints the credit balance, but what it
+		 * prints is not documented, and it was not run, so there is nothing to
+		 * read it by. Issue 1069 runs it and adds a recipe if it can be read.
 		 */
 		usage: null,
 		answer: null,
@@ -1011,6 +1052,14 @@ const ROWS = [
 		 * Run with Pi 1.7.0 on Linux x64 on 2026-11-27 (see docs/architecture.md,
 		 * "Agent status"): it reports after the app answers its probe, working and
 		 * the end of a turn, and `blocked` only for a dialog of an extension.
+		 */
+		/*
+		 * No meter, settled from Pi's documentation (docs/providers.md of its
+		 * package) on 2026-12-20 (issue 1062), not run: Pi was last run as
+		 * 1.7.0, for its status above. Pi has no plan of its own. It runs on the person's provider keys,
+		 * or signs in to another vendor's plan (ChatGPT, Claude, GitHub Copilot,
+		 * and others), whose limits are that vendor's.
+		 * Issue 1069 checks the current client for a command that prints limits.
 		 */
 		usage: null,
 		answer: null,

@@ -1,4 +1,4 @@
-import { UNAVAILABLE, type UsageReading, type UsageWindow, isRecord, percentOf } from "./agent-usage";
+import { UNAVAILABLE, type UsageReading, type UsageRequest, type UsageWindow, isRecord, percentOf } from "./agent-usage";
 
 /*
  * Cursor's plan limits (issue 556). Pure: the main process makes the two
@@ -19,16 +19,9 @@ import { UNAVAILABLE, type UsageReading, type UsageWindow, isRecord, percentOf }
 /** Where cursor-agent sends its requests by default. */
 export const CURSOR_ENDPOINT = "https://api2.cursor.sh";
 
-/** One request of reading Cursor's usage: where, and what is sent. */
-export interface UsageRequest {
-	url: string;
-	headers: Record<string, string>;
-	body: string;
-}
-
 /** Exchange the person's API key for a token, as cursor-agent's `--api-key` does. */
 export function cursorExchangeRequest(key: string): UsageRequest {
-	return { url: `${CURSOR_ENDPOINT}/auth/exchange_user_api_key`, headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: "{}" };
+	return { method: "POST", url: `${CURSOR_ENDPOINT}/auth/exchange_user_api_key`, headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: "{}" };
 }
 
 /**
@@ -37,6 +30,7 @@ export function cursorExchangeRequest(key: string): UsageRequest {
  */
 export function cursorUsageRequest(token: string): UsageRequest {
 	return {
+		method: "POST",
 		url: `${CURSOR_ENDPOINT}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`,
 		headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "connect-protocol-version": "1", "x-cursor-client-type": "cli" },
 		body: "{}",

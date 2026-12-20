@@ -8,7 +8,10 @@ import { join, relative } from "node:path";
  * (src/bun/agent-usage.ts), and for Cursor, whose client prints no usage
  * without its interactive screen, Cursor is asked with a key the person
  * pastes in Settings, never with anything of Cursor's own
- * (src/shared/cursor-usage.ts). Antigravity CLI is asked with its own
+ * (src/shared/cursor-usage.ts). OpenCode's client prints no plan limits
+ * either, so OpenCode Go is asked with a key the person pastes, never with
+ * OpenCode's own sign-in (src/shared/opencode-usage.ts, issue 1062).
+ * Antigravity CLI is asked with its own
  * `agy usage --json` (issue 740), never with its token file or Google's
  * backend, which an older third-party client read and called directly.
  * The names below are kept here and in the
@@ -19,7 +22,7 @@ const FORBIDDEN: readonly { what: string; pattern: RegExp }[] = [
 	{ what: "Claude Code's credentials file", pattern: /\.credentials\.json/i },
 	{ what: "Claude Code's Keychain item", pattern: /Claude Code-credentials/i },
 	{ what: "reading a Keychain password", pattern: /find-generic-password/i },
-	{ what: "Codex's credentials file", pattern: /\bauth\.json\b/i },
+	{ what: "Codex's or OpenCode's credentials file", pattern: /\bauth\.json\b/i },
 	{ what: "Anthropic's OAuth usage endpoint", pattern: /api\/oauth\/usage/i },
 	{ what: "Anthropic's API host", pattern: /api\.anthropic\.com/i },
 	{ what: "ChatGPT's backend API", pattern: /chatgpt\.com\/backend-api/i },
@@ -74,6 +77,12 @@ test("only the Cursor reader names Cursor's host, so the key and its token go no
 	const root = join(import.meta.dir, "..");
 	const naming = filesUnder(join(root, "src")).filter(file => /cursor\.sh/i.test(readFileSync(file, "utf8"))).map(file => relative(root, file));
 	expect(naming).toEqual([CURSOR_READER]);
+});
+
+test("only the OpenCode reader names OpenCode Go's usage endpoint, so its key goes nowhere else", () => {
+	const root = join(import.meta.dir, "..");
+	const naming = filesUnder(join(root, "src")).filter(file => /opencode\.ai\/inference/i.test(readFileSync(file, "utf8"))).map(file => relative(root, file));
+	expect(naming).toEqual([join("src", "shared", "opencode-usage.ts")]);
 });
 
 test("each pattern finds what it is for", () => {

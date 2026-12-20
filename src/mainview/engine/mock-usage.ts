@@ -24,9 +24,9 @@ const HOUR = 60 * 60_000;
 /**
  * Sample readings, with reset times from now: Claude Code with a model's own
  * limit, Codex near its 5-hour limit and with a model's own limits, Cursor's
- * month with its parts and on-demand spend, and Antigravity's Gemini windows
+ * month with its parts and on-demand spend, Antigravity's Gemini windows
  * with its Claude and GPT group, one window of which is not yet used and so
- * has no reset time.
+ * has no reset time, and OpenCode Go's 5-hour, weekly, and monthly windows.
  */
 function sampleReading(agent: AgentId, now: number): UsageReading | null {
 	const at = (hours: number) => new Date(now + hours * HOUR).toISOString();
@@ -54,6 +54,11 @@ function sampleReading(agent: AgentId, now: number): UsageReading | null {
 		{ label: "Weekly", percentUsed: 12, resetsAt: at(6 * 24 + 4), model: null },
 		{ label: "5-hour", percentUsed: 0, resetsAt: null, model: "Claude and GPT models" },
 		{ label: "Weekly", percentUsed: 8, resetsAt: at(4 * 24 + 20), model: "Claude and GPT models" },
+	] };
+	if (agent === "opencode") return { state: "read", windows: [
+		{ label: "5-hour", percentUsed: 30, resetsAt: at(2), model: null },
+		{ label: "Weekly", percentUsed: 55, resetsAt: at(4 * 24 + 6), model: null },
+		{ label: "Monthly", percentUsed: 40, resetsAt: at(17 * 24), model: null },
 	] };
 	return null;
 }
@@ -86,7 +91,9 @@ function accountKey(agent: AgentDefinition & { id: AgentId }, executable: string
  * one for an agent read with a key, with sample readings, so the readout
  * shows with no agent installed. Cursor starts with a key saved, so its
  * sample shows once a Cursor row is added; without its key it reads
- * "no-key". Nothing runs, and there is no 5-minute wait.
+ * "no-key". OpenCode starts without one, as most of its users have no
+ * OpenCode Go plan, and shows its sample once a key is saved. Nothing runs,
+ * and there is no 5-minute wait.
  */
 export function createMockUsage(agents: () => readonly AgentSetting[], locate: () => Promise<readonly AgentLocation[]>): Pick<Engine, "agentUsage" | "useUsageReset" | "agentUsageKeys" | "setAgentUsageKey"> & MockUsageControls {
 	const set = new Map<AgentId, UsageReading>();
