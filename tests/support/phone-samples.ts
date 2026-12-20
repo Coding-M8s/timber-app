@@ -1,0 +1,173 @@
+import type { PhoneEventName, PhoneMethod } from "../../src/shared/phone/methods";
+import { textDigest } from "../../src/shared/phone/file-saves";
+import { b64url } from "../../src/shared/phone/secure-channel";
+
+/*
+ * One valid request of every method a phone may ask, as the page sends it over the socket (issue 1083): the one
+ * argument of the call, a record of the entry's `args`, or undefined for a call that takes none. Each passes its
+ * entry's `params` reader (tests/phone-samples.test.ts). The table tests of the bridge and of the page's Engine run
+ * every rule over these, so a method added to PHONE_METHODS does not compile until it has a sample here.
+ *
+ * The values are wire shapes, not what the reader gives: a part's `data` is base64 here and bytes once read.
+ */
+
+const place = { repository: "/work/sample", worktree: "/work/sample-worktrees/a" };
+const file = { area: "unstaged", path: "a.txt", previousPath: null };
+const commit = "0123456789abcdef0123456789abcdef01234567";
+/** A push key is checked for its length and its first byte only: an uncompressed P-256 point is 65 bytes, starting with 4. */
+const pushKey = b64url(Uint8Array.of(4, ...new Uint8Array(64).fill(1)));
+
+export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
+	listRepositories: undefined,
+	listTerminals: undefined,
+	listSidebarTags: undefined,
+	listTags: undefined,
+	loadRepository: "/work/sample",
+	readFileChanges: { ...place, compare: "uncommitted" },
+	readFileDiff: { ...place, compare: "uncommitted", file },
+	readChangedFile: { ...place, compare: "base", file: { ...file, area: "base" } },
+	readCommitHistory: { ...place, scope: "branch", ref: null, tips: [commit], skip: 50 },
+	readCommitFiles: { ...place, commit },
+	readCommitFileDiff: { ...place, commit, file: { kind: "renamed", path: "a.txt", previousPath: "b.txt" } },
+	readTerminal: "s1",
+	writeTerminal: { id: "s1", data: "ls\r" },
+	subscribeTerminal: "s1",
+	unsubscribeTerminal: "s1",
+	widenTerminal: { id: "s1", cols: 140 },
+	answerShown: { ask: 3, shown: true },
+	seeTerminal: "s1",
+	readPullSetting: undefined,
+	stageFiles: { ...place, files: [file], shown: ["add", "--", "a.txt"] },
+	unstageFiles: { ...place, files: [{ ...file, area: "staged" }], shown: ["restore", "--staged", "--", "a.txt"] },
+	commitStaged: { ...place, message: "Fix", shown: ["commit", "-F", "-"] },
+	runSyncAction: { ...place, action: "pull", target: { remote: "origin", upstreamRef: "refs/remotes/origin/main" } },
+	readPermissions: undefined,
+	resolveConflict: { ...place, path: "a.txt", side: "ours", version: "v", shown: [["checkout", "--ours", "--", "a.txt"], ["add", "--", "a.txt"]] },
+	finishOperation: { ...place, operation: "rebase", action: "abort", shown: ["rebase", "--abort"] },
+	listStartableAgents: undefined,
+	listSessionStarts: undefined,
+	readSetupWait: "/work/sample",
+	readHeadSubject: place,
+	newWorktree: { repository: "/work/sample", name: "idea", base: "refs/heads/feat" },
+	setWorktreeTag: { ...place, tag: "work" },
+	setHeaderColor: { target: { kind: "repository", path: "/work/sample" }, color: "#0a1b2c" },
+	openTerminal: { ...place, cols: 80, rows: 24, agent: "Claude" },
+	closeTerminal: "s1",
+	rebaseWorktree: { ...place, onto: "refs/heads/main" },
+	createPullRequest: { ...place, title: "Fix", body: "Why", base: null, draft: false, reviewers: [] },
+	previewDone: { repository: "/work/sample", path: place.worktree, options: { keepBranch: false, keepIgnored: true, base: null, review: "keep" } },
+	applyDone: { repository: "/work/sample", path: place.worktree, preview: "p1" },
+	discardFiles: { ...place, files: [file], shown: ["restore", "--", "a.txt"] },
+	readIssueTrackers: "/work/sample",
+	listIssues: { repository: "/work/sample", tracker: "github", list: "open" },
+	searchIssues: { repository: "/work/sample", tracker: "github", text: "login" },
+	readMoveSupport: { repository: "/work/sample", tracker: "jira" },
+	readIssueStatuses: { repository: "/work/sample", tracker: "jira", key: "ENG-1" },
+	updateIssue: { repository: "/work/sample", key: "ENG-1", update: { tracker: "jira", status: "Done", anyDirection: true } },
+	listBranches: "/work/sample",
+	openWorktree: { repository: "/work/sample", selector: "origin/foo" },
+	readPullRequests: "/work/sample",
+	fetchStatuses: undefined,
+	listRepositoryGroups: undefined,
+	fetchNow: "/work/sample",
+	reorderRepositories: { order: ["/b", "/a"] },
+	reorderWorktrees: { repository: "/a", order: ["/a/2", "/a/1"] },
+	placeRepository: { path: "/a", group: "g1", order: ["/b", "/a"] },
+	moveRepositoryGroup: { id: "g1", parent: null, before: "g2" },
+	readPullRequestComments: place,
+	readIssue: place,
+	readIssueDetails: { repository: "/work/sample", tracker: "linear", key: "ENG-7" },
+	listHostFolders: { path: null },
+	addRepositoryFolder: { folder: "/home/a/app" },
+	removeRepository: "/home/a/app",
+	listWorktreeFolder: { ...place, folder: "src", ignored: false },
+	listWorktreeFiles: { ...place, ignored: true },
+	readWorktreeFile: { ...place, path: "a.txt" },
+	readImageFile: { ...place, path: "a.png" },
+	readFileStamp: { ...place, path: "a.txt" },
+	startFileSave: { ...place, path: "a.ts", size: 1, base: textDigest("") },
+	fileSavePart: { id: "f1", offset: 0, data: "AA==" },
+	finishFileSave: "f1",
+	readShowIgnoredFiles: undefined,
+	searchWorktreeText: { ...place, query: "needle", wholeWord: true },
+	listWorkflows: "/work/sample",
+	listArenas: "/work/sample",
+	inspectArena: { repository: "/work/sample", arena: "demo" },
+	listSleepingAgents: undefined,
+	pickArena: { repository: "/work/sample", arena: "demo", winner: "codex-1", takeName: true },
+	readBotOverview: "/work/sample",
+	setBotEnabled: { repository: "/work/sample", name: "bug-fixer", on: true },
+	readPush: undefined,
+	setPush: { endpoint: "https://push.example/a", p256dh: pushKey, auth: b64url(new Uint8Array(16).fill(3)) },
+	startUpload: { name: "a.png", size: 5 },
+	uploadPart: { id: "u1", offset: 0, data: "AAAAAAA=" },
+	dropUpload: "u1",
+	sendUploads: { session: "s1", text: "look", ids: ["u1"] },
+	watchWorktree: place,
+	listChops: { repository: "/work/sample" },
+	readChopOptions: "/work/sample",
+	runChop: { ...place, chop: "Test", cols: 80, rows: 24, shown: { kind: "command", text: "bun test", agent: null } },
+	newAppCode: undefined,
+};
+
+/** A Workspace list state as the desktop sends it with sidebarChanged. */
+const sidebarState = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }] };
+const fetchFailure = { kind: "offline", message: "no route", at: 9 };
+const fetched = { repository: "/work/sample", fetching: false, lastFetched: null, failure: null };
+
+/** One event the desktop may pass on to a phone: what it reads each wire shape as, what the Engine's listener is called with for the first, and shapes it drops. */
+export interface PhoneEventSample {
+	/** Each a payload as the desktop sends it, and what the page's reader gives for it. */
+	reads: [wire: unknown, read: unknown][];
+	/** The arguments the page Engine's `on*` listener is called with for the first of `reads`. */
+	heard: unknown[];
+	/** Payloads the reader takes as malformed, so the event is dropped. */
+	bad: unknown[];
+}
+
+/**
+ * Every event the page hears (issue 1083), keyed by its name so a new event does not compile without its samples.
+ * `EVENT_READERS` in src/phone/socket-engine.ts reads each; tests/phone-samples.test.ts checks them as a pure table and
+ * tests/phone-socket-engine.test.ts hears each through its listener.
+ */
+export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
+	terminalChanged: { reads: [[{ id: "s1", session: null }, { id: "s1", session: null }]], heard: [{ id: "s1", session: null }], bad: [{ id: 1, session: null }, { id: "s1", session: "running" }, null] },
+	repositoryChanged: { reads: [[{ path: "/work/sample" }, { path: "/work/sample" }]], heard: ["/work/sample"], bad: [{ path: 7 }, null] },
+	terminalOutput: {
+		reads: [[{ id: "s1", seq: 5, data: "x" }, { id: "s1", seq: 5, data: "x" }], [{ id: "s1", seq: 6, data: "all", reset: true }, { id: "s1", seq: 6, data: "all", reset: true }]],
+		heard: [{ id: "s1", seq: 5, data: "x" }],
+		bad: [{ id: "s1", seq: -1, data: "x" }, { id: "s1", seq: 1.5, data: "x" }, { id: 1, seq: 7, data: "x" }, { id: "s1", seq: 7, data: 3 }],
+	},
+	terminalSize: { reads: [[{ id: "s1", cols: 100, rows: 30 }, { id: "s1", cols: 100, rows: 30 }]], heard: [{ id: "s1", cols: 100, rows: 30 }], bad: [{ id: "s1", cols: 0, rows: 30 }, { id: "s1", cols: "100", rows: 30 }] },
+	fetchChanged: {
+		reads: [[fetched, fetched], [{ ...fetched, lastFetched: 4, failure: fetchFailure }, { ...fetched, lastFetched: 4, failure: fetchFailure }]],
+		heard: [fetched],
+		bad: [
+			{ ...fetched, repository: 7 }, { ...fetched, fetching: "yes" }, { ...fetched, lastFetched: "now" },
+			{ ...fetched, failure: { kind: "boom", message: "m", at: 1 } }, { repository: "/x", fetching: false, lastFetched: null },
+		],
+	},
+	shownAsked: { reads: [[{ ask: 3, id: "s1" }, { ask: 3, id: "s1" }]], heard: [{ ask: 3, id: "s1" }], bad: [{ ask: -1, id: "s1" }, { ask: 1.5, id: "s1" }, { ask: 2, id: 7 }] },
+	noticeCleared: { reads: [[{ session: "s1" }, { session: "s1" }]], heard: ["s1"], bad: [{ session: 7 }, { session: "" }, null] },
+	sidebarChanged: { reads: [[sidebarState, sidebarState]], heard: [sidebarState], bad: [{ ...sidebarState, repositories: [1] }, null] },
+	pullRequestsChanged: { reads: [[{ repository: "/r" }, { repository: "/r" }]], heard: ["/r"], bad: [{ repository: "" }, { repository: 3 }] },
+	chopsChanged: { reads: [[{ repository: "/r" }, { repository: "/r" }]], heard: ["/r"], bad: [{ repository: "" }, { repository: 3 }, null] },
+	botsChanged: { reads: [[{ repository: "/r" }, { repository: "/r" }]], heard: ["/r"], bad: [{ repository: "" }, null] },
+	agentsChanged: { reads: [[{}, {}], [{ any: 1 }, {}]], heard: [], bad: ["x", null, []] },
+	chopOptionsChanged: { reads: [[{}, {}]], heard: [], bad: ["x", null, []] },
+	sleepingChanged: { reads: [[{ worktrees: ["/w"] }, { worktrees: ["/w"] }]], heard: [["/w"]], bad: [{ worktrees: [1] }, { worktrees: "/w" }, null] },
+	pushChanged: { reads: [[{ enabled: false }, { enabled: false }]], heard: [false], bad: [{ enabled: "yes" }, null] },
+	permissionsChanged: {
+		reads: [
+			[{ conflicts: true, edit: false, repositories: true, removal: false, other: true }, { conflicts: true, edit: false, repositories: true, removal: false }],
+			[{ conflicts: false, edit: true, repositories: false, removal: true }, { conflicts: false, edit: true, repositories: false, removal: true }],
+		],
+		heard: [{ conflicts: true, edit: false, repositories: true, removal: false }],
+		bad: [{ conflicts: "yes", edit: true, repositories: true, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, removal: 1 }, {}, null],
+	},
+	worktreeEdited: {
+		reads: [[{ repository: "/r", worktree: "/w", extra: 1 }, { repository: "/r", worktree: "/w" }]],
+		heard: [{ repository: "/r", worktree: "/w" }],
+		bad: [{ repository: "/r" }, { repository: "", worktree: "/w" }],
+	},
+};

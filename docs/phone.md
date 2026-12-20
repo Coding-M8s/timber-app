@@ -510,7 +510,12 @@ about one method:
 
 The page's engine (`src/phone/socket-engine.ts`) derives every `engine` request
 from the table in one loop, so a new plain request is a table entry, its
-handler, and a test of its params, with no change to the page's engine. Only
+handler, a test of its params, and a sample request in
+`tests/support/phone-samples.ts`, with no change to the page's engine. The
+table tests run every sample: each is sent as it is and reaches its handler as
+read, none reaches a handler for a removed phone, and one with a `permission` is
+refused while that is off. A new event needs its samples there too
+(`PHONE_EVENT_SAMPLES`), which test its reader in `EVENT_READERS`. Only
 these are written by hand there: `writeTerminal`, which waits for nothing,
 `widenTerminal`, `seeTerminal`, `answerShown`, following a terminal, saving a
 file in parts, the uploads, the other `socket` methods, and the listeners. They

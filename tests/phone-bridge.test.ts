@@ -1,5 +1,5 @@
 import { doneOptionsOf } from "../src/phone/done-format";
-import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
+import { PERMISSION_REFUSED, PHONE_PERMISSIONS } from "../src/shared/phone/settings";
 import { createPhoneFileSaves } from "../src/bun/phone-file-saves";
 import { textDigest } from "../src/shared/phone/file-saves";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -18,6 +18,7 @@ import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing"
 import { spawnSync } from "node:child_process";
 import { createECDH } from "node:crypto";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
+import { PHONE_SAMPLES } from "./support/phone-samples";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
 import { ManualClock } from "./support/manual-clock";
@@ -56,6 +57,22 @@ beforeEach(() => {
 	clock = 1_000_000;
 });
 
+type SampledMethod = keyof typeof PHONE_SAMPLES;
+/** Every request the main process's handlers answer, in the table's order. */
+const ENGINE_METHODS = (Object.keys(PHONE_SAMPLES) as SampledMethod[]).filter(method => PHONE_METHODS[method].kind === "engine");
+/** What the bridge hands a handler for a method's sample: the sample as its entry's reader takes it. */
+function readSample(method: SampledMethod): unknown {
+	const read = PHONE_METHODS[method].params(PHONE_SAMPLES[method]);
+	if (!read.ok) throw new Error(`The sample of ${method} is refused.`);
+	return read.value;
+}
+
+/** A handler for every engine request a phone may ask, each noting its method and what it was handed (issue 1083). */
+function recording() {
+	const called: [string, unknown][] = [];
+	const table = Object.fromEntries(ENGINE_METHODS.map(method => [method, async (params: unknown) => (called.push([method, params]), null)])) as unknown as PhoneHandlers;
+	return { called, table };
+}
 const handlers: PhoneHandlers = {
 	listRepositories: async () => [],
 	listTerminals: async () => [],
@@ -679,41 +696,12 @@ describe("the encrypted session", () => {
 		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
 	});
 
-	test("the conflict calls are refused before their handler until Settings, Phone allows them, and again once it stops (issue 817)", async () => {
+	test("a conflict call of another shape is refused before its handler (issue 817)", async () => {
 		const calls: unknown[] = [];
-		const { client, started } = await paired({
-			handlers: {
-				...handlers,
-				resolveConflict: async params => (calls.push(params), { outcome: "written", command: "git add" }),
-				finishOperation: async params => (calls.push(params), { outcome: "finished", command: "git rebase --abort" }),
-			},
-		});
-		const place = { repository: "/r", worktree: "/w" };
-		const resolve = { ...place, path: "a.txt", side: "ours", version: "v", shown: [["checkout", "--ours", "--", "a.txt"], ["add", "--", "a.txt"]] };
-		const finish = { ...place, operation: "rebase", action: "abort", shown: ["rebase", "--abort"] };
-		const refusedBoth = async () => {
-			for (const [method, request] of [["resolveConflict", resolve], ["finishOperation", finish]] as const) expect(await client.ask(method, request)).toMatchObject({ error: PERMISSION_REFUSED.conflicts });
-		};
-		expect(await client.ask("readPermissions")).toMatchObject({ result: { conflicts: false } });
-		await refusedBoth();
+		const { client, started } = await paired({ handlers: { ...handlers, resolveConflict: async params => (calls.push(params), { outcome: "written", command: "git add" }) } });
+		started.pairing.setPermission("conflicts", true);
+		expect(await client.ask("resolveConflict", { ...PHONE_SAMPLES.resolveConflict as object, side: "both" })).toMatchObject({ error: expect.stringContaining("ours or theirs") });
 		expect(calls).toEqual([]);
-
-		started.pairing.setPermission("conflicts", true);
-		expect(await client.ask("readPermissions")).toMatchObject({ result: { conflicts: true } });
-		expect(await client.ask("resolveConflict", resolve)).toMatchObject({ result: { outcome: "written" } });
-		expect(await client.ask("finishOperation", finish)).toMatchObject({ result: { outcome: "finished" } });
-		expect(calls).toEqual([resolve, finish]);
-		expect(await client.ask("resolveConflict", { ...resolve, side: "both" })).toMatchObject({ error: expect.stringContaining("ours or theirs") });
-
-		started.pairing.setPermission("conflicts", false);
-		await refusedBoth();
-		expect(calls).toHaveLength(2);
-
-		// A revoked phone is let go whatever is allowed.
-		started.pairing.setPermission("conflicts", true);
-		started.bridge.revoke(started.pairing.list()[0]!.id);
-		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
-		expect(calls).toHaveLength(2);
 	});
 
 	test("the commit history reads answer through the handlers, and a refused shape answers an error before a handler runs (issue 818)", async () => {
@@ -773,11 +761,10 @@ describe("the encrypted session", () => {
 		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
 	});
 
-	test("setHeaderColor answers a bad shape as an error without calling its handler, and a revoked phone is refused its next connection", async () => {
+	test("setHeaderColor answers a bad shape as an error without calling its handler", async () => {
 		const calls: unknown[] = [];
 		const started = start({ handlers: { ...handlers, setHeaderColor: async params => (calls.push(params), { outcome: "unknown" }) } });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
+		const client = await connect(started.socketUrl, scan(started));
 		const target = { kind: "repository", path: "/r" };
 		expect(await client.ask("setHeaderColor", { target, color: 3 })).toMatchObject({ result: { outcome: "unknown" } });
 		expect(calls).toEqual([{ target, color: 3 }]);
@@ -786,10 +773,6 @@ describe("the encrypted session", () => {
 		}
 		expect(calls).toHaveLength(1);
 		expect(client.closed()).toBeNull();
-		expect(started.bridge.revoke(held.deviceId)).toBe(true);
-		const again = await connect(started.socketUrl, held);
-		expect(again.welcome).toEqual({ t: "refused", revoked: true });
-		expect(calls).toHaveLength(1);
 	});
 
 	test("a phone with too many reads running is told to wait, the handler is not called, and the socket stays, also after it connects again", async () => {
@@ -874,52 +857,96 @@ describe("saving pairing", () => {
 	});
 });
 
+describe("what Settings, Phone allows (issue 1083)", () => {
+	test("a request with a permission is refused while it is off, whatever else is on and whatever it carries, answered once it is on, and refused again once it is off (issue 1083)", async () => {
+		const { called, table } = recording();
+		const started = start({ handlers: table });
+		const client = await connect(started.socketUrl, scan(started));
+		const allowed = async () => ((await client.ask("readPermissions")) as { result: unknown }).result;
+		for (const permission of PHONE_PERMISSIONS) {
+			const guarded = (Object.keys(PHONE_SAMPLES) as SampledMethod[]).filter(method => (PHONE_METHODS[method] as { permission?: string }).permission === permission);
+			const refusedAll = async () => {
+				for (const method of guarded) {
+					expect({ method, answer: await client.ask(method, PHONE_SAMPLES[method]) }).toMatchObject({ method, answer: { error: PERMISSION_REFUSED[permission] } });
+					// Asked before what the request carries: a malformed one is told only that it is off.
+					expect(PHONE_METHODS[method].params(null).ok).toBe(false);
+					expect({ method, answer: await client.ask(method, null) }).toMatchObject({ method, answer: { error: PERMISSION_REFUSED[permission] } });
+				}
+			};
+			expect({ permission, guarded: guarded.length > 0 }).toEqual({ permission, guarded: true });
+			for (const other of PHONE_PERMISSIONS) started.pairing.setPermission(other, other !== permission);
+			expect(await allowed()).toEqual(Object.fromEntries(PHONE_PERMISSIONS.map(each => [each, each !== permission])));
+			await refusedAll();
+			expect(called).toEqual([]);
+
+			started.pairing.setPermission(permission, true);
+			expect(await allowed()).toMatchObject({ [permission]: true });
+			for (const method of guarded) {
+				// A save call is the bridge's own: this bridge has no saves, so once allowed it says that instead.
+				const answer = PHONE_METHODS[method].kind === "engine" ? { result: null } : { error: "Saving files is not available on this desktop." };
+				expect({ method, answer: await client.ask(method, PHONE_SAMPLES[method]) }).toMatchObject({ method, answer });
+			}
+			expect(called.map(([method]) => method)).toEqual(guarded.filter(method => PHONE_METHODS[method].kind === "engine"));
+			called.length = 0;
+
+			started.pairing.setPermission(permission, false);
+			expect(await allowed()).toMatchObject({ [permission]: false });
+			await refusedAll();
+			expect(called).toEqual([]);
+		}
+	});
+});
+
 describe("removing a phone", () => {
+	const NOT_CONNECTED_AGAIN = "This phone is not connected. Connect again.";
+
+	test("every engine request of a connected phone reaches its handler as read, and none of a phone removed behind the bridge's back, which is told it is not connected (issue 1083)", async () => {
+		const { called, table } = recording();
+		const started = start({ handlers: table });
+		for (const permission of PHONE_PERMISSIONS) started.pairing.setPermission(permission, true);
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		// One at a time, so no two equal reads are in flight to share one call.
+		for (const method of ENGINE_METHODS) {
+			expect({ method, answer: await client.ask(method, PHONE_SAMPLES[method]) }).toMatchObject({ method, answer: { result: null } });
+			expect(called.at(-1)).toEqual([method, readSample(method)]);
+		}
+		expect(called.map(([method]) => method)).toEqual(ENGINE_METHODS);
+		called.length = 0;
+		// Removed behind the bridge's back, as a request queued behind a removal is.
+		started.pairing.revoke(held.deviceId);
+		for (const method of ENGINE_METHODS) expect({ method, answer: await client.ask(method, PHONE_SAMPLES[method]) }).toMatchObject({ method, answer: { error: NOT_CONNECTED_AGAIN } });
+		expect(called).toEqual([]);
+	});
+
+	test("a phone the bridge removed is told so and let go, hears nothing more, and is refused a new connection, so no engine request of it reaches a handler (issue 1083)", async () => {
+		const { called, table } = recording();
+		const started = start({ handlers: table });
+		for (const permission of PHONE_PERMISSIONS) started.pairing.setPermission(permission, true);
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		expect(started.bridge.revoke(held.deviceId)).toBe(true);
+		// Sent after the removal, as by a phone that has not heard of it yet.
+		for (const [at, method] of ENGINE_METHODS.entries()) client.socket.send(client.channel!.seal({ id: 1000 + at, method, params: PHONE_SAMPLES[method] }));
+		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
+		const told: unknown[] = [];
+		for (let message = await client.read(); message !== null; message = await client.read()) told.push(message);
+		expect(told).toEqual([{ t: "revoked" }]);
+		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
+		expect(called).toEqual([]);
+	});
+
 	/** A table whose terminal handlers count their calls, for a phone that was removed (issue 813). */
 	function counting() {
 		const called: string[] = [];
 		const table: PhoneHandlers = {
 			...handlers,
-			listTerminals: async () => (called.push("listTerminals"), []),
 			openTerminal: async () => (called.push("openTerminal"), { outcome: "not-listed", message: "none" }),
 			closeTerminal: async id => void called.push(`closeTerminal ${id}`),
-			listSessionStarts: async () => (called.push("listSessionStarts"), { agents: [], multiplexers: [] }),
 		};
 		return { called, table };
 	}
 	const startAgent = { repository: "/work/sample", worktree: "/work/sample-worktrees/a", cols: 80, rows: 24, agent: "Claude" };
-
-	test("a phone removed behind the bridge's back is refused an agent, a close, and a read, and no handler runs (issue 813)", async () => {
-		const { called, table } = counting();
-		const started = start({ handlers: table });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		expect(await client.ask("closeTerminal", "s1")).toEqual({ id: 1, result: null });
-		called.length = 0;
-		// Removed behind the bridge's back, as a request queued behind a removal is.
-		started.pairing.revoke(held.deviceId);
-		const words = "This phone is not connected. Connect again.";
-		expect(await client.ask("openTerminal", startAgent)).toEqual({ id: 2, error: words });
-		expect(await client.ask("closeTerminal", "s1")).toEqual({ id: 3, error: words });
-		expect(await client.ask("listTerminals")).toEqual({ id: 4, error: words });
-		expect(called).toEqual([]);
-	});
-
-	test("a removed phone is refused a typed command, a multiplexer, and the start sheet's read, and no handler runs (issue 950)", async () => {
-		const { called, table } = counting();
-		const started = start({ handlers: table });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		expect(await client.ask("listSessionStarts")).toEqual({ id: 1, result: { agents: [], multiplexers: [] } });
-		called.length = 0;
-		started.pairing.revoke(held.deviceId);
-		const words = "This phone is not connected. Connect again.";
-		const { agent: _agent, ...shell } = startAgent;
-		expect(await client.ask("openTerminal", { ...shell, command: "npm run dev" })).toEqual({ id: 2, error: words });
-		expect(await client.ask("openTerminal", { ...shell, multiplexer: "tmux" })).toEqual({ id: 3, error: words });
-		expect(await client.ask("listSessionStarts")).toEqual({ id: 4, error: words });
-		expect(called).toEqual([]);
-	});
 
 	test("openTerminal refuses a typed command of more than one line, or beside an agent, before any handler runs (issue 950)", async () => {
 		const { called, table } = counting();
@@ -934,42 +961,13 @@ describe("removing a phone", () => {
 		expect(called).toEqual(["openTerminal"]);
 	});
 
-	test("the folder list, an add, and a remove are refused before their handler until Settings, Phone allows them, and for a removed phone (issue 914)", async () => {
+	test("a folder list of a path with .. is refused before its handler, once Settings, Phone allows the folder list (issue 914)", async () => {
 		const called: unknown[] = [];
-		const table: PhoneHandlers = {
-			...handlers,
-			listHostFolders: async request => (called.push(request), { outcome: "missing", message: "none" }),
-			addRepositoryFolder: async request => (called.push(request), { outcome: "missing", message: "none" }),
-			removeRepository: async path => (called.push(path), { outcome: "removed" }),
-		};
-		const started = start({ handlers: table });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		const calls = [["listHostFolders", { path: null }], ["addRepositoryFolder", { folder: "/home/a/b" }], ["removeRepository", "/home/a/b"]] as const;
-		const allRefused = async (words: string) => {
-			for (const [method, request] of calls) expect(await client.ask(method, request)).toMatchObject({ error: words });
-		};
-		await allRefused(PERMISSION_REFUSED.repositories);
-		// What is not allowed says nothing more, not even that the request is malformed, and the other permissions do not allow it.
-		expect(await client.ask("listHostFolders", { path: "/home/../x" })).toMatchObject({ error: PERMISSION_REFUSED.repositories });
-		started.pairing.setPermission("conflicts", true);
-		started.pairing.setPermission("edit", true);
-		await allRefused(PERMISSION_REFUSED.repositories);
-		expect(called).toEqual([]);
-
+		const started = start({ handlers: { ...handlers, listHostFolders: async request => (called.push(request), { outcome: "missing", message: "none" }) } });
 		started.pairing.setPermission("repositories", true);
-		expect(await client.ask("listHostFolders", { path: null })).toMatchObject({ result: { outcome: "missing", message: "none" } });
-		expect(await client.ask("addRepositoryFolder", { folder: "/home/a/b" })).toMatchObject({ result: { outcome: "missing" } });
-		expect(await client.ask("removeRepository", "/home/a/b")).toMatchObject({ result: { outcome: "removed" } });
-		expect(called).toEqual(calls.map(([, request]) => request));
+		const client = await connect(started.socketUrl, scan(started));
 		expect(await client.ask("listHostFolders", { path: "/home/../x" })).toMatchObject({ error: expect.stringContaining('without ".."') });
-
-		started.pairing.setPermission("repositories", false);
-		await allRefused(PERMISSION_REFUSED.repositories);
-		started.pairing.setPermission("repositories", true);
-		started.pairing.revoke(held.deviceId);
-		await allRefused("This phone is not connected. Connect again.");
-		expect(called).toHaveLength(3);
+		expect(called).toEqual([]);
 	});
 
 	test("an add and a remove that wait learn that their phone was removed or the bridge stopped, and no other write is given that question (issue 914)", async () => {
@@ -1067,20 +1065,14 @@ describe("removing a phone", () => {
 		expect(called).toEqual(["closeTerminal s1"]);
 	});
 
-	test("a revoked phone's text search never reaches the handler, and a connected phone's does with the request as checked", async () => {
+	test("a text search reaches the handler with the request as checked, and an empty one is refused", async () => {
 		const searched: unknown[] = [];
 		const started = start({ handlers: { ...handlers, searchWorktreeText: async request => (searched.push(request), { outcome: "found", matches: [], cut: null }) } });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
+		const client = await connect(started.socketUrl, scan(started));
 		const place = { repository: "/r", worktree: "/w" };
 		expect(await client.ask("searchWorktreeText", { ...place, query: "needle", extra: 1 })).toMatchObject({ result: { outcome: "found" } });
 		expect(await client.ask("searchWorktreeText", { ...place, query: "" })).toMatchObject({ error: expect.stringContaining("Type some text") });
 		expect(searched).toEqual([{ ...place, query: "needle" }]);
-		// Removed through the bridge, which closes the socket: the call goes nowhere.
-		expect(started.bridge.revoke(held.deviceId)).toBe(true);
-		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
-		await expect(client.ask("searchWorktreeText", { ...place, query: "needle" })).rejects.toThrow();
-		expect(searched).toHaveLength(1);
 	});
 
 	/** The three calls of issue 458, each with the request the page sends, and a table whose handlers count their calls. */
@@ -1100,35 +1092,18 @@ describe("removing a phone", () => {
 		return { called, table };
 	}
 
-	test("Done and Discard are refused before their handler until Settings, Phone allows them, and for a removed phone (issue 458)", async () => {
+	test("a Done of another base or review, or one that names no preview, is refused before its handler (issue 458)", async () => {
 		const { called, table } = countingRemovals();
 		const started = start({ handlers: table });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		const allRefused = async (words: string) => {
-			for (const [method, request] of removals) expect(await client.ask(method, request)).toMatchObject({ error: words });
-		};
-		await allRefused(PERMISSION_REFUSED.removal);
-		for (const other of ["conflicts", "edit", "repositories"] as const) started.pairing.setPermission(other, true);
-		await allRefused(PERMISSION_REFUSED.removal);
-		expect(called).toEqual([]);
-
 		started.pairing.setPermission("removal", true);
-		for (const [method, request] of removals) expect(await client.ask(method, request)).toMatchObject({ result: expect.anything() });
-		expect(called).toEqual(["previewDone", "applyDone", "discardFiles"]);
+		const client = await connect(started.socketUrl, scan(started));
 		const [, preview] = removals[0]!;
 		// Another base, another end for the review, or no preview named: refused by the reader.
 		for (const options of [{ base: "main", review: "keep" }, { base: null, review: "delete" }]) {
 			expect(await client.ask("previewDone", { ...preview as object, options: { keepBranch: false, keepIgnored: false, ...options } })).toMatchObject({ error: expect.stringContaining("does not choose") });
 		}
 		expect(await client.ask("applyDone", { repository: "/work/sample", path: "/p" })).toMatchObject({ error: expect.any(String) });
-
-		started.pairing.setPermission("removal", false);
-		await allRefused(PERMISSION_REFUSED.removal);
-		started.pairing.setPermission("removal", true);
-		started.pairing.revoke(held.deviceId);
-		await allRefused("This phone is not connected. Connect again.");
-		expect(called).toHaveLength(3);
+		expect(called).toEqual([]);
 	});
 
 	test("a Done and a Discard that wait learn that their phone was removed, and a preview is given no such question (issue 458)", async () => {
@@ -1266,119 +1241,32 @@ describe("removing a phone", () => {
 		expect((await again.ended).code).toBe(PHONE_CLOSE.refused);
 	});
 
-	test("a removed phone's issue calls never reach a handler, nor does a bad one of a paired phone (issue 919)", async () => {
+	test("an issue call of another shape never reaches a handler (issue 919)", async () => {
 		const reached: string[] = [];
 		const reach = (name: string) => async (): Promise<never> => {
 			reached.push(name);
 			throw new Error("reached");
 		};
 		const started = start({ handlers: { ...handlers, readMoveSupport: reach("support"), readIssueStatuses: reach("statuses"), updateIssue: reach("update") } });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
+		const client = await connect(started.socketUrl, scan(started));
 		for (const method of ["readMoveSupport", "readIssueStatuses", "updateIssue"]) expect(await client.ask(method, { repository: "/r" })).toMatchObject({ error: expect.any(String) });
 		expect(reached).toEqual([]);
-		started.bridge.revoke(held.deviceId);
-		// Sent after the removal, as by a phone that has not heard of it yet. No answer ever comes.
-		const issue = { repository: "/r", tracker: "jira", key: "ENG-1" };
-		void client.ask("readMoveSupport", { repository: "/r", tracker: "jira" }).catch(() => undefined);
-		void client.ask("readIssueStatuses", issue).catch(() => undefined);
-		void client.ask("updateIssue", { repository: "/r", key: "ENG-1", update: { tracker: "jira", status: "Done", anyDirection: true } }).catch(() => undefined);
-		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
-		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
-		expect(reached).toEqual([]);
 	});
 
-	test("a removed phone's rebase onto a base and new branch from one are refused, and no handler hears of them (issue 820)", async () => {
-		const asked: unknown[] = [];
-		const refused = { outcome: "failed", ran: false, failure: { command: null, diagnostic: "none", output: null } } as const;
-		const started = start({ handlers: {
-			...handlers,
-			rebaseWorktree: async request => (asked.push(request), refused),
-			newWorktree: async request => (asked.push(request), { outcome: "cancelled" }),
-		} });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		const rebase = { repository: "/r", worktree: "/r-feat", onto: "refs/heads/main" };
-		const branch = { repository: "/r", name: "idea", base: "refs/heads/feat" };
-		expect(await client.ask("rebaseWorktree", rebase)).toMatchObject({ result: refused });
-		expect(await client.ask("newWorktree", branch)).toMatchObject({ result: { outcome: "cancelled" } });
-		expect(asked).toEqual([rebase, branch]);
-		expect(started.bridge.revoke(held.deviceId)).toBe(true);
-		// Its socket is closing: what it still sends is never answered, and a new connection is refused as removed.
-		await expect(client.ask("rebaseWorktree", rebase)).rejects.toThrow("No answer to rebaseWorktree");
-		await expect(client.ask("newWorktree", branch)).rejects.toThrow("No answer to newWorktree");
-		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
-		expect(asked).toEqual([rebase, branch]);
-	});
-
-	test("a removed phone is refused every move, also one sent before the socket knew of it, and nothing is moved (issue 913)", async () => {
+	test("a move of another shape is refused, and nothing is moved (issue 913)", async () => {
 		const moved: string[] = [];
 		const move = (name: string) => async () => (moved.push(name), { outcome: "saved" }) as never;
 		const started = start({ handlers: { ...handlers, reorderRepositories: move("repositories"), reorderWorktrees: move("worktrees"), placeRepository: move("place"), moveRepositoryGroup: move("group") } });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		const moves = [
-			["reorderRepositories", { order: ["/b", "/a"] }], ["reorderWorktrees", { repository: "/a", order: ["/a/2", "/a/1"] }],
-			["placeRepository", { path: "/a", group: null, order: ["/b", "/a"] }], ["moveRepositoryGroup", { id: "g1", parent: null, before: null }],
-		] as const;
-		for (const [method, params] of moves) expect(await client.ask(method, params)).toMatchObject({ result: { outcome: "saved" } });
-		expect(moved).toEqual(["repositories", "worktrees", "place", "group"]);
-		// A bad shape never reaches the handler.
-		for (const [method] of moves) expect(await client.ask(method, { order: [] })).toMatchObject({ error: expect.any(String) });
-		expect(moved).toHaveLength(4);
-		// Removed behind the bridge's back, as a request queued behind a removal is.
-		started.pairing.revoke(held.deviceId);
-		for (const [method, params] of moves) expect(await client.ask(method, params)).toMatchObject({ error: "This phone is not connected. Connect again." });
-		expect(moved).toHaveLength(4);
+		const client = await connect(started.socketUrl, scan(started));
+		for (const method of ["reorderRepositories", "reorderWorktrees", "placeRepository", "moveRepositoryGroup"]) expect(await client.ask(method, { order: [] })).toMatchObject({ error: expect.any(String) });
+		expect(moved).toEqual([]);
 	});
 
-	test("a removed phone is refused every arena call, and nothing reaches the main process (issue 920)", async () => {
-		const reached: string[] = [];
-		const seen = (name: string) => async () => {
-			reached.push(name);
-			return otherReads[name as "listArenas"](undefined as never) as never;
-		};
-		const watching: PhoneHandlers = { ...handlers, listArenas: seen("listArenas"), inspectArena: seen("inspectArena"), listSleepingAgents: seen("listSleepingAgents"), pickArena: seen("pickArena") };
-		const started = start({ handlers: watching });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		const calls = [
-			["listArenas", "/r"], ["inspectArena", { repository: "/r", arena: "demo" }], ["listSleepingAgents", undefined],
-			["pickArena", { repository: "/r", arena: "demo", winner: "codex-1", takeName: true }],
-		] as const;
-		// Allowed while paired: each reaches the main process once.
-		for (const [method, params] of calls) expect(await client.ask(method, params)).toHaveProperty("result");
-		expect(reached).toEqual(["listArenas", "inspectArena", "listSleepingAgents", "pickArena"]);
-		// Removed: the phone is told, closed, and refused at its next hello, so no call of it gets as far as a handler.
-		expect(started.bridge.revoke(held.deviceId)).toBe(true);
-		expect(await client.read()).toEqual({ t: "revoked" });
-		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
-		const again = await connect(started.socketUrl, held);
-		expect(again.welcome).toEqual({ t: "refused", revoked: true });
-		for (const [method, params] of calls) {
-			const answer = await Promise.race([client.ask(method, params).catch(() => "closed"), again.ask(method, params).catch(() => "closed"), Bun.sleep(300).then(() => "silent")]);
-			expect(answer).not.toHaveProperty("result");
-		}
-		expect(reached).toHaveLength(4);
-	});
-
-	test("a removed phone's bot calls reach no handler, on the socket it had or a new one (issue 917)", async () => {
+	test("a bot's switch of another shape reaches no handler (issue 917)", async () => {
 		const asked: string[] = [];
-		const started = start({ handlers: {
-			...handlers,
-			readBotOverview: async () => (asked.push("read"), { state: "listed", bots: [] }),
-			setBotEnabled: async () => (asked.push("switch"), { ok: true }),
-		} });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
-		expect(await client.ask("readBotOverview", "/work/sample")).toEqual({ id: 1, result: { state: "listed", bots: [] } });
-		expect(await client.ask("setBotEnabled", { repository: "/work/sample", name: "bug-fixer", on: "yes" })).toMatchObject({ id: 2, error: expect.any(String) });
-		expect(asked.splice(0)).toEqual(["read"]);
-		started.bridge.revoke(held.deviceId);
-		client.socket.send(client.channel!.seal({ id: 3, method: "setBotEnabled", params: { repository: "/work/sample", name: "bug-fixer", on: true } }));
-		client.socket.send(client.channel!.seal({ id: 4, method: "readBotOverview", params: "/work/sample" }));
-		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
-		expect((await connect(started.socketUrl, held)).welcome).toEqual({ t: "refused", revoked: true });
+		const started = start({ handlers: { ...handlers, setBotEnabled: async () => (asked.push("switch"), { ok: true }) } });
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("setBotEnabled", { repository: "/work/sample", name: "bug-fixer", on: "yes" })).toMatchObject({ error: expect.any(String) });
 		expect(asked).toEqual([]);
 	});
 
@@ -2525,11 +2413,10 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		return got;
 	}
 
-	test("chops are told to a paired phone, and a removed phone is refused every chops call, even one behind a removal (issue 916)", async () => {
+	test("chops are told to a paired phone, and a run without what was shown is refused (issue 916)", async () => {
 		const ran: unknown[] = [];
 		const started = start({ handlers: { ...handlers, runChop: async request => (ran.push(request), { outcome: "no-chop", message: "none" }) } });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
+		const client = await connect(started.socketUrl, scan(started));
 		started.bridge.send("chopsChanged", { repository: "/work/sample" });
 		started.bridge.send("chopOptionsChanged", {});
 		expect(await heard(client, 2)).toEqual([{ event: "chopsChanged", data: { repository: "/work/sample" } }, { event: "chopOptionsChanged", data: {} }]);
@@ -2537,29 +2424,18 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 		expect(await client.ask("runChop", run)).toMatchObject({ result: { outcome: "no-chop" } });
 		expect(await client.ask("runChop", { ...run, shown: undefined })).toMatchObject({ error: expect.stringContaining("shown") });
 		expect(ran).toEqual([run]);
-		started.pairing.revoke(held.deviceId);
-		for (const [method, params] of [["listChops", { repository: "/work/sample" }], ["readChopOptions", "/work/sample"], ["runChop", run]] as const) {
-			expect(await client.ask(method, params)).toMatchObject({ error: expect.stringContaining("not connected") });
-		}
-		expect(ran).toHaveLength(1);
 	});
 
-	test("a removed phone is refused the workflows and a start of one, even behind a removal, and no start comes without what was shown (issue 918)", async () => {
+	test("the workflows take a repository's path, and no start of one comes without what was shown (issue 918)", async () => {
 		const opened: unknown[] = [];
 		const started = start({ handlers: { ...handlers, listWorkflows: async () => ({ ok: true, workflows: [] }), openTerminal: async request => (opened.push(request), { outcome: "failed", message: "none" }) } });
-		const held = scan(started);
-		const client = await connect(started.socketUrl, held);
+		const client = await connect(started.socketUrl, scan(started));
 		const run = { repository: "/work/sample", worktree: "/work/sample", cols: 80, rows: 24, workflowAgent: { workflow: "review", shown: "claude" } };
 		expect(await client.ask("listWorkflows", "/work/sample")).toMatchObject({ result: { ok: true } });
 		expect(await client.ask("listWorkflows", { repository: "/work/sample" })).toMatchObject({ error: expect.stringContaining("path") });
 		expect(await client.ask("openTerminal", run)).toMatchObject({ result: { outcome: "failed" } });
 		expect(await client.ask("openTerminal", { ...run, workflowAgent: { workflow: "review" } })).toMatchObject({ error: expect.stringContaining("shown") });
 		expect(opened).toEqual([run]);
-		started.pairing.revoke(held.deviceId);
-		for (const [method, params] of [["listWorkflows", "/work/sample"], ["openTerminal", run]] as const) {
-			expect(await client.ask(method, params)).toMatchObject({ error: expect.stringContaining("not connected") });
-		}
-		expect(opened).toHaveLength(1);
 	});
 
 	test("watchWorktree gives each socket its own owner, answers once the watch runs, and keeps only the place", async () => {
@@ -2874,23 +2750,16 @@ describe("files saved from a phone (issue 823)", () => {
 		expect(written).toHaveLength(1);
 	});
 
-	test("while Let phones edit files is off, every save call is refused before its handler, one already started included; another phone cannot use a save's id", async () => {
+	test("while Let phones edit files is off, a save already started is refused; another phone cannot use a save's id", async () => {
 		const started = startSaving();
 		const one = await connect(started.socketUrl, scan(started));
 		const two = await connect(started.socketUrl, scan(started));
 		expect(await two.ask("finishFileSave", await send(one))).toMatchObject({ error: expect.stringContaining("dropped") });
 		const begun = await send(one);
 		started.pairing.setPermission("edit", false);
-		expect(await one.ask("readPermissions")).toMatchObject({ result: { edit: false } });
-		expect(await one.ask("startFileSave", { ...place, size: 1, base: textDigest("") })).toMatchObject({ error: PERMISSION_REFUSED.edit });
 		expect(await one.ask("fileSavePart", { id: begun, offset: 0, data: b64(bytes.slice(0, 1)) })).toMatchObject({ error: PERMISSION_REFUSED.edit });
 		expect(await one.ask("finishFileSave", begun)).toMatchObject({ error: PERMISSION_REFUSED.edit });
 		expect(written).toEqual([]);
-		// A bridge started without saves refuses them even when they are allowed.
-		const without = start({ port: 0, pairing: started.pairing });
-		started.pairing.setPermission("edit", true);
-		const other = await connect(without.socketUrl, scan(without));
-		expect(await other.ask("startFileSave", { ...place, size: 1, base: textDigest("") })).toMatchObject({ error: expect.any(String) });
 	});
 
 	test("a phone removed, or replaced by its own newer connection, while its save waits writes nothing", async () => {
