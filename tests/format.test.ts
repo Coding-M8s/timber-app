@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DELETE_GROUP_HINT, MOVE_GROUP_HINT, TIMBER_INSTALL_COMMAND, TIMBER_LIST_FAILURE_TITLE, describeChanges, describeGroupNameProblem, describeListNotice, describeReloadError, describeRow, describeRowMarkers, describeSync, describeTimberProblem, describeWorktreeKind, describeWorktreeSync, worktreeLabel } from "../src/mainview/format";
 import { browserSampleRepositories, createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import type { Worktree } from "../src/shared/model";
-import type { PullRequestEntry } from "../src/shared/pull-requests";
+import type { PullRequest, PullRequestEntry } from "../src/shared/pull-requests";
 
 const base: Worktree = {
 	id: "/work/app/.git\0verified\0/work/app",
@@ -166,6 +166,58 @@ describe("describeRowMarkers", () => {
 		expect(kinds.indexOf("merge-conflicts")).toBeLessThan(kinds.indexOf("detached"));
 		expect(kinds.indexOf("merge-conflicts")).toBeLessThan(kinds.indexOf("checks-failing"));
 		expect(kinds).toContain("checks-failing");
+	});
+
+	describe("a pull request that conflicts with its base (issue 1027)", () => {
+		const entry = (fields: Partial<PullRequest> = {}): PullRequestEntry => ({
+			path: linked.path, branch: "feat/x", outcome: "found",
+			pullRequest: {
+				number: 42, url: "https://github.com/o/r/pull/42", title: "", state: "open", baseBranch: "main",
+				checks: { summary: "failing", passing: 0, failing: 1, pending: 0, runs: [] },
+				review: "none", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null, mergeable: "conflicting",
+				...fields,
+			},
+		});
+		const flag = (pullRequest: PullRequestEntry, worktree: Worktree = level, host?: "github" | "bitbucket") =>
+			describeRowMarkers(worktree, pullRequest, null, host).filter(marker => marker.kind === "merge-conflicts");
+
+		test("shows the red flag for an open or draft one, naming the host and the pull request's base, with what to do next", () => {
+			expect(flag(entry())).toEqual([{
+				kind: "merge-conflicts", place: "state", text: "merge conflicts",
+				tooltip: "GitHub says pull request #42 conflicts with main. Rebase this branch onto main, then force-push it, which Push here never does.",
+			}]);
+			expect(flag(entry({ state: "draft", baseBranch: "develop" }), level, "bitbucket").map(marker => marker.tooltip)).toEqual([
+				"Bitbucket says pull request #42 conflicts with develop. Rebase this branch onto develop, then force-push it, which Push here never does.",
+			]);
+		});
+
+		test("shows nothing when the host says it merges, cannot say yet, or did not say, or once it is merged or closed", () => {
+			expect(flag(entry({ mergeable: "mergeable" }))).toEqual([]);
+			expect(flag(entry({ mergeable: "unknown" }))).toEqual([]);
+			const older = entry();
+			if (older.outcome === "found") delete older.pullRequest.mergeable;
+			expect(flag(older)).toEqual([]);
+			expect(flag(entry({ state: "merged" }))).toEqual([]);
+			expect(flag(entry({ state: "closed" }))).toEqual([]);
+			expect(flag({ path: linked.path, branch: "feat/x", outcome: "none" })).toEqual([]);
+		});
+
+		test("shows once when the worktree's files conflict too, saying the worktree's first", () => {
+			const worktree: Worktree = { ...level, conflicts: { files: 2, operation: "rebase" } };
+			const markers = flag(entry(), worktree, "bitbucket");
+			expect(markers).toHaveLength(1);
+			expect(markers[0]!.tooltip).toBe("A rebase stopped on conflicts in 2 files. Resolve them in Changes, then go on with git rebase --continue, or undo the rebase with git rebase --abort. Bitbucket also says pull request #42 conflicts with main.");
+			expect(describeRow(describeRowMarkers(worktree, entry(), null, "bitbucket"))).toContain("Bitbucket also says pull request #42 conflicts with main.");
+		});
+
+		test("comes where the worktree's own conflicts do: after not from Timber and a removal, before detached HEAD and the pull request's checks", () => {
+			const worktree: Worktree = { ...level, branch: null, detached: true, sync: null, base: { kind: "unassigned" }, changes: { kind: "known", modified: ["a"], untracked: [] } };
+			const kinds = describeRowMarkers(worktree, entry(), { kind: "running" }).map(marker => marker.kind);
+			expect(kinds.slice(0, 3)).toEqual(["not-from-timber", "removing", "merge-conflicts"]);
+			expect(kinds.indexOf("merge-conflicts")).toBeLessThan(kinds.indexOf("detached"));
+			expect(kinds.indexOf("merge-conflicts")).toBeLessThan(kinds.indexOf("checks-failing"));
+			expect(kinds.filter(kind => kind === "merge-conflicts")).toHaveLength(1);
+		});
 	});
 
 	test("detached HEAD, which has no upstream state to show or to miss", () => {

@@ -81,6 +81,7 @@ describe("readPullRequestList", () => {
 				// Markup stays text: nothing here is ever rendered as markup.
 				description: "Closes #11.\n\n<b>Markup</b> stays text.",
 				viewerIsAuthor: true,
+				mergeable: "mergeable",
 			},
 		});
 		const pulls = entries.flatMap(entry => entry.outcome === "found" ? [entry.pullRequest] : []);
@@ -108,6 +109,22 @@ describe("readPullRequestList", () => {
 		record.worktrees[1].pullRequest.viewerIsAuthor = "yes";
 		const odd = ok(readPullRequestList(JSON.stringify(record), "", 0))[1]!;
 		expect(odd.outcome === "found" && odd.pullRequest.viewerIsAuthor).toBeNull();
+	});
+
+	test("reads whether each one conflicts with its base, and leaves it out when Timber did not say or said something odd (issue 1027)", () => {
+		const pulls = ok(readPullRequestList(fixture("found.json"), "", 0)).flatMap(entry => entry.outcome === "found" ? [entry.pullRequest] : []);
+		// Pull request 14 has no mergeable, as from Timber 0.5.4 or older; Timber says null for a merged or closed one.
+		expect(pulls.map(pull => [pull.number, pull.mergeable])).toEqual([[12, "mergeable"], [13, "conflicting"], [14, undefined], [9, undefined], [7, undefined]]);
+		expect(pulls.map(pull => "mergeable" in pull)).toEqual([true, true, false, false, false]);
+		// Pull request 12 says "mergeable" in the fixture; each answer below takes its place.
+		const readAs = (value: unknown) => {
+			const record = JSON.parse(fixture("found.json"));
+			record.worktrees[1].pullRequest.mergeable = value;
+			const entry = ok(readPullRequestList(JSON.stringify(record), "", 0))[1]!;
+			return entry.outcome === "found" ? entry.pullRequest.mergeable : "not found";
+		};
+		expect(readAs("unknown")).toBe("unknown");
+		for (const odd of ["CONFLICTING", true, null, 3]) expect(readAs(odd)).toBeUndefined();
 	});
 
 	test("a check link that is not https is not offered, and a run that is not one refuses the list", () => {
@@ -252,9 +269,12 @@ describe("readPullRequestList", () => {
 				description: "Closes **TIM-80**.\n\n* Reads the saved login",
 				// Timber compared the signed-in Bitbucket account with the author's.
 				viewerIsAuthor: true,
+				// From the Git check in its mergeability checks.
+				mergeable: "conflicting",
 			},
 		});
 		expect(entries[2]).toMatchObject({ outcome: "found", pullRequest: { number: 3, state: "closed", checks: { summary: "none", runs: [] }, review: "none", reviewers: [], viewerIsAuthor: false } });
+		expect(entries[2]?.outcome === "found" && "mergeable" in entries[2].pullRequest).toBe(false);
 	});
 
 	test("a Bitbucket pull request's author is not known without viewerIsAuthor: from an older Timber, or when Timber cannot read the account", () => {

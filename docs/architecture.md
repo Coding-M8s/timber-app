@@ -4228,7 +4228,11 @@ its Bitbucket pull requests.
   state, its base branch, the summary of its checks with how many runs pass,
   fail, and are pending, each run with its name, status, and link, its
   review decision, its reviewers, whether that list is complete, and its
-  description. A run's link is kept only when it
+  description. Whether it conflicts with its base (`mergeable`:
+  `mergeable`, `conflicting`, or `unknown`, from the first Timber after
+  0.5.4) is kept when it is one of those; null, a missing field, or any
+  other value leaves it out and never makes the entry unreadable (issue
+  1027). A run's link is kept only when it
   is `https`, since a commit status may point anywhere. The description
   keeps its line breaks and tabs and is otherwise made safe like any text
   from GitHub (`descriptionText`), cut at 20000 characters, and never

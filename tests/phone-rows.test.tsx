@@ -498,6 +498,19 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(rowMarkup(markup, worktreeOf("local"))).not.toContain("merge conflicts");
 	});
 
+	test("a pull request that conflicts with its base shows the same flag on a worktree's row and the primary checkout's, naming the host (issue 1027)", () => {
+		const list: PullRequestList = { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: { ...pull(447), mergeable: "conflicting" } }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), mergeable: "conflicting" } }] };
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ pullRequests: { [mine]: list } })} />);
+		for (const worktree of [worktreeOf("feature"), worktreeOf("main")]) {
+			const flag = phoneRowLook(worktree, list, []).look.shown.find(marker => marker.kind === "merge-conflicts")!;
+			expect(flag.tooltip).toStartWith("GitHub says pull request #");
+			expect(rowMarkup(markup, worktree)).toContain(`<span class="row-flag failing" title="${flag.tooltip}" aria-hidden="true">merge conflicts</span>`);
+		}
+		// The pull request's line on the Worktree screen keeps to the pull request's own words.
+		expect(phonePullLine(phoneRowLook(worktreeOf("feature"), list, []))!.label).not.toContain("merge conflicts");
+		expect(rowMarkup(renderToStaticMarkup(<WorkspaceList {...props()} />), worktreeOf("feature"))).not.toContain("merge conflicts");
+	});
+
 	test("the primary checkout's pull request is a button that opens it in the app, with no arrow, tooltip, or browser", () => {
 		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
 		const primary = rowMarkup(markup, worktreeOf("main"));
