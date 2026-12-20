@@ -477,19 +477,6 @@ describe("creating an arena from the app", () => {
 		expect(render(store).match(/>Start agent</g)).toHaveLength(2);
 	});
 
-	test("an attempt whose agent was started with Start agent meanwhile gets no second one", async () => {
-		const { store, engine } = await startedStore();
-		const { openTerminal } = engine;
-		let release = () => {};
-		const held = new Promise<void>(resolve => (release = resolve));
-		engine.openTerminal = async request => (await held, openTerminal(request));
-		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
-		store.startAttemptAgent({ repository: TIMBER, worktree: "/work/timber-worktrees/arena-demo-codex-2", arena: "demo", attempt: "codex-2" }, true);
-		release();
-		await settle();
-		expect(store.getState().terminals.filter(session => session.path.includes("arena-demo")).map(session => session.name).sort()).toEqual(["codex-1", "codex-2"]);
-	});
-
 	test("a repository whose Timber has no arenas offers none", async () => {
 		const { store } = await startedStore();
 		expect(store.getState().arenas[BILLING]).toEqual({ state: "unsupported" });

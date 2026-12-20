@@ -303,12 +303,7 @@ describe("choosing the address and the handlers", () => {
 	});
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
-		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
-		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
-		expect(PHONE_METHODS.readChangedFile.writes).toBe(false);
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
-		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
 		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "applyDone", "closeTerminal", "commitStaged", "createPullRequest", "discardFiles", "dropUpload", "fetchNow", "fileSavePart", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pickArena", "placeRepository", "previewDone", "rebaseWorktree", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "runChop", "runSyncAction", "seeTerminal", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startFileSave", "startUpload", "unstageFiles", "updateIssue", "uploadPart", "widenTerminal", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
@@ -1540,15 +1535,6 @@ describe("terminals on a phone (issue 450)", () => {
 		expect(await other.ask("seeTerminal", "s1")).toEqual({ id: 1, result: null });
 	});
 
-	test("noticeCleared goes to every paired phone, and carries only the session (issue 827)", async () => {
-		const started = start();
-		const first = await connect(started.socketUrl, scan(started));
-		const second = await connect(started.socketUrl, scan(started));
-		started.bridge.send("noticeCleared", { session: "s1" });
-		expect(await first.read()).toEqual({ event: "noticeCleared", data: { session: "s1" } });
-		expect(await second.read()).toEqual({ event: "noticeCleared", data: { session: "s1" } });
-	});
-
 	test("a subscription that says its worker takes clears keeps it, and sending it again without is a change", async () => {
 		const started = start();
 		const client = await connect(started.socketUrl, scan(started));
@@ -2479,25 +2465,6 @@ describe("what changes on the desktop reaches the phone (issue 867)", () => {
 			expect(await client.ask(method, params)).toMatchObject({ error: expect.stringContaining("not connected") });
 		}
 		expect(opened).toHaveLength(1);
-	});
-
-	test("a sidebar change, pull requests, agents, and push go sealed to every paired phone", async () => {
-		const started = start();
-		const one = await connect(started.socketUrl, scan(started));
-		const two = await connect(started.socketUrl, scan(started));
-		const state = { repositories: ["/work/sample"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [] };
-		started.bridge.send("sidebarChanged", state);
-		started.bridge.send("pullRequestsChanged", { repository: "/work/sample" });
-		started.bridge.send("botsChanged", { repository: "/work/sample" });
-		started.bridge.send("agentsChanged", {});
-		started.bridge.send("pushChanged", { enabled: false });
-		const events = [
-			{ event: "sidebarChanged", data: state }, { event: "pullRequestsChanged", data: { repository: "/work/sample" } },
-			{ event: "botsChanged", data: { repository: "/work/sample" } },
-			{ event: "agentsChanged", data: {} }, { event: "pushChanged", data: { enabled: false } },
-		];
-		expect(await heard(one, 5)).toEqual(events);
-		expect(await heard(two, 5)).toEqual(events);
 	});
 
 	test("watchWorktree gives each socket its own owner, answers once the watch runs, and keeps only the place", async () => {

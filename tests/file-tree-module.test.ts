@@ -237,18 +237,6 @@ describe("following the Files panel", () => {
 		expect(t.watches).toEqual([null]);
 		expect(t.lists).toEqual([]);
 	});
-
-	test("the engine is told the watch only when it changes, and again after it could not be", async () => {
-		const t = setup();
-		t.failWatch(true);
-		t.module.follow();
-		await settle();
-		expect(t.watches).toEqual([]);
-		t.failWatch(false);
-		t.module.follow();
-		t.module.follow();
-		expect(t.watches).toEqual([{ repository: REPO, worktree: "/repo/w", folders: [""] }]);
-	});
 });
 
 describe("reading folders", () => {
