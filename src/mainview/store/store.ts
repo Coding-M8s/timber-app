@@ -23,7 +23,7 @@ import type { IssueTracker } from "../../shared/model";
 import { FILTERS_KEY, type IssueBoard, type ListFilters, NO_FILTERS, SAVED_FILTERS_KEY, STATUSES_KEY, assignKey, fieldKey, isMilestoneGone, milestonesKey, peopleKey, withAssigning, withChanging, withMilestones, withPeople, boardKey, boardView, emptyBoard, goneFilters, goneSavedFilters, labelRead, listsToRead, toggledFilters, toggledSavedFilters, viewFilters, withFilters, withRead, withReading, withSavedFilters, withStatuses } from "./issue-board";
 import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, withDetails, withPosted, withPosting } from "./issue-details";
 import { type QuickFilters, noQuickFilters } from "../../shared/quick-filters";
-import { type Attention, sameAttention } from "../../shared/attention";
+import { type Attention, attentionKey } from "../../shared/attention";
 import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "../../shared/uninstall";
 import type { RestartPlan, RestartResult } from "../../shared/restart";
@@ -138,6 +138,7 @@ import { createPaneSaves } from "./pane-saves";
 import { restoredDocs } from "./doc-restore";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
+import { told } from "./told";
 import { normalCompletePath } from "../../shared/worktree-files";
 import type { WorktreeFileCreateResult } from "../../shared/new-file";
 import { fillUnchanged } from "../diff-unchanged";
@@ -1618,7 +1619,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	// What the engine was last told through `attend`, and whether to tell it: only between `start` and its stop.
 	let windowState: WindowState = { visible: true, focused: true };
-	let attended: Attention | null = null;
+	const attended = told((next: Attention) => engine.attend(next), attentionKey);
 	/** How many update states were heard, so an answer that crossed a newer one on its way is dropped. */
 	let appUpdateChanges = 0;
 	let attending = false;
@@ -1669,14 +1670,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			session: selected && Object.hasOwn(state.shownSessions, selected.worktree.id) ? shownSession(state, selected.worktree.id)?.id ?? null : null,
 			...busyWorktrees(state, shown),
 		};
-		if (attended && sameAttention(attended, next)) return;
-		attended = next;
-		try {
-			engine.attend(next);
-		} catch {
-			// The bridge may not be up yet. The next change tells the engine again.
-			attended = null;
-		}
+		attended.update(next);
 	}
 
 	/*
@@ -1684,9 +1678,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * it showed in the selected worktree while the window showed and had the
 	 * focus, and then the selection moved on. A mark that arrives on the
 	 * selected worktree stays until the selection moves on. The engine is told
-	 * the mark's `at`, so a newer rewrite stays marked.
+	 * the mark's `at`, so a newer rewrite stays marked. The mark last left is
+	 * kept until another one shows, so a tell that could not get through is
+	 * told again on the next change.
 	 */
 	let shownForcePush: (ForcePushSeen & { worktree: string }) | null = null;
+	let leftForcePush: ForcePushSeen | null = null;
+	const forcePushSeen = told((seen: ForcePushSeen) => engine.forcePushSeen(seen));
 
 	function noteForcePush(): void {
 		if (!attending) return;
@@ -1694,17 +1692,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (shownForcePush && selected?.worktree.id !== shownForcePush.worktree) {
 			const { worktree: _left, ...seen } = shownForcePush;
 			shownForcePush = null;
-			try {
-				engine.forcePushSeen(seen);
-			} catch {
-				// The mark stays, and is seen again next time.
-			}
+			leftForcePush = seen;
 		}
+		if (leftForcePush) forcePushSeen.update(leftForcePush);
 		const sync = selected?.worktree.sync;
 		const branch = selected?.worktree.branch;
 		if (!selected || !branch || sync?.kind !== "tracking" || !sync.forcePushed || !windowState.visible || !windowState.focused) return;
 		if (shownForcePush?.worktree === selected.worktree.id && shownForcePush.at === sync.forcePushed.at) return;
 		shownForcePush = { repository: selected.repository.path, worktree: selected.worktree.id, branch, at: sync.forcePushed.at };
+		// A mark that shows again, at the same `at`, is told again when it is left.
+		leftForcePush = null;
+		forcePushSeen.forget();
 	}
 
 	/*
@@ -1714,7 +1712,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * the round the tab showed, which may be older than the listed one while
 	 * the tab could not sync: then the row stays marked. Each round is told once.
 	 */
-	let toldReviewSeen: string | null = null;
+	const reviewSeen = told((seen: ReviewSeen) => engine.reviewSeen(seen));
 
 	/** After a change: bring the Review tab up to a new round the listing brought, and say a round was seen. */
 	function followReviewMarks(change: Partial<AppState>): void {
@@ -1757,18 +1755,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const seen = reviewShownNow();
 		// Nothing marked to see: a round marked again later, as after a review deleted and published again, is told again.
 		if (seen === null) {
-			if (markedSelection() === null) toldReviewSeen = null;
+			if (markedSelection() === null) reviewSeen.forget();
 			return;
 		}
-		const told = JSON.stringify([seen.repository, seen.branch, seen.round]);
-		if (told === toldReviewSeen) return;
-		toldReviewSeen = told;
-		try {
-			engine.reviewSeen(seen);
-		} catch {
-			// The mark stays, and is seen again next time.
-			toldReviewSeen = null;
-		}
+		reviewSeen.update(seen);
 	}
 
 	/** The selected worktree's row has a round its Review tab does not show yet: bring the tab up to it. */
@@ -4167,10 +4157,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 */
 	function takeHeard(): void {
 		if (!heldHeard || lastHeard === null || removals > 0) return;
-		const told = new Set(lastHeard.repositories);
+		const heard = new Set(lastHeard.repositories);
 		const shown = new Set(state.repositories.map(repository => repository.path));
-		const gone = [...shown].filter(path => !told.has(path));
-		if (gone.length === 0 && shown.size === told.size) return showHeard();
+		const gone = [...shown].filter(path => !heard.has(path));
+		if (gone.length === 0 && shown.size === heard.size) return showHeard();
 		otherListReads++;
 		void reloadAll("all").finally(() => {
 			otherListReads--;
@@ -5225,16 +5215,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (state.dialog?.kind === "palette") update({ dialog: null });
 		void track({ kind: "pull-worktree", repository: request.repository, worktree: worktree.path }, async () => {
 			const ended = await runSyncAction({ action: "pull", repository: request.repository, worktree: worktree.path, target });
-			const told = presentSyncResult("pull", label, upstream, ended);
-			if (told.ok) {
-				showToast(told.toast, told.problem === true);
+			const presented = presentSyncResult("pull", label, upstream, ended);
+			if (presented.ok) {
+				showToast(presented.toast, presented.problem === true);
 				return;
 			}
 			if (ended.outcome === "done") return;
 			// The dialog has nothing to show for a worktree that left the list, so the toast says what Git said then too.
 			const free = (state.dialog === null || state.dialog.kind === "palette") && state.quitRequest === null;
 			if (free && worktreeOf(request.repository, request.worktree) !== null) update({ dialog: { ...request, ended } });
-			else showToast(`${SYNC_ACTION_WORDS.pull.failureTitle} into ${label}. ${told.failure.diagnostic}`, true);
+			else showToast(`${SYNC_ACTION_WORDS.pull.failureTitle} into ${label}. ${presented.failure.diagnostic}`, true);
 		});
 		return true;
 	}

@@ -245,6 +245,24 @@ describe("a branch marked force-pushed", () => {
 		expect(render(store)).not.toContain(">force-pushed</span>");
 	});
 
+	test("is told again on the next change when the engine could not be told", async () => {
+		const { engine, store, at, worktree } = await marked();
+		const other = store.getState().repositories[0]!.worktrees[0]!;
+		const forcePushSeen = engine.forcePushSeen.bind(engine);
+		let broken = true;
+		engine.forcePushSeen = seen => {
+			if (broken) throw new Error("bridge not up");
+			forcePushSeen(seen);
+		};
+		store.select(worktree.id);
+		store.select(other.id);
+		expect(engine.seenForcePushes()).toEqual([]);
+		broken = false;
+		store.showToast("Something else changed");
+		store.showToast("And something more");
+		expect(engine.seenForcePushes()).toEqual([{ repository: TIMBER, branch: FEATURE, at }]);
+	});
+
 	test("seeing an older mark leaves a newer one, and tells the interface nothing", async () => {
 		const { engine, at } = await marked();
 		const heard: string[] = [];

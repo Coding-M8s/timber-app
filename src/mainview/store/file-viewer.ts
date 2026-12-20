@@ -9,6 +9,7 @@ import { type FileEditMemory, createFileEditMemory } from "../text-editor-format
 import { latestReads } from "./latest-read";
 import { fileReadStep, readOutdated, unheardRead } from "./open-file";
 import type { AppState, FileView } from "./state";
+import { told } from "./told";
 
 /*
  * The file tabs' reads, disk checks, and saves, and the order between them
@@ -102,9 +103,15 @@ export function createFileViewer(host: FileViewerHost) {
 	const heardChanges = new Set<string>();
 	/** When the last check ended and how long it took: a check the news asks for waits ten times as long after it, so a file written all the time is not read all the time. */
 	let lastCheck = { ended: 0, took: 0 };
-	/** The number of the last ask to watch the shown files, and the files it named; news of an older ask is dropped. Null until told. */
+	/** The number of the last ask to watch the shown files; news of an older ask is dropped. */
 	let watchAsk = 0;
-	let toldWatch: string | null = null;
+	/** The shown files the main process was last asked to watch (see ./told.ts). Each ask has a new number, and nothing is covered until the news of that ask says so. */
+	const watched = told((files: FileRequest[]) => {
+		watchAsk += 1;
+		heardChanges.clear();
+		for (const [id, checked] of checkedFiles) if (checked.covered) checkedFiles.set(id, { ...checked, covered: false });
+		engine.watchShownFiles({ ask: watchAsk, files });
+	}, files => JSON.stringify(files.map(shownFileKey).sort()));
 
 	function change(id: string, patch: Partial<FileView>): void {
 		const view = host.state().files[id];
@@ -225,23 +232,12 @@ export function createFileViewer(host: FileViewerHost) {
 	/**
 	 * Tell the main process which files to watch when they are not the ones it
 	 * was told, or `again`, as after a change to a file no watch covers: its
-	 * folder may be back. Each ask has a new number, and nothing is covered
-	 * until the news of this ask says so.
+	 * folder may be back.
 	 */
 	function tellWatch(again = false): void {
 		const files = [...new Map([...checkedFiles.values()].map(checked => [shownFileKey(checked.request), checked.request])).values()];
-		const told = JSON.stringify(files.map(shownFileKey).sort());
-		if (told === toldWatch && !again) return;
-		watchAsk += 1;
-		heardChanges.clear();
-		for (const [id, checked] of checkedFiles) if (checked.covered) checkedFiles.set(id, { ...checked, covered: false });
-		try {
-			engine.watchShownFiles({ ask: watchAsk, files });
-			toldWatch = told;
-		} catch {
-			// The bridge may not be up yet. The next change tells the engine again.
-			toldWatch = null;
-		}
+		if (again) watched.forget();
+		watched.update(files);
 	}
 
 	/** News of a shown file from the main process: what it says changes whether it is covered, and the shown files are checked soon. */
@@ -275,8 +271,8 @@ export function createFileViewer(host: FileViewerHost) {
 		const shown = shownFiles();
 		const same = shown.size === checkedFiles.size && [...shown].every(([id, check]) => checkedFiles.get(id)?.key === check.key);
 		if (same) {
-			// The first time, an empty list: a window loaded again ends what the one before had watched.
-			if (toldWatch === null) tellWatch();
+			// The first time, an empty list: a window loaded again ends what the one before had watched. Told already, `told` skips it.
+			tellWatch();
 			return;
 		}
 		const fresh = [...shown].some(([id, check]) => checkedFiles.get(id)?.key !== check.key);
@@ -305,7 +301,7 @@ export function createFileViewer(host: FileViewerHost) {
 		checkedFiles = new Map();
 		tellWatch();
 		// A store started again tells the engine at its first change.
-		toldWatch = null;
+		watched.forget();
 	}
 
 	/**
@@ -322,9 +318,9 @@ export function createFileViewer(host: FileViewerHost) {
 		checkingFile = true;
 		const began = now();
 		// The changes a watch told of before this check began. A file mid-save keeps its news for the check after the save.
-		const told = new Set(heardChanges);
-		const found = await Promise.all([...checkedFiles].map(([id, checked]) => checkOne(id, checked.key, checked.request, told)));
-		forgetTold(told);
+		const heardBefore = new Set(heardChanges);
+		const found = await Promise.all([...checkedFiles].map(([id, checked]) => checkOne(id, checked.key, checked.request, heardBefore)));
+		forgetTold(heardBefore);
 		checkingFile = false;
 		const ended = now();
 		lastCheck = { ended, took: ended - began };

@@ -229,6 +229,15 @@ describe("following the Files panel", () => {
 		expect(t.state.fileTree.trees).toEqual({});
 	});
 
+	test("with nothing shown, the first look tells the engine to watch nothing, once", () => {
+		const t = setup();
+		t.view.panel = false;
+		t.module.follow();
+		t.module.follow();
+		expect(t.watches).toEqual([null]);
+		expect(t.lists).toEqual([]);
+	});
+
 	test("the engine is told the watch only when it changes, and again after it could not be", async () => {
 		const t = setup();
 		t.failWatch(true);
