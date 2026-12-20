@@ -396,14 +396,15 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.setHeaderColor({ kind: "group", id: "g-1" }, null)).toMatchObject({ outcome: "saved" });
 		expect(await engine.setHeaderColor({ kind: "repository", path: "/work/sample" }, "#0a1b2c")).toMatchObject({ outcome: "saved" });
 		expect(asked).toEqual([{ target: { kind: "group", id: "g-1" }, color: null }, { target: { kind: "repository", path: "/work/sample" }, color: "#0a1b2c" }]);
+		for (const record of asked) expect(PHONE_METHODS.setHeaderColor.params(record).ok).toBe(true);
 		engine.close();
 
-		// A tag or a color is a quick save: it waits for timeoutMs, not writeTimeoutMs, then says it may still have run.
+		// A tag or a color is a quick save: it waits 15 seconds, not writeTimeoutMs, then says it may still have run.
 		const slowDesktop = fakeDesktop("pair", desktop, true);
 		const slow = engineFor(slowDesktop.origin, { timeoutMs: 100, writeTimeoutMs: 50_000 });
 		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.setHeaderColor({ kind: "group", id: "g-1" }, 1));
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.setWorktreeTag({ repository: "/r", worktree: "/w", tag: "work" }));
+		await failsAtLimit(slow, slowDesktop, 15_000, writeUnknown("Timber did not answer in time."), () => slow.setHeaderColor({ kind: "group", id: "g-1" }, 1));
+		await failsAtLimit(slow, slowDesktop, 15_000, writeUnknown("Timber did not answer in time."), () => slow.setWorktreeTag({ repository: "/r", worktree: "/w", tag: "work" }));
 		slow.close();
 	});
 
@@ -519,7 +520,7 @@ describe("the page's Engine over the secure socket", () => {
 		await expect(engine.commitStaged(commit)).rejects.toThrow(new Error(NOT_CONNECTED));
 	});
 
-	test("closeTerminal sends the id, and waits for timeoutMs, not writeTimeoutMs, then says it may still have run (issue 813)", async () => {
+	test("closeTerminal sends the id, and waits 15 seconds, not writeTimeoutMs, then says it may still have run (issue 813)", async () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
 		expect(await engine.connect()).toEqual({ state: "connected" });
@@ -530,7 +531,7 @@ describe("the page's Engine over the secure socket", () => {
 		const slowDesktop = fakeDesktop("pair", desktop, true);
 		const slow = engineFor(slowDesktop.origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
 		await slow.connect();
-		await failsAtLimit(slow, slowDesktop, 100, writeUnknown("Timber did not answer in time."), () => slow.closeTerminal("s1"));
+		await failsAtLimit(slow, slowDesktop, 15_000, writeUnknown("Timber did not answer in time."), () => slow.closeTerminal("s1"));
 		slow.close();
 	});
 
@@ -612,6 +613,9 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.readIssueStatuses(issue)).toMatchObject({ ok: true });
 		expect(await engine.updateIssue("/r", "ENG-1", update)).toMatchObject({ outcome: "failed" });
 		expect(asked).toEqual([{ repository: "/r", tracker: "jira" }, issue, { repository: "/r", key: "ENG-1", update }]);
+		// The records the page packs from the arguments (the entries' `args`) are the ones the bridge takes.
+		expect(PHONE_METHODS.readMoveSupport.params(asked[0]).ok).toBe(true);
+		expect(PHONE_METHODS.updateIssue.params(asked[2]).ok).toBe(true);
 		engine.close();
 		const slowDesktop = fakeDesktop("pair", desktop, true);
 		const slow = engineFor(slowDesktop.origin, { writeTimeoutMs: 100 });
@@ -961,8 +965,8 @@ describe("terminals (issue 450)", () => {
 		const engine = engineFor(fake.origin, { timeoutMs: 100, writeTimeoutMs: 5000 });
 		await engine.connect();
 		methodsAsked.length = 0;
-		// A write with a short wait: twice timeoutMs, never more than writeTimeoutMs.
-		await failsAtLimit(engine, fake, 200, writeUnknown("Timber did not answer in time."), () => engine.sendUploads({ session: "s1", text: "", ids: ["u1"] }));
+		// A write with a short wait: 30 seconds, whatever writeTimeoutMs is.
+		await failsAtLimit(engine, fake, 30_000, writeUnknown("Timber did not answer in time."), () => engine.sendUploads({ session: "s1", text: "", ids: ["u1"] }));
 		// Time passes on, and nothing sends it again.
 		clockOf(engine).advance(4000);
 		await flush();
@@ -1105,6 +1109,7 @@ describe("the events of issue 867 and the watchdog", () => {
 		expect(asked.at(-1)).toBe("/r");
 		expect(await engine.setBotEnabled("/r", "bug-fixer", true)).toEqual({ ok: true });
 		expect(asked.at(-1)).toEqual({ repository: "/r", name: "bug-fixer", on: true });
+		expect(PHONE_METHODS.setBotEnabled.params(asked.at(-1)).ok).toBe(true);
 		tell({ event: "botsChanged", data: { repository: "/r" } });
 		tell({ event: "botsChanged", data: { repository: "" } });
 		tell({ event: "botsChanged", data: null });
@@ -1207,6 +1212,107 @@ describe("the events of issue 867 and the watchdog", () => {
 		expect(engine.connection()).toEqual({ state: "connected" });
 		clock.advance(1);
 		expect(engine.connection()).toEqual({ state: "lost", replaced: false, cause: "silent" });
+		engine.close();
+	});
+});
+
+describe("how long each request waits, and what it says when no answer comes (issue 1035)", () => {
+	/** The page's three waits, set apart from their defaults and from every wait of its own, so each tells which it got. */
+	const options = { timeoutMs: 100, readTimeoutMs: 200, writeTimeoutMs: 300, silenceMs: Number.POSITIVE_INFINITY };
+	const classWait = { answer: options.timeoutMs, read: options.readTimeoutMs, write: options.writeTimeoutMs };
+	const late = "Timber did not answer in time.";
+	type Says = "unknown" | "plain" | "quiet";
+	/**
+	 * Every request the page sent when the table came (issue 1035), pinned by hand: the class of wait it takes from the
+	 * page's options, or the wait of its own in milliseconds, and whether a request that got no answer says it may
+	 * still have run (`unknown`), says only that it was not answered (`plain`), or says nothing, since the page does
+	 * not wait for it (`quiet`). A change of any of them is a change of this list. A method added later is checked
+	 * against its own entry instead, so a new request needs no line here.
+	 */
+	const PINNED: Record<string, [keyof typeof classWait | number, Says]> = {
+		listRepositories: ["answer", "plain"], listTerminals: ["answer", "plain"], listSidebarTags: ["answer", "plain"], listTags: ["answer", "plain"],
+		loadRepository: ["answer", "plain"], readTerminal: ["answer", "plain"], readPullSetting: ["answer", "plain"], readShowIgnoredFiles: ["answer", "plain"],
+		listStartableAgents: ["answer", "plain"], listSessionStarts: ["answer", "plain"], readSetupWait: ["answer", "plain"], listRepositoryGroups: ["answer", "plain"],
+		listSleepingAgents: ["answer", "plain"], fetchStatuses: ["answer", "plain"], readBotOverview: ["answer", "plain"], listChops: ["answer", "plain"],
+		readChopOptions: ["answer", "plain"], subscribeTerminal: ["answer", "plain"], readPermissions: ["answer", "plain"], readPush: ["answer", "plain"],
+		watchWorktree: ["answer", "plain"], startUpload: ["answer", "plain"], uploadPart: ["answer", "plain"], dropUpload: ["answer", "plain"], newAppCode: ["answer", "plain"],
+		writeTerminal: ["answer", "quiet"], unsubscribeTerminal: ["answer", "quiet"], widenTerminal: ["answer", "quiet"], seeTerminal: ["answer", "quiet"], answerShown: ["answer", "quiet"],
+		readFileChanges: ["read", "plain"], readFileDiff: ["read", "plain"], readChangedFile: ["read", "plain"], readCommitHistory: ["read", "plain"],
+		readCommitFiles: ["read", "plain"], readCommitFileDiff: ["read", "plain"], listWorktreeFolder: ["read", "plain"], listWorktreeFiles: ["read", "plain"],
+		readWorktreeFile: ["read", "plain"], readImageFile: ["read", "plain"], searchWorktreeText: ["read", "plain"], readFileStamp: ["read", "plain"],
+		listWorkflows: ["read", "plain"], readHeadSubject: ["read", "plain"], readIssueTrackers: ["read", "plain"], listIssues: ["read", "plain"],
+		searchIssues: ["read", "plain"], readMoveSupport: ["read", "plain"], readIssueStatuses: ["read", "plain"], listBranches: ["read", "plain"],
+		readPullRequests: ["read", "plain"], readPullRequestComments: ["read", "plain"], readIssue: ["read", "plain"], readIssueDetails: ["read", "plain"],
+		listArenas: ["read", "plain"], inspectArena: ["read", "plain"], listHostFolders: ["read", "plain"],
+		stageFiles: ["write", "unknown"], unstageFiles: ["write", "unknown"], commitStaged: ["write", "unknown"], resolveConflict: ["write", "unknown"],
+		finishOperation: ["write", "unknown"], runSyncAction: ["write", "unknown"], newWorktree: ["write", "unknown"], updateIssue: ["write", "unknown"],
+		openWorktree: ["write", "unknown"], openTerminal: ["write", "unknown"], rebaseWorktree: ["write", "unknown"], createPullRequest: ["write", "unknown"],
+		applyDone: ["write", "unknown"], discardFiles: ["write", "unknown"], pickArena: ["write", "unknown"], fetchNow: ["write", "unknown"],
+		addRepositoryFolder: ["write", "unknown"], removeRepository: ["write", "unknown"], setBotEnabled: ["write", "unknown"], runChop: ["write", "unknown"],
+		setPush: ["write", "unknown"],
+		setWorktreeTag: [15_000, "unknown"], setHeaderColor: [15_000, "unknown"], closeTerminal: [15_000, "unknown"], previewDone: [60_000, "unknown"],
+		reorderRepositories: [30_000, "unknown"], reorderWorktrees: [30_000, "unknown"], placeRepository: [30_000, "unknown"], moveRepositoryGroup: [30_000, "unknown"],
+		sendUploads: [30_000, "unknown"],
+	};
+	/** Saving a file is three requests behind one call of the page's Engine, pinned in their own test below. */
+	const SAVE = ["startFileSave", "fileSavePart", "finishFileSave"];
+
+	/** What a request of the table is expected to do: as pinned, or else as its own entry says, as a request the page waits on. */
+	function expected(method: keyof typeof PHONE_METHODS): [number, Says] {
+		const entry: { wait: keyof typeof classWait; waitMs?: number } = PHONE_METHODS[method];
+		const [wait, says] = PINNED[method] ?? [entry.waitMs ?? entry.wait, entry.wait === "write" ? "unknown" : "plain"];
+		return [typeof wait === "number" ? wait : classWait[wait], says];
+	}
+
+	test("every pinned request is still in the table", () => {
+		expect(Object.keys(PINNED).filter(method => !Object.hasOwn(PHONE_METHODS, method))).toEqual([]);
+	});
+
+	test("each request of the table waits as pinned or as its entry says, and says so when no answer comes", async () => {
+		const fake = fakeDesktop("pair", desktop, true);
+		const engine = engineFor(fake.origin, options);
+		const clock = clockOf(engine);
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		for (const method of (Object.keys(PHONE_METHODS) as (keyof typeof PHONE_METHODS)[]).filter(each => each !== "hello" && !SAVE.includes(each))) {
+			const [wait, says] = expected(method);
+			methodsAsked.length = 0;
+			const started = (engine as unknown as Record<string, (...args: unknown[]) => unknown>)[method]!("a", "b", "c");
+			const call = says === "quiet" ? null : watch(started as Promise<unknown>);
+			expect({ method, waits: clock.waits() }).toEqual({ method, waits: [wait] });
+			await until(() => fake.held.length === 1);
+			expect(methodsAsked).toEqual([method]);
+			clock.advance(wait - 1);
+			await flush();
+			if (call !== null) expect({ method, state: call.seen.state }).toEqual({ method, state: "pending" });
+			clock.advance(1);
+			if (call !== null) {
+				const error = await call.promise.then(() => null, (failed: unknown) => failed as Error);
+				expect({ method, message: error?.message }).toEqual({ method, message: says === "unknown" ? writeUnknown(late) : late });
+			}
+			expect(clock.waits()).toEqual([]);
+			fake.release();
+		}
+		engine.close();
+	});
+
+	test("a save's start and parts are plain calls of the short wait, and its finish a write of 60 seconds of its own", async () => {
+		const fake = fakeDesktop("pair", desktop, true);
+		const engine = engineFor(fake.origin, options);
+		const clock = clockOf(engine);
+		await engine.connect();
+		methodsAsked.length = 0;
+		const save = watch(engine.saveWorktreeFile({ repository: "/r", worktree: "/w", path: "a.ts", stamp: null, text: "x" } as never));
+		for (const part of ["startFileSave", "fileSavePart"]) {
+			await until(() => fake.held.length === 1);
+			expect({ part, waits: clock.waits() }).toEqual({ part, waits: [options.timeoutMs] });
+			fake.release();
+		}
+		await until(() => fake.held.length === 1);
+		expect(methodsAsked).toEqual(SAVE);
+		expect(clock.waits()).toEqual([60_000]);
+		clock.advance(60_000);
+		await expect(save.promise).rejects.toThrow(new Error(writeUnknown(late)));
+		fake.release();
 		engine.close();
 	});
 });

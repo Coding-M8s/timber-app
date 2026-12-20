@@ -13191,7 +13191,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   (`fileChanges.stage` and the others), which refuses what it refuses for the
   window: a worktree or file no longer listed, a command that differs from the
   one shown, or an upstream that changed. The page sends a write with a 25
-  minute timeout (`WRITE_TIMEOUT_MS` in `src/phone/socket-engine.ts`), longer
+  minute timeout (`wait: "write"` in `PHONE_METHODS`, `WRITE_TIMEOUT_MS` in
+  `src/phone/socket-engine.ts`), longer
   than a Pull's 10-minute fetch and 10-minute merge on the desktop. A write
   that was sent and got no answer, by time or a lost connection, fails with
   `writeUnknown`: it may still have run, and the Commit screen reads the list
@@ -13429,7 +13430,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `views/phone`. Each build has an id, the version and the build time, which
   the bundle carries as `__PHONE_BUILD__` and `phone-build.json` holds beside
   it for the bridge. `src/phone/socket-engine.ts` is the `PhoneEngine` over
-  the encrypted WebSocket, with request ids from a counter, since a phone's
+  the encrypted WebSocket, its requests derived from `PHONE_METHODS` with the
+  wait each entry names (see "The table of methods" in docs/phone.md), with
+  request ids from a counter, since a phone's
   plain http page has neither `crypto.subtle` nor `crypto.randomUUID`.
   `src/phone/saved-desktop.ts` reads and checks the saved desktop, and
   `src/phone/platform.ts` keeps it in the phone's local storage. Only what

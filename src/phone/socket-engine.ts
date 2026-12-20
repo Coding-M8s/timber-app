@@ -1,6 +1,7 @@
 import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
-import type { PhoneEngine, PhoneEngineMethod, PhoneEventName, PhoneEvents, PhoneSocketMethod } from "../shared/phone/methods";
+import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, type PhoneMethod, type PhoneMethodEntry } from "../shared/phone/methods";
+import type { EngineRequestName } from "../shared/rpc";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
 import { type Clock, realClock } from "../shared/clock";
 import { readSidebarState } from "../shared/sidebar-state";
@@ -11,7 +12,8 @@ import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelc
 
 /**
  * The phone page's Engine: the desktop's own handlers, called over the
- * bridge's WebSocket inside the encrypted channel (see docs/phone.md).
+ * bridge's WebSocket inside the encrypted channel (see docs/phone.md). Its
+ * requests derive from PHONE_METHODS, each waiting as its entry says.
  * The events the desktop passes on are heard through the Engine's own
  * `onTerminalChanged` and `onRepositoryChanged`. Screens take a
  * `PhoneEngine` and never see the socket. Request ids are a
@@ -64,11 +66,11 @@ export interface SocketEngineOptions {
 	name: string;
 	/** The build of this page. */
 	build: string;
-	/** How long a request, or the desktop's answers while connecting, may take. */
+	/** How long an `answer` request (see `wait` in PHONE_METHODS), or the desktop's answers while connecting, may take. */
 	timeoutMs?: number;
-	/** How long the Changes reads may wait, as long as the window gives them. */
+	/** How long a `read` request may wait, as long as the window gives the Changes reads. */
 	readTimeoutMs?: number;
-	/** How long a write may wait: hooks, signing, and a push can take long, and the window gives them no limit. Longer than the desktop's own limits, so the desktop answers first. */
+	/** How long a `write` request may wait: hooks, signing, and a push can take long, and the window gives them no limit. Longer than the desktop's own limits, so the desktop answers first. An entry's own `waitMs` replaces any of the three. */
 	writeTimeoutMs?: number;
 	/** This phone shows a session (issue 827), told at once and even when not connected, so the page closes that session's notifications here too. */
 	onSeen?: (session: string) => void;
@@ -104,6 +106,9 @@ export const WRITE_TIMEOUT_MS = 25 * 60_000;
 
 /** What a write says when it was sent and no answer came: it may have run on the desktop. */
 export const writeUnknown = (cause: string) => `Timber did not say how it ended, so it may still have run on the desktop: ${cause}`;
+
+/** The table, each entry seen through the shape all share, so the few that set `waitMs` or `args` read as the rest do. */
+const METHODS: Record<PhoneMethod, PhoneMethodEntry> = PHONE_METHODS;
 
 interface Waiting {
 	done: (value: unknown) => void;
@@ -162,20 +167,27 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		});
 	}
 
-	function call(method: PhoneEngineMethod | PhoneSocketMethod, params?: unknown, waitMs?: number): Promise<unknown> {
-		if (connection.state !== "connected" || socket === null || channel === null) return Promise.reject(new Error(NOT_CONNECTED));
-		return send(socket, channel, method, params, waitMs);
-	}
+	const waits: Record<PhoneMethodEntry["wait"], number> = { answer: timeoutMs, read: readTimeoutMs, write: writeTimeoutMs };
 
-	/** A write: one that was sent and got no answer says it may still have run, since the desktop runs on without the phone. */
-	function write(method: PhoneEngineMethod | PhoneSocketMethod, params: unknown, waitMs = writeTimeoutMs): Promise<unknown> {
-		return call(method, params, waitMs).catch((error: unknown) => {
+	/**
+	 * Ask the desktop, waiting as the method's entry in PHONE_METHODS says. A `write` that was sent and got no answer
+	 * says it may still have run, since the desktop runs on without the phone.
+	 */
+	function request(method: PhoneMethod, params?: unknown): Promise<unknown> {
+		if (connection.state !== "connected" || socket === null || channel === null) return Promise.reject(new Error(NOT_CONNECTED));
+		const { wait, waitMs = waits[wait] } = METHODS[method];
+		const sent = send(socket, channel, method, params, waitMs);
+		if (wait !== "write") return sent;
+		return sent.catch((error: unknown) => {
 			throw error instanceof TimedOut || error instanceof Lost ? new Error(writeUnknown(error.message)) : error;
 		});
 	}
 
-	/** A write that only types or saves a setting: it answers at once or not at all, so it never waits as long as a Pull. */
-	const quickWrite = (method: PhoneEngineMethod | PhoneSocketMethod, params: unknown) => write(method, params, Math.min(timeoutMs * 2, writeTimeoutMs));
+	/** Every Engine request of the table, each sending its arguments as one request: the one argument as it is, or a record of the entry's `args`. */
+	const requests = Object.fromEntries(Object.entries(METHODS).filter(([, entry]) => entry.kind === "engine").map(([method, { args }]) => [
+		method,
+		(...given: unknown[]) => request(method as PhoneMethod, args === undefined ? given[0] : Object.fromEntries(args.map((name, at) => [name, given[at]]))),
+	])) as Pick<PhoneEngine, Extract<PhoneEngineMethod, EngineRequestName>>;
 
 	function connect(): Promise<Connection> {
 		socket?.close();
@@ -338,147 +350,61 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 			open?.close();
 			failAll();
 		},
-		listRepositories: () => call("listRepositories") as ReturnType<PhoneEngine["listRepositories"]>,
-		listTerminals: () => call("listTerminals") as ReturnType<PhoneEngine["listTerminals"]>,
-		listSidebarTags: () => call("listSidebarTags") as ReturnType<PhoneEngine["listSidebarTags"]>,
-		listTags: () => call("listTags") as ReturnType<PhoneEngine["listTags"]>,
-		loadRepository: path => call("loadRepository", path) as ReturnType<PhoneEngine["loadRepository"]>,
+		// The loop also built `writeTerminal`, a call that answers nothing; the hand-written one below replaces it.
+		...requests,
 		onTerminalChanged: listener => listen("terminalChanged", listener),
 		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
-		readFileChanges: request => call("readFileChanges", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileChanges"]>,
-		readFileDiff: request => call("readFileDiff", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileDiff"]>,
-		readChangedFile: request => call("readChangedFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readChangedFile"]>,
-		// The commit history (issue 818): another phone's page of the same worktree stops this one, which answers "stopped".
-		readCommitHistory: request => call("readCommitHistory", request, readTimeoutMs) as ReturnType<PhoneEngine["readCommitHistory"]>,
-		readCommitFiles: request => call("readCommitFiles", request, readTimeoutMs) as ReturnType<PhoneEngine["readCommitFiles"]>,
-		readCommitFileDiff: request => call("readCommitFileDiff", request, readTimeoutMs) as ReturnType<PhoneEngine["readCommitFileDiff"]>,
-		readTerminal: id => call("readTerminal", id) as ReturnType<PhoneEngine["readTerminal"]>,
 		// Typing is never queued: while not connected it goes nowhere, and the Terminal screen turns its keys off.
-		writeTerminal: (id, data) => void call("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),
-		subscribeTerminal: id => call("subscribeTerminal", id) as ReturnType<PhoneEngine["subscribeTerminal"]>,
-		unsubscribeTerminal: id => void call("unsubscribeTerminal", id).catch(() => undefined),
-		widenTerminal: (id, cols) => void call("widenTerminal", { id, cols }).catch(() => undefined),
+		writeTerminal: (id, data) => void request("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),
+		subscribeTerminal: id => request("subscribeTerminal", id) as ReturnType<PhoneEngine["subscribeTerminal"]>,
+		unsubscribeTerminal: id => void request("unsubscribeTerminal", id).catch(() => undefined),
+		widenTerminal: (id, cols) => void request("widenTerminal", { id, cols }).catch(() => undefined),
 		seeTerminal: id => {
 			try {
 				options.onSeen?.(id);
 			} catch {
 				// A page that cannot close its own notifications does not keep the desktop from hearing.
 			}
-			void call("seeTerminal", id).catch(() => undefined);
+			void request("seeTerminal", id).catch(() => undefined);
 		},
 		onTerminalOutput: listener => listen("terminalOutput", listener),
 		onTerminalSize: listener => listen("terminalSize", listener),
 		onShownAsked: listener => listen("shownAsked", listener),
-		answerShown: (ask, shown) => void call("answerShown", { ask, shown }).catch(() => undefined),
-		readPullSetting: () => call("readPullSetting") as ReturnType<PhoneEngine["readPullSetting"]>,
-		readShowIgnoredFiles: () => call("readShowIgnoredFiles") as ReturnType<PhoneEngine["readShowIgnoredFiles"]>,
-		// The file browser's reads (issue 822) may wait on Git or a large folder, as a Changes read does.
-		listWorktreeFolder: request => call("listWorktreeFolder", request, readTimeoutMs) as ReturnType<PhoneEngine["listWorktreeFolder"]>,
-		listWorktreeFiles: request => call("listWorktreeFiles", request, readTimeoutMs) as ReturnType<PhoneEngine["listWorktreeFiles"]>,
-		readWorktreeFile: request => call("readWorktreeFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readWorktreeFile"]>,
-		readImageFile: request => call("readImageFile", request, readTimeoutMs) as ReturnType<PhoneEngine["readImageFile"]>,
-		// The text of the files (issue 915): `git grep` stops itself within 10 seconds; another phone's search stops this one, which answers "stopped".
-		searchWorktreeText: request => call("searchWorktreeText", request, readTimeoutMs) as ReturnType<PhoneEngine["searchWorktreeText"]>,
-		// Issue 823: whether an open file changed, and saving an edited one. Its parts change nothing on the desktop's disk, so
-		// only the last call, which writes the file, says it may still have run when it hears nothing.
-		readFileStamp: request => call("readFileStamp", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileStamp"]>,
-		async saveWorktreeFile({ text, ...request }) {
+		answerShown: (ask, shown) => void request("answerShown", { ask, shown }).catch(() => undefined),
+		// Issue 823: saving an edited file. Its parts change nothing on the desktop's disk, so only the last request, a
+		// write that writes the file, says it may still have run when it hears nothing.
+		async saveWorktreeFile({ text, ...file }) {
 			const bytes = new TextEncoder().encode(text);
-			const { id } = await call("startFileSave", { ...request, size: bytes.length }) as { id: string };
+			const { id } = await request("startFileSave", { ...file, size: bytes.length }) as { id: string };
 			for (let offset = 0; offset < bytes.length; offset += UPLOAD_PART_BYTES) {
-				await call("fileSavePart", { id, offset, data: b64(bytes.subarray(offset, offset + UPLOAD_PART_BYTES)) });
+				await request("fileSavePart", { id, offset, data: b64(bytes.subarray(offset, offset + UPLOAD_PART_BYTES)) });
 			}
-			return await write("finishFileSave", id, Math.min(readTimeoutMs, writeTimeoutMs)) as PhoneSaveResult;
+			return await request("finishFileSave", id) as PhoneSaveResult;
 		},
-		stageFiles: request => write("stageFiles", request) as ReturnType<PhoneEngine["stageFiles"]>,
-		unstageFiles: request => write("unstageFiles", request) as ReturnType<PhoneEngine["unstageFiles"]>,
-		commitStaged: request => write("commitStaged", request) as ReturnType<PhoneEngine["commitStaged"]>,
-		resolveConflict: request => write("resolveConflict", request) as ReturnType<PhoneEngine["resolveConflict"]>,
-		finishOperation: request => write("finishOperation", request) as ReturnType<PhoneEngine["finishOperation"]>,
 		// Read as the event is, so an answer without a permission cannot allow it: anything malformed allows nothing.
-		readPermissions: async () => permissionsOf(await call("readPermissions")) ?? nothingAllowed(),
+		readPermissions: async () => permissionsOf(await request("readPermissions")) ?? nothingAllowed(),
 		onPermissionsChanged: listener => listen("permissionsChanged", listener),
-		runSyncAction: request => write("runSyncAction", request) as ReturnType<PhoneEngine["runSyncAction"]>,
-		listStartableAgents: () => call("listStartableAgents") as ReturnType<PhoneEngine["listStartableAgents"]>,
-		listSessionStarts: () => call("listSessionStarts") as ReturnType<PhoneEngine["listSessionStarts"]>,
-		readSetupWait: repository => call("readSetupWait", repository) as ReturnType<PhoneEngine["readSetupWait"]>,
-		// Issue 918. Timber reads the settings, and may wait for the last look at the repository.
-		listWorkflows: repository => call("listWorkflows", repository, readTimeoutMs) as ReturnType<PhoneEngine["listWorkflows"]>,
-		readHeadSubject: request => call("readHeadSubject", request, readTimeoutMs) as ReturnType<PhoneEngine["readHeadSubject"]>,
-		newWorktree: request => write("newWorktree", request) as ReturnType<PhoneEngine["newWorktree"]>,
-		// Issue 821. Timber asks the tracker for the issues, so they wait as long as the Changes reads do.
-		readIssueTrackers: repository => call("readIssueTrackers", repository, readTimeoutMs) as ReturnType<PhoneEngine["readIssueTrackers"]>,
-		listIssues: request => call("listIssues", request, readTimeoutMs) as ReturnType<PhoneEngine["listIssues"]>,
-		searchIssues: request => call("searchIssues", request, readTimeoutMs) as ReturnType<PhoneEngine["searchIssues"]>,
-		// Issue 919. The window's calls take their parts one by one; a request carries one thing.
-		readMoveSupport: (repository, tracker) => call("readMoveSupport", { repository, tracker }, readTimeoutMs) as ReturnType<PhoneEngine["readMoveSupport"]>,
-		readIssueStatuses: request => call("readIssueStatuses", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssueStatuses"]>,
-		updateIssue: (repository, key, update) => write("updateIssue", { repository, key, update }) as ReturnType<PhoneEngine["updateIssue"]>,
-		listBranches: repository => call("listBranches", repository, readTimeoutMs) as ReturnType<PhoneEngine["listBranches"]>,
-		openWorktree: request => write("openWorktree", request) as ReturnType<PhoneEngine["openWorktree"]>,
-		// A tag or a color is a quick save, and its sheet cannot be closed while it waits: it waits as a read does, not as long as a commit.
-		setWorktreeTag: request => write("setWorktreeTag", request, timeoutMs) as ReturnType<PhoneEngine["setWorktreeTag"]>,
-		setHeaderColor: (target, color) => write("setHeaderColor", { target, color }, timeoutMs) as ReturnType<PhoneEngine["setHeaderColor"]>,
-		openTerminal: request => write("openTerminal", request) as ReturnType<PhoneEngine["openTerminal"]>,
-		// Issue 813: a close takes about 2 seconds, so it waits a short while, not a Pull's; no answer says it may have run.
-		closeTerminal: id => write("closeTerminal", id, timeoutMs) as ReturnType<PhoneEngine["closeTerminal"]>,
-		rebaseWorktree: request => write("rebaseWorktree", request) as ReturnType<PhoneEngine["rebaseWorktree"]>,
-		createPullRequest: request => write("createPullRequest", request) as ReturnType<PhoneEngine["createPullRequest"]>,
-		// Issue 458. A preview waits as the window's does (the main process stops a stuck one after 30 seconds). An apply runs scripts before deletion, so it waits as long as a Pull; no answer says it may have run.
-		previewDone: request => write("previewDone", request, 60_000) as ReturnType<PhoneEngine["previewDone"]>,
-		applyDone: request => write("applyDone", request) as ReturnType<PhoneEngine["applyDone"]>,
-		discardFiles: request => write("discardFiles", request) as ReturnType<PhoneEngine["discardFiles"]>,
-		listRepositoryGroups: () => call("listRepositoryGroups") as ReturnType<PhoneEngine["listRepositoryGroups"]>,
-		// `timber __app-pr` may take as long as a Changes read.
-		readPullRequests: path => call("readPullRequests", path, readTimeoutMs) as ReturnType<PhoneEngine["readPullRequests"]>,
-		// Timber reads the comments over the network, as it reads the pull requests.
-		readPullRequestComments: request => call("readPullRequestComments", request, readTimeoutMs) as ReturnType<PhoneEngine["readPullRequestComments"]>,
-		readIssue: request => call("readIssue", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssue"]>,
-		readIssueDetails: request => call("readIssueDetails", request, readTimeoutMs) as ReturnType<PhoneEngine["readIssueDetails"]>,
-		// Issue 920. Timber reads each attempt with Git, which may take as long as a Changes read. A pick is a write: one with no answer may have run.
-		listArenas: repository => call("listArenas", repository, readTimeoutMs) as ReturnType<PhoneEngine["listArenas"]>,
-		inspectArena: request => call("inspectArena", request, readTimeoutMs) as ReturnType<PhoneEngine["inspectArena"]>,
-		listSleepingAgents: () => call("listSleepingAgents") as ReturnType<PhoneEngine["listSleepingAgents"]>,
-		pickArena: request => write("pickArena", request) as ReturnType<PhoneEngine["pickArena"]>,
-		fetchStatuses: () => call("fetchStatuses") as ReturnType<PhoneEngine["fetchStatuses"]>,
-		// A fetch changes remote-tracking refs and may take as long as a Pull's: it is a write, so one with no answer says it may have run.
-		fetchNow: path => write("fetchNow", path) as ReturnType<PhoneEngine["fetchNow"]>,
-		// Issue 913. A move only writes the app's settings: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
-		reorderRepositories: order => quickWrite("reorderRepositories", { order }) as ReturnType<PhoneEngine["reorderRepositories"]>,
-		reorderWorktrees: (repository, order) => quickWrite("reorderWorktrees", { repository, order }) as ReturnType<PhoneEngine["reorderWorktrees"]>,
-		placeRepository: (path, group, order) => quickWrite("placeRepository", { path, group, order }) as ReturnType<PhoneEngine["placeRepository"]>,
-		moveRepositoryGroup: (id, parent, before) => quickWrite("moveRepositoryGroup", { id, parent, before }) as ReturnType<PhoneEngine["moveRepositoryGroup"]>,
-		// Issue 914: the desktop answers these only with the `repositories` permission.
-		listHostFolders: request => call("listHostFolders", request, readTimeoutMs) as ReturnType<PhoneEngine["listHostFolders"]>,
-		addRepositoryFolder: request => write("addRepositoryFolder", request) as ReturnType<PhoneEngine["addRepositoryFolder"]>,
-		removeRepository: path => write("removeRepository", path) as ReturnType<PhoneEngine["removeRepository"]>,
 		onFetchChanged: listener => listen("fetchChanged", listener),
 		onSidebarChanged: listener => listen("sidebarChanged", listener),
 		onPullRequestsChanged: listener => listen("pullRequestsChanged", ({ repository }) => listener(repository)),
-		// Issue 917: the desktop answers the bots from memory; a switch turned on has Timber list them first.
-		readBotOverview: repository => call("readBotOverview", repository) as ReturnType<PhoneEngine["readBotOverview"]>,
-		setBotEnabled: (repository, name, on) => write("setBotEnabled", { repository, name, on }) as ReturnType<PhoneEngine["setBotEnabled"]>,
 		onBotsChanged: listener => listen("botsChanged", ({ repository }) => listener(repository)),
 		onAgentsChanged: listener => listen("agentsChanged", () => listener()),
 		onChopsChanged: listener => listen("chopsChanged", ({ repository }) => listener(repository)),
 		onChopOptionsChanged: listener => listen("chopOptionsChanged", () => listener()),
-		listChops: request => call("listChops", request) as ReturnType<PhoneEngine["listChops"]>,
-		readChopOptions: repository => call("readChopOptions", repository) as ReturnType<PhoneEngine["readChopOptions"]>,
-		runChop: request => write("runChop", request) as ReturnType<PhoneEngine["runChop"]>,
 		onSleepingChanged: listener => listen("sleepingChanged", ({ worktrees }) => listener(worktrees)),
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
-		watchWorktree: place => call("watchWorktree", place).then(() => undefined),
-		readPush: () => call("readPush") as ReturnType<PhoneEngine["readPush"]>,
-		setPush: subscription => write("setPush", subscription) as ReturnType<PhoneEngine["setPush"]>,
+		watchWorktree: place => request("watchWorktree", place).then(() => undefined),
+		readPush: () => request("readPush") as ReturnType<PhoneEngine["readPush"]>,
+		setPush: subscription => request("setPush", subscription) as ReturnType<PhoneEngine["setPush"]>,
 		onNoticeCleared: listener => listen("noticeCleared", ({ session }) => listener(session)),
 		// Issue 866: a file's parts are plain calls, so a lost connection says so at once and the page may start the file again.
-		startUpload: request => call("startUpload", request) as ReturnType<PhoneEngine["startUpload"]>,
-		uploadPart: part => call("uploadPart", part).then(() => undefined),
-		dropUpload: id => call("dropUpload", id).then(() => undefined),
+		startUpload: upload => request("startUpload", upload) as ReturnType<PhoneEngine["startUpload"]>,
+		uploadPart: part => request("uploadPart", part).then(() => undefined),
+		dropUpload: id => request("dropUpload", id).then(() => undefined),
 		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
-		sendUploads: request => quickWrite("sendUploads", request) as ReturnType<PhoneEngine["sendUploads"]>,
-		newAppCode: () => call("newAppCode") as ReturnType<PhoneEngine["newAppCode"]>,
+		sendUploads: uploads => request("sendUploads", uploads) as ReturnType<PhoneEngine["sendUploads"]>,
+		newAppCode: () => request("newAppCode") as ReturnType<PhoneEngine["newAppCode"]>,
 	};
 }
 

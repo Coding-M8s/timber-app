@@ -1,4 +1,5 @@
 import type { Engine } from "../engine";
+import type { EngineRequestName } from "../rpc";
 import type { EngineEventSubscriptionName, EngineEventWire, PhoneEngineEventName } from "../engine-events";
 import type { TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
@@ -35,7 +36,14 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * that changes something on the desktop: since secure pairing (#451) every
  * paired connection is encrypted, and the bridge answers a writing call only
  * on one (issue 450). A write is never shared with another call in flight,
- * and never counts against the reads in flight.
+ * and never counts against the reads in flight. That is all `writes` means.
+ *
+ * Issue 1035: `wait` says how long the page waits for the answer (`PhoneWait`),
+ * and `waitMs`, where set, a wait of its own in place of its class's, keeping
+ * the class's words. `args` names, in order, the arguments of an Engine call of
+ * more than one, which the page sends as one record (`params` reads it). The
+ * page's engine (src/phone/socket-engine.ts) derives every "engine" request
+ * from this table, so a new plain request needs no change there.
  *
  * `params` reads what a request carries: the one argument of the call, or
  * undefined for a call that takes none. A request whose params it does not
@@ -240,129 +248,166 @@ function lentColumns(params: unknown): { ok: true; value: { id: string; cols: nu
 	return { ok: false, reason: `A phone lends from 1 to ${MAX_LENT_COLUMNS} columns.` };
 }
 
+/**
+ * How long the page waits for an answer, by class: `answer` the short wait (15 seconds), `read` as long as a
+ * Changes read (60 seconds), and `write` as long as a Pull may take (25 minutes). A `write` that got no answer
+ * says it may still have run on the desktop (`writeUnknown` in src/phone/socket-engine.ts); the others say only
+ * that no answer came.
+ */
+type PhoneWait = "answer" | "read" | "write";
+
+/** One method of the table. See PHONE_METHODS. */
+export interface PhoneMethodEntry {
+	kind: "hello" | "engine" | "socket";
+	writes: boolean;
+	wait: PhoneWait;
+	waitMs?: number;
+	args?: readonly string[];
+	permission?: PhonePermission;
+	params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string };
+}
+
+/** How many arguments an Engine request takes, the optional ones counted. */
+type ArgumentCount<Name extends EngineRequestName> = Required<Parameters<Engine[Name]>>["length"];
+
+/**
+ * An Engine request of more than one argument names each in `args`, as many names as it takes; one of one may name
+ * its argument, and one of none names nothing.
+ */
+type ArgumentNames = {
+	[Name in EngineRequestName]?: PhoneMethodEntry & (ArgumentCount<Name> extends 0 ? { args?: never } : ArgumentCount<Name> extends 1 ? { args?: { readonly length: 1 } } : { args: { readonly length: ArgumentCount<Name> } });
+};
+
 export const PHONE_METHODS = {
 	// Hello is its own sealed frame before any request (src/shared/phone/offer.ts); as a request it is always refused.
-	hello: { kind: "hello", writes: false, params: (): { ok: false } => ({ ok: false }) },
-	listRepositories: { kind: "engine", writes: false, params: none },
-	listTerminals: { kind: "engine", writes: false, params: none },
-	listSidebarTags: { kind: "engine", writes: false, params: none },
-	listTags: { kind: "engine", writes: false, params: none },
-	loadRepository: { kind: "engine", writes: false, params: path },
-	readFileChanges: { kind: "engine", writes: false, params: (params: unknown) => checked(readChangesParams, params) },
-	readFileDiff: { kind: "engine", writes: false, params: (params: unknown) => checked(readDiffParams, params) },
-	readChangedFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readDiffParams, params) },
+	hello: { kind: "hello", writes: false, wait: "answer", params: (): { ok: false } => ({ ok: false }) },
+	listRepositories: { kind: "engine", writes: false, wait: "answer", params: none },
+	listTerminals: { kind: "engine", writes: false, wait: "answer", params: none },
+	listSidebarTags: { kind: "engine", writes: false, wait: "answer", params: none },
+	listTags: { kind: "engine", writes: false, wait: "answer", params: none },
+	loadRepository: { kind: "engine", writes: false, wait: "answer", params: path },
+	readFileChanges: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readChangesParams, params) },
+	readFileDiff: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readDiffParams, params) },
+	readChangedFile: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readDiffParams, params) },
 	// Issue 818: the commits of a worktree's branch, the files of one, and one file's diff in it (./history-params.ts).
-	readCommitHistory: { kind: "engine", writes: false, params: (params: unknown) => checked(readCommitHistoryParams, params) },
-	readCommitFiles: { kind: "engine", writes: false, params: (params: unknown) => checked(readCommitFilesParams, params) },
-	readCommitFileDiff: { kind: "engine", writes: false, params: (params: unknown) => checked(readCommitFileDiffParams, params) },
+	readCommitHistory: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readCommitHistoryParams, params) },
+	readCommitFiles: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readCommitFilesParams, params) },
+	readCommitFileDiff: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readCommitFileDiffParams, params) },
 	// Issue 450: a session's scrollback, typing into it, and following its output.
-	readTerminal: { kind: "engine", writes: false, params: sessionId },
-	writeTerminal: { kind: "engine", writes: true, params: typed },
-	subscribeTerminal: { kind: "socket", writes: false, params: sessionId },
-	unsubscribeTerminal: { kind: "socket", writes: false, params: sessionId },
+	readTerminal: { kind: "engine", writes: false, wait: "answer", params: sessionId },
+	writeTerminal: { kind: "engine", writes: true, wait: "answer", params: typed },
+	subscribeTerminal: { kind: "socket", writes: false, wait: "answer", params: sessionId },
+	unsubscribeTerminal: { kind: "socket", writes: false, wait: "answer", params: sessionId },
 	// Issue 862: a phone turned sideways lends a session it follows the columns that fit it, never fewer than the window's.
-	widenTerminal: { kind: "socket", writes: true, params: lentColumns },
+	widenTerminal: { kind: "socket", writes: true, wait: "answer", params: lentColumns },
 	// Issue 826: whether the phone shows a session, answered when the desktop asks before it pushes.
-	answerShown: { kind: "socket", writes: false, params: shownAnswer },
+	answerShown: { kind: "socket", writes: false, wait: "answer", params: shownAnswer },
 	// Issue 827: the phone shows this session, so its notification goes from the desktop and from every phone.
-	seeTerminal: { kind: "socket", writes: true, params: sessionId },
+	seeTerminal: { kind: "socket", writes: true, wait: "answer", params: sessionId },
 	// Issue 454: the Pull setting, staging, committing, and Pull and Push.
-	readPullSetting: { kind: "engine", writes: false, params: none },
-	stageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
-	unstageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
-	commitStaged: { kind: "engine", writes: true, params: (params: unknown) => checked(readCommitParams, params) },
-	runSyncAction: { kind: "engine", writes: true, params: (params: unknown) => checked(readSyncParams, params) },
+	readPullSetting: { kind: "engine", writes: false, wait: "answer", params: none },
+	stageFiles: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readIndexWriteParams, params) },
+	unstageFiles: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readIndexWriteParams, params) },
+	commitStaged: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readCommitParams, params) },
+	runSyncAction: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readSyncParams, params) },
 	// Issue 817: a conflict resolved with one side, and Continue and Abort. Refused until Settings, Phone allows them.
-	readPermissions: { kind: "socket", writes: false, params: none },
-	resolveConflict: { kind: "engine", writes: true, permission: "conflicts", params: (params: unknown) => checked(readResolveParams, params) },
-	finishOperation: { kind: "engine", writes: true, permission: "conflicts", params: (params: unknown) => checked(readFinishParams, params) },
+	readPermissions: { kind: "socket", writes: false, wait: "answer", params: none },
+	resolveConflict: { kind: "engine", writes: true, wait: "write", permission: "conflicts", params: (params: unknown) => checked(readResolveParams, params) },
+	finishOperation: { kind: "engine", writes: true, wait: "write", permission: "conflicts", params: (params: unknown) => checked(readFinishParams, params) },
 	// Issue 455: the Actions of a worktree.
-	listStartableAgents: { kind: "engine", writes: false, params: none },
+	listStartableAgents: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 950: what the start sheet offers, by name only: the found agents with their registry id for the icon, and the saved multiplexers.
-	listSessionStarts: { kind: "engine", writes: false, params: none },
-	readSetupWait: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
-	readHeadSubject: { kind: "engine", writes: false, params: (params: unknown) => checked(readHeadSubjectParams, params) },
-	newWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readNewWorktreeParams, params) },
-	setWorktreeTag: { kind: "engine", writes: true, params: (params: unknown) => checked(readWorktreeTagParams, params) },
+	listSessionStarts: { kind: "engine", writes: false, wait: "answer", params: none },
+	readSetupWait: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	readHeadSubject: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readHeadSubjectParams, params) },
+	newWorktree: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readNewWorktreeParams, params) },
+	// A tag is a quick save, and its sheet cannot be closed while it waits: 15 seconds, not as long as a commit.
+	setWorktreeTag: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: (params: unknown) => checked(readWorktreeTagParams, params) },
 	// Issue 912: a color for a repository's or group's header, as the sidebar's color menu sets it. The request is the target and the color together.
-	setHeaderColor: { kind: "engine", writes: true, params: (params: unknown) => checked(readHeaderColorParams, params) },
-	openTerminal: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenTerminalParams, params) },
+	// A color waits 15 seconds, as a tag does.
+	setHeaderColor: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, args: ["target", "color"], params: (params: unknown) => checked(readHeaderColorParams, params) },
+	openTerminal: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readOpenTerminalParams, params) },
 	// Issue 813: close a session, as the window's x does. An id that is gone closes nothing.
-	closeTerminal: { kind: "engine", writes: true, params: sessionId },
-	rebaseWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readRebaseParams, params) },
-	createPullRequest: { kind: "engine", writes: true, params: (params: unknown) => checked(readPullRequestParams, params) },
+	// A close takes about 2 seconds, so it waits 15, not a Pull's; no answer says it may have run.
+	closeTerminal: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: sessionId },
+	rebaseWorktree: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readRebaseParams, params) },
+	createPullRequest: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readPullRequestParams, params) },
 	// Issue 458: Done (a preview, then the removal it described) and Discard.
-	previewDone: { kind: "engine", writes: true, permission: "removal", params: (params: unknown) => checked(readDonePreviewParams, params) },
-	applyDone: { kind: "engine", writes: true, permission: "removal", params: (params: unknown) => checked(readDoneApplyParams, params) },
-	discardFiles: { kind: "engine", writes: true, permission: "removal", params: (params: unknown) => checked(readIndexWriteParams, params) },
+	// A preview waits 60 seconds, as the window's does (the main process stops a stuck one after 30). An apply runs scripts before deletion, so it waits as long as a Pull.
+	previewDone: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, permission: "removal", params: (params: unknown) => checked(readDonePreviewParams, params) },
+	applyDone: { kind: "engine", writes: true, wait: "write", permission: "removal", params: (params: unknown) => checked(readDoneApplyParams, params) },
+	discardFiles: { kind: "engine", writes: true, wait: "write", permission: "removal", params: (params: unknown) => checked(readIndexWriteParams, params) },
 	// Issue 821: a new worktree from an issue (the trackers and issues the window's New worktree dialog reads) or from an existing branch.
-	readIssueTrackers: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
-	listIssues: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueListParams, params) },
-	searchIssues: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueSearchParams, params) },
+	readIssueTrackers: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
+	listIssues: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueListParams, params) },
+	searchIssues: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueSearchParams, params) },
 	// Issue 919: the issues board's columns, where its issues can move, and moving one.
-	readMoveSupport: { kind: "engine", writes: false, params: (params: unknown) => checked(readMoveSupportParams, params) },
-	readIssueStatuses: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueDetailsParams, params) },
-	updateIssue: { kind: "engine", writes: true, params: (params: unknown) => checked(readIssueMoveParams, params) },
-	listBranches: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
-	openWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenWorktreeParams, params) },
+	readMoveSupport: { kind: "engine", writes: false, wait: "read", args: ["repository", "tracker"], params: (params: unknown) => checked(readMoveSupportParams, params) },
+	readIssueStatuses: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueDetailsParams, params) },
+	updateIssue: { kind: "engine", writes: true, wait: "write", args: ["repository", "key", "update"], params: (params: unknown) => checked(readIssueMoveParams, params) },
+	listBranches: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
+	openWorktree: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readOpenWorktreeParams, params) },
 	// Issue 464: the pull requests, the fetch status, and the groups of the repositories, and Fetch now.
-	readPullRequests: { kind: "engine", writes: false, params: path },
-	fetchStatuses: { kind: "engine", writes: false, params: none },
-	listRepositoryGroups: { kind: "engine", writes: false, params: none },
-	fetchNow: { kind: "engine", writes: true, params: path },
+	readPullRequests: { kind: "engine", writes: false, wait: "read", params: path },
+	fetchStatuses: { kind: "engine", writes: false, wait: "answer", params: none },
+	listRepositoryGroups: { kind: "engine", writes: false, wait: "answer", params: none },
+	fetchNow: { kind: "engine", writes: true, wait: "write", params: path },
 	// Issue 913: the order of the repositories and worktrees, a repository's group, and the place of a group (./order-params.ts).
-	reorderRepositories: { kind: "engine", writes: true, params: (params: unknown) => checked(readRepositoryOrderParams, params) },
-	reorderWorktrees: { kind: "engine", writes: true, params: (params: unknown) => checked(readWorktreeOrderParams, params) },
-	placeRepository: { kind: "engine", writes: true, params: (params: unknown) => checked(readPlaceRepositoryParams, params) },
-	moveRepositoryGroup: { kind: "engine", writes: true, params: (params: unknown) => checked(readMoveGroupParams, params) },
+	// A move only writes the app's settings: it waits 30 seconds, not a Pull's, and says it may have gone when it hears nothing.
+	reorderRepositories: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, args: ["order"], params: (params: unknown) => checked(readRepositoryOrderParams, params) },
+	reorderWorktrees: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, args: ["repository", "order"], params: (params: unknown) => checked(readWorktreeOrderParams, params) },
+	placeRepository: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, args: ["path", "group", "order"], params: (params: unknown) => checked(readPlaceRepositoryParams, params) },
+	moveRepositoryGroup: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, args: ["id", "parent", "before"], params: (params: unknown) => checked(readMoveGroupParams, params) },
 	// Issue 819: the comments on a worktree's pull request, its linked issue, and that issue's description and comments.
-	readPullRequestComments: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
-	readIssue: { kind: "engine", writes: false, params: (params: unknown) => checked(readWorktreeRequestParams, params) },
-	readIssueDetails: { kind: "engine", writes: false, params: (params: unknown) => checked(readIssueDetailsParams, params) },
+	readPullRequestComments: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	readIssue: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	readIssueDetails: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueDetailsParams, params) },
 	// Issue 914: browse the folders of the desktop's home folder, add a repository found there, and forget one.
-	listHostFolders: { kind: "engine", writes: false, permission: "repositories", params: (params: unknown) => checked(readHostFoldersParams, params) },
-	addRepositoryFolder: { kind: "engine", writes: true, permission: "repositories", params: (params: unknown) => checked(readAddFolderParams, params) },
-	removeRepository: { kind: "engine", writes: true, permission: "repositories", params: (params: unknown) => checked(readRemovePathParams, params) },
+	listHostFolders: { kind: "engine", writes: false, wait: "read", permission: "repositories", params: (params: unknown) => checked(readHostFoldersParams, params) },
+	addRepositoryFolder: { kind: "engine", writes: true, wait: "write", permission: "repositories", params: (params: unknown) => checked(readAddFolderParams, params) },
+	removeRepository: { kind: "engine", writes: true, wait: "write", permission: "repositories", params: (params: unknown) => checked(readRemovePathParams, params) },
 	// Issue 822: the file browser. Reads only; each request names a listed worktree and a path inside it (./files-params.ts).
-	listWorktreeFolder: { kind: "engine", writes: false, params: (params: unknown) => checked(readFolderParams, params) },
-	listWorktreeFiles: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileListParams, params) },
-	readWorktreeFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
-	readImageFile: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
+	listWorktreeFolder: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFolderParams, params) },
+	listWorktreeFiles: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFileListParams, params) },
+	readWorktreeFile: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFileParams, params) },
+	readImageFile: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFileParams, params) },
 	// Issue 823: what an open file is now, and saving an edited one in parts.
-	readFileStamp: { kind: "engine", writes: false, params: (params: unknown) => checked(readFileParams, params) },
-	startFileSave: { kind: "socket", writes: true, permission: "edit", params: (params: unknown) => checked(readFileSaveStartParams, params) },
-	fileSavePart: { kind: "socket", writes: true, permission: "edit", params: (params: unknown) => checked(readFileSavePartParams, params) },
-	finishFileSave: { kind: "socket", writes: true, permission: "edit", params: path },
-	readShowIgnoredFiles: { kind: "engine", writes: false, params: none },
+	readFileStamp: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFileParams, params) },
+	startFileSave: { kind: "socket", writes: true, wait: "answer", permission: "edit", params: (params: unknown) => checked(readFileSaveStartParams, params) },
+	fileSavePart: { kind: "socket", writes: true, wait: "answer", permission: "edit", params: (params: unknown) => checked(readFileSavePartParams, params) },
+	// A save's parts change nothing on the desktop's disk; only the finish writes the file, so only it says it may still have run, after 60 seconds.
+	finishFileSave: { kind: "socket", writes: true, wait: "write", waitMs: 60_000, permission: "edit", params: path },
+	readShowIgnoredFiles: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 915: the text of the files, found by `git grep` in a listed worktree; the query is checked here (./files-params.ts).
-	searchWorktreeText: { kind: "engine", writes: false, params: (params: unknown) => checked(readTextSearchParams, params) },
+	searchWorktreeText: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readTextSearchParams, params) },
 	// Issue 918: a repository's named workflows.
-	listWorkflows: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	listWorkflows: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
 	// Issue 920: the arenas of a repository, the comparison of one's attempts, the worktrees where an agent sleeps, and Keep (./arena-params.ts).
-	listArenas: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
-	inspectArena: { kind: "engine", writes: false, params: (params: unknown) => checked(readInspectArenaParams, params) },
-	listSleepingAgents: { kind: "engine", writes: false, params: none },
-	pickArena: { kind: "engine", writes: true, params: (params: unknown) => checked(readPickArenaParams, params) },
+	listArenas: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
+	inspectArena: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readInspectArenaParams, params) },
+	listSleepingAgents: { kind: "engine", writes: false, wait: "answer", params: none },
+	pickArena: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readPickArenaParams, params) },
 	// Issue 917: a repository's bots as the window shows them, and a bot's switch.
-	readBotOverview: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
-	setBotEnabled: { kind: "engine", writes: true, params: (params: unknown) => checked(readBotSwitchParams, params) },
+	readBotOverview: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	setBotEnabled: { kind: "engine", writes: true, wait: "write", args: ["repository", "name", "on"], params: (params: unknown) => checked(readBotSwitchParams, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
-	readPush: { kind: "socket", writes: false, params: none },
-	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },
+	readPush: { kind: "socket", writes: false, wait: "answer", params: none },
+	setPush: { kind: "socket", writes: true, wait: "write", params: (params: unknown) => checked(readPushParams, params) },
 	// Issue 866: files attached on the phone. The bridge answers them, since each belongs to the phone that sent it.
-	startUpload: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadStartParams, params) },
-	uploadPart: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadPartParams, params) },
-	dropUpload: { kind: "socket", writes: true, params: path },
-	sendUploads: { kind: "socket", writes: true, params: (params: unknown) => checked(readUploadSendParams, params) },
+	startUpload: { kind: "socket", writes: true, wait: "answer", params: (params: unknown) => checked(readUploadStartParams, params) },
+	uploadPart: { kind: "socket", writes: true, wait: "answer", params: (params: unknown) => checked(readUploadPartParams, params) },
+	dropUpload: { kind: "socket", writes: true, wait: "answer", params: path },
+	// Typing a message with files only types: it waits 30 seconds, not a Pull's, and says it may have gone when it hears nothing.
+	sendUploads: { kind: "socket", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readUploadSendParams, params) },
 	// Issue 867: the worktree this phone shows, so the desktop tells it of edits there. Null stops. The bridge answers it itself, per connection.
-	watchWorktree: { kind: "socket", writes: false, params: (params: unknown) => checked(readWatchWorktreeParams, params) },
+	watchWorktree: { kind: "socket", writes: false, wait: "answer", params: (params: unknown) => checked(readWatchWorktreeParams, params) },
 	// Issue 916: a repository's chops, what the settings say about them, and running one exactly as the phone showed it (./chop-params.ts).
-	listChops: { kind: "engine", writes: false, params: (params: unknown) => checked(readChopsParams, params) },
-	readChopOptions: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
-	runChop: { kind: "engine", writes: true, params: (params: unknown) => checked(readRunChopParams, params) },
+	listChops: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readChopsParams, params) },
+	readChopOptions: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	runChop: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readRunChopParams, params) },
 	// Issue 860: a one-time code for this phone's home-screen app. The bridge makes it for the phone that asks.
-	newAppCode: { kind: "socket", writes: true, params: none },
-} as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; permission?: PhonePermission; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
+	newAppCode: { kind: "socket", writes: true, wait: "answer", params: none },
+} as const satisfies Record<string, PhoneMethodEntry> & ArgumentNames;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
 
