@@ -453,6 +453,14 @@ export interface Toast {
 	id: number;
 	text: string;
 	problem?: true;
+	/** One action the toast offers, such as Undo. Pressing it runs it and dismisses the toast. `title` says what it runs. */
+	action?: ToastAction;
+}
+
+export interface ToastAction {
+	label: string;
+	title: string;
+	run: () => void;
 }
 
 /** Where a removal that Done started stands. */
@@ -727,6 +735,8 @@ export interface EditorProblem {
 
 /** How long a toast stays before it disappears on its own. */
 export const TOAST_MILLISECONDS = 5000;
+/** How long a toast with an action, such as Undo, stays: long enough to reach its button. */
+export const TOAST_ACTION_MILLISECONDS = 15_000;
 
 /** The one picture of the app that every part of the interface reads. Never changed in place. */
 export interface AppState {

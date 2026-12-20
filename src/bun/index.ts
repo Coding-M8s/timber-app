@@ -23,6 +23,7 @@ import { createFileManagerOpener } from "./file-manager";
 import { createGitRunner } from "./fetch-git";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
+import { createBaseRefs } from "./base-refs";
 import { forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
 import { type StatusFolder, openStatusFolder } from "./status-files";
 import { type QuitEvent, createShutdown } from "./shutdown";
@@ -511,6 +512,16 @@ const syncActions = createSyncActions({
 // A Push that worked changes the repository's pull requests: told as a created pull request is (see `pullRequestChanges`).
 const syncedByWindow = afterAnswer((request: SyncActionRequest) => syncActions.run(request), (request, result) => pullRequestChanges.synced(request, result, false));
 const syncedByPhone = afterAnswer((request: SyncActionRequest) => syncActions.run(request), (request, result) => pullRequestChanges.synced(request, result, true));
+/*
+ * The "Start from" base of a new worktree, and Sync base (see ./base-refs.ts). Sync base and its Undo run in the
+ * repository's turn; every fetch is one fetch of the fetcher's, as Pull's is.
+ */
+const baseRefs = createBaseRefs({
+	includes: path => repositories.includes(path),
+	runGit: gitRunner,
+	turns,
+	fetch: (repository, args, cwd) => fetcher.fetchWith(repository, args, cwd),
+});
 // The background refresh and fetching run while the window shows or a phone is paired (issue 452, see ./watching.ts).
 const watching = createWatching({ attend: next => refreshPolicy.attend(next), setVisible: visible => fetcher.setVisible(visible) });
 // Nothing is fetched in the background until the preferences say whether to.
@@ -954,6 +965,7 @@ const engineParts: EngineCoreParts = {
 	repositories, preferences, fileChanges, terminals, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
+	baseRefs,
 	textSearch: worktreeTextSearch,
 	phone: phoneParts,
 	worktrees,

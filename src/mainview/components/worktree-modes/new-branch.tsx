@@ -10,6 +10,9 @@ import { type NewBranchModel, type NewBranchState, canCreate, createNewBranchMod
 import { TrackerField, chosenTracker } from "./tracker-choice";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./workflow-choice";
 import { type TagChoice, TagField } from "../TagField";
+import { blocksCreate } from "../../base-read-format";
+import { type BaseField, NO_BASE_READ, StartFromField, useBaseRead } from "./start-from-field";
+
 
 /**
  * The "New branch" mode drawn from its model (see ./new-branch-model.ts).
@@ -29,6 +32,7 @@ export function newBranchMode(
 	workflows: WorkflowOptions = undefined,
 	suggestions: Suggestions | null = null,
 	tag: TagChoice | null = null,
+	base: BaseField = NO_BASE_READ,
 ): WorktreeDialogMode {
 	const { fields, step } = state;
 	const edit = (change: Partial<NewBranchState["fields"]>) => {
@@ -41,8 +45,8 @@ export function newBranchMode(
 	const tracker = chosenTracker(state.trackers, fields.tracker);
 	return {
 		label: "New branch",
-		command: shownCommand(repository.path, state, workflow, tracker),
-		canSubmit: step.kind === "setup" || canCreate(fields),
+		command: shownCommand(repository.path, state, workflow, tracker, base.read),
+		canSubmit: step.kind === "setup" || (canCreate(fields) && !blocksCreate(base.read, base.pending)),
 		...describeStep(step),
 		// `timber new` creates the worktree when it works, and "Run setup" finishes one this mode created.
 		agentStart: "always",
@@ -51,7 +55,7 @@ export function newBranchMode(
 		worktree: step.kind === "form" ? null : step.worktree.path,
 		outcome: step.kind !== "form",
 		workflow: step.kind === "form" ? workflow : step.workflow,
-		run: () => model.run(workflow, tracker, tag?.chosen),
+		run: () => model.run(workflow, tracker, tag?.chosen, base.read),
 		fields: step.kind === "form"
 			? (
 				<>
@@ -63,19 +67,14 @@ export function newBranchMode(
 					/>
 					{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={submission.getState().running} onPick={tag.onPick} />}
 					<TrackerField options={state.trackers} chosen={tracker} disabled={submission.getState().running} onPick={pick => edit({ tracker: pick })} />
-					<label className="field">
-						<span className="field-label">Start from</span>
-						<input
-							className="field-input"
-							name="base"
-							value={fields.base}
-							placeholder="Timber's configured base"
-							autoComplete="off"
-							spellCheck={false}
-							onChange={event => edit({ base: event.target.value })}
-						/>
-						<span className="field-hint">Optional. A branch to start from instead.</span>
-					</label>
+					<StartFromField
+						repository={repository.path}
+						value={fields.base}
+						read={base.read}
+						disabled={submission.getState().running}
+						onChange={text => edit({ base: text })}
+						onSynced={base.reread}
+					/>
 					<WorkflowField options={workflows} chosen={workflow} disabled={submission.getState().running} onPick={pick => edit({ workflow: pick })} />
 				</>
 			)
@@ -123,5 +122,6 @@ export function useNewBranchMode(repository: Repository, submission: Submission,
 		void model.readTrackers();
 	}, [model]);
 	const suggestions = useNameSuggestions(store, repository.path, model, state.fields.name, suggestingTracker(active, state));
-	return newBranchMode(model, state, repository, submission, workflows, suggestions, tag);
+	const base = useBaseRead(store, repository.path, state.fields.base);
+	return newBranchMode(model, state, repository, submission, workflows, suggestions, tag, base);
 }

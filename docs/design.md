@@ -3641,6 +3641,64 @@ unless it is an arena's attempt.
   and neither row is flagged "not from Timber". This needs a Timber with
   `open --base`, newer than 0.5.0, which saves no base on open; with 0.5.0
   a typed base is left out and the toast says so.
+  "New branch" and Start work share a Start from field (issue 847), empty
+  for Timber's configured base, with the hint "Optional. A branch, remote
+  branch, tag, or commit to start from instead." Once typing pauses, the
+  app reads what the text names, from Git, without changing anything, and
+  the hint says it: "Local branch main, checked out in <path>; 2 commits
+  behind origin/main as of the last fetch.", "Branch release of origin. It
+  is fetched first, ...", "Tag v1.0, as this repository has it, at commit
+  a1b2c3d. Timber saves the commit as the base.", or "Commit a1b2c3d. ...".
+  Text that names nothing shows an inline error under the field in red
+  (`role="alert"`), such as "This repository has no branch, tag, or commit
+  named relase.", and Create stays off. Create also waits while the text is
+  still being read, so typed text never reaches Timber unread. The footer's command gives Timber
+  only an exact name: `--base refs/heads/<branch>`,
+  `--base refs/remotes/<remote>/<branch>`, or a commit's full hash, which
+  is also what a tag or an abbreviated hash becomes, since Timber takes
+  neither (Coding-M8s/timber#337). A remote branch, typed with its remote or
+  named by only one remote, is fetched first, so it may be one never
+  fetched before: the footer shows `git fetch --no-tags <remote>
+  +refs/heads/<branch>:refs/remotes/<remote>/<branch>` on the line above
+  `timber new`. When the remote has no such branch, or the fetch fails for
+  one never fetched here, nothing else runs and the dialog shows the failure
+  with that command; offline, a branch fetched before is used as of that
+  fetch, as before. One never fetched reads "Branch <name> of <remote>, not
+  fetched here yet. ...", and a name Git would refuse as a branch name is an
+  inline error. Tags are never fetched: a tag is as
+  this repository has it. A tag or commit base is saved by Timber as a commit, shown as
+  `Base a1b2c3d` as any commit base is (issues 19 and 192), and the Rebase
+  dialog adds "A commit base has no upstream to follow: rebasing onto it
+  again brings in nothing new." When Git cannot read the text, it goes to
+  Timber as typed, as before, and Timber judges it.
+  **Sync base:** when the text names a local branch that is behind its
+  upstream on a remote, as of the last fetch, the field adds a line such as
+  "Sync base fast-forwards main to origin/main.", the commands it runs, one
+  per line, and a "Sync base" text button. The commands are `git fetch
+  <remote>`, then, for a branch a worktree has checked out, `git merge
+  --ff-only --no-autostash <upstream>` in that worktree, and otherwise
+  `git fetch . <upstream>:refs/heads/<branch>`, which only fast-forwards
+  and refuses a branch in use. A branch with commits of its own too reads
+  "Sync base keeps the 2 commits only main has on
+  backup/main-20261220-093005, then moves main to origin/main. Undo puts it
+  back.": its commands add `git branch --no-track <backup> refs/heads/<branch>`
+  first, then move it with `git reset --keep <upstream>` in its worktree or
+  `git branch --force <branch> <upstream>`. The backup branch is named
+  `backup/<branch>-<YYYYMMDD-HHMMSS>`, in local time. When the worktree that
+  has the branch checked out has uncommitted changes, the button is off and
+  a red line says "Sync base does not run while <path>, which has main
+  checked out, has uncommitted changes. Commit or stash them first." Sync
+  base asks first, "Run these commands?" with Sync base and Cancel, exactly
+  when Pull asks in this repository (Settings, Pull confirmation); it adds
+  no setting of its own, and Pull's hint in Settings says so. A toast says how it ended, "Synced main to
+  origin/main.", and, when a backup was kept, "Its own commits
+  are on backup/...", with an Undo text button whose tooltip names its
+  commands. A toast with an action stays 15 seconds instead of 5. Undo moves
+  the branch back to the backup's commit and deletes the backup, only
+  while neither moved. When the move fails after the backup was made, the
+  backup is deleted again, and the failure says so. It is offered only in this field: Base choice for an
+  existing branch (issue 725) and Pull on the primary checkout (issue 340)
+  are unchanged.
   When Timber created the worktree but stopped before setup, the
   dialog says so and offers "Run setup" instead of creating again. A
   Workflow field, None by default, lists the repository's workflows with

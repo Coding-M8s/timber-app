@@ -1,7 +1,7 @@
 import type { SuggestedIssue } from "../../../shared/issue-search";
 import type { ReportedWorktree } from "../../../shared/model";
-import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../../shared/timber-result";
-import { newWorktreeArguments } from "../../../shared/worktree-commands";
+import type { BaseRead } from "../../../shared/base-ref";
+import { newWorktreeCommand, newWorktreeFrom } from "../../base-read-format";
 import { START_ANYWAY_LABEL, START_WORK_LABEL, type StartWorkFields, type StartWorkQuestion, assigneeRefusal, describeAssigneeRefusal, describeAssignment, initialQuestion, startWorkRequest, startWorkSubmitLabel } from "../../start-work-format";
 import type { AppStore } from "../../store/store";
 import { type ModeRun, setupCommand } from "./agent-choice";
@@ -38,10 +38,10 @@ export interface StartWorkState {
 }
 
 /** The command the mode runs next, as the footer shows it, from the same request and argument builder the engine runs. */
-export function startWorkCommand(repository: string, selector: string, state: StartWorkState, workflow: string | null): string {
+export function startWorkCommand(repository: string, selector: string, state: StartWorkState, workflow: string | null, base: BaseRead | null = null): string {
 	const { step } = state;
 	return step.kind === "form"
-		? describeTimberCommand(newWorktreeArguments(startWorkRequest(repository, selector, state.fields, state.question, workflow), RESULT_FILE_PLACEHOLDER))
+		? newWorktreeCommand(startWorkRequest(repository, selector, state.fields, state.question, workflow), base)
 		: setupCommand(step.worktree.path, step.workflow);
 }
 
@@ -72,7 +72,7 @@ export interface StartWorkModel {
 	setReassign(reassign: boolean): void;
 	/** Run `timber new` from the form once, or ask for the setup session once the worktree exists. */
 	/** `tag` is given to the worktree if Timber creates one. */
-	run(workflow?: string | null, tag?: string): Promise<ModeRun>;
+	run(workflow?: string | null, tag?: string, base?: BaseRead | null): Promise<ModeRun>;
 }
 
 /**
@@ -82,7 +82,7 @@ export interface StartWorkModel {
  * board left open (`StayOption`, issue 701): true while "Show the new
  * worktree after Start work" is off.
  */
-export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repository: string, issue: SuggestedIssue, selector: string, stay: () => boolean = () => false): StartWorkModel {
+export function createStartWorkModel(store: Pick<AppStore, "newWorktree" | "fetchBaseBranch">, repository: string, issue: SuggestedIssue, selector: string, stay: () => boolean = () => false): StartWorkModel {
 	const listeners = new Set<() => void>();
 	let state: StartWorkState = { fields: { branch: "", base: "", workflow: null }, question: initialQuestion(issue), step: { kind: "form" } };
 
@@ -103,7 +103,7 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 		setReassign(reassign) {
 			if (state.step.kind === "form" && state.question.others !== null) update({ question: { ...state.question, reassign } });
 		},
-		async run(workflow = null, tag) {
+		async run(workflow = null, tag, base = null) {
 			const { step } = state;
 			// Decided once, as the run starts, so the command and the sessions after it agree.
 			const background = { stay: stay() };
@@ -112,7 +112,7 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 				return { outcome: { ok: true, toast: `Opened ${label}` }, created: step.worktree, setup: step.worktree, workflow: step.workflow, startedToast: `Setup started in ${label}`, ...background };
 			}
 			const request = startWorkRequest(repository, selector, state.fields, state.question, workflow);
-			const result = await store.newWorktree(request, tag, background);
+			const result = await newWorktreeFrom(store, request, base, chosen => store.newWorktree(chosen, tag, background));
 			const { run: ran, kept } = afterNew(result);
 			const refused = assigneeRefusal(result);
 			const run = withAssigneeRefusal(ran, refused, issue);

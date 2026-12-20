@@ -84,6 +84,7 @@
 @import "./components/ReviewersField.css" layer(components);
 @import "./components/worktree-modes/name-field.css" layer(components);
 @import "./components/worktree-modes/model-field.css" layer(components);
+@import "./components/worktree-modes/start-from-field.css" layer(components);
 @import "./components/DoneDialog.css" layer(components);
 @import "./components/CleanUpMergedDialog.css" layer(components);
 @import "./components/CleanUpMergedGroupDialog.css" layer(components);

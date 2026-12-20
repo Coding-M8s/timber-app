@@ -14,6 +14,8 @@ import { focusIssueTitle } from "./IssueViews";
 import { reportedLabel } from "./worktree-modes/new-branch-model";
 import { type StartWorkModel, type StartWorkState, createStartWorkModel, describeStartWorkStep, startWorkCommand } from "./worktree-modes/start-work-model";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./worktree-modes/workflow-choice";
+import { blocksCreate } from "../base-read-format";
+import { type BaseField, NO_BASE_READ, StartFromField, useBaseRead } from "./worktree-modes/start-from-field";
 
 /**
  * The Start work dialog's one mode drawn from its model
@@ -29,6 +31,7 @@ export function startWorkMode(
 	submission: Pick<Submission, "clearFailure" | "getState">,
 	workflows: WorkflowOptions = undefined,
 	tag: TagChoice | null = null,
+	base: BaseField = NO_BASE_READ,
 ): WorktreeDialogMode {
 	const { fields, step, question } = state;
 	const running = submission.getState().running;
@@ -44,15 +47,15 @@ export function startWorkMode(
 	const prefix = branchPrefix(issue.tracker, issue.key);
 	return {
 		label: "Start work",
-		command: startWorkCommand(repository.path, selector, state, workflow),
-		canSubmit: true,
+		command: startWorkCommand(repository.path, selector, state, workflow, base.read),
+		canSubmit: step.kind === "setup" || !blocksCreate(base.read, base.pending),
 		...describeStartWorkStep(state),
 		// `timber new` creates the worktree when it works, and "Run setup" finishes one this mode created.
 		agentStart: "always",
 		setupStart: step.kind === "form" ? "if-skipped" : "never",
 		worktree: step.kind === "form" ? null : step.worktree.path,
 		workflow: step.kind === "form" ? workflow : step.workflow,
-		run: () => model.run(workflow, tag?.chosen),
+		run: () => model.run(workflow, tag?.chosen, base.read),
 		fields: step.kind === "form"
 			? (
 				<>
@@ -100,20 +103,7 @@ export function startWorkMode(
 						<span className="field-hint">Optional. Timber names the branch from the issue's title. A name typed here must start with {prefix}, and the worktree stays linked to {label}.</span>
 					</label>
 					{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={running} onPick={tag.onPick} />}
-					<label className="field">
-						<span className="field-label">Start from</span>
-						<input
-							className="field-input"
-							name="base"
-							value={fields.base}
-							placeholder="Timber's configured base"
-							autoComplete="off"
-							spellCheck={false}
-							disabled={running}
-							onChange={event => edit({ base: event.target.value })}
-						/>
-						<span className="field-hint">Optional. A branch to start from instead.</span>
-					</label>
+					<StartFromField repository={repository.path} value={fields.base} read={base.read} disabled={running} onChange={text => edit({ base: text })} onSynced={base.reread} />
 					<WorkflowField options={workflows} chosen={workflow} disabled={running} onPick={pick => edit({ workflow: pick })} />
 				</>
 			)
@@ -153,6 +143,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 	const [model] = useState(() => createStartWorkModel(store, repository.path, request.issue, selector ?? "", () => !store.getState().preferences.focusAfterStartWork));
 	const { workflows, tag } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
 	const modelState = useSyncExternalStore(model.subscribe, model.getState, model.getState);
+	const base = useBaseRead(store, repository.path, modelState.fields.base);
 	useEffect(() => {
 		if (selector === null) store.closeDialog();
 		else {
@@ -169,7 +160,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 		// when the board, read again, swaps its Start work for Open worktree. After the dialog has given it back.
 		if (await controller.submit(chosen) && stays) setTimeout(() => focusIssueTitle(request.issue.url), 0);
 	};
-	const mode = startWorkMode(model, modelState, repository, request.issue, selector, submission, workflows, { tags: state.preferences.tags, chosen: tag, onPick: controller.pickTag });
+	const mode = startWorkMode(model, modelState, repository, request.issue, selector, submission, workflows, { tags: state.preferences.tags, chosen: tag, onPick: controller.pickTag }, base);
 	return (
 		<WorktreeDialogFrame
 			title={`Start work on ${issueKeyLabel(request.issue.tracker, request.issue.key)} in ${repository.name}`}

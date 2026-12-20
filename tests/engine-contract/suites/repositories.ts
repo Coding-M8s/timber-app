@@ -4,7 +4,7 @@ import { type EngineFactory, onScene } from "../engines";
 import { branchesPart, chopOptionsPart, repositoryPart } from "../projections";
 import { SCENE } from "../scene";
 
-/** Repository and worktree reads: `listRepositories`, `loadRepository`, `listBranches`, `readChopOptions`, and `readBotOverview` with what `shareBotOverview` gave it. Every one is read-only. */
+/** Repository and worktree reads: `listRepositories`, `loadRepository`, `listBranches`, `readBase` with the refusals of Sync base and its fetch, `readChopOptions`, and `readBotOverview` with what `shareBotOverview` gave it. Every one is read-only. */
 export function repositorySuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: repository and worktree reads`, () => {
 		const { scene, engine, readOnly } = onScene(factory);
@@ -50,6 +50,35 @@ export function repositorySuite(engineName: string, factory: EngineFactory): voi
 
 		test("listBranches of a repository not in the list answers null and reads nothing", async () => {
 			expect(await readOnly(() => engine().listBranches(scene().unlisted))).toBeNull();
+		});
+
+		test("readBase answers what a typed base names: a local branch with where it is checked out, or nothing, and reads nothing else", async () => {
+			const named = async (base: string) => {
+				const read = await readOnly(() => engine().readBase({ repository: scene().primary, base }));
+				return read?.kind === "local" ? { kind: read.kind, branch: read.branch, argument: read.argument, checkout: read.checkout } : read;
+			};
+			expect(await named("main")).toEqual({ kind: "local", branch: "main", argument: "refs/heads/main", checkout: { path: scene().primary, changed: false } });
+			// The linked worktree's `tracked.txt` is modified, so Sync base would not run there.
+			expect(await named("refs/heads/feat/x")).toEqual({ kind: "local", branch: "feat/x", argument: "refs/heads/feat/x", checkout: { path: scene().linked, changed: true } });
+			expect(await named("spare")).toEqual({ kind: "local", branch: "spare", argument: "refs/heads/spare", checkout: null });
+			expect(await named("nope")).toEqual({ kind: "unknown", message: "This repository has no branch, tag, or commit named nope." });
+		});
+
+		test("readBase of a repository not in the list, or of empty text, answers null", async () => {
+			expect(await readOnly(() => engine().readBase({ repository: scene().unlisted, base: "main" }))).toBeNull();
+			expect(await readOnly(() => engine().readBase({ repository: scene().primary, base: " " }))).toBeNull();
+		});
+
+		test("syncBase, undoSyncBase, and fetchBaseBranch refuse what they cannot run, and change nothing", async () => {
+			const sync = { repository: scene().primary, branch: "main", commit: "0".repeat(40), remote: "origin", upstreamRef: "refs/remotes/origin/main", checkout: scene().primary };
+			await readOnly(async () => {
+				expect(await engine().syncBase({ ...sync, repository: scene().unlisted, backup: null })).toEqual({ outcome: "refused", message: `${scene().unlisted} is not a repository in this app's list. Nothing was changed.` });
+				expect(await engine().syncBase({ ...sync, backup: "other" })).toEqual({ outcome: "refused", message: "other is not a backup branch name for main. Nothing was changed." });
+				expect(await engine().undoSyncBase({ repository: scene().unlisted, branch: "main", commit: "0".repeat(40), backup: "backup/main-20261220-093005", backupCommit: "1".repeat(40), checkout: null }))
+					.toEqual({ outcome: "refused", message: `${scene().unlisted} is not a repository in this app's list. Nothing was changed.` });
+				expect(await engine().fetchBaseBranch({ repository: scene().primary, remote: "origin", branch: "main" })).toEqual({ outcome: "failed", message: "This repository has no remote origin. Nothing was run." });
+				expect(await engine().fetchBaseBranch({ repository: scene().unlisted, remote: "origin", branch: "main" })).toEqual({ outcome: "failed", message: `${scene().unlisted} is not a repository in this app's list. Nothing was run.` });
+			});
 		});
 
 		test("readChopOptions answers chops in use, with nothing arranged and one new agent or the reason there is none", async () => {
