@@ -148,6 +148,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   phone may ask, with the phone's own narrower rules in
   src/bun/phone-handlers.ts. A step added to the window's request reaches the
   phone's too.
+- **Handoff.** The record `timber new` or `timber open`, typed in one of the
+  app's terminals, leaves for the app in place of starting its agent there:
+  the repository, the worktree, whether Timber wanted its agent, the setup
+  it left to the app, and the `--workflow` it was given. The app opens the
+  worktree's session as the New worktree dialog does: the named workflow's
+  own agent when that workflow sets one, else the default agent. Not an
+  agent's `resolve_handoff`, nor the handover code. src/shared/handoff.ts,
+  src/bun/handoffs.ts, src/mainview/handoff-format.ts.
 - **Handover code.** The one-time code a phone paired in the browser gives the
   home-screen app made from its page, so the app pairs as a phone of its own
   with nothing typed. It works once and for 10 minutes. `AppCode` in

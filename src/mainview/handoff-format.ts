@@ -2,6 +2,7 @@ import type { AgentSetting } from "../shared/agent";
 import { type AgentLocation, type MissingPick, type NoDefaultAgent, type RepositoryPick, defaultAgent, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
 import type { WorktreeHandoff } from "../shared/handoff";
 import { displayText } from "../shared/timber-record";
+import type { WorkflowList } from "../shared/workflows";
 import type { SessionAgent } from "./store/state";
 
 /**
@@ -11,22 +12,38 @@ import type { SessionAgent } from "./store/state";
  * without a window.
  */
 
-/** The session a handoff opens: the default agent, or a terminal, with the toast that says why when it replaces the agent. */
-export type HandoffSession = { kind: "agent"; agent: AgentSetting } | { kind: "terminal"; toast: string | null };
+/** The session a handoff opens: an agent (the default agent, or the named workflow's own), or a terminal, with the toast that says why when it replaces the agent. */
+export type HandoffSession = { kind: "agent"; agent: SessionAgent } | { kind: "terminal"; toast: string | null };
 
 /** What the store starts for a handoff: a plain shell, or the sessions `startSessionsIn` runs in turn. */
 export type HandoffOpening = { kind: "shell" } | { kind: "sessions"; sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell: boolean } };
 
 /**
- * The session to open: the default agent (`defaultAgent`: the one
- * the repository names, `pick`, or the first saved agent found) when Timber wanted its agent, else a terminal. A terminal
- * that opens in place of the agent Timber wanted comes with the toast that
- * says why; one Timber asked for comes with none.
+ * The session to open when Timber wanted its agent, else a terminal. The
+ * default agent (`defaultAgent`: the one the repository names, `pick`, or the
+ * first saved agent found) starts, unless the record names a workflow that
+ * `workflows`, Timber's list read beside the handoff, says sets its own
+ * agent command: then a workflow session starts, with the default agent as
+ * its fallback when there is one, as the New worktree dialog asks. The main
+ * process reads the workflow again when it starts. A workflow that sets no
+ * agent, turns it off (Timber's `--agent` overrode that), is not listed, or
+ * a list that could not be read, leaves the default agent. A terminal that
+ * opens in place of the agent Timber wanted comes with the toast that says
+ * why; one Timber asked for comes with none.
  */
-export function handoffSession(handoff: WorktreeHandoff, agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: RepositoryPick): HandoffSession {
+export function handoffSession(handoff: WorktreeHandoff, agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: RepositoryPick, workflows: WorkflowList | null = null): HandoffSession {
 	if (!handoff.agent) return { kind: "terminal", toast: null };
 	const agent = defaultAgent(agents, locations, pick);
-	return agent === null ? { kind: "terminal", toast: handoffNoAgent(whyNoDefaultAgent(agents, locations, pick)) } : { kind: "agent", agent };
+	const { workflow } = handoff;
+	if (workflow !== undefined && setsAgentCommand(workflows, workflow)) {
+		return { kind: "agent", agent: { kind: "workflow", workflow, ...(agent === null ? {} : { agent: agent.name }) } };
+	}
+	return agent === null ? { kind: "terminal", toast: handoffNoAgent(whyNoDefaultAgent(agents, locations, pick)) } : { kind: "agent", agent: { kind: "saved", name: agent.name } };
+}
+
+/** Whether Timber's list says the workflow starts an agent command of its own. */
+function setsAgentCommand(workflows: WorkflowList | null, name: string): boolean {
+	return workflows?.ok === true && workflows.workflows.some(workflow => workflow.name === name && workflow.agent.kind === "command");
 }
 
 /**
@@ -36,7 +53,7 @@ export function handoffSession(handoff: WorktreeHandoff, agents: readonly AgentS
  * through `startSessionsIn`, or a plain shell as before.
  */
 export function handoffSessions(handoff: WorktreeHandoff, session: HandoffSession): HandoffOpening {
-	const agent: SessionAgent | null = session.kind === "agent" ? { kind: "saved", name: session.agent.name } : null;
+	const agent: SessionAgent | null = session.kind === "agent" ? session.agent : null;
 	if (handoff.setup) {
 		const { workflow } = handoff.setup;
 		return { kind: "sessions", sessions: { setup: true, ...(workflow === null ? {} : { workflow }), agent, shell: agent === null } };
@@ -54,10 +71,12 @@ export function describeHandoffNotListed(handoff: WorktreeHandoff): string {
 	const where = displayText(handoff.worktree);
 	const path = displayText(quoted(handoff.worktree));
 	const setup = handoff.setup ? `--setup${handoff.setup.workflow === null ? "" : ` --workflow ${displayText(handoff.setup.workflow)}`}` : null;
+	// Without --setup, `timber open --workflow` runs no setup scripts again: it only starts that workflow's agent.
+	const workflow = handoff.workflow === undefined ? "" : `--workflow ${displayText(handoff.workflow)} `;
 	let then: string;
 	// One command for both, so setup runs before the agent starts.
 	if (handoff.agent) then = setup === null
-		? ` Add its repository, then start the agent with: timber open --agent --no-editor -- ${path}`
+		? ` Add its repository, then start the agent with: timber open ${workflow}--agent --no-editor -- ${path}`
 		: ` Setup has not run. Add its repository, then run setup and start the agent with: timber open ${setup} --agent --no-editor -- ${path}`;
 	else then = setup === null
 		? " Add its repository to open it here."

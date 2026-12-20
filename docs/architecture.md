@@ -1516,7 +1516,7 @@ that name is none too: no other agent takes its place.
 repository's agent missing (with its name) it is, and the messages that say why no agent started key off it;
 the main process and the mock say the same with `noPromptAgent`. The one rule
 serves the New worktree and Start work dialogs' Agent field, the `timber new`
-handoff, a review sent to a new agent, and a prompt chop that names no
+handoff (as the fallback of a named workflow's own agent, issue 1106), a review sent to a new agent, and a prompt chop that names no
 agent. The window looks for the agents again before the handoff, a new
 review agent, or a prompt chop's new agent starts (`AppStore.locateAgents`),
 and the Send review and Send prompt dialogs look again as they open, so the
@@ -11270,7 +11270,10 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   nothing configured, or with an explicit `--no-setup`, setup runs (or not)
   in that terminal as before and the record has no `setup`. The record names
   the repository, the worktree, whether Timber would have started its agent,
-  and the setup it left. It never carries the agent's command. A worktree that already existed, a
+  the setup it left, and, when `--workflow` was given (Timber issue 338),
+  that workflow as a top-level `workflow`, with or without setup left to the
+  app. `agent` is false for `--no-agent` and for a workflow that turns its
+  agent off, and true when `--agent` overrides that. It never carries the agent's command. A worktree that already existed, a
   run without a terminal or with `--result-file`, and Timber's Orca
   integration behave as before.
 - **Reading.** Each finished record (`*.json`, a regular file of 16 KiB at
@@ -11284,7 +11287,9 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   (not `skipped: true`, no `workflow`, or a workflow name Timber would
   refuse) is left out and the rest of the record kept, so no setup runs:
   nothing named in a record that is not Timber's is run, and setup is never
-  run without the workflow it was made with (`parseHandoff`).
+  run without the workflow it was made with (`parseHandoff`). A top-level
+  `workflow` that is not a name Timber would accept is left out the same
+  way, and the rest of the record kept, so the default agent starts.
 - **Opening.** The window reads the repository again, then looks for the
   worktree in the list. Found: it selects it, shows the Workspace tab, and
   starts the default agent there (the repository's, or the first saved agent
@@ -11300,12 +11305,29 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   pane shows. A setup that fails to start shows in the pane as the
   dialog's does, and stays while the agent or shell beside it starts.
   Timber says whether an agent starts, the app says which; Timber's own
-  agent setting may name another. With no default agent a shell opens and a
+  agent setting may name another. The rule (issue 1106): the named
+  workflow's own agent wins only when the record names a workflow and that
+  workflow sets an agent command. Then the window, which read Timber's
+  workflows (`listWorkflows`) beside the repository and the agents, starts
+  a workflow session as the New worktree dialog does: `{ kind: "workflow",
+  workflow, agent: <default agent> }`, the default agent as its fallback, or
+  with no fallback when there is no default agent. The main process reads
+  the workflow again as it starts and runs the workflow's command, or the
+  fallback when Timber no longer says it sets one. In every other case the
+  default agent starts as a saved agent, as before: no workflow named, a
+  workflow that sets no agent, one that turns it off (so `--agent` asked for
+  the ordinary agent; a workflow session would be refused there), one Timber
+  does not list, or a list that could not be read. The `.timber.toml`
+  changing between the two reads is the one race left: a workflow that
+  turns its agent off by then is refused in the pane. With no default agent,
+  and no workflow agent to start, a shell opens and a
   toast says why (`handoffNoAgent`): none saved, none found, the app
   could not find out which agents are installed, or the repository's default
   agent, by name, is missing. A worktree that is not in the list, such
   as one in a repository the app does not show, opens nothing; the toast
-  gives `timber open --agent --no-editor -- '<path>'`. When Timber left
+  gives `timber open [--workflow <name>] --agent --no-editor -- '<path>'`,
+  with the record's workflow (without `--setup`, that runs no setup again and
+  starts the workflow's agent). When Timber left
   setup to the app, it says setup has not run and gives one command, so
   setup runs before the agent: `timber open --setup [--workflow <name>]
   --agent --no-editor -- '<path>'` (without `--agent` when Timber's agent
@@ -11314,22 +11336,34 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
 - **Safety.** A record is a request only. Another program of the same user
   could write one, and at most it selects a listed worktree, runs that
   worktree's own setup scripts through Timber (with a workflow the
-  repository defines, named in the form Timber allows), and starts a shell
-  or a saved agent. Nothing named in a record is run as a command.
+  repository defines, named in the form Timber allows), and starts a shell,
+  a saved agent, or the agent command of a workflow the repository defines,
+  as Timber reports it. The record's `workflow` is only a checked name: the
+  command is always Timber's own read. Nothing named in a record is run as a command.
 - **Older Timber.** Timber 0.3.0 and earlier ignore
   `TIMBER_APP_HANDOFF_SETUP`: setup runs in the typing terminal, the record
   has no `setup`, and the app opens the session as before. Leaving setup to
-  the app came after 0.3.0 (Timber PR 257). A Timber without the handoff
+  the app came after 0.3.0 (Timber PR 257). A Timber from before issue 338
+  writes no `workflow`, so the default agent starts, as before. So does a
+  session host from before issue 1106 that outlived an app update: it reads
+  the record itself and passes on only the fields it knows, until it ends.
+  The handoff frames gained `workflow` as an optional field without a new
+  protocol version, as they gained `setup`; the app drops a `workflow` from
+  the host that is not a name Timber would accept (`readHandoff` in
+  `src/shared/host-protocol.ts`). A Timber without the handoff
   ignores the variable, so
   `timber new` runs its agent in the terminal as before, and the worktree
   only shows in the sidebar. Terminals outside the app have no variable and
   behave as before.
 
 In `bun run dev:web`, `timberMock.typeTimberNew("/work/timber", "feat/x", true)`
-acts out `timber new feat/x` typed in a terminal with Timber's agent on, and
-`timberMock.typeTimberNew("/work/timber", "feat/x", true, { workflow: null })`
+acts out `timber new feat/x` typed in a terminal with Timber's agent on,
+`timberMock.typeTimberNew("/work/timber", "feat/x", true, { setup: { workflow: null } })`
 one whose setup Timber left to the app (a workflow name in place of null for
-`--workflow`).
+`--workflow`), and
+`timberMock.typeTimberNew("/work/timber", "feat/x", true, { workflow: "review" })`
+one whose record names the workflow (`review` sets its own agent, `explore`
+sets none, and `triage` turns it off).
 
 ### The agent registry
 

@@ -160,6 +160,19 @@ describe("what the host says", () => {
 		for (const message of hostMessages) expect(across(message, parseHostMessage)).toEqual(message);
 	});
 
+	test("a handoff keeps the workflow its record named, and loses one that is not a name Timber would accept (issue 1106)", () => {
+		const frame = (header: Record<string, unknown>) => ({ header, body: new Uint8Array() });
+		const handoff = { repository: "/r", worktree: "/r-w", agent: true };
+		const hello = { type: "hello", version: PROTOCOL_VERSION, handoffFolder: null, statusFolder: null, sessions: [], show: null };
+		expect(parseHostMessage(frame({ type: "handoff", handoff: { ...handoff, workflow: "review", setup: { workflow: "review" } } }))).toEqual({ type: "handoff", handoff: { ...handoff, workflow: "review", setup: { workflow: "review" } } });
+		const handoffsOf = (read: HostMessage | null) => read?.type === "hello" ? read.handoffs : null;
+		expect(handoffsOf(parseHostMessage(frame({ ...hello, handoffs: [{ ...handoff, workflow: "review" }] })))).toEqual([{ ...handoff, workflow: "review" }]);
+		for (const workflow of ["--setup", "Review", 7, null]) {
+			expect(parseHostMessage(frame({ type: "handoff", handoff: { ...handoff, workflow } }))).toEqual({ type: "handoff", handoff });
+			expect(handoffsOf(parseHostMessage(frame({ ...hello, handoffs: [{ ...handoff, workflow }] })))).toEqual([handoff]);
+		}
+	});
+
 	test("a hello of a version this app does not speak is read from its frozen part alone, as a count", () => {
 		const frame = (header: Record<string, unknown>) => ({ header, body: new Uint8Array() });
 		expect(parseHostMessage(frame({ type: "hello", version: PROTOCOL_VERSION + 1, sessions: [{ id }, { whatever: true }], novel: 1 }))).toEqual({ type: "foreign", version: PROTOCOL_VERSION + 1, count: 2 });

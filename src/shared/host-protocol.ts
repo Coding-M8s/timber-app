@@ -40,6 +40,7 @@ import { type AlertSettings, type AlertState, ALERT_STATES } from "./status-noti
 import { readSoundChoice } from "./sound-setting";
 import type { TerminalSession } from "./terminal";
 import type { WorktreeHandoff } from "./handoff";
+import { isWorkflowName } from "./workflows";
 import type { AgentId } from "./agent-registry";
 
 /** The version this build speaks. */
@@ -357,6 +358,12 @@ function readCarry(value: unknown): KeptCarry | null {
 }
 
 const isHandoff = (value: unknown): value is WorktreeHandoff => isObject(value) && isText(value.repository) && isText(value.worktree) && typeof value.agent === "boolean";
+/** A handoff as the host passed it on, without a `workflow` (issue 1106) that is not a name Timber would accept, as `parseHandoff` reads it. */
+function readHandoff(value: WorktreeHandoff): WorktreeHandoff {
+	if (value.workflow === undefined || isWorkflowName(value.workflow)) return value;
+	const { workflow: _dropped, ...rest } = value;
+	return rest;
+}
 const isStatusLine = (value: unknown): value is StatusLine => isObject(value) && isText(value.agent) && isText(value.event);
 const isSignal = (value: unknown): value is string | null => isTextOrNull(value);
 const isCode = (value: unknown): value is number | null => orNull(isNumber)(value);
@@ -438,7 +445,7 @@ function readHello({ header: h }: Frame, speaks: number): HostMessage | null {
 	if (!isHelloBody(h) || !sessions.every(session => session !== null)) return null;
 	return {
 		type: "hello", version: h.version, handoffFolder: h.handoffFolder as string | null, statusFolder: h.statusFolder as string | null,
-		sessions: sessions as HostSession[], handoffs: h.handoffs as WorktreeHandoff[], show: h.show as string | null,
+		sessions: sessions as HostSession[], handoffs: (h.handoffs as WorktreeHandoff[]).map(readHandoff), show: h.show as string | null,
 	};
 }
 
@@ -457,7 +464,7 @@ const hostReaders: Record<string, Reader<HostMessage>> = {
 	closed: idOnly("closed"),
 	hook: ({ header: h }) => isSessionId(h.id) && isStatusLine(h.line) ? { type: "hook", id: h.id, line: h.line } : null,
 	task: ({ header: h }) => isSessionId(h.id) && isText(h.line) && parseTaskLine(h.line) !== null ? { type: "task", id: h.id, line: h.line } : null,
-	handoff: ({ header: h }) => isHandoff(h.handoff) ? { type: "handoff", handoff: h.handoff } : null,
+	handoff: ({ header: h }) => isHandoff(h.handoff) ? { type: "handoff", handoff: readHandoff(h.handoff) } : null,
 	lost: () => ({ type: "lost" }),
 };
 

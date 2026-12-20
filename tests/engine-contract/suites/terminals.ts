@@ -113,6 +113,25 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			await closeAndWait(opened.session.id);
 		});
 
+		// What a handoff that names a workflow asks for, with the default agent as its fallback (issue 1106).
+		test("a workflow with a fallback agent starts the workflow's own agent when it sets one, else the fallback (issue 1106)", async () => {
+			const own = await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "implement", agent: "Plain" } });
+			if (own.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(own)}`);
+			expect(own.session).toMatchObject({ kind: "agent", name: "implement", program: "claude" });
+			await closeAndWait(own.session.id);
+			const fallback = await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "explore", agent: "Plain" } });
+			if (fallback.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(fallback)}`);
+			expect(sessionPart(fallback.session)).toEqual({ kind: "agent", repository: scene().primary, path: scene().linked, name: "Plain", state: "running" });
+			await closeAndWait(fallback.session.id);
+		});
+
+		// So the window never sends a workflow session for one: Timber's --agent over it asks for the ordinary agent.
+		test("a workflow that turns the agent off starts nothing, even with a fallback agent (issue 1106)", async () => {
+			const before = await ids();
+			expect(await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "triage", agent: "Plain" } })).toMatchObject({ outcome: "not-configured" });
+			expect(await ids()).toEqual(before);
+		});
+
 		test("reading or renaming a session that does not exist answers null", async () => {
 			expect(await engine().readTerminal("no-such-session")).toBeNull();
 			expect(await engine().renameTerminal("no-such-session", "Name")).toBeNull();

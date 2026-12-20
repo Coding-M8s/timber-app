@@ -50,6 +50,7 @@ import type { WorktreeTextSearchResult } from "../../shared/worktree-text-search
 import { quickOpenBlockedReason, quickOpenShowsIgnored } from "../quick-open-format";
 import { shellFolderInWorktree, terminalPathTarget } from "../terminal-path-target";
 import type { WorktreeHandoff } from "../../shared/handoff";
+import type { WorkflowList } from "../../shared/workflows";
 import { type FetchResult, type ForcePushSeen, type RepositoryFetch, fetchEnded } from "../../shared/git-fetch";
 import type { ReviewSeen } from "../../shared/review-rounds";
 import { type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
@@ -5471,29 +5472,39 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await openTerminalInTurn({ repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24, timberRebaseResolve: resolve });
 	}
 
+	/** Timber's workflows for a handoff whose record names one while Timber wanted its agent, or null: none read, or a read that failed. */
+	async function handoffWorkflows(handoff: WorktreeHandoff): Promise<WorkflowList | null> {
+		if (!handoff.agent || handoff.workflow === undefined) return null;
+		return engine.listWorkflows(handoff.repository).catch(() => null);
+	}
+
 	/**
 	 * Open the session of a worktree that `timber new` in a terminal handed
 	 * over, as the New worktree dialog does: select it, show the Workspace
 	 * tab, and start the default agent (the one the repository names, or the
 	 * first saved agent found, looked for again now) when Timber wanted its agent, or a shell, with a toast
-	 * when the shell opened in place of the agent. The repository is read again first, since the worktree is new.
+	 * when the shell opened in place of the agent. When the record names a workflow that Timber's list,
+	 * read beside it, says sets its own agent, that agent starts instead, with the default agent as its
+	 * fallback (`handoffSession`). The repository is read again first, since the worktree is new.
 	 * When Timber left setup to the app, the Setup session starts first, as
 	 * the dialog's does, then the agent or the shell.
 	 * Only a worktree in the list opens; otherwise a toast says how to open it.
 	 * The terminal it was typed in is left alone.
 	 */
 	async function takeHandoff(handoff: WorktreeHandoff): Promise<void> {
-		// The agents are looked for again beside the read, so the default agent is the one there now.
-		await Promise.all([
-			state.repositories.some(repository => repository.path === handoff.repository) ? reloadOne(handoff.repository) : null,
+		// The agents are looked for again beside the read, so the default agent is the one there now, and a named workflow's agent is read beside both.
+		const listed = state.repositories.some(repository => repository.path === handoff.repository);
+		const [, , workflows] = await Promise.all([
+			listed ? reloadOne(handoff.repository) : null,
 			handoff.agent ? locateAgents() : null,
+			listed ? handoffWorkflows(handoff) : null,
 		]);
 		const worktree = state.repositories.find(repository => repository.path === handoff.repository)?.worktrees.find(candidate => candidate.path === handoff.worktree);
 		if (!worktree) {
 			showToast(describeHandoffNotListed(handoff), true);
 			return;
 		}
-		const session = handoffSession(handoff, state.preferences.agents, state.agentLocations, repositoryPick(state, handoff.repository));
+		const session = handoffSession(handoff, state.preferences.agents, state.agentLocations, repositoryPick(state, handoff.repository), workflows);
 		const opening = handoffSessions(handoff, session);
 		if (opening.kind === "shell") openTerminalIn(handoff.repository, worktree.path);
 		else startSessionsIn(handoff.repository, { id: worktree.id, path: worktree.path, branch: worktree.branch }, opening.sessions);
