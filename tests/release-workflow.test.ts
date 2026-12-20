@@ -120,8 +120,8 @@ test("the release waits for both builds, and only it may write", () => {
 
 /** What each platform's build makes for a release: its installer, and what installed apps update from. */
 const releaseFiles = {
-	"build-linux": ["linux-x64-Timber-Setup.tar.gz", "stable-linux-x64-Timber.tar.zst", "stable-linux-x64-update.json", "stable-linux-x64-update-v2.json"],
-	"build-windows": ["win-x64-Timber-Setup.zip", "stable-win-x64-Timber.tar.zst", "stable-win-x64-update.json", "stable-win-x64-update-v2.json"],
+	"build-linux": ["linux-x64-Timber-Setup.tar.gz", "stable-linux-x64-Timber.tar.zst", "stable-linux-x64-update.json", "stable-linux-x64-checksum.json"],
+	"build-windows": ["win-x64-Timber-Setup.zip", "stable-win-x64-Timber.tar.zst", "stable-win-x64-update.json", "stable-win-x64-checksum.json"],
 } as const;
 
 test("each build checks for and uploads its installer and update files, and fails when one is missing", () => {

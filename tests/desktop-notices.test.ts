@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DBusTimeoutError } from "../src/bun/dbus";
-import { createDesktopNotices, noticeArguments, plainBody, serverBody } from "../src/bun/desktop-notices";
+import { type ElectrobunNotice, clickedSession, createDesktopNotices, electrobunNotice, noticeArguments, plainBody, serverBody } from "../src/bun/desktop-notices";
 import type { NotificationRequest, NotificationServer } from "../src/bun/notification-server";
 
 const settle = async () => {
@@ -77,7 +77,7 @@ function fakeServer(capabilities: string[] | null = ["actions", "body", "body-ma
 
 function setup(fake = fakeServer(), more: Partial<Parameters<typeof createDesktopNotices>[0]> = {}) {
 	const clicks: [string, string | null][] = [];
-	const fallbacks: { title: string; body: string }[] = [];
+	const fallbacks: ElectrobunNotice[] = [];
 	const spawned: string[][] = [];
 	let connects = 0;
 	const notices = createDesktopNotices({
@@ -286,8 +286,28 @@ describe("without the session bus", () => {
 		notices.show(notice("s", "a <b>"), { withSound: false });
 		notices.withdraw("s");
 		await settle();
-		expect(fallbacks).toEqual([{ title: "Codex is done", body: "a <b>" }]);
+		expect(fallbacks).toEqual([{ id: expect.any(String), title: "Codex is done", body: "a <b>", silent: false, data: { session: "s" } }]);
 		expect(connects()).toBe(0);
+	});
+
+	test("macOS stays silent when the app plays its own sound", async () => {
+		const { notices, fallbacks } = setup(fakeServer(), { platform: "darwin" });
+		notices.show(notice("s"), { withSound: true });
+		await settle();
+		expect(fallbacks.map(shown => shown.silent)).toEqual([true]);
+	});
+
+	test("a session's notifications share one id, which fits Electrobun's limit of 256 bytes", () => {
+		const first = electrobunNotice(notice("s", "one"), { withSound: false });
+		const long = electrobunNotice(notice(`bot:${"x".repeat(1500)}`), { withSound: false });
+		expect(electrobunNotice(notice("s", "two"), { withSound: true }).id).toBe(first.id);
+		expect(electrobunNotice(notice("t", "one"), { withSound: false }).id).not.toBe(first.id);
+		expect(long.id.length).toBeLessThanOrEqual(256);
+	});
+
+	test("a click names its session, and one without a session names none", () => {
+		expect(clickedSession(electrobunNotice(notice("s"), { withSound: false }))).toBe("s");
+		for (const data of [undefined, null, "s", [], {}, { session: 1 }]) expect(clickedSession({ data })).toBeNull();
 	});
 
 	test("Windows connects to its notification server, the toast script (see windows-toasts.test.ts)", async () => {

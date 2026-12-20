@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createDesktopNotices } from "../src/bun/desktop-notices";
+import { type ElectrobunNotice, createDesktopNotices, electrobunNotice } from "../src/bun/desktop-notices";
 import type { NotificationServer } from "../src/bun/notification-server";
 import { TOAST_SCRIPT, TOAST_VARIABLES, type ToastProcess, connectToastHost, dismissalEndsToast, parseToastLine, showLine, toastArguments, withdrawLine } from "../src/bun/windows-toasts";
 
@@ -208,7 +208,7 @@ describe("desktop notices on Windows", () => {
 	function windows() {
 		const fake = fakeProcess();
 		const clicks: [string, string | null][] = [];
-		const fallbacks: { title: string; body: string }[] = [];
+		const fallbacks: ElectrobunNotice[] = [];
 		const notices = createDesktopNotices({
 			path: "",
 			platform: "win32",
@@ -258,7 +258,7 @@ describe("desktop notices on Windows", () => {
 	});
 
 	test("Electrobun shows it when the script cannot start", async () => {
-		const fallbacks: { title: string; body: string }[] = [];
+		const fallbacks: ElectrobunNotice[] = [];
 		const notices = createDesktopNotices({
 			path: "",
 			platform: "win32",
@@ -268,7 +268,7 @@ describe("desktop notices on Windows", () => {
 		});
 		notices.show({ session: "a", title: "Codex is done", body: "In feat" }, { withSound: false });
 		await settle();
-		expect(fallbacks).toEqual([{ title: "Codex is done", body: "In feat" }]);
+		expect(fallbacks).toEqual([electrobunNotice({ session: "a", title: "Codex is done", body: "In feat" }, { withSound: false })]);
 	});
 
 	test("quitting asks the script to stop, which takes the app's toasts away", async () => {

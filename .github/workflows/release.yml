@@ -60,11 +60,12 @@ jobs:
       - run: bun run build
         env:
           TIMBER_APP_REQUIRE_BUNDLED_TIMBER: "1"
-      # What installed apps update from: the bundle and the two update manifests
-      # Electrobun's updater reads. ls fails when one is missing.
+      # What installed apps update from: the bundle, and the update
+      # manifest and checksum Electrobun's updater reads. ls fails when one is
+      # missing.
       - name: Check the update files
         shell: bash
-        run: ls -l artifacts/stable-linux-x64-Timber.tar.zst artifacts/stable-linux-x64-update.json artifacts/stable-linux-x64-update-v2.json
+        run: ls -l artifacts/stable-linux-x64-Timber.tar.zst artifacts/stable-linux-x64-update.json artifacts/stable-linux-x64-checksum.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-x64
@@ -72,7 +73,7 @@ jobs:
             artifacts/linux-x64-Timber-Setup.tar.gz
             artifacts/stable-linux-x64-Timber.tar.zst
             artifacts/stable-linux-x64-update.json
-            artifacts/stable-linux-x64-update-v2.json
+            artifacts/stable-linux-x64-checksum.json
           if-no-files-found: error
 
   # On a tag, as in CI's test-windows, Timber is not installed here, so the
@@ -104,11 +105,12 @@ jobs:
       - run: bun run build
         env:
           TIMBER_APP_REQUIRE_BUNDLED_TIMBER: "1"
-      # What installed apps update from: the bundle and the two update manifests
-      # Electrobun's updater reads. ls fails when one is missing.
+      # What installed apps update from: the bundle, and the update
+      # manifest and checksum Electrobun's updater reads. ls fails when one is
+      # missing.
       - name: Check the update files
         shell: bash
-        run: ls -l artifacts/stable-win-x64-Timber.tar.zst artifacts/stable-win-x64-update.json artifacts/stable-win-x64-update-v2.json
+        run: ls -l artifacts/stable-win-x64-Timber.tar.zst artifacts/stable-win-x64-update.json artifacts/stable-win-x64-checksum.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: win-x64
@@ -116,7 +118,7 @@ jobs:
             artifacts/win-x64-Timber-Setup.zip
             artifacts/stable-win-x64-Timber.tar.zst
             artifacts/stable-win-x64-update.json
-            artifacts/stable-win-x64-update-v2.json
+            artifacts/stable-win-x64-checksum.json
           if-no-files-found: error
 
   # Runs only when both builds, and so all their checks, passed.
@@ -143,8 +145,8 @@ jobs:
         env:
           FILES: >-
             linux-x64-Timber-Setup.tar.gz win-x64-Timber-Setup.zip
-            stable-linux-x64-Timber.tar.zst stable-linux-x64-update.json stable-linux-x64-update-v2.json
-            stable-win-x64-Timber.tar.zst stable-win-x64-update.json stable-win-x64-update-v2.json
+            stable-linux-x64-Timber.tar.zst stable-linux-x64-update.json stable-linux-x64-checksum.json
+            stable-win-x64-Timber.tar.zst stable-win-x64-update.json stable-win-x64-checksum.json
       - name: Create the draft release
         working-directory: release
         env:
@@ -153,8 +155,8 @@ jobs:
           TAG: ${{ github.ref_name }}
           FILES: >-
             linux-x64-Timber-Setup.tar.gz win-x64-Timber-Setup.zip
-            stable-linux-x64-Timber.tar.zst stable-linux-x64-update.json stable-linux-x64-update-v2.json
-            stable-win-x64-Timber.tar.zst stable-win-x64-update.json stable-win-x64-update-v2.json
+            stable-linux-x64-Timber.tar.zst stable-linux-x64-update.json stable-linux-x64-checksum.json
+            stable-win-x64-Timber.tar.zst stable-win-x64-update.json stable-win-x64-checksum.json
         run: |
           gh release create "$TAG" --draft --verify-tag --title "Timber $TAG" \
             --notes-file ../.github/release-notes.md --generate-notes \
