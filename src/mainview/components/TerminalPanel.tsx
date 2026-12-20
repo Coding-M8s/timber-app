@@ -130,8 +130,22 @@ function focusAsked(session: TerminalSession, view: { focus(): void }, container
 	if (dialog) wantTerminalFocusAfter(session.worktree, dialog);
 }
 
-/** Where a session's terminal is drawn. It borrows the session's drawn terminal while it shows. */
-export function TerminalScreen({ session }: { session: TerminalSession }) {
+/** Tells a session's drawn terminal something once xterm.js has loaded, unless the session closed meanwhile. Returns the function that cancels it. */
+function withSessionView(store: AppStore, id: string, act: (view: ReturnType<Views["terminalView"]>) => void): () => void {
+	let gone = false;
+	void loadViews().then(module => {
+		if (!gone && store.getState().terminals.some(candidate => candidate.id === id)) act(module.terminalView(store, id));
+	});
+	return () => {
+		gone = true;
+	};
+}
+
+/**
+ * Where a session's terminal is drawn. It borrows the session's drawn terminal while it shows.
+ * `focused`: its pane is the focused one, or the only one; another pane's terminal draws less often (issue 842).
+ */
+export function TerminalScreen({ session, focused = true }: { session: TerminalSession; focused?: boolean }) {
 	const store = useStore();
 	const place = useRef<HTMLDivElement>(null);
 	const running = session.state.kind === "running";
@@ -175,15 +189,9 @@ export function TerminalScreen({ session }: { session: TerminalSession }) {
 		};
 	}, [store, session.id]);
 
-	useEffect(() => {
-		let gone = false;
-		void loadViews().then(module => {
-			if (!gone && store.getState().terminals.some(candidate => candidate.id === session.id)) module.terminalView(store, session.id).setInput(running);
-		});
-		return () => {
-			gone = true;
-		};
-	}, [store, session.id, running]);
+	useEffect(() => withSessionView(store, session.id, view => view.setInput(running)), [store, session.id, running]);
+	// Also on every mount: the drawn terminal outlives this pane, and may still be paced from a pane it showed in before.
+	useEffect(() => withSessionView(store, session.id, view => view.setFocused(focused)), [store, session.id, focused]);
 
 	// A running session is a place to drop files: their paths paste at its prompt.
 	return <div className="terminal-screen" ref={place} {...{ [DROP_SESSION_ATTRIBUTE]: running ? session.id : undefined }} />;
@@ -1084,7 +1092,7 @@ function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChi
 				shownId={panelChipId(shown)}
 				single={single}
 				start={parts.start}
-				screen={session => <TerminalScreen session={session} />}
+				screen={(session, focused) => <TerminalScreen session={session} focused={focused} />}
 				strip={(tabs, active, group) => strip(tabs.flatMap(id => chips.filter(c => panelChipId(c) === id)), active, group)}
 				doc={id => {
 					const doc = docById(parts.state, id);

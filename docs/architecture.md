@@ -9450,7 +9450,25 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   all, as one in a session never shown does. The main process still sends
   every part, and the store still hears it, so the chip still marks a
   session that printed off screen: only xterm's parsing and drawing stop.
-  The phone, which taps the main process's output itself, is not touched. Text read afresh
+  The phone, which taps the main process's output itself, is not touched.
+  On screen in a pane that is not the focused one (side by side, or hidden
+  behind an expanded pane), a terminal draws at most every 250 ms
+  (`UNFOCUSED_DRAW_MILLISECONDS`, issue 842), so several agents streaming
+  beside it do not slow typing in the focused one; the rate is measured in
+  docs/verification/842-unfocused-panes-redraw-less-often.md
+  (`scripts/measure-pane-typing.ts`). A part after a rest is drawn at once;
+  what comes during the rest is held, drawn in one part when it ends, and
+  only then said drawn, so the main process still holds back a session that
+  prints faster than the window draws. A part that starts the screen afresh,
+  or that asks the terminal a question (`asksTerminal`), is drawn at once,
+  so a program gets its answer in time. Focusing the pane, or the keyboard
+  going into its terminal, draws what is held at once and the terminal
+  draws every part again; taking it off screen draws what is held first.
+  The pane tells its drawn terminal with `setFocused`, on every mount,
+  since the drawn terminal outlives the pane. Only drawing is paced: the
+  store hears every part at once, so a chip's unseen mark, Needs you, and
+  the sounds of agent status, which the main process reads, update at once.
+  Text read afresh
   (on the first show, after more than `SCROLLBACK_LIMIT` was kept off
   screen, or after the window fell behind) starts in the middle of the
   output, so a full-screen program is drawn from half a picture (issue 709).

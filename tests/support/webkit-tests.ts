@@ -186,6 +186,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/text-editor-navigation-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/text-editor-search-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/titlebar-agent-status-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 440 by 560",
+	"tests/unfocused-panes-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/workflow-settings-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/working-agents-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/workspace-actions-browser.test.ts": NOT_STEADY_IN_CI,

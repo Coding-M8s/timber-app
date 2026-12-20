@@ -90,6 +90,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
   `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
   Not search in files (Ctrl+Shift+F), nor the editor's own search.
+- **Focused pane.** Of a worktree's Workspace panes, the one that last had
+  the keyboard (`layout.focus` in src/mainview/tiling/layout-state.ts),
+  whose active tab is the worktree's shown chip. It stays focused while the
+  keyboard is elsewhere, such as in the sidebar. A lone pane is focused. A
+  terminal in any other pane draws at most every 250 ms, unless the keyboard
+  is in it (issue 842, `UNFOCUSED_DRAW_MILLISECONDS` in
+  src/mainview/terminal-feed.ts).
 - **Folder in sight.** On the phone's Files tab, the folder the bar over the
   tree names: the one opened last while any of its rows is in view, else the
   one the top row of the view is in. Up folds it. It is worked out again when

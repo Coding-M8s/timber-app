@@ -33,14 +33,14 @@ interface PaneParts {
 	sleeping: (id: string) => ReactNode;
 	/** A file or diff tab's pane (issue 746), or null when the id is not one. */
 	doc: (id: string) => ReactNode;
-	/** The terminal of a session, passed in so this file does not import the panel that loads it. */
-	screen: (session: TerminalSession) => ReactNode;
+	/** The terminal of a session, passed in so this file does not import the panel that loads it. `focused`: its pane is the focused one (issue 842). */
+	screen: (session: TerminalSession, focused: boolean) => ReactNode;
 }
 
 /** What a pane shows: the terminal of its active session, a file or diff tab, the sleeping chip, or nothing. */
-function paneContent(parts: PaneParts, active: string): ReactNode {
+function paneContent(parts: PaneParts, active: string, focused: boolean): ReactNode {
 	const session = parts.sessions.find(s => s.id === active);
-	if (session) return parts.screen(session);
+	if (session) return parts.screen(session, focused);
 	return active ? parts.doc(active) ?? parts.sleeping(active) : null;
 }
 
@@ -69,7 +69,7 @@ function Pane({ leaf, tabs, active, parts, focused, style, hidden, onMenu }: { l
 		>
 			{parts.strip(stripOrder(tabs), active, leaf)}
 			<div data-pane={leaf} onContextMenu={event => onMenu(event, leaf)} style={{ flex: "1 1 auto", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-				{paneContent(parts, active)}
+				{paneContent(parts, active, focused)}
 			</div>
 		</div>
 	);
