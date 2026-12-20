@@ -14,7 +14,7 @@ import { terminalLinks } from "./terminal-links";
 import { watchWebLinks } from "./terminal-web-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
 import { shellFolderOfOsc7 } from "./terminal-path-target";
-import { createShownDraws } from "./terminal-feed";
+import { UNFOCUSED_DRAW_MILLISECONDS, createShownDraws } from "./terminal-feed";
 import { createDrawWriter } from "./terminal-replies";
 import { createRedrawNudge, onRedrawRequest } from "./terminal-redraw";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
@@ -41,6 +41,12 @@ export interface TerminalView {
 	focus(): void;
 	/** Paste text at the prompt, marked as pasted for programs that ask, so a line is not run by itself. */
 	paste(text: string): void;
+	/**
+	 * Whether its pane is the focused one, so it draws every part as it comes.
+	 * Otherwise it draws at most every `UNFOCUSED_DRAW_MILLISECONDS` (issue
+	 * 842), unless the keyboard is in it. A view starts focused.
+	 */
+	setFocused(focused: boolean): void;
 	/** Whether typing reaches the session. Off once its process ended. */
 	setInput(enabled: boolean): void;
 	dispose(): void;
@@ -320,13 +326,14 @@ function createView(store: AppStore, id: string): TerminalView {
 	// While text printed a while ago is drawn, the questions in it go unanswered: the answer would reach whatever runs now.
 	const writer = createDrawWriter(terminal);
 	// Changing the size for a moment makes a full-screen program draw its whole screen again (./terminal-redraw.ts).
+	const later = (milliseconds: number, run: () => void) => {
+		const timer = setTimeout(run, milliseconds);
+		return () => clearTimeout(timer);
+	};
 	const redraw = createRedrawNudge({
 		size: () => ({ ...own }),
 		resize: (cols, rows) => store.resizeTerminal(id, cols, rows),
-		later: (milliseconds, run) => {
-			const timer = setTimeout(run, milliseconds);
-			return () => clearTimeout(timer);
-		},
+		later,
 	});
 	const stopRedrawRequests = onRedrawRequest(id, () => redraw.nudge());
 	const draws = createShownDraws({
@@ -338,6 +345,19 @@ function createView(store: AppStore, id: string): TerminalView {
 			if (redrawsAfter(draw, store.getState().terminals.find(session => session.id === id))) redraw.nudge();
 		}),
 		limit: SCROLLBACK_LIMIT,
+		pace: { every: UNFOCUSED_DRAW_MILLISECONDS, later },
+	});
+	// A pane that is not the focused one draws less often (issue 842), but never while the keyboard is in its terminal: what is typed there shows at once.
+	let paneFocused = true;
+	let keyboardIn = false;
+	const pace = () => draws.focus(paneFocused || keyboardIn);
+	host.addEventListener("focusin", () => {
+		keyboardIn = true;
+		pace();
+	});
+	host.addEventListener("focusout", event => {
+		keyboardIn = event.relatedTarget instanceof Node && host.contains(event.relatedTarget);
+		pace();
 	});
 
 	const view: TerminalView = {
@@ -359,6 +379,8 @@ function createView(store: AppStore, id: string): TerminalView {
 			draws.show(() => view.fit());
 		},
 		detach() {
+			// Taken off the page, it may lose the keyboard without hearing it.
+			keyboardIn = false;
 			draws.hide();
 			drawWithElements();
 			host.remove();
@@ -377,6 +399,10 @@ function createView(store: AppStore, id: string): TerminalView {
 		},
 		paste(text) {
 			terminal.paste(text);
+		},
+		setFocused(focused) {
+			paneFocused = focused;
+			pace();
 		},
 		setInput(enabled) {
 			terminal.options.disableStdin = !enabled;

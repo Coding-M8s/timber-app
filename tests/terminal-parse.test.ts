@@ -4,7 +4,7 @@ import {
 	SCROLLBACK_LIMIT, clampTerminalSize, createPasteModeScanner, createScrollback, describeQuitRequest, describeTerminalExit, isWebLink, pickShell, pickWindowsShell, webLink,
 } from "../src/shared/terminal";
 import { Terminal } from "@xterm/xterm";
-import { type Draw, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
+import { type Draw, type DrawPace, asksTerminal, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
 import { createDrawWriter, muteReplies } from "../src/mainview/terminal-replies";
 import { createModeTracker } from "../src/shared/terminal-modes";
 import { clipboardKey, closeTerminalLabel, describeTerminalState, leftInAlternateScreen, newLineKey, opensLink, shellName } from "../src/mainview/terminal-format";
@@ -103,7 +103,7 @@ describe("the feed of one session", () => {
 });
 
 /** A drawn terminal's draws over a pretend session: what it wrote, and the parts the test sends it (issue 604). */
-function pretendShownDraws(limit = 100) {
+function pretendShownDraws(limit = 100, pace?: DrawPace) {
 	const written: { draw: Draw; replay: boolean; done: () => void }[] = [];
 	const acknowledged: number[] = [];
 	let watches = 0;
@@ -120,6 +120,7 @@ function pretendShownDraws(limit = 100) {
 		},
 		write: (draw, replay, done) => void written.push({ draw, replay, done }),
 		limit,
+		...(pace ? { pace } : {}),
 	});
 	const print = (draw: Draw) => hear?.(draw, () => acknowledged.push(draw.seq));
 	return { draws, written, acknowledged, print, counts: () => ({ watches, stops }) };
@@ -219,6 +220,166 @@ describe("a session's terminal off screen (issue 604)", () => {
 		expect(counts()).toEqual({ watches: 1, stops: 1 });
 		print({ data: "b", seq: 2, reset: false });
 		expect(written).toEqual([]);
+	});
+});
+
+/** A pretend timer for a paced terminal: `pass` ends the rest that runs, if one does. */
+function pretendRest() {
+	let waiting: (() => void) | null = null;
+	let set = 0;
+	const pace: DrawPace = {
+		every: 250,
+		later(milliseconds, run) {
+			expect(milliseconds).toBe(250);
+			set += 1;
+			waiting = run;
+			return () => {
+				if (waiting === run) waiting = null;
+			};
+		},
+	};
+	return {
+		pace,
+		resting: () => waiting !== null,
+		sets: () => set,
+		pass() {
+			const run = waiting;
+			waiting = null;
+			run?.();
+		},
+	};
+}
+
+/** A terminal shown in a pane that is not focused, its first read drawn. */
+function unfocusedDraws() {
+	const rest = pretendRest();
+	const pretend = pretendShownDraws(100, rest.pace);
+	pretend.draws.show(() => {});
+	pretend.draws.focus(false);
+	pretend.print({ data: "snapshot", seq: 1, reset: true });
+	return { ...pretend, rest };
+}
+
+const drawn = (written: { draw: Draw; replay: boolean }[]) => written.map(({ draw, replay }) => [draw.data, replay]);
+
+describe("a terminal in a pane that is not focused (issue 842)", () => {
+	test("it draws a part at once, then holds what comes while it rests and draws it in one part when the rest ends", () => {
+		const { written, print, rest } = unfocusedDraws();
+		expect(drawn(written)).toEqual([["snapshot", false]]);
+		expect(rest.resting()).toBe(true);
+		print({ data: "a", seq: 2, reset: false });
+		print({ data: "b", seq: 3, reset: false });
+		expect(written).toHaveLength(1);
+		rest.pass();
+		expect(written.map(({ draw, replay }) => [draw, replay])).toEqual([[{ data: "snapshot", seq: 1, reset: true }, false], [{ data: "ab", seq: 3, reset: false }, false]]);
+		// It drew, so it rests again; a rest with nothing held ends it, and the next part is drawn at once.
+		expect(rest.resting()).toBe(true);
+		rest.pass();
+		expect(rest.resting()).toBe(false);
+		print({ data: "c", seq: 4, reset: false });
+		expect(drawn(written).at(-1)).toEqual(["c", false]);
+		expect(rest.resting()).toBe(true);
+	});
+
+	test("held parts are acknowledged only once they are drawn, so the engine can still hold back a flood", () => {
+		const { written, acknowledged, print, rest } = unfocusedDraws();
+		written[0]!.done();
+		print({ data: "a", seq: 2, reset: false });
+		print({ data: "b", seq: 3, reset: false });
+		expect(acknowledged).toEqual([1]);
+		rest.pass();
+		expect(acknowledged).toEqual([1]);
+		written[1]!.done();
+		// The last part's acknowledgement says every part up to it was drawn.
+		expect(acknowledged).toEqual([1, 3]);
+	});
+
+	test("the focused pane draws every part as it comes, with no rest", () => {
+		const rest = pretendRest();
+		const { draws, written, print } = pretendShownDraws(100, rest.pace);
+		draws.show(() => {});
+		print({ data: "snapshot", seq: 1, reset: true });
+		print({ data: "a", seq: 2, reset: false });
+		print({ data: "b", seq: 3, reset: false });
+		expect(drawn(written)).toEqual([["snapshot", false], ["a", false], ["b", false]]);
+		expect(rest.sets()).toBe(0);
+	});
+
+	test("focusing the pane draws what is held at once and ends the rest", () => {
+		const { draws, written, print, rest } = unfocusedDraws();
+		print({ data: "latest", seq: 2, reset: false });
+		draws.focus(true);
+		expect(drawn(written)).toEqual([["snapshot", false], ["latest", false]]);
+		expect(rest.resting()).toBe(false);
+		print({ data: "typed", seq: 3, reset: false });
+		expect(drawn(written).at(-1)).toEqual(["typed", false]);
+	});
+
+	test("taking it off screen draws what is held at once, as printed, and then keeps parts as any terminal off screen does", () => {
+		const { draws, written, acknowledged, print, rest } = unfocusedDraws();
+		print({ data: "a", seq: 2, reset: false });
+		draws.hide();
+		expect(drawn(written)).toEqual([["snapshot", false], ["a", false]]);
+		expect(rest.resting()).toBe(false);
+		print({ data: "b", seq: 3, reset: false });
+		expect(acknowledged).toEqual([3]);
+		draws.show(() => {});
+		expect(drawn(written).at(-1)).toEqual(["b", true]);
+	});
+
+	test("a part that starts the screen afresh replaces what is held and is drawn at once", () => {
+		const { written, print, rest } = unfocusedDraws();
+		print({ data: "old", seq: 2, reset: false });
+		print({ data: "whole screen", seq: 9, reset: true });
+		expect(written.map(({ draw }) => draw)).toEqual([{ data: "snapshot", seq: 1, reset: true }, { data: "whole screen", seq: 9, reset: true }]);
+		rest.pass();
+		expect(written).toHaveLength(2);
+	});
+
+	test("a part that asks the terminal a question is drawn at once, after what was held, so the program gets its answer in time", () => {
+		const { written, print } = unfocusedDraws();
+		print({ data: "a", seq: 2, reset: false });
+		print({ data: "where?\x1b[6n", seq: 3, reset: false });
+		expect(drawn(written)).toEqual([["snapshot", false], ["a", false], ["where?\x1b[6n", false]]);
+	});
+
+	test("stopped, it drops what is held and ends the rest", () => {
+		const { draws, written, print, rest } = unfocusedDraws();
+		print({ data: "a", seq: 2, reset: false });
+		draws.stop();
+		expect(rest.resting()).toBe(false);
+		rest.pass();
+		expect(written).toHaveLength(1);
+	});
+
+	test("without a pace, a terminal draws as a focused one whatever its pane", () => {
+		const { draws, written, print } = pretendShownDraws();
+		draws.show(() => {});
+		draws.focus(false);
+		print({ data: "a", seq: 1, reset: true });
+		print({ data: "b", seq: 2, reset: false });
+		expect(drawn(written)).toEqual([["a", false], ["b", false]]);
+	});
+
+	test("text asks the terminal a question exactly when the window would mute its answer (./terminal-replies.ts)", async () => {
+		const samples = [
+			"\x1b[c", "\x1b[0c", "\x1b[>c", "\x1b[5n", "\x1b[6n", "\x1b[?6n", "\x1b[2004$p", "\x1b[?2004$p", "\x1bP$qm\x1b\\",
+			"\x1b]10;?\x07", "\x1b]11;?\x1b\\", "\x1b]12;?\x07", "\x1b]4;1;?\x07", "\x1b]4;1;#ffffff;2;?\x07",
+			"plain text", "\x1b[2K", "\x1b[1;32m", "\x1b[?2004h", "\x1b]11;#000000\x07", "\x1b]4;1;#ffffff\x07", "\x1b]0;title?\x07", "\x1b[1A",
+		];
+		for (const sample of samples) {
+			const terminal = new Terminal({ allowProposedApi: true });
+			// Heard only when the muting handlers, registered after it and so asked first, let a color sequence through.
+			let colorThrough = false;
+			for (const code of [4, 10, 11, 12]) terminal.parser.registerOscHandler(code, () => (colorThrough = true));
+			let mutedAsked = false;
+			const stop = muteReplies(terminal.parser, () => (mutedAsked = true));
+			await new Promise<void>(resolve => terminal.write(`text ${sample}`, resolve));
+			const muted = /\x1b\](?:4|1[0-2]);/.test(sample) ? !colorThrough : mutedAsked;
+			expect([sample, asksTerminal(`text ${sample}`)]).toEqual([sample, muted]);
+			stop();
+			terminal.dispose();
+		}
 	});
 });
 
