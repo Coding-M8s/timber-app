@@ -93,13 +93,18 @@ export function TerminalPathDrops() {
 	return null;
 }
 
+/** Whether this session is its worktree's shown session, which with several panes is the focused pane's. */
+function inFocusedPane(store: AppStore, session: TerminalSession): boolean {
+	return shownSession(store.getState(), session.worktree)?.id === session.id;
+}
+
 /**
  * Whether this session's terminal is the one a wish for its worktree's
- * keyboard is for, and uses it up: the shown session, which with several
- * panes is the focused pane's. Another pane's terminal leaves the wish to it.
+ * keyboard is for, and uses it up: the focused pane's. Another pane's
+ * terminal leaves the wish to it.
  */
 function takesWish(store: AppStore, session: TerminalSession): boolean {
-	return shownSession(store.getState(), session.worktree)?.id === session.id && takeTerminalFocus(session.worktree);
+	return inFocusedPane(store, session) && takeTerminalFocus(session.worktree);
 }
 
 /** Whether a terminal drawn now takes the keyboard: it was asked for, or nothing else has the keyboard, or neither. */
@@ -145,7 +150,8 @@ export function TerminalScreen({ session }: { session: TerminalSession }) {
 			// A session closed while xterm.js loaded must not get a drawn terminal again.
 			if (gone || !store.getState().terminals.some(candidate => candidate.id === session.id)) return;
 			const view = module.terminalView(store, session.id);
-			view.attach(container);
+			// The focused pane draws with WebGL first, also when the keyboard stays in the sidebar (../webgl-lender.ts).
+			view.attach(container, inFocusedPane(store, session));
 			// Only take the keyboard when nothing else has it, such as right after a new session or a switch from inside a terminal,
 			// or when it was asked for (./terminal-focus.ts): a click on its chip or its worktree's row, or a session the app started there.
 			// Moving through the sidebar by keyboard keeps the keyboard there, and arrows on the chips keep it on the chips.
@@ -154,6 +160,13 @@ export function TerminalScreen({ session }: { session: TerminalSession }) {
 			// With several panes, only the focused pane's terminal answers.
 			const stopListening = onTerminalFocusWish(() => {
 				if (takesWish(store, session)) focusAsked(session, view, container);
+			});
+			// Its pane became the focused one without the keyboard moving, as by a click on its tab strip or a chip: it is first in line for WebGL.
+			let focused = inFocusedPane(store, session);
+			const stopFocusedPane = store.subscribe(() => {
+				const now = inFocusedPane(store, session);
+				if (now && !focused) view.prefer();
+				focused = now;
 			});
 			// The pane changes size with the window, the sidebar, and the header's notes. A drag would resize on every frame, so wait for it to rest.
 			let timer: ReturnType<typeof setTimeout> | undefined;
@@ -164,6 +177,7 @@ export function TerminalScreen({ session }: { session: TerminalSession }) {
 			observer.observe(container);
 			cleanup = () => {
 				stopListening();
+				stopFocusedPane();
 				clearTimeout(timer);
 				observer.disconnect();
 				view.detach();

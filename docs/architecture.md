@@ -9416,10 +9416,29 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   (`src/mainview/terminal-view.ts`). The terminal on screen draws with
   WebGL: it is faster than the elements xterm otherwise draws with, and it
   draws lines and blocks itself, so boxes join with no gaps between rows.
-  Only the terminal on screen holds a WebGL context, because a window gets a
-  limited number of them. Where WebGL cannot start, or the system takes the
-  context away, elements draw instead. The first terminal waits for its
-  font, at most 1.5 seconds, because xterm measures its cells when it opens.
+  Only terminals on screen hold a WebGL context, because the web view keeps
+  16 and takes one from the oldest when a 17th starts. The window hands them
+  out itself (`src/mainview/webgl-lender.ts`, issue 841): the terminals on
+  screen, in the order they last had the keyboard, take one each up to 12,
+  and the rest draw with elements. A pane that becomes the focused one
+  without the keyboard, as it shows or by a click on its tab strip or a
+  chip, goes first in line too. Focusing one on elements gives it a context and
+  takes one from the least recently focused, which draws with elements in the
+  same frame. A context let go of is lost at once
+  (`WEBGL_lose_context`), as xterm leaves it to the garbage collector:
+  Chrome frees its place then, and WebKit, which still counts it until it
+  is collected, drops it first because it is the oldest; the 4 spare cover
+  those. Where WebGL cannot start for a terminal, that terminal draws with
+  elements for good, and the others still try. Where the web view takes a
+  context back, that terminal draws with elements at once and takes one
+  again when it next has the keyboard, or by itself when it has the
+  keyboard, once it held the last one for 10 seconds. Focusing one pane
+  after another, past the 12, faster than WebKit collects the contexts let
+  go of, can still make WebKit take a live context; that pane then draws
+  with elements until it has the keyboard again. A pane hidden behind an
+  expanded one stays attached and keeps its context. The first terminal
+  waits for its font, at most 1.5 seconds, because xterm measures its cells
+  when it opens.
   Wide characters such as emoji take two cells, as today's programs count
   them. The font, the text size, and the cursor come from Settings,
   Terminal (see "Terminal appearance" below). Each session's drawn terminal lives

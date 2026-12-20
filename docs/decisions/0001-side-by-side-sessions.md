@@ -174,6 +174,14 @@ repository (see "Where the evidence is").
   waits for a restore first.
 - A terminal holds a context only while it is on screen, so a split view of
   at most four panes uses four of sixteen.
+- Letting a context go (issue 841, checked 2026-12-20 with a page that
+  makes canvases): after `WEBGL_lose_context`, Chrome 151 frees its place at
+  once, and 8 new contexts after 8 lost left the 4 older live ones alone;
+  without it, those 4 were taken. WebKitGTK 2.52 still counts a lost context
+  until it is collected, even 3 seconds later, but takes the oldest first,
+  lost ones included: with 12 live, 20 rounds of losing the oldest and
+  starting a new one took no live context. Live ones are taken only when
+  the lost ones are newer than they are.
 
 ### Typing: key sent to character drawn
 
@@ -363,10 +371,9 @@ The first proposal also described a split view that would keep typing fast
 under floods and past 16 panes. The shipped view does not do these, and
 they stay as findings, not as promised work:
 
-- Panes without focus drawing at a lower rate, and the app handing out the
-  16 WebGL contexts (focused pane first). Today the web view takes them
-  from the oldest terminal, and `webglWorks` in
-  `src/mainview/terminal-view.ts` is still one flag for the window.
+- Panes without focus drawing at a lower rate (issue 842). The app now
+  hands out the WebGL contexts itself, focused pane first, and whether
+  WebGL works is kept per terminal (issue 841, `src/mainview/webgl-lender.ts`).
 - Saving the layout with the sessions of issue 137.
 - Typing slowing down while another session floods, and a shown session
   slowing down while many hidden ones stream (388 ms at p50 with 15

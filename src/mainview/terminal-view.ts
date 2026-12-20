@@ -20,6 +20,7 @@ import { createRedrawNudge, onRedrawRequest } from "./terminal-redraw";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { isMac } from "./platform";
 import { type TerminalPress, forcesSelection, pressMadeSelection, terminalCopies, textToCopy } from "./copy-on-select";
+import { WEBGL_CONTEXT_BUDGET, createWebglLender } from "./webgl-lender";
 
 /**
  * The drawn terminal of one session.
@@ -34,11 +35,14 @@ import { type TerminalPress, forcesSelection, pressMadeSelection, terminalCopies
  * made to draw its whole screen again (`redrawsAfter` in ./terminal-format.ts).
  */
 export interface TerminalView {
-	attach(container: HTMLElement): void;
+	/** Show it in `container`; `focused` when it is its worktree's focused pane, which draws with WebGL first. */
+	attach(container: HTMLElement, focused?: boolean): void;
 	detach(): void;
 	/** Fit the terminal to its place, which tells the session its new size. */
 	fit(): void;
 	focus(): void;
+	/** It became its worktree's focused pane without the keyboard, such as by a click on its tab strip: first in line for a WebGL context. */
+	prefer(): void;
 	/** Paste text at the prompt, marked as pasted for programs that ask, so a line is not run by itself. */
 	paste(text: string): void;
 	/** Whether typing reaches the session. Off once its process ended. */
@@ -90,8 +94,11 @@ function appearanceOptions(appearance: TerminalAppearance) {
 	};
 }
 
-/** Off once the window showed it cannot draw with WebGL, so no later terminal tries again. */
-let webglWorks = true;
+/** Who of the terminals on screen draws with WebGL: the most recently focused first (./webgl-lender.ts, issue 841). */
+export const webglLender = createWebglLender(WEBGL_CONTEXT_BUDGET);
+
+/** A terminal whose context the web view took back takes another by itself only when it had the keyboard and held the last one this long. */
+const WEBGL_RETRY_MILLISECONDS = 10_000;
 
 /** Switching sessions and going to the chips are the app's keys, never the program's: whether this was one. */
 export function handleSessionKey(store: AppStore, id: string, event: KeyboardEvent, mac: boolean): boolean {
@@ -278,32 +285,71 @@ function createView(store: AppStore, id: string): TerminalView {
 	window.addEventListener("mouseup", onRelease);
 	let opened = false;
 	/**
-	 * The WebGL drawing, held only while the terminal is on screen, because a
-	 * window gets a limited number of WebGL contexts. It draws faster than the
-	 * elements xterm falls back to, lands every cell on whole device pixels at
-	 * any display scale, and draws lines and blocks itself so boxes join with
-	 * no gaps between rows.
+	 * The WebGL drawing, held only while the terminal is on screen and the
+	 * lender gives it a context, because a window gets a limited number of
+	 * them (./webgl-lender.ts). It draws faster than the elements xterm falls
+	 * back to, lands every cell on whole device pixels at any display scale,
+	 * and draws lines and blocks itself so boxes join with no gaps between rows.
 	 */
-	let webgl: WebglAddon | null = null;
+	let webgl: { addon: WebglAddon; canvas: HTMLCanvasElement | null; at: number } | null = null;
+	/** Off once WebGL could not start for this terminal; other terminals still try. */
+	let webglWorks = true;
+	/** On once the web view took its context back, until it has the keyboard again. */
+	let waitsForFocus = false;
+	/** The pane typed in asks again for a context the web view took, once it held that one long enough. */
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	const drawWithElements = () => {
+		const held = webgl;
+		if (held === null) return;
+		webgl = null;
+		// xterm draws with elements again; they are drawn in the next animation frame, before the window paints.
+		held.addon.dispose();
+		// xterm leaves the context to the garbage collector, and until then the web view counts it among its 16.
+		held.canvas?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+	};
+	const lost = (held: NonNullable<typeof webgl>) => {
+		if (webgl !== held) return;
+		webgl = null;
+		held.addon.dispose();
+		waitsForFocus = true;
+		// Asked for again by itself only by the pane typed in, and not sooner than its last one was held, so a context the web view keeps taking is not asked for again and again.
+		if (!host.contains(document.activeElement)) return;
+		clearTimeout(retry);
+		retry = setTimeout(() => {
+			waitsForFocus = false;
+			webglLender.arrange();
+		}, Math.max(0, held.at + WEBGL_RETRY_MILLISECONDS - performance.now()));
+	};
 	const drawWithWebgl = () => {
 		if (webgl !== null || !webglWorks) return;
+		let addon: WebglAddon | undefined;
 		try {
-			const addon = new WebglAddon();
-			// The system took the context away. Elements draw until the terminal shows again.
-			addon.onContextLoss(() => {
-				addon.dispose();
-				if (webgl === addon) webgl = null;
-			});
+			addon = new WebglAddon();
 			terminal.loadAddon(addon);
-			webgl = addon;
 		} catch {
+			// Disposed, or xterm keeps it among its addons.
+			addon?.dispose();
 			webglWorks = false;
+			return;
 		}
+		const held = { addon, canvas: host.querySelector<HTMLCanvasElement>(".xterm-screen > canvas:not(.xterm-link-layer)"), at: performance.now() };
+		webgl = held;
+		// The web view took the context: elements draw at once, not after the 3 seconds the addon waits for it to come back, with nothing on screen.
+		held.canvas?.addEventListener("webglcontextlost", () => lost(held), { once: true });
+		addon.onContextLoss(() => lost(held));
 	};
-	const drawWithElements = () => {
-		webgl?.dispose();
-		webgl = null;
+	const contexts = {
+		holds: () => webgl !== null,
+		wants: () => webglWorks && !waitsForFocus,
+		take: drawWithWebgl,
+		release: drawWithElements,
 	};
+	// The keyboard moved into this terminal: it is first in line for a context, and takes one back if it lost it.
+	host.addEventListener("focusin", () => {
+		clearTimeout(retry);
+		waitsForFocus = false;
+		webglLender.focus(id);
+	});
 	const stopColors = watchTerminalColors(colors => {
 		terminal.options.theme = { ...colors };
 	});
@@ -341,7 +387,7 @@ function createView(store: AppStore, id: string): TerminalView {
 	});
 
 	const view: TerminalView = {
-		attach(container) {
+		attach(container, focused = false) {
 			container.appendChild(host);
 			// xterm measures its font when it opens, so it opens the first time it is on screen.
 			if (!opened) {
@@ -354,13 +400,13 @@ function createView(store: AppStore, id: string): TerminalView {
 					if (links.keepsFromProgram(press, terminal.modes.mouseTrackingMode !== "none")) press.stopPropagation();
 				});
 			}
-			drawWithWebgl();
+			webglLender.show(id, contexts, focused);
 			// What was printed off screen was printed at the old size, so it is drawn before the terminal fits its place.
 			draws.show(() => view.fit());
 		},
 		detach() {
 			draws.hide();
-			drawWithElements();
+			webglLender.hide(id);
 			host.remove();
 		},
 		fit() {
@@ -374,6 +420,9 @@ function createView(store: AppStore, id: string): TerminalView {
 		},
 		focus() {
 			terminal.focus();
+		},
+		prefer() {
+			webglLender.focus(id);
 		},
 		paste(text) {
 			terminal.paste(text);
@@ -392,7 +441,8 @@ function createView(store: AppStore, id: string): TerminalView {
 			stopColors();
 			stopAppearance();
 			stopLent();
-			drawWithElements();
+			clearTimeout(retry);
+			webglLender.remove(id);
 			terminal.dispose();
 			terminals.delete(id);
 			host.remove();
