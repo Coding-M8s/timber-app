@@ -158,6 +158,13 @@ export interface TerminalDependencies {
 	 * for output read again from what a kept session held, which is old, nor for a session that is gone.
 	 */
 	onBell?: (session: TerminalSession) => void;
+	/**
+	 * Hears a running session that printed something or was typed into, and
+	 * one taken over from the session host: the session activity the Terminal
+	 * chips' foreground checks follow (see ./typed-watch.ts). Heard for every
+	 * part of output, so it must be cheap.
+	 */
+	onActive?: (session: TerminalSession) => void;
 	/** The environment the app was started with. The shell gets it as `sessionEnvironment` changes it. */
 	environment?: Record<string, string | undefined>;
 	/**
@@ -842,7 +849,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, onBell, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, onBell, onActive, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", agentReviews = async () => defaultAgentReviewSetting(), timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -909,13 +916,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		onOutput(output);
 	}
 
+	/** The session printed something or was typed into: for idle sleep (issue 533) and the Terminal chips' foreground checks (issue 732). */
+	function touch(live: Live): void {
+		live.lastActive = now();
+		onActive?.(live.session);
+	}
+
 	/**
 	 * Take in printed text: read the status sequences out of it, answer a
 	 * probe on the session's input, and keep the text to send. The text
 	 * itself is not changed.
 	 */
 	function take(live: Live, text: string): void {
-		if (text !== "") live.lastActive = now();
+		if (text !== "") touch(live);
 		live.pasteMode.scan(text);
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
 		takeChop(live);
@@ -977,7 +990,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (problem !== null) return { outcome: "refused", message: problem };
 		const bytes = promptBytes(text, live.pasteMode.on());
 		if (bytes === null) return { outcome: "not-ready", message: PASTE_NOT_READY };
-		live.lastActive = now();
+		touch(live);
 		live.process.write(bytes.paste);
 		if (enter) {
 			// The Enter belongs to the program that got the paste, not to a shell that took the session over.
@@ -1020,7 +1033,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			return deliver(live, line, true);
 		}
 		if (!live.pasteMode.on()) return { outcome: "not-ready", message: PASTE_NOT_READY };
-		live.lastActive = now();
+		touch(live);
 		for (const paste of typed.pastes) live.process.write(bracketedPaste(paste));
 		// The Enter belongs to the program that got the pastes, not to a shell that took the session over.
 		const target = live.process;
@@ -2255,6 +2268,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		sessions.set(record.id, live);
 		changed(live, live.session);
 		sink.bind(child);
+		// What it ran in front of its shell printed before the app came, so its foreground is checked now, not at the next safety check.
+		onActive?.(live.session);
 		return { ...live.session };
 	}
 
@@ -2384,7 +2399,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		write(id, data) {
 			const live = sessions.get(id);
 			if (!live || live.session.state.kind !== "running" || typeof data !== "string" || data === "") return;
-			live.lastActive = now();
+			touch(live);
 			live.process.write(data);
 		},
 		paste(id, text) {

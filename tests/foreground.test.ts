@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FOREGROUND_REFRESH_CHECKS, bootTimeOf, createForegroundWatch, pickEnvironment, readForeground, readStat } from "../src/bun/foreground";
+import { FOREGROUND_FIRST_REREAD_MS, FOREGROUND_REFRESH_MS, bootTimeOf, createForegroundWatch, pickEnvironment, readForeground, readStat } from "../src/bun/foreground";
 import { type FakeProcess, makeFakeProc, makeProcess, statLine } from "./support/fake-proc";
 
 let proc: string;
@@ -123,9 +123,18 @@ describe.skipIf(process.platform === "win32")("the programs in front of a shell"
 
 describe.skipIf(process.platform === "win32")("the programs in front of a shell, read again and again", () => {
 	const argvOf = (found: Map<number, { argv: readonly string[] }[]>, leader: number) => found.get(leader)?.map(one => one.argv) ?? null;
+	/** A watch whose clock moves `step` milliseconds before each check. */
+	function watchStepping(step = FOREGROUND_FIRST_REREAD_MS) {
+		let time = -step;
+		const read = createForegroundWatch(proc, () => time);
+		return (leaders: readonly number[]) => {
+			time += step;
+			return read(leaders);
+		};
+	}
 
-	test("a new group is read at once and at the next check, as its program may still be starting", () => {
-		const read = createForegroundWatch(proc);
+	test("a new group is read at once and again half a second later, as its program may still be starting", () => {
+		const read = watchStepping();
 		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
 		// Its programs not readable yet: nothing in front for now.
 		make(250, { group: 250 });
@@ -135,31 +144,70 @@ describe.skipIf(process.platform === "win32")("the programs in front of a shell,
 		expect(argvOf(read([100]), 100)).toEqual([["claude"]]);
 	});
 
-	test("while a group stays, it is read ever less often, then every FOREGROUND_REFRESH_CHECKS checks", () => {
-		const read = createForegroundWatch(proc);
+	test("while a group stays, it is read ever less often by the clock, then every FOREGROUND_REFRESH_MS", () => {
+		const read = watchStepping();
 		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
 		const reads: number[] = [];
-		for (let check = 0; check <= 36; check += 1) {
-			// A program that changes at every check is seen only at a check that reads the group.
+		for (let check = 0; check <= 92; check += 1) {
+			// A program that changes at every check, each half a second apart, is seen only at a check that reads the group.
 			make(250, { group: 250, argv: [`c${check}`] });
-			if (argvOf(read([100]), 100)?.[0]?.[0] === `c${check}`) reads.push(check);
+			if (argvOf(read([100]), 100)?.[0]?.[0] === `c${check}`) reads.push(check * FOREGROUND_FIRST_REREAD_MS);
 		}
-		expect(reads).toEqual([0, 1, 2, 4, 8, 16, 16 + FOREGROUND_REFRESH_CHECKS, 16 + 2 * FOREGROUND_REFRESH_CHECKS]);
+		expect(reads).toEqual([0, 500, 1500, 3500, 7500, 15_500, 15_500 + FOREGROUND_REFRESH_MS, 15_500 + 2 * FOREGROUND_REFRESH_MS]);
+	});
+
+	test("checks that come seldom read a staying group as soon as it is due, not after so many checks", () => {
+		const read = watchStepping(FOREGROUND_REFRESH_MS);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		for (let check = 0; check < 6; check += 1) {
+			make(250, { group: 250, argv: [`c${check}`] });
+			expect(argvOf(read([100]), 100)).toEqual([[`c${check}`]]);
+		}
+	});
+
+	test("a check of one shell returns only that shell and keeps what was read for the others", () => {
+		const read = watchStepping(100);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		make(200, { name: "bash", group: 200, foreground: 350, argv: ["bash"] });
+		make(250, { group: 250, argv: ["claude"] });
+		make(350, { group: 350, argv: ["codex"] });
+		read([100, 200]);
+		const one = read([100]);
+		expect([...one.keys()]).toEqual([100]);
+		// Shell 200's group was not read again: what changed in it is not seen until it is due.
+		make(350, { group: 350, argv: ["changed"] });
+		expect(argvOf(read([200]), 200)).toEqual([["codex"]]);
+	});
+
+	test("what was read for a shell no check asks for any more is forgotten after a minute", () => {
+		const read = watchStepping(30_000);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		make(200, { name: "bash", group: 200, foreground: 350, argv: ["bash"] });
+		make(250, { group: 250, argv: ["claude"] });
+		make(350, { group: 350, argv: ["codex"] });
+		read([100, 200]);
+		read([100]);
+		read([100]);
+		read([100]);
+		// Shell 200 was last asked for 90 s ago: forgotten, so read anew.
+		make(350, { group: 350, argv: ["grok"] });
+		expect(argvOf(read([200]), 200)).toEqual([["grok"]]);
 	});
 
 	test("between its reads, a program gone from the group and one new in it are not seen", () => {
-		const read = createForegroundWatch(proc);
+		const read = watchStepping();
 		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
 		make(250, { group: 250, argv: ["claude"] });
-		for (let check = 0; check < 3; check += 1) read([100]);
+		// Read at 0 and 0.5 s; not due again until 1.5 s.
+		for (let check = 0; check < 2; check += 1) read([100]);
 		rmSync(join(proc, "250"), { recursive: true });
 		make(251, { group: 250, argv: ["codex"] });
 		expect(argvOf(read([100]), 100)).toEqual([["claude"]]);
 		expect(argvOf(read([100]), 100)).toEqual([["codex"]]);
 	});
 
-	test("another group in front is read at once, and a shell at its prompt or left out is forgotten", () => {
-		const read = createForegroundWatch(proc);
+	test("another group in front is read at once, and a shell at its prompt is forgotten", () => {
+		const read = watchStepping(1);
 		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
 		make(250, { group: 250, argv: ["claude"] });
 		make(260, { group: 260, argv: ["codex"] });
@@ -174,17 +222,15 @@ describe.skipIf(process.platform === "win32")("the programs in front of a shell,
 		make(260, { group: 260, argv: ["grok"] });
 		expect(argvOf(read([100]), 100)).toEqual([["grok"]]);
 		expect(read([]).size).toBe(0);
-		make(260, { group: 260, argv: ["claude"] });
-		expect(argvOf(read([100]), 100)).toEqual([["claude"]]);
 	});
 
 	test("each shell keeps its own group, and only the changed one is read", () => {
-		const read = createForegroundWatch(proc);
+		const read = watchStepping();
 		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
 		make(200, { name: "bash", group: 200, foreground: 200, argv: ["bash"] });
 		make(250, { group: 250, argv: ["claude"] });
 		make(350, { group: 350, argv: ["codex"] });
-		for (let check = 0; check < 3; check += 1) read([100, 200]);
+		for (let check = 0; check < 2; check += 1) read([100, 200]);
 		make(250, { group: 250, argv: ["changed"] });
 		make(200, { name: "bash", group: 200, foreground: 350, argv: ["bash"] });
 		const found = read([100, 200]);

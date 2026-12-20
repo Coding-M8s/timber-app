@@ -9956,23 +9956,33 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
       Code could not go back to its conversation, so this is a shell."
       (`typedShellNote`), never as a fresh agent.
     - *The chip's mark while it runs (#512).* The same two parts also run
-      every 1.5 s while the app is open (`createTypedWatch` in
-      `src/bun/typed-watch.ts`, wired in `src/bun/index.ts`). It reads the
-      foreground of every running Terminal chip's shell, keeps no
+      while the app is open (`createTypedWatch` in
+      `src/bun/typed-watch.ts`, wired in `src/bun/index.ts`), but only for
+      a shell that is active (#732). The sessions tell each running
+      session that printed something or was typed into, and each one
+      taken over from the session host (`onActive` of
+      `createTerminalSessions`). A Terminal chip's shell is then checked
+      at once, and at most every 500 ms while it stays active, so a shell
+      that streams output is read at most twice a second. It is checked
+      once more 1.5 s after its last activity, so an agent that quit shows
+      `>_` again. A safety check reads every shell every 30 s; a shell that
+      stays idle gets nothing else. A check is never run inside the output
+      path: it waits for a timer, even one of no time. Each check keeps no
       environment variables, and tells `terminals.markTyped` only what
-      changed. Each check reads only the shells' own stat files
+      changed. It reads only the stat files of the shells it checks
       (`createForegroundWatch` in `src/bun/foreground.ts`, #605) and lists
-      `/proc` only for a group that is new in front of its shell, once more
-      at the next check (a shell gives the terminal to the group before its
-      program runs), and then ever less often while the group stays: 1, 2,
-      4, 8, and 16 checks after it came in front, then every 10 checks. A
+      `/proc` only for a group that is new in front of its shell, or whose
+      time to be read again came: 0.5, 1.5, 3.5, 7.5, and 15.5 s after it
+      came in front (a shell gives the terminal to the group before its
+      program runs), then every 15 s, at the first check after each. A
       program that starts or ends inside a group that stays (`npx claude`
       that first downloads, or a script that runs the agent after something
-      else) is seen at the group's next read: within 1.5 s in its first 3 s,
-      and within 15 s once the group has stayed 24 s. An agent typed at the
-      prompt is marked at the next check, and cleared at the check after it
-      ends, as is a wrapper that ends with its agent. The read at quit is not
-      cached. The chip's `TerminalSession.typed` (`program` and the name it
+      else) is seen at the first check after the group's next read time;
+      for a quiet shell that can be the safety check. An agent typed at the
+      prompt is marked within about a second, by the check its first output
+      brings, and cleared within about 2 s of its end, as is a wrapper that
+      ends with its agent. The read at quit is not cached. The chip's
+      `TerminalSession.typed` (`program` and the name it
       was typed as) is then set, and left out again when the agent exits or
       when the shell ends. The window
       shows the agent's mark and says its name; it never reads the foreground.
