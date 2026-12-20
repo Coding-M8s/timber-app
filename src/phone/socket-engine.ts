@@ -451,7 +451,7 @@ function permissionsOf(data: unknown): PhonePermissions | null {
 const nothingAllowed = (): PhonePermissions => Object.fromEntries(PHONE_PERMISSIONS.map(name => [name, false])) as PhonePermissions;
 
 /** How each event the desktop passes on is read: what it carries, or null for anything malformed, which is dropped. */
-const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => PhoneEvents[Name] | null } = {
+export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => PhoneEvents[Name] | null } = {
 	terminalChanged: data => readTerminalChange(data),
 	repositoryChanged: data => {
 		const path = (data as { path?: unknown } | null)?.path;

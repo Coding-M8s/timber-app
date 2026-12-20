@@ -1,16 +1,16 @@
-import type { CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "../src/shared/commit-history";
 import { UPLOAD_PART_BYTES } from "../src/shared/phone/uploads";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
 import { type Connection, NOT_CONNECTED, type SocketEngine, createSocketEngine, writeUnknown } from "../src/phone/socket-engine";
-import type { ChangedFileTextResult, FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
+import type { FileChangesResult } from "../src/shared/file-changes";
 import { PHONE_CLOSE, parseRequest } from "../src/shared/phone/protocol";
 import {
 	type Channel, type HelloInner, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../src/shared/phone/secure-channel";
 import { ManualClock } from "./support/manual-clock";
+import { PHONE_EVENT_SAMPLES, PHONE_SAMPLES } from "./support/phone-samples";
 
 /*
  * The page's Engine over the WebSocket, against a small server in this file that plays the desktop with the shared
@@ -53,58 +53,11 @@ const phone = nacl.box.keyPair();
 const repositories = [{ path: "/work/sample", name: "sample", worktrees: [] }];
 const sessions = [{ id: "s1", name: "Terminal 1" }];
 const listed: FileChangesResult = { outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "none" }, hasCommit: true, operation: null, detached: false };
-const diffed: FileDiffResult = { outcome: "read", file: null, diff: { kind: "binary" } };
-const historyRead: CommitHistoryResult = { outcome: "read", commits: [{ hash: "a".repeat(40), parents: [], author: "Ada", at: 1000, subject: "One", refs: [] }], more: true, tips: ["a".repeat(40)] };
-const commitFilesRead: CommitFilesResult = { outcome: "read", message: "One", files: [], more: false };
-const texted: ChangedFileTextResult = { outcome: "read", text: "one\ntwo\n" };
-/** What the fake desktop answers each method with. */
-const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
+/** What the fake desktop answers the methods whose answer a test looks at; any other is answered with a record naming it. */
 const answers: Record<string, unknown> = {
-	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed, readChangedFile: texted,
-	readCommitHistory: historyRead, readCommitFiles: commitFilesRead, readCommitFileDiff: diffed,
-	readTerminal: { data: "hello", seq: 4, cols: 120, rows: 40 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, widenTerminal: null, writeTerminal: null, answerShown: null, seeTerminal: null,
-	readPullSetting: { ask: true, skip: [] },
-	readShowIgnoredFiles: true,
-	listChops: { outcome: "not-listed", message: "none" }, readChopOptions: null, runChop: { outcome: "no-chop", message: "none" },
-	listWorktreeFolder: { outcome: "listed", folder: "", entries: [], more: 0 },
-	listWorktreeFiles: { outcome: "listed", files: [], complete: true },
-	readWorktreeFile: { outcome: "missing", path: "a.txt", message: "none" },
-	readImageFile: { outcome: "missing", path: "a.png", message: "none" },
-	searchWorktreeText: { outcome: "found", matches: [], cut: null },
-	stageFiles: { outcome: "written", command: "git add -- a.txt" },
-	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
-	commitStaged: { outcome: "committed", command: "git commit -F -", commit: "abc123", short: "abc" },
-	runSyncAction: { outcome: "done", action: "pull", moved: true, fetchFailure: null },
-	readPullRequests: { ok: true, worktrees: [] },
-	readPullRequestComments: { ok: true, outcome: "none", branch: "feat/login" },
-	readIssue: { ok: true, outcome: "none" },
-	readIssueDetails: { ok: false, unsupported: true, message: "none" },
-	fetchStatuses: [{ repository: "/work/sample", fetching: false, lastFetched: 5, failure: null }],
-	listRepositoryGroups: { groups: [], membership: {} },
-	fetchNow: { outcome: "not-listed", message: "none" },
-	readIssueTrackers: { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null },
-	listIssues: { ok: true, outcome: "found", issues: [], truncated: false, sprint: null },
-	searchIssues: { ok: true, outcome: "found", issues: [], truncated: false },
-	listBranches: [{ selector: "origin/foo", kind: "remote" }],
-	openWorktree: { outcome: "cancelled" },
-	closeTerminal: null,
-	readMoveSupport: { ok: true, support: "any-direction" },
-	readIssueStatuses: { ok: true, outcome: "found", statuses: [] },
-	updateIssue: { outcome: "failed", reason: "failed", message: "none", detail: null },
-	reorderRepositories: { outcome: "saved" }, reorderWorktrees: { outcome: "saved" }, placeRepository: { outcome: "overridden" }, moveRepositoryGroup: { outcome: "inside-itself" },
-	listHostFolders: { outcome: "listed", path: "/home/a", parent: null, folders: [{ name: "app", repository: true }], more: 0 },
-	addRepositoryFolder: { outcome: "missing", message: "none" },
-	removeRepository: { outcome: "removed" },
-	readBotOverview: { state: "listed", bots: [] }, setBotEnabled: { ok: true },
-	previewDone: { outcome: "failed", failure: { command: null, diagnostic: "none", output: null } },
-	applyDone: { outcome: "removed", review: null },
-	discardFiles: { outcome: "written", command: "git restore -- a.txt" },
-	readPush: { key: "K1", enabled: true, subscribed: false, held: ["s9"] }, setPush: null,
+	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed,
 	readPermissions: { conflicts: false, edit: true, repositories: false, removal: true },
 	startFileSave: { id: "f1" }, fileSavePart: null, finishFileSave: { outcome: "saved", path: "a.ts" },
-	startUpload: { id: "u1" }, uploadPart: null, dropUpload: null, sendUploads: { outcome: "pasted" },
-	watchWorktree: null,
-	setHeaderColor: { outcome: "saved", tags: { worktrees: {}, repositories: {}, groups: {} } },
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -167,10 +120,13 @@ function answerSession(socket: ServerWebSocket<State>, text: string, channel: Ch
 	else send();
 }
 
-/** What the stand-in desktop answers a request: loadRepository echoes its path, the others their answer, else an error. */
+/** What the stand-in desktop answers a method: its answer above, or else a record that names the method. */
+const answerOf = (method: string): unknown => Object.hasOwn(answers, method) ? answers[method] : { answered: method };
+
+/** What the stand-in desktop answers a request: loadRepository echoes its path, the others their answer. */
 function answerTo(request: { id: number; method: string; params: unknown }): unknown {
 	if (request.method === "loadRepository") return { id: request.id, result: { asked: request.params } };
-	return Object.hasOwn(answers, request.method) ? { id: request.id, result: answers[request.method] } : { id: request.id, error: "No such method." };
+	return { id: request.id, result: answerOf(request.method) };
 }
 
 /** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`; with `holding`, it keeps each answer to a request until `release`. */
@@ -278,36 +234,6 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 	});
 
-	test("the two Changes reads go over the socket and return the handler's answers", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" } as const;
-		const file = { area: "unstaged", path: "a.txt", previousPath: null } as const;
-		expect(await engine.readFileChanges(list)).toEqual(listed);
-		expect(await engine.readFileDiff({ ...list, file })).toEqual(diffed);
-		expect(await engine.readChangedFile({ ...list, file })).toEqual(texted);
-		expect(asked).toEqual([list, { ...list, file }, { ...list, file }]);
-		engine.close();
-	});
-
-	test("the commit history reads go over the socket with their requests and return the handler's answers (issue 818)", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		const place = { repository: "/r", worktree: "/w" };
-		const commit = "b".repeat(40);
-		const page: CommitHistoryRequest = { ...place, scope: "branch", ref: null, tips: [commit], skip: 50 };
-		const file = { kind: "modified", path: "a.txt", previousPath: null } as const;
-		expect(await engine.readCommitHistory(page)).toEqual(historyRead);
-		expect(await engine.readCommitFiles({ ...place, commit })).toEqual(commitFilesRead);
-		expect(await engine.readCommitFileDiff({ ...place, commit, file })).toEqual(diffed);
-		expect(asked).toEqual([page, { ...place, commit }, { ...place, commit, file }]);
-		engine.close();
-	});
-
 	test("what phones may do is read as the event is: an answer without every permission allows nothing (issues 817 and 823)", async () => {
 		const fake = fakeDesktop("pair");
 		const engine = engineFor(fake.origin);
@@ -325,132 +251,6 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 	});
 
-	test("this phone's push state is read, and a subscription or null is sent as a write (issue 460)", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		methodsAsked.length = 0;
-		const subscription = { endpoint: "https://push.example/a", p256dh: "p", auth: "a" };
-		expect(await engine.readPush()).toEqual({ key: "K1", enabled: true, subscribed: false, held: ["s9"] });
-		await engine.setPush(subscription);
-		await engine.setPush(null);
-		expect(methodsAsked).toEqual(["readPush", "setPush", "setPush"]);
-		expect(asked).toEqual([undefined, subscription, null]);
-		engine.close();
-	});
-
-	test("the Pull setting and the four writes go over the socket and return the handler's answers", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		const file = { area: "unstaged", path: "a.txt", previousPath: null } as const;
-		const index = { repository: "/r", worktree: "/w", files: [file], shown: ["add", "--", "a.txt"] };
-		const commit = { repository: "/r", worktree: "/w", message: "Fix", shown: ["commit", "-F", "-"] };
-		const sync = { action: "pull", repository: "/r", worktree: "/w", target: { remote: "origin", upstreamRef: "refs/remotes/origin/main" } } as const;
-		expect(await engine.readPullSetting()).toEqual({ ask: true, skip: [] });
-		expect(await engine.stageFiles(index)).toEqual({ outcome: "written", command: "git add -- a.txt" });
-		expect(await engine.unstageFiles(index)).toMatchObject({ outcome: "written" });
-		expect(await engine.commitStaged(commit)).toMatchObject({ outcome: "committed", short: "abc" });
-		expect(await engine.runSyncAction(sync)).toMatchObject({ outcome: "done", action: "pull" });
-		expect(asked).toEqual([undefined, index, index, commit, sync]);
-		engine.close();
-	});
-
-	test("the file browser's reads and the text search go over the socket and wait for readTimeoutMs, past timeoutMs, while the ignored setting waits for timeoutMs only", async () => {
-		const fake = fakeDesktop("pair", desktop, true);
-		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000 });
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		asked.length = 0;
-		const place = { repository: "/r", worktree: "/w" };
-		const late = <T>(start: () => Promise<T>) => answeredAtLastMoment(engine, fake, 2000, start);
-		expect(await late(() => engine.listWorktreeFolder({ ...place, folder: "src", ignored: false }))).toMatchObject({ outcome: "listed" });
-		expect(await late(() => engine.listWorktreeFiles({ ...place, ignored: true }))).toMatchObject({ outcome: "listed", complete: true });
-		expect(await late(() => engine.readWorktreeFile({ ...place, path: "a.txt" }))).toMatchObject({ outcome: "missing" });
-		expect(await late(() => engine.readImageFile({ ...place, path: "a.png" }))).toMatchObject({ outcome: "missing" });
-		expect(await late(() => engine.searchWorktreeText({ ...place, query: "needle", wholeWord: true }))).toEqual({ outcome: "found", matches: [], cut: null });
-		expect(asked).toEqual([{ ...place, folder: "src", ignored: false }, { ...place, ignored: true }, { ...place, path: "a.txt" }, { ...place, path: "a.png" }, { ...place, query: "needle", wholeWord: true }]);
-		await failsAtLimit(engine, fake, 100, "Timber did not answer in time.", () => engine.readShowIgnoredFiles());
-		engine.close();
-	});
-
-	test("the pull requests, the fetch statuses, the groups, and Fetch now go over the socket and return the handler's answers", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		expect(await engine.readPullRequests("/work/sample")).toEqual({ ok: true, worktrees: [] });
-		expect(await engine.fetchStatuses()).toEqual([{ repository: "/work/sample", fetching: false, lastFetched: 5, failure: null }]);
-		expect(await engine.listRepositoryGroups()).toEqual({ groups: [], membership: {} });
-		expect(await engine.fetchNow("/work/sample")).toEqual({ outcome: "not-listed", message: "none" });
-		expect(asked).toEqual(["/work/sample", undefined, undefined, "/work/sample"]);
-		engine.close();
-	});
-
-	test("a header color goes over the socket as one record of the target and the color (issue 912)", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		expect(await engine.setHeaderColor({ kind: "group", id: "g-1" }, null)).toMatchObject({ outcome: "saved" });
-		expect(await engine.setHeaderColor({ kind: "repository", path: "/work/sample" }, "#0a1b2c")).toMatchObject({ outcome: "saved" });
-		expect(asked).toEqual([{ target: { kind: "group", id: "g-1" }, color: null }, { target: { kind: "repository", path: "/work/sample" }, color: "#0a1b2c" }]);
-		for (const record of asked) expect(PHONE_METHODS.setHeaderColor.params(record).ok).toBe(true);
-		engine.close();
-	});
-
-	test("the moves go over the socket in the shapes the bridge takes, and one with no answer says it may have run (issue 913)", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		expect(await engine.reorderRepositories(["/b", "/a"])).toEqual({ outcome: "saved" });
-		expect(await engine.reorderWorktrees("/a", ["/a/2", "/a/1"])).toEqual({ outcome: "saved" });
-		expect(await engine.placeRepository("/a", "g1", ["/b", "/a"])).toEqual({ outcome: "overridden" });
-		expect(await engine.moveRepositoryGroup("g1", null, "g2")).toEqual({ outcome: "inside-itself" });
-		expect(asked).toEqual([{ order: ["/b", "/a"] }, { repository: "/a", order: ["/a/2", "/a/1"] }, { path: "/a", group: "g1", order: ["/b", "/a"] }, { id: "g1", parent: null, before: "g2" }]);
-		for (const [at, method] of (["reorderRepositories", "reorderWorktrees", "placeRepository", "moveRepositoryGroup"] as const).entries()) expect(PHONE_METHODS[method].params(asked[at])).toEqual({ ok: true, value: asked[at] } as never);
-		engine.close();
-		await expect(engine.reorderRepositories(["/b", "/a"])).rejects.toThrow("Not connected to Timber.");
-	});
-
-	test("the folder list, the add, and the remove each send what they carry (issue 914)", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		expect(await engine.listHostFolders({ path: null })).toMatchObject({ outcome: "listed", folders: [{ name: "app", repository: true }] });
-		expect(await engine.addRepositoryFolder({ folder: "/home/a/app" })).toEqual({ outcome: "missing", message: "none" });
-		expect(await engine.removeRepository("/home/a/app")).toEqual({ outcome: "removed" });
-		expect(asked).toEqual([{ path: null }, { folder: "/home/a/app" }, "/home/a/app"]);
-		engine.close();
-	});
-
-	test("the pull request comments go over the socket with the repository and worktree asked", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		const request = { repository: "/work/sample", worktree: "/work/sample-feat" };
-		expect(await engine.readPullRequestComments(request)).toEqual({ ok: true, outcome: "none", branch: "feat/login" });
-		expect(asked).toEqual([request]);
-		engine.close();
-	});
-
-	test("the linked issue and its details go over the socket with what was asked", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		await engine.connect();
-		asked.length = 0;
-		const worktree = { repository: "/work/sample", worktree: "/work/sample-feat" };
-		const issue = { repository: "/work/sample", tracker: "linear" as const, key: "ENG-7" };
-		expect(await engine.readIssue(worktree)).toEqual({ ok: true, outcome: "none" });
-		expect(await engine.readIssueDetails(issue)).toMatchObject({ ok: false, unsupported: true });
-		expect(asked).toEqual([worktree, issue]);
-		engine.close();
-	});
-
 	test("a write sent and not answered, by time or a lost connection, says it may still have run; one never sent says not connected", async () => {
 		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, { writeTimeoutMs: 100 });
@@ -461,79 +261,6 @@ describe("the page's Engine over the secure socket", () => {
 		engine.close();
 		await expect(lost).rejects.toThrow(writeUnknown(NOT_CONNECTED));
 		await expect(engine.commitStaged(commit)).rejects.toThrow(new Error(NOT_CONNECTED));
-	});
-
-	test("closeTerminal sends the id (issue 813)", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		asked.length = 0;
-		await engine.closeTerminal("s1");
-		expect(asked).toEqual(["s1"]);
-		engine.close();
-	});
-
-	test("Done and Discard go over the socket as writes, a preview waiting 60 seconds, the others waiting writeTimeoutMs, and an apply with no answer says it may have run (issue 458)", async () => {
-		const request = { repository: "/r", path: "/w", options: { keepBranch: false, keepIgnored: true, base: null, review: "keep" } } as const;
-		const apply = { repository: "/r", path: "/w", preview: "p1" };
-		const discard = { repository: "/r", worktree: "/w", files: [{ area: "unstaged" as const, path: "a.txt", previousPath: null }], shown: ["restore", "--", "a.txt"] };
-		const fake = fakeDesktop("pair", desktop, true);
-		const engine = engineFor(fake.origin, { timeoutMs: 100, writeTimeoutMs: 2000 });
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		asked.length = 0;
-		const preview = engine.previewDone(request);
-		expect(clockOf(engine).waits()).toEqual([60_000]);
-		await until(() => fake.held.length === 1);
-		fake.release();
-		expect(await preview).toMatchObject({ outcome: "failed" });
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.applyDone(apply))).toEqual({ outcome: "removed", review: null });
-		expect(await answeredAtLastMoment(engine, fake, 2000, () => engine.discardFiles(discard))).toMatchObject({ outcome: "written" });
-		expect(asked).toEqual([request, apply, discard]);
-		await failsAtLimit(engine, fake, 2000, writeUnknown("Timber did not answer in time."), () => engine.applyDone(apply));
-		await failsAtLimit(engine, fake, 2000, writeUnknown("Timber did not answer in time."), () => engine.discardFiles(discard));
-		engine.close();
-	});
-
-	test("the issue reads, the branch list, and opening a branch each send what they carry (issue 821)", async () => {
-		const fake = fakeDesktop("pair");
-		const engine = engineFor(fake.origin);
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		asked.length = 0;
-		expect(await engine.readIssueTrackers("/r")).toMatchObject({ ok: true });
-		expect(await engine.listIssues({ repository: "/r", tracker: "github", list: "open" })).toMatchObject({ ok: true });
-		expect(await engine.searchIssues({ repository: "/r", tracker: "github", text: "x" })).toMatchObject({ ok: true });
-		expect(await engine.listBranches("/r")).toEqual([{ selector: "origin/foo", kind: "remote" }]);
-		expect(await engine.openWorktree({ repository: "/r", selector: "origin/foo" })).toEqual({ outcome: "cancelled" });
-		expect(asked).toEqual(["/r", { repository: "/r", tracker: "github", list: "open" }, { repository: "/r", tracker: "github", text: "x" }, "/r", { repository: "/r", selector: "origin/foo" }]);
-		engine.close();
-	});
-
-	test("the chops reads and running one each send what they carry (issue 916)", async () => {
-		const engine = engineFor(fakeDesktop("pair").origin);
-		expect(await engine.connect()).toEqual({ state: "connected" });
-		asked.length = 0;
-		const request = { repository: "/r", worktree: "/w", chop: "Test", cols: 80, rows: 24, shown: { kind: "command", text: "bun test", agent: null } } as const;
-		await engine.listChops({ repository: "/r" });
-		expect(await engine.readChopOptions("/r")).toBeNull();
-		expect(await engine.runChop(request)).toMatchObject({ outcome: "no-chop" });
-		expect(asked).toEqual([{ repository: "/r" }, "/r", request]);
-		engine.close();
-	});
-
-	test("where an issue can move, and moving it, each send one request (issue 919)", async () => {
-		const engine = engineFor(fakeDesktop("pair").origin);
-		await engine.connect();
-		asked.length = 0;
-		const issue = { repository: "/r", tracker: "jira" as const, key: "ENG-1" };
-		const update = { tracker: "jira" as const, status: "Done", anyDirection: true };
-		expect(await engine.readMoveSupport("/r", "jira")).toEqual({ ok: true, support: "any-direction" });
-		expect(await engine.readIssueStatuses(issue)).toMatchObject({ ok: true });
-		expect(await engine.updateIssue("/r", "ENG-1", update)).toMatchObject({ outcome: "failed" });
-		expect(asked).toEqual([{ repository: "/r", tracker: "jira" }, issue, { repository: "/r", key: "ENG-1", update }]);
-		// The records the page packs from the arguments (the entries' `args`) are the ones the bridge takes.
-		expect(PHONE_METHODS.readMoveSupport.params(asked[0]).ok).toBe(true);
-		expect(PHONE_METHODS.updateIssue.params(asked[2]).ok).toBe(true);
-		engine.close();
 	});
 
 	test("a page of another build hears the desktop's build", async () => {
@@ -699,83 +426,32 @@ describe("live events (issue 452)", () => {
 		return { engine, tell };
 	}
 
-	test("are heard through the Engine's own listeners, and a listener stopped hears nothing more", async () => {
+	test("each event is heard through its own listener as read, a malformed one is dropped, and a listener stopped hears nothing more (issue 1083)", async () => {
 		const { engine, tell } = await connected();
-		const changes: unknown[] = [];
-		const paths: string[] = [];
-		const stop = engine.onTerminalChanged(change => changes.push(change));
-		engine.onRepositoryChanged(path => paths.push(path));
-		tell({ event: "terminalChanged", data: { id: "s1", session: null } });
-		tell({ event: "repositoryChanged", data: { path: "/work/sample" } });
-		await until(() => paths.length === 1);
-		expect(changes).toEqual([{ id: "s1", session: null }]);
-		expect(paths).toEqual(["/work/sample"]);
-		stop();
-		tell({ event: "terminalChanged", data: { id: "s2", session: null } });
-		tell({ event: "repositoryChanged", data: { path: "/work/other" } });
-		await until(() => paths.length === 2);
-		expect(changes).toHaveLength(1);
+		const listeners = engine as unknown as Record<string, (listener: (...given: unknown[]) => void) => () => void>;
+		for (const [event, { reads, heard, bad }] of Object.entries(PHONE_EVENT_SAMPLES)) {
+			const got: unknown[][] = [];
+			const stop = listeners[`on${event[0]!.toUpperCase()}${event.slice(1)}`]!((...given) => got.push(given));
+			tell({ event, data: reads[0]![0] });
+			for (const data of bad) tell({ event, data });
+			// An answer comes after every frame sent before it, so once it is here, each event above was heard or dropped.
+			await engine.listTerminals();
+			expect({ event, got }).toEqual({ event, got: [heard] });
+			stop();
+			tell({ event, data: reads[0]![0] });
+			await engine.listTerminals();
+			expect({ event, got }).toEqual({ event, got: [heard] });
+		}
 		engine.close();
 	});
 
-	test("a fetch status is heard through onFetchChanged, and one that is not a status is dropped", async () => {
+	test("unknown events are dropped, and answers still arrive", async () => {
 		const { engine, tell } = await connected();
 		const heard: unknown[] = [];
-		const stop = engine.onFetchChanged(status => heard.push(status));
-		const failure = { kind: "offline", message: "no route", at: 9 };
-		tell({ event: "fetchChanged", data: { repository: "/work/sample", fetching: false, lastFetched: null, failure: null } });
-		tell({ event: "fetchChanged", data: { repository: "/work/sample", fetching: false, lastFetched: 4, failure } });
-		tell({ event: "fetchChanged", data: { repository: 7, fetching: false, lastFetched: null, failure: null } });
-		tell({ event: "fetchChanged", data: { repository: "/x", fetching: "yes", lastFetched: null, failure: null } });
-		tell({ event: "fetchChanged", data: { repository: "/x", fetching: false, lastFetched: "now", failure: null } });
-		tell({ event: "fetchChanged", data: { repository: "/x", fetching: false, lastFetched: null, failure: { kind: "boom", message: "m", at: 1 } } });
-		tell({ event: "fetchChanged", data: { repository: "/x", fetching: false, lastFetched: null } });
-		expect(await engine.listTerminals()).toEqual(sessions as never);
-		expect(heard).toEqual([
-			{ repository: "/work/sample", fetching: false, lastFetched: null, failure: null },
-			{ repository: "/work/sample", fetching: false, lastFetched: 4, failure },
-		]);
-		stop();
-		tell({ event: "fetchChanged", data: { repository: "/y", fetching: true, lastFetched: null, failure: null } });
-		expect(await engine.listTerminals()).toEqual(sessions as never);
-		expect(heard).toHaveLength(2);
-		engine.close();
-	});
-
-	test("a cleared notice is heard through onNoticeCleared with its session, and one with no session is dropped (issue 827)", async () => {
-		const { engine, tell } = await connected();
-		const heard: string[] = [];
-		const stop = engine.onNoticeCleared(session => heard.push(session));
-		tell({ event: "noticeCleared", data: { session: "s1" } });
-		tell({ event: "noticeCleared", data: { session: 7 } });
-		tell({ event: "noticeCleared", data: { session: "" } });
-		tell({ event: "noticeCleared", data: null });
-		expect(await engine.listTerminals()).toEqual(sessions as never);
-		expect(heard).toEqual(["s1"]);
-		stop();
-		tell({ event: "noticeCleared", data: { session: "s2" } });
-		expect(await engine.listTerminals()).toEqual(sessions as never);
-		expect(heard).toEqual(["s1"]);
-		engine.close();
-	});
-
-	test("malformed or unknown events are dropped, and answers still arrive", async () => {
-		const { engine, tell } = await connected();
-		const heard: unknown[] = [];
-		engine.onTerminalChanged(change => heard.push(change));
 		engine.onRepositoryChanged(path => heard.push(path));
-		tell({ event: "terminalChanged", data: { id: 1, session: null } });
-		tell({ event: "terminalChanged", data: { id: "s1", session: "running" } });
-		tell({ event: "repositoryChanged", data: { path: 7 } });
-		tell({ event: "somethingElse", data: {} });
+		for (const event of ["somethingElse", "toString", "__proto__"]) tell({ event, data: { path: "/work/sample" } });
 		expect(await engine.listTerminals()).toEqual(sessions as never);
 		expect(heard).toEqual([]);
-		engine.close();
-	});
-
-	test("loadRepository sends its path", async () => {
-		const { engine } = await connected();
-		expect(await engine.loadRepository("/work/sample")).toEqual({ asked: "/work/sample" } as never);
 		engine.close();
 	});
 });
@@ -790,57 +466,15 @@ describe("terminals (issue 450)", () => {
 		return { engine, tell, fake };
 	}
 
-	test("reading, subscribing, unsubscribing, and typing go over the socket with what they carry", async () => {
-		const { engine } = await connected();
-		asked.length = 0;
-		methodsAsked.length = 0;
-		expect(await engine.readTerminal("s1")).toEqual({ data: "hello", seq: 4, cols: 120, rows: 40 });
-		expect(await engine.subscribeTerminal("s1")).toEqual(subscribed as never);
-		engine.writeTerminal("s1", "ls\r");
-		engine.unsubscribeTerminal("s1");
-		await until(() => methodsAsked.length === 4);
-		expect(methodsAsked).toEqual(["readTerminal", "subscribeTerminal", "writeTerminal", "unsubscribeTerminal"]);
-		expect(asked).toEqual(["s1", "s1", { id: "s1", data: "ls\r" }, "s1"]);
-		engine.close();
-	});
-
-	test("lending columns goes over the socket with the id and the width, null gives them back, and a refusal is not an error here", async () => {
-		const { engine } = await connected();
-		asked.length = 0;
-		methodsAsked.length = 0;
-		engine.widenTerminal("s1", 140);
-		engine.widenTerminal("s1", null);
-		await until(() => methodsAsked.length === 2);
-		expect(methodsAsked).toEqual(["widenTerminal", "widenTerminal"]);
-		expect(asked).toEqual([{ id: "s1", cols: 140 }, { id: "s1", cols: null }]);
-		engine.close();
-	});
-
-	test("seeing a session asks seeTerminal with the id, and never rejects when the desktop cannot be reached (issue 827)", async () => {
-		const { engine } = await connected();
-		asked.length = 0;
-		methodsAsked.length = 0;
-		engine.seeTerminal("s1");
-		await until(() => methodsAsked.length === 1);
-		expect(methodsAsked).toEqual(["seeTerminal"]);
-		expect(asked).toEqual(["s1"]);
+	test("seeing a session tells the page, and never rejects when the desktop cannot be reached (issue 827)", async () => {
+		const seen: string[] = [];
+		const engine = engineFor(fakeDesktop("pair").origin, { onSeen: id => seen.push(id) });
+		await engine.connect();
 		engine.close();
 		expect(() => engine.seeTerminal("s1")).not.toThrow();
+		expect(seen).toEqual(["s1"]);
 		// A failure it did not swallow would be an unhandled rejection by now.
 		await flush();
-	});
-
-	test("a file's calls go over the socket with what they carry, and the answers come back as the contract says", async () => {
-		const { engine } = await connected();
-		asked.length = 0;
-		methodsAsked.length = 0;
-		expect(await engine.startUpload({ name: "a.png", size: 5 })).toEqual({ id: "u1" });
-		expect(await engine.uploadPart({ id: "u1", offset: 0, data: "AAAAAAA=" })).toBeUndefined();
-		expect(await engine.dropUpload("u1")).toBeUndefined();
-		expect(await engine.sendUploads({ session: "s1", text: "look", ids: ["u1"] })).toEqual({ outcome: "pasted" });
-		expect(methodsAsked).toEqual(["startUpload", "uploadPart", "dropUpload", "sendUploads"]);
-		expect(asked).toEqual([{ name: "a.png", size: 5 }, { id: "u1", offset: 0, data: "AAAAAAA=" }, "u1", { session: "s1", text: "look", ids: ["u1"] }]);
-		engine.close();
 	});
 
 	test("a part is a plain call: not connected says so at once, and a lost one says it was never answered, not that it may have run", async () => {
@@ -901,44 +535,12 @@ describe("terminals (issue 450)", () => {
 		engine.close();
 	});
 
-	test("output parts and size changes are heard, and malformed ones dropped", async () => {
-		const { engine, tell } = await connected();
-		const parts: unknown[] = [];
-		const sizes: unknown[] = [];
-		engine.onTerminalOutput(part => parts.push(part));
-		engine.onTerminalSize(size => sizes.push(size));
-		const askedShown: unknown[] = [];
-		engine.onShownAsked(each => askedShown.push(each));
-		tell({ event: "shownAsked", data: { ask: 3, id: "s1" } });
-		tell({ event: "shownAsked", data: { ask: -1, id: "s1" } });
-		tell({ event: "shownAsked", data: { ask: 1.5, id: "s1" } });
-		tell({ event: "shownAsked", data: { ask: 2, id: 7 } });
-		tell({ event: "terminalOutput", data: { id: "s1", seq: 5, data: "x" } });
-		tell({ event: "terminalOutput", data: { id: "s1", seq: 6, data: "all", reset: true } });
-		tell({ event: "terminalOutput", data: { id: "s1", seq: -1, data: "x" } });
-		tell({ event: "terminalOutput", data: { id: "s1", seq: 1.5, data: "x" } });
-		tell({ event: "terminalOutput", data: { id: 1, seq: 7, data: "x" } });
-		tell({ event: "terminalOutput", data: { id: "s1", seq: 7, data: 3 } });
-		tell({ event: "terminalSize", data: { id: "s1", cols: 100, rows: 30 } });
-		tell({ event: "terminalSize", data: { id: "s1", cols: 0, rows: 30 } });
-		tell({ event: "terminalSize", data: { id: "s1", cols: "100", rows: 30 } });
-		expect(await engine.listTerminals()).toEqual(sessions as never);
-		expect(parts).toEqual([{ id: "s1", seq: 5, data: "x" }, { id: "s1", seq: 6, data: "all", reset: true }]);
-		expect(sizes).toEqual([{ id: "s1", cols: 100, rows: 30 }]);
-		expect(askedShown).toEqual([{ ask: 3, id: "s1" }]);
-		engine.close();
-	});
-
-	test("answering whether it shows a session sends the counter and the answer, and swallows a failure", async () => {
+	test("answering whether it shows a session, unsubscribing, and lending columns swallow a failure", async () => {
 		const { engine } = await connected();
-		asked.length = 0;
-		methodsAsked.length = 0;
-		engine.answerShown(3, true);
-		await until(() => methodsAsked.length === 1);
-		expect(methodsAsked).toEqual(["answerShown"]);
-		expect(asked).toEqual([{ ask: 3, shown: true }]);
 		engine.close();
 		expect(() => engine.answerShown(4, false)).not.toThrow();
+		expect(() => engine.unsubscribeTerminal("s1")).not.toThrow();
+		expect(() => engine.widenTerminal("s1", 140)).not.toThrow();
 		// A failure it did not swallow would be an unhandled rejection by now.
 		await flush();
 	});
@@ -953,112 +555,6 @@ describe("the events of issue 867 and the watchdog", () => {
 		const tell = (payload: unknown) => socket.send(socket.data.channel!.seal(payload));
 		return { engine, tell, fake };
 	}
-	const state = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }] };
-
-	test("sidebarChanged is heard with its state, and a state that is malformed is dropped", async () => {
-		const { engine, tell } = await liveConnected();
-		const heard: unknown[] = [];
-		const stop = engine.onSidebarChanged(each => heard.push(each));
-		tell({ event: "sidebarChanged", data: state });
-		tell({ event: "sidebarChanged", data: { ...state, repositories: [1] } });
-		tell({ event: "sidebarChanged", data: null });
-		await engine.listTerminals();
-		expect(heard).toEqual([state]);
-		stop();
-		tell({ event: "sidebarChanged", data: state });
-		await engine.listTerminals();
-		expect(heard).toHaveLength(1);
-		engine.close();
-	});
-
-	test("permissionsChanged is heard with every permission, edit included (issue 823), and a malformed one is dropped (issue 817)", async () => {
-		const { engine, tell } = await liveConnected();
-		const heard: unknown[] = [];
-		engine.onPermissionsChanged(permissions => heard.push(permissions));
-		tell({ event: "permissionsChanged", data: { conflicts: true, edit: false, repositories: true, removal: false, other: true } });
-		tell({ event: "permissionsChanged", data: { conflicts: false, edit: true, repositories: false, removal: true } });
-		for (const data of [{ conflicts: "yes", edit: true, repositories: true, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, removal: 1 }, {}, null]) tell({ event: "permissionsChanged", data });
-		await engine.listTerminals();
-		expect(heard).toEqual([{ conflicts: true, edit: false, repositories: true, removal: false }, { conflicts: false, edit: true, repositories: false, removal: true }]);
-		engine.close();
-	});
-
-	test("chopsChanged names its repository, chopOptionsChanged says only that, and a malformed one is dropped (issue 916)", async () => {
-		const { engine, tell } = await liveConnected();
-		const heard: string[] = [];
-		engine.onChopsChanged(repository => heard.push(repository));
-		engine.onChopOptionsChanged(() => heard.push("options"));
-		for (const data of [{ repository: "/r" }, { repository: "" }, { repository: 3 }, null]) tell({ event: "chopsChanged", data });
-		for (const data of [{}, "x", null, []]) tell({ event: "chopOptionsChanged", data });
-		await engine.listTerminals();
-		expect(heard).toEqual(["/r", "options"]);
-		engine.close();
-	});
-
-	test("a bot's switch goes as one request, and botsChanged names its repository (issue 917)", async () => {
-		const { engine, tell } = await liveConnected();
-		const heard: string[] = [];
-		engine.onBotsChanged(repository => heard.push(repository));
-		expect(await engine.readBotOverview("/r")).toEqual({ state: "listed", bots: [] });
-		expect(asked.at(-1)).toBe("/r");
-		expect(await engine.setBotEnabled("/r", "bug-fixer", true)).toEqual({ ok: true });
-		expect(asked.at(-1)).toEqual({ repository: "/r", name: "bug-fixer", on: true });
-		expect(PHONE_METHODS.setBotEnabled.params(asked.at(-1)).ok).toBe(true);
-		tell({ event: "botsChanged", data: { repository: "/r" } });
-		tell({ event: "botsChanged", data: { repository: "" } });
-		tell({ event: "botsChanged", data: null });
-		await engine.listTerminals();
-		expect(heard).toEqual(["/r"]);
-		engine.close();
-	});
-
-	test("pullRequestsChanged, agentsChanged, and pushChanged are heard, and a malformed one is dropped", async () => {
-		const { engine, tell } = await liveConnected();
-		const pulls: string[] = [];
-		const agents: number[] = [];
-		const pushes: boolean[] = [];
-		engine.onPullRequestsChanged(repository => pulls.push(repository));
-		engine.onAgentsChanged(() => agents.push(1));
-		engine.onPushChanged(enabled => pushes.push(enabled));
-		tell({ event: "pullRequestsChanged", data: { repository: "/r" } });
-		tell({ event: "pullRequestsChanged", data: { repository: "" } });
-		tell({ event: "pullRequestsChanged", data: { repository: 3 } });
-		tell({ event: "agentsChanged", data: {} });
-		tell({ event: "agentsChanged", data: "x" });
-		tell({ event: "pushChanged", data: { enabled: false } });
-		tell({ event: "pushChanged", data: { enabled: "yes" } });
-		tell({ event: "pushChanged", data: null });
-		await engine.listTerminals();
-		expect(pulls).toEqual(["/r"]);
-		expect(agents).toEqual([1]);
-		expect(pushes).toEqual([false]);
-		engine.close();
-	});
-
-	test("worktreeEdited is heard with its place, and a malformed one is dropped", async () => {
-		const { engine, tell } = await liveConnected();
-		const heard: unknown[] = [];
-		const stop = engine.onWorktreeEdited(place => heard.push(place));
-		tell({ event: "worktreeEdited", data: { repository: "/r", worktree: "/w", extra: 1 } });
-		tell({ event: "worktreeEdited", data: { repository: "/r" } });
-		tell({ event: "worktreeEdited", data: { repository: "", worktree: "/w" } });
-		await engine.listTerminals();
-		expect(heard).toEqual([{ repository: "/r", worktree: "/w" }]);
-		stop();
-		engine.close();
-	});
-
-	test("watchWorktree sends the place, or null, and answers when the desktop did", async () => {
-		const { engine } = await liveConnected();
-		asked.length = 0;
-		methodsAsked.length = 0;
-		await engine.watchWorktree({ repository: "/r", worktree: "/w" });
-		await engine.watchWorktree(null);
-		expect(methodsAsked).toEqual(["watchWorktree", "watchWorktree"]);
-		expect(asked).toEqual([{ repository: "/r", worktree: "/w" }, null]);
-		engine.close();
-		await expect(engine.watchWorktree(null)).rejects.toThrow(NOT_CONNECTED);
-	});
 
 	/** Tell the engine a frame, and wait until it has been heard: an event after it is passed on only once the frame before it was taken in. */
 	async function heardAfter(engine: SocketEngine, tell: (payload: unknown) => void, payload: unknown): Promise<void> {
@@ -1110,6 +606,9 @@ describe("the events of issue 867 and the watchdog", () => {
 	});
 });
 
+/** Saving a file is three requests behind one call of the page's Engine, tested on their own. */
+const SAVE = ["startFileSave", "fileSavePart", "finishFileSave"];
+
 describe("how long each request waits, and what it says when no answer comes (issue 1035)", () => {
 	/** The page's three waits, set apart from their defaults and from every wait of its own, so each tells which it got. */
 	const options = { timeoutMs: 100, readTimeoutMs: 200, writeTimeoutMs: 300, silenceMs: Number.POSITIVE_INFINITY };
@@ -1148,8 +647,6 @@ describe("how long each request waits, and what it says when no answer comes (is
 		reorderRepositories: [30_000, "unknown"], reorderWorktrees: [30_000, "unknown"], placeRepository: [30_000, "unknown"], moveRepositoryGroup: [30_000, "unknown"],
 		sendUploads: [30_000, "unknown"],
 	};
-	/** Saving a file is three requests behind one call of the page's Engine, pinned in their own test below. */
-	const SAVE = ["startFileSave", "fileSavePart", "finishFileSave"];
 
 	/** What a request of the table is expected to do: as pinned, or else as its own entry says, as a request the page waits on. */
 	function expected(method: keyof typeof PHONE_METHODS): [number, Says] {
@@ -1189,6 +686,14 @@ describe("how long each request waits, and what it says when no answer comes (is
 		engine.close();
 	});
 
+	test("an answer that comes a millisecond before the wait ends still counts", async () => {
+		const fake = fakeDesktop("pair", desktop, true);
+		const engine = engineFor(fake.origin, options);
+		await engine.connect();
+		expect(await answeredAtLastMoment(engine, fake, options.readTimeoutMs, () => engine.readFileChanges(PHONE_SAMPLES.readFileChanges as never))).toEqual(listed);
+		engine.close();
+	});
+
 	test("a save's start and parts are plain calls of the short wait, and its finish a write of 60 seconds of its own", async () => {
 		const fake = fakeDesktop("pair", desktop, true);
 		const engine = engineFor(fake.origin, options);
@@ -1208,5 +713,52 @@ describe("how long each request waits, and what it says when no answer comes (is
 		await expect(save.promise).rejects.toThrow(new Error(writeUnknown(late)));
 		fake.release();
 		engine.close();
+	});
+});
+
+describe("what each request sends, and what it gives back (issue 1083)", () => {
+	/** The calls of the page's Engine that take their request's fields one by one, though their entry names no `args`. */
+	const SPREAD: Partial<Record<keyof typeof PHONE_SAMPLES, (sample: never) => unknown[]>> = {
+		writeTerminal: ({ id, data }: { id: string; data: string }) => [id, data],
+		widenTerminal: ({ id, cols }: { id: string; cols: number }) => [id, cols],
+		answerShown: ({ ask, shown }: { ask: number; shown: boolean }) => [ask, shown],
+	};
+	/** The calls the page does not wait on. */
+	const QUIET = ["writeTerminal", "unsubscribeTerminal", "widenTerminal", "seeTerminal", "answerShown"];
+	/** The calls whose answer the page drops: they only say they are done. */
+	const DONE_ONLY = ["uploadPart", "dropUpload", "watchWorktree"];
+
+	/** The arguments the page's Engine is called with to send `sample`: the fields of an entry's `args` in order, else the one argument. */
+	function argumentsOf(method: keyof typeof PHONE_SAMPLES): unknown[] {
+		const sample = PHONE_SAMPLES[method];
+		const spread = SPREAD[method];
+		if (spread !== undefined) return spread(sample as never);
+		const { args } = PHONE_METHODS[method] as { args?: readonly string[] };
+		return args === undefined ? [sample] : args.map(name => (sample as Record<string, unknown>)[name]);
+	}
+
+	test("each request sends its sample as it is, which its entry's reader takes, gives back what the desktop answered, and is never sent while not connected", async () => {
+		const engine = engineFor(fakeDesktop("pair").origin);
+		await engine.connect();
+		const calls = engine as unknown as Record<string, (...given: unknown[]) => unknown>;
+		for (const method of (Object.keys(PHONE_SAMPLES) as (keyof typeof PHONE_SAMPLES)[]).filter(each => !SAVE.includes(each))) {
+			asked.length = 0;
+			methodsAsked.length = 0;
+			const answer = calls[method]!(...argumentsOf(method));
+			if (QUIET.includes(method)) await until(() => methodsAsked.length === 1);
+			else {
+				const expected = DONE_ONLY.includes(method) ? undefined : method === "loadRepository" ? { asked: PHONE_SAMPLES[method] } : answerOf(method);
+				expect({ method, answer: await answer }).toEqual({ method, answer: expected });
+			}
+			expect({ method, sent: methodsAsked, params: asked }).toEqual({ method, sent: [method], params: [PHONE_SAMPLES[method]] });
+			expect({ method, read: PHONE_METHODS[method].params(asked[0]).ok }).toEqual({ method, read: true });
+		}
+		engine.close();
+		methodsAsked.length = 0;
+		for (const method of (Object.keys(PHONE_SAMPLES) as (keyof typeof PHONE_SAMPLES)[]).filter(each => !SAVE.includes(each) && !QUIET.includes(each))) {
+			const error = await (calls[method]!(...argumentsOf(method)) as Promise<unknown>).then(() => null, (failed: unknown) => (failed as Error).message);
+			expect({ method, error }).toEqual({ method, error: NOT_CONNECTED });
+		}
+		expect(methodsAsked).toEqual([]);
 	});
 });
