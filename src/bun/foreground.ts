@@ -9,9 +9,10 @@ import type { ForegroundProcess } from "../shared/typed-agent";
  * group is its own, and nothing is in front of it.
  *
  * Read-only and synchronous. It runs at quit (see ./session-layout.ts), and
- * every 1.5 s for the Terminal chips' marks (see ./typed-watch.ts) through
- * `createForegroundWatch`, which reads only the shells' own stat files while
- * nothing changed in front of them.
+ * for the Terminal chips' marks (see ./typed-watch.ts) through
+ * `createForegroundWatch` whenever a shell printed or was typed into, which
+ * reads only the shells' own stat files while nothing changed in front of
+ * them.
  * Of a program's environment only the variables asked for are kept. Where
  * /proc cannot be read, such as on macOS and Windows, nothing is found, and
  * a Terminal chip comes back as a shell, as it did before.
@@ -146,71 +147,94 @@ function readGroups(read: { proc: string; bootTime: number | null; variables: Re
 }
 
 /**
- * The most checks between two reads of a group that stays in front of its
- * shell. A program can start or end inside a group that stays (`npx claude`
- * that first downloads, or a script that runs the agent and then something
- * else). A new group is read again at the next check and then ever less
- * often: at checks 1, 2, 4, 8, and 16 after it came in front, then every
- * this many checks.
+ * How long after its first read a group that came in front of its shell is
+ * read again, in milliseconds. A program can start or end inside a group
+ * that stays (`npx claude` that first downloads, or a script that runs the
+ * agent and then something else). The wait doubles after each read, up to
+ * `FOREGROUND_REFRESH_MS`: a group is read when it came in front, then
+ * 0.5, 1.5, 3.5, 7.5, and 15.5 s after, then every 15 s, at the first check
+ * that falls after each of those times.
  */
-export const FOREGROUND_REFRESH_CHECKS = 10;
+export const FOREGROUND_FIRST_REREAD_MS = 500;
 
-/** What a watch last read in front of one shell: the group, its programs, how often it was read, and the checks to go before it is read again. */
+/** The longest wait, in milliseconds, between two reads of a group that stays in front of its shell. */
+export const FOREGROUND_REFRESH_MS = 15_000;
+
+/**
+ * How much early a check may come and still read a group due again: a timer
+ * set for the moment a group is due can fire a fraction of a millisecond
+ * before it, and the reread would then wait for the check after.
+ */
+const DUE_EARLY_MS = 20;
+
+/** How long a watch keeps what it read for a shell no check asked about, in milliseconds: longer than the typed watch's safety check, which asks every shell. */
+const FORGET_UNASKED_MS = 60_000;
+
+/** What a watch last read in front of one shell: the group, its programs, how often it was read, when it is due again, and when a check last asked for the shell. */
 interface Fronted {
 	group: number;
 	processes: ForegroundProcess[];
 	reads: number;
-	wait: number;
+	dueAt: number;
+	askedAt: number;
 }
 
 /**
  * `readForeground` for a check that runs again and again, with no
- * environment variables: each call reads the shells' own stat files, and
- * lists /proc only for a group that is new in front of its shell, or one
- * whose turn to be read again came. A new group is read again at the next
- * check, as its programs may still be starting (a shell gives the terminal
+ * environment variables: each call reads the stat files of the shells it
+ * is given, and lists /proc only for a group that is new in front of its
+ * shell, or one whose time to be read again came. A new group is read again
+ * soon, as its programs may still be starting (a shell gives the terminal
  * to the group before its program runs, and a script's interpreter can
  * stand where the program will be), then ever less often, up to every
- * `FOREGROUND_REFRESH_CHECKS` checks. Not for the read at quit, which must
- * be exact.
+ * `FOREGROUND_REFRESH_MS`. A call may ask for only some of the shells: it
+ * returns only those, and keeps what it read for the others until no call
+ * asked for them in a minute. Not for the read at quit, which must be
+ * exact.
  */
-export function createForegroundWatch(proc = "/proc"): (leaders: readonly number[]) => Map<number, ForegroundProcess[]> {
+export function createForegroundWatch(proc = "/proc", now: () => number = () => performance.now()): (leaders: readonly number[]) => Map<number, ForegroundProcess[]> {
 	const fronted = new Map<number, Fronted>();
 	return leaders => {
+		const time = now();
 		const groups = foregroundGroups(proc, leaders);
 		const inFront = new Set(groups.values());
-		for (const leader of [...fronted.keys()]) if (!inFront.has(leader)) fronted.delete(leader);
-		const due = dueGroups(fronted, groups);
-		if (due.size > 0) readDue(proc, fronted, due);
+		// A shell asked for with nothing in front is forgotten at once; one not asked for, only once it was left out a while.
+		for (const leader of leaders) if (!inFront.has(leader)) fronted.delete(leader);
+		for (const [leader, known] of fronted) if (!inFront.has(leader) && time - known.askedAt > FORGET_UNASKED_MS) fronted.delete(leader);
+		const due = dueGroups(fronted, groups, time);
+		if (due.size > 0) readDue(proc, fronted, due, time);
 		const found = new Map<number, ForegroundProcess[]>();
-		for (const [leader, { processes }] of fronted) if (processes.length > 0) found.set(leader, processes);
+		for (const leader of inFront) {
+			const known = fronted.get(leader)!;
+			known.askedAt = time;
+			if (known.processes.length > 0) found.set(leader, known.processes);
+		}
 		return found;
 	};
 }
 
-/** The groups to read now: new in front of their shell, or due again. The others wait one check less. */
-function dueGroups(fronted: Map<number, Fronted>, groups: ReadonlyMap<number, number>): Map<number, number> {
+/** The groups to read now: new in front of their shell, or due again. */
+function dueGroups(fronted: Map<number, Fronted>, groups: ReadonlyMap<number, number>, time: number): Map<number, number> {
 	const due = new Map<number, number>();
 	for (const [group, leader] of groups) {
 		const known = fronted.get(leader);
-		if (known === undefined || known.group !== group || known.wait <= 0) due.set(group, leader);
-		else known.wait -= 1;
+		if (known === undefined || known.group !== group || known.dueAt <= time + DUE_EARLY_MS) due.set(group, leader);
 	}
 	return due;
 }
 
 /** Read the due groups in one pass over /proc and keep what was found, an empty group too. */
-function readDue(proc: string, fronted: Map<number, Fronted>, due: ReadonlyMap<number, number>): void {
+function readDue(proc: string, fronted: Map<number, Fronted>, due: ReadonlyMap<number, number>, time: number): void {
 	const found = new Map<number, ForegroundProcess[]>();
 	readGroups({ proc, bootTime: bootTimeOf(readText(`${proc}/stat`) ?? ""), variables: new Set() }, due, found);
 	for (const [group, leader] of due) {
 		const known = fronted.get(leader);
 		const reads = known?.group === group ? known.reads + 1 : 1;
-		fronted.set(leader, { group, processes: found.get(leader) ?? [], reads, wait: waitAfter(reads) });
+		fronted.set(leader, { group, processes: found.get(leader) ?? [], reads, dueAt: time + waitAfter(reads), askedAt: time });
 	}
 }
 
-/** The checks to let pass after a group's `reads`th read: none after the first two, then 1, 3, 7, and 9 from then on. */
+/** How long after a group's `reads`th read it is read again: 0.5 s after the first, doubling, up to `FOREGROUND_REFRESH_MS`. */
 function waitAfter(reads: number): number {
-	return reads < 2 ? 0 : Math.min(2 ** (reads - 2), FOREGROUND_REFRESH_CHECKS) - 1;
+	return Math.min(FOREGROUND_FIRST_REREAD_MS * 2 ** (reads - 1), FOREGROUND_REFRESH_MS);
 }

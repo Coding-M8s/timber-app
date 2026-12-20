@@ -279,6 +279,30 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 		expect(bells).toEqual([id, id, held.id]);
 	});
 
+	test("activity is heard when a session prints or is typed into, and when one is adopted, but not for empty output (issue 732)", async () => {
+		const { port, datas } = fakeHost();
+		const active: string[] = [];
+		const run = start({ host: port, keepSessions: async () => true, onActive: session => void active.push(session.id) });
+		const opened = await run.open(request());
+		if (opened.outcome !== "opened") throw new Error("not opened");
+		const id = opened.session.id;
+		active.length = 0;
+		datas.get(id)!("prompt$ ");
+		expect(active).toEqual([id]);
+		datas.get(id)!("");
+		expect(active).toEqual([id]);
+		run.write(id, "claude\r");
+		expect(active).toEqual([id, id]);
+		const held: KeptSession = {
+			id: "11111111-2222-4333-8444-888888888888", pid: 8, status: { root: null, children: [], native: false }, pasteMode: false, exit: null, leftovers: null, bytes: 0, replay: "earlier",
+			session: { id: "11111111-2222-4333-8444-888888888888", kind: "terminal", name: "Terminal", repository, worktree: `id:${worktree}`, path: worktree, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status: null, children: [], kept: true },
+			cols: 80, rows: 24,
+			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string };
+		run.adopt([held], () => null);
+		expect(active).toEqual([id, id, held.id]);
+	});
+
 	test("a bell that comes after the session is gone is not heard", async () => {
 		const { port, datas } = fakeHost();
 		const bells: string[] = [];

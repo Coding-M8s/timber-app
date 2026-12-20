@@ -913,6 +913,15 @@ const statusReady: Promise<StatusFolder | null> = openStatusFolder({
 	return null;
 });
 
+// An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground when its shell printed or was typed into, and every 30 s (Linux; see ./typed-watch.ts).
+// No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
+// Made before the sessions, which tell it their activity; it asks them only once a check runs.
+const typedWatch = createTypedWatch({
+	sessions: () => terminals.running().filter(session => session.kind === "terminal" && session.typed === null).map(({ id, pid }) => ({ id, pid })),
+	foreground: createForegroundWatch(),
+	agents: () => terminals.knownAgents(),
+	mark: (id, typed) => terminals.markTyped(id, typed),
+});
 // What a terminal prints is private, like what a command prints: it goes to the window and is never logged.
 const terminals = createTerminalSessions({
 	host: hostClient,
@@ -962,6 +971,10 @@ const terminals = createTerminalSessions({
 		phoneAlerts.changed(withoutDoneMessage(change));
 		phoneBells.changed(change);
 	},
+	// A Terminal chip's shell that printed or was typed into has its foreground checked soon (issue 732).
+	onActive: session => {
+		if (session.kind === "terminal") typedWatch.active(session.id);
+	},
 	// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
 	onBell: session => {
 		const notice = phoneBells.rang(session, phonePairing.enabled() && phonePairing.notifyBell(), Date.now());
@@ -970,14 +983,6 @@ const terminals = createTerminalSessions({
 });
 // The requests answered from these parts alone, as the engine contract suites check them (see ./engine-core.ts).
 const core = createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences, botOverviews });
-// An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
-// No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
-const typedWatch = createTypedWatch({
-	sessions: () => terminals.running().filter(session => session.kind === "terminal" && session.typed === null).map(({ id, pid }) => ({ id, pid })),
-	foreground: createForegroundWatch(),
-	agents: () => terminals.knownAgents(),
-	mark: (id, typed) => terminals.markTyped(id, typed),
-});
 const stopTypedWatch = typedWatch.start();
 // The script the hooks run sits beside the settings, so every install of the app that shares them shares one hook.
 const statusHooks = createStatusHookFiles({
