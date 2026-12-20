@@ -1440,9 +1440,8 @@ Issue 457 gave the page Timber Light and each agent's mark.
   `agentBrand` finds, exactly as the desktop decides it (so a shell an agent
   left behind keeps its mark). An agent the registry does not know keeps the
   generic agent icon, and a shell keeps the shell icon. One-color marks are
-  in the text color. Claude's orange and Gemini's gradient are their makers'
-  own colors, not theme colors, so they are not held to the contrast
-  minimums; the agent's name and "Agent" are always beside a mark in words.
+  in the text color. Claude's orange is its maker's own color, not a theme
+  color, so it is not held to the contrast minimums; the agent's name and "Agent" are always beside a mark in words.
   The Terminal screen of issue 450 names the session and "Agent" or "Shell" in words in its header, with no mark.
 
 ## Sessions kept running while the app is closed (issue 171)

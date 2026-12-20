@@ -4,8 +4,9 @@ import { agentProgram } from "../../shared/agent-resume";
 import { agentWordsOf } from "../../shared/env-command";
 import type { Engine } from "../../shared/engine";
 import {
-	type HookDetails, type HookState, STATUS_HOOK_SCRIPT, type StatusHookRequest, type StatusHookResult, type StatusHookView,
-	hookKind, hookedAgent, planHook, reportedStates,
+	type HookDetails, type HookState, RETIRED_GEMINI_FILE, type RetiredHookRequest, type RetiredHookResult, type RetiredHookView,
+	STATUS_HOOK_SCRIPT, type StatusHookRequest, type StatusHookResult, type StatusHookView,
+	hookKind, hookedAgent, planHook, planRetiredGeminiHook, reportedStates,
 } from "../../shared/status-hooks";
 
 /** Where the mock's script is, as a main process on Linux would put it. */
@@ -27,12 +28,18 @@ export interface StatusHookControls {
 	setStatusHookFile(agent: AgentId, file: MockHookFile): void;
 	/** What the mock's file of an agent holds now. */
 	statusHookFile(agent: AgentId): MockHookFile;
+	/** Set how Gemini CLI's `settings.json` stands, for the retired hook's entries, without telling the interface. */
+	setRetiredHookFile(file: MockHookFile): void;
+	/** What the mock's Gemini CLI `settings.json` holds now. */
+	retiredHookFile(): MockHookFile;
 }
 
 /** What the mock's status hooks keep: the saved agents, and each agent's file. */
 interface StatusHookStore {
 	agents: () => readonly AgentSetting[];
 	files: Map<AgentId, MockHookFile>;
+	/** Gemini CLI's `settings.json`, for the retired hook's entries. */
+	retired: MockHookFile;
 }
 
 /** An agent's hook as inspected: what is shown, and the file's text once turned on or removed (undefined when it cannot be). */
@@ -142,6 +149,28 @@ async function change(store: StatusHookStore, request: StatusHookRequest, action
 	return answer(step.outcome, step.message);
 }
 
+const RETIRED_FILE = `~/${RETIRED_GEMINI_FILE.join("/")}`;
+
+/** The retired Gemini CLI entries in the mock's file, and the file without them, or null when there are none. */
+function inspectRetired(store: StatusHookStore): { view: RetiredHookView; removed: string | null | undefined } | null {
+	const file = store.retired;
+	const plan = planRetiredGeminiHook(file.text, SCRIPT_PATH);
+	if (plan.present.length === 0) return null;
+	const byHand = file.byHand ?? (plan.comments ? `${RETIRED_FILE} holds comments, which the app would drop if it wrote the file.` : plan.unsafe ? `${RETIRED_FILE} holds a value the app could not write back exactly.` : null);
+	return { view: { file: RETIRED_FILE, present: plan.present, byHand, token: tokenOf(file) }, removed: byHand === null ? plan.removed : undefined };
+}
+
+/** Take the retired entries out of the mock's file, as the main process does. */
+function removeRetired(store: StatusHookStore, request: RetiredHookRequest): RetiredHookResult {
+	const answer = (outcome: RetiredHookResult["outcome"], message: string): RetiredHookResult => ({ outcome, message, retired: inspectRetired(store)?.view ?? null });
+	const found = inspectRetired(store);
+	if (found === null) return answer("refused", "The app's Gemini CLI entries are not there. Nothing was written.");
+	if (found.view.token !== request.token) return answer("changed-since", `${RETIRED_FILE} changed since it was shown. Nothing was written; look at it again.`);
+	if (found.view.byHand !== null || found.removed === undefined) return answer("refused", `${found.view.byHand ?? `${RETIRED_FILE} cannot be written.`} Nothing was written.`);
+	store.retired = { ...store.retired, text: found.removed };
+	return answer("done", found.removed === null ? `The app's Gemini CLI entries were taken out, and ${RETIRED_FILE}, left empty, was deleted.` : `The app's Gemini CLI entries were taken out of ${RETIRED_FILE}.`);
+}
+
 /**
  * The status hooks of the mock engine: each agent's file kept in memory,
  * planned and changed as the main process plans and changes it
@@ -149,13 +178,17 @@ async function change(store: StatusHookStore, request: StatusHookRequest, action
  * interface: the script is never different or unreadable here, the
  * settings folder has no quote in its path, and the platform is not Windows.
  */
-export function createMockStatusHooks(agents: () => readonly AgentSetting[]): Pick<Engine, "statusHooks" | "installStatusHook" | "removeStatusHook"> & StatusHookControls {
-	const store: StatusHookStore = { agents, files: new Map() };
+export function createMockStatusHooks(agents: () => readonly AgentSetting[]): Pick<Engine, "statusHooks" | "installStatusHook" | "removeStatusHook" | "retiredStatusHook" | "removeRetiredStatusHook"> & StatusHookControls {
+	const store: StatusHookStore = { agents, files: new Map(), retired: { text: null } };
 	return {
 		statusHooks: () => statusHooks(store),
 		installStatusHook: request => change(store, request, "install"),
 		removeStatusHook: request => change(store, request, "remove"),
 		setStatusHookFile: (agent, file) => void store.files.set(agent, { ...file }),
 		statusHookFile: agent => ({ ...fileOf(store, agent) }),
+		retiredStatusHook: async () => inspectRetired(store)?.view ?? null,
+		removeRetiredStatusHook: async request => removeRetired(store, request),
+		setRetiredHookFile: file => void (store.retired = { ...file }),
+		retiredHookFile: () => ({ ...store.retired }),
 	};
 }

@@ -9,7 +9,7 @@ import type { GitOperation } from "../../shared/commit-staged";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
 import type { AgentUsage, AgentUsageKeys, UsageResetOutcome } from "../../shared/agent-usage";
-import type { StatusHookView } from "../../shared/status-hooks";
+import type { RetiredHookView, StatusHookView } from "../../shared/status-hooks";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { AppUpdateState } from "../../shared/app-update";
@@ -862,6 +862,15 @@ export interface AppState {
 	 */
 	statusHooks: readonly StatusHookView[] | null;
 	/**
+	 * The entries an earlier version added to Gemini CLI's settings file for
+	 * its status hook, which the app no longer offers (issue 1061), as the
+	 * engine last read them (`Engine.retiredStatusHook`). Null when there are
+	 * none, or until it has answered.
+	 */
+	retiredHook: RetiredHookView | null;
+	/** The person said Later to the retired hook's banner, so it stays away in this run. */
+	retiredHookLater: boolean;
+	/**
 	 * Timber's agent skill as the engine last read it (`Engine.agentSkill`).
 	 * Null until it has answered.
 	 */
@@ -1233,6 +1242,8 @@ export const initialState: AppState = {
 	usageResets: {},
 	agentUsageKeys: null,
 	statusHooks: null,
+	retiredHook: null,
+	retiredHookLater: false,
 	agentSkill: null,
 	chopOrderAim: null,
 	sidePanelOrderAim: null,

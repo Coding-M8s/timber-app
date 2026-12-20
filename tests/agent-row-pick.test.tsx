@@ -96,7 +96,7 @@ describe("the agent picked for a row", () => {
 		for (const args of [["--continue"], ["-cp"], ["mcp", "list"], ["--", "fix it"]]) expect(resumableAgent("claude-personal", args, null, "claude")).toBeNull();
 		expect(resumableAgent("codex-work", ["exec", "hi"], null, "codex")).toBeNull();
 		// An agent with no way back starts as typed whatever it is called.
-		expect(resumableAgent("my-gemini", [], null, "gemini")).toBeNull();
+		expect(resumableAgent("my-copilot", [], null, "copilot")).toBeNull();
 	});
 
 	test("gives the chip and row its mark, over the executable's name, also once it ends into a shell", () => {
@@ -131,7 +131,7 @@ describe("the Agent and Config folder fields of Settings, Agents", () => {
 		expect(rowMarkup(markup, "Codex")).toContain("Detect from command (Codex)</option>");
 		expect(rowMarkup(markup, "Team agent")).toContain("Detect from command (not recognized)</option>");
 		expect(rowMarkup(markup, "Claude Work")).toContain('<option value="claude" selected="">Claude Code</option>');
-		for (const name of ["Claude Code", "Codex", "Cursor CLI", "Gemini CLI", "Antigravity CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp", "Pi"]) expect(rowMarkup(markup, "Team agent")).toContain(`>${name}</option>`);
+		for (const name of ["Claude Code", "Codex", "Cursor CLI", "Antigravity CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Amp", "Pi"]) expect(rowMarkup(markup, "Team agent")).toContain(`>${name}</option>`);
 		expect(markup).toContain("Agent says which agent the command runs, for its mark and for going back to its conversation after a restart; Detect goes by the executable&#x27;s name.");
 		expect(markup).toContain("Config folder is where that agent keeps its conversations.");
 	});
@@ -152,9 +152,12 @@ describe("the Agent and Config folder fields of Settings, Agents", () => {
 		expect(rowMarkup(grokAndCursor, "Grok Build")).toContain('placeholder="Default: ~/.grok"');
 		expect(rowMarkup(grokAndCursor, "Cursor CLI")).toContain('Config folder <span class="mono">CURSOR_CONFIG_DIR</span>');
 		expect(rowMarkup(grokAndCursor, "Cursor CLI")).toContain('placeholder="Default: ~/.cursor"');
+		const copilot = view(agentDraftsOf([{ name: "GitHub Copilot CLI", command: "copilot" }]));
+		expect(copilot).not.toContain("Config folder <span");
+		expect(copilot).not.toContain("Not recognized");
+		// Gemini CLI is no longer an agent of the registry (issue 1061): its command is not recognized.
 		const gemini = view(agentDraftsOf([{ name: "Gemini CLI", command: "gemini" }]));
-		expect(gemini).not.toContain("Config folder <span");
-		expect(gemini).not.toContain("Not recognized");
+		expect(rowMarkup(gemini, "Gemini CLI")).toContain("Detect from command (not recognized)</option>");
 	});
 
 	test("a command that starts as typed gets the folder, and is not promised its conversation", () => {
@@ -198,8 +201,8 @@ describe("the Agent and Config folder fields of Settings, Agents", () => {
 		const picked = editAgentDraft(drafts, key, { agent: "claude", configFolder: " ~/.claude-personal " });
 		expect(agentsDraftModel(picked, []).rows[0]!.folder).toEqual({ variable: "CLAUDE_CONFIG_DIR", placeholder: "Default: ~/.claude" });
 		expect(agentsDraftModel(picked, []).agents).toEqual([personal]);
-		const switched = editAgentDraft(picked, key, { agent: "gemini" });
-		expect(agentsDraftModel(switched, []).agents).toEqual([{ name: "Claude Personal", command: "claude-personal", agent: "gemini" }]);
+		const switched = editAgentDraft(picked, key, { agent: "copilot" });
+		expect(agentsDraftModel(switched, []).agents).toEqual([{ name: "Claude Personal", command: "claude-personal", agent: "copilot" }]);
 		const detected = editAgentDraft(picked, key, { agent: "" });
 		expect(agentsDraftModel(detected, []).agents).toEqual([{ name: "Claude Personal", command: "claude-personal" }]);
 	});

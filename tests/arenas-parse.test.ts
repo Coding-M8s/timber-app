@@ -203,19 +203,22 @@ describe("arena commands", () => {
 		expect(newArenaProblem({ ...request, groups: [{ kind: "preset", preset: "stub", runs: 9 }] })).toBe("Each group runs from 1 to 8 times.");
 		expect(newArenaProblem({ ...request, base: "main\nx" })).toBe("The base is one line of text, such as main.");
 		// The shape only: which tools the Timber found runs, and which take an effort, is Timber's to say.
-		for (const tool of ["codex", "claude", "cursor", "gemini", "grok", "opencode", "copilot"]) {
+		for (const tool of ["codex", "claude", "cursor", "grok", "opencode", "copilot"]) {
 			expect(newArenaProblem({ ...request, groups: [{ kind: "tool", tool, model: "m", effort: "high", runs: 2 }] })).toBeNull();
 		}
+		// Timber still lists Gemini CLI, but the app no longer offers it (issue 1061); a saved preset of it still runs, as Timber's own.
+		expect(newArenaProblem({ ...request, groups: [{ kind: "tool", tool: "gemini", model: null, effort: null, runs: 2 }] })).toBe("Choose a coding tool Timber runs, or manual.");
+		expect(newArenaProblem({ ...request, groups: [{ kind: "preset", preset: "fast-gemini", runs: 2 }] })).toBeNull();
 		expect(newArenaProblem({ ...request, groups: [{ kind: "tool", tool: "wrapper", model: null, effort: null, runs: 2 }] })).toBe("Choose a coding tool Timber runs, or manual.");
 		expect(newArenaProblem({ ...request, groups: [{ kind: "tool", tool: "--model=x", model: null, effort: null, runs: 2 }] })).toBe("Choose a coding tool Timber runs, or manual.");
 	});
 
 	test("arena new passes a new tool and its model as for any other tool", () => {
 		const args = arenaNewArguments({ name: "demo", base: null, groups: [
-			{ kind: "tool", tool: "gemini", model: "gemini-3-pro", effort: null, runs: 1 },
+			{ kind: "tool", tool: "grok", model: "grok-5", effort: null, runs: 1 },
 			{ kind: "tool", tool: "copilot", model: null, effort: null, runs: 1 },
 		] }, "/t", "/r");
-		expect(args.slice(0, 7)).toEqual(["arena", "new", "--tool=gemini", "--model=gemini-3-pro", "--runs=1", "--tool=copilot", "--runs=1"]);
+		expect(args.slice(0, 7)).toEqual(["arena", "new", "--tool=grok", "--model=grok-5", "--runs=1", "--tool=copilot", "--runs=1"]);
 	});
 });
 
@@ -443,13 +446,12 @@ describe("readArenaModels", () => {
 describe("offeredArenaTools", () => {
 	const listed = readArenaTools(recordedArena.tools, "", 0);
 
-	test("offers the registry's agents Timber lists, in Timber's order, by their names; none it has no row for, and one that ends after its task too", () => {
+	test("offers the registry's agents Timber lists, in Timber's order, by their names; none it has no row for, such as gemini, and one that ends after its task too", () => {
 		const row = (tool: AgentId, name: string, effort: boolean, interactive = true) => ({ tool, agent: tool, name, effort, interactive });
 		expect(offeredArenaTools(listed)).toEqual([
 			row("codex", "Codex", true),
 			row("claude", "Claude Code", true),
 			row("cursor", "Cursor CLI", true),
-			row("gemini", "Gemini CLI", false),
 			row("grok", "Grok Build", false),
 			row("opencode", "OpenCode", false),
 			row("copilot", "GitHub Copilot CLI", false),

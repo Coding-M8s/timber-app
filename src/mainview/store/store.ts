@@ -4,7 +4,7 @@ import { CONFLICTS_SEND_TEXT, type PastedWords, RESOLVE_ALREADY_RUNNING, backupN
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
 import { type AgentUsage, type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
-import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
+import { type RetiredHookRequest, type RetiredHookResult, type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import { type AssigneeChoice, describeAssigned } from "../issue-assign-format";
@@ -627,6 +627,12 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	/** Turn on, or take out, an agent's status hook as last shown, and show every row as found after. Never throws. */
 	installStatusHook(request: StatusHookRequest): Promise<StatusHookResult>;
 	removeStatusHook(request: StatusHookRequest): Promise<StatusHookResult>;
+	/** Read again the entries an earlier version left in Gemini CLI's settings file (`retiredHook`). Never throws: when the engine cannot answer, what was known stays. */
+	loadRetiredHook(): Promise<void>;
+	/** Take those entries out, as last shown, and show what is found after. Never throws. */
+	removeRetiredHook(request: RetiredHookRequest): Promise<RetiredHookResult>;
+	/** Hide the retired hook's banner for this run. */
+	retiredHookLater(): void;
 	/**
 	 * Save the order and favorites of the chops panel as the `chopOrder`
 	 * preference, with any other preferences `also` names in the same save.
@@ -2727,6 +2733,24 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		if (look.show()) update({ statusHooks: result.hooks });
 		return result;
+	}
+
+	async function loadRetiredHook(): Promise<void> {
+		try {
+			update({ retiredHook: await engine.retiredStatusHook() });
+		} catch {
+			// Not heard, what was known stays.
+		}
+	}
+
+	async function removeRetiredHook(request: RetiredHookRequest): Promise<RetiredHookResult> {
+		try {
+			const result = await engine.removeRetiredStatusHook(request);
+			update({ retiredHook: result.retired });
+			return result;
+		} catch (error) {
+			return { outcome: "failed", message: `The app could not answer: ${messageOf(error)}`, retired: state.retiredHook };
+		}
 	}
 
 	const skillLooks = latestRead({ until: "shown" });
@@ -6133,6 +6157,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void locateAgents();
 			void loadAgentUsage();
 			void findTimber(() => engine.timberStatus());
+			// Entries an earlier version left for Gemini CLI, whose hook the app no longer offers: a banner offers to take them out (issue 1061).
+			void loadRetiredHook();
 			readAppVersion();
 			// Sessions outlive the window, for example when it reloads. Changes heard meanwhile are newer than this answer.
 			const settle = (listed: readonly TerminalSession[]) => {
@@ -6369,6 +6395,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		loadAgentUsageKeys,
 		setAgentUsageKey,
 		loadStatusHooks,
+		loadRetiredHook,
+		removeRetiredHook,
+		retiredHookLater() {
+			if (!state.retiredHookLater) update({ retiredHookLater: true });
+		},
 		loadAgentSkill,
 		changeAgentSkill,
 		installStatusHook: request => changeStatusHook(request, "install"),

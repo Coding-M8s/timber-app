@@ -12,7 +12,8 @@ describe("the agent registry", () => {
 		expect(idOf("claude")).toBe("claude");
 		expect(idOf("codex")).toBe("codex");
 		expect(idOf("cursor-agent")).toBe("cursor");
-		expect(idOf("gemini")).toBe("gemini");
+		// Gemini CLI is deprecated, and no longer in the table (issue 1061): it runs as a custom command, with no mark.
+		expect(idOf("gemini")).toBeNull();
 		expect(idOf("agy")).toBe("antigravity");
 		expect(idOf("grok")).toBe("grok");
 		expect(idOf("opencode")).toBe("opencode");
@@ -91,14 +92,14 @@ describe("the agent registry", () => {
 
 	test("each agent Timber runs in an arena names its Timber tool, once, and that tool starts the agent's own executable", () => {
 		expect(AGENTS.map(agent => [agent.id, agent.arenaTool])).toEqual([
-			["claude", "claude"], ["codex", "codex"], ["cursor", "cursor"], ["gemini", "gemini"], ["antigravity", "antigravity"], ["grok", "grok"], ["opencode", "opencode"], ["copilot", "copilot"], ["qwen", "qwen"], ["amp", "amp"], ["pi", "pi"],
+			["claude", "claude"], ["codex", "codex"], ["cursor", "cursor"], ["antigravity", "antigravity"], ["grok", "grok"], ["opencode", "opencode"], ["copilot", "copilot"], ["qwen", "qwen"], ["amp", "amp"], ["pi", "pi"],
 		]);
 		const tools = AGENTS.flatMap(agent => agent.arenaTool === null ? [] : [agent.arenaTool]);
 		expect(new Set(tools).size).toBe(tools.length);
 		expect(tools).not.toContain("manual");
 		expect(tools).not.toContain("wrapper");
 		// The executables Timber's own table starts (`timber __app-arena tools`), each the agent's: Cursor's is cursor-agent, never the shared `agent`.
-		const timberExecutables: Record<string, string> = { codex: "codex", claude: "claude", cursor: "cursor-agent", gemini: "gemini", grok: "grok", opencode: "opencode", copilot: "copilot", qwen: "qwen", amp: "amp", pi: "pi", antigravity: "agy" };
+		const timberExecutables: Record<string, string> = { codex: "codex", claude: "claude", cursor: "cursor-agent", grok: "grok", opencode: "opencode", copilot: "copilot", qwen: "qwen", amp: "amp", pi: "pi", antigravity: "agy" };
 		for (const agent of AGENTS) if (agent.arenaTool !== null) expect(idOf(timberExecutables[agent.arenaTool]!)).toBe(agent.id);
 	});
 
@@ -119,7 +120,6 @@ describe("the agent registry", () => {
 			["claude", "Claude Code", "Claude", "claude", ["claude"], [], true],
 			["codex", "Codex", "Codex", "codex", ["codex"], [], true],
 			["cursor", "Cursor CLI", "Cursor", "cursor-agent", ["cursor-agent"], ["agent"], false],
-			["gemini", "Gemini CLI", "Gemini", "gemini", ["gemini"], [], false],
 			["antigravity", "Antigravity CLI", "Antigravity", "agy", ["agy"], [], false],
 			["grok", "Grok Build", "Grok", "grok", ["grok"], [], false],
 			["opencode", "OpenCode", "OpenCode", "opencode", ["opencode"], [], false],
@@ -133,7 +133,7 @@ describe("the agent registry", () => {
 	test("both preset lists are its rows, and the list before anything was saved is the default ones", () => {
 		expect(AGENT_PRESETS).toEqual(AGENTS.map(agent => ({ name: agent.name, command: agent.command })));
 		expect(TIMBER_AGENT_PRESETS).toEqual(AGENTS.map(agent => ({ label: agent.label, command: agent.command, args: [] })));
-		expect(TIMBER_AGENT_PRESETS.map(preset => preset.label)).toEqual(["Claude", "Codex", "Cursor", "Gemini", "Antigravity", "Grok", "OpenCode", "Copilot", "Qwen Code", "Amp", "Pi"]);
+		expect(TIMBER_AGENT_PRESETS.map(preset => preset.label)).toEqual(["Claude", "Codex", "Cursor", "Antigravity", "Grok", "OpenCode", "Copilot", "Qwen Code", "Amp", "Pi"]);
 		expect(DEFAULT_AGENTS).toEqual([{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }]);
 	});
 
@@ -192,7 +192,9 @@ describe("the agent registry", () => {
 		expect(agentBrand(reporting("amp"))).toBe("amp");
 		expect(agentBrand(reporting("pi"))).toBe("pi");
 		// The agents that reported before keep their marks with the exact match.
-		for (const [app, id] of [["codex", "codex"], ["grok", "grok"], ["copilot", "copilot"], ["opencode", "opencode"], ["cursor", "cursor"], ["gemini", "gemini"], ["claude-code", "claude"]] as const) expect(agentBrand(reporting(app))).toBe(id);
+		for (const [app, id] of [["codex", "codex"], ["grok", "grok"], ["copilot", "copilot"], ["opencode", "opencode"], ["cursor", "cursor"], ["claude-code", "claude"]] as const) expect(agentBrand(reporting(app))).toBe(id);
+		// Gemini CLI reported as `gemini` through its hook; it is no longer in the table, so a session that says so has no mark.
+		expect(agentBrand(reporting("gemini"))).toBeNull();
 		expect(agentBrand(reporting("claude-code"))).toBe("claude");
 		for (const app of ["pine", "ampere", "pipx", "ampx", "qwenx", "claudette"]) expect(agentBrand(reporting(app))).toBeNull();
 	});
@@ -205,10 +207,9 @@ describe("the agent registry", () => {
 		expect(agentById("amp").signIn).toEqual({ status: null, login: null });
 	});
 
-	test("Antigravity CLI is its own row, apart from Gemini CLI: its mark in one color, a sign-in check, an arena tool, and nothing else known yet", () => {
+	test("Antigravity CLI is its own row: its mark in one color, a sign-in check, an arena tool, and nothing else known yet", () => {
 		const antigravity = agentById("antigravity");
 		expect(agentByExecutable("/home/me/.local/bin/agy")).toBe(antigravity);
-		expect(agentByExecutable("gemini")).not.toBe(antigravity);
 		expect(antigravity.mark.fill).toBe("currentColor");
 		expect(antigravity.mark.source).toContain("https://antigravity.google/press/");
 		expect(antigravity.mark.source).toMatch(/taken on 2026-12-10\.$/);
@@ -238,6 +239,6 @@ describe("the agent registry", () => {
 		for (const word of ["-p", "--restricted", "--strict-mcp-config", "--no-session-persistence"]) expect(claude).toContain(word);
 		for (const tool of ["Bash", "Edit", "Write", "WebFetch"]) expect(claude.join(" ")).not.toContain(tool);
 		// Codex's shell reads any file, Slack's tokens included, and Cursor's runs commands in ask mode: neither answers.
-		for (const id of ["codex", "cursor", "grok", "pi", "gemini", "opencode", "copilot", "qwen", "amp", "antigravity"] as const) expect(agentById(id).answer).toBeNull();
+		for (const id of ["codex", "cursor", "grok", "pi", "opencode", "copilot", "qwen", "amp", "antigravity"] as const) expect(agentById(id).answer).toBeNull();
 	});
 });

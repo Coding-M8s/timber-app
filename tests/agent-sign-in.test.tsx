@@ -24,7 +24,7 @@ import { until, windows } from "./support/runtime";
 const CLAUDE: AgentSetting = { name: "Claude Code", command: "claude" };
 const CODEX: AgentSetting = { name: "Codex", command: "codex" };
 const CURSOR: AgentSetting = { name: "Cursor CLI", command: "cursor-agent" };
-const GEMINI: AgentSetting = { name: "Gemini CLI", command: "gemini" };
+const COPILOT: AgentSetting = { name: "GitHub Copilot CLI", command: "copilot" };
 const WORK: AgentSetting = { name: "Claude work", command: "claude-work", agent: "claude" };
 const UNREADABLE: SignInState = { state: "not-known", reason: "unreadable" };
 
@@ -134,11 +134,11 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 	test("each found agent the registry knows is asked, in the order saved, and only its state is answered", async () => {
 		const OTHER: AgentSetting = { name: "Aider", command: "aider" };
 		const MISSING: AgentSetting = { name: "Grok Build", command: "grok" };
-		const s = sample("each", { claude: `${RECORD}\n${SIGNED_IN}`, codex: `${RECORD}\necho 'Not logged in' >&2\nexit 1`, gemini: RECORD, aider: RECORD }, [CODEX, OTHER, GEMINI, MISSING, CLAUDE, CURSOR]);
+		const s = sample("each", { claude: `${RECORD}\n${SIGNED_IN}`, codex: `${RECORD}\necho 'Not logged in' >&2\nexit 1`, copilot: RECORD, aider: RECORD, gemini: RECORD }, [CODEX, OTHER, COPILOT, { name: "Gemini CLI", command: "gemini" }, MISSING, CLAUDE, CURSOR]);
 		const answers = await s.reader.read();
 		expect(answers).toEqual([
 			{ setting: CODEX, agent: "codex", shown: "codex login status", signIn: { state: "signed-out" }, login: "codex login" },
-			{ setting: GEMINI, agent: "gemini", shown: null, signIn: { state: "not-known", reason: "no-command" }, login: null },
+			{ setting: COPILOT, agent: "copilot", shown: null, signIn: { state: "not-known", reason: "no-command" }, login: null },
 			{ setting: CLAUDE, agent: "claude", shown: "claude auth status --json", signIn: { state: "signed-in" }, login: "claude auth login" },
 		]);
 		// What a command printed never leaves.
@@ -146,6 +146,8 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 		expect(JSON.stringify(answers)).not.toContain("Secret Org");
 		expect(s.read("claude", "args")).toBe("auth\nstatus\n--json\n");
 		expect(s.read("codex", "args")).toBe("login\nstatus\n");
+		expect(s.ran("copilot")).toBe(false);
+		// Gemini CLI is no longer an agent of the registry (issue 1061): a custom command, never asked.
 		expect(s.ran("gemini")).toBe(false);
 		expect(s.ran("aider")).toBe(false);
 	});
@@ -259,7 +261,7 @@ describe("the Sign-in line in Settings, Agents", () => {
 		expect(unknown({ state: "not-known", reason: "unreadable" })).toBe("Not known. codex login status gave an answer the app does not know.");
 		expect(unknown({ state: "not-known", reason: "not-started" })).toBe("Not known. codex login status could not be started.");
 		expect(unknown({ state: "not-known", reason: "key-set", variable: "CURSOR_API_KEY" })).toBe("Not known. codex login status says signed out, but CURSOR_API_KEY is set.");
-		expect(line(GEMINI, said(GEMINI, { state: "not-known", reason: "no-command" }, null, "gemini"))!.text).toBe("Not known. The app knows no command of Gemini CLI that says.");
+		expect(line(COPILOT, said(COPILOT, { state: "not-known", reason: "no-command" }, null, "copilot"))!.text).toBe("Not known. The app knows no command of GitHub Copilot CLI that says.");
 		expect(line(WORK, said(WORK, { state: "not-known", reason: "not-asked" }, "claude-work auth status --json", "claude"))!.text).toBe("Not known. The app does not ask claude-work, as it is not named claude.");
 	});
 
@@ -336,7 +338,7 @@ describe("when the store asks", () => {
 		await store.savePreferences({ sidebarSide: "right" });
 		await settle();
 		expect(engine.signInRequests()).toBe(0);
-		await store.savePreferences({ agents: [CODEX, WORK, GEMINI] });
+		await store.savePreferences({ agents: [CODEX, WORK, COPILOT] });
 		await settle();
 		expect(engine.signInRequests()).toBe(1);
 		expect(store.getState().agentSignIns?.map(answer => answer.signIn)).toEqual([{ state: "signed-out" }, { state: "not-known", reason: "not-asked" }, { state: "not-known", reason: "no-command" }]);

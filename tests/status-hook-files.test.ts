@@ -25,6 +25,14 @@ const SHARED = {
 	other: { kept: ["as", "is"] },
 };
 
+/** Every file in a folder, with its bytes, to check that reading changed nothing. */
+const snapshotOf = (folder: string): Record<string, string> => Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true })
+	.filter(entry => entry.isFile() || entry.isSymbolicLink())
+	.map(entry => {
+		const path = join(entry.parentPath, entry.name);
+		return [path, entry.isSymbolicLink() ? "link" : `${statSync(path).mode}:${readFileSync(path, "utf8")}`];
+	}));
+
 describe.skipIf(!posix)("status hooks in a temporary home folder", () => {
 	let home: string;
 	let settings: string;
@@ -50,13 +58,7 @@ describe.skipIf(!posix)("status hooks in a temporary home folder", () => {
 	const hooks = () => createStatusHookFiles({ home, scriptPath: script, savedPrograms: async () => rows });
 	const cursorOf = (views: StatusHookView[]) => views.find(view => view.agent === "cursor")!.hook!;
 	const own = (event: string) => ({ command: `'${script}' cursor ${event}`, timeout: 5 });
-	/** Every file in the home folder, with its bytes, to check that reading changed nothing. */
-	const snapshot = (folder = home): Record<string, string> => Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true })
-		.filter(entry => entry.isFile() || entry.isSymbolicLink())
-		.map(entry => {
-			const path = join(entry.parentPath, entry.name);
-			return [path, entry.isSymbolicLink() ? "link" : `${statSync(path).mode}:${readFileSync(path, "utf8")}`];
-		}));
+	const snapshot = (folder = home) => snapshotOf(folder);
 
 	test("each saved row says how its agent reports; reading writes nothing", async () => {
 		writeFileSync(file, JSON.stringify(SHARED));
@@ -290,11 +292,12 @@ describe.skipIf(!posix)("status hooks in a temporary home folder", () => {
 	});
 });
 
-describe.skipIf(!posix)("Gemini CLI's status hook in a temporary home folder", () => {
+describe.skipIf(!posix)("the entries an earlier version left in Gemini CLI's settings, in a temporary home folder (issue 1061)", () => {
 	let home: string;
 	let script: string;
 	let file: string;
-	const rows = [{ name: "Gemini CLI", agent: "gemini" as const }, { name: "Cursor CLI", agent: "cursor" as const }];
+	// A saved row of Gemini CLI is now a custom command, with no agent: the entries are found whatever the rows run.
+	const rows = [{ name: "Gemini CLI", agent: null }, { name: "Cursor CLI", agent: "cursor" as const }];
 
 	/** Settings as a person keeps them, with another tool's hooks and Gemini's own hook settings. The commands are made up. */
 	const SETTINGS = {
@@ -306,104 +309,128 @@ describe.skipIf(!posix)("Gemini CLI's status hook in a temporary home folder", (
 		},
 		mcpServers: { tool: { command: "other-tool", args: ["serve"] } },
 	};
+	/** A definition as an earlier version of the app wrote it. */
+	const own = (event: string, matcher?: string) => ({
+		...(matcher === undefined ? {} : { matcher }),
+		hooks: [{ type: "command", name: "timber-app-status", command: `'${script}' gemini ${event} 2>/dev/null || true`, timeout: 5000 }],
+	});
+	const withOwn = () => ({
+		...SETTINGS,
+		hooks: {
+			...SETTINGS.hooks,
+			SessionStart: [own("SessionStart")], BeforeAgent: [...SETTINGS.hooks.BeforeAgent, own("BeforeAgent")], Notification: [own("Notification", "ToolPermission")],
+			AfterTool: [own("AfterTool")], AfterAgent: [...SETTINGS.hooks.AfterAgent, own("AfterAgent")],
+		},
+	});
 
 	beforeEach(() => {
 		home = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-gemini-hooks-")));
 		mkdirSync(join(home, ".config", "timber-app"), { recursive: true });
 		script = join(home, ".config", "timber-app", "status-hook");
+		writeFileSync(script, STATUS_HOOK_SCRIPT, { mode: 0o755 });
 		file = join(home, ".gemini", "settings.json");
+		mkdirSync(join(home, ".gemini"));
 	});
 	afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-	const hooks = () => createStatusHookFiles({ home, scriptPath: script, savedPrograms: async () => rows });
-	const geminiOf = (views: StatusHookView[]) => views.find(view => view.agent === "gemini")!.hook!;
+	const hooks = (platform: NodeJS.Platform = "linux") => createStatusHookFiles({ home, scriptPath: script, savedPrograms: async () => rows, platform });
 
-	test("each row says how its agent reports; Gemini CLI's file is ~/.gemini/settings.json, and reading writes nothing", async () => {
+	test("no row of Gemini CLI offers a hook now, and reading writes nothing", async () => {
+		writeFileSync(file, JSON.stringify(withOwn(), null, 2));
+		const before = snapshotOf(home);
 		const views = await hooks().list();
-		expect(views.map(view => [view.name, view.source, view.reports])).toEqual([
-			["Gemini CLI", "hook", ["working", "blocked", "done"]],
-			["Cursor CLI", "hook", ["working", "done"]],
-		]);
-		expect(geminiOf(views)).toMatchObject({ agentName: "Gemini CLI", file: "~/.gemini/settings.json", exists: false, state: { kind: "off" }, byHand: null, checked: "Gemini CLI 0.70.0's source, read on 2026-11-22, not run" });
-		expect(existsSync(join(home, ".gemini"))).toBe(false);
+		expect(views.map(view => [view.name, view.agent, view.source, view.hook])).toEqual([["Gemini CLI", null, "none", null], ["Cursor CLI", "cursor", "hook", expect.anything()]]);
+		const retired = await hooks().retired();
+		expect(retired).toMatchObject({ file: "~/.gemini/settings.json", byHand: null });
+		expect(retired!.present).toHaveLength(5);
+		// The rest of the file, which can hold secrets, is never in the answer.
+		expect(JSON.stringify(retired)).not.toContain("other-tool");
+		expect(JSON.stringify(retired)).not.toContain("oauth-personal");
+		expect(snapshotOf(home)).toEqual(before);
 	});
 
-	test("turning on a new file makes the folder, the file, and the script; removing deletes the file it made", async () => {
-		const files = hooks();
-		const off = geminiOf(await files.list());
-		const result = await files.install({ agent: "gemini", token: off.token });
-		expect(result).toMatchObject({ outcome: "done", message: "The Gemini CLI status hook is on, in ~/.gemini/settings.json." });
-		expect(readFileSync(file, "utf8")).toBe(off.entries);
-		expect(Object.keys(JSON.parse(readFileSync(file, "utf8")).hooks)).toEqual(["SessionStart", "BeforeAgent", "Notification", "AfterTool", "AfterAgent"]);
-		expect(readFileSync(script, "utf8")).toBe(STATUS_HOOK_SCRIPT);
-		const on = geminiOf(result.hooks);
-		expect(on.state).toEqual({ kind: "on" });
-		expect(await files.remove({ agent: "gemini", token: on.token })).toMatchObject({ outcome: "done", message: "The Gemini CLI status hook is off, and ~/.gemini/settings.json, left empty, was deleted." });
-		expect(existsSync(file)).toBe(false);
-		expect(existsSync(script)).toBe(true);
-	});
-
-	test("in shared settings, only the app's entries come and go; every other key parses the same, and the mode stays", async () => {
-		mkdirSync(join(home, ".gemini"));
-		writeFileSync(file, JSON.stringify(SETTINGS, null, 2), { mode: 0o600 });
+	test("Remove takes out only the app's entries, once: every other key parses the same, the mode stays, and the script stays", async () => {
+		writeFileSync(file, JSON.stringify(withOwn(), null, 2), { mode: 0o600 });
 		chmodSync(file, 0o600);
 		const files = hooks();
-		const result = await files.install({ agent: "gemini", token: geminiOf(await files.list()).token });
-		expect(result.outcome).toBe("done");
-		const on = JSON.parse(readFileSync(file, "utf8"));
-		expect(on.security).toEqual(SETTINGS.security);
-		expect(on.mcpServers).toEqual(SETTINGS.mcpServers);
-		expect(on.hooks.disabled).toEqual(SETTINGS.hooks.disabled);
-		expect(on.hooks.BeforeAgent.slice(0, 1)).toEqual(SETTINGS.hooks.BeforeAgent);
-		expect(on.hooks.AfterAgent.slice(0, 1)).toEqual(SETTINGS.hooks.AfterAgent);
-		expect(on.hooks.Notification).toEqual([{ matcher: "ToolPermission", hooks: [{ type: "command", name: "timber-app-status", command: `'${script}' gemini Notification 2>/dev/null || true`, timeout: 5000 }] }]);
-		expect(statSync(file).mode & 0o777).toBe(0o600);
-		const removed = await files.remove({ agent: "gemini", token: geminiOf(result.hooks).token });
-		expect(removed).toMatchObject({ outcome: "done", message: "The Gemini CLI status hook is off. The app's entries were taken out of ~/.gemini/settings.json." });
+		const shown = (await files.retired())!;
+		const result = await files.removeRetired({ token: shown.token });
+		expect(result).toEqual({ outcome: "done", message: "The app's Gemini CLI entries were taken out of ~/.gemini/settings.json.", retired: null });
 		expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(SETTINGS);
 		expect(statSync(file).mode & 0o777).toBe(0o600);
 		expect(readdirSync(join(home, ".gemini"))).toEqual(["settings.json"]);
-		// Cursor's file was never touched.
-		expect(existsSync(join(home, ".cursor"))).toBe(false);
+		// Cursor's hook runs the same script.
+		expect(readFileSync(script, "utf8")).toBe(STATUS_HOOK_SCRIPT);
+		// Once: nothing is left to offer, and a second Remove writes nothing.
+		const after = readFileSync(file, "utf8");
+		expect(await files.retired()).toBeNull();
+		expect(await files.removeRetired({ token: shown.token })).toMatchObject({ outcome: "refused", retired: null });
+		expect(readFileSync(file, "utf8")).toBe(after);
 	});
 
-	test("the entries as written append the event in a session, and stay silent with exit 0 once the script is gone", async () => {
+	test("a file that held only the app's entries is deleted; its folder stays", async () => {
+		writeFileSync(file, JSON.stringify({ hooks: { SessionStart: [own("SessionStart")], AfterAgent: [own("AfterAgent")] } }));
 		const files = hooks();
-		await files.install({ agent: "gemini", token: geminiOf(await files.list()).token });
-		const settings = JSON.parse(readFileSync(file, "utf8")) as { hooks: Record<string, { hooks: { command: string }[] }[]> };
-		const status = join(home, "status");
-		writeFileSync(status, "");
-		for (const event of ["SessionStart", "BeforeAgent", "Notification", "AfterTool", "AfterAgent"]) {
-			// Gemini CLI 0.70.0 runs a command with `bash -c` and its input on stdin.
-			const ran = Bun.spawnSync(["bash", "-c", settings.hooks[event]![0]!.hooks[0]!.command], { stdin: Buffer.from('{"hook_event_name":"x"}'), env: { PATH: process.env.PATH, TIMBER_APP_STATUS: status } });
-			expect(ran.exitCode).toBe(0);
-			expect(ran.stdout.length + ran.stderr.length).toBe(0);
-		}
-		expect(readFileSync(status, "utf8")).toBe("agent=gemini:event=SessionStart\nagent=gemini:event=BeforeAgent\nagent=gemini:event=Notification\nagent=gemini:event=AfterTool\nagent=gemini:event=AfterAgent\n");
-		rmSync(script);
-		const gone = Bun.spawnSync(["bash", "-c", settings.hooks.BeforeAgent![0]!.hooks[0]!.command], { env: { PATH: process.env.PATH, TIMBER_APP_STATUS: status } });
-		expect(gone.exitCode).toBe(0);
-		expect(gone.stdout.length + gone.stderr.length).toBe(0);
+		const result = await files.removeRetired({ token: (await files.retired())!.token });
+		expect(result).toMatchObject({ outcome: "done", message: "The app's Gemini CLI entries were taken out, and ~/.gemini/settings.json, left empty, was deleted." });
+		expect(existsSync(file)).toBe(false);
+		expect(existsSync(join(home, ".gemini"))).toBe(true);
 	});
 
-	test("settings with no hooks, as most are, parse the same after on and off", async () => {
-		mkdirSync(join(home, ".gemini"));
-		writeFileSync(file, JSON.stringify({ ui: { theme: "Default" }, general: { vimMode: true } }));
+	test("Antigravity CLI's files under ~/.gemini/antigravity-cli are never read into the answer or changed", async () => {
+		const antigravity = join(home, ".gemini", "antigravity-cli");
+		mkdirSync(join(antigravity, "conversations"), { recursive: true });
+		writeFileSync(join(antigravity, "settings.json"), JSON.stringify({ hooks: { AfterAgent: [own("AfterAgent")] } }));
+		writeFileSync(join(antigravity, "conversations", "one.json"), "{\"secret\":\"kept\"}");
+		writeFileSync(file, JSON.stringify(withOwn()));
+		const before = snapshotOf(antigravity);
 		const files = hooks();
-		const result = await files.install({ agent: "gemini", token: geminiOf(await files.list()).token });
-		expect((await files.remove({ agent: "gemini", token: geminiOf(result.hooks).token })).outcome).toBe("done");
-		expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ui: { theme: "Default" }, general: { vimMode: true } });
+		const shown = (await files.retired())!;
+		expect(JSON.stringify(shown)).not.toContain("antigravity");
+		expect((await files.removeRetired({ token: shown.token })).outcome).toBe("done");
+		expect(snapshotOf(antigravity)).toEqual(before);
 	});
 
-	test("settings with comments are never written: the entries are added by hand", async () => {
-		mkdirSync(join(home, ".gemini"));
-		const text = `{\n  // mine\n  "ui": { "theme": "Default" }\n}\n`;
+	test("with no file, or none of the app's entries, nothing is offered", async () => {
+		expect(await hooks().retired()).toBeNull();
+		writeFileSync(file, JSON.stringify(SETTINGS));
+		expect(await hooks().retired()).toBeNull();
+		expect(await hooks().removeRetired({ token: "missing" })).toMatchObject({ outcome: "refused", retired: null });
+		expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(SETTINGS);
+	});
+
+	test("a file that changed after it was shown is not written", async () => {
+		writeFileSync(file, JSON.stringify(withOwn()));
+		const files = hooks();
+		const shown = (await files.retired())!;
+		writeFileSync(file, JSON.stringify({ ...withOwn(), added: true }));
+		expect(await files.removeRetired({ token: shown.token })).toMatchObject({ outcome: "changed-since", message: "~/.gemini/settings.json changed since it was shown. Nothing was written; look at it again." });
+		expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...withOwn(), added: true });
+	});
+
+	test("settings with comments, or a link, are never written: the entries are shown to take out by hand", async () => {
+		const text = `{\n  // mine\n  "hooks": ${JSON.stringify({ AfterAgent: [own("AfterAgent")] })}\n}\n`;
 		writeFileSync(file, text);
 		const files = hooks();
-		const shown = geminiOf(await files.list());
-		expect(shown).toMatchObject({ state: { kind: "off" }, byHand: "~/.gemini/settings.json holds comments, which the app would drop if it wrote the file." });
-		const result = await files.install({ agent: "gemini", token: shown.token });
-		expect(result).toMatchObject({ outcome: "done", message: "The script is in place at ~/.config/timber-app/status-hook. Add the entries to ~/.gemini/settings.json by hand." });
+		const shown = (await files.retired())!;
+		expect(shown).toMatchObject({ byHand: "~/.gemini/settings.json holds comments, which the app would drop if it wrote the file." });
+		expect(shown.present).toHaveLength(1);
+		expect((await files.removeRetired({ token: shown.token })).outcome).toBe("refused");
 		expect(readFileSync(file, "utf8")).toBe(text);
+
+		const elsewhere = join(home, "dotfiles-settings.json");
+		writeFileSync(elsewhere, JSON.stringify(withOwn()));
+		rmSync(file);
+		symlinkSync(elsewhere, file);
+		const linked = (await files.retired())!;
+		expect(linked.byHand).toContain("is a link to");
+		expect((await files.removeRetired({ token: linked.token })).outcome).toBe("refused");
+		expect(JSON.parse(readFileSync(elsewhere, "utf8"))).toEqual(withOwn());
+	});
+
+	test("on Windows nothing is offered or written", async () => {
+		writeFileSync(file, JSON.stringify(withOwn()));
+		expect(await hooks("win32").retired()).toBeNull();
+		expect((await hooks("win32").removeRetired({ token: "x" })).outcome).toBe("refused");
 	});
 });

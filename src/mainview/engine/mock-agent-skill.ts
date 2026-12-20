@@ -12,7 +12,7 @@ const MOCK_CLAUDE_FOLDER = `${MOCK_HOME}/.claude`;
 /** The targets as Timber 0.5.0 reports them for a Linux home folder with Claude Code. */
 function homeTargets(): Omit<AgentSkillTarget, "state">[] {
 	return [
-		{ id: "shared", agents: ["codex", "copilot", "gemini", "grok", "amp", "opencode", "qwen", "pi"], path: `${MOCK_HOME}/.agents/skills/timber/SKILL.md`, detected: true },
+		{ id: "shared", agents: ["codex", "copilot", "grok", "amp", "opencode", "qwen", "pi"], path: `${MOCK_HOME}/.agents/skills/timber/SKILL.md`, detected: true },
 		{ id: "claude", agents: ["claude"], path: `${MOCK_CLAUDE_FOLDER}/skills/timber/SKILL.md`, detected: true },
 	];
 }

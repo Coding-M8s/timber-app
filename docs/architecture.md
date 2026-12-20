@@ -5971,8 +5971,10 @@ run from `src/bun/arenas.ts`.
   on screen and `terminalProblem` keeps only the last reason. The session's agent,
   and so its chip's mark, is the one its program is by name
   (`agentByExecutable`), as for any agent that was not picked in Settings:
-  Timber starts `gemini`, `grok`, `opencode`, `copilot`, and Cursor's
-  `cursor-agent`, never the shared `agent`.
+  Timber starts `grok`, `opencode`, `copilot`, and Cursor's
+  `cursor-agent`, never the shared `agent`. A `gemini` run, which Timber
+  still lists but the app does not offer (issue 1061), has no agent: the
+  chip shows letters.
 - **The dashboard** (issue 782). `state.main` names what the main pane
   shows in place of the selected worktree: null for the worktree, `{ kind:
   "board", repository }`, or `{ kind: "arena", repository, arena }`, set by
@@ -7776,8 +7778,8 @@ write a file. One run each, on Linux, with what the agent itself reported:
 | Cursor CLI | 2026.11.22-e9042b2 on 2026-11-24 | Its tools, denied by `.cursor/cli.json` in the folder: reading, running, and fetching were refused. Ask mode alone read the file. MCP servers may connect |
 | Grok Build | 1.0.92 on 2026-11-24 | `todo_write` and MCP. `--tools ""` means every tool and read the file. It keeps each run under `~/.grok/sessions` |
 
-Gemini CLI, OpenCode, and GitHub Copilot CLI have no `generate`: they were not
-installed, and what their documentation says about it was not run.
+OpenCode and GitHub Copilot CLI have no `generate`: they were not installed,
+and what their documentation says about it was not run.
 
 ### The commit graph
 
@@ -11044,7 +11046,7 @@ one whose setup Timber left to the app (a workflow name in place of null for
 
 Every agent the app knows by name is one row of one table, `AGENTS` in
 `src/shared/agent-registry.ts`: pure data, read by the main process and the
-interface alike. Its rows are Claude Code, Codex, Cursor CLI, Gemini CLI,
+interface alike. Its rows are Claude Code, Codex, Cursor CLI,
 Antigravity CLI, Grok Build, OpenCode, GitHub Copilot CLI, Qwen Code, Amp,
 and Pi. An agent that is not in it still runs from Settings, as typed, fresh
 after a restart, with letters for its mark. Each row has:
@@ -11152,7 +11154,7 @@ after a restart, with letters for its mark. Each row has:
   has `silentUntilInput`: Amp probes but reports nothing, not even `idle`,
   until its first input, so until it has reported once a prompt waits for
   its bracketed paste, as for an agent that never probed.
-  Cursor CLI and Gemini CLI report through a status hook (`hook`: its file
+  Cursor CLI reports through a status hook (`hook`: its file
   in the home folder, its format, the events, the state each gives and any
   matcher, the timeout in seconds, and the version checked); see
   [status hooks](#status-hooks). OpenCode's row is a `hook` too, for
@@ -11218,10 +11220,10 @@ The app reads none of an agent's files and holds no login.
 Claude Code, Codex, and Cursor CLI were checked on Linux on 2026-11-25,
 signed in and in an empty home folder. Codex
 also exits 1 for a `config.toml` it cannot read, so its exit code alone says
-nothing. Gemini CLI, Grok Build, and GitHub Copilot CLI have no status
+nothing. Grok Build and GitHub Copilot CLI have no status
 command that is known of. OpenCode 1.19.6 has `opencode auth list`, but from
 its source it prints a drawn list with no `--format`; it was not run. All
-four are not known.
+three are not known.
 
 Qwen Code 0.28.4, Amp 0.0.1795809628-g8ae72c, and Pi 1.7.0 are not known
 either, checked on Linux on 2026-11-27. Qwen Code's `qwen auth` is listed as
@@ -11298,8 +11300,8 @@ scope.
 | OpenCode | `opencode auth login` | 2.4.1 |
 
 Each was checked with its `--help` on Linux on 2026-12-20 and is
-`signIn.login` in the registry. Gemini CLI has none: Antigravity CLI takes
-its place. GitHub Copilot CLI signs in inside its own prompt, but it was not
+`signIn.login` in the registry. Gemini CLI is no longer in the registry
+(issue 1061): Antigravity CLI takes its place. GitHub Copilot CLI signs in inside its own prompt, but it was not
 installed where this was checked. Amp's docs give `amp login`, but it was
 not run. Qwen Code and Pi were not checked. All of these
 have `signIn.login` null, so they get no Sign in.
@@ -11615,9 +11617,9 @@ one can be read.
   it starts with a Cursor key saved, has no Cursor row by default, and
   reads `no-key` once the key is removed. OpenCode starts without a key, so
   an OpenCode row reads `no-key` until one is saved, then OpenCode Go's
-  5-hour, Weekly, and Monthly windows. Its Antigravity has Gemini's
-  windows and a "Claude and GPT models" group, one window of which has no
-  reset time. Its Codex has two resets; using
+  5-hour, Weekly, and Monthly windows. Its Antigravity has the
+  "Gemini Models" windows and a "Claude and GPT models" group, one window
+  of which has no reset time. Its Codex has two resets; using
   one empties the plan's windows, and a repeated attempt key answers
   `already-redeemed`.
 - **Codex's resets.** Codex grants free resets of its limits, each one
@@ -11674,7 +11676,6 @@ Verified on Linux, against each installed version:
 | Codex CLI 0.170.0, 0.171.0 | 2026-11-20 | `codex <args>`; no flag sets or prints the id | `codex resume <uuid> <args>` | `codex resume --help`: "Usage: codex resume [OPTIONS] [SESSION_ID] [PROMPT]", with the same options as `codex --help` |
 | Grok Build 1.0.92 | 2026-11-22 | `grok --session-id <uuid> <args>`, with a UUID the app makes | `grok --resume <uuid> <args>` | `grok --help`: "`-s, --session-id <SESSION_ID>` Use a specific session UUID for a new conversation"; "`-r, --resume [<SESSION_ID_OR_TITLE>]` Resume a session by ID or title". Its README calls `--session-id` headless only, but the interactive screen honors it: run, it made that session and went back to it |
 | Cursor CLI 2026.11.19-f005e9d, 2026.11.22-e9042b2 | 2026-11-22 | `cursor-agent <args>`; no documented flag sets the id | `cursor-agent --resume <chat id> <args>` | `cursor-agent --help`: "`--resume [chatId]` Select a session to resume"; run, both `--resume <id>` and `--resume=<id>` went back to a chat |
-| Gemini CLI | not verified | `gemini <args>` | starts fresh | not installed on the machine it was checked on, so not run. Its 0.70.0 package shows `--session-id <uuid>` and `--resume <uuid>`, for a later change |
 | OpenCode | not verified | `opencode <args>` | starts fresh | its ways back were not checked; 1.19.6 and 2.4.1 were run for their status only (issue 353) |
 | GitHub Copilot CLI | not verified | `copilot <args>` | starts fresh | only the editor's `copilot` stub was installed; 1.0.116 was run for its status only (issue 354), and its ways back were not checked |
 | Qwen Code 0.28.4 | 2026-11-27 | `qwen --session-id <uuid> <args>`, with a UUID the app makes | `qwen --resume <uuid> <args>` | `qwen --help`: "`--session-id` Specify a session ID for this run."; "`-r, --resume` Resume a specific session by its ID. Use without an ID to show session picker." |
@@ -12139,8 +12140,7 @@ answered; Codex CLI 0.169.0 without a probe, from its prompt on (`idle`,
 with a short `working` and `idle` as it starts, then `working` and `done`
 for a turn; nothing before its first screen is passed, and `blocked` was
 not seen); Grok Build 1.0.92 once the probe is answered, by default
-(its `program_status = "auto"`; issue 355, below). Cursor CLI does not. Gemini CLI 0.70.0
-does not either: its package holds no `]7501` (read, not run; issue 351).
+(its `program_status = "auto"`; issue 355, below). Cursor CLI does not.
 OpenCode 1.19.6's source holds none either, so it gets a status hook (issue
 353, below). OpenCode 2.4.1 reports itself once the probe is answered (run on
 2026-11-25): `idle`, `working`, and `blocked` with `kind=permission`, as
@@ -12457,14 +12457,13 @@ What the agent prints on screen is still never read, parsed, or answered.
   `src/mainview/components/StatusGlyph.tsx`, issue 554). The row's lines wrap, so nothing in it
   reaches past the sidebar at its narrowest width. The agents of the
   [agent registry](#the-agent-registry), known by an agent session's
-  `program` or executable (`claude`, `codex`, `cursor-agent`, `gemini`,
+  `program` or executable (`claude`, `codex`, `cursor-agent`,
   `grok`, `opencode`, `copilot`, `qwen`, `amp`, `pi`, with `.exe` cut on
   Windows, and `agent` when it leads to Cursor's file) or by a reported `app`
   (the agent's, or that with a `-` and more after it, such as `claude-code`;
   `agentBrand` in `src/shared/session-status.ts`),
   show their makers' official marks instead of letters (`AgentIcon.tsx`,
-  drawing each row's `mark`): Claude's spark in its own orange, Gemini's
-  spark in its gradient, and the others (OpenAI's mark, Cursor's cube,
+  drawing each row's `mark`): Claude's spark in its own orange, and the others (OpenAI's mark, Cursor's cube,
   Antigravity's mark, Grok's mark, OpenCode's mark, GitHub's Copilot mark, Qwen Code's mark,
   Amp's wordmark, Pi's mark) in the text color. On its chip, the same mark in a quiet
   outline takes the place of the agent star, and the same shape, with the decoded
@@ -12683,39 +12682,8 @@ Off for every agent until the person turns it on.
   `stop`, so it stays working; a turn that fails in another way was not
   tried. Its hooks run with no terminal; one that prints nothing, leaves
   its input unread, or names a missing command lets the turn go on.
-  Gemini CLI, from the source and docs of its 0.70.0 npm package, read on
-  2026-11-22 on Linux x64 and **not run**: Gemini CLI is not installed on
-  the machine it was built on (issue 351). Its entries go in
-  `~/.gemini/settings.json`. `SessionStart` gives idle, `BeforeAgent`
-  working, `Notification` needs you (its only kind in 0.70.0 is
-  `ToolPermission`, sent as Gemini CLI asks to run a tool; the matcher is
-  written but 0.70.0 does not apply it to this event), `AfterTool` working
-  again once an approved tool ran (`BeforeTool` runs before the person is
-  asked, so it cannot), and `AfterAgent` done, once per prompt after the
-  last reply. Codex, Grok Build, GitHub Copilot CLI, Qwen Code, Amp, and Pi
+  Codex, Grok Build, GitHub Copilot CLI, Qwen Code, Amp, and Pi
   report themselves and get no hook (Grok Build's is under [agent status](#agent-status)).
-- **Gemini CLI's hook that is On but reports nothing** (as read in 0.70.0):
-  - *A folder Gemini CLI does not trust.* With folder trust on, as by
-    default, Gemini CLI runs no hooks from its settings in a folder it does
-    not trust, user settings included. Each new worktree is a new folder,
-    so a session there shows only running or exited until the person
-    trusts the folder (or a folder above it) in Gemini CLI. The Turn on
-    dialog says so (the registry's `caveat`).
-  - *Hooks turned off in Gemini CLI:* `hooksConfig.enabled` false, or
-    `timber-app-status`, the name of the app's entries, in
-    `hooksConfig.disabled`, which turns off all five.
-  - *`GEMINI_CLI_HOME`* moves the settings file to
-    `$GEMINI_CLI_HOME/.gemini/settings.json`. The app reads and writes only
-    `~/.gemini/settings.json`: Gemini CLI has no Config folder field yet, so
-    a session that sets the variable runs without the hook. This departs
-    from the decision record's hook per config folder.
-  - *Strict environment cleaning,* when `GITHUB_SHA` is set or `SURFACE` is
-    `Github`, drops `TIMBER_APP_STATUS` from the hook's environment.
-  - *States that stay.* Esc during a turn, or at the question, ends it with
-    no `AfterAgent`, so the row stays Working or Needs you until the next
-    prompt; a tool the person declines while the turn goes on keeps Needs
-    you until `AfterAgent`; and Needs you stays while an approved tool runs,
-    until `AfterTool`. Claude Code reports these itself.
 - **OpenCode** (issue 353). Built from the source of OpenCode 1.19.6
   (github.com/anomalyco/opencode, tag `v1.19.6`, released 2026-11-17) on
   2026-11-22, and run with 1.19.6 on 2026-11-25 (see
@@ -12780,33 +12748,22 @@ Off for every agent until the person turns it on.
   the hook. Uninstalling the app leaves the entries in the agent's file:
   take them out first with Remove in Settings, Agents. Forgetting the
   settings on uninstall removes the script; the entries left then name a
-  missing command, which Cursor CLI takes as a hook that failed. Gemini CLI
-  0.70.0 would take what a failed hook prints as a refusal, so a missing
-  script would stop every prompt: its entries end in `2>/dev/null || true`,
-  and print nothing and exit 0 whatever the script does.
+  missing command, which Cursor CLI takes as a hook that failed.
 - **Platforms.** Built and checked on Linux only. On Windows no status line
   shows for a hooked agent and nothing is written, since the script is `sh`
   and the agents' files there are not confirmed. macOS is not tried.
   OpenCode's plugin was also run in OpenCode 1.19.6.
 - **The entries.** One per event, added after the entries already there.
   Cursor CLI: `{ "command": "'<script>' cursor <event>", "timeout": 5 }`.
-  Gemini CLI: `{ "matcher": "ToolPermission", "hooks": [{ "type":
-  "command", "name": "timber-app-status", "command": "'<script>' gemini
-  <Event> 2>/dev/null || true", "timeout": 5000 }] }`, the matcher only for
-  `Notification` and the timeout in milliseconds, as Gemini CLI counts it.
   The app's entries are known by a command that starts with the script's
   quoted path and a space, and nothing else records what it installed.
   OpenCode's plugin is a file, not entries (below).
-- **What a file reads as** (`planCursorHooks`, `planGeminiSettings`): Off (none of the app's
+- **What a file reads as** (`planCursorHooks`): Off (none of the app's
   entries), On (each exactly as written), Changed (an entry not as written,
   one missing, one in another event, or a script that is not the app's), or
   Broken (not JSON, not an object, `version` not 1, `hooks` or an event not
-  the shape the agent reads, unreadable, or the script missing). In Gemini
-  CLI's file the keys `enabled`, `disabled`, and `notifications` inside
-  `hooks` are its own settings, not events, and stay as they are; Remove
-  takes the app's command out of a definition that also holds another
-  tool's, and keeps that one. A `hooks` left empty goes with the
-  app's entries. Changed and
+  the shape the agent reads, unreadable, or the script missing). A
+  `hooks` left empty goes with the app's entries. Changed and
   Broken are shown, never rewritten; Remove takes the app's entries out of a
   Changed file, and out of a Broken one whose entries are there (as when
   only the script is missing). A file holding a number past what
@@ -12837,7 +12794,8 @@ Off for every agent until the person turns it on.
   folders below `XDG_CONFIG_HOME` are checked for links instead.
 - **Reading** (`Engine.statusHooks`). When Settings, Agents opens, after a
   save of the agents, and when a session of a hooked agent starts; never in
-  the background. Nothing is written.
+  the background. Nothing is written. The retired Gemini CLI entries are
+  read apart, by `Engine.retiredStatusHook` (below).
 - **Sessions** (`src/bun/status-files.ts`, `src/bun/terminals.ts`). One
   private folder per run (mode 0700, in `XDG_RUNTIME_DIR` or the temporary
   folder), beside the handoff folder. Each session gets a file there named by
@@ -12859,6 +12817,54 @@ Off for every agent until the person turns it on.
   registry (Grok Build may run Cursor's hooks), or reported through its own
   stream since it started or since the last new prompt or full reset.
   Records from a hook end as those from the stream do.
+- **The retired Gemini CLI hook (issue 1061).** Gemini CLI is deprecated, so
+  the registry has no row for it and the app no longer writes its hook: no
+  `gemini-settings` format, no `planGeminiSettings`. Earlier versions added
+  entries to `~/.gemini/settings.json`, and a one-time cleanup offers to
+  take them out. Leftover entries are harmless meanwhile: they end
+  `2>/dev/null || true`, the script only appends a line, and a `gemini` line
+  maps to no state.
+  - *Finding them.* `StatusHookFiles.retired()` (`src/bun/status-hook-files.ts`)
+    reads the file whatever the saved rows run, as the entries do not depend
+    on a row. The pure `planRetiredGeminiHook` (`src/shared/status-hooks.ts`)
+    reads the text: the app's entries are those whose command starts with the
+    quoted path of the app's status-hook script, a space, and `gemini `, so
+    an entry of the app's for another agent in that file is never taken for
+    one. A build with another script path leaves its own entries unfound.
+    The answer is a `RetiredHookView` (the file, the entries, and, when the
+    app cannot write it, why), or null when there are none. Not on Windows.
+    Antigravity CLI's files under `~/.gemini/antigravity-cli` are never read
+    or changed.
+  - *The requests.* `Engine.retiredStatusHook()` answers that view, or null.
+    `Engine.removeRetiredStatusHook({ token })` takes the entries out
+    (`StatusHookFiles.removeRetired()`) and answers a `RetiredHookResult`: the
+    outcome, a message, and the entries left, or null. The mock engine
+    answers both.
+  - *Removing.* Only the app's definitions go; a definition that also holds
+    another command keeps that command, and a `hooks` left empty goes. The
+    safety is that of the other status hook writes: the token is the hash of
+    the bytes the window showed, checked against the file read again; a file
+    that is a link, sits under a linked folder, holds comments, or holds a
+    value it could not write back (a number past what JavaScript holds
+    exactly, or a `__proto__` key) is never written, and its entries are
+    shown to take out by hand; the write is to a temporary file beside it,
+    renamed over it, with the mode kept; a file left with nothing in it is
+    deleted. The status-hook script stays, since Cursor's hook runs it.
+  - *The banner.* At start the store asks `retiredStatusHook()`
+    (`loadRetiredHook`), and a removal sets what is left. While it holds entries, `RetiredHookBanner`
+    shows across the top of the window, beside the update banners, with
+    Remove… and Later (words in `src/mainview/retired-hook-format.ts`; see
+    docs/design.md, "App updates" and the entry that follows). Remove…
+    opens a dialog that shows the file and exactly the entries that go
+    before anything is written. Later hides the banner for this run only.
+    Nothing is stored, so the banner comes back at the next start until the
+    entries are gone, which is what makes the cleanup once.
+  - *Kept sessions.* Kept sessions adopted after an upgrade drop agent ids
+    the registry no longer has (`withKnownAgents` in `src/bun/kept-agents.ts`),
+    so a Gemini CLI session kept through the upgrade runs on with no agent
+    and no mark. A saved row or session whose command is `gemini` is a
+    custom command, with letters for its mark, and a saved row's `agent:
+    "gemini"` is dropped on read.
 
 ### Timber in sessions and the agent skill (issue 687)
 

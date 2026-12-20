@@ -6,6 +6,12 @@ docs/architecture.md); #352 looked for a Needs you event for Cursor CLI and
 found none; the other agents follow in their own tickets (see [the work](#the-work)). Where the
 build settled something this page left open, it says so below.
 
+Gemini CLI was dropped in issue 1061, because it is deprecated: the app has
+no row, hook, or entries for it any more, and a one-time cleanup offers to
+remove the entries an earlier version added (see "The retired Gemini CLI
+hook" under "Status hooks" in docs/architecture.md). What this page records
+about Gemini CLI is history, marked as retired where it appears.
+
 ## The problem
 
 An agent's state (working, needs you, done) reaches the sidebar, the chips,
@@ -31,7 +37,7 @@ Spiked on 2026-11-22 (see [the spike](#the-spike)):
 | Codex CLI 0.169.0 | yes, without a probe: idle, working, done | no |
 | Grok Build 1.0.92 | yes, once the terminal answers its probe, which it sends unless the environment names another terminal (#355) | no |
 | Cursor CLI 2026.11.22 | no: none sent in a turn, and no `]7501` in its files | yes |
-| Gemini CLI 0.70.0 | no: no `]7501` in its package (read, not run, #351) | yes |
+| Gemini CLI 0.70.0 (retired, #1061) | no: no `]7501` in its package (read, not run, #351) | yes, until it was dropped |
 | OpenCode 1.19.6 | no OSC 7501 in its source; the plugin run in it (#353) | yes, a plugin |
 | OpenCode 2.4.1 | yes, once the terminal answers its probe: idle, working, needs you; idle, not done, ends a turn (run in #353) | no |
 | GitHub Copilot CLI 1.0.116 | yes, without a probe: idle, working, needs you, done, error (run in #354) | no |
@@ -48,8 +54,9 @@ does not send its probe where one is named, as when the app was started from
 tmux or GNOME Terminal, and took those variables out of the app's sessions
 (see "Agent status" in docs/architecture.md).
 
-So hooks are for Cursor for certain, and for Gemini CLI and OpenCode 1 (their
-sources hold no OSC 7501; #351, #353). For Codex, Grok Build, and Copilot
+So hooks are for Cursor for certain, and for OpenCode 1 (its source holds no
+OSC 7501; #353). Gemini CLI's source held none either (#351), and it had a
+hook until issue 1061 retired it. For Codex, Grok Build, and Copilot
 no hook is installed: #354 found that Copilot CLI reports itself, from
 1.0.106 on by its changelog.
 
@@ -164,7 +171,7 @@ show "needs a look" for it, with no config written at all.
   (`configFolder`, such as `CLAUDE_CONFIG_DIR` for Claude Code) gets its
   own. Today the Config folder field shows only for an agent with a
   `resume.conversations` folder variable (Claude Code, Codex, Cursor CLI's
-  `CURSOR_CONFIG_DIR`, Grok Build's `GROK_HOME`). Gemini, OpenCode, and
+  `CURSOR_CONFIG_DIR`, Grok Build's `GROK_HOME`). OpenCode and
   Copilot have no `resume`, so the registry needs a config folder variable
   of its own, apart from `resume`. Whether that variable also moves each
   agent's hook file (for Cursor, whether `CURSOR_CONFIG_DIR` moves
@@ -187,8 +194,11 @@ a repository or worktree:
 | Agent | File (to confirm in its ticket) | How |
 | --- | --- | --- |
 | Cursor CLI | `~/.cursor/hooks.json` | entries added to a shared file |
-| Gemini CLI | `~/.gemini/settings.json` | entries added to a shared file |
 | OpenCode | `~/.config/opencode/plugins/timber-app-status.js` (under `XDG_CONFIG_HOME` when set), confirmed from source in #353 | a plugin file of the app's own |
+
+Gemini CLI (retired in #1061) had entries in `~/.gemini/settings.json`, added
+to a shared file; the app no longer writes them, and only offers to take out
+those an earlier version added.
 
 The script the entries run lives in the app's own data folder, so the entry
 in the agent's file stays one line.
@@ -307,7 +317,8 @@ the agent asks the person.
   would alert for every command that runs without asking. Not tried: an
   edit that waits for approval (edits ran without asking) and an MCP
   tool's approval (no MCP server was set up).
-- **Gemini CLI 0.70.0**, read from its package source, not run (#351):
+- **Gemini CLI 0.70.0** (retired in #1061; kept as history), read from its
+  package source, not run (#351):
   `SessionStart` idle, `BeforeAgent` working, `Notification`
   (`ToolPermission`) needs you, `AfterTool` working again once an approved
   tool ran, and `AfterAgent` done. A failed hook's output is taken as a
@@ -397,8 +408,8 @@ docs/verification.md. In short:
   a scratch repository ran `sessionStart`, `beforeSubmitPrompt`, and `stop`;
   each hook had the session's environment but no terminal. Writing to the
   terminal's path from the environment reached the stream.
-- **Gemini CLI:** not installed on this machine; #351 read 0.70.0's npm
-  package instead (see above).
+- **Gemini CLI** (retired in #1061): not installed on this machine; #351
+  read 0.70.0's npm package instead (see above).
 - **OpenCode, GitHub Copilot CLI:** not installed on this
   machine (the `copilot` on its `PATH` is VS Code's shim), so not spiked
   then. #354 ran Copilot CLI 1.0.116 from its npm package in a sandbox.
@@ -438,7 +449,8 @@ docs/verification.md. In short:
   itself, so it needs no hook; the app reads its end-of-turn `idle` as
   done.
 - #351 Gemini CLI: spike first, then a hook only if it does not report
-  natively.
+  natively. Built, then retired in #1061: Gemini CLI is deprecated, so its
+  hook was dropped and a one-time cleanup removes its entries.
 - #354 Copilot CLI: no hook. Its spike found that it reports through OSC
   7501, and its registry row says so.
 - #352 Cursor CLI: found no event for Needs you and recorded how `stop`

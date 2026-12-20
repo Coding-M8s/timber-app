@@ -44,7 +44,7 @@ describe("the mock arenas' create", () => {
 	test("a create is refused for a bad name, an unknown tool, an effort the tool takes none of, and a name taken", () => {
 		expect(newArenaRefusal(empty, "Bad Name", "Bad Name", [tool("codex")], sampleArenaTools)).toContain("Invalid arena name: Bad Name.");
 		expect(newArenaRefusal(empty, "a", "a", [tool("nope")], sampleArenaTools)).toStartWith("No matching agent tool. Choices: codex, claude");
-		expect(newArenaRefusal(empty, "a", "a", [tool("gemini", 1, "high")], sampleArenaTools)).toEndWith("effort is not supported in arena; use its native default.");
+		expect(newArenaRefusal(empty, "a", "a", [tool("grok", 1, "high")], sampleArenaTools)).toEndWith("effort is not supported in arena; use its native default.");
 		expect(newArenaRefusal(empty, "a", "a", [tool("pi", 1, "high")], sampleArenaTools)).toBe("Pi effort is not supported in arena; use its native default.");
 		expect(newArenaRefusal({ state: "listed", arenas: [readArena([])] }, "a", "a", [tool("codex")], sampleArenaTools)).toBe("Arena already exists; inspect its retained state or choose another name.");
 		expect(newArenaRefusal(empty, "a", "a", [tool("codex", 1, "high"), tool("manual")], sampleArenaTools)).toBeNull();
@@ -65,7 +65,7 @@ describe("the mock arenas' create", () => {
 	});
 
 	test("an older Timber runs only codex, claude, and cursor", () => {
-		expect(newArenaRefusal(empty, "a", "a", [tool("gemini")], { state: "older" })).toBe("No matching agent tool. Choices: codex, claude, cursor, manual.");
+		expect(newArenaRefusal(empty, "a", "a", [tool("grok")], { state: "older" })).toBe("No matching agent tool. Choices: codex, claude, cursor, manual.");
 		expect(newArenaRefusal({ state: "unsupported" }, "a", "a", [tool("codex")], { state: "older" })).toBeNull();
 	});
 

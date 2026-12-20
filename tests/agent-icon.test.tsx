@@ -31,15 +31,6 @@ describe("an agent's mark", () => {
 		expect(opencode.match(/fill-opacity="0.2"/g)).toHaveLength(1);
 	});
 
-	test("Gemini's spark is filled with its gradient, under an id of each drawing's own", () => {
-		const markup = renderToStaticMarkup(<><AgentIcon brand="gemini" /><AgentIcon brand="gemini" /></>);
-		const ids = [...markup.matchAll(/<radialGradient id="([^"]+)"/g)].map(match => match[1]!);
-		expect(ids).toHaveLength(2);
-		expect(new Set(ids).size).toBe(2);
-		for (const id of ids) expect(markup).toContain(`fill="url(#${id})"`);
-		expect(markup).toContain('stop-color="#9168C0"');
-		expect(markup).toContain('gradientUnits="userSpaceOnUse"');
-	});
 });
 
 describe("the phone's session icon", () => {

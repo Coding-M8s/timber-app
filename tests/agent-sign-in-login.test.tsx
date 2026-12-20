@@ -34,8 +34,7 @@ describe("each agent's own login (issue 348)", () => {
 			antigravity: "agy login",
 			grok: "grok login",
 			opencode: "opencode auth login",
-			// Gemini CLI gave way to Antigravity; Copilot, Qwen Code, Pi, and Amp were not run.
-			gemini: null,
+			// Copilot, Qwen Code, Pi, and Amp were not run.
 			copilot: null,
 			qwen: null,
 			pi: null,
@@ -93,7 +92,7 @@ describe("a request to sign in", () => {
 		expect(refused(null)).toMatchObject({ outcome: "not-configured" });
 		expect(refused({ executable: "codex", agent: codex, own: true }, "codex login --device-auth")).toEqual({ outcome: "not-configured", message: "The login of Codex changed after it was shown. Nothing was started." });
 		expect(refused({ executable: "codex-work", agent: codex, own: false }, "codex-work login")).toEqual({ outcome: "not-configured", message: "The app does not run codex-work to sign in, as it is not named codex. Nothing was started." });
-		expect(refused({ executable: "gemini", agent: agentById("gemini"), own: true }, "gemini")).toEqual({ outcome: "not-configured", message: "The app knows no login command of Gemini CLI. Nothing was started." });
+		expect(refused({ executable: "copilot", agent: agentById("copilot"), own: true }, "copilot")).toEqual({ outcome: "not-configured", message: "The app knows no login command of GitHub Copilot CLI. Nothing was started." });
 	});
 });
 

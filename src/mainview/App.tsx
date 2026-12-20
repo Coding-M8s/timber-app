@@ -15,6 +15,7 @@ import { QuitDialog } from "./components/QuitDialog";
 import { Sidebar } from "./components/Sidebar";
 import { SidebarResizer } from "./components/SidebarResizer";
 import { TimberNotice } from "./components/TimberNotice";
+import { RetiredHookBanner } from "./components/RetiredHookBanner";
 import { TimberUpdateBanner } from "./components/TimberUpdateBanner";
 import { AppUpdateBanner } from "./components/AppUpdate";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -127,6 +128,7 @@ function readyBody() {
 		<>
 			<AppUpdateBanner />
 			<TimberUpdateBanner />
+			<RetiredHookBanner />
 			<ReadyBody />
 		</>
 	);

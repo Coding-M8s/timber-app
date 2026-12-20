@@ -12,7 +12,7 @@ import { REAL_TIMBER_TIMEOUT_MS, realTimber } from "./support/timber";
 const RECORDED_STATUS = JSON.stringify({
 	schemaVersion: 1, timberVersion: "0.5.0", scope: "global", root: "/home/you",
 	targets: [
-		{ id: "shared", agents: ["codex", "copilot", "gemini", "grok", "amp", "opencode", "qwen", "pi"], path: "/home/you/.agents/skills/timber/SKILL.md", detected: true, state: "missing", installed: false, current: false },
+		{ id: "shared", agents: ["codex", "copilot", "grok", "amp", "opencode", "qwen", "pi"], path: "/home/you/.agents/skills/timber/SKILL.md", detected: true, state: "missing", installed: false, current: false },
 		{ id: "claude", agents: ["claude"], path: "/home/you/.claude/skills/timber/SKILL.md", detected: false, state: "missing", installed: false, current: false },
 	],
 });
@@ -25,7 +25,7 @@ describe("reading what timber skills status --json says", () => {
 			value: {
 				timberVersion: "0.5.0",
 				targets: [
-					{ id: "shared", agents: ["codex", "copilot", "gemini", "grok", "amp", "opencode", "qwen", "pi"], path: "/home/you/.agents/skills/timber/SKILL.md", detected: true, state: "missing" },
+					{ id: "shared", agents: ["codex", "copilot", "grok", "amp", "opencode", "qwen", "pi"], path: "/home/you/.agents/skills/timber/SKILL.md", detected: true, state: "missing" },
 					{ id: "claude", agents: ["claude"], path: "/home/you/.claude/skills/timber/SKILL.md", detected: false, state: "missing" },
 				],
 				configFolders: [],

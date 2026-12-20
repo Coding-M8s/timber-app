@@ -87,8 +87,8 @@ interface Pair {
  * Every color pair the phone page draws, screen by screen. Not checked: the
  * 1px `line` and `lineRaised` dividers and field edges, which are
  * decoration (`line` is also the fill behind the pressed + on a repository
- * header, which is listed), and the two agent marks in their makers' own colors (Claude's
- * orange, Gemini's gradient), which are not theme colors; the agent's name
+ * header, which is listed), and the agent mark in its maker's own color (Claude's
+ * orange), which is not a theme color; the agent's name
  * and "Agent" are always beside a mark in words.
  */
 const PAIRS: readonly Pair[] = [

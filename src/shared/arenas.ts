@@ -62,7 +62,7 @@ export interface ArenaBase {
 export interface ArenaAttempt {
 	/** The exact label for launch and pick, such as `codex-1`. */
 	label: string;
-	/** A native tool such as `codex` or `gemini`, `wrapper`, or `manual`, as Timber names it. */
+	/** A native tool such as `codex` or `claude`, `wrapper`, or `manual`, as Timber names it. */
 	tool: string;
 	preset: string;
 	/** Null when the tool's default was used. */
@@ -469,7 +469,7 @@ export const ARENA_TOOLS_COMMAND = `timber ${ARENA_TOOLS_ARGUMENTS.join(" ")}`;
 
 /** One native tool as `timber __app-arena tools` lists it, with only what the app reads. */
 export interface ArenaToolEntry {
-	/** The value for `--tool`, such as `gemini`. */
+	/** The value for `--tool`, such as `codex`. */
 	tool: string;
 	/** Whether Timber can ask this tool for an effort level. */
 	effort: boolean;

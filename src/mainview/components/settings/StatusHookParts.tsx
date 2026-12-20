@@ -1,8 +1,8 @@
-import { type RefObject, useEffect, useId, useRef } from "react";
+import { type RefObject, useId } from "react";
 import { createPortal } from "react-dom";
 import type { HookDetails, StatusHookView } from "../../../shared/status-hooks";
 import { type HookAction, describeHookDialog, describeStatusLine } from "../../status-hook-format";
-import { useDialogDismiss } from "../dialog-dismiss";
+import { useDialogDismiss, useModalOnShow } from "../dialog-dismiss";
 
 /** The status line under a saved agent's row in Settings, Agents, with its buttons. Nothing for an agent that shows none. */
 export function StatusHookLine({ view, rowLabel, idOf, lineId, onOpen }: {
@@ -52,18 +52,9 @@ export function StatusHookDialog({ hook, reports, action, running, problem, onCl
 	onCopy: (text: string) => void;
 	onSwitch: (action: HookAction) => void;
 }) {
-	const dialog = useRef<HTMLDialogElement>(null);
-	const cancel = useRef<HTMLButtonElement>(null);
+	const { dialog, cancel } = useModalOnShow(action);
 	const titleId = useId();
 	const model = describeHookDialog(hook, reports, action);
-
-	useEffect(() => {
-		const element = dialog.current;
-		if (element && !element.open) element.showModal();
-		// The button that changes nothing has the keyboard first, as in every dialog that removes something.
-		cancel.current?.focus();
-		return () => element?.close();
-	}, [action]);
 
 	const dismiss = useDialogDismiss(() => {
 		// Escape and a click outside close this dialog only, never Settings under it, and never while it runs.

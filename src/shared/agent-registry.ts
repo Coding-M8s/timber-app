@@ -158,20 +158,13 @@ export interface AgentMarkPath {
 	opacity?: number;
 }
 
-/** A radial gradient a mark is filled with, as its maker drew it, in the view box's units. */
-export interface AgentMarkGradient {
-	/** SVG's `gradientTransform` of a gradient centered at 0,0 with radius 1. */
-	transform: string;
-	stops: readonly { offset: number; color: string }[];
-}
-
 /** An agent's official mark, as path data only. */
 export interface AgentMark {
 	viewBox: string;
 	/** Its shapes, drawn in order, all in the one fill. */
 	paths: readonly AgentMarkPath[];
-	/** A color, `currentColor` for the theme's text color, or the maker's gradient. */
-	fill: string | AgentMarkGradient;
+	/** A color, or `currentColor` for the theme's text color. */
+	fill: string;
 	/** Where the mark was taken from, and when. */
 	source: string;
 }
@@ -270,9 +263,9 @@ export type ReportedState = "idle" | "working" | "blocked" | "done";
  * A status hook (see docs/decision-agent-status-hooks.md and
  * src/shared/status-hooks.ts), in one of two forms:
  *
- * - `cursor-hooks` and `gemini-settings`: entries the app adds to an
- *   agent's own settings file, each running the app's `status-hook` script
- *   with the agent's id and an event.
+ * - `cursor-hooks`: entries the app adds to an agent's own settings
+ *   file, each running the app's `status-hook` script with the agent's id
+ *   and an event.
  * - `opencode-plugin`: a plugin file of the app's own in the agent's
  *   plugins folder, written and deleted whole, which appends the same line
  *   itself.
@@ -294,14 +287,14 @@ interface HookBase {
 	caveat?: string;
 }
 
-/** Entries in an agent's shared settings file, each running the app's script: Cursor's `hooks.json`, Gemini's `settings.json`. */
+/** Entries in an agent's shared settings file, each running the app's script: Cursor's `hooks.json`. */
 export interface EntriesHook extends HookBase {
 	/** The file's layout, which needs code of its own to read and write. */
-	format: "cursor-hooks" | "gemini-settings";
+	format: "cursor-hooks";
 	/**
 	 * Each event the entries are added for, and the state it reports, in the
 	 * order they are added; with `matcher`, the agent's own filter for the
-	 * entry, written as it is (Gemini CLI's `matcher`).
+	 * entry, written as it is.
 	 */
 	events: readonly { event: string; state: ReportedState; matcher?: string }[];
 	/** The timeout for each entry, in seconds. A format whose agent counts in milliseconds converts it. */
@@ -591,66 +584,7 @@ const ROWS = [
 		},
 	},
 	{
-		id: "gemini",
-		name: "Gemini CLI",
-		label: "Gemini",
-		executables: ["gemini"],
-		sharedExecutables: [],
-		default: false,
-		command: "gemini",
-		arenaTool: "gemini",
-		arenaModelExample: null,
-		arenaOwnPlan: false,
-		mark: {
-			viewBox: "0 0 28 28",
-			paths: [
-				{ d: "M14 28C14 26.0633 13.6267 24.2433 12.88 22.54C12.1567 20.8367 11.165 19.355 9.905 18.095C8.645 16.835 7.16333 15.8433 5.46 15.12C3.75667 14.3733 1.93667 14 0 14C1.93667 14 3.75667 13.6383 5.46 12.915C7.16333 12.1683 8.645 11.165 9.905 9.905C11.165 8.645 12.1567 7.16333 12.88 5.46C13.6267 3.75667 14 1.93667 14 0C14 1.93667 14.3617 3.75667 15.085 5.46C15.8317 7.16333 16.835 8.645 18.095 9.905C19.355 11.165 20.8367 12.1683 22.54 12.915C24.2433 13.6383 26.0633 14 28 14C26.0633 14 24.2433 14.3733 22.54 15.12C20.8367 15.8433 19.355 16.835 18.095 18.095C16.835 19.355 15.8317 20.8367 15.085 22.54C14.3617 24.2433 14 26.0633 14 28Z" },
-			],
-			// Gemini's spark in its own gradient, part of its mark, as Claude's orange is (see docs/design.md, Look).
-			fill: {
-				transform: "translate(2.77876 11.3795) rotate(18.6832) scale(29.8025 238.737)",
-				stops: [{ offset: 0.0671246, color: "#9168C0" }, { offset: 0.342551, color: "#5684D1" }, { offset: 0.672076, color: "#1BA1E3" }],
-			},
-			// A trademark of its maker, shown only to say which agent a session runs.
-			source: "Gemini's spark, as gemini.google.com serves it, from https://www.gstatic.com/lamda/images/gemini_sparkle_v002_d4735304ff6292a690345.svg, taken on 2026-11-22. Google publishes no Gemini CLI brand kit there.",
-		},
-		resume: null,
-		signIn: { status: null, login: null },
-		generate: null,
-		/*
-		 * Gemini CLI writes no OSC 7501: no `]7501` in its 0.70.0 package.
-		 * Not run: its hooks were read from that package's source and docs on
-		 * 2026-11-22 (see docs/architecture.md, "Status hooks"). It reads them
-		 * from `~/.gemini/settings.json` (`GEMINI_CLI_HOME` moves it, which the
-		 * app does not follow), and only in a folder it trusts. `BeforeTool`
-		 * runs before the person is asked, so `AfterTool` is what brings an
-		 * approved turn back to working. `Notification` runs as it asks, and
-		 * takes no matcher in 0.70.0; `ToolPermission` is its only kind.
-		 */
-		usage: null,
-		answer: null,
-		status: {
-			source: "hook",
-			app: "gemini",
-			hook: {
-				format: "gemini-settings",
-				file: [".gemini", "settings.json"],
-				events: [
-					{ event: "SessionStart", state: "idle" },
-					{ event: "BeforeAgent", state: "working" },
-					{ event: "Notification", state: "blocked", matcher: "ToolPermission" },
-					{ event: "AfterTool", state: "working" },
-					{ event: "AfterAgent", state: "done" },
-				],
-				timeout: 5,
-				checked: "Gemini CLI 0.70.0's source, read on 2026-11-22, not run",
-				run: false,
-				caveat: "Gemini CLI runs hooks only in a folder it trusts, so a session in a new worktree reports nothing until you trust that folder, or one above it, in Gemini CLI.",
-			},
-		},
-	},
-	{
-		// Its own product and plan, apart from Gemini CLI, though it keeps its files in `~/.gemini/antigravity-cli`.
+		// Its own product and plan, though it keeps its files in `~/.gemini/antigravity-cli`.
 		id: "antigravity",
 		name: "Antigravity CLI",
 		label: "Antigravity",
@@ -1113,4 +1047,9 @@ export function agentByExecutable(executable: string, realPath?: string | null):
 /** The agent with this id. */
 export function agentById(id: AgentId): AgentDefinition & { id: AgentId } {
 	return AGENTS.find(agent => agent.id === id)!;
+}
+
+/** Whether a word is the id of an agent in the table, as one read from a file or another process may not be. */
+export function isAgentId(id: unknown): id is AgentId {
+	return AGENTS.some(agent => agent.id === id);
 }
