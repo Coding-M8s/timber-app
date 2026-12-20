@@ -4,15 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFileChanges } from "../src/bun/file-changes";
 import { createGitWrites } from "../src/bun/git-writes";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import type { ReadChanges } from "../src/phone/commit-plan";
 import { type ConflictSheet, finishSheet, finishState, resolveSheet, runConflict } from "../src/phone/conflict-plan";
 import type { ConflictSide, FinishAction } from "../src/shared/conflicts";
 import type { Repository } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod } from "../src/shared/phone/methods";
-import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
-import { noSyncSources, noTerminals } from "./support/phone";
+import { phoneTable } from "./support/engine-parts";
 import { windows } from "./support/runtime";
 import { git } from "./support/timber";
 
@@ -74,16 +72,9 @@ describe.skipIf(windows)("the phone resolves merge conflicts", () => {
 		const findRepository = async (path: string) => (path === primary ? listed : null);
 		const told: string[] = [];
 		const writes = createGitWrites({ findRepository, turns: createRepositoryTurns(), onWritten: path => told.push(path), environment: ISOLATED });
-		const handlers = phoneHandlers({
-			listRepositories: async () => [listed],
-			listTerminals: () => [],
-			listSidebarTags: async () => emptySidebarTags(),
-			listTags: async () => [...DEFAULT_TAGS],
-			includes: async path => path === primary,
-			loadRepository: async () => listed,
+		const handlers = phoneTable({
+			shown: { list: async () => [listed], reload: async () => listed },
 			fileChanges: createFileChanges({ findRepository, writes }),
-			terminals: noTerminals,
-			...noSyncSources,
 		});
 		const send = async (method: PhoneEngineMethod, request: unknown): Promise<never> => {
 			const checked = PHONE_METHODS[method].params(request);

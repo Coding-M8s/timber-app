@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
@@ -15,7 +14,7 @@ import { createWorktreeCommands } from "../src/bun/worktree-commands";
 import { serializeSettings } from "../src/shared/settings";
 import { DEFAULT_TAGS } from "../src/shared/worktree-tags";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { noFileChanges, noSyncSources, noTerminals } from "./support/phone";
+import { quietTable } from "./support/phone-page";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
 
 /*
@@ -64,20 +63,17 @@ beforeAll(async () => {
 		environment,
 		temporaryRoot: scratch,
 	});
-	const handlers = phoneHandlers({
-		listRepositories: () => repositories.list(),
-		listTerminals: async () => [],
-		listSidebarTags: async () => createSidebarTags(holder, {}).list(),
-		listTags: async () => [...DEFAULT_TAGS],
-		includes: path => repositories.includes(path),
-		// As src/bun/index.ts: a listing read before the change is not reused.
-		loadRepository: path => {
-			listings.forget(path);
-			return repositories.reload(path);
+	const handlers = quietTable({
+		shown: {
+			list: () => repositories.list(),
+			// As src/bun/index.ts: a listing read before the change is not reused.
+			reload: path => {
+				listings.forget(path);
+				return repositories.reload(path);
+			},
 		},
-		fileChanges: noFileChanges,
-		terminals: noTerminals,
-		...noSyncSources,
+		repositories: { includes: path => repositories.includes(path) },
+		reads: { listTags: async () => [...DEFAULT_TAGS] },
 		worktrees,
 		sidebarTags: createSidebarTags(holder, {}),
 	});

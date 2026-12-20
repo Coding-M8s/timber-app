@@ -9,13 +9,15 @@ import { sessionPart } from "../projections";
  * `renameTerminal`, and `closeTerminal`. Only the records, never what a
  * session prints: the mock acts out a shell (see
  * docs/decisions/0002-terminal-session-lifecycle.md). Putting a session to
- * sleep is not a request of `EngineCore` yet, so a workflow's agent is only
+ * sleep is not a request of the engine core yet, so a workflow's agent is only
  * started here; its sleep is checked in tests/session-layout.test.ts and
- * tests/mock-terminals.test.ts.
+ * tests/mock-terminals.test.ts. With `listens`, for the main process's engine,
+ * a session's changes are checked to reach the saved sessions and the phones'
+ * alerts (`HeardTerminalChanges`, issue 1036).
  */
-export function terminalSuite(engineName: string, factory: EngineFactory, { skip = false }: { skip?: boolean } = {}): void {
+export function terminalSuite(engineName: string, factory: EngineFactory, { skip = false, listens = false }: { skip?: boolean; listens?: boolean } = {}): void {
 	describe.skipIf(skip)(`${engineName}: terminals`, () => {
-		const { scene, engine, readOnly } = onScene(factory);
+		const { scene, engine, readOnly, heard } = onScene(factory);
 
 		const request = (worktree: string, repository = scene().primary): OpenTerminalRequest => ({ repository, worktree, cols: 80, rows: 24 });
 		const ids = async () => (await engine().listTerminals()).map(session => session.id);
@@ -42,6 +44,20 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			// The main process hangs up and kills later; the mock forgets at once.
 			expect(await until(async () => (await ids()).length === 0)).toBe(true);
 			expect(await engine().readTerminal(id)).toBeNull();
+		});
+
+		// The main process's glue, in the core since issue 1036: one change goes to the window, the saved sessions, and the alerts of both sides.
+		test.if(listens)("a session's changes reach the save of the sessions and the phones' alerts", async () => {
+			const listeners = heard();
+			if (listeners === undefined) throw new Error("This engine tells no listeners.");
+			const saves = listeners.layoutSaves;
+			const opened = await engine().openTerminal(request(scene().linked));
+			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+			const { id } = opened.session;
+			expect(await until(async () => listeners.phoneAlerts.some(change => change.id === id && change.session !== null))).toBe(true);
+			expect(listeners.layoutSaves).toBeGreaterThan(saves);
+			await closeAndWait(id);
+			expect(await until(async () => listeners.phoneAlerts.some(change => change.id === id && change.session === null))).toBe(true);
 		});
 
 		test("a worktree of a repository not in the list is not-listed, and nothing starts", async () => {

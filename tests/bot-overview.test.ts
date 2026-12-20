@@ -284,6 +284,7 @@ describe("a bot's switch", () => {
 	function setup(list: BotList) {
 		const calls: string[] = [];
 		const bot = createBotSwitch({
+			includes: async path => path === TIMBER,
 			listBots: async () => (calls.push("list"), list),
 			setEnabled: async (_repository, name, on) => (calls.push(`${name} ${on}`), { ok: true }),
 			dropSlack: (_repository, name) => calls.push(`drop ${name}`),
@@ -291,6 +292,12 @@ describe("a bot's switch", () => {
 		});
 		return { bot, calls };
 	}
+
+	test("from a phone, a repository that is not in the list switches nothing, reads nothing, and tells the window nothing (issue 1036)", async () => {
+		const { bot, calls } = setup(listOf(bots));
+		for (const on of [true, false]) expect(await bot.byPhone("/home/someone/secret", "bug-fixer", on, here)).toEqual({ ok: false, message: "/home/someone/secret is not a repository in this app's list." });
+		expect(calls).toEqual([]);
+	});
 
 	test("from a phone, turns on a bot approved as it is now, and the window reads again", async () => {
 		const { bot, calls } = setup(listOf(bots));
@@ -324,7 +331,7 @@ describe("a bot's switch", () => {
 		const secrets = SECRETS.join(" ");
 		const listed = setup({ state: "failed", message: `No ${secrets}` });
 		const broken = setup(listOf(bots.map(each => each.settings === null ? { ...each, error: `Bad value ${secrets}` } : each)));
-		const unsaved = createBotSwitch({ listBots: async () => listOf(bots), setEnabled: async () => ({ ok: false, message: `Not saved: ${secrets}` }), dropSlack: () => {}, tellWindow: () => {} });
+		const unsaved = createBotSwitch({ includes: async () => true, listBots: async () => listOf(bots), setEnabled: async () => ({ ok: false, message: `Not saved: ${secrets}` }), dropSlack: () => {}, tellWindow: () => {} });
 		for (const answer of [await listed.bot.byPhone(TIMBER, "bug-fixer", true, here), await broken.bot.byPhone(TIMBER, "broken", true, here), await unsaved.byPhone(TIMBER, "bug-fixer", false, here)]) {
 			expect(answer).toMatchObject({ ok: false, message: expect.stringContaining("[hidden]") });
 			for (const secret of SECRETS) expect(JSON.stringify(answer)).not.toContain(secret);
@@ -350,6 +357,7 @@ describe("a bot's switch", () => {
 			const listing = Promise.withResolvers<void>();
 			const asked = Promise.withResolvers<void>();
 			const bot = createBotSwitch({
+				includes: async () => true,
 				listBots: async () => (asked.resolve(), await listing.promise, listOf(bots)),
 				setEnabled: async (repository, name, on, whyNot) => {
 					const refused = await saved.setEnabled(repository, name, on, whyNot);

@@ -264,20 +264,34 @@ factory and a scene, a temporary real repository made by
 worktree has checked out. `mock.test.ts` runs every suite on the mock engine,
 given the scene as its pretend data, built from the scene's description and
 never from what the main process read. `bun.test.ts` runs them on the main
-process's engine. Each suite makes its own scene, since some cases write.
+process's engine, both the window's build and a phone's. Each suite makes
+its own scene, since some cases write.
 
 - **The main process's engine.** `src/bun/index.ts` starts the window and
-  cannot be loaded in a test, so the requests it answers from its parts alone
-  are in `createEngineCore` (`src/bun/engine-core.ts`), which its handler
-  table calls. The test builds the same parts (the repository list over
-  recent listings with the installed Timber, the file changes with the Git
-  writes, the terminal sessions with a shell of its own) as `index.ts` builds
-  them; that building is written twice, and a comment on each side says so.
-  Left out of the building: the repository watch and the listing pace, so
-  the kept listing of issue 867 is not used, and what a Git write tells the
-  watch. Left out of the answers: the force-push marks, sidebar tags, and seen reviews that
-  `index.ts` adds to `listRepositories` and `loadRepository`, and the quit
-  save told what came of `openTerminal`.
+  cannot be loaded in a test, so the requests it answers, every one a phone
+  may ask and the few the window alone asks that the suites check, are in
+  `createEngineCore` (`src/bun/engine-core.ts`), the one built handler set
+  (issue 1036). The window's handler table spreads its build
+  (`windowRequests`), and each phone bridge gets a build of its own
+  (`by: "phone"`, see "The one built handler set" below). The parts it
+  answers from that the suites build too (the repository list over recent
+  listings with the installed Timber, the saved preferences, the file
+  changes with the Git writes, the terminal sessions, the history, and the
+  text search) are built in one place, `src/bun/engine-parts.ts`, in two
+  stages (`createListParts`, `createSessionParts`) that `index.ts` and
+  `tests/engine-contract/engines.ts` both call. The suites give every other
+  part a stand-in from `tests/support/engine-parts.ts`. Left out of the
+  building: the repository watch and the listing pace, so the kept listing
+  of issue 867 is not used, and what a Git write tells the watch. Left out
+  of the answers: the force-push marks, sidebar tags, and seen reviews that
+  `index.ts` adds to the shown list (`shown`).
+- **The phone's path.** `bun.test.ts` runs the suites over the phone's build
+  too (`phoneEngine`), with `Engine`'s signatures, so a phone's params checks
+  stay with `tests/phone-bridge.test.ts`. The three requests of the suites a
+  phone may not ask (`readTrialSections`, `renameTerminal`,
+  `shareBotOverview`) are the window build's there. The terminal suite also
+  checks, for both builds, that a session's changes reach the save of the
+  sessions and the phones' alerts (`HeardTerminalChanges`).
 - **What is compared.** Only the parts both engines must agree on
   (`tests/engine-contract/projections.ts`, which lists what it leaves out and
   why), against what the scene says, never one engine's answer against the
@@ -307,6 +321,57 @@ The first run found two: the mock offered only the branches of its
 worktrees, so it now takes `spareBranches`; and the main process read a
 repository not in the list for `loadRepository`, which now answers null, as
 the mock and `listBranches` did.
+
+### The one built handler set
+
+Before issue 1036 the phone's handlers wired the main process's parts a
+second time, so a step added to a window's request (the quit save told
+what came of `openTerminal`, for one) did not reach the phone's. Now
+`createEngineCore(parts, { by })` in `src/bun/engine-core.ts` is the one
+built handler set:
+
+- **The window's build** (`by: "window"`) answers every request a phone may
+  ask (`PhoneEngineMethod`) and the window's `readTrialSections`,
+  `renameTerminal`, `shareBotOverview`, and `savePreferences`, plus the
+  glue of the window's messages that is a decision: `writeTerminal`,
+  `attend` (the saved sessions, the alerts, what is watched, and the
+  selected worktree's edits follow it, and a session coming forward is
+  seen), and `terminalChanged`, where a session's change goes (the window,
+  the save of the sessions, the desktop's alerts, the phones' alerts
+  without a Done message, the bells). `savePreferences` tells the phones
+  `agentsChanged` when the agents or multiplexers changed, after
+  `afterPreferencesSaved`, the app's own steps. `index.ts` spreads the
+  requests into its handler table with `windowRequests`; its other entries
+  call one part each.
+- **A phone's build** (`by: "phone"`) is the same requests narrowed to
+  `PhoneEngineMethod`, with `Engine`'s signatures and `whyGone` last for the
+  writes that ask again (`ASKS_AGAIN`), plus the phone's own rules
+  (`src/bun/phone-handlers.ts`): the linked or listed issue checks of
+  `readIssue`, `readIssueDetails`, `readIssueStatuses`, and `updateIssue`;
+  `openWorktree` only for a listed branch; the size caps of
+  `listWorktreeFiles` and `readImageFile`; `readFileStamp` only in a listed
+  worktree; `runChop` refused while Use chops is off; the phones' own
+  history and text search instances; the phone side of a pull request and
+  of Pull or Push; the bot switch as a phone presses it; the arena pick run
+  through the window (`./window-pick.ts`); the permission and unsaved-text
+  checks of adding and removing a repository; and Done and Discard
+  (`./phone-removal.ts`). `phoneHandlers` turns it into the bridge's table,
+  taking each method's params record apart by its `args` in
+  `PHONE_METHODS`.
+- **The list check lives in the parts.** Whether a repository is in the
+  app's list is each part's own check (`isListed` or `includes`), as it is
+  for the window; the phone no longer wraps a part with one of its own. The
+  arena pick (`createWindowPick`'s `isListed`) and a phone's bot switch
+  (`createBotSwitch`'s `includes`) gained theirs with this change, and a
+  phone's `listArenas` is now the window's, which also remembers which
+  arenas can take a header color.
+- **Checked by** `tests/engine-drift.test.ts`, which, for each
+  `PhoneEngineMethod`, asks both builds on a listed repository over parts
+  that record every call, and expects the same answer and the same parts
+  asked, apart from the differences above, written in the test; by the
+  contract suites over both builds; by `tests/engine-core.test.ts` for the
+  glue; and by the phone handler tests, which build their parts with
+  `fakeEngineParts` in `tests/support/engine-parts.ts`.
 
 ### Browser tests
 
@@ -7797,7 +7862,8 @@ they were.
   `GIT_OPTIONAL_LOCKS=0` through `readGit`. The types and pure parsers are in
   `src/shared/commit-history.ts` and `src/shared/trial-sections.ts`; the main
   process side is `src/bun/commit-history.ts` and
-  `src/bun/trial-sections.ts`, built in `createEngineCore`; the mock is
+  `src/bun/trial-sections.ts`, built in `createSessionParts`
+  (`src/bun/engine-parts.ts`) and answered by `createEngineCore`; the mock is
   `src/mainview/engine/mock-history.ts`. The contract suite
   `tests/engine-contract/suites/history.ts` runs them against both engines.
   - `readCommitHistory({ repository, worktree, scope, ref, tips, skip })`:
@@ -13201,8 +13267,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/shared/phone/changes-params.ts`, which accept only the `uncommitted`
   comparison and the conflicted, staged, unstaged, and untracked areas; a
   request they refuse is answered `{ id, error }` with their reason, and the
-  handler is never called. `phoneHandlers` (`src/bun/phone-handlers.ts`)
-  runs them through the same `createFileChanges` the window uses, so the
+  handler is never called. The phone's build of the one handler set
+  (`src/bun/engine-core.ts`) runs them through the same `createFileChanges`
+  the window uses, so the
   answers are the window's. The page asks for them through `SocketEngine`
   with a 60 second timeout (the window's), keeps the Changes list and the
   open file in `WorktreeScreen`, reads the list again whenever the
@@ -13286,8 +13353,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   closes that socket instead. `resized` sends `terminalSize` to followers
   only when the size changed. A `terminalChanged` with no session, a socket
   that closes, and a revoke drop subscriptions. `readTerminal` and
-  `writeTerminal` are handlers in `src/bun/phone-handlers.ts` over the
-  sessions' own `read` and `write`, the write made before anything is
+  `writeTerminal` are the one handler set's (`src/bun/engine-core.ts`), over
+  the sessions' own `read` and `write`, the write made before anything is
   awaited so writes keep their order. On the page, `SocketEngine` reads the
   `terminalOutput` and `terminalSize` events with checks, `TerminalScreen`
   follows the session again for every new engine (each reconnect makes one)
@@ -13546,11 +13613,11 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   notifications, ports, and the session save at quit keep the window's own
   attention, so a phone never counts as someone looking at the desktop.
 - **Wiring.** `src/bun/index.ts` starts the bridge only when phone.json says
-  phones may connect. Its handlers come from `phoneHandlers` in
-  `src/bun/phone-handlers.ts`: `listMarkedRepositories` and
-  `loadMarkedRepository`, the functions the window's `listRepositories` and
-  `loadRepository` call too, `terminals.list()`, `sidebarTags.list()`, and
-  the saved tags (`listTags`, `Preferences.tags`). A phone's
+  phones may connect. Its handlers are the phone's build of the one handler
+  set, `phoneHandlers(createEngineCore(engineParts, { by: "phone" }))`, so
+  its `listRepositories` and `loadRepository` are the window's own, with
+  `listMarkedRepositories` and `loadMarkedRepository` as the shown list, and
+  so are `listTerminals`, `listSidebarTags`, and `listTags`. A phone's
   `loadRepository` answers null for a path that is not a repository in the
   app's list, without reading it, so a phone never makes Timber or Git read
   any other folder. `phoneBridge` is declared before the terminal sessions,

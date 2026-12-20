@@ -9,8 +9,12 @@ import { type FileChanges, createFileChanges } from "../../src/bun/file-changes"
 import { createCommitHistory } from "../../src/bun/commit-history";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../../src/bun/phone-pairing";
-import { noSyncSources, noTerminals, otherReads } from "./phone";
-import { phoneHandlers } from "../../src/bun/phone-handlers";
+import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./phone";
+import type { EngineCoreParts } from "../../src/bun/engine-core";
+import { type PartsOverrides, phoneTable } from "./engine-parts";
+import { defaultPreferences } from "../../src/shared/preferences";
+import { emptyGroups } from "../../src/shared/repository-groups";
+import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
 import type { PseudoTerminal, StartPseudoTerminal } from "../../src/bun/pseudo-terminal";
 import { createRecentListings } from "../../src/bun/recent-listings";
 import { type RepositoryList, createRepositoryList } from "../../src/bun/repository-list";
@@ -150,26 +154,117 @@ export function usePhone<Page extends PhonePage | null>(page: Page): Page {
 }
 export let stores = 0;
 
+/** A stand-in that answers as `otherReads` does, whatever it is asked. */
+const asOther = <Name extends keyof typeof otherReads>(name: Name) => () => (otherReads[name] as (params?: unknown) => ReturnType<(typeof otherReads)[Name]>)();
+
+/**
+ * Stand-ins for every part a phone page test does not look at, answering as the quiet reads of ./phone.ts do: an empty
+ * list, no terminals, the default tags and preferences, and reads and writes that fail as "not used". A test gives the
+ * parts it looks at to `quietTable`, over these.
+ */
+export function quietParts(): PartsOverrides {
+	return {
+		repositories: {
+			includes: async () => false,
+			agentOf: async () => null,
+			listGroups: async () => emptyGroups(),
+			reorder: asOther("reorderRepositories"),
+			reorderWorktrees: asOther("reorderWorktrees"),
+			place: asOther("placeRepository"),
+			moveGroup: asOther("moveRepositoryGroup"),
+		},
+		shown: { list: async () => [], reload: async () => null },
+		readBranches: async () => null,
+		preferences: { load: async () => defaultPreferences(), save: async () => ({ outcome: "failed", message: "not used" }) },
+		fileChanges: noFileChanges,
+		terminals: { ...noTerminals, list: () => [], rename: () => null, sessionStarts: async () => ({ agents: [], multiplexers: [] }), locateAgents: async () => [] },
+		phone: { commitHistory: noSyncSources.commitHistory, textSearch: noSyncSources.textSearch },
+		botOverviews: { share: () => Promise.resolve(), read: asOther("readBotOverview") },
+		botSwitch: { byWindow: async () => ({ ok: false, message: "not used" }), byPhone: async () => ({ ok: false, message: "not used" }) },
+		sidebarTags: { list: async () => emptySidebarTags(), ...noSyncSources.sidebarTags },
+		worktrees: noSyncSources.worktrees,
+		createPullRequest: asOther("createPullRequest"),
+		runSyncAction: asOther("runSyncAction"),
+		files: noSyncSources.files,
+		find: noSyncSources.find,
+		folders: noSyncSources.folders,
+		fileList: noSyncSources.fileList,
+		listArenas: async () => ({ state: "failed", message: "not used" }),
+		arenas: { inspect: asOther("inspectArena"), pick: asOther("pickArena") },
+		windowPick: { pick: asOther("pickArena"), whyNot: () => () => null },
+		addRepositoryFolder: asOther("addRepositoryFolder"),
+		removeRepository: asOther("removeRepository"),
+		done: noSyncSources.done,
+		mayChangeRepositories: () => false,
+		unsavedOnDesktop: () => 0,
+		mayRemove: noSyncSources.mayRemove,
+		unsavedWorktrees: noSyncSources.unsavedWorktrees,
+		changed: noSyncSources.changed,
+		reads: {
+			listTags: async () => [...DEFAULT_TAGS],
+			readPullSetting: noSyncSources.readPullSetting,
+			readShowIgnoredFiles: noSyncSources.readShowIgnoredFiles,
+			listStartableAgents: noSyncSources.listStartableAgents,
+			readSetupWait: noSyncSources.readSetupWait,
+			listWorkflows: asOther("listWorkflows"),
+			readIssueTrackers: asOther("readIssueTrackers"),
+			listIssues: asOther("listIssues"),
+			searchIssues: asOther("searchIssues"),
+			readMoveSupport: asOther("readMoveSupport"),
+			readIssueStatuses: asOther("readIssueStatuses"),
+			updateIssue: asOther("updateIssue"),
+			readIssue: asOther("readIssue"),
+			readIssueDetails: asOther("readIssueDetails"),
+			readPullRequests: asOther("readPullRequests"),
+			readPullRequestComments: asOther("readPullRequestComments"),
+			fetchStatuses: async () => [],
+			fetchNow: asOther("fetchNow"),
+			listHostFolders: asOther("listHostFolders"),
+			listSleepingAgents: async () => [],
+			listChops: asOther("listChops"),
+			runChop: asOther("runChop"),
+		},
+	};
+}
+
+/** The parts a test gives `quietTable`: `repositories`, `terminals`, `sidebarTags`, `reads`, and `phone` member by member, every other part whole. */
+export type QuietOverrides = Omit<PartsOverrides, "repositories" | "terminals" | "sidebarTags"> & {
+	repositories?: Partial<EngineCoreParts["repositories"]>;
+	terminals?: Partial<EngineCoreParts["terminals"]>;
+	sidebarTags?: Partial<EngineCoreParts["sidebarTags"]>;
+};
+
+/** The bridge's handler table over the quiet parts, with the parts given in place of theirs. */
+export function quietTable(given: QuietOverrides = {}): PhoneHandlers {
+	const quiet = quietParts();
+	return phoneTable({
+		...quiet,
+		...given,
+		repositories: { ...quiet.repositories!, ...given.repositories },
+		terminals: { ...quiet.terminals!, ...given.terminals },
+		sidebarTags: { ...quiet.sidebarTags!, ...given.sidebarTags },
+		reads: { ...quiet.reads, ...given.reads },
+		phone: { ...quiet.phone, ...given.phone },
+	});
+}
+
 /** The handler table the main process builds, over the real repository list, sessions, and Changes reads. */
-export const realHandlers = () => phoneHandlers({
-	listRepositories: () => repositories.list(),
-	listTerminals: async () => terminals.list(),
-	listSidebarTags: () => otherReads.listSidebarTags(undefined),
-	listTags: () => otherReads.listTags(undefined),
-	includes: async path => (await repositories.list()).some(repository => repository.path === path),
-	loadRepository: async () => null,
+export const realHandlers = () => quietTable({
+	shown: { list: () => repositories.list(), reload: async () => null },
+	repositories: { includes: path => repositories.includes(path) },
+	terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), close: id => terminals.close(id) },
 	fileChanges,
-	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: noTerminals.open, close: id => terminals.close(id) },
-	...noSyncSources,
 	// The main process's own commit history reads, over the same repository list (issue 818).
-	commitHistory: createCommitHistory({ findRepository: path => repositories.findRecent(path) }),
+	phone: {
+		commitHistory: createCommitHistory({ findRepository: path => repositories.findRecent(path) }),
+		textSearch: worktreeTextSearch,
+	},
 	// The main process's own file readers, over the same repository list (issue 822).
-	readShowIgnoredFiles: async () => showIgnoredFiles.value,
+	reads: { readShowIgnoredFiles: async () => showIgnoredFiles.value },
 	files: worktreeFiles,
 	find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 	folders: worktreeFolders,
 	fileList: worktreeFileList,
-	textSearch: worktreeTextSearch,
 });
 
 export const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };

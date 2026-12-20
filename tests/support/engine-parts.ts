@@ -1,0 +1,81 @@
+import { type EngineCoreParts, createEngineCore } from "../../src/bun/engine-core";
+import { type PhoneCore, phoneHandlers } from "../../src/bun/phone-handlers";
+import type { PhoneHandlers } from "../../src/bun/phone-bridge";
+
+/**
+ * The one builder of the engine core's parts for tests (issue 1036): every
+ * part a test does not give is a stand-in. A part that only hears, such as the
+ * saved sessions, the alerts, or the events, does nothing; any other throws
+ * when asked, naming what was asked, so a test never passes on an answer it did
+ * not choose. A part that is an object may be given only some of its members:
+ * the others throw as one not given does.
+ */
+const OBJECT_PARTS = [
+	"repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews",
+	"botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads",
+] as const;
+type ObjectPart = typeof OBJECT_PARTS[number];
+
+export type PartsOverrides = Partial<Omit<EngineCoreParts, ObjectPart | "phone">> & {
+	[Part in ObjectPart]?: Partial<EngineCoreParts[Part]>;
+} & {
+	phone?: Partial<EngineCoreParts["phone"]>;
+};
+
+/** A part with the members given, whose every other member throws when called, naming it. */
+function notGiven<Part extends object>(name: string, given: Partial<Part> = {}): Part {
+	return new Proxy(given, {
+		get: (target, member) => {
+			if (member === "then") return undefined;
+			const given = Reflect.get(target, member);
+			if (given !== undefined) return given;
+			return () => {
+				throw new Error(`The test gave no ${name}.${String(member)}.`);
+			};
+		},
+	}) as Part;
+}
+
+/** A function part that throws when called, naming it. */
+const notGivenCall = (name: string) => () => {
+	throw new Error(`The test gave no ${name}.`);
+};
+
+const quiet = () => undefined;
+
+export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts {
+	const { phone, ...rest } = overrides;
+	const objects = Object.fromEntries(OBJECT_PARTS.map(name => [name, notGiven<object>(name, overrides[name] ?? {})])) as unknown as Pick<EngineCoreParts, ObjectPart>;
+	return {
+		readBranches: notGivenCall("readBranches"),
+		createPullRequest: notGivenCall("createPullRequest"),
+		runSyncAction: notGivenCall("runSyncAction"),
+		listArenas: notGivenCall("listArenas"),
+		addRepositoryFolder: notGivenCall("addRepositoryFolder"),
+		removeRepository: notGivenCall("removeRepository"),
+		mayChangeRepositories: notGivenCall("mayChangeRepositories"),
+		unsavedOnDesktop: notGivenCall("unsavedOnDesktop"),
+		mayRemove: notGivenCall("mayRemove"),
+		unsavedWorktrees: notGivenCall("unsavedWorktrees"),
+		// What only hears.
+		sessionLayout: { restored: quiet, changed: quiet, attend: quiet },
+		events: { tell: quiet, tellPhone: quiet },
+		alerts: { changed: quiet, review: quiet },
+		phoneAlerts: { changed: quiet, review: quiet },
+		phoneBells: { changed: quiet },
+		seeSession: quiet,
+		watching: { window: quiet },
+		worktreeEdits: { want: async () => undefined },
+		afterPreferencesSaved: quiet,
+		changed: quiet,
+		...rest,
+		...objects,
+		phone: { commitHistory: notGiven("phone.commitHistory"), textSearch: notGiven("phone.textSearch"), ...phone },
+	};
+}
+
+/** The phone's build over these parts. */
+export const phoneCoreOf = (overrides: PartsOverrides = {}): PhoneCore => createEngineCore(fakeEngineParts(overrides), { by: "phone" });
+
+/** The bridge's handler table over these parts, as src/bun/index.ts gives it to each phone bridge. */
+export const phoneTable = (overrides: PartsOverrides = {}): PhoneHandlers => phoneHandlers(phoneCoreOf(overrides));

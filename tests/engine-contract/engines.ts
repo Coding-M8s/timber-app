@@ -1,38 +1,39 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createBotOverviews } from "../../src/bun/bot-overviews";
-import { type EngineCore, createEngineCore } from "../../src/bun/engine-core";
-import { createCommitHistory } from "../../src/bun/commit-history";
-import { createFileChanges } from "../../src/bun/file-changes";
-import { createGitWrites } from "../../src/bun/git-writes";
-import { createSavedPreferences } from "../../src/bun/preferences";
-import { createRecentListings } from "../../src/bun/recent-listings";
-import { createRepositoryList } from "../../src/bun/repository-list";
-import { createRepositoryReader } from "../../src/bun/repository-reader";
-import { createRepositoryTurns } from "../../src/bun/repository-turns";
+import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine-core";
+import { createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import { createSettingsHolder } from "../../src/bun/settings";
-import { createTerminalSessions } from "../../src/bun/terminals";
-import { createTrialSections } from "../../src/bun/trial-sections";
+import { readBranches } from "../../src/bun/git-engine";
 import { findTimber } from "../../src/bun/timber";
 import { createMockEngine } from "../../src/mainview/engine/mock";
 import { mockHash } from "../../src/mainview/engine/mock-history";
 import type { AgentSetting } from "../../src/shared/agent";
+import type { Engine } from "../../src/shared/engine";
 import type { Repository, Worktree } from "../../src/shared/model";
 import type { MultiplexerSetting } from "../../src/shared/multiplexer";
+import type { TerminalChange } from "../../src/shared/terminal";
 import type { WorkflowList } from "../../src/shared/workflows";
+import { fakeEngineParts } from "../support/engine-parts";
 import { isolatedEnvironment } from "../support/timber";
 import { MERGING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
 /**
  * The requests the contract suites ask. A new request of the `Engine`
  * contract that the main process answers from its own parts goes into
- * `EngineCore` (src/bun/engine-core.ts) and gets its case in a suite here.
+ * `createEngineCore` (src/bun/engine-core.ts) and gets its case in a suite here.
  */
-export type ContractEngine = EngineCore;
+export type ContractEngine = Pick<Engine,
+	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "stageFiles" | "unstageFiles"
+	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
+	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "closeTerminal"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview"
+>;
 
 export interface RunningEngine {
 	engine: ContractEngine;
+	/** What the main process's engine told the listeners of a terminal change. The mock has none. */
+	heard?: HeardTerminalChanges;
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
 }
@@ -43,6 +44,8 @@ export type EngineFactory = (scene: Scene) => Promise<RunningEngine>;
 export interface SceneEngine {
 	scene(): Scene;
 	engine(): ContractEngine;
+	/** What the engine told the listeners of a terminal change, for an engine that says (see `RunningEngine.heard`). */
+	heard(): HeardTerminalChanges | undefined;
 	/** Ask `read`, and check that the repositories are exactly as they were. */
 	readOnly<Answer>(read: () => Promise<Answer>): Promise<Answer>;
 }
@@ -69,6 +72,7 @@ export function onScene(factory: EngineFactory, { merging = false } = {}): Scene
 	return {
 		scene: () => made(scene),
 		engine: () => made(running).engine,
+		heard: () => made(running).heard,
 		async readOnly(read) {
 			const before = sceneFingerprint(made(scene));
 			const answer = await read();
@@ -158,63 +162,91 @@ export const mockEngine: EngineFactory = async scene => {
 	};
 };
 
+/** What the main process's engine told its listeners of a terminal change, for the terminal suite. */
+export interface HeardTerminalChanges {
+	/** How many times the saved sessions were told to write again. */
+	layoutSaves: number;
+	/** What the phones' alerts heard, in order. */
+	phoneAlerts: TerminalChange[];
+}
+
 /**
- * The main process's engine over the scene on disk: the parts `src/bun/index.ts`
- * builds, built the same way, with the requests answered by `createEngineCore`
- * as the app's handlers answer them. How the parts are built is written twice,
- * here and in src/bun/index.ts: change both. Left out here: the repository
- * watch and the listing pace of the recent listings, so `findKnown` always
- * reads again and the kept-listing path of issue 867 is not run, and what a
- * Git write tells the watch. Needs the installed Timber, and a
- * pseudo terminal for the terminal suite.
+ * The main process's engine over the scene on disk: the parts built as
+ * src/bun/index.ts builds them (src/bun/engine-parts.ts), answered by the one
+ * built handler set (`createEngineCore`). The window's build, or a phone's
+ * (`by: "phone"`), which answers the requests a phone may ask from the phone's
+ * build and the three it may not (`readTrialSections`, `renameTerminal`,
+ * `shareBotOverview`) from the window's: the suites call `Engine`'s signatures,
+ * so a phone's params checks (src/shared/phone/) are tests/phone-bridge.test.ts's.
+ * Left out here: the repository watch and the listing pace of the recent
+ * listings, so `findKnown` always reads again and the kept-listing path of issue
+ * 867 is not run, and what a Git write tells the watch. Parts the suites never
+ * reach are the stand-ins of tests/support/engine-parts.ts. Needs the installed
+ * Timber, and a pseudo terminal for the terminal suite.
  */
-export const bunEngine: EngineFactory = async scene => {
-	const environment = isolatedEnvironment(scene.app);
-	const timber = await findTimber(environment);
-	if (timber.state !== "ready") throw new Error(`Timber is not ready: ${JSON.stringify(timber)}`);
-	const listings = createRecentListings(createRepositoryReader(async () => timber, environment));
-	const settingsFile = join(scene.app, "config", "timber-app", "settings.json");
-	const settings = createSettingsHolder(settingsFile);
-	const preferences = createSavedPreferences(settings, environment);
-	const repositories = createRepositoryList({
-		settingsFile,
-		settings,
-		pickFolder: async () => scene.primary,
-		reader: listings,
-		environment,
-		warn: () => {},
-	});
-	const added = await repositories.add();
-	if (added.outcome !== "added") throw new Error(`The scene was not added: ${JSON.stringify(added)}`);
-	const writes = createGitWrites({ findRepository: path => repositories.find(path), turns: createRepositoryTurns() });
-	const fileChanges = createFileChanges({
-		findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-		writes,
-	});
-	const bin = contractClaude(scene);
-	// A shell of its own, so nothing of this machine's shell setup runs (as tests/editor-session.test.ts does).
-	const terminals = createTerminalSessions({
-		findRepository: path => repositories.find(path),
-		findKnownRepository: path => repositories.findKnown(path),
-		onOutput: () => {},
-		onChange: () => {},
-		environment: { PATH: `${bin}:/usr/bin:/bin`, HOME: environment.HOME, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
-		closeMilliseconds: 500,
-		agents: async () => CONTRACT_AGENTS,
-		multiplexers: async () => CONTRACT_MULTIPLEXERS,
-		workflows: async () => CONTRACT_WORKFLOWS,
-	});
-	const botOverviews = createBotOverviews({ includes: path => repositories.includes(path), tellPhones: () => {}, tellWindow: () => {} });
-	return {
-		engine: createEngineCore({
-			repositories, fileChanges, terminals,
-			commitHistory: createCommitHistory({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
-			trialSections: createTrialSections({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } }),
+function bunEngineBy(by: By): EngineFactory {
+	return async scene => {
+		const environment = isolatedEnvironment(scene.app);
+		const timber = await findTimber(environment);
+		if (timber.state !== "ready") throw new Error(`Timber is not ready: ${JSON.stringify(timber)}`);
+		const settingsFile = join(scene.app, "config", "timber-app", "settings.json");
+		const listParts = createListParts({
+			settingsFile,
+			settings: createSettingsHolder(settingsFile),
+			pickFolder: async () => scene.primary,
+			timber: async () => timber,
+			environment,
+			warn: () => {},
+			bots: { tellPhones: () => {}, tellWindow: () => {} },
+		});
+		const { repositories, preferences, botOverviews } = listParts;
+		const added = await repositories.add();
+		if (added.outcome !== "added") throw new Error(`The scene was not added: ${JSON.stringify(added)}`);
+		const bin = contractClaude(scene);
+		const heard: HeardTerminalChanges = { layoutSaves: 0, phoneAlerts: [] };
+		let window: WindowCore | undefined;
+		const sessionParts = createSessionParts(listParts, {
+			// A shell of its own, so nothing of this machine's shell setup runs (as tests/editor-session.test.ts does).
+			terminals: {
+				onOutput: () => {},
+				onChange: change => window?.terminalChanged(change),
+				environment: { PATH: `${bin}:/usr/bin:/bin`, HOME: environment.HOME, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+				closeMilliseconds: 500,
+				agents: async () => CONTRACT_AGENTS,
+				multiplexers: async () => CONTRACT_MULTIPLEXERS,
+				workflows: async () => CONTRACT_WORKFLOWS,
+			},
+		});
+		const parts = fakeEngineParts({
+			...sessionParts,
+			repositories,
+			shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
+			readBranches,
 			preferences,
 			botOverviews,
-		}),
-		async close() {
-			await terminals.closeAll();
-		},
+			sessionLayout: { restored: () => {}, attend: () => {}, changed: () => void (heard.layoutSaves += 1) },
+			phoneAlerts: { changed: change => void heard.phoneAlerts.push(change), review: () => {} },
+		});
+		window = createEngineCore(parts, { by: "window" });
+		const engine: ContractEngine = by === "window" ? window : { ...pick(window, WINDOW_ONLY), ...createEngineCore(parts, { by: "phone" }) };
+		return {
+			engine,
+			heard,
+			async close() {
+				await sessionParts.terminals.closeAll();
+			},
+		};
 	};
-};
+}
+
+/** The requests of the suites a phone may not ask. */
+const WINDOW_ONLY = ["readTrialSections", "renameTerminal", "shareBotOverview"] as const;
+
+function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
+	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;
+}
+
+/** The window's build. */
+export const bunEngine = bunEngineBy("window");
+/** A phone's build, the phone path through the same parts (issue 1036). */
+export const phoneEngine = bunEngineBy("phone");

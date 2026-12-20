@@ -70,8 +70,8 @@ export const PHONE_IDLE_SECONDS = 60;
 
 /** The writes that wait for a turn behind other work (issues 458, 914, 917, and 920), so they ask right before they change anything whether the phone that asked is still there. */
 const ASKS_AGAIN = ["addRepositoryFolder", "removeRepository", "pickArena", "setBotEnabled", "applyDone", "discardFiles"] as const satisfies readonly PhoneEngineMethod[];
-type AsksAgain = typeof ASKS_AGAIN[number];
-const asksAgain = (method: PhoneMethod): method is AsksAgain => (ASKS_AGAIN as readonly string[]).includes(method);
+export type AsksAgain = typeof ASKS_AGAIN[number];
+export const asksAgain = (method: PhoneMethod): method is AsksAgain => (ASKS_AGAIN as readonly string[]).includes(method);
 
 /**
  * The main process's handler for each phone method, called with the request's params, already checked

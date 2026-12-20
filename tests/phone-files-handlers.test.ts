@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { phoneHandlers, withinImageCap, withinListCap } from "../src/bun/phone-handlers";
+import type { PhoneHandlers } from "../src/bun/phone-bridge";
+import { withinImageCap, withinListCap } from "../src/bun/phone-handlers";
 import { createWorktreeFileList } from "../src/bun/worktree-file-list";
 import { createWorktreeFiles } from "../src/bun/worktree-files";
 import { createWorktreeFolders } from "../src/bun/worktree-folders";
@@ -11,7 +12,7 @@ import type { Repository } from "../src/shared/model";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../src/shared/phone/files-params";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
 import type { WorktreeFileResult } from "../src/shared/worktree-files";
-import { noSyncSources, noTerminals, noFileChanges } from "./support/phone";
+import { phoneTable } from "./support/engine-parts";
 import { windows } from "./support/runtime";
 import { fingerprint, git } from "./support/timber";
 
@@ -24,7 +25,7 @@ let root: string;
 let primary: string;
 let linked: string;
 let secret: string;
-let handlers: ReturnType<typeof phoneHandlers>;
+let handlers: PhoneHandlers;
 
 const listed = (): Repository => ({
 	path: primary, name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null,
@@ -64,17 +65,12 @@ describe.skipIf(windows)("the phone's file browser on a real repository", () => 
 		symlinkSync(secret, join(linked, "leakdir"));
 		symlinkSync(join(secret, "pixel.png"), join(linked, "leak.png"));
 		const findRepository = async (path: string) => path === primary ? listed() : null;
-		handlers = phoneHandlers({
-			listRepositories: async () => [], listTerminals: () => [], listSidebarTags: async () => ({}) as never, listTags: async () => [],
-			includes: async path => path === primary, loadRepository: async () => null,
-			fileChanges: noFileChanges, terminals: noTerminals,
-			...noSyncSources,
-			readShowIgnoredFiles: async () => false,
+		handlers = phoneTable({
 			files: createWorktreeFiles({ findRepository }),
 			find: { known: findRepository, fresh: findRepository },
 			folders: createWorktreeFolders({ findRepository }),
 			fileList: createWorktreeFileList({ findRepository }),
-			textSearch: createWorktreeTextSearch({ findRepository }),
+			phone: { textSearch: createWorktreeTextSearch({ findRepository }) },
 		});
 	});
 

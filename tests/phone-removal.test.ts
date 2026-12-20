@@ -7,7 +7,6 @@ import { type Done, createDone } from "../src/bun/done";
 import { createFileChanges } from "../src/bun/file-changes";
 import { createGitWrites } from "../src/bun/git-writes";
 import { type PhoneHandlers } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { whyNoRemoval } from "../src/bun/phone-removal";
 import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
@@ -19,8 +18,9 @@ import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/metho
 import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import type { TerminalSession } from "../src/shared/terminal";
 import type { DoneApplyResult, DonePreviewResult } from "../src/shared/timber-done";
-import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
-import { noFileChanges, noSyncSources, noTerminals } from "./support/phone";
+import type { EngineCoreParts } from "../src/bun/engine-core";
+import { type PartsOverrides, phoneTable } from "./support/engine-parts";
+import { noTerminals } from "./support/phone";
 import { windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
 
@@ -45,16 +45,22 @@ async function send(handlers: PhoneHandlers, method: PhoneEngineMethod, request:
 	return (handlers[method] as (params: unknown, whyGone: () => string | null) => Promise<unknown>)(checked.value, whyGone);
 }
 
-/** What the table needs beside `noSyncSources` and the terminals, with nothing listed. */
-const emptySources = {
-	listRepositories: async () => [],
-	listTerminals: (): TerminalSession[] => [],
-	listSidebarTags: async () => emptySidebarTags(),
-	listTags: async () => [...DEFAULT_TAGS],
-	includes: async () => false,
-	loadRepository: async () => null,
-	fileChanges: noFileChanges,
-};
+/** The terminal sessions over `sessions`, closing with `close`; nothing else of them is asked here. */
+const terminalsOver = (sessions: () => TerminalSession[], close: (id: string) => Promise<void> = noTerminals.close): EngineCoreParts["terminals"] => ({
+	...noTerminals,
+	list: sessions,
+	close,
+	rename: () => null,
+	sessionStarts: async () => ({ agents: [], multiplexers: [] }),
+	locateAgents: async () => [],
+});
+
+/** Issue 458: what a phone's removal asks beside Done and Discard, with nothing unsaved and nothing told. */
+const removalParts = {
+	mayRemove: () => false,
+	unsavedWorktrees: (): readonly string[] => [],
+	changed: (_repository: string): void => undefined,
+} satisfies PartsOverrides;
 
 const session = (id: string, repository: string, path: string) => ({ id, kind: "shell", name: id, repository, worktree: path, path, shell: "/bin/sh" }) as unknown as TerminalSession;
 
@@ -84,11 +90,9 @@ describe("what happens after a phone's Done", () => {
 	function over(result: DoneApplyResult, stuck: string | null = null) {
 		const closed: string[] = [];
 		const told: string[] = [];
-		const handlers = phoneHandlers({
-			...emptySources,
-			listTerminals: () => sessions,
-			terminals: { ...noTerminals, close: async id => { if (id === stuck) throw new Error("stuck"); closed.push(id); } },
-			...noSyncSources,
+		const handlers = phoneTable({
+			...removalParts,
+			terminals: terminalsOver(() => sessions, async id => { if (id === stuck) throw new Error("stuck"); closed.push(id); }),
 			done: { preview: async () => ({ outcome: "failed", failure: { command: null, diagnostic: "none", output: null } }), apply: async () => result },
 			mayRemove: () => true,
 			changed: repository => void told.push(repository),
@@ -184,14 +188,11 @@ describe.skipIf(windows)("the phone discards as the window does", () => {
 		};
 		const writes = createGitWrites({ findRepository, turns: createRepositoryTurns(), onWritten: repository => void told.push(repository) });
 		const changes = createFileChanges({ findRepository, writes });
-		const handlers = phoneHandlers({
-			...emptySources,
-			listRepositories: async () => [listed],
-			includes: async path => path === primary,
-			loadRepository: async () => listed,
+		const handlers = phoneTable({
+			...removalParts,
+			shown: { list: async () => [listed], reload: async () => listed },
 			fileChanges: changes,
-			terminals: noTerminals,
-			...noSyncSources,
+			terminals: terminalsOver(() => []),
 			mayRemove: () => held.may,
 			unsavedWorktrees: () => held.unsaved,
 		});
@@ -319,12 +320,9 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 		});
 		expect((await list.addFolder(primary)).outcome).toBe("added");
 		done = createDone({ timber, findRepository: path => (held.onLookUp(), list.find(path)), environment, temporaryRoot: scratch });
-		handlers = phoneHandlers({
-			...emptySources,
-			listTerminals: () => sessions,
-			includes: async path => path === primary,
-			terminals: { ...noTerminals, close: async id => void closed.push(id) },
-			...noSyncSources,
+		handlers = phoneTable({
+			...removalParts,
+			terminals: terminalsOver(() => sessions, async id => void closed.push(id)),
 			done,
 			mayRemove: () => held.may,
 			unsavedWorktrees: () => held.unsaved,

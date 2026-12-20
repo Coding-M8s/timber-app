@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
 import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
-import { type Attention, assumedAttention, openedSession } from "../shared/attention";
 import { type ForcePushMarks, withForcePushes } from "../shared/git-fetch";
 import type { RemoveRepositoryResult, Repository } from "../shared/model";
 import type { BotList } from "../shared/bots";
@@ -34,17 +33,15 @@ import { createChops } from "./chops";
 import { chopOptionsDiffer } from "../shared/chop-options";
 import { createSavedChopApprovals } from "./chop-approvals";
 import { createChopsWatcher } from "./chops-watcher";
-import { createFileChanges } from "./file-changes";
 import { createTextGenerator } from "./generate-text";
 import { createSignInReader } from "./agent-sign-in";
 import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
 import { createUsageReader } from "./agent-usage";
-import { createGitWrites } from "./git-writes";
 import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
 import { createShownFiles } from "./shown-files";
-import { createWorktreeEdits, editPlaceOf } from "./worktree-edits";
+import { createWorktreeEdits } from "./worktree-edits";
 import { createEventHub } from "./event-hub";
 import { afterAnswer, createPullRequestChanges } from "./pull-request-changes";
 import type { EngineEventName } from "../shared/engine-events";
@@ -53,14 +50,10 @@ import type { CreatePullRequestRequest } from "../shared/timber-pr";
 import type { SyncActionRequest } from "../shared/sync-actions";
 import { createWorktreeFileList } from "./worktree-file-list";
 import { createLineBlame } from "./line-blame";
-import { createCommitHistory } from "./commit-history";
-import { createTrialSections } from "./trial-sections";
-import { createWorktreeTextSearch } from "./worktree-text-search";
 import { createPorts } from "./ports";
 import { createWorktreePaths } from "./worktree-paths";
 import { overrideRepositoryPaths, readBranches } from "./git-engine";
 import { createSavedLayout } from "./layout";
-import { createSavedPreferences } from "./preferences";
 import { createIssueSearcher } from "./issue-search";
 import { createIssueLister } from "./issue-lists";
 import { createIssueDetailsReader } from "./issue-details";
@@ -74,8 +67,7 @@ import { createReviews } from "./reviews";
 import { createPullRequestReader } from "./pull-requests";
 import { createPullRequestCommentsReader } from "./pull-request-comments";
 import { addConfinedFolder, createHostFolders } from "./host-folders";
-import { type WhyNot, createRepositoryList } from "./repository-list";
-import { createRepositoryReader } from "./repository-reader";
+import type { WhyNot } from "./repository-list";
 import { readReviewRemote } from "./review-rounds";
 import type { FetchSetting } from "../shared/fetch-setting";
 import { createConfiguredBaseReader } from "./configured-base";
@@ -89,11 +81,9 @@ import { createAppUpdates } from "./app-updates";
 import { createQuitGuard, createTakeoverQuit } from "./quit-guard";
 import { createRestarter } from "./restart";
 import { createListingPace } from "./listing-pace";
-import { createRecentListings } from "./recent-listings";
 import { createRefreshPolicy } from "./refresh-policy";
 import { type WatchTarget, createRepositoryWatcher } from "./repository-watcher";
 import { createWorktreeStamps } from "./worktree-stamp";
-import { createTerminalSessions } from "./terminals";
 import { createHostClient } from "./kept-sessions";
 import { findHostPaths, keptSessionsUnavailable } from "./host-paths";
 import type { HostLaunch } from "../shared/host-protocol";
@@ -120,14 +110,15 @@ import { applyWindowIcon, windowIconFile } from "./window-icon";
 import { connectToastHost } from "./windows-toasts";
 import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
-import { createEngineCore } from "./engine-core";
+import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine-core";
+import { createListParts, createSessionParts } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
 import { createSavedBotApprovals } from "./bot-approvals";
 import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
-import { createBotOverviews, createBotSwitch } from "./bot-overviews";
+import { createBotSwitch } from "./bot-overviews";
 import { createSlackApi } from "./slack-api";
 import { createSlackAnswers, withAnswerModes } from "./slack-answer";
 import { createSlackBots } from "./slack-bots";
@@ -144,7 +135,7 @@ import { createPhoneFileSaves } from "./phone-file-saves";
 import { createPhoneUploads, phoneUploadsFolder } from "./phone-uploads";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath, phonesNotified, setNotifyFor, setPermissionFor } from "./phone-pairing";
-import { createBellLimiter, createPhonePush, phoneAlertSettings, withoutDoneMessage } from "./phone-push";
+import { createBellLimiter, createPhonePush, phoneAlertSettings } from "./phone-push";
 import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
 import { type PairedPhone, type PhoneBridgeStatus, type PhonePermission, type PhoneTrigger } from "../shared/phone/settings";
@@ -255,10 +246,16 @@ const watcher = createRepositoryWatcher({ onChange: heard });
 const configuredBase = createConfiguredBaseReader();
 // Whether background fetching is on, as last configured: the app's copies of reviews count only then.
 let backgroundFetching = false;
-// The listings, the repository list, the file changes and their writes, and the terminals below are built again by the
-// engine contract suites (tests/engine-contract/engines.ts): change both.
-const listings = createRecentListings(createRepositoryReader(() => timber.current(), process.env, configuredBase, undefined, () => backgroundFetching), { listing: pace.listing, watching: path => watcher.watching(path) });
-const repositories = createRepositoryList({ settingsFile, settings, pickFolder, reader: listings });
+// The repository list, the saved preferences, and the bots kept for the phones, built as the engine contract suites build
+// them (see ./engine-parts.ts). The file changes, the terminals, and what reads a worktree's Git follow below.
+const { listings, repositories, preferences, botOverviews } = createListParts({
+	settingsFile, settings, pickFolder, configuredBase,
+	timber: () => timber.current(),
+	fetchedReviews: () => backgroundFetching,
+	listings: { listing: pace.listing, watching: path => watcher.watching(path) },
+	// The bots as the window shows them, for the phones, and a bot's switch from either side (see ./bot-overviews.ts).
+	bots: { tellPhones: repository => events.tellPhone("botsChanged", { repository }), tellWindow: repository => readBotsAgain(repository) },
+});
 // The folders a phone may browse, and the window's own calls for them: the home folder and no higher (issue 914).
 const hostFolders = createHostFolders();
 const sidebarIcons = createSidebarIcons({ settings, pickFile });
@@ -307,7 +304,6 @@ const sessionLayout = createSessionLayout({
 	sleepingChanged: worktrees => events.tellPhone("sleepingChanged", { worktrees }),
 });
 await sessionLayout.load();
-const preferences = createSavedPreferences(settings);
 /*
  * Which Timber runs: the development override, else the choice in Settings, Timber, Executable, which is the one
  * bundled with the app unless changed (see ./timber.ts). Read again on every look, so a saved choice counts at once.
@@ -360,6 +356,7 @@ const coloredArenas = arenasWithColors(sidebarTags, arenas);
 const windowPick = createWindowPick({
 	ask: request => rpc.request.askPick(request, { maxRequestTime: WINDOW_PICK_TIME_LIMIT_MS }),
 	unsavedWorktrees: () => unsavedWorktrees,
+	isListed: path => repositories.includes(path),
 });
 
 // Bots of a repository (see ./bots.ts), with approvals and the on switch kept in the settings file. A take runs in the
@@ -430,13 +427,8 @@ async function listBots(repository: string): Promise<BotList> {
 }
 /** Have the window read a repository's bots again, for a phone (issue 917). */
 const readBotsAgain = (repository: string) => events.tellWindow("botsChanged", { repository });
-/** The bots as the window shows them, for the phones, and a bot's switch from either side (see ./bot-overviews.ts). */
-const botOverviews = createBotOverviews({
-	includes: path => repositories.includes(path),
-	tellPhones: repository => events.tellPhone("botsChanged", { repository }),
-	tellWindow: readBotsAgain,
-});
 const botSwitch = createBotSwitch({
+	includes: path => repositories.includes(path),
 	listBots,
 	setEnabled: (repository, name, on, whyNot) => bots.setEnabled(repository, name, on, whyNot),
 	dropSlack: (repository, name) => slackBots.drop(repository, name),
@@ -541,7 +533,7 @@ function marked(repository: Repository, marks: ForcePushMarks[string] | undefine
 async function listMarkedRepositories(): Promise<Repository[]> {
 	const marks = fetcher.allMarks();
 	const tagMark = sidebarTags.mark();
-	const listed = await core.listRepositories();
+	const listed = await repositories.list();
 	// The tags of worktrees this listing no longer names go before it answers, so the window never shows one on a new worktree at the same path.
 	await sidebarTags.forgetRemoved(listed, tagMark);
 	return listed.map(repository => marked(repository, marks[repository.path]));
@@ -551,7 +543,7 @@ async function listMarkedRepositories(): Promise<Repository[]> {
 async function loadMarkedRepository(path: string): Promise<Repository | null> {
 	const marks = fetcher.marks(path);
 	const tagMark = sidebarTags.mark();
-	const repository = await core.loadRepository(path);
+	const repository = await repositories.reload(path);
 	if (repository) await sidebarTags.forgetRemoved([repository], tagMark);
 	return repository && marked(repository, marks);
 }
@@ -600,15 +592,6 @@ async function removeListedRepository(path: string, whyNot?: WhyNot): Promise<Re
 }
 
 const done = createDone({ timber: () => timber.current(), findRepository: path => repositories.find(path) });
-// Staging, unstaging, and committing run in the repository's turn, and the window reads the repository again (see ./git-writes.ts).
-const gitWrites = createGitWrites({ findRepository: path => repositories.find(path), turns, onWritten: heard });
-// A read of the changes uses the last listing, so an edit does not run `timber ls` before it (issue 867); the writes keep their own finder.
-const fileChanges = createFileChanges({
-	// An attempt has no base saved: it is compared with its arena's, from the arenas last read (issue 920).
-	attemptBase: (repository, path) => arenas.attemptBase(repository, path),
-	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-	writes: gitWrites,
-});
 const worktreeFiles = createWorktreeFiles({ findRepository: path => repositories.findRecent(path) });
 // The folders the file explorer shows, each watched alone, never what is below (see ./worktree-folders.ts).
 const worktreeFolders = createWorktreeFolders({
@@ -634,29 +617,8 @@ const worktreeEdits = createWorktreeEdits({
 });
 // Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
-// The text of every file of a worktree, for the search in files box, from `git grep`, one search at a time (see ./worktree-text-search.ts).
-const worktreeTextSearch = createWorktreeTextSearch({
-	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-});
-// The phones' own text search, the same finders. An instance runs one search at a time and a new search stops the one before, so a phone
-// sharing the window's instance would stop the window's search (and the window would stop a phone's): phones get their own (issue 915).
-const phoneTextSearch = createWorktreeTextSearch({
-	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-});
 // Who last changed the line the editor's cursor is on, from `git blame` on the editor's text (see ./line-blame.ts).
 const lineBlame = createLineBlame({
-	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-});
-// The Changes view's commit graph and its trial sections (issue 836), from read-only Git with the last listing, as the changes are read.
-const commitHistory = createCommitHistory({
-	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-});
-// The phones' own commit history (issue 818), the same finders. A page read stops the one still running for the same worktree, so a
-// phone sharing the window's instance would stop the window's graph: phones get their own, as for the text search.
-const phoneCommitHistory = createCommitHistory({
-	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-});
-const trialSections = createTrialSections({
 	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
 });
 // Personal chops come from the saved preferences only; the repository's are read from its main checkout's file on every request.
@@ -724,7 +686,6 @@ const fileManager = createFileManagerOpener({
  * Settings choose, when its worktree is not on screen in a focused window (see ../shared/status-notices.ts). A click
  * brings the window forward and shows it. A notification that no longer holds is withdrawn.
  */
-let attention: Attention = assumedAttention;
 /** Hand the phones following a terminal what it printed, or that its size may have changed (issue 450). Never stops the window's own. */
 function tellPhoneTerminal(what: string, act: (bridge: PhoneBridge) => void): void {
 	if (phoneBridge === null) return;
@@ -801,7 +762,7 @@ function settingsForAlerts(saved: Preferences): AlertSettings {
 	return { notify: saved.statusNotifications, notifyStates: saved.notifyStates, sounds: saved.sounds };
 }
 const alerts = createAlertRunner({
-	attention: () => attention,
+	attention: () => core.attention(),
 	settings: () => alertSettings,
 	act: action => carryAlert(action, desktopNotices, sounds),
 });
@@ -828,7 +789,7 @@ function takeBackFromPhones(session: string): void {
 	void phonePush.clear(session).catch(error => console.warn(`Could not take back a phone's notification: ${messageOf(error)}`));
 }
 const phoneAlerts = createAlertRunner({
-	attention: () => ({ ...attention, focused: false }),
+	attention: () => ({ ...core.attention(), focused: false }),
 	settings: () => phoneAlertSettings(phonePairing),
 	act: action => {
 		if (action.kind === "show") void phonePush.notify(action.notice).catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
@@ -923,66 +884,142 @@ const typedWatch = createTypedWatch({
 	mark: (id, typed) => terminals.markTyped(id, typed),
 });
 // What a terminal prints is private, like what a command prints: it goes to the window and is never logged.
-const terminals = createTerminalSessions({
-	host: hostClient,
-	// Another window took the kept sessions, which run on there: this one shows why, then quits without ending them (see ./terminals.ts),
-	// unless that would lose a session it runs itself or unsaved edits: then the person's own quit asks as usual.
-	onHostTaken: createTakeoverQuit({
-		delay: 1500,
-		counts: () => ({ inApp: terminals.liveCount() - terminals.keptCount(), unsaved: unsavedFiles }),
-		confirm: () => quitGuard.confirm(),
-	}),
-	// A host that went away, or an agent that was killed, leaves each agent found in its conversation asleep, to come back from its chip (issue 953).
-	asleepInstead: (ids, cause) => sessionSleep.lost(ids, cause),
-	keepSessions: async () => (await preferences.load()).keepSessions,
-	handoffFolder: () => handoffReady,
-	statusFolder: () => statusReady,
-	findRepository: path => repositories.find(path),
-	// Opening a session asks the last listing first; Setup and every refusal read again (see ./listed-worktree.ts).
-	findKnownRepository: path => repositories.findKnown(path),
-	// An agent's command comes from the saved preferences only (see ./terminals.ts).
-	agents: async () => (await preferences.load()).agents,
-	multiplexers: async () => (await preferences.load()).multiplexers,
-	sessionNaming: async () => (await preferences.load()).sessionNames,
-	// How agents review, told to each new session in variables (issue 775).
-	agentReviews: async () => (await preferences.load()).agentReviews,
-	// `timber rebase` runs the Timber that was found, never a command from the window.
-	timber: () => timber.current(),
-	// An arena attempt's command comes from Timber only (see ./arenas.ts).
-	arenaLaunch: request => arenas.launch(request),
-	// A workflow's agent comes from Timber's settings as read now, never from the window. Never log it (see ./workflows.ts).
-	workflows: repository => workflows.list(repository),
-	// An agent goes back to its own conversation only when that is still in the agent's own folder. Nothing there is written.
-	conversations: {
-		exists: (store, id, folder) => conversationExists[store](id, folder),
-		newId: () => crypto.randomUUID(),
-	},
-	// A Terminal chip an agent was typed into comes back as that agent, from the saved file only (see ./session-layout.ts).
-	typedAt: tag => sessionLayout.typedAt(tag),
-	onOutput: output => events.tell("terminalOutput", output),
-	// Every part, whether the window keeps up or not: a phone has its own back-pressure (see ./phone-bridge.ts).
-	onPart: part => tellPhoneTerminal("terminal output", bridge => bridge.output(part)),
-	onChange: change => {
-		events.tell("terminalChanged", change);
-		// A session started, ended, closed, or changed its status: the saved sessions are written again, held back.
-		sessionLayout.changed();
-		alerts.changed(change);
-		// A Done push never holds the program's own message; the desktop's notice above keeps it.
-		phoneAlerts.changed(withoutDoneMessage(change));
-		phoneBells.changed(change);
-	},
-	// A Terminal chip's shell that printed or was typed into has its foreground checked soon (issue 732).
-	onActive: session => {
-		if (session.kind === "terminal") typedWatch.active(session.id);
-	},
-	// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
-	onBell: session => {
-		const notice = phoneBells.rang(session, phonePairing.enabled() && phonePairing.notifyBell(), Date.now());
-		if (notice !== null) void phonePush.notify(notice, "bell").catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
+/*
+ * The file changes and their writes, the terminals, and what reads a worktree's Git, built as the engine contract suites
+ * build them (see ./engine-parts.ts). Staging, unstaging, and committing run in the repository's turn, and the window
+ * reads the repository again (see ./git-writes.ts). The Changes view's commit graph and its trial sections (issue 836),
+ * and the search in files box, read Git with the last listing; the phones have their own history and search (issues 818 and 915).
+ */
+const { fileChanges, terminals, commitHistory, trialSections, textSearch: worktreeTextSearch, phone: phoneParts } = createSessionParts({ repositories }, {
+	turns,
+	onWritten: heard,
+	// An attempt has no base saved: it is compared with its arena's, from the arenas last read (issue 920).
+	attemptBase: (repository, path) => arenas.attemptBase(repository, path),
+	terminals: {
+		host: hostClient,
+		// Another window took the kept sessions, which run on there: this one shows why, then quits without ending them (see ./terminals.ts),
+		// unless that would lose a session it runs itself or unsaved edits: then the person's own quit asks as usual.
+		onHostTaken: createTakeoverQuit({
+			delay: 1500,
+			counts: () => ({ inApp: terminals.liveCount() - terminals.keptCount(), unsaved: unsavedFiles }),
+			confirm: () => quitGuard.confirm(),
+		}),
+		// A host that went away, or an agent that was killed, leaves each agent found in its conversation asleep, to come back from its chip (issue 953).
+		asleepInstead: (ids, cause) => sessionSleep.lost(ids, cause),
+		keepSessions: async () => (await preferences.load()).keepSessions,
+		handoffFolder: () => handoffReady,
+		statusFolder: () => statusReady,
+		// An agent's command comes from the saved preferences only (see ./terminals.ts).
+		agents: async () => (await preferences.load()).agents,
+		multiplexers: async () => (await preferences.load()).multiplexers,
+		sessionNaming: async () => (await preferences.load()).sessionNames,
+		// How agents review, told to each new session in variables (issue 775).
+		agentReviews: async () => (await preferences.load()).agentReviews,
+		// `timber rebase` runs the Timber that was found, never a command from the window.
+		timber: () => timber.current(),
+		// An arena attempt's command comes from Timber only (see ./arenas.ts).
+		arenaLaunch: request => arenas.launch(request),
+		// A workflow's agent comes from Timber's settings as read now, never from the window. Never log it (see ./workflows.ts).
+		workflows: repository => workflows.list(repository),
+		// An agent goes back to its own conversation only when that is still in the agent's own folder. Nothing there is written.
+		conversations: {
+			exists: (store, id, folder) => conversationExists[store](id, folder),
+			newId: () => crypto.randomUUID(),
+		},
+		// A Terminal chip an agent was typed into comes back as that agent, from the saved file only (see ./session-layout.ts).
+		typedAt: tag => sessionLayout.typedAt(tag),
+		onOutput: output => events.tell("terminalOutput", output),
+		// Every part, whether the window keeps up or not: a phone has its own back-pressure (see ./phone-bridge.ts).
+		onPart: part => tellPhoneTerminal("terminal output", bridge => bridge.output(part)),
+		// The window, the saved sessions, and the alerts of the desktop and the phones (see ./engine-core.ts).
+		onChange: change => core.terminalChanged(change),
+		// A Terminal chip's shell that printed or was typed into has its foreground checked soon (issue 732).
+		onActive: session => {
+			if (session.kind === "terminal") typedWatch.active(session.id);
+		},
+		// A bell pushes phones on its own switch, for any session, a plain shell too, and also with the desktop in front (issue 825).
+		onBell: session => {
+			const notice = phoneBells.rang(session, phonePairing.enabled() && phonePairing.notifyBell(), Date.now());
+			if (notice !== null) void phonePush.notify(notice, "bell").catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
+		},
 	},
 });
-// The requests answered from these parts alone, as the engine contract suites check them (see ./engine-core.ts).
-const core = createEngineCore({ repositories, fileChanges, terminals, commitHistory, trialSections, preferences, botOverviews });
+/**
+ * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's
+ * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
+ */
+const engineParts: EngineCoreParts = {
+	repositories, preferences, fileChanges, terminals, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
+	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
+	readBranches,
+	textSearch: worktreeTextSearch,
+	phone: phoneParts,
+	worktrees,
+	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
+	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
+	files: worktreeFiles,
+	find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+	folders: worktreeFolders,
+	fileList: worktreeFileList,
+	// Arenas whose header can take a color are remembered, and the colors of those gone are dropped (see ./sidebar-tags.ts).
+	listArenas: repository => coloredArenas.list(repository),
+	arenas,
+	addRepositoryFolder: async ({ folder }, whyNot) => {
+		const result = await addConfinedFolder(hostFolders, repositories, folder, whyNot);
+		if (result.outcome === "added") await afterRepositoryAdded();
+		return result;
+	},
+	removeRepository: (path, whyNot) => removeListedRepository(path, whyNot),
+	reads: {
+		listTags: async () => (await preferences.load()).tags,
+		readPullSetting: async () => (await preferences.load()).pull,
+		readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
+		listStartableAgents: () => startableAgents(),
+		readSetupWait: repository => readSetupWait(repository),
+		// An agent's arguments can hold tokens: never log the answer.
+		listWorkflows: repository => workflows.list(repository),
+		readIssueTrackers: repository => issueTrackers.read(repository),
+		// Read-only: Timber lists issues with its own login and changes nothing (see ./issue-lists.ts).
+		listIssues: request => issueLists.list(request),
+		searchIssues: request => issueSearch.search(request),
+		// Changes nothing: Timber refuses --any-direction without --status before reading a login (see ./issue-moves.ts).
+		readMoveSupport: (repository, tracker) => moveSupport.read(repository, tracker),
+		// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
+		readIssueStatuses: request => issueStatuses.read(request),
+		updateIssue: (repository, key, update) => bots.updateIssue(repository, key, update),
+		readIssue: request => issues.read(request),
+		// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
+		readIssueDetails: request => issueDetails.read(request),
+		readPullRequests: repository => pullRequests.read(repository),
+		// Read-only: comments are other people's text, so the answer is never logged (see ./pull-request-comments.ts).
+		readPullRequestComments: request => pullRequestComments.read(request),
+		fetchStatuses: async () => fetcher.statuses(),
+		// Writes only remote-tracking refs, and never asks for credentials (see ./fetcher.ts).
+		fetchNow: repository => fetcher.fetchNow(repository),
+		// Issue 914: the home folder and no higher.
+		listHostFolders: request => hostFolders.list(request),
+		// Read-only: the worktrees where an agent sleeps, for a phone (issue 920).
+		listSleepingAgents: async () => sessionLayout.sleepingAgents(),
+		listChops: request => chops.list(request),
+		// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
+		runChop: request => chops.run(request),
+	},
+	seeSession: id => seeSession(id),
+	afterPreferencesSaved: (before, after) => {
+		if (!sameTimberChoice(before.timber, after.timber)) void lookForTimberAgain();
+		configureFetching(after.fetch);
+		applyZoom(after.zoom);
+		applyAlertPreferences(after);
+	},
+	// Issue 914: the permission is read again at each write. Issue 458: the permission and the window's unsaved text are asked again right before Timber or Git runs.
+	mayChangeRepositories: () => phonePairing.permissions().repositories,
+	unsavedOnDesktop: () => unsavedFiles,
+	mayRemove: () => phonePairing.permissions().removal,
+	unsavedWorktrees: () => unsavedWorktrees,
+	changed: heard,
+};
+// The window's build of the one handler set, as the engine contract suites check it (see ./engine-core.ts).
+const core = createEngineCore(engineParts, { by: "window" });
 const stopTypedWatch = typedWatch.start();
 // The script the hooks run sits beside the settings, so every install of the app that shares them shares one hook.
 const statusHooks = createStatusHookFiles({
@@ -1023,13 +1060,13 @@ const sessionSleep = createSessionSleep({
 	terminals,
 	tell: slept => events.tell("sessionsSlept", slept),
 	idleMinutes: async () => (await preferences.load()).idleSleep,
-	attention: () => attention,
+	attention: () => core.attention(),
 });
 /** The saved agents whose executable was found, by name only: no command or path leaves. The window's call and the phone's are this one. */
 const startableAgents = async () => foundNames(await terminals.locateAgents());
 /** What Timber's settings say about waiting for setup in a listed repository, as the window reads it. */
 const readSetupWait = (repository: string) => readSetupWaitWith(request => timberSettings.read(request), repository);
-const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => watchTargets }), leaders: () => terminals.leaders(), attention: () => attention });
+const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => watchTargets }), leaders: () => terminals.leaders(), attention: () => core.attention() });
 
 
 // Files with unsaved edits in a file tab, with review text and decisions not saved yet, as the window last said: each page says it as it starts, so a reload leaves nothing of the page before it. Quitting asks while there are any.
@@ -1100,32 +1137,19 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 	maxRequestTime: 15_000,
 	handlers: {
 		requests: {
+			// The core's requests, the ones a phone asks too, from the one built handler set (see ./engine-core.ts).
+			...windowRequests(core),
 			appInfo: () => ({ version: APP_VERSION, rendering: renderingAtStart }),
 			timberStatus: () => timber.current(),
 			recheckTimber: () => timber.refresh(),
-			listRepositories: () => listMarkedRepositories(),
 			addRepository: async () => {
 				const result = await repositories.add();
 				if (result.outcome === "added") await afterRepositoryAdded();
 				return result;
 			},
-			removeRepository: ([path]) => removeListedRepository(path),
-			// Issue 914: the same confined calls a phone makes, which the window needs no permission for.
-			listHostFolders: ([request]) => hostFolders.list(request),
-			addRepositoryFolder: async ([{ folder }]) => {
-				const result = await addConfinedFolder(hostFolders, repositories, folder);
-				if (result.outcome === "added") await afterRepositoryAdded();
-				return result;
-			},
-			reorderRepositories: ([order]) => repositories.reorder(order),
-			reorderWorktrees: ([repository, order]) => repositories.reorderWorktrees(repository, order),
-			// Grouping only changes the settings file: the set of repositories stays, so nothing is watched or fetched anew.
-			listRepositoryGroups: () => repositories.listGroups(),
 			createRepositoryGroup: ([name, repository, parent]) => repositories.createGroup(name, repository ?? undefined, parent ?? undefined),
 			renameRepositoryGroup: ([id, name]) => repositories.renameGroup(id, name),
 			deleteRepositoryGroup: ([id]) => repositories.deleteGroup(id),
-			moveRepositoryGroup: ([id, parent, before]) => repositories.moveGroup(id, parent, before),
-			placeRepository: ([path, group, order]) => repositories.place(path, group, order ?? undefined),
 			// Icons only change the settings file too. Setting one waits on the file picker or the network, so it is not timed out.
 			listRepositoryAgents: () => repositories.listAgents(),
 			listSidebarIcons: () => sidebarIcons.list(),
@@ -1134,49 +1158,15 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listRemotes: ([path]) => listRemotes(path, candidate => repositories.includes(candidate)),
 			takeReviewLink: () => reviewLinks.take(),
 			setSidebarIcon: ([target, choice]) => sidebarIcons.set(target, choice),
-			// Tags and header colors only change the settings file too, never Timber's metadata.
-			listSidebarTags: () => sidebarTags.list(),
-			setWorktreeTag: ([request]) => sidebarTags.setWorktreeTag(request),
-			setHeaderColor: ([target, color]) => sidebarTags.setHeaderColor(target, color),
 			// Port address templates only change the settings file too, never Timber's config.
 			listPortAddresses: () => portAddresses.listPortAddresses(),
 			setPortAddress: ([repository, template]) => portAddresses.setPortAddress(repository, template),
-			listTags: async () => (await preferences.load()).tags,
-			readPullSetting: async () => (await preferences.load()).pull,
-			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
-			loadRepository: ([path]) => loadMarkedRepository(path),
-			// Read-only, and still only for a repository the app lists.
-			listBranches: ([repository]) => core.listBranches(repository),
-			// What these answer holds what the command printed, which is private: never log it.
-			newWorktree: ([request]) => worktrees.create(request),
-			openWorktree: ([request]) => worktrees.open(request),
-			rebaseWorktree: ([request]) => worktrees.rebase(request),
-			runSyncAction: ([request]) => syncedByWindow(request),
 			setWorktreeBase: ([request]) => worktrees.setBase(request),
-			createPullRequest: ([request]) => createdByWindow(request),
-			// Read-only Git, and only for a worktree Timber lists in a repository the app lists.
-			readHeadSubject: ([request]) => worktrees.headSubject(request),
 			loadLayout: () => layout.load(),
 			saveLayout: ([next]) => layout.save(next),
 			loadPreferences: () => preferences.load(),
-			savePreferences: async ([change, repositoryAgents]) => {
-				const before = await preferences.load();
-				const result = await preferences.save(change, repositoryAgents);
-				if (result.outcome === "saved") {
-					if (!sameTimberChoice(before.timber, result.preferences.timber)) void lookForTimberAgain();
-					configureFetching(result.preferences.fetch);
-					applyZoom(result.preferences.zoom);
-					applyAlertPreferences(result.preferences);
-					// A screen of a phone that lists the agents, or the multiplexers beside them (issue 950), reads them again.
-					if (JSON.stringify([before.agents, before.multiplexers]) !== JSON.stringify([result.preferences.agents, result.preferences.multiplexers])) events.tellPhone("agentsChanged", {});
-				}
-				return result;
-			},
 			// Looks for the saved agents' executables only; nothing starts (see ./terminals.ts).
 			locateAgents: () => terminals.locateAgents(),
-			listStartableAgents: () => startableAgents(),
-			listSessionStarts: () => core.listSessionStarts(),
-			readSetupWait: ([repository]) => readSetupWait(repository),
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
 			// Runs the saved agents' own clients for their plan limits, or asks Cursor or OpenCode Go with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
@@ -1218,13 +1208,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// A save request can hold a login typed in Settings: never log it, or what Timber printed (see ./timber-settings.ts).
 			saveTimberSettings: ([request]) => timberSettings.save(request),
 			checkTimberConnection: ([request]) => timberSettings.check(request),
-			// An agent's arguments can hold tokens: never log the answer.
-			listWorkflows: ([repository]) => workflows.list(repository),
-			readIssueTrackers: ([repository]) => issueTrackers.read(repository),
-			readPullRequests: ([repository]) => pullRequests.read(repository),
-			// Read-only: comments are other people's text, so the answer is never logged (see ./pull-request-comments.ts).
-			readPullRequestComments: ([request]) => pullRequestComments.read(request),
-			readIssue: ([request]) => issues.read(request),
 			// Read-only: Timber lists who can review with its own login and changes nothing (see ./reviewers.ts).
 			readReviewers: ([request]) => reviewers.read(request),
 			// Lists the reviews on the review remote; Timber deletes its scratch copies (see ./reviews.ts).
@@ -1237,9 +1220,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			syncReview: ([request]) => reviewArtifacts.sync(request),
 			readReviewRound: ([request]) => reviewArtifacts.readRound(request),
 			readReviewShot: ([request]) => reviewArtifacts.readShot(request),
-			searchIssues: ([request]) => issueSearch.search(request),
-			// Read-only: Timber lists issues with its own login and changes nothing (see ./issue-lists.ts).
-			listIssues: ([request]) => issueLists.list(request),
 			// Read-only, as listIssues: the custom filters of the repository's Jira board (see ./issue-lists.ts).
 			listBoardFilters: ([request]) => issueLists.boardFilters(request),
 			// Read-only, as listIssues: the saved Jira filters the login can see (see ./issue-lists.ts).
@@ -1247,12 +1227,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Read-only, as listIssues: who an issue can be assigned to, for the board's Assign to menu (see ./issue-lists.ts).
 			listIssuePeople: ([request]) => issueLists.people(request),
 			listMilestones: ([request]) => issueLists.milestones(request),
-			// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
-			readIssueStatuses: ([request]) => issueStatuses.read(request),
-			// Changes nothing: Timber refuses --any-direction without --status before reading a login (see ./issue-moves.ts).
-			readMoveSupport: ([repository, tracker]) => moveSupport.read(repository, tracker),
-			// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
-			readIssueDetails: ([request]) => issueDetails.read(request),
 			readBackups: ([repository]) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
 			restoreBackup: ([request]) => backups.restore(request),
@@ -1260,8 +1234,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			backupPausedRebase: ([request]) => backups.create(request),
 			// Deletes one backup, only as the person confirmed it: Timber checks its digest first.
 			deleteBackup: ([request]) => backups.remove(request),
-			// Arenas whose header can take a color are remembered, and the colors of those gone are dropped (see ./sidebar-tags.ts).
-			listArenas: ([repository]) => coloredArenas.list(repository),
 			// Read-only: the start of Claude Code's transcripts, never written (see ./agent-worktrees.ts).
 			agentWorktreeParents: ([repository]) => agentWorktreeParents(repository),
 			// Only names and tools leave the main process, never a preset's command (see ./arenas.ts).
@@ -1269,26 +1241,18 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listArenaTools: ([repository]) => arenas.tools(repository),
 			// Timber may run the tool to ask it; it never starts a task (see ./arenas.ts).
 			listArenaModels: ([request]) => arenas.models(request),
-			inspectArena: ([request]) => arenas.inspect(request),
 			// The request holds the task: never log it (see ./arenas.ts).
 			newArena: ([request]) => coloredArenas.create(request),
-			// Removes the attempts other than the winner, only while no session of the app runs in one (see ./arenas.ts).
-			pickArena: ([request]) => arenas.pick(request, windowPick.whyNot(request)),
 			// Bots (see ./bots.ts). Records, instructions, comments, and field values are never logged.
 			listBots: ([repository]) => listBots(repository),
 			checkBot: ([repository, name, skip]) => bots.check(repository, name, skip),
 			// Runs nothing for a bot that is off or not approved here, read inside the repository's turn.
 			takeBot: ([repository, name, key, options]) => bots.take(repository, name, key, options ?? undefined),
 			verifyBot: ([repository, name, worktree]) => bots.verify(repository, name, worktree),
-			updateIssue: ([repository, key, update]) => bots.updateIssue(repository, key, update),
 			// Writes the tracker only; the body goes in a temporary file only this user can read (see ./issue-create.ts).
 			createIssue: ([repository, request]) => issueCreator.create(repository, request),
 			newBot: ([repository, template, name]) => bots.create(repository, template, name),
 			approveBot: ([repository, name, digest, workflowDigest]) => bots.approve(repository, name, digest, workflowDigest),
-			setBotEnabled: ([repository, name, on]) => botSwitch.byWindow(repository, name, on),
-			// What the Bots view shows, kept for the phones (see ./bot-overviews.ts). Never logged.
-			shareBotOverview: ([repository, overview]) => core.shareBotOverview(repository, overview),
-			readBotOverview: ([repository]) => core.readBotOverview(repository),
 			botRecords: ([repository]) => bots.records(repository),
 			retryBotKey: ([repository, name, key]) => bots.retry(repository, name, key),
 			// The prompt is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
@@ -1325,50 +1289,18 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				if (!isBotNotice(notice) || !alertSettings.notify) return;
 				desktopNotices.show({ session: botNoticeId(notice), title: notice.title, body: notice.body }, { withSound: false });
 			},
-			previewDone: ([request]) => done.preview(request),
-			// Removes a worktree. Only ever with a preview that `previewDone` handed out (see ./done.ts).
-			applyDone: ([request]) => done.apply(request),
-			// Read-only Git, only in a worktree Timber lists (see ./file-changes.ts). A diff holds file contents: never log it.
-			readFileChanges: ([request]) => core.readFileChanges(request),
-			readFileDiff: ([request]) => fileChanges.diff(request),
-			// The text of a file of that list, for the unchanged lines of its diff, never any other file (see ./changed-file.ts).
-			readChangedFile: ([request]) => fileChanges.readChangedFile(request),
-			readCommitHistory: ([request]) => core.readCommitHistory(request),
-			readCommitFiles: ([request]) => core.readCommitFiles(request),
-			readCommitFileDiff: ([request]) => core.readCommitFileDiff(request),
-			readTrialSections: ([request]) => core.readTrialSections(request),
-			// The app's own index writes, only with paths from the status read again (see ./file-changes.ts and ./git-writes.ts).
-			stageFiles: ([request]) => core.stageFiles(request),
-			unstageFiles: ([request]) => core.unstageFiles(request),
-			discardFiles: ([request]) => fileChanges.discard(request),
-			resolveConflict: ([request]) => core.resolveConflict(request),
-			finishOperation: ([request]) => core.finishOperation(request),
-			commitStaged: ([request]) => fileChanges.commit(request),
 			// Runs the agent picked in the saved Settings, never one the window names. It holds file contents: never log it (see ./generate-text.ts).
 			generateText: ([request]) => textGenerator.generate(request),
 			stopGenerating: async ([id]) => textGenerator.stop(id),
-			// Reads one file, only inside a worktree Timber lists, links included (see ./worktree-files.ts). It holds file contents: never log it.
-			readWorktreeFile: ([request]) => worktreeFiles.read(request),
 			readFileOutside: ([request]) => worktreeFiles.readOutside(request),
-			readFileStamp: ([request]) => worktreeFiles.stamp(request),
-			readImageFile: ([request]) => worktreeFiles.readImage(request),
 			// Writes only that file, in place, and only a file that is there (see ./worktree-files.ts). It holds file contents: never log it.
 			writeWorktreeFile: ([request]) => worktreeFiles.write(request),
 			// Makes one new, empty file and the folders missing on the way, never over anything (see ./create-worktree-file.ts). Runs no Git.
 			createWorktreeFile: ([request]) => worktreeFiles.create(request),
-			// Lists one folder, only inside a worktree Timber lists, never following a link (see ./worktree-folders.ts). Git runs only to ask what it ignores.
-			listWorktreeFolder: ([request]) => worktreeFolders.list(request),
-			listWorktreeFiles: ([request]) => worktreeFileList.list(request),
-			searchWorktreeText: ([request]) => worktreeTextSearch.search(request),
 			// Read-only Git, only on a file a read would open (see ./line-blame.ts). It holds file contents: never log it.
 			blameLine: ([request]) => lineBlame.read(request),
 			// Read-only Docker and process table, only in a worktree Timber lists, never while the window is hidden (see ./ports.ts).
 			readPorts: ([request]) => ports.read(request),
-			listChops: ([request]) => chops.list(request),
-			// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
-			runChop: ([request]) => chops.run(request),
-			readChopOptions: ([repository]) => core.readChopOptions(repository),
-			listTerminals: () => core.listTerminals(),
 			// Answered once per run, so a reloaded window shows no sleeping chip twice. Each chip starts with openTerminal, when it is shown, which checks it.
 			takeSavedSessions: async () => {
 				// A host slow to say hello has the sessions already: they are taken over first, so no saved one starts a second time.
@@ -1385,8 +1317,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			sleepable: async ([sessions]) => sessionSleep.sleepable(sessions),
 			// Ends only sessions that can come back in their conversations, after telling the window (see ./session-sleep.ts).
 			sleepSessions: ([request]) => sessionSleep.sleep(request),
-			// Read-only: the worktrees where an agent sleeps, for a phone (issue 920).
-			listSleepingAgents: async () => sessionLayout.sleepingAgents(),
 			// After an arena's winner took its name (issue 530): its sleeping chips go to the worktree at its new folder.
 			moveSavedSessions: async ([from, to]) => sessionLayout.move(from, to),
 			// The window's pane layout of a worktree, kept with its saved sessions (issue 840).
@@ -1394,21 +1324,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			setSnoozed: async ([worktree, snoozed]) => {
 				if (typeof worktree === "string" && worktree !== "") sessionLayout.snooze(worktree, snoozed === true);
 			},
-			// Starts a shell, an agent from the saved Settings, or timber rebase, only in a worktree Timber lists (see ./terminals.ts).
-			async openTerminal([request]) {
-				// What came of opening a saved session again tells the quit save whether to keep the saved one.
-				try {
-					const result = await core.openTerminal(request);
-					sessionLayout.restored(request.restore, result.outcome);
-					return result;
-				} catch (error) {
-					sessionLayout.restored(request.restore, "failed");
-					throw error;
-				}
-			},
-			readTerminal: ([id]) => core.readTerminal(id),
-			renameTerminal: ([id, name]) => core.renameTerminal(id, name),
-			closeTerminal: ([id]) => core.closeTerminal(id),
 			confirmQuit: async ([options]) => {
 				await quitGuard.confirm(options?.stopKept === true ? { stopKept: true } : undefined);
 			},
@@ -1422,9 +1337,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readClipboard: () => Utils.clipboardReadText(),
 			// Only web links, to the person's browser, never through a shell (see ./open-link.ts).
 			openLink: ([url]) => openWebLink(url),
-			fetchStatuses: async () => fetcher.statuses(),
-			// Writes only remote-tracking refs, and never asks for credentials (see ./fetcher.ts).
-			fetchNow: ([repository]) => fetcher.fetchNow(repository),
 			uninstallPlan: () => uninstaller.plan(),
 			// Removes the app, and its settings only when asked. Then the app quits (see ./uninstall.ts).
 			uninstall: async ([request]) => {
@@ -1465,26 +1377,15 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			pasteTerminal: async ([id, text]) => terminals.paste(id, text),
 		},
 		messages: {
-			writeTerminal: ({ id, data }) => terminals.write(id, data),
+			writeTerminal: ({ id, data }) => core.writeTerminal(id, data),
 			resizeTerminal: ({ id, cols, rows }) => {
 				terminals.resize(id, cols, rows);
 				// The window sizes a terminal's rows and its own columns; the phones following it draw at the size it has, lent columns included.
 				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
 			},
 			terminalDrawn: ({ id, seq }) => terminals.drawn(id, seq),
-			attend: next => {
-				// Phones are pushed with the desktop in front too (issue 460), so only a session coming forward counts as seen.
-				const opened = openedSession(attention, next);
-				attention = next;
-				// The selected worktree and its shown chip, for the save at quit.
-				sessionLayout.attend(next);
-				alerts.review();
-				phoneAlerts.review();
-				if (opened !== null) seeSession(opened);
-				watching.window(next);
-				// The selected worktree is event driven while the window shows, as a phone's is: no wait for the next check.
-				void worktreeEdits.want("window", editPlaceOf(next));
-			},
+			// The saved sessions, the alerts, and what is watched follow the window (see ./engine-core.ts).
+			attend: next => core.attend(next),
 			windowReady: () => windowReveal.ready(),
 			watchWorktreeFolders: ({ folders }) => void worktreeFolders.watch(folders),
 			watchShownFiles: watch => void shownFiles.watch(watch).catch(error => console.warn(`Could not watch the files in tabs: ${messageOf(error)}`)),
@@ -1591,73 +1492,8 @@ function startPhoneBridgeNow(): void {
 	const started = startedBridge(lanHost, host => startPhoneBridge({
 		host,
 		pageFolder: join(import.meta.dir, "..", "views", "phone"),
-		handlers: phoneHandlers({
-			listRepositories: () => listMarkedRepositories(),
-			listTerminals: () => terminals.list(),
-			listSidebarTags: () => sidebarTags.list(),
-			listTags: async () => (await preferences.load()).tags,
-			listStartableAgents: () => startableAgents(),
-			listSessionStarts: () => core.listSessionStarts(),
-			listWorkflows: path => workflows.list(path),
-			readSetupWait: path => readSetupWait(path),
-			worktrees: { ...worktrees, pullRequest: createdByPhone },
-			sidebarTags,
-			chops,
-			readChopOptions: repository => core.readChopOptions(repository),
-			readIssueTrackers: path => issueTrackers.read(path),
-			listIssues: request => issueLists.list(request),
-			searchIssues: request => issueSearch.search(request),
-			readMoveSupport: (repository, tracker) => moveSupport.read(repository, tracker),
-			readIssueStatuses: request => issueStatuses.read(request),
-			updateIssue: (repository, key, update) => bots.updateIssue(repository, key, update),
-			readBranches: path => readBranches(path),
-			includes: path => repositories.includes(path),
-			loadRepository: path => loadMarkedRepository(path),
-			fileChanges,
-			terminals,
-			runSyncAction: request => syncedByPhone(request),
-			readPullSetting: async () => (await preferences.load()).pull,
-			readShowIgnoredFiles: async () => (await preferences.load()).showIgnoredFiles,
-			files: worktreeFiles,
-			find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-			folders: worktreeFolders,
-			fileList: worktreeFileList,
-			textSearch: phoneTextSearch,
-			commitHistory: phoneCommitHistory,
-			listRepositoryGroups: () => repositories.listGroups(),
-			reorderRepositories: order => repositories.reorder(order),
-			reorderWorktrees: (repository, order) => repositories.reorderWorktrees(repository, order),
-			placeRepository: (path, group, order) => repositories.place(path, group, order),
-			moveRepositoryGroup: (id, parent, before) => repositories.moveGroup(id, parent, before),
-			readPullRequests: repository => pullRequests.read(repository),
-			readPullRequestComments: request => pullRequestComments.read(request),
-			readIssue: request => issues.read(request),
-			readIssueDetails: request => issueDetails.read(request),
-			fetchStatuses: async () => fetcher.statuses(),
-			fetchNow: repository => fetcher.fetchNow(repository),
-			// Issue 914: the permission is read again at each write, and the folders, the add, and the removal are the window's own.
-			mayChangeRepositories: () => phonePairing.permissions().repositories,
-			listHostFolders: request => hostFolders.list(request),
-			unsavedOnDesktop: () => unsavedFiles,
-			addRepositoryFolder: async ({ folder }, whyNot) => {
-				const result = await addConfinedFolder(hostFolders, repositories, folder, whyNot);
-				if (result.outcome === "added") await afterRepositoryAdded();
-				return result;
-			},
-			removeRepository: (path, whyNot) => removeListedRepository(path, whyNot),
-			// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
-			listArenas: repository => arenas.list(repository),
-			inspectArena: request => arenas.inspect(request),
-			listSleepingAgents: async () => sessionLayout.sleepingAgents(),
-			pickArena: windowPick.pick,
-			readBotOverview: repository => core.readBotOverview(repository),
-			setBotEnabled: (repository, name, on, whyGone) => botSwitch.byPhone(repository, name, on, whyGone),
-			// Issue 458: the permission and the window's unsaved text are asked again right before Timber or Git runs.
-			done,
-			mayRemove: () => phonePairing.permissions().removal,
-			unsavedWorktrees: () => unsavedWorktrees,
-			changed: heard,
-		}),
+		// The phone's build of the one handler set, a new one for each bridge (see ./engine-core.ts and ./phone-handlers.ts).
+		handlers: phoneHandlers(createEngineCore(engineParts, { by: "phone" })),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(),

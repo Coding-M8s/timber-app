@@ -41,7 +41,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   takes an engine factory and runs the same cases against the mock engine
   and the main process's engine, on a temporary real repository (the
   scene), so a test on the mock is known to hold for the app too. The main
-  process's side is `createEngineCore` in src/bun/engine-core.ts.
+  process's side is `createEngineCore` in src/bun/engine-core.ts, run as the
+  window's build and as a phone's.
 - **Conversation, given id.** An agent's own record of a chat, kept in its
   own folder, which a session goes back to after a sleep or a restart. The
   app gives every agent it starts (from Settings, a workflow's own command,
@@ -109,6 +110,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   session it shows, taken back when it turns upright or goes away. They only
   make the terminal wider, never narrower. `widenTerminal` in
   src/shared/phone/methods.ts, `phoneColumns` on `TerminalSession`.
+- **Handler set, build.** The main process's answers to the `Engine`
+  requests that the window and the phones both ask, built once from the same
+  parts by `createEngineCore` in src/bun/engine-core.ts. The window's build
+  answers the window; a phone's build (`by: "phone"`) answers the methods a
+  phone may ask, with the phone's own narrower rules in
+  src/bun/phone-handlers.ts. A step added to the window's request reaches the
+  phone's too.
 - **Handover code.** The one-time code a phone paired in the browser gives the
   home-screen app made from its page, so the app pairs as a phone of its own
   with nothing typed. It works once and for 10 minutes. `AppCode` in

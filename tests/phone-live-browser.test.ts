@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
@@ -20,7 +19,7 @@ import type { TerminalChange } from "../src/shared/terminal";
 import { DEFAULT_TAGS, type SidebarTags } from "../src/shared/worktree-tags";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
-import { noFileChanges, noSyncSources, noTerminals } from "./support/phone";
+import { quietTable } from "./support/phone-page";
 
 /*
  * Issue 452 end to end: the phone page as it ships, the real bridge on 127.0.0.1, and the main process's own chain
@@ -135,16 +134,12 @@ async function startDesktop(): Promise<string> {
 	const watching = createWatching({ attend: next => policy!.attend(next), setVisible: visible => fetcherVisible.push(visible) });
 	watching.window(hiddenWindow);
 	onTerminalChange = change => bridge?.send("terminalChanged", change);
-	const handlers = phoneHandlers({
-		listRepositories: () => repositories.list(),
-		listTerminals: () => terminals.list(),
-		listSidebarTags: async () => sidebarTags(),
-		listTags: async () => [...DEFAULT_TAGS],
-		includes: path => repositories.includes(path),
-		loadRepository: path => repositories.reload(path),
-		fileChanges: noFileChanges,
-		terminals: noTerminals,
-		...noSyncSources,
+	const handlers = quietTable({
+		shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
+		repositories: { includes: path => repositories.includes(path) },
+		terminals: { list: () => terminals.list() },
+		sidebarTags: { list: async () => sidebarTags() },
+		reads: { listTags: async () => [...DEFAULT_TAGS] },
 	});
 	mkdirSync(join(root, "store"));
 	const started: PhoneBridge = startPhoneBridge({

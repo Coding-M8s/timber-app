@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { NOT_LISTED_ISSUE, type PhoneHandlerSources, phoneHandlers } from "../src/bun/phone-handlers";
+import { NOT_LISTED_ISSUE } from "../src/bun/phone-handlers";
+import { defaultPreferences } from "../src/shared/preferences";
+import { type PartsOverrides, phoneTable } from "./support/engine-parts";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import type { IssueTracker, Repository } from "../src/shared/model";
@@ -36,13 +38,19 @@ describe("the phone's handlers", () => {
 	const placesAsked: unknown[][] = [];
 	const arenasAsked: Array<[string, unknown]> = [];
 	const branches = [{ selector: "main", kind: "local" }, { selector: "feat", kind: "local" }, { selector: "origin/remote-only", kind: "remote" }] as const;
-	const sources: PhoneHandlerSources = {
-		listRepositories: async () => [listed],
-		listTerminals: () => [],
-		listSidebarTags: async () => emptySidebarTags(),
-		listTags: async () => [...DEFAULT_TAGS],
-		includes: async path => path === listed.path,
-		loadRepository: async path => (loaded.push(path), listed),
+	const sources: PartsOverrides = {
+		shown: { list: async () => [listed], reload: async path => (loaded.push(path), listed) },
+		repositories: {
+			includes: async path => path === listed.path,
+			agentOf: async () => null,
+			listGroups: async () => emptyGroups(),
+			reorder: async (...args) => (placesAsked.push(["repositories", ...args]), { outcome: "saved" }),
+			reorderWorktrees: async (...args) => (placesAsked.push(["worktrees", ...args]), { outcome: "saved" }),
+			place: async (...args) => (placesAsked.push(["place", ...args]), { outcome: "overridden" }),
+			moveGroup: async (...args) => (placesAsked.push(["group", ...args]), { outcome: "too-deep" }),
+		},
+		readBranches: async path => (sourcesAsked.push(["branches", path]), path === listed.path ? [...branches] : null),
+		preferences: { load: async () => ({ ...defaultPreferences(), useChops }), save: async () => ({ outcome: "failed", message: "not used" }) },
 		fileChanges: {
 			read: async request => (changesAsked.push(request), { outcome: "not-listed", message: "none" }),
 			diff: async request => (changesAsked.push(request), { outcome: "failed", message: "none" }),
@@ -54,80 +62,89 @@ describe("the phone's handlers", () => {
 			finishOperation: async request => (writesAsked.push(["finishOperation", request]), { outcome: "finished", command: "git rebase --continue" }),
 			discard: async request => (writesAsked.push(["discard", request]), { outcome: "refused", message: "none" }),
 		},
-		commitHistory: {
-			read: async request => (commitsAsked.push(request), { outcome: "empty" }),
-			files: async request => (commitsAsked.push(request), { outcome: "read", message: "One", files: [], more: false }),
-			fileDiff: async request => (commitsAsked.push(request), { outcome: "failed", message: "none" }),
+		phone: {
+			commitHistory: {
+				read: async request => (commitsAsked.push(request), { outcome: "empty" }),
+				files: async request => (commitsAsked.push(request), { outcome: "read", message: "One", files: [], more: false }),
+				fileDiff: async request => (commitsAsked.push(request), { outcome: "failed", message: "none" }),
+			},
+			textSearch: { search: async request => (filesAsked.push(["text", request]), { outcome: "found", matches: [], cut: null }) },
 		},
 		terminals: {
+			list: () => [],
 			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3, cols: 80, rows: 24 } : null),
 			write: (id, data) => void typed.push([id, data]),
 			open: async request => (actionsAsked.push(["open", request]), { outcome: "not-listed", message: "none" }),
 			close: async id => void actionsAsked.push(["close", id]),
+			rename: () => null,
+			sessionStarts: async () => ({ agents: [{ name: "Claude", program: "claude" }], multiplexers: ["tmux"] }),
+			locateAgents: async () => [],
 		},
 		done: { preview: async () => ({ outcome: "failed", failure: { command: null, diagnostic: "none", output: null } }), apply: async () => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: "none", output: null } }) },
 		runSyncAction: async request => (writesAsked.push(["sync", request]), { outcome: "done", action: request.action, moved: true, fetchFailure: null }),
-		readPullSetting: async () => ({ ask: false, skip: [] }),
-		readShowIgnoredFiles: async () => true,
 		find: { known: async () => null, fresh: async () => null },
 		files: { stamp: async () => "missing", read: async request => (filesAsked.push(["read", request]), { outcome: "missing", path: request.path, message: "none" }), readImage: async request => (filesAsked.push(["image", request]), { outcome: "missing", path: request.path, message: "none" }) },
 		folders: { list: async request => (filesAsked.push(["folder", request]), { outcome: "listed", folder: request.folder, entries: [], more: 0 }) },
 		fileList: { list: async request => (filesAsked.push(["files", request]), { outcome: "listed", files: [], complete: true }) },
-		textSearch: { search: async request => (filesAsked.push(["text", request]), { outcome: "found", matches: [], cut: null }) },
-		listStartableAgents: async () => ["Claude"],
-		listSessionStarts: async () => ({ agents: [{ name: "Claude", program: "claude" }], multiplexers: ["tmux"] }),
-		readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
-		listWorkflows: async path => (workflowsAsked.push(["list", path]), { ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args: ["--x"] } }] }),
 		worktrees: {
 			create: async request => (actionsAsked.push(["new", request]), { outcome: "cancelled" }),
 			open: async request => (actionsAsked.push(["open-worktree", request]), { outcome: "cancelled" }),
 			rebase: async request => (actionsAsked.push(["rebase", request]), { outcome: "failed", ran: false, failure: { command: null, diagnostic: "none", output: null } }),
-			pullRequest: async request => (actionsAsked.push(["pr", request]), { outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "none", output: null } }),
 			headSubject: async request => (actionsAsked.push(["subject", request]), "Subject"),
 		},
-		chops: {
-			list: async request => (chopsAsked.push(["list", request]), { outcome: "not-listed", message: "none" }),
-			run: async request => (chopsAsked.push(["run", request]), { outcome: "no-chop", message: "none" }),
-		},
-		readChopOptions: async path => (chopsAsked.push(["options", path]), { use: useChops, arrangement: { favorites: [], rest: [] }, newAgent: { name: "Claude", reason: null } }),
+		createPullRequest: async request => (actionsAsked.push(["pr", request]), { outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "none", output: null } }),
 		sidebarTags: {
+			list: async () => emptySidebarTags(),
 			setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }),
 			setHeaderColor: async (target, color) => (actionsAsked.push(["color", { target, color }]), { outcome: "saved", tags: emptySidebarTags() }),
 		},
-		readIssueTrackers: async path => (sourcesAsked.push(["trackers", path]), { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null }),
-		listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: tracked, truncated: false, sprint: null }),
-		searchIssues: async request => (sourcesAsked.push(["search", request]), { ok: true, outcome: "found", issues: [], truncated: false }),
-		readBranches: async path => (sourcesAsked.push(["branches", path]), path === listed.path ? [...branches] : null),
-		listRepositoryGroups: async () => emptyGroups(),
-		readPullRequests: async path => (pullsAsked.push(path), { ok: true, worktrees: [] }),
-		readPullRequestComments: async request => (commentsAsked.push(request), { ok: true, outcome: "none", branch: "feat/login" }),
-		readIssue: async request => (issuesAsked.push(request), { ok: true, outcome: "none" }),
-		readIssueDetails: async request => (issuesAsked.push(request), { ok: false, unsupported: true, message: "none" }),
-		readMoveSupport: async (repository, tracker) => (movesAsked.push(["support", [repository, tracker]]), { ok: true, support: "any-direction" }),
-		readIssueStatuses: async request => (movesAsked.push(["statuses", request]), { ok: true, outcome: "found", statuses: [] }),
-		updateIssue: async (repository, key, update) => (movesAsked.push(["update", [repository, key, update]]), { outcome: "failed", reason: "failed", message: "none", detail: null }),
-		fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
-		fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
-		reorderRepositories: async (...args) => (placesAsked.push(["repositories", ...args]), { outcome: "saved" }),
-		reorderWorktrees: async (...args) => (placesAsked.push(["worktrees", ...args]), { outcome: "saved" }),
-		placeRepository: async (...args) => (placesAsked.push(["place", ...args]), { outcome: "overridden" }),
-		moveRepositoryGroup: async (...args) => (placesAsked.push(["group", ...args]), { outcome: "too-deep" }),
+		reads: {
+			listTags: async () => [...DEFAULT_TAGS],
+			readPullSetting: async () => ({ ask: false, skip: [] }),
+			readShowIgnoredFiles: async () => true,
+			listStartableAgents: async () => ["Claude"],
+			readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
+			listWorkflows: async path => (workflowsAsked.push(["list", path]), { ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args: ["--x"] } }] }),
+			listChops: async request => (chopsAsked.push(["list", request]), { outcome: "not-listed", message: "none" }),
+			runChop: async request => (chopsAsked.push(["run", request]), { outcome: "no-chop", message: "none" }),
+			readIssueTrackers: async path => (sourcesAsked.push(["trackers", path]), { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null }),
+			listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: tracked, truncated: false, sprint: null }),
+			searchIssues: async request => (sourcesAsked.push(["search", request]), { ok: true, outcome: "found", issues: [], truncated: false }),
+			readPullRequests: async path => (pullsAsked.push(path), { ok: true, worktrees: [] }),
+			readPullRequestComments: async request => (commentsAsked.push(request), { ok: true, outcome: "none", branch: "feat/login" }),
+			readIssue: async request => (issuesAsked.push(request), { ok: true, outcome: "none" }),
+			readIssueDetails: async request => (issuesAsked.push(request), { ok: false, unsupported: true, message: "none" }),
+			readMoveSupport: async (repository, tracker) => (movesAsked.push(["support", [repository, tracker]]), { ok: true, support: "any-direction" }),
+			readIssueStatuses: async request => (movesAsked.push(["statuses", request]), { ok: true, outcome: "found", statuses: [] }),
+			updateIssue: async (repository, key, update) => (movesAsked.push(["update", [repository, key, update]]), { outcome: "failed", reason: "failed", message: "none", detail: null }),
+			fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
+			fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
+			listHostFolders: async () => ({ outcome: "failed", message: "not used" }),
+			listSleepingAgents: async () => (arenasAsked.push(["sleeping", null]), ["w1"]),
+		},
 		mayChangeRepositories: () => false,
 		mayRemove: () => true,
 		unsavedWorktrees: () => [],
 		changed: () => undefined,
 		unsavedOnDesktop: () => 0,
-		listHostFolders: async () => ({ outcome: "failed", message: "not used" }),
 		addRepositoryFolder: async () => ({ outcome: "failed", message: "not used" }),
 		removeRepository: async () => ({ outcome: "failed", message: "not used" }),
 		listArenas: async repository => (arenasAsked.push(["list", repository]), { state: "listed", arenas: [] }),
-		inspectArena: async request => (arenasAsked.push(["inspect", request]), { state: "failed", message: "none" }),
-		listSleepingAgents: async () => (arenasAsked.push(["sleeping", null]), ["w1"]),
-		pickArena: async request => (arenasAsked.push(["pick", request]), { outcome: "picked", pick: { name: request.arena, winner: request.winner, attempts: [], rename: null, renameReason: null } }),
-		readBotOverview: async path => (botsAsked.push(["read", path]), { state: "listed", bots: [] }),
-		setBotEnabled: async (repository, name, on, whyGone) => (botsAsked.push(["switch", repository, name, on, whyGone()]), { ok: true }),
+		arenas: {
+			inspect: async request => (arenasAsked.push(["inspect", request]), { state: "failed", message: "none" }),
+			pick: async () => { throw new Error("A phone's pick goes through the window."); },
+		},
+		windowPick: {
+			pick: async request => (arenasAsked.push(["pick", request]), { outcome: "picked", pick: { name: request.arena, winner: request.winner, attempts: [], rename: null, renameReason: null } }),
+			whyNot: () => () => null,
+		},
+		botOverviews: { read: async path => (botsAsked.push(["read", path]), { state: "listed", bots: [] }), share: async () => undefined },
+		botSwitch: {
+			byWindow: async () => { throw new Error("A phone's switch is byPhone."); },
+			byPhone: async (repository, name, on, whyGone) => (botsAsked.push(["switch", repository, name, on, whyGone()]), { ok: true }),
+		},
 	};
-	const handlers = phoneHandlers(sources);
+	const handlers = phoneTable(sources);
 
 	test("read one repository again only when it is in the app's list, so no other folder is ever read", async () => {
 		expect(await handlers.loadRepository(listed.path)).toEqual(listed);
@@ -142,13 +159,16 @@ describe("the phone's handlers", () => {
 		expect(await handlers.readChopOptions(listed.path)).toMatchObject({ use: true });
 		expect(await handlers.readChopOptions("/elsewhere")).toBeNull();
 		expect(await handlers.runChop(request)).toEqual({ outcome: "no-chop", message: "none" });
-		expect(chopsAsked).toEqual([["list", { repository: listed.path }], ["options", listed.path], ["options", listed.path], ["run", request]]);
+		expect(chopsAsked).toEqual([["list", { repository: listed.path }], ["run", request]]);
 		chopsAsked.length = 0;
-		expect(await handlers.runChop({ ...request, repository: "/elsewhere" })).toMatchObject({ outcome: "not-listed" });
-		expect(chopsAsked).toEqual([]);
+		// A repository that is not listed goes to the chops, which answer `not-listed` themselves (tests/chops.test.ts).
+		const elsewhere = { ...request, repository: "/elsewhere" };
+		await handlers.runChop(elsewhere);
+		expect(chopsAsked).toEqual([["run", elsewhere]]);
+		chopsAsked.length = 0;
 		useChops = false;
 		expect(await handlers.runChop(request)).toMatchObject({ outcome: "unsupported", message: expect.stringContaining("Use chops is off") });
-		expect(chopsAsked).toEqual([["options", listed.path]]);
+		expect(chopsAsked).toEqual([]);
 		useChops = true;
 	});
 
@@ -206,10 +226,8 @@ describe("the phone's handlers", () => {
 		expect(await handlers.readPullSetting(undefined)).toEqual({ ask: false, skip: [] });
 	});
 
-	test("workflows are read only for a repository in the app's list (issue 918)", async () => {
+	test("workflows are the window's own read (issue 918)", async () => {
 		expect(await handlers.listWorkflows(listed.path)).toEqual({ ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args: ["--x"] } }] });
-		const refused = "/home/someone/secret is not a repository in this app's list.";
-		expect(await handlers.listWorkflows("/home/someone/secret")).toEqual({ ok: false, message: refused });
 		expect(workflowsAsked).toEqual([["list", listed.path]]);
 	});
 
@@ -238,19 +256,13 @@ describe("the phone's handlers", () => {
 		expect(actionsAsked.slice(before)).toEqual([["close", "s1"]]);
 	});
 
-	test("a tag is set only in a repository in the app's list, and is `unknown` for any other, without asking", async () => {
-		const before = actionsAsked.length;
-		expect(await handlers.setWorktreeTag({ repository: "/home/someone/secret", worktree: "/home/someone/secret-feat", tag: "work" })).toEqual({ outcome: "unknown" });
-		expect(actionsAsked.length).toBe(before);
+	test("a tag is the window's own", async () => {
 		const own = { repository: listed.path, worktree: `${listed.path}-feat`, tag: "work" };
 		expect(await handlers.setWorktreeTag(own)).toMatchObject({ outcome: "saved" });
 		expect(actionsAsked.at(-1)).toEqual(["tag", own]);
 	});
 
-	test("a header color is set only for a repository in the app's list, and is `unknown` for any other without asking; a group goes to the source", async () => {
-		const before = actionsAsked.length;
-		expect(await handlers.setHeaderColor({ target: { kind: "repository", path: "/home/someone/secret" }, color: 2 })).toEqual({ outcome: "unknown" });
-		expect(actionsAsked.length).toBe(before);
+	test("a header color is the window's own, for a repository or a group", async () => {
 		const own = { target: { kind: "repository", path: listed.path }, color: "#12ab34" } as const;
 		expect(await handlers.setHeaderColor(own)).toMatchObject({ outcome: "saved" });
 		expect(actionsAsked.at(-1)).toEqual(["color", own]);
@@ -280,12 +292,31 @@ describe("the phone's handlers", () => {
 		expect([pullsAsked, fetchAsked]).toEqual([[listed.path], [listed.path]]);
 	});
 
-	test("a path that is not in the app's list never reaches Fetch now or the pull request reader, which answer as they do for one they do not list", async () => {
-		pullsAsked.length = 0;
-		fetchAsked.length = 0;
-		expect(await handlers.fetchNow("/home/someone/secret-project")).toEqual({ outcome: "not-listed", message: "/home/someone/secret-project is not a repository in this app's list. Nothing was fetched." });
-		expect(await handlers.readPullRequests("/home/someone/secret-project")).toEqual({ ok: false, message: "/home/someone/secret-project is not a repository in this app's list." });
-		expect([pullsAsked, fetchAsked]).toEqual([[], []]);
+	test("a repository that is not in the app's list goes to the window's own parts, which refuse it themselves, as they do for the window (issue 1036)", async () => {
+		const other = "/home/someone/secret-project";
+		for (const asked of [pullsAsked, fetchAsked, workflowsAsked, movesAsked, sourcesAsked, arenasAsked, botsAsked, actionsAsked]) asked.length = 0;
+		await handlers.fetchNow(other);
+		await handlers.readPullRequests(other);
+		await handlers.listWorkflows(other);
+		await handlers.readMoveSupport({ repository: other, tracker: "jira" });
+		await handlers.readIssueTrackers(other);
+		await handlers.listIssues({ repository: other, tracker: "github", list: "open" });
+		await handlers.searchIssues({ repository: other, tracker: "github", text: "x" });
+		await handlers.listArenas(other);
+		await handlers.inspectArena({ repository: other, arena: "demo" });
+		await handlers.pickArena({ repository: other, arena: "demo", winner: "codex-1", takeName: false }, () => null);
+		await handlers.setBotEnabled({ repository: other, name: "bug-fixer", on: true }, () => null);
+		await handlers.setWorktreeTag({ repository: other, worktree: `${other}-feat`, tag: "work" });
+		await handlers.setHeaderColor({ target: { kind: "repository", path: other }, color: 2 });
+		expect([pullsAsked, fetchAsked, workflowsAsked, movesAsked.map(([name]) => name)]).toEqual([[other], [other], [["list", other]], ["support"]]);
+		expect(sourcesAsked.map(([name]) => name)).toEqual(["trackers", "list", "search"]);
+		expect(arenasAsked.map(([name]) => name)).toEqual(["list", "inspect", "pick"]);
+		expect(botsAsked).toEqual([["switch", other, "bug-fixer", true, null]]);
+		expect(actionsAsked.map(([name]) => name)).toEqual(["tag", "color"]);
+		// The branch list is the core's own check: Git is never asked of a folder that is not listed.
+		sourcesAsked.length = 0;
+		expect(await handlers.listBranches(other)).toBeNull();
+		expect(sourcesAsked).toEqual([]);
 	});
 
 	test("the pull request comments are the window's own read, asked with the repository and worktree the phone sent, since the reader refuses what is not listed", async () => {
@@ -314,6 +345,7 @@ describe("the phone's handlers", () => {
 	});
 
 	test("an issue a phone has listed can be read, have its statuses read, and be moved, and no other can (issue 919)", async () => {
+		movesAsked.length = 0;
 		const asks = { repository: listed.path, tracker: "jira" as const, key: "ENG-7" };
 		const update = { tracker: "jira" as const, status: "Done", anyDirection: true };
 		expect(await handlers.readIssueStatuses(asks)).toMatchObject({ ok: false, unsupported: false, message: NOT_LISTED_ISSUE });
@@ -347,21 +379,12 @@ describe("the phone's handlers", () => {
 		tracked = [];
 	});
 
-	test("which moves Timber makes is read only for a repository in the app's list", async () => {
-		movesAsked.length = 0;
-		expect(await handlers.readMoveSupport({ repository: "/home/someone/secret-project", tracker: "jira" })).toMatchObject({ ok: false });
-		expect(movesAsked).toEqual([]);
+	test("which moves Timber makes is the window's own read", async () => {
 		expect(await handlers.readMoveSupport({ repository: listed.path, tracker: "jira" })).toEqual({ ok: true, support: "any-direction" });
 	});
 
-	test("the issue reads and the branch list reach a source only for a repository in the app's list, and answer in their own failure shape for any other", async () => {
+	test("the issue reads and the branch list are the window's own", async () => {
 		sourcesAsked.length = 0;
-		const other = "/home/someone/secret-project";
-		expect(await handlers.readIssueTrackers(other)).toEqual({ ok: false, message: `${other} is not a repository in this app's list.` });
-		expect(await handlers.listIssues({ repository: other, tracker: "github", list: "open" })).toEqual({ ok: false, unsupported: false, message: `${other} is not a repository in this app's list.` });
-		expect(await handlers.searchIssues({ repository: other, tracker: "github", text: "x" })).toMatchObject({ ok: false, unsupported: false });
-		expect(await handlers.listBranches(other)).toBeNull();
-		expect(sourcesAsked).toEqual([]);
 		const list = { repository: listed.path, tracker: "github", list: "open" } as const;
 		expect(await handlers.readIssueTrackers(listed.path)).toMatchObject({ ok: true });
 		expect(await handlers.listIssues(list)).toMatchObject({ ok: true, outcome: "found" });
@@ -384,7 +407,7 @@ describe("the phone's handlers", () => {
 
 	test("opening a branch refuses, without running, when the branches cannot be read", async () => {
 		actionsAsked.length = 0;
-		const unreadable = phoneHandlers({ ...sources, readBranches: async () => null });
+		const unreadable = phoneTable({ ...sources, readBranches: async () => null });
 		expect(await unreadable.openWorktree({ repository: listed.path, selector: "main" })).toMatchObject({ outcome: "failed", failure: { diagnostic: "Could not read the branches of the repository. Nothing was run." } });
 		expect(actionsAsked).toEqual([]);
 	});
@@ -399,22 +422,10 @@ describe("the phone's handlers", () => {
 		expect(arenasAsked).toEqual([["list", listed.path], ["inspect", { repository: listed.path, arena: "demo" }], ["sleeping", null], ["pick", pick]]);
 	});
 
-	test("a repository that is not in the list never reaches an arena source, and each call answers in its own failure shape, a pick as not run", async () => {
-		arenasAsked.length = 0;
-		const other = "/home/someone/secret-project";
-		const message = `${other} is not a repository in this app's list.`;
-		expect(await handlers.listArenas(other)).toEqual({ state: "failed", message });
-		expect(await handlers.inspectArena({ repository: other, arena: "demo" })).toEqual({ state: "failed", message });
-		expect(await handlers.pickArena({ repository: other, arena: "demo", winner: "codex-1", takeName: false }, () => null)).toEqual({
-			outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${message} Nothing was run.`, output: null },
-		});
-		expect(arenasAsked).toEqual([]);
-	});
-
-	test("a repository's bots and a bot's switch run the window's own, and a repository that is not listed switches nothing (issue 917)", async () => {
+	test("a repository's bots and a bot's switch run the window's own, the switch as a phone presses it (issue 917)", async () => {
+		botsAsked.length = 0;
 		expect(await handlers.readBotOverview(listed.path)).toEqual({ state: "listed", bots: [] });
 		expect(await handlers.setBotEnabled({ repository: listed.path, name: "bug-fixer", on: false }, () => "gone")).toEqual({ ok: true });
-		expect(await handlers.setBotEnabled({ repository: "/home/someone/secret", name: "bug-fixer", on: true }, () => null)).toEqual({ ok: false, message: "/home/someone/secret is not a repository in this app's list." });
 		expect(botsAsked).toEqual([["read", listed.path], ["switch", listed.path, "bug-fixer", false, "gone"]]);
 	});
 });

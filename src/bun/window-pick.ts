@@ -16,6 +16,8 @@ export interface WindowPickOptions {
 	ask: (request: PickArenaRequest) => Promise<PickArenaResult>;
 	/** The folders of the worktrees with text in the window that is not saved, as it last said. */
 	unsavedWorktrees: () => readonly string[];
+	/** Whether `path` is a repository in the app's list. A phone's pick of another is refused before the window is asked. Every path by default. */
+	isListed?: (path: string) => Promise<boolean>;
 }
 
 export interface WindowPick {
@@ -38,7 +40,7 @@ export interface WindowPick {
 	whyNot(request: PickArenaRequest): WhyNoPick;
 }
 
-export function createWindowPick({ ask, unsavedWorktrees }: WindowPickOptions): WindowPick {
+export function createWindowPick({ ask, unsavedWorktrees, isListed = async () => true }: WindowPickOptions): WindowPick {
 	/** The phones' picks whose answer is still waited for, by the number each carries. */
 	const asked = new Map<number, () => string | null>();
 	let count = 0;
@@ -46,6 +48,7 @@ export function createWindowPick({ ask, unsavedWorktrees }: WindowPickOptions): 
 		async pick(request, whyGone) {
 			const gone = whyGone();
 			if (gone !== null) return { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${gone} Nothing was run.`, output: null } };
+			if (!await isListed(request.repository)) return { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${request.repository} is not a repository in this app's list. Nothing was run.`, output: null } };
 			const phonePick = ++count;
 			asked.set(phonePick, whyGone);
 			try {

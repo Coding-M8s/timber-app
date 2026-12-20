@@ -63,6 +63,8 @@ export function createBotOverviews({ includes, tellPhones, tellWindow, now = Dat
 }
 
 export interface BotSwitchOptions {
+	/** Whether `path` is a repository in the app's list. */
+	includes(path: string): Promise<boolean>;
 	/** Timber's list of the repository's bots as it is now, with the approvals saved here. */
 	listBots(repository: string): Promise<BotList>;
 	/** Save it. `whyNot` is asked right before the save, and its reason stops it. */
@@ -82,7 +84,7 @@ export interface BotSwitchOptions {
  * still there. It may always turn one off, with no such question. What
  * it is told is Timber's or Git's words too, so no secret in them goes out.
  */
-export function createBotSwitch({ listBots, setEnabled, dropSlack, tellWindow }: BotSwitchOptions) {
+export function createBotSwitch({ includes, listBots, setEnabled, dropSlack, tellWindow }: BotSwitchOptions) {
 	async function set(repository: string, name: string, on: boolean, whyNot?: WhyNot): Promise<BotSettingResult> {
 		const result = await setEnabled(repository, name, on, whyNot);
 		// A bot turned off stops listening to Slack at once; one turned on starts with the window's next list.
@@ -103,6 +105,8 @@ export function createBotSwitch({ listBots, setEnabled, dropSlack, tellWindow }:
 	return {
 		byWindow: (repository: string, name: string, on: boolean): Promise<BotSettingResult> => set(repository, name, on),
 		async byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): Promise<BotSettingResult> {
+			// Nothing is read, and the window is not told, for a repository that is not in the list.
+			if (!await includes(repository)) return { ok: false, message: `${repository} is not a repository in this app's list.` };
 			const refused = on ? await refusal(repository, name) : null;
 			const result: BotSettingResult = refused === null ? await set(repository, name, on, on ? whyGone : undefined) : { ok: false, message: refused };
 			// Told when refused too: the phone showed the bot as something it is not now.

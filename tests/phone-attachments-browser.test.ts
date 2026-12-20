@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
-import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
@@ -14,7 +13,7 @@ import { CANNOT_OPEN_HEIC } from "../src/phone/photo";
 import type { Repository, Worktree } from "../src/shared/model";
 import { MAX_MESSAGE_BYTES } from "../src/shared/phone/protocol";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { noFileChanges, noSyncSources, otherReads } from "./support/phone";
+import { quietTable } from "./support/phone-page";
 
 /*
  * Issue 866 end to end: the phone page as it ships, served by the real bridge on 127.0.0.1, over the real store of
@@ -114,16 +113,10 @@ function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
 				uploads.part(...given);
 			},
 		},
-		handlers: phoneHandlers({
-			listRepositories: async () => [repository],
-			listTerminals: () => terminals.list(),
-			listSidebarTags: () => otherReads.listSidebarTags(undefined),
-			listTags: () => otherReads.listTags(undefined),
-			includes: async path => path === repository.path,
-			loadRepository: async () => repository,
-			fileChanges: noFileChanges,
-			terminals,
-			...noSyncSources,
+		handlers: quietTable({
+			shown: { list: async () => [repository], reload: async () => repository },
+			repositories: { includes: async path => path === repository.path },
+			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
 		}),
 		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), lend: (id, cols) => terminals.lend(id, cols), unsupported: terminals.unsupported() },
 	});

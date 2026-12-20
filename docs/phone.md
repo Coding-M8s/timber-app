@@ -2651,9 +2651,9 @@ the path or id not empty and not too long, and a `color` that is one of the five
 theme colors, a custom `#rrggbb` in lowercase, or `null` for none. Any other
 key or shape is refused before the handler runs, and a revoked phone is
 refused every call, as for every other. The handler
-(`src/bun/phone-handlers.ts`) answers `unknown` for a repository that is not in
-the app's list without asking the store; a group goes to the store, which
-answers `unknown` for an id it does not have. The store is the window's own
+is the window's own (`src/bun/engine-core.ts`): the store answers `unknown` for
+a repository that is not in the app's list, and for a group id it does not
+have. The store is the window's own
 (`src/bun/sidebar-tags.ts`).
 
 ### The demo
@@ -3171,7 +3171,7 @@ copies its path, and goes to its diff.
   `tests/phone-files-params.test.ts` and `tests/phone-bridge.test.ts` check bad
   input and revocation. The window's own search runs one search at a time, and a new
   one stops the one before. A phone therefore gets a `createWorktreeTextSearch`
-  instance of its own (`textSearch` in `src/bun/phone-handlers.ts`), so a phone
+  instance of its own (`phone.textSearch`, built in `src/bun/engine-parts.ts`), so a phone
   never stops the window's search. The phones share that one instance: **two
   phones can stop each other's search**, which then answers "stopped" and the page
   asks once more. The phone sends no stop call; a search left behind ends by
@@ -3428,8 +3428,9 @@ phone needs no second question.
 **What a phone may send.** `src/shared/phone/chop-params.ts` takes `listChops`
 with a repository only, and `runChop` with a repository, a worktree, the chop's
 name, 80 by 24, `shown`, and, for a prompt, perhaps a session. `approve` and an
-edited `text` are refused, as is any other key. The handler refuses a repository
-that is not in the app's list, and refuses to run while Use chops is off. A
+edited `text` are refused, as is any other key. The chops themselves refuse a
+repository that is not in the app's list, and the phone's build refuses to run
+while Use chops is off. A
 removed phone is refused all three calls, also one that waited behind the
 removal.
 
