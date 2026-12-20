@@ -1,6 +1,5 @@
 import { basename } from "node:path";
 import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
-import { PERMISSION_REFUSED } from "../shared/phone/settings";
 import type { DoneApplyRequest, DoneApplyResult } from "../shared/timber-done";
 import { unsavedOnDesktop } from "../shared/unsaved-text";
 import type { Done } from "./done";
@@ -21,8 +20,6 @@ export interface PhoneRemovalSources {
 	done: Pick<Done, "preview" | "apply">;
 	/** The window's own Discard. */
 	discard(request: DiscardRequest, whyNot: WhyNot): Promise<DiscardResult>;
-	/** Whether phones may run Done and Discard now (the `removal` phone permission). */
-	mayRemove(): boolean;
 	/** The folders of the worktrees with text in the desktop's window that is not saved, as it last said. */
 	unsavedWorktrees(): readonly string[];
 	/** Close every session that runs in this worktree. Never throws. */
@@ -31,12 +28,9 @@ export interface PhoneRemovalSources {
 	changed(repository: string): void;
 }
 
-/** Why a phone's removal may not run now: the phone is gone, the permission is off, or the window holds text there that is not saved, which Done would lose and a discard would change the file under. Null when it may. */
-export function whyNoRemoval(sources: Pick<PhoneRemovalSources, "mayRemove" | "unsavedWorktrees">, worktree: string, whyGone: WhyNot): string | null {
-	const gone = whyGone();
-	if (gone !== null) return gone;
-	if (!sources.mayRemove()) return PERMISSION_REFUSED.removal;
-	return unsavedOnDesktop(sources.unsavedWorktrees().includes(worktree) ? [basename(worktree)] : []);
+/** Why a phone's removal may not run now: the bridge refuses it (the phone is gone or `removal` is off), or the window holds text there that is not saved, which Done would lose and a discard would change the file under. Null when it may. */
+export function whyNoRemoval(sources: Pick<PhoneRemovalSources, "unsavedWorktrees">, worktree: string, whyGone: WhyNot): string | null {
+	return whyGone() ?? unsavedOnDesktop(sources.unsavedWorktrees().includes(worktree) ? [basename(worktree)] : []);
 }
 
 export function removalHandlers(sources: PhoneRemovalSources): Pick<PhoneHandlers, "previewDone" | "applyDone" | "discardFiles"> {

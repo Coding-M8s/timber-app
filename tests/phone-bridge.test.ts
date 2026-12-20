@@ -1157,6 +1157,101 @@ describe("removing a phone", () => {
 		}
 	});
 
+	test("repositories permission turned off between admission and write refuses the waiting write (issue 1077)", async () => {
+		for (const [method, request] of [["addRepositoryFolder", { folder: "/home/a/b" }], ["removeRepository", "/home/a/b"]] as const) {
+			const entered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const wrote: string[] = [];
+			let before: string | null = "not run";
+			const waits = async (_: unknown, whyGone: () => string | null) => {
+				before = whyGone();
+				entered.resolve();
+				await release.promise;
+				const refused = whyGone();
+				if (refused !== null) return { outcome: "failed" as const, message: refused };
+				wrote.push(method);
+				return { outcome: "failed" as const, message: "unexpected write" };
+			};
+			const started = start({ handlers: { ...handlers, addRepositoryFolder: waits, removeRepository: waits } });
+			started.pairing.setPermission("repositories", true);
+			const client = await connect(started.socketUrl, scan(started));
+			const asking = client.ask(method, request);
+			await entered.promise;
+			expect(before).toBeNull();
+			started.pairing.setPermission("repositories", false);
+			release.resolve();
+			expect([method, await asking]).toEqual([method, expect.objectContaining({ result: { outcome: "failed", message: PERMISSION_REFUSED.repositories } })]);
+			expect(wrote).toEqual([]);
+		}
+	});
+
+	test("removal permission turned off between admission and write refuses the waiting write (issue 1077)", async () => {
+		for (const method of ["applyDone", "discardFiles"] as const) {
+			const entered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const wrote: string[] = [];
+			let before: string | null = "not run";
+			const waits = async (_: unknown, whyGone: () => string | null) => {
+				before = whyGone();
+				entered.resolve();
+				await release.promise;
+				const refused = whyGone();
+				if (refused !== null) return { outcome: "refused" as const, message: refused };
+				wrote.push(method);
+				return { outcome: "written" as const };
+			};
+			const table = { ...handlers, applyDone: waits, discardFiles: waits } as unknown as PhoneHandlers;
+			const started = start({ handlers: table });
+			started.pairing.setPermission("removal", true);
+			const client = await connect(started.socketUrl, scan(started));
+			const asking = client.ask(method, removals.find(([name]) => name === method)![1]);
+			await entered.promise;
+			expect(before).toBeNull();
+			started.pairing.setPermission("removal", false);
+			release.resolve();
+			expect([method, await asking]).toEqual([method, expect.objectContaining({ result: { outcome: "refused", message: PERMISSION_REFUSED.removal } })]);
+			expect(wrote).toEqual([]);
+		}
+	});
+
+	test("a phone that disconnects while waiting is told it is not connected, before any permission reason (issue 1077)", async () => {
+		const cases = [
+			["addRepositoryFolder", { folder: "/home/a/b" }, "repositories"],
+			["removeRepository", "/home/a/b", "repositories"],
+			["applyDone", removals.find(([name]) => name === "applyDone")![1], "removal"],
+			["discardFiles", removals.find(([name]) => name === "discardFiles")![1], "removal"],
+		] as const;
+		for (const [method, request, permission] of cases) {
+			const entered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const observed = Promise.withResolvers<string | null>();
+			const wrote: string[] = [];
+			const waits = async (_: unknown, whyGone: () => string | null) => {
+				entered.resolve();
+				await release.promise;
+				const refused = whyGone();
+				observed.resolve(refused);
+				if (refused === null) wrote.push(method);
+				return { outcome: "failed" as const, message: refused ?? "ok" };
+			};
+			const table = { ...handlers, addRepositoryFolder: waits, removeRepository: waits, applyDone: waits, discardFiles: waits } as unknown as PhoneHandlers;
+			const started = start({ handlers: table });
+			started.pairing.setPermission(permission, true);
+			const held = scan(started);
+			const client = await connect(started.socketUrl, held);
+			void client.ask(method, request).catch(() => undefined);
+			await entered.promise;
+			client.socket.close();
+			await client.ended;
+			await until(() => started.bridge.connectedIds().size === 0);
+			started.pairing.setPermission(permission, false);
+			release.resolve();
+			expect([method, await observed.promise]).toEqual([method, "This phone is not connected. Connect again."]);
+			expect(started.pairing.device(held.deviceId)).not.toBeNull();
+			expect(wrote).toEqual([]);
+		}
+	});
+
 	test("tells a connected one in an encrypted frame, closes it at once, and refuses its next hello as removed", async () => {
 		const started = start();
 		const held = scan(started);

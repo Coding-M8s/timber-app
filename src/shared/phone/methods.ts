@@ -39,6 +39,10 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * paired connection is encrypted, and the bridge answers a writing call only
  * on one (issue 450). A write is never shared with another call in flight,
  * and never counts against the reads in flight. That is all `writes` means.
+ * `asksAgain` marks an engine write that waits for a turn behind other work,
+ * so the bridge hands its handler `whyGone` to ask right before it changes
+ * anything whether the phone is still connected and the entry's `permission`
+ * is still on.
  *
  * Issue 1035: `wait` says how long the page waits for the answer (`PhoneWait`),
  * and `waitMs`, where set, a wait of its own in place of its class's, keeping
@@ -258,16 +262,20 @@ function lentColumns(params: unknown): { ok: true; value: { id: string; cols: nu
  */
 type PhoneWait = "answer" | "read" | "write";
 
-/** One method of the table. See PHONE_METHODS. */
-export interface PhoneMethodEntry {
-	kind: "hello" | "engine" | "socket";
-	writes: boolean;
+interface PhoneMethodBase {
 	wait: PhoneWait;
 	waitMs?: number;
 	args?: readonly string[];
 	permission?: PhonePermission;
 	params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string };
 }
+
+/** One method of the table. Only an engine write may set `asksAgain`, so a read never bypasses its limits and a socket call never ignores it. See PHONE_METHODS. */
+export type PhoneMethodEntry = PhoneMethodBase & (
+	| { kind: "engine"; writes: true; asksAgain?: true }
+	| { kind: "engine"; writes: false; asksAgain?: never }
+	| { kind: "hello" | "socket"; writes: boolean; asksAgain?: never }
+);
 
 /** How many arguments an Engine request takes, the optional ones counted. */
 type ArgumentCount<Name extends EngineRequestName> = Required<Parameters<Engine[Name]>>["length"];
@@ -337,8 +345,8 @@ export const PHONE_METHODS = {
 	// Issue 458: Done (a preview, then the removal it described) and Discard.
 	// A preview waits 60 seconds, as the window's does (the main process stops a stuck one after 30). An apply runs scripts before deletion, so it waits as long as a Pull.
 	previewDone: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, permission: "removal", params: (params: unknown) => checked(readDonePreviewParams, params) },
-	applyDone: { kind: "engine", writes: true, wait: "write", permission: "removal", params: (params: unknown) => checked(readDoneApplyParams, params) },
-	discardFiles: { kind: "engine", writes: true, wait: "write", permission: "removal", params: (params: unknown) => checked(readIndexWriteParams, params) },
+	applyDone: { kind: "engine", writes: true, wait: "write", permission: "removal", asksAgain: true, params: (params: unknown) => checked(readDoneApplyParams, params) },
+	discardFiles: { kind: "engine", writes: true, wait: "write", permission: "removal", asksAgain: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
 	// Issue 821: a new worktree from an issue (the trackers and issues the window's New worktree dialog reads) or from an existing branch.
 	readIssueTrackers: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
 	listIssues: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueListParams, params) },
@@ -366,8 +374,8 @@ export const PHONE_METHODS = {
 	readIssueDetails: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueDetailsParams, params) },
 	// Issue 914: browse the folders of the desktop's home folder, add a repository found there, and forget one.
 	listHostFolders: { kind: "engine", writes: false, wait: "read", permission: "repositories", params: (params: unknown) => checked(readHostFoldersParams, params) },
-	addRepositoryFolder: { kind: "engine", writes: true, wait: "write", permission: "repositories", params: (params: unknown) => checked(readAddFolderParams, params) },
-	removeRepository: { kind: "engine", writes: true, wait: "write", permission: "repositories", params: (params: unknown) => checked(readRemovePathParams, params) },
+	addRepositoryFolder: { kind: "engine", writes: true, wait: "write", permission: "repositories", asksAgain: true, params: (params: unknown) => checked(readAddFolderParams, params) },
+	removeRepository: { kind: "engine", writes: true, wait: "write", permission: "repositories", asksAgain: true, params: (params: unknown) => checked(readRemovePathParams, params) },
 	// Issue 822: the file browser. Reads only; each request names a listed worktree and a path inside it (./files-params.ts).
 	listWorktreeFolder: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFolderParams, params) },
 	listWorktreeFiles: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFileListParams, params) },
@@ -388,10 +396,10 @@ export const PHONE_METHODS = {
 	listArenas: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readRepositoryParam, params) },
 	inspectArena: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readInspectArenaParams, params) },
 	listSleepingAgents: { kind: "engine", writes: false, wait: "answer", params: none },
-	pickArena: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readPickArenaParams, params) },
+	pickArena: { kind: "engine", writes: true, wait: "write", asksAgain: true, params: (params: unknown) => checked(readPickArenaParams, params) },
 	// Issue 917: a repository's bots as the window shows them, and a bot's switch.
 	readBotOverview: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
-	setBotEnabled: { kind: "engine", writes: true, wait: "write", args: ["repository", "name", "on"], params: (params: unknown) => checked(readBotSwitchParams, params) },
+	setBotEnabled: { kind: "engine", writes: true, wait: "write", args: ["repository", "name", "on"], asksAgain: true, params: (params: unknown) => checked(readBotSwitchParams, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, wait: "answer", params: none },
 	setPush: { kind: "socket", writes: true, wait: "write", params: (params: unknown) => checked(readPushParams, params) },
@@ -418,6 +426,15 @@ export type PhoneEngineMethod = { [Method in PhoneMethod]: typeof PHONE_METHODS[
 
 /** The methods the bridge answers itself, per connection. */
 export type PhoneSocketMethod = { [Method in PhoneMethod]: typeof PHONE_METHODS[Method]["kind"] extends "socket" ? Method : never }[PhoneMethod];
+
+/** The engine writes that wait for a turn behind other work, so they ask again right before they change anything. */
+export type AsksAgain = { [Method in PhoneEngineMethod]: typeof PHONE_METHODS[Method] extends { asksAgain: true } ? Method : never }[PhoneEngineMethod];
+
+/** Whether `method` asks again right before it changes anything, derived from `PHONE_METHODS`. */
+export const methodAsksAgain = (method: PhoneMethod): method is AsksAgain => {
+	const entry = PHONE_METHODS[method];
+	return "asksAgain" in entry && entry.asksAgain === true;
+};
 
 /** What a method's request carries once its `params` took it. */
 export type PhoneParams<Method extends PhoneMethod> = Extract<ReturnType<typeof PHONE_METHODS[Method]["params"]>, { ok: true }>["value"];

@@ -6,7 +6,7 @@ import { type EngineCoreParts, createEngineCore } from "../src/bun/engine-core";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { Engine } from "../src/shared/engine";
 import type { Repository } from "../src/shared/model";
-import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/methods";
+import { PHONE_METHODS, type PhoneEngineMethod, methodAsksAgain } from "../src/shared/phone/methods";
 import { defaultPreferences } from "../src/shared/preferences";
 import { fakeEngineParts } from "./support/engine-parts";
 
@@ -50,8 +50,6 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"find.known": async () => listed,
 		"files.stamp": async () => "stamp",
 		"reads.listIssues": async () => ({ ok: true, outcome: "found", issues: [{ ...ISSUE, url: "https://example.atlassian.net/browse/PROJ-1" }], truncated: false, sprint: null }),
-		"mayChangeRepositories": () => true,
-		"mayRemove": () => true,
 		"unsavedOnDesktop": () => 0,
 		"unsavedWorktrees": () => [],
 		// A phone's pick is the window's own pick: the window answers it by running `pickArena`, as its store does.
@@ -75,7 +73,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
 	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "trialSections", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits"] as const;
-	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "mayChangeRepositories", "unsavedOnDesktop", "mayRemove", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed"] as const;
+	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
 		...Object.fromEntries(calls1.map(name => [name, call(name)])),
@@ -131,14 +129,11 @@ function asWindowWould([part, args]: Call): Call {
 
 /**
  * The calls only a phone's rules make to decide, which read and change nothing: whether the repository is listed, its
- * worktrees, the chops setting, a stamp's worktree, the phone permissions and the window's unsaved text, and the sessions to close.
+ * worktrees, the chops setting, a stamp's worktree, the window's unsaved text, and the sessions to close.
  */
-const PHONE_CHECKS = new Set(["repositories.includes", "shown.reload", "readBranches", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "find.known", "mayChangeRepositories", "unsavedOnDesktop", "mayRemove", "unsavedWorktrees"]);
+const PHONE_CHECKS = new Set(["repositories.includes", "shown.reload", "readBranches", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "find.known", "unsavedOnDesktop", "unsavedWorktrees"]);
 /** The calls the window's build makes that only answer its own question: what stops a pick, and the default agent of chops. */
 const WINDOW_CHECKS = new Set(["windowPick.whyNot", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "repositories.includes", "shown.reload", "readBranches"]);
-
-/** The methods that ask again right before they write, given `whyGone` last on a phone. */
-const asksAgain = (method: PhoneEngineMethod) => ["addRepositoryFolder", "removeRepository", "pickArena", "setBotEnabled", "applyDone", "discardFiles"].includes(method);
 
 async function ask(by: "window" | "phone", method: PhoneEngineMethod) {
 	const { parts, calls } = recordingParts();
@@ -147,7 +142,7 @@ async function ask(by: "window" | "phone", method: PhoneEngineMethod) {
 	await core.listIssues!(request({ tracker: "jira", list: "open" }));
 	calls.length = 0;
 	const args: unknown[] = [...CASES[method]];
-	const answer = await core[method]!(...args, ...by === "phone" && asksAgain(method) ? [() => null] : []);
+	const answer = await core[method]!(...args, ...by === "phone" && methodAsksAgain(method) ? [() => null] : []);
 	return { answer, calls };
 }
 

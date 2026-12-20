@@ -1329,11 +1329,14 @@ remove one from it. The looks are in [design](design.md#phone).
   before it reads what was asked, with "Adding and removing repositories from
   phones is off. Turn it on in Settings, Phone, on the desktop."
   (`PERMISSION_REFUSED.repositories`). So a phone learns nothing about the home
-  folder then, not even whether a path exists. An add and a removal ask it once
-  more in the list's own turn, right before the list is saved, also when they
-  waited behind another change. They ask there too whether the phone is still
-  connected and the bridge still runs, so turning the permission off, removing
-  the phone, or turning Let phones connect off stops one on its way. A permission
+  folder then, not even whether a path exists. An add and a removal are marked
+  `asksAgain: true` in `PHONE_METHODS`, so the bridge hands them `whyGone` and
+  asks again right before the list is saved, also when they waited behind
+  another change: first whether the phone is still connected and the bridge
+  still runs, then whether `repositories` is still on
+  (`PERMISSION_REFUSED.repositories`). Turning the permission off, removing the
+  phone, disconnecting it, or turning Let phones connect off stops one on its
+  way. A permission
   that is turned off stays off until Timber ends, even when `phone.json` could not
   be saved; Settings says that it was not.
 - **Text that is not saved on the desktop.** The window closes the file tabs and
@@ -2976,8 +2979,10 @@ safety rule: it shows what the desktop answers, and Timber and Git decide.
   that was already sent goes on at the desktop, and the sheet says that it may
   have run.
 - **Asked again at the last moment.** Right before Timber or Git starts, after
-  everything that waits, the desktop asks once more whether the phone is still
-  connected, the permission is still on, and the window has no unsaved text there.
+  everything that waits, the bridge's `whyGone` (for entries marked
+  `asksAgain: true` in `PHONE_METHODS`) asks once more whether the phone is
+  still connected and then whether `removal` is still on, and the handler checks
+  that the window has no unsaved text there.
   If not, nothing runs. For Done and for a pick (issue 920) that is on the line
   before Timber starts, once its temporary files are made
   (`src/bun/timber-run.ts`).
@@ -3609,8 +3614,8 @@ runs Timber, from the folders the window last reported
 (`Engine.reportUnsavedFiles`), and a third time after those sessions ended, which
 takes a while. The phone then says which sessions ended and that no worktree was
 removed. At both points it also stops a Keep whose phone
-was removed or lost its connection while it waited (`ASKS_AGAIN` in
-`src/bun/phone-bridge.ts`). The winner's sessions, which sleep before that, then
+was removed or lost its connection while it waited (`asksAgain: true` in
+`src/shared/phone/methods.ts`). The winner's sessions, which sleep before that, then
 start again where they were, and the answer says so.
 
 Each call is refused for a repository that is not in the app's list, and a
@@ -3667,7 +3672,7 @@ Making, editing, and approving a bot, its log and skip list, the desktop's
   approving means reading its file, on the desktop. So a phone never adds a
   made-up name to the saved approvals either. Right before the save that turns
   one on, the main process asks whether the phone is still paired and connected
-  (`ASKS_AGAIN` in `src/bun/phone-bridge.ts`), so a phone removed while Timber
+  (`asksAgain: true` in `src/shared/phone/methods.ts`), so a phone removed while Timber
   lists turns nothing on. No permission in Settings guards the switch. Turning
   off always works, and
   closes the bot's Slack connection at once. A refusal passes `withoutSecrets`

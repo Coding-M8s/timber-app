@@ -345,7 +345,7 @@ built handler set:
   call one part each.
 - **A phone's build** (`by: "phone"`) is the same requests narrowed to
   `PhoneEngineMethod`, with `Engine`'s signatures and `whyGone` last for the
-  writes that ask again (`ASKS_AGAIN`), plus the phone's own rules
+  writes marked `asksAgain: true` in `PHONE_METHODS`, plus the phone's own rules
   (`src/bun/phone-handlers.ts`): the linked or listed issue checks of
   `readIssue`, `readIssueDetails`, `readIssueStatuses`, and `updateIssue`;
   `openWorktree` only for a listed branch; the size caps of
@@ -353,8 +353,8 @@ built handler set:
   worktree; `runChop` refused while Use chops is off; the phones' own
   history and text search instances; the phone side of a pull request and
   of Pull or Push; the bot switch as a phone presses it; the arena pick run
-  through the window (`./window-pick.ts`); the permission and unsaved-text
-  checks of adding and removing a repository; and Done and Discard
+  through the window (`./window-pick.ts`); the unsaved-text check when
+  removing a repository; and Done and Discard
   (`./phone-removal.ts`). `phoneHandlers` turns it into the bridge's table,
   taking each method's params record apart by its `args` in
   `PHONE_METHODS`.
@@ -1785,10 +1785,11 @@ The app keeps its own list of repositories, so it is the same after a restart.
   resolved) is the only one used after the check. A folder is added only when it
   is itself a primary checkout, with the check made again inside the save's turn,
   where Git and Timber must name exactly the real path that was checked. Right
-  before the save `whyNot` is asked: the phone permission `repositories` (the
-  bridge has asked it before the request was read), and whether the phone is
-  still connected and the bridge still runs, which the bridge hands to these two
-  writes (`ASKS_AGAIN` in `src/bun/phone-bridge.ts`). The window's own
+  before the save `whyNot` is asked: whether the phone is still connected and
+  the bridge still runs, and then whether the entry's phone permission
+  `repositories` is still on (the bridge asked it on admission and answers both
+  through the `whyGone` it hands to writes marked `asksAgain: true` in
+  `src/shared/phone/methods.ts`). The window's own
   calls for the same two need no permission. A removal from a phone asks the
   same in `RepositoryList.remove`, and that the window holds no text that is not
   saved, then ends the sessions of the repository after the list changed.
@@ -13458,7 +13459,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
 - **Phone permissions (issue 817).** A method in `PHONE_METHODS` may name a
   `permission` (`PHONE_PERMISSIONS` in `src/shared/phone/settings.ts`). The
   bridge asks the pairing store for it at each request and answers
-  `PERMISSION_REFUSED` without calling the handler while it is off. They are
+  `PERMISSION_REFUSED` without calling the handler while it is off. A waiting
+  write marked `asksAgain: true` in `PHONE_METHODS` also gets `whyGone` from the
+  bridge, which checks that the phone is still connected and then checks that
+  entry's `permission` again right before it changes anything. They are
   kept in `phone.json`, not in the preferences, and set with
   `Engine.setPhonePermission`. `readPermissions` and the broadcast
   `permissionsChanged` tell the page what to offer. A permission whose save
@@ -13471,8 +13475,9 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   (`src/bun/done.ts`) and Discard (`src/bun/file-changes.ts`), wrapped by
   `removalHandlers` (`src/bun/phone-removal.ts`). Each takes a `WhyNot`, asked
   after everything that waits (the repository read again, its turn, the plan,
-  and the `shown` check) and right before Timber or Git starts: is the phone
-  still there (`ASKS_AGAIN` in the bridge), is `removal` still on, and does the
+  and the `shown` check) and right before Timber or Git starts: the bridge's
+  `whyGone` (`asksAgain: true` in `PHONE_METHODS`: is the phone still there,
+  then is `removal` still on), and does the
   window hold unsaved text in that worktree. Sessions are closed only after
   Timber said the worktree is removed, so a refusal has ended nothing. On the
   page, `src/phone/use-done.ts` and `src/phone/use-discard-tap.ts` hold the

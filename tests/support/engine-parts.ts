@@ -53,9 +53,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		listArenas: notGivenCall("listArenas"),
 		addRepositoryFolder: notGivenCall("addRepositoryFolder"),
 		removeRepository: notGivenCall("removeRepository"),
-		mayChangeRepositories: notGivenCall("mayChangeRepositories"),
 		unsavedOnDesktop: notGivenCall("unsavedOnDesktop"),
-		mayRemove: notGivenCall("mayRemove"),
 		unsavedWorktrees: notGivenCall("unsavedWorktrees"),
 		// What only hears.
 		sessionLayout: { restored: quiet, changed: quiet, attend: quiet },
