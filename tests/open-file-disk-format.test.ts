@@ -93,6 +93,8 @@ describe("keeping the open file up to date, without a window", () => {
 		for (let round = 0; round < 50 && shown() === null; round++) await Bun.sleep(1);
 		expect(shown()).toBe("first\n");
 		engine.setWorktreeFile(FEATURE.path, "notes.md", "second\n");
+		const watch = engine.watchedShownFiles()!;
+		engine.tellShownFile({ ask: watch.ask, file: watch.files[0]! });
 		clock.advance(FILE_CHECK_MILLISECONDS);
 		for (let round = 0; round < 50 && shown() !== "second\n"; round++) await Bun.sleep(1);
 		expect(shown()).toBe("second\n");
@@ -156,6 +158,8 @@ describe("keeping the open file up to date, without a window", () => {
 			return result?.outcome === "read" && result.content.kind === "text" ? result.content.text : null;
 		};
 		const tick = async () => {
+			const watch = mock.watchedShownFiles();
+			if (watch) for (const file of watch.files) mock.tellShownFile({ ask: watch.ask, file });
 			clock.advance(FILE_CHECK_MILLISECONDS);
 			for (let round = 0; round < 5; round++) await Bun.sleep(1);
 		};
@@ -181,6 +185,11 @@ describe("keeping the open file up to date, without a window", () => {
 		expect(view()).toMatchObject({ diskChange: null, saveProblem: null, draft: "second\n" });
 	});
 
+	const tellWatched = (mock: ReturnType<typeof createMockEngine>) => {
+		const watch = mock.watchedShownFiles();
+		if (watch) for (const file of watch.files) mock.tellShownFile({ ask: watch.ask, file });
+	};
+
 	test("a first read that fails shows why, and the next check reads again", async () => {
 		const mock = createMockEngine();
 		mock.setWorktreeFile(FEATURE.path, "notes.txt", "first\n");
@@ -196,6 +205,7 @@ describe("keeping the open file up to date, without a window", () => {
 		for (let round = 0; round < 50 && result() === null; round++) await Bun.sleep(1);
 		expect(result()?.outcome).toBe("failed");
 		engine.failFileChanges(null);
+		tellWatched(mock);
 		clock.advance(FILE_CHECK_MILLISECONDS);
 		for (let round = 0; round < 50 && result()?.outcome !== "read"; round++) await Bun.sleep(1);
 		expect(result()?.outcome).toBe("read");

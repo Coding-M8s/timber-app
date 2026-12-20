@@ -197,39 +197,6 @@ describe("watching a worktree with fake watches and clock", () => {
 		expect([...open.keys()].some(folder => folder === primary)).toBe(true);
 	});
 
-	test("a burst of events is one report, after 100 ms of quiet", async () => {
-		makeTree();
-		const { edits: made, emit, advance, reports } = edits();
-		current = made;
-		await made.want("window", place);
-		emit("src", "app.ts");
-		advance(60);
-		emit("src", "app.ts");
-		emit("", "README.md");
-		advance(99);
-		expect(reports).toEqual([]);
-		advance(1);
-		await until(() => reports.length > 0);
-		await Bun.sleep(50);
-		expect(reports).toEqual([place]);
-	});
-
-	test("events that keep coming report at most 500 ms after the first", async () => {
-		makeTree();
-		const { edits: made, emit, advance, reports } = edits();
-		current = made;
-		await made.want("window", place);
-		for (let step = 0; step < 5; step++) {
-			emit("src", "app.ts");
-			advance(90);
-		}
-		expect(reports).toEqual([]);
-		emit("src", "app.ts");
-		advance(50);
-		await until(() => reports.length > 0);
-		expect(reports).toEqual([place]);
-	});
-
 	test("a path Git ignores reports nothing, and one that is not ignored does", async () => {
 		makeTree();
 		const { edits: made, emit, advance, reports } = edits();

@@ -109,7 +109,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the edito
 		// An agent puts a line at the top and changes line 4,000.
 		const changed = LONG.split("\n");
 		changed[3999] = "\tconst changed = 1;";
+		const tellShown = `(() => { const w = ${ENGINE}.watchedShownFiles(); if (w) for (const file of w.files) ${ENGINE}.tellShownFile({ ask: w.ask, file }); })()`;
 		await page.evaluate(`${ENGINE}.setWorktreeFile(${feature}, "src/long.ts", ${JSON.stringify(`// header\n${changed.join("\n")}`)})`);
+		await page.evaluate(tellShown);
 		await page.until(`${VIEW}.state.doc.line(1).text === "// header"`, "the new text showed with no button pressed");
 		expect(await page.evaluate<string>(STATUS)).toBe("Ln 5,000, Col 4");
 		expect(Math.abs(await page.evaluate<number>(`${VIEW}.scrollDOM.scrollTop`) - scrollBefore)).toBeLessThan(40);
@@ -128,6 +130,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the edito
 		await page.type("x");
 		await page.until(UNSAVED, "the file showed as unsaved");
 		await page.evaluate(`${ENGINE}.setWorktreeFile(${feature}, "src/long.ts", "const fresh = 1;\\n")`);
+		await page.evaluate(tellShown);
 		await page.until(`document.querySelector(".file-disk-change") !== null`, "the note said the file changed on disk");
 		expect(await page.evaluate<string>(`${VIEW}.state.doc.line(1).text`)).toBe("// header");
 		await page.evaluate(`[...document.querySelectorAll(".file-disk-change button")].find(button => button.textContent === "Load from disk").click()`);

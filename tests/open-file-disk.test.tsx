@@ -70,11 +70,13 @@ function started() {
 		return result?.outcome === "read" && result.content.kind === "text" ? result.content.text : null;
 	};
 	/**
-	 * Moves the clock to the next check, and waits for its stamp, and its read if one follows, to answer.
-	 * Not a fixed pause: on a busy machine a read took longer than one, and the test looked too soon.
+	 * Tell the window that the watched files changed (as the main process does),
+	 * and wait for its stamp, and its read if one follows, to answer.
 	 */
 	const check = async () => {
 		const before = { ...calls };
+		const watch = mock.watchedShownFiles();
+		if (watch) for (const file of watch.files) mock.tellShownFile({ ask: watch.ask, file });
 		clock.advance(FILE_CHECK_MILLISECONDS);
 		await until(() => calls.stamps > before.stamps && calls.waiting === 0, "the file was checked");
 	};

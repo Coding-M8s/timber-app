@@ -113,8 +113,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an image 
 		await page.evaluate(`${STORE}.openFile(${STORE}.getState().selection.worktree, "half.png")`);
 		await page.until(`[...document.querySelectorAll(".file-image .empty-title")].some(title => title.textContent === "Could not show the picture")`, "the notice showed");
 		expect(await page.evaluate<string>(`document.querySelector(".file-image-size").textContent`)).toBe("20 bytes");
-		// Written whole: the next check of the file reads it again, and the picture draws in place of the notice.
+		// Written whole: the main process tells the window the file changed, and the picture draws in place of the notice.
 		await page.evaluate(`${ENGINE}.setWorktreeFile(${worktree}, "half.png", { kind: "bytes", bytes: ${whole} })`);
+		await page.evaluate(`(() => { const w = ${ENGINE}.watchedShownFiles(); if (w) for (const file of w.files) ${ENGINE}.tellShownFile({ ask: w.ask, file }); })()`);
 		await page.until(`document.querySelector(".file-image img")?.complete === true && document.querySelector(".file-image img").naturalWidth === 48`, "the picture drew");
 		await page.until(`document.querySelector(".file-image-size").textContent === "48 × 32 px, 152 bytes"`, "the picture's size showed");
 	}, 60_000);
