@@ -155,8 +155,8 @@ change them here first when they change.
   text color, whose tooltip says "A running Claude Code session can show
   newer numbers." The line shows when the numbers were 5 minutes old or
   more when read, and not while the section is read again. The foot says each agent's own command
-  reports its limits, Cursor answers the API key saved in Settings, and the
-  app never reads an agent's sign-in.
+  reports its limits or its vendor answers the API key saved in Settings,
+  and the app never reads an agent's sign-in.
   A Codex account with free resets shows a line after its windows, such as
   "2 resets available · next expires Dec 28" (the weekday within a week).
   Hovering the line shows each reset's title, such as "Full reset (Weekly +
@@ -171,16 +171,21 @@ change them here first when they change.
   - "No resets left.";
   - "Could not use a reset. Trying again never uses a second one."
   An account with no resets shows no line, only the last status.
-  Claude Code and Cursor have no resets.
+  Claude Code, Cursor, and OpenCode have no resets.
   Cursor (issue 556) shows "Included" (its month's included usage), "Auto",
   "API", and "On-demand" (spend against its own limit, only when it has
   one), all resetting at the end of the billing period; its button number
   is Included. With no key saved its section says "No API key" and how to
   make one, and it is left out of the button, so it never sits there as a
   dash; the readout is hidden while every agent is signed out or has no
-  key, so a person with Cursor alone and no key finds the guidance in
-  Settings, Agents. A key Cursor refuses says "Key not accepted", and to
-  remove it and paste a new one. Escape or a
+  key, so a person with only such an agent and no key finds the guidance
+  in Settings, Agents. A key Cursor refuses says "Key not accepted", and to
+  check that it is right and that its plan covers it, or to remove it and
+  paste a new one.
+  OpenCode (issue 1062) shows OpenCode Go's "5-hour", "Weekly", and
+  "Monthly" windows, each with its own reset time; its button number is
+  5-hour. Without a key, or with a key OpenCode refuses (also one of an
+  account without OpenCode Go), it reads as Cursor does. Escape or a
   press outside closes it, and the keyboard goes back to the button. The
   button's description names each agent's 5-hour window and says when it
   is nearly used up.
@@ -3809,7 +3814,8 @@ logins. The app never reads a tracker login and never signs in.
   Presets where they help, but every value is editable free-form, and every
   section has Save.
   Settings, Agents has a "Show plan limits" switch on each row whose agent's
-  limits can be read (Claude Code, Codex, Cursor, and Antigravity CLI),
+  limits can be read (Claude Code, Codex, Cursor, Antigravity CLI, and
+  OpenCode),
   under its Sign-in and Status lines, on by default and saved with the
   section. Off, that
   agent's client is never asked and its reading leaves the readout at once.
@@ -3836,6 +3842,14 @@ logins. The app never reads a tracker login and never signs in.
   sent only to Cursor, and
   that the app never reads Cursor CLI's own sign-in. Cursor has one key,
   so all its rows share one reading, under the first row's name.
+  OpenCode's row and key field are the same, as "OpenCode API key for plan
+  limits". Its hint says OpenCode has no command that prints its plan limits, that the
+  key is a personal key made in the OpenCode Console (opencode.ai/console)
+  of an account with OpenCode Go, and that turning off Show plan limits on
+  its row shows none, for people who run OpenCode with another provider's
+  key. Each key field's hint starts "<agent> has no command that prints
+  its plan limits, so the app asks <vendor> for them with an API key you
+  make in" where to make it.
   Settings, Agents gives each row's card a second line under Name and
   Command:
   Agent, a picker 280px wide whose first choice, "Detect from command",
@@ -4025,8 +4039,8 @@ logins. The app never reads a tracker login and never signs in.
   added to it.", then "How the command is read" folded, the Add buttons,
   and a card per agent, with Name, Command, and Remove, then Agent and
   Config folder, and below them the command it runs, where it was found,
-  Sign-in, its status hook, Show plan limits, and, in the first Cursor card,
-  the Cursor API key); "Sessions" (Put idle agents to sleep); "Writing text"
+  Sign-in, its status hook, Show plan limits, and, in the first card of an
+  agent read with a key, such as Cursor or OpenCode, that agent's API key); "Sessions" (Put idle agents to sleep); "Writing text"
   (Generate text with); "Per repository"; "Plan limits" (only a key
   saved for an agent no row runs); and "Agent skill" (issue 687). "Too many
   agents" shows under the cards. A group with nothing to show is left out.

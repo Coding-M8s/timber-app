@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { AGENTS, agentById } from "../src/shared/agent-registry";
 import { USAGE_PROTOCOLS, USAGE_STALE_MILLISECONDS, mainWindows, readAgyUsage, readClaudeUsage, readCodexReset, readCodexUsage, usageTime, windowLabel } from "../src/shared/agent-usage";
 import { cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../src/shared/cursor-usage";
+import { openCodeUsageRequest, readOpenCodeUsage } from "../src/shared/opencode-usage";
 
 /*
  * What Claude Code 2.1.334 and Codex CLI 0.172.0 printed on Linux on
@@ -262,12 +263,13 @@ test("a window's label from its length", () => {
 	expect([300, 10080, 43200, 40320, 60, 1440, 2880, 90].map(windowLabel)).toEqual(["5-hour", "Weekly", "Monthly", "Monthly", "1-hour", "1-day", "2-day", "90-minute"]);
 });
 
-test("Claude Code, Codex, and Antigravity CLI are asked through their clients, Cursor with a key, each with a protocol the app reads", () => {
-	expect(AGENTS.filter(agent => agent.usage !== null).map(agent => agent.id)).toEqual(["claude", "codex", "cursor", "antigravity"]);
+test("Claude Code, Codex, and Antigravity CLI are asked through their clients, Cursor and OpenCode with a key, each with a protocol the app reads", () => {
+	expect(AGENTS.filter(agent => agent.usage !== null).map(agent => agent.id)).toEqual(["claude", "codex", "cursor", "antigravity", "opencode"]);
 	expect(agentById("claude").usage?.protocol).toBe("claude-control");
 	expect(agentById("codex").usage?.protocol).toBe("codex-app-server");
 	expect(agentById("antigravity").usage).toMatchObject({ source: "client", arguments: ["usage", "--json"], protocol: "agy-usage" });
 	expect(agentById("cursor").usage).toMatchObject({ source: "key", protocol: "cursor-dashboard" });
+	expect(agentById("opencode").usage).toMatchObject({ source: "key", protocol: "opencode-go" });
 	for (const agent of AGENTS) if (agent.usage?.source === "client") expect(USAGE_PROTOCOLS[agent.usage.protocol]).toBeDefined();
 });
 
@@ -342,10 +344,51 @@ describe("exchanging the Cursor key", () => {
 
 	test("the requests: the key only to the exchange, the token only to the usage, both to Cursor's own host", () => {
 		const exchange = cursorExchangeRequest("key_abc");
-		expect(exchange).toEqual({ url: "https://api2.cursor.sh/auth/exchange_user_api_key", headers: { "Content-Type": "application/json", Authorization: "Bearer key_abc" }, body: "{}" });
+		expect(exchange).toEqual({ method: "POST", url: "https://api2.cursor.sh/auth/exchange_user_api_key", headers: { "Content-Type": "application/json", Authorization: "Bearer key_abc" }, body: "{}" });
 		const usage = cursorUsageRequest("token_xyz");
+		expect(usage.method).toBe("POST");
 		expect(usage.url).toBe("https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage");
 		expect(usage.headers.Authorization).toBe("Bearer token_xyz");
 		expect(usage.body).toBe("{}");
+	});
+});
+
+/*
+ * OpenCode Go's answers (issue 1062). opencode-go-usage.json and
+ * opencode-go-entitlement-error.json are the examples of its documentation
+ * (https://opencode.ai/docs/go/, read on 2026-12-20), as given: no key was
+ * run against it. Without a key it answered 401 that day.
+ */
+describe("OpenCode Go's usage answer", () => {
+	test("the 5-hour, weekly, and monthly windows, each the percent used and when it resets", () => {
+		expect(readOpenCodeUsage(200, json("opencode-go-usage.json"))).toEqual({ state: "read", windows: [
+			{ label: "5-hour", percentUsed: 30, resetsAt: "2026-11-21T15:00:00.000Z", model: null },
+			{ label: "Weekly", percentUsed: 100, resetsAt: "2026-11-23T00:00:00.000Z", model: null },
+			{ label: "Monthly", percentUsed: 50, resetsAt: "2026-12-01T00:00:00.000Z", model: null },
+		] });
+	});
+
+	test("401, and 403 with an EntitlementError (a key without OpenCode Go), are a key not accepted; another 403 says nothing of the key", () => {
+		expect(readOpenCodeUsage(401, { type: "error", error: { type: "AuthError", message: "Unauthorized" } })).toEqual({ state: "key-rejected" });
+		expect(readOpenCodeUsage(401, null)).toEqual({ state: "key-rejected" });
+		expect(readOpenCodeUsage(403, json("opencode-go-entitlement-error.json"))).toEqual({ state: "key-rejected" });
+		for (const body of [null, "Forbidden", { type: "error", error: { type: "Blocked" } }]) expect(readOpenCodeUsage(403, body)).toEqual({ state: "unavailable" });
+	});
+
+	test("another failure, or an answer with no window, is unavailable", () => {
+		expect(readOpenCodeUsage(500, json("opencode-go-usage.json"))).toEqual({ state: "unavailable" });
+		expect(readOpenCodeUsage(429, null)).toEqual({ state: "unavailable" });
+		for (const body of [null, "text", [], {}, { usage: null }, { usage: {} }, { usage: { rolling: { percent: "30" } } }]) expect(readOpenCodeUsage(200, body)).toEqual({ state: "unavailable" });
+	});
+
+	test("a window without a percent is left out, a percent is held to 0 to 100, and a reset time that is not an ISO time is null", () => {
+		expect(readOpenCodeUsage(200, { usage: { rolling: { status: "ok" }, weekly: { percent: 130, resetsAt: "2026" }, monthly: { percent: -4, resetsAt: 1 } } })).toEqual({ state: "read", windows: [
+			{ label: "Weekly", percentUsed: 100, resetsAt: null, model: null },
+			{ label: "Monthly", percentUsed: 0, resetsAt: null, model: null },
+		] });
+	});
+
+	test("the request: GET with the key as a bearer token, to OpenCode Go's documented endpoint, sending nothing", () => {
+		expect(openCodeUsageRequest("key_abc")).toEqual({ method: "GET", url: "https://opencode.ai/inference/go/v1/usage", headers: { Authorization: "Bearer key_abc" }, body: null });
 	});
 });

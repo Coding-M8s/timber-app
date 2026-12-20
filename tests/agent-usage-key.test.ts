@@ -31,7 +31,7 @@ function sample(name: string, answers: (call: Call) => Answer, initial: readonly
 	const folder = join(root, name);
 	const bin = join(folder, "bin");
 	mkdirSync(bin, { recursive: true });
-	for (const executable of ["cursor-agent", "cursor-work"]) {
+	for (const executable of ["cursor-agent", "cursor-work", "opencode"]) {
 		writeFileSync(join(bin, executable), `#!/bin/sh\necho "$*" >> '${join(folder, "ran")}'\n`);
 		chmodSync(join(bin, executable), 0o755);
 	}
@@ -66,7 +66,7 @@ function sample(name: string, answers: (call: Call) => Answer, initial: readonly
 		reader,
 		calls,
 		signIns,
-		setKey: (key: string | null) => void (key === null ? keys.delete("cursor") : keys.set("cursor", key)),
+		setKey: (key: string | null, agent: AgentId = "cursor") => void (key === null ? keys.delete(agent) : keys.set(agent, key)),
 		save: (next: readonly AgentSetting[]) => void (agents = next),
 		pass: (milliseconds: number) => void (time += milliseconds),
 		ran: () => existsSync(join(folder, "ran")),
@@ -223,5 +223,77 @@ describe.skipIf(windows)("reading Cursor's plan limits with the person's key", (
 		s.setKey("key_good");
 		expect(await s.reader.read()).toEqual([]);
 		expect(s.calls).toEqual([]);
+	});
+});
+
+/*
+ * OpenCode Go's plan limits with the key the person pasted (issue 1062): one
+ * GET to its documented endpoint, through the stand-in for fetch. The
+ * stand-in opencode only records that it ran, which it never may.
+ */
+const OPENCODE: AgentSetting = { name: "OpenCode", command: "opencode" };
+
+/** OpenCode Go as documented: its example answer for the right key, 401 for any other. */
+const openCode = (key = "key_good") => ({ url, init }: Call): Answer => {
+	if (url !== "https://opencode.ai/inference/go/v1/usage") return { status: 404, body: "" };
+	return new Headers(init.headers).get("authorization") === `Bearer ${key}` ? { status: 200, body: fixture("opencode-go-usage.json") } : { status: 401, body: JSON.stringify({ type: "error", error: { type: "AuthError", message: "Unauthorized" } }) };
+};
+
+describe.skipIf(windows)("reading OpenCode Go's plan limits with the person's key", () => {
+	beforeAll(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-usage-key-test-")));
+	});
+	afterAll(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	test("with no key: no-key, with no request and nothing run", async () => {
+		const s = sample("opencode-no-key", openCode(), [OPENCODE]);
+		expect((await s.reader.read()).map(entry => [entry.setting.name, entry.agent, entry.reading])).toEqual([["OpenCode", "opencode", { state: "no-key" }]]);
+		expect(s.calls).toEqual([]);
+		expect(s.ran()).toBe(false);
+	});
+
+	test("with a key: one GET that sends nothing, never following a redirect, and its windows; nothing run", async () => {
+		const s = sample("opencode-key", openCode(), [OPENCODE]);
+		s.setKey("key_good", "opencode");
+		const usage = await s.reader.read();
+		expect(usage.map(entry => entry.reading)).toEqual([{ state: "read", windows: [
+			{ label: "5-hour", percentUsed: 30, resetsAt: "2026-11-21T15:00:00.000Z", model: null },
+			{ label: "Weekly", percentUsed: 100, resetsAt: "2026-11-23T00:00:00.000Z", model: null },
+			{ label: "Monthly", percentUsed: 50, resetsAt: "2026-12-01T00:00:00.000Z", model: null },
+		] }]);
+		expect(s.calls.map(call => [call.url, call.init.method, call.init.redirect, call.init.body])).toEqual([["https://opencode.ai/inference/go/v1/usage", "GET", "error", undefined]]);
+		expect(new Headers(s.calls[0]!.init.headers).get("authorization")).toBe("Bearer key_good");
+		expect(JSON.stringify(usage)).not.toContain("key_good");
+		expect(s.signIns).toEqual([]);
+		expect(s.ran()).toBe(false);
+	});
+
+	test("a key OpenCode refuses reads key-rejected, and Cursor's key is never sent to it", async () => {
+		const s = sample("opencode-refused", openCode(), [OPENCODE]);
+		s.setKey("key_cursor", "cursor");
+		s.setKey("key_wrong", "opencode");
+		expect((await s.reader.read()).map(entry => entry.reading)).toEqual([{ state: "key-rejected" }]);
+		expect(s.calls.map(call => new Headers(call.init.headers).get("authorization"))).toEqual(["Bearer key_wrong"]);
+	});
+
+	test("a key without OpenCode Go reads key-rejected; another 403 reads unavailable", async () => {
+		const entitlement = sample("opencode-entitlement", () => ({ status: 403, body: fixture("opencode-go-entitlement-error.json") }), [OPENCODE]);
+		entitlement.setKey("key_good", "opencode");
+		expect((await entitlement.reader.read()).map(entry => entry.reading)).toEqual([{ state: "key-rejected" }]);
+		const blocked = sample("opencode-blocked", () => ({ status: 403, body: "Forbidden" }), [OPENCODE]);
+		blocked.setKey("key_good", "opencode");
+		expect((await blocked.reader.read()).map(entry => entry.reading)).toEqual([{ state: "unavailable" }]);
+	});
+
+	test("a new key is asked at once, without waiting the 5 minutes", async () => {
+		const s = sample("opencode-new-key", openCode("key_new"), [OPENCODE]);
+		s.setKey("key_old", "opencode");
+		expect((await s.reader.read()).map(entry => entry.reading.state)).toEqual(["key-rejected"]);
+		s.setKey("key_new", "opencode");
+		s.reader.keyChanged("opencode", true);
+		expect((await s.reader.read()).map(entry => entry.reading.state)).toEqual(["read"]);
+		expect(s.calls).toHaveLength(2);
 	});
 });

@@ -3,15 +3,17 @@ import type { AgentClientUsage, AgentDefinition, AgentId } from "./agent-registr
 
 /**
  * An agent's plan limits, as its own client reports them (issue 555), or,
- * for Cursor, as Cursor answers a key the person pasted (issue 556, see
- * ./cursor-usage.ts). Pure: the main process runs the client or makes the
- * request (src/bun/agent-usage.ts), and only the windows read here, and the
- * time a client says they are from, leave it, never what the client printed
- * or Cursor answered.
+ * for Cursor and OpenCode, as their vendor answers a key the person pasted
+ * (issues 556 and 1062, see ./cursor-usage.ts and ./opencode-usage.ts).
+ * Pure: the main process runs the client or makes the requests
+ * (src/bun/agent-usage.ts), and only the windows read here, and the time a
+ * client says they are from, leave it, never what the client printed or a
+ * vendor answered.
  *
  * The app never reads an agent's credentials. It asks the agent's own
- * executable, which makes any request it needs; the one request the app
- * makes itself is Cursor's, with the key the person gave in Settings. An
+ * executable, which makes any request it needs; the only requests the app
+ * makes itself are Cursor's and OpenCode Go's, with the key the person gave
+ * in Settings. An
  * agent gets a usage recipe in the registry only when one of these gives the
  * numbers (see docs/architecture.md, "Plan limits").
  */
@@ -68,7 +70,7 @@ export type UsageReading =
 		asOf?: number;
 	}
 	| { state: "not-signed-in" }
-	/** An agent read with a key (./cursor-usage.ts) that has none in Settings. Nothing was asked. */
+	/** An agent read with a key (./cursor-usage.ts, ./opencode-usage.ts) that has none in Settings. Nothing was asked. */
 	| { state: "no-key" }
 	/** An agent read with a key whose key its vendor refused. */
 	| { state: "key-rejected" }
@@ -111,6 +113,15 @@ export interface AgentUsageKeys {
 	agents: AgentId[];
 	/** Why the keys file cannot be read or written, or why a key was not saved, or null. */
 	problem: string | null;
+}
+
+/** One request of reading an agent's usage with a key (./cursor-usage.ts, ./opencode-usage.ts): how, where, and what is sent. */
+export interface UsageRequest {
+	method: "GET" | "POST";
+	url: string;
+	headers: Record<string, string>;
+	/** What is sent, or null for a request that sends nothing. */
+	body: string | null;
 }
 
 /** Why a pasted key cannot be kept: what the main process and the mock engine both say. */
@@ -406,7 +417,7 @@ export function mainWindows(reading: UsageReading): UsageWindow[] {
 /**
  * The row whose executable is asked for a saved row's plan limits, or null
  * when none is: its agent gives no limits, or the row runs a wrapper with no
- * config folder. An agent read with a key (./cursor-usage.ts) runs nothing,
+ * config folder. An agent read with a key (Cursor, OpenCode) runs nothing,
  * so its row is the one, wrapper or not. A row that runs the agent's own executable is asked as it
  * is. A wrapper, such as a `claude-personal` script, is never run, since it
  * could start a session: with a config folder set, the agent's own

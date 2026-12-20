@@ -248,7 +248,7 @@ export function PlanLimitsPanel({ id, usage, now, reading, refreshing = null, st
 				<button type="button" className="text-button limits-refresh" disabled={reading} onClick={() => onRefresh()}>Refresh</button>
 			</div>
 			{usage.map((entry, index) => agentSection(entry, now, index, read, controls, look))}
-			<p className="limits-foot">Each agent's own command reports its limits, and Cursor answers the API key saved in Settings, at most every 5 minutes unless you refresh. The app never reads an agent's sign-in. Reset times are in your local time.</p>
+			<p className="limits-foot">Each agent's own command reports its limits, or its vendor answers the API key saved in Settings, at most every 5 minutes unless you refresh. The app never reads an agent's sign-in. Reset times are in your local time.</p>
 		</div>
 	);
 }

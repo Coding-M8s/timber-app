@@ -92,7 +92,7 @@ export function readingStatus(reading: UsageReading, agentName: string): { title
 	if (reading.state === "not-signed-in") return { title: "Not signed in", hint: `Sign in to ${agentName} in a terminal. The app asks again in 5 minutes.` };
 	if (reading.state === "unavailable") return { title: "Usage unavailable", hint: `${agentName} did not give its limits. The app asks again in 5 minutes.` };
 	if (reading.state === "no-key") return { title: "No API key", hint: `To see ${agentName}'s limits, paste an API key in Settings, Agents, which says where to make one.` };
-	if (reading.state === "key-rejected") return { title: "Key not accepted", hint: `The saved key for ${agentName} was not accepted. Remove it and paste a new one in Settings, Agents.` };
+	if (reading.state === "key-rejected") return { title: "Key not accepted", hint: `The saved key for ${agentName} was not accepted. Check that it is right and that its plan covers it, or remove it and paste a new one in Settings, Agents.` };
 	return null;
 }
 

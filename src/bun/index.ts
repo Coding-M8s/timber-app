@@ -1009,7 +1009,7 @@ const signIns = createSignInReader({
 });
 // The API keys pasted in Settings for plan limits read with a key, in a file only this user can read; never sent to the window or logged (see ./agent-keys.ts).
 const agentKeys = createAgentKeys(agentKeysFilePath(settingsFile));
-// Asks the saved agents' own clients for their plan limits, or Cursor with the person's key, at most once in 5 minutes each; never reads an agent's credentials (see ./agent-usage.ts).
+// Asks the saved agents' own clients for their plan limits, or Cursor and OpenCode Go with the person's key, at most once in 5 minutes each; never reads an agent's credentials (see ./agent-usage.ts).
 const usage = createUsageReader({
 	agents: async () => (await preferences.load()).agents,
 	locate: agent => terminals.locateAgent(agent),
@@ -1179,7 +1179,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readSetupWait: ([repository]) => readSetupWait(repository),
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
-			// Runs the saved agents' own clients for their plan limits, or asks Cursor with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
+			// Runs the saved agents' own clients for their plan limits, or asks Cursor or OpenCode Go with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
 			agentUsage: ([request]) => usage.read(request ?? {}),
 			// Runs the row's own client once to use one of its resets. Only the outcome leaves (see ./agent-usage.ts).
 			useUsageReset: ([{ name, attempt }]) => usage.useReset(name, attempt),
