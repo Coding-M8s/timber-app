@@ -6,7 +6,7 @@ import nacl from "tweetnacl";
 import type { Engine } from "../shared/engine";
 import { messageOf } from "../shared/error-message";
 import {
-	MAX_SUBSCRIPTIONS, PHONE_METHODS, type AsksAgain, type PhoneBroadcast, type PhoneEngineMethod, type PhoneEvents, type PhoneMethod, type PhoneParams, type PhoneSocketMethod,
+	MAX_SUBSCRIPTIONS, PHONE_METHODS, type AsksAgain, type PhoneBroadcast, type PhoneEngineMethod, type PhoneEvents, type PhoneMethod, type PhoneParams, type PhoneSocketMethod, type PhoneSocketResult,
 	type TerminalSubscription, isPhoneMethod, methodAsksAgain,
 } from "../shared/phone/methods";
 import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
@@ -22,7 +22,6 @@ import { type Clock, realClock } from "../shared/clock";
 import { FILE_ICONS_PATH } from "../shared/file-icons-path";
 import type { PhoneSaveResult } from "../shared/phone/file-saves";
 import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
-import type { PhoneUploads } from "../shared/phone/uploads";
 import type { WatchedWorktree } from "../shared/phone/watch-params";
 import { type PhoneDevice, type PhonePairing, phonesNotified, sameSubscription } from "./phone-pairing";
 import type { PhoneFileSaves } from "./phone-file-saves";
@@ -430,8 +429,19 @@ export function cacheControlOf(pathname: string, extension: string): string | nu
 	return pathname.startsWith(`/${FILE_ICONS_PATH}/`) ? "max-age=86400" : null;
 }
 
-/** The bridge's own calls that wait for nothing. */
+/** The bridge's own calls that wait for nothing, so each answers before anything the socket is sent later. */
 type AtOnce = Exclude<PhoneSocketMethod, "watchWorktree" | "finishFileSave">;
+
+/**
+ * The bridge's answer to each of its own calls (issue 1081): given the socket and the params its entry's reader took,
+ * it gives the result the phone's interfaces declare (`PhoneSocketResult`), or throws the reason. One that waits for
+ * nothing answers at once; the others answer once their promise settles.
+ */
+type SocketAnswers = {
+	[Method in AtOnce]: (socket: Socket, params: PhoneParams<Method>) => PhoneSocketResult<Method>;
+} & {
+	[Method in Exclude<PhoneSocketMethod, AtOnce>]: (socket: Socket, params: PhoneParams<Method>) => Promise<PhoneSocketResult<Method>>;
+};
 
 /** Why a request's params were refused: the reader's own reason, or a plain one. */
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
@@ -605,10 +615,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	}
 
 	/** A phone's answer. It counts only from the socket that was asked; an unknown or late counter is ignored. */
-	function answerShown(socket: Socket, { ask, shown }: { ask: number; shown: boolean }): null {
+	function answerShown(socket: Socket, { ask, shown }: { ask: number; shown: boolean }): void {
 		const asked = asks.get(ask);
 		if (asked?.socket === socket) asked.settle(shown);
-		return null;
 	}
 
 	/** What a phone needs to turn notifications on: the desktop's key, whether it notifies, and this phone's own subscription. */
@@ -644,24 +653,6 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return options.uploads;
 	}
 
-	/** A phone's call about its files: what it answers. Throws the reason when it may not be. */
-	function answerUpload(socket: Socket, method: keyof PhoneUploads, params: unknown): unknown {
-		const store = uploadsFor(socket);
-		const { deviceId } = socket.data;
-		switch (method) {
-			case "startUpload":
-				return store.start(deviceId, socket, params as PhoneParams<"startUpload">);
-			case "uploadPart":
-				store.part(deviceId, socket, params as PhoneParams<"uploadPart">);
-				return null;
-			case "dropUpload":
-				store.drop(deviceId, params as PhoneParams<"dropUpload">);
-				return null;
-			case "sendUploads":
-				return store.send(deviceId, params as PhoneParams<"sendUploads">);
-		}
-	}
-
 	/** The store for a phone's saves, when this socket is the phone's live one and the phone is still paired. Throws the plain reason otherwise. */
 	function savesFor(socket: Socket): PhoneFileSaves {
 		if (options.fileSaves === undefined) throw new Error("Saving files is not available on this desktop.");
@@ -681,43 +672,57 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return code;
 	}
 
-	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
-	function answerSocket(socket: Socket, method: AtOnce, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
+	/**
+	 * The bridge's own calls, by method. Those of `AtOnce` await nothing, so a subscribe's answer goes out before any later
+	 * part. One whose result is void has a block body, since a void type takes any value and the phone is answered null.
+	 */
+	const socketAnswers: SocketAnswers = {
+		subscribeTerminal: subscribe,
+		unsubscribeTerminal: (socket, id) => {
+			endSubscriptions(socket, [id]);
+		},
+		widenTerminal: widen,
+		seeTerminal: (_socket, id) => {
+			onSeen?.(id);
+		},
+		answerShown,
+		readPermissions: () => pairing.permissions(),
+		readPush,
+		setPush: (socket, subscription) => {
+			if (setPush(socket, subscription)) onChange?.();
+		},
+		newAppCode,
+		startFileSave: (socket, start) => savesFor(socket).start(socket, start),
+		fileSavePart: (socket, part) => {
+			savesFor(socket).part(socket, part);
+		},
+		finishFileSave: finishSave,
+		// A phone's files are answered from the store, only while this socket is the phone's live one.
+		startUpload: (socket, start) => uploadsFor(socket).start(socket.data.deviceId, socket, start),
+		uploadPart: (socket, part) => {
+			uploadsFor(socket).part(socket.data.deviceId, socket, part);
+		},
+		dropUpload: (socket, id) => {
+			uploadsFor(socket).drop(socket.data.deviceId, id);
+		},
+		sendUploads: (socket, send) => uploadsFor(socket).send(socket.data.deviceId, send),
+		// Async, so it answers after the watch is asked for even on a bridge without `edits`, as before.
+		watchWorktree: async (socket, place) => {
+			socket.data.watching = place;
+			await edits?.want(socket.data.owner, place);
+		},
+	};
+
+	/**
+	 * Answers one of the bridge's own calls: the two that wait once their promise settles, every other at once. Chosen
+	 * by method, not by what the entry gives, since a void entry made async would still compile.
+	 */
+	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): Promise<void> | void {
+		// The params were taken by this method's own reader in `admitted`, which TypeScript cannot pair with the method.
+		const answerOf = socketAnswers[method] as (socket: Socket, params: unknown) => unknown;
+		if (method === "watchWorktree" || method === "finishFileSave") return settle(reply, request, () => answerOf(socket, params));
 		try {
-			switch (method) {
-				case "unsubscribeTerminal":
-					endSubscriptions(socket, [params as string]);
-					return reply({ id: request, result: null });
-				case "answerShown":
-					return reply({ id: request, result: answerShown(socket, params as { ask: number; shown: boolean }) });
-				case "seeTerminal":
-					onSeen?.(params as string);
-					return reply({ id: request, result: null });
-				case "readPermissions":
-					return reply({ id: request, result: pairing.permissions() });
-				case "readPush":
-					return reply({ id: request, result: readPush(socket) });
-				case "setPush": {
-					const changed = setPush(socket, params as PushSubscriptionData | null);
-					reply({ id: request, result: null });
-					if (changed) onChange?.();
-					return;
-				}
-				case "widenTerminal":
-					widen(socket, params as PhoneParams<"widenTerminal">);
-					return reply({ id: request, result: null });
-				case "newAppCode":
-					return reply({ id: request, result: newAppCode(socket) });
-				case "subscribeTerminal":
-					return reply({ id: request, result: subscribe(socket, params as string) });
-				case "startFileSave":
-					return reply({ id: request, result: savesFor(socket).start(socket, params as PhoneParams<"startFileSave">) });
-				case "fileSavePart":
-					savesFor(socket).part(socket, params as PhoneParams<"fileSavePart">);
-					return reply({ id: request, result: null });
-				default:
-					return reply({ id: request, result: answerUpload(socket, method, params) });
-			}
+			reply({ id: request, result: answerOf(socket, params) ?? null });
 		} catch (error) {
 			reply({ id: request, error: messageOf(error) });
 		}
@@ -745,17 +750,6 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (socket.data.watching === null) return;
 		socket.data.watching = null;
 		edits?.want(socket.data.owner, null).catch(error => console.warn(`Timber could not stop watching a worktree for a phone: ${messageOf(error)}`));
-	}
-
-	/** The socket's own watch of one worktree: answered once the desktop's watch runs, or could not start. */
-	async function watch(socket: Socket, place: WatchedWorktree | null, reply: (message: PhoneAnswer) => void, request: number): Promise<void> {
-		socket.data.watching = place;
-		try {
-			await edits?.want(socket.data.owner, place);
-			reply({ id: request, result: null });
-		} catch (error) {
-			reply({ id: request, error: messageOf(error) });
-		}
 	}
 
 	/** Records when a phone was last seen. A failed save is told and does not stop the connection. */
@@ -899,10 +893,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if ("error" in taken) return reply({ id: request.id, error: taken.error });
 		const { method, params } = taken;
 		const entry = PHONE_METHODS[method];
-		// The bridge's own calls are answered at once, so a subscribe's answer goes out before any later part.
-		if (method === "watchWorktree") return watch(socket, params as WatchedWorktree | null, reply, request.id);
-		if (method === "finishFileSave") return settle(reply, request.id, () => finishSave(socket, params as string));
-		if (entry.kind === "socket") return answerSocket(socket, method as AtOnce, params, reply, request.id);
+		// The bridge's own calls: most at once, so a subscribe's answer goes out before any later part.
+		if (entry.kind === "socket") return answerSocket(socket, method as PhoneSocketMethod, params, reply, request.id);
 		// A request queued behind a removal reaches no handler, read or write (issue 813).
 		if (!stillConnected(socket)) return reply({ id: request.id, error: NOT_CONNECTED_AGAIN });
 		if (methodAsksAgain(method)) return settle(reply, request.id, () => (handlers[method] as (params: unknown, whyGone: () => string | null) => Promise<unknown>)(params, () => whyGone(socket, method)));

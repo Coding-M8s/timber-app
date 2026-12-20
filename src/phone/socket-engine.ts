@@ -1,11 +1,10 @@
 import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
-import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, type PhoneMethod, type PhoneMethodEntry } from "../shared/phone/methods";
+import { PHONE_METHODS, type PhoneEngine, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, type PhoneMethod, type PhoneMethodEntry, type PhoneSocketMethod, type PhoneSocketResult } from "../shared/phone/methods";
 import type { EngineRequestName } from "../shared/rpc";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
 import { type Clock, realClock } from "../shared/clock";
 import { readSidebarState } from "../shared/sidebar-state";
-import type { PhoneSaveResult } from "../shared/phone/file-saves";
 import { PHONE_PERMISSIONS, type PhonePermission, type PhonePermissions } from "../shared/phone/settings";
 import { UPLOAD_PART_BYTES } from "../shared/phone/uploads";
 import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
@@ -183,6 +182,9 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		});
 	}
 
+	/** Ask one of the bridge's own calls, read as the result the phone's interfaces declare for it, which the bridge answers with (issue 1081). */
+	const ask = <Method extends PhoneSocketMethod>(method: Method, params?: unknown): Promise<PhoneSocketResult<Method>> => request(method, params) as Promise<PhoneSocketResult<Method>>;
+
 	/** Every Engine request of the table, each sending its arguments as one request: the one argument as it is, or a record of the entry's `args`. */
 	const requests = Object.fromEntries(Object.entries(METHODS).filter(([, entry]) => entry.kind === "engine").map(([method, { args }]) => [
 		method,
@@ -356,7 +358,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
 		// Typing is never queued: while not connected it goes nowhere, and the Terminal screen turns its keys off.
 		writeTerminal: (id, data) => void request("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),
-		subscribeTerminal: id => request("subscribeTerminal", id) as ReturnType<PhoneEngine["subscribeTerminal"]>,
+		subscribeTerminal: id => ask("subscribeTerminal", id),
 		unsubscribeTerminal: id => void request("unsubscribeTerminal", id).catch(() => undefined),
 		widenTerminal: (id, cols) => void request("widenTerminal", { id, cols }).catch(() => undefined),
 		seeTerminal: id => {
@@ -375,11 +377,11 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		// write that writes the file, says it may still have run when it hears nothing.
 		async saveWorktreeFile({ text, ...file }) {
 			const bytes = new TextEncoder().encode(text);
-			const { id } = await request("startFileSave", { ...file, size: bytes.length }) as { id: string };
+			const { id } = await ask("startFileSave", { ...file, size: bytes.length });
 			for (let offset = 0; offset < bytes.length; offset += UPLOAD_PART_BYTES) {
 				await request("fileSavePart", { id, offset, data: b64(bytes.subarray(offset, offset + UPLOAD_PART_BYTES)) });
 			}
-			return await request("finishFileSave", id) as PhoneSaveResult;
+			return await ask("finishFileSave", id);
 		},
 		// Read as the event is, so an answer without a permission cannot allow it: anything malformed allows nothing.
 		readPermissions: async () => permissionsOf(await request("readPermissions")) ?? nothingAllowed(),
@@ -395,16 +397,16 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
 		watchWorktree: place => request("watchWorktree", place).then(() => undefined),
-		readPush: () => request("readPush") as ReturnType<PhoneEngine["readPush"]>,
-		setPush: subscription => request("setPush", subscription) as ReturnType<PhoneEngine["setPush"]>,
+		readPush: () => ask("readPush"),
+		setPush: subscription => ask("setPush", subscription),
 		onNoticeCleared: listener => listen("noticeCleared", ({ session }) => listener(session)),
 		// Issue 866: a file's parts are plain calls, so a lost connection says so at once and the page may start the file again.
-		startUpload: upload => request("startUpload", upload) as ReturnType<PhoneEngine["startUpload"]>,
+		startUpload: upload => ask("startUpload", upload),
 		uploadPart: part => request("uploadPart", part).then(() => undefined),
 		dropUpload: id => request("dropUpload", id).then(() => undefined),
 		// Typing a message with files is a write, but it only types: it waits a short while, not a Pull's, and says it may have gone when it hears nothing.
-		sendUploads: uploads => request("sendUploads", uploads) as ReturnType<PhoneEngine["sendUploads"]>,
-		newAppCode: () => request("newAppCode") as ReturnType<PhoneEngine["newAppCode"]>,
+		sendUploads: uploads => ask("sendUploads", uploads),
+		newAppCode: () => ask("newAppCode"),
 	};
 }
 
