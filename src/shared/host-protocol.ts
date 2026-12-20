@@ -35,6 +35,7 @@
  */
 import type { ChildStatus, ProgramStatus } from "./program-status";
 import type { StatusLine } from "./status-hooks";
+import { parseTaskLine } from "./task-lines";
 import { type AlertSettings, type AlertState, ALERT_STATES } from "./status-notices";
 import { readSoundChoice } from "./sound-setting";
 import type { TerminalSession } from "./terminal";
@@ -42,7 +43,7 @@ import type { WorktreeHandoff } from "./handoff";
 import type { AgentId } from "./agent-registry";
 
 /** The version this build speaks. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 /** The oldest host this build attaches to. It rises only on purpose: an old host lives on until it holds no session. */
 export const MIN_HOST_VERSION = 2;
 
@@ -63,7 +64,7 @@ export interface HostLaunch {
 export interface HostStatus {
 	root: ProgramStatus | null;
 	children: ChildStatus[];
-	/** Whether the program reports natively, so status hook lines are ignored. */
+	/** Whether the program reports natively, so status hook lines are ignored. Task lines are taken all the same. */
 	native: boolean;
 }
 
@@ -182,6 +183,8 @@ export type HostMessage =
 	| ({ type: "exit"; id: string } & HostExit & { leftovers: number[] | null })
 	| { type: "closed"; id: string }
 	| { type: "hook"; id: string; line: StatusLine }
+	/** A task line, as written (../shared/task-lines.ts). Since version 3. */
+	| { type: "task"; id: string; line: string }
 	| { type: "handoff"; handoff: WorktreeHandoff }
 	| { type: "lost" };
 
@@ -453,6 +456,7 @@ const hostReaders: Record<string, Reader<HostMessage>> = {
 	exit: readExit,
 	closed: idOnly("closed"),
 	hook: ({ header: h }) => isSessionId(h.id) && isStatusLine(h.line) ? { type: "hook", id: h.id, line: h.line } : null,
+	task: ({ header: h }) => isSessionId(h.id) && isText(h.line) && parseTaskLine(h.line) !== null ? { type: "task", id: h.id, line: h.line } : null,
 	handoff: ({ header: h }) => isHandoff(h.handoff) ? { type: "handoff", handoff: h.handoff } : null,
 	lost: () => ({ type: "lost" }),
 };

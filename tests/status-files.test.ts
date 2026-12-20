@@ -8,7 +8,8 @@ import { type TerminalChange, type TerminalOutput } from "../src/shared/terminal
 import { agentBrand } from "../src/shared/session-status";
 import type { StatusKind, StatusState } from "../src/shared/program-status";
 import { type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
-import { OPENCODE_STATUS_PLUGIN, STATUS_FILE_LIMIT, STATUS_HOOK_SCRIPT, STATUS_VARIABLE, type StatusLine } from "../src/shared/status-hooks";
+import { OPENCODE_STATUS_PLUGIN, STATUS_FILE_LIMIT, STATUS_HOOK_SCRIPT, STATUS_VARIABLE } from "../src/shared/status-hooks";
+import { type StatusFileLine, TASK_LINE_LIMIT } from "../src/shared/task-lines";
 import type { AgentSetting } from "../src/shared/agent";
 import type { Repository } from "../src/shared/model";
 import { until } from "./support/runtime";
@@ -27,7 +28,7 @@ describe("a session's environment", () => {
 describe.skipIf(!posix)("the status folder", () => {
 	let parent: string;
 	let folder: StatusFolder;
-	let lines: [string, StatusLine][];
+	let lines: [string, StatusFileLine][];
 
 	beforeAll(() => {
 		parent = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-status-test-")));
@@ -59,6 +60,23 @@ describe.skipIf(!posix)("the status folder", () => {
 		expect(lines).toHaveLength(3);
 		folder.remove("s-1");
 		expect(await until(() => !existsSync(file))).toBe(true);
+	});
+
+	test("a task line longer than a hook's line is read, and one over its own limit is dropped whole", async () => {
+		await open();
+		const file = folder.add("tasks")!;
+		const app = "a".repeat(32);
+		const long = `id=${"r".repeat(32)}/${"e".repeat(32)}/${"v".repeat(32)}:state=blocked:kind=permission:progress=40:app=${app}`;
+		expect(long.length).toBeGreaterThan(128);
+		appendFileSync(file, `${long}\n`);
+		appendFileSync(file, `id=over:state=working:app=x:${"y".repeat(TASK_LINE_LIMIT)}\n`);
+		appendFileSync(file, `${"z".repeat(TASK_LINE_LIMIT + 1)}`);
+		await folder.scan();
+		appendFileSync(file, "id=after:state=done\n");
+		await folder.scan();
+		expect(lines.map(([, line]) => "task" in line ? line.task : line)).toEqual([
+			{ id: long.slice(3, long.indexOf(":")), state: "blocked", kind: "permission", progress: 40, app, title: null, message: null },
+		]);
 	});
 
 	test("a change is seen without being asked, through the watch", async () => {
@@ -138,7 +156,7 @@ describe.skipIf(!posix)("the status folder", () => {
 		// Written while that change was read, with no change of its own.
 		appendFileSync(file, "agent=cursor:event=stop\n");
 		expect(await until(() => lines.length === 2, 1000)).toBe(true);
-		expect(lines.map(([, line]) => line.event)).toEqual(["sessionStart", "stop"]);
+		expect(lines.map(([, line]) => "event" in line ? line.event : null)).toEqual(["sessionStart", "stop"]);
 	});
 
 	test("a watch that cannot be set up is replaced by polling", async () => {

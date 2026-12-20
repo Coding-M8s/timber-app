@@ -12,7 +12,7 @@ import {
 	canSend, createFrameReader, encodeProtocolMessage, parseHostMessage,
 } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
-import type { StatusLine } from "../shared/status-hooks";
+import { type StatusFileLine, parseTaskLine } from "../shared/task-lines";
 import type { AlertSettings } from "../shared/status-notices";
 import type { TerminalSession } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
@@ -89,7 +89,8 @@ export interface HostPort {
 	otherVersion(): boolean;
 	/** The host's link ended: `taken` when another app attached and took the sessions (they run on), `died` when the host went away. */
 	onLost(listener: (reason: LostReason) => void): void;
-	onHook(listener: (id: string, line: StatusLine) => void): void;
+	/** A status hook's line or a task line the host read from a session's file. */
+	onHook(listener: (id: string, line: StatusFileLine) => void): void;
 	onHandoff(listener: (handoff: WorktreeHandoff) => void): void;
 }
 
@@ -338,7 +339,7 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 	let ensuring: Promise<void> | null = null;
 	/** A Stop all under way: a connect waits for it, so it never reaches the host that is ending. */
 	let stopping: Promise<void> | null = null;
-	const hookListeners: Array<(id: string, line: StatusLine) => void> = [];
+	const hookListeners: Array<(id: string, line: StatusFileLine) => void> = [];
 	const handoffListeners: Array<(handoff: WorktreeHandoff) => void> = [];
 
 	function lose(reason: LostReason): void {
@@ -441,6 +442,7 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 		exit: onExit,
 		closed: onClosed,
 		hook: tell,
+		task: tell,
 		handoff: tell,
 		// Told apart by connection in `onHostMessage`.
 		lost: () => {},
@@ -457,10 +459,14 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 		(handlers[message.type] as (message: HostMessage) => void)(message);
 	}
 
-	/** A status line or a handoff record goes to whoever listens for it. */
-	function tell(message: Extract<HostMessage, { type: "hook" | "handoff" }>): void {
-		if (message.type === "hook") for (const listener of hookListeners) listener(message.id, message.line);
-		else for (const listener of handoffListeners) listener(message.handoff);
+	/** A status line, a task line, or a handoff record goes to whoever listens for it. */
+	function tell(message: Extract<HostMessage, { type: "hook" | "task" | "handoff" }>): void {
+		if (message.type === "handoff") {
+			for (const listener of handoffListeners) listener(message.handoff);
+			return;
+		}
+		const line = message.type === "hook" ? message.line : parseTaskLine(message.line);
+		if (line !== null) for (const listener of hookListeners) listener(message.id, line);
 	}
 
 	/** What a connect has read so far of the host's hello and the replays after it. */

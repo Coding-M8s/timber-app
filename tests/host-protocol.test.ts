@@ -55,6 +55,7 @@ const hostMessages: HostMessage[] = [
 	{ type: "exit", id, exitCode: 0, signal: null, leftovers: null },
 	{ type: "closed", id },
 	{ type: "hook", id, line: { agent: "cursor", event: "stop" } },
+	{ type: "task", id, line: "id=advisor-review:state=working" },
 	{ type: "handoff", handoff: { repository: "/r", worktree: "/r-w", agent: false } },
 	{ type: "lost" },
 ];
@@ -187,6 +188,11 @@ describe("what the host says", () => {
 		expect(bad({ type: "exit", id, exitCode: "0", signal: null, leftovers: null })).toBeNull();
 		expect(bad({ type: "exit", id, exitCode: 0, signal: null, leftovers: ["1"] })).toBeNull();
 		expect(bad({ type: "hook", id, line: { agent: 1 } })).toBeNull();
+		// A task line is read again as it came: one that is no task line is not passed on.
+		expect(bad({ type: "task", id, line: { id: "a", state: "working" } })).toBeNull();
+		expect(bad({ type: "task", id, line: "state=working" })).toBeNull();
+		expect(bad({ type: "task", id, line: "agent=cursor:event=stop" })).toBeNull();
+		expect(bad({ type: "task", id, line: `id=${"a".repeat(300)}:state=working` })).toBeNull();
 		expect(bad({ type: "output", id: "a b" })).toBeNull();
 	});
 });
@@ -216,7 +222,7 @@ const frameOf = ({ header, body }: FixtureFrame): Frame => ({ header, body: new 
 
 /** Every type each side puts on the wire. `foreign` is the app's own reading of a hello, never sent. */
 const clientTypes = { hello: true, attach: true, settings: true, start: true, meta: true, write: true, resize: true, close: true, dismiss: true, "stop-all": true } satisfies Record<ClientMessage["type"], true>;
-const hostTypes = { hello: true, replay: true, started: true, failed: true, output: true, exit: true, closed: true, hook: true, handoff: true, lost: true } satisfies Record<Exclude<HostMessage["type"], "foreign">, true>;
+const hostTypes = { hello: true, replay: true, started: true, failed: true, output: true, exit: true, closed: true, hook: true, task: true, handoff: true, lost: true } satisfies Record<Exclude<HostMessage["type"], "foreign">, true>;
 
 /** Every key in a header, however deep. */
 function keysOf(value: unknown, into: string[] = []): string[] {

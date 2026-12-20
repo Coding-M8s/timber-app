@@ -1,7 +1,8 @@
 import { type FSWatcher, rmSync, watch, writeFileSync } from "node:fs";
 import { chmod, lstat, mkdtemp, open, readdir, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { STATUS_FILE_LIMIT, STATUS_LINE_LIMIT, type StatusLine, parseStatusLine } from "../shared/status-hooks";
+import { STATUS_FILE_LIMIT } from "../shared/status-hooks";
+import { STATUS_FILE_LINE_LIMIT, type StatusFileLine, parseStatusFileLine } from "../shared/task-lines";
 
 /** How often the folder is looked at when it cannot be watched: the watch could not be set up, or stopped with an error. */
 export const STATUS_POLL_MILLISECONDS = 2000;
@@ -19,7 +20,8 @@ const SESSION_NAME = /^[A-Za-z0-9-]{1,64}$/;
 
 /**
  * The folder where status hooks leave what their agent did (see
- * ../shared/status-hooks.ts). One private folder per run of the app, made
+ * ../shared/status-hooks.ts), and wrappers the tasks they run (see
+ * ../shared/task-lines.ts). One private folder per run of the app, made
  * with `mkdtemp` and mode 0700, removed when the app quits, as the handoff
  * folder is (./handoffs.ts).
  *
@@ -27,8 +29,10 @@ const SESSION_NAME = /^[A-Za-z0-9-]{1,64}$/;
  *   session starts and deleted when it ends. Its path goes to the session as
  *   `TIMBER_APP_STATUS`.
  * - A file is read from where it was last read, a whole line at a time. A
- *   line over the limit is dropped whole; a file past `STATUS_FILE_LIMIT` is
- *   read no further. A file that got shorter is read no further.
+ *   line over `STATUS_FILE_LINE_LIMIT` is dropped whole, as is a hook's line
+ *   over `STATUS_LINE_LIMIT` or a task line over `TASK_LINE_LIMIT`; a file
+ *   past `STATUS_FILE_LIMIT` is read no further, whichever lines filled it.
+ *   A file that got shorter is read no further.
  * - A file the app does not know (written after its session ended) and
  *   anything that is not a regular file are deleted unread.
  * - A line is only a report: what comes of it is decided by the session
@@ -49,7 +53,7 @@ export interface StatusFolder {
 export interface StatusFolderDependencies {
 	/** Where to make the folder: a private place of this user's. */
 	parent: string;
-	onLine: (session: string, line: StatusLine) => void;
+	onLine: (session: string, line: StatusFileLine) => void;
 	onProblem?: (message: string) => void;
 	/** How often to look when the folder cannot be watched. Tests pass 0 to look only when asked. */
 	pollMilliseconds?: number;
@@ -85,7 +89,7 @@ async function readMore(file: string, known: ReadState, length: number): Promise
 export function takeLines(partial: string, text: string): { lines: string[]; partial: string } {
 	const lines = (partial + text).split("\n");
 	let left = lines.pop() ?? "";
-	if (left.length > STATUS_LINE_LIMIT) left = "\u0000";
+	if (left.length > STATUS_FILE_LINE_LIMIT) left = "\u0000";
 	return { lines, partial: left };
 }
 
@@ -125,7 +129,7 @@ export async function openStatusFolder({ parent, onLine, onProblem = () => {}, p
 	function report(session: string, known: ReadState, lines: string[]): void {
 		for (const line of lines) {
 			if (closed || files.get(session) !== known) return;
-			const parsed = line.includes("\u0000") ? null : parseStatusLine(line);
+			const parsed = line.includes("\u0000") ? null : parseStatusFileLine(line);
 			if (parsed !== null) onLine(session, parsed);
 		}
 	}

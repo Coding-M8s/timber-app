@@ -80,7 +80,10 @@ no hook is installed: #354 found that Copilot CLI reports itself, from
    is not slowed or broken by it.
 6. **Reports only state.** The hook carries its agent and the event, and
    nothing the agent or the person typed, so the app still never reads what an agent prints
-   or is told.
+   or is told. A task line (issue 1088), which a wrapper appends to the same
+   file to report a task, holds to this too: it carries a path its
+   wrapper's author chose and the task's state, and the app drops any
+   `title` or `msg` (see "Task lines" in docs/architecture.md).
 7. **Removable and checkable.** The app can show what it installed, take it
    out, and tell when it was changed or broken.
 8. **Platforms** claimed only where tested.
