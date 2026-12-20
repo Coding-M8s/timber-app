@@ -390,7 +390,7 @@ describe("the timber new handoff with a pick", () => {
 	const handoff: WorktreeHandoff = { repository: TIMBER, worktree: FEATURE.path, agent: true };
 
 	test("starts it, or a terminal with a toast that names it", () => {
-		expect(handoffSession(handoff, DEFAULT_AGENTS, located(), "Codex")).toEqual({ kind: "agent", agent: CODEX });
+		expect(handoffSession(handoff, DEFAULT_AGENTS, located(), "Codex")).toEqual({ kind: "agent", agent: { kind: "saved", name: CODEX.name } });
 		expect(handoffSession(handoff, DEFAULT_AGENTS, located({ Codex: "not-found" }), "Codex")).toEqual({ kind: "terminal", toast: handoffNoAgent(NOT_FOUND) });
 		expect(handoffNoAgent(NOT_FOUND)).toBe("timber new asked for an agent, but Codex, this repository's default agent, was not found, so a terminal opened instead. Settings, Agents says why.");
 		expect(handoffSession(handoff, DEFAULT_AGENTS, located(), undefined)).toEqual({ kind: "terminal", toast: handoffNoAgent("not-known") });

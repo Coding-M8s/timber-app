@@ -98,12 +98,21 @@ export const CONTRACT_AGENTS: AgentSetting[] = [
 export const CONTRACT_MULTIPLEXERS: MultiplexerSetting[] = [{ name: "tmux", command: "tmux new-session -A -s {session}" }];
 
 /**
- * The one workflow both engines read, `implement`, whose own agent command is
- * `claude` with a prompt (issue 1043). The mock finds it on its pretend PATH;
- * the main process's engine finds the pretend Claude Code that
- * `contractClaude` writes, which prints its arguments and waits for a line.
+ * The workflows both engines read: `implement`, whose own agent command is
+ * `claude` with a prompt (issue 1043), `explore`, which sets no agent, and
+ * `triage`, which turns the agent off (issue 1106). The mock finds Claude
+ * Code on its pretend PATH; the main process's engine finds the pretend
+ * Claude Code that `contractClaude` writes, which prints its arguments and
+ * waits for a line.
  */
-export const CONTRACT_WORKFLOWS: WorkflowList = { ok: true, workflows: [{ name: "implement", description: null, agent: { kind: "command", command: "claude", args: ["fix it"] } }] };
+export const CONTRACT_WORKFLOWS: WorkflowList = {
+	ok: true,
+	workflows: [
+		{ name: "implement", description: null, agent: { kind: "command", command: "claude", args: ["fix it"] } },
+		{ name: "explore", description: null, agent: { kind: "not-set" } },
+		{ name: "triage", description: null, agent: { kind: "none" } },
+	],
+};
 
 /** Write the pretend Claude Code and Codex CLI into the scene's app folder, and answer its folder, for the PATH. Each prints its arguments and waits for a line. */
 function contractClaude(scene: Scene): string {

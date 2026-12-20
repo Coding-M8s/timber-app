@@ -29,8 +29,20 @@ export interface WorktreeHandoff {
 	repository: string;
 	/** The worktree's folder, as Timber reports it. */
 	worktree: string;
-	/** Whether Timber would have started its agent. The app picks which agent: the default agent, the one the repository names or the first saved one found. */
+	/**
+	 * Whether Timber would have started its agent. The app picks which agent:
+	 * the named workflow's own agent when Timber lists one for it, else the
+	 * default agent (the one the repository names or the first saved one
+	 * found).
+	 */
 	agent: boolean;
+	/**
+	 * The `--workflow` name Timber was given, with or without setup left to
+	 * the app (Timber issue 338). Left out when there was none, when an older
+	 * Timber wrote the record, and when the name is one Timber would refuse.
+	 * Only a name: the workflow's agent command is always read from Timber.
+	 */
+	workflow?: string;
 	/**
 	 * Present only when Timber skipped the worktree's setup scripts for the
 	 * app to run: `workflow` is the `--workflow` name Timber was given, or
@@ -61,7 +73,7 @@ function skippedSetup(value: unknown): { workflow: string | null } | null {
 	return workflow === null || isWorkflowName(workflow) ? { workflow } : null;
 }
 
-/** The handoff a record's text describes, or null for anything else: another version, a missing field, a relative path. A `setup` field that cannot be read is left out, and the rest is kept. */
+/** The handoff a record's text describes, or null for anything else: another version, a missing field, a relative path. A `setup` or `workflow` field that cannot be read is left out, and the rest is kept. */
 export function parseHandoff(text: string): WorktreeHandoff | null {
 	let value: unknown;
 	try {
@@ -75,5 +87,6 @@ export function parseHandoff(text: string): WorktreeHandoff | null {
 	if (!isFields(repository) || !isFields(worktree) || typeof agent !== "boolean") return null;
 	if (!isAbsolutePath(repository.primaryWorktreeRoot) || !isAbsolutePath(worktree.path)) return null;
 	const setup = skippedSetup(value.setup);
-	return { repository: repository.primaryWorktreeRoot, worktree: worktree.path, agent, ...(setup === null ? {} : { setup }) };
+	const { workflow } = value;
+	return { repository: repository.primaryWorktreeRoot, worktree: worktree.path, agent, ...(isWorkflowName(workflow) ? { workflow } : {}), ...(setup === null ? {} : { setup }) };
 }

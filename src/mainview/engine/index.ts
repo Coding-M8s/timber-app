@@ -59,7 +59,8 @@ export async function createEngine(): Promise<Engine> {
 	// timberMock.setRemoteIcon(path, null) acts out a repository whose origin is not on GitHub or Bitbucket.
 	// For agent sessions: timberMock.missingExecutables(["codex"]) acts out an agent that is not on the PATH.
 	// For timber new typed in a terminal: timberMock.typeTimberNew("/work/timber", "feat/x", true) hands a new worktree to the app,
-	// and timberMock.typeTimberNew("/work/timber", "feat/x", true, { workflow: null }) one whose setup Timber left to the app.
+	// timberMock.typeTimberNew("/work/timber", "feat/x", true, { setup: { workflow: null } }) one whose setup Timber left to the app,
+	// and timberMock.typeTimberNew("/work/timber", "feat/x", true, { workflow: "review" }) one made with --workflow review.
 	// For sessions after a restart: timberMock.saveSessionsNow() saves the open sessions as quitting does, a reload opens
 	// them again, and timberMock.missingConversations([id]) acts out a conversation that is gone.
 	// For agent status: timberMock.agentStatus(id, "state=blocked:kind=permission") acts out an OSC 7501 report,

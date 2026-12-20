@@ -581,9 +581,10 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	 * handoff is heard as from the main process, with `agent` as Timber's own
 	 * agent setting. With `setup`, Timber left the worktree's setup scripts
 	 * to the app (`TIMBER_APP_HANDOFF_SETUP`), with the workflow it was given
-	 * or null. Answers the handoff, or null when Timber refused.
+	 * or null. With `workflow`, the record names the `--workflow` Timber was
+	 * given (Timber issue 338). Answers the handoff, or null when Timber refused.
 	 */
-	typeTimberNew(repository: string, name: string, agent: boolean, setup?: { workflow: string | null }): WorktreeHandoff | null;
+	typeTimberNew(repository: string, name: string, agent: boolean, options?: { setup?: { workflow: string | null }; workflow?: string }): WorktreeHandoff | null;
 	/** Make every later read of repositories fail with this message, or pass null to let them work again. */
 	failReads(message: string | null): void;
 	/**
@@ -2476,7 +2477,7 @@ export function createMockEngine(
 			return { outcome: previewEnding };
 		},
 		clickNotice: session => emit("showSession", session),
-		typeTimberNew(path, name, agent, setup) {
+		typeTimberNew(path, name, agent, { setup, workflow } = {}) {
 			const repository = current.find(candidate => candidate.path === path && candidate.available);
 			// Timber in a terminal works in any repository, listed or not; one not in the list makes a pretend worktree beside it.
 			let worktree = `${path}-worktrees/${name}`;
@@ -2488,7 +2489,7 @@ export function createMockEngine(
 				onDisk.set(path, changed);
 				worktree = created.path;
 			}
-			const handoff: WorktreeHandoff = { repository: path, worktree, agent, ...(setup === undefined ? {} : { setup }) };
+			const handoff: WorktreeHandoff = { repository: path, worktree, agent, ...(workflow === undefined ? {} : { workflow }), ...(setup === undefined ? {} : { setup }) };
 			emit("worktreeHandedOff", structuredClone(handoff));
 			return handoff;
 		},

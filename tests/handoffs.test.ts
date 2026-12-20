@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { BURST_LIMIT, BURST_WINDOW_MS, type HandoffFolder, forgetInheritedHandoff, openHandoffFolder } from "../src/bun/handoffs";
 import { OTHER_TERMINAL_VARIABLES, SILENCING_VARIABLES, sessionEnvironment } from "../src/bun/terminals";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_SIZE_LIMIT, HANDOFF_VARIABLE, type WorktreeHandoff, isHandoffName, parseHandoff } from "../src/shared/handoff";
-import { HANDOFF_NO_AGENT, describeHandoffNotListed, handoffSession, handoffSessions } from "../src/mainview/handoff-format";
+import { HANDOFF_NO_AGENT, type HandoffSession, describeHandoffNotListed, handoffSession, handoffSessions } from "../src/mainview/handoff-format";
 import type { AgentLocation } from "../src/shared/agent-lookup";
 import { DEFAULT_AGENTS } from "../src/shared/agent";
+import type { Workflow, WorkflowList } from "../src/shared/workflows";
 import { until, windows } from "./support/runtime";
 import { fingerprint, git, makeRepository } from "./support/timber";
 
@@ -48,6 +49,21 @@ describe("reading a handoff record", () => {
 		]) expect(parseHandoff(record("/repo", "/w", true, { setup }))).toEqual({ repository: "/repo", worktree: "/w", agent: true });
 	});
 
+	test("keeps the workflow Timber was given, with or without setup, and reads a record from an older Timber without one (issue 1106)", () => {
+		expect(parseHandoff(record("/repo", "/w", true, { workflow: "review-2_x" }))).toEqual({ repository: "/repo", worktree: "/w", agent: true, workflow: "review-2_x" });
+		expect(parseHandoff(record("/repo", "/w", true, { workflow: "review", setup: { skipped: true, workflow: "review" } }))).toEqual({ repository: "/repo", worktree: "/w", agent: true, workflow: "review", setup: { workflow: "review" } });
+		expect(parseHandoff(JSON.stringify({ ...JSON.parse(record("/repo", "/w", false, { workflow: "triage" })), command: "open" }))).toEqual({ repository: "/repo", worktree: "/w", agent: false, workflow: "triage" });
+		// An older Timber writes no workflow: the record reads as it always did.
+		expect(parseHandoff(record("/repo", "/w"))).toEqual({ repository: "/repo", worktree: "/w", agent: true });
+	});
+
+	test("a workflow that cannot be read is left out, and the rest of the record is kept", () => {
+		// Names Timber would refuse, so never from Timber, and anything that is not a name.
+		for (const workflow of [null, 7, true, [], {}, "", "--setup", "../x", "Review", "re view", "a;rm"]) {
+			expect(parseHandoff(record("/repo", "/w", true, { workflow }))).toEqual({ repository: "/repo", worktree: "/w", agent: true });
+		}
+	});
+
 	test("reads only finished records: Timber writes a dot-file and renames it", () => {
 		expect(isHandoffName("1-2-abc.json")).toBe(true);
 		expect(isHandoffName(".1-2-abc.tmp")).toBe(false);
@@ -60,9 +76,9 @@ describe("reading a handoff record", () => {
 		const located = (missing: string[]): AgentLocation[] => DEFAULT_AGENTS.map(agent => ({
 			name: agent.name, command: agent.command, lookup: missing.includes(agent.name) ? { state: "not-found" } : { state: "found", path: `/bin/${agent.command}` },
 		}));
-		expect(handoffSession(handoff, DEFAULT_AGENTS, located([]), null)).toEqual({ kind: "agent", agent: DEFAULT_AGENTS[0]! });
+		expect(handoffSession(handoff, DEFAULT_AGENTS, located([]), null)).toEqual({ kind: "agent", agent: { kind: "saved", name: DEFAULT_AGENTS[0]!.name } });
 		// Never a missing agent ahead of one that is there.
-		expect(handoffSession(handoff, DEFAULT_AGENTS, located([DEFAULT_AGENTS[0]!.name]), null)).toEqual({ kind: "agent", agent: DEFAULT_AGENTS[1]! });
+		expect(handoffSession(handoff, DEFAULT_AGENTS, located([DEFAULT_AGENTS[0]!.name]), null)).toEqual({ kind: "agent", agent: { kind: "saved", name: DEFAULT_AGENTS[1]!.name } });
 		expect(handoffSession(handoff, DEFAULT_AGENTS, located(DEFAULT_AGENTS.map(agent => agent.name)), null)).toEqual({ kind: "terminal", toast: HANDOFF_NO_AGENT["none-found"] });
 		expect(handoffSession(handoff, DEFAULT_AGENTS, null, null)).toEqual({ kind: "terminal", toast: HANDOFF_NO_AGENT["not-known"] });
 		// A look from before an agent's command changed does not know the agent as it is now.
@@ -71,15 +87,39 @@ describe("reading a handoff record", () => {
 		expect(handoffSession({ ...handoff, agent: false }, DEFAULT_AGENTS, located([]), null)).toEqual({ kind: "terminal", toast: null });
 	});
 
+	test("a named workflow's own agent starts only when Timber's list says it sets one, with the default agent as its fallback (issue 1106)", () => {
+		const handoff: WorktreeHandoff = { repository: "/repo", worktree: "/w", agent: true, workflow: "review" };
+		const located: AgentLocation[] = DEFAULT_AGENTS.map(agent => ({ name: agent.name, command: agent.command, lookup: { state: "found", path: `/bin/${agent.command}` } }));
+		const listing = (agent: Workflow["agent"]): WorkflowList => ({ ok: true, workflows: [{ name: "other", description: null, agent: { kind: "command", command: "x", args: [] } }, { name: "review", description: null, agent }] });
+		const command = listing({ kind: "command", command: "claude", args: [] });
+		const fallback = DEFAULT_AGENTS[0]!.name;
+		const saved: HandoffSession = { kind: "agent", agent: { kind: "saved", name: fallback } };
+		expect(handoffSession(handoff, DEFAULT_AGENTS, located, null, command)).toEqual({ kind: "agent", agent: { kind: "workflow", workflow: "review", agent: fallback } });
+		// No default agent: the workflow's own agent still starts, with nothing behind it.
+		expect(handoffSession(handoff, [], [], null, command)).toEqual({ kind: "agent", agent: { kind: "workflow", workflow: "review" } });
+		// Sets none, turns it off (Timber's --agent overrode that), not listed, a list that failed or was not read: the default agent, or today's toast.
+		for (const workflows of [listing({ kind: "not-set" }), listing({ kind: "none" }), { ok: true, workflows: [] } as WorkflowList, { ok: false, message: "Invalid TOML" } as WorkflowList, null]) {
+			expect(handoffSession(handoff, DEFAULT_AGENTS, located, null, workflows)).toEqual(saved);
+			expect(handoffSession(handoff, [], [], null, workflows)).toEqual({ kind: "terminal", toast: HANDOFF_NO_AGENT["none-saved"] });
+		}
+		// No workflow named, or Timber's agent off: the list does not matter.
+		expect(handoffSession({ repository: "/repo", worktree: "/w", agent: true }, DEFAULT_AGENTS, located, null, command)).toEqual(saved);
+		expect(handoffSession({ ...handoff, agent: false }, DEFAULT_AGENTS, located, null, command)).toEqual({ kind: "terminal", toast: null });
+	});
+
 	test("opens the Setup session first when Timber left setup to the app, then the agent or a shell, and as before without it", () => {
 		const handoff: WorktreeHandoff = { repository: "/repo", worktree: "/w", agent: true };
-		const agent = { kind: "agent" as const, agent: DEFAULT_AGENTS[0]! };
-		const terminal = { kind: "terminal" as const, toast: null };
 		const saved = { kind: "saved" as const, name: DEFAULT_AGENTS[0]!.name };
+		const agent = { kind: "agent" as const, agent: saved };
+		const terminal = { kind: "terminal" as const, toast: null };
 		expect(handoffSessions(handoff, agent)).toEqual({ kind: "sessions", sessions: { setup: false, agent: saved, shell: false } });
 		expect(handoffSessions(handoff, terminal)).toEqual({ kind: "shell" });
 		expect(handoffSessions({ ...handoff, setup: { workflow: null } }, agent)).toEqual({ kind: "sessions", sessions: { setup: true, agent: saved, shell: false } });
 		expect(handoffSessions({ ...handoff, setup: { workflow: "review" } }, terminal)).toEqual({ kind: "sessions", sessions: { setup: true, workflow: "review", agent: null, shell: true } });
+		// A workflow's agent starts after the workflow's setup, as the New worktree dialog's does.
+		const workflow = { kind: "workflow" as const, workflow: "review", agent: saved.name };
+		expect(handoffSessions({ ...handoff, workflow: "review", setup: { workflow: "review" } }, { kind: "agent", agent: workflow })).toEqual({ kind: "sessions", sessions: { setup: true, workflow: "review", agent: workflow, shell: false } });
+		expect(handoffSessions({ ...handoff, workflow: "review" }, { kind: "agent", agent: workflow })).toEqual({ kind: "sessions", sessions: { setup: false, agent: workflow, shell: false } });
 	});
 
 	test("a path that is not listed is shown cleaned and quoted for the shell", () => {
@@ -87,6 +127,9 @@ describe("reading a handoff record", () => {
 		expect(text).not.toContain("\u001b");
 		expect(text).toEndWith("timber open --agent --no-editor -- '/o'\\''ne\uFFFD[2Jx'");
 		expect(describeHandoffNotListed({ repository: "/repo", worktree: "/w", agent: false })).toEndWith("Add its repository to open it here.");
+		// Without --setup, `timber open --workflow` runs no setup again and starts that workflow's agent.
+		expect(describeHandoffNotListed({ repository: "/repo", worktree: "/w", agent: true, workflow: "review" })).toEndWith("timber open --workflow review --agent --no-editor -- '/w'");
+		expect(describeHandoffNotListed({ repository: "/repo", worktree: "/w", agent: false, workflow: "review" })).toEndWith("Add its repository to open it here.");
 	});
 
 	test("a path that is not listed says the setup Timber left to the app has not run, and how to run it", () => {

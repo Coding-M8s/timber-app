@@ -14,4 +14,7 @@ changesSuite("mock engine", mockEngine);
 conflictsSuite("mock engine", mockEngine);
 historySuite("mock engine", mockEngine);
 terminalSuite("mock engine", mockEngine);
-eventsSuite("mock engine", () => ({ engine: createMockEngine() }));
+eventsSuite("mock engine", () => {
+	const engine = createMockEngine();
+	return { engine, handOff: (repository, { agent, ...named }) => engine.typeTimberNew(repository, "feat/contract-handoff", agent, named)! };
+});

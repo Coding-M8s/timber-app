@@ -107,7 +107,7 @@ describe("timber new typed in an app terminal", () => {
 			asked.push(request);
 			return openTerminal(request);
 		};
-		const handoff = engine.typeTimberNew(TIMBER, "feat/setup", true, { workflow: null })!;
+		const handoff = engine.typeTimberNew(TIMBER, "feat/setup", true, { setup: { workflow: null } })!;
 		await settle();
 		const selected = selectedWorktree(store.getState())!.worktree;
 		expect(selected.path).toBe(handoff.worktree);
@@ -128,7 +128,7 @@ describe("timber new typed in an app terminal", () => {
 			asked.push(request);
 			return openTerminal(request);
 		};
-		const handoff = engine.typeTimberNew(TIMBER, "feat/setup-shell", false, { workflow: "review" })!;
+		const handoff = engine.typeTimberNew(TIMBER, "feat/setup-shell", false, { setup: { workflow: "review" } })!;
 		await settle();
 		const selected = selectedWorktree(store.getState())!.worktree;
 		expect(asked.map(request => [request.worktree, request.timberWorktreeSetup, request.agent])).toEqual([[handoff.worktree, { workflow: "review" }, undefined], [handoff.worktree, undefined, undefined]]);
@@ -141,7 +141,7 @@ describe("timber new typed in an app terminal", () => {
 	test("with setup left to the app and no saved agent, opens Setup, then a shell, and says where to add one", async () => {
 		const { engine, store } = await started();
 		await store.savePreferences({ agents: [] });
-		engine.typeTimberNew(TIMBER, "feat/setup-no-agent", true, { workflow: null });
+		engine.typeTimberNew(TIMBER, "feat/setup-no-agent", true, { setup: { workflow: null } });
 		await settle();
 		const selected = selectedWorktree(store.getState())!.worktree;
 		expect(store.getState().terminals.filter(session => session.worktree === selected.id).map(kindOf)).toEqual(["ended setup", "terminal"]);
@@ -153,7 +153,7 @@ describe("timber new typed in an app terminal", () => {
 			const { engine, store } = await started();
 			const { openTerminal } = engine;
 			engine.openTerminal = async request => request.timberWorktreeSetup ? { outcome: "failed", message: "Setup could not start." } : openTerminal(request);
-			engine.typeTimberNew(TIMBER, `feat/setup-fails-${agent}`, agent, { workflow: null });
+			engine.typeTimberNew(TIMBER, `feat/setup-fails-${agent}`, agent, { setup: { workflow: null } });
 			await settle();
 			const selected = selectedWorktree(store.getState())!.worktree;
 			expect(store.getState().terminals.filter(session => session.worktree === selected.id).map(session => session.kind)).toEqual([agent ? "agent" : "terminal"]);
@@ -177,11 +177,114 @@ describe("timber new typed in an app terminal", () => {
 	test("with setup left to the app in a repository that is not in the list, opens nothing and says how to run setup and the agent", async () => {
 		const { engine, store } = await started();
 		const before = store.getState().terminals.length;
-		engine.typeTimberNew("/elsewhere/repo", "feat/outside-setup", true, { workflow: "review" });
+		engine.typeTimberNew("/elsewhere/repo", "feat/outside-setup", true, { setup: { workflow: "review" } });
 		await settle();
 		expect(store.getState().terminals).toHaveLength(before);
 		expect(store.getState().toasts.map(toast => toast.text)).toEqual([
 			"timber new made /elsewhere/repo-worktrees/feat/outside-setup, but it is not in the list, so no session opened. Setup has not run. Add its repository, then run setup and start the agent with: timber open --setup --workflow review --agent --no-editor -- '/elsewhere/repo-worktrees/feat/outside-setup'",
+		]);
+	});
+});
+
+describe("timber new --workflow typed in an app terminal (issue 1106)", () => {
+	/** The store with every request to open a session kept, and every read of Timber's workflows counted. */
+	async function watched() {
+		const opened = await started();
+		const { engine } = opened;
+		const asked: OpenTerminalRequest[] = [];
+		const { openTerminal, listWorkflows } = engine;
+		engine.openTerminal = request => {
+			asked.push(request);
+			return openTerminal(request);
+		};
+		let reads = 0;
+		engine.listWorkflows = repository => {
+			reads += 1;
+			return listWorkflows(repository);
+		};
+		return { ...opened, asked, reads: () => reads };
+	}
+	const sessionsIn = (store: Awaited<ReturnType<typeof started>>["store"]) => {
+		const selected = selectedWorktree(store.getState())!.worktree;
+		return store.getState().terminals.filter(session => session.worktree === selected.id);
+	};
+
+	test("a workflow that sets its own agent starts that agent, with the default agent as its fallback", async () => {
+		const { engine, store, asked } = await watched();
+		const handoff = engine.typeTimberNew(TIMBER, "feat/review", true, { workflow: "review" })!;
+		await settle();
+		expect(selectedWorktree(store.getState())!.worktree.path).toBe(handoff.worktree);
+		expect(asked.at(-1)).toMatchObject({ worktree: handoff.worktree, workflowAgent: { workflow: "review", agent: "Claude Code" } });
+		expect(asked.at(-1)!.agent).toBeUndefined();
+		expect(sessionsIn(store).map(session => [session.kind, session.name])).toEqual([["agent", "review"]]);
+		expect(store.getState().toasts).toEqual([]);
+	});
+
+	for (const [workflow, kind] of [["explore", "sets no agent"], ["triage", "turns its agent off, and Timber's --agent overrode that"], ["nonesuch", "is not listed"]] as const) {
+		test(`a workflow that ${kind} starts the default agent, as without one`, async () => {
+			const { engine, store, asked } = await watched();
+			const handoff = engine.typeTimberNew(TIMBER, `feat/${workflow}`, true, { workflow })!;
+			await settle();
+			expect(asked.at(-1)).toMatchObject({ worktree: handoff.worktree, agent: "Claude Code" });
+			expect(asked.at(-1)!.workflowAgent).toBeUndefined();
+			expect(sessionsIn(store).map(session => [session.kind, session.name])).toEqual([["agent", "Claude Code"]]);
+			expect(store.getState().toasts).toEqual([]);
+		});
+	}
+
+	test("Timber's workflows that cannot be read leave the default agent, or today's shell and toast with none", async () => {
+		const { engine, store } = await watched();
+		engine.setWorkflows(TIMBER, { ok: false, message: "Invalid TOML in /work/timber/.timber.toml" });
+		engine.typeTimberNew(TIMBER, "feat/unread", true, { workflow: "review" });
+		await settle();
+		expect(sessionsIn(store).map(session => [session.kind, session.name])).toEqual([["agent", "Claude Code"]]);
+		await store.savePreferences({ agents: [] });
+		engine.typeTimberNew(TIMBER, "feat/unread-none", true, { workflow: "review" });
+		await settle();
+		expect(sessionsIn(store).map(session => session.kind)).toEqual(["terminal"]);
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual([HANDOFF_NO_AGENT["none-saved"]]);
+	});
+
+	test("with no saved agent, a workflow that sets its own agent still starts it, and one that sets none opens today's shell and toast", async () => {
+		const { engine, store, asked } = await watched();
+		await store.savePreferences({ agents: [] });
+		engine.typeTimberNew(TIMBER, "feat/review-alone", true, { workflow: "review" });
+		await settle();
+		expect(asked.at(-1)!.workflowAgent).toEqual({ workflow: "review" });
+		expect(sessionsIn(store).map(session => [session.kind, session.name])).toEqual([["agent", "review"]]);
+		expect(store.getState().toasts).toEqual([]);
+		engine.typeTimberNew(TIMBER, "feat/explore-alone", true, { workflow: "explore" });
+		await settle();
+		expect(sessionsIn(store).map(session => session.kind)).toEqual(["terminal"]);
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual([HANDOFF_NO_AGENT["none-saved"]]);
+	});
+
+	test("with setup left to the app, the Setup session runs the workflow's setup first, then the workflow's agent", async () => {
+		const { engine, store, asked } = await watched();
+		const handoff = engine.typeTimberNew(TIMBER, "feat/review-setup", true, { workflow: "review", setup: { workflow: "review" } })!;
+		await settle();
+		const here = asked.filter(request => request.worktree === handoff.worktree);
+		expect<unknown>(here.map(request => [request.timberWorktreeSetup, request.workflowAgent])).toEqual([[{ workflow: "review" }, undefined], [undefined, { workflow: "review", agent: "Claude Code" }]]);
+		const opened = sessionsIn(store);
+		expect(opened.map(session => [kindOf(session), session.name])).toEqual([["ended setup", "Setup"], ["agent", "review"]]);
+		expect(store.getState().shownSessions[selectedWorktree(store.getState())!.worktree.id]).toBe(opened[1]!.id);
+	});
+
+	test("Timber's workflows are read only when the record names one and Timber wanted its agent", async () => {
+		const { engine, reads } = await watched();
+		const before = reads();
+		engine.typeTimberNew(TIMBER, "feat/plain", true);
+		engine.typeTimberNew(TIMBER, "feat/no-agent-review", false, { workflow: "review" });
+		await settle();
+		expect(reads()).toBe(before);
+	});
+
+	test("in a repository that is not in the list, the command it gives starts the workflow's agent and runs no setup again", async () => {
+		const { engine, store } = await started();
+		engine.typeTimberNew("/elsewhere/repo", "feat/outside-review", true, { workflow: "review" });
+		await settle();
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual([
+			"timber new made /elsewhere/repo-worktrees/feat/outside-review, but it is not in the list, so no session opened. Add its repository, then start the agent with: timber open --workflow review --agent --no-editor -- '/elsewhere/repo-worktrees/feat/outside-review'",
 		]);
 	});
 });
