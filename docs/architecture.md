@@ -14141,5 +14141,6 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
   now. Revisit before a first release.
 - **A sharper logo.** The icons above 256 pixels are scaled up from a
   256 pixel logo (see [app identity](#app-identity)). They need a larger or
-  vector original before a first release on macOS. Checking the app's
-  identity on macOS at all is issue 158.
+  vector original before a first release on macOS. The app's identity
+  on macOS was checked in
+  [issue 158's record](verification/158-app-identity-on-macos.md).
