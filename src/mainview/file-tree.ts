@@ -4,8 +4,8 @@ import type { TreeMarks } from "./file-marks";
 /**
  * The file explorer's tree: what is listed of each folder, which folders are
  * open, the rows that show, and where the keyboard goes. Pure, so it can be
- * tested without a window. The store reads the folders (see
- * ./store/store.ts) and the panel draws the rows (see
+ * tested without a window. The file tree module reads the folders (see
+ * ./store/file-tree.ts) and the panel draws the rows (see
  * ./components/FilesPanel.tsx).
  */
 

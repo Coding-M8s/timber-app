@@ -42,9 +42,6 @@ import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, with
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
 import { describeSlackActivity, slackBotsOf } from "../slack-format";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
-import { type FolderListing, type WorktreeTree, parentFolders, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
-import { sameTreeMarks, treeMarks } from "../file-marks";
-import type { WorktreeFolderChange, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
 import type { LineBlameResult } from "../../shared/line-blame";
 import type { WorktreeTextSearchResult } from "../../shared/worktree-text-search";
@@ -129,6 +126,7 @@ import { createReviewTabs } from "./review-tabs";
 import { type CommitGraphStore, createCommitGraph } from "./commit-graph";
 import { createReviewLinks } from "./review-links";
 import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
+import { createFileTree } from "./file-tree";
 import { createFileViewer } from "./file-viewer";
 import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
 import { createTerminalSessions, timberSessionStopped } from "./terminal-sessions";
@@ -2050,29 +2048,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		noteForcePush();
 		followReviewMarks(change);
 		fetchOpenedReview(reviewBefore);
-		followFileTree();
+		fileTree.follow();
 		fileViewer.follow();
 	}
-
-	/*
-	 * The file explorer (see docs/architecture.md, "File explorer"). Each
-	 * read of a folder is a latest read, so only the latest answer for it lands. What
-	 * the engine was last asked to watch is kept, so it is told only of a
-	 * change, and the worktree it watched, so folders shown again after the
-	 * panel was hidden or another worktree selected are read again.
-	 */
-	const folderReads = latestReads<string>();
-	let watchedFolders: string | null = null;
-	let watchedTree: string | null = null;
-	/** Whether the folders of `watchedTree` were last read with ignored entries, so a change of Show ignored files reads them again. */
-	let treeShowsIgnored: boolean | null = null;
-	let followingTree = false;
-	/**
-	 * The worktree, as last listed, whose marks were read last. A reload of its
-	 * repository lists it as a new object, so the marks are read again then, as
-	 * the Changes view is. Null while the file explorer shows no worktree.
-	 */
-	let markedWorktree: Worktree | null = null;
 
 	function toggleSidePanel(view: SidePanelView): boolean {
 		if (!canToggleSidePanel(state, view)) return false;
@@ -2081,49 +2059,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void saveLayout("layout");
 		return true;
 	}
-
-	function changeTree(worktreeId: string, tree: WorktreeTree): void {
-		update({ fileTree: { ...state.fileTree, trees: { ...state.fileTree.trees, [worktreeId]: tree } } });
-	}
-
-	async function readFolder(worktreeId: string, folder: string): Promise<void> {
-		const tree = state.fileTree.trees[worktreeId];
-		if (!tree) return;
-		const reading = folderReads.begin(`${worktreeId}\0${folder}`);
-		changeTree(worktreeId, { ...tree, listings: { ...tree.listings, [folder]: readingListing(tree.listings[folder]) } });
-		const answer = await engine.listWorktreeFolder({ repository: tree.repository, worktree: tree.worktree, folder, ignored: state.preferences.showIgnoredFiles });
-		const now = state.fileTree.trees[worktreeId];
-		// A newer read of it, another worktree at that identity, or the folder closed meanwhile: this answer is old.
-		if (!reading.latest() || !now || now.worktree !== tree.worktree || !(folder in now.listings)) return;
-		const before = now.listings[folder];
-		// A folder that went away closes. The worktree's own folder says why instead.
-		if (answer.outcome === "missing" && folder !== "") return changeTree(worktreeId, withFolder(now, folder, false));
-		const listing: FolderListing = answer.outcome === "listed"
-			? { entries: answer.entries, more: answer.more, reading: false, failure: null }
-			: { entries: before?.entries ?? null, more: before?.more ?? 0, reading: false, failure: answer.message };
-		changeTree(worktreeId, { ...now, listings: { ...now.listings, [folder]: listing } });
-	}
-
-	/**
-	 * Read the Git status marks of a worktree's tree: its uncommitted changes,
-	 * whatever the Changes view compares with. Quiet: it is no operation, so
-	 * nothing dims or spins, and a read that fails keeps the last marks. One
-	 * runs at a time per worktree; one asked for meanwhile runs after it.
-	 */
-	function readFileMarks(worktreeId: string): void {
-		void readMarks(worktreeId);
-	}
-
-	/** By worktree identity (see `readFileMarks`). */
-	const readMarks = mergeOverlapping<string>(async worktreeId => {
-		const tree = state.fileTree.trees[worktreeId];
-		if (!tree) return;
-		const answer = await engine.readFileChanges({ repository: tree.repository, worktree: tree.worktree, compare: "uncommitted" });
-		const now = state.fileTree.trees[worktreeId];
-		if (answer.outcome !== "read" || !now || now.worktree !== tree.worktree || now.repository !== tree.repository) return;
-		const marks = treeMarks(answer.files, answer.more);
-		if (!sameTreeMarks(now.marks, marks)) changeTree(worktreeId, { ...now, marks });
-	});
 
 	async function createFile(worktreeId: string, path: string): Promise<string | null> {
 		const tree = state.fileTree.trees[worktreeId];
@@ -2135,7 +2070,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return unheard(`making ${path}`, error);
 		}
 		if (answer.outcome !== "created") return answer.message;
-		showNewFile(worktreeId, tree.worktree, path);
+		fileTree.showNewFile(worktreeId, tree.worktree, path);
 		openForTyping(worktreeId, path, { line: 1, column: 1 });
 		return null;
 	}
@@ -2146,90 +2081,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const shown = shownDoc(state, worktreeId);
 		const opened = shown?.kind === "file" ? shown.view : null;
 		if (opened?.path === path && opened.mode !== "edit") update({ files: { ...state.files, [opened.id]: { ...opened, mode: "edit" } } });
-	}
-
-	/** Open the folders on the way to a new file and read them, and its mark, again, while the tree is still that worktree's. */
-	function showNewFile(worktreeId: string, worktree: string, path: string): void {
-		const now = state.fileTree.trees[worktreeId];
-		if (!now || now.worktree !== worktree) return;
-		const folders = parentFolders(path);
-		changeTree(worktreeId, folders.reduce((opened, folder) => withFolder(opened, folder, true), now));
-		// Each folder on the way, the top one too, now shows something new.
-		for (const folder of ["", ...folders]) void readFolder(worktreeId, folder);
-		readFileMarks(worktreeId);
-	}
-
-	/** Read the folders that show for a worktree again. */
-	function readShownFolders(worktreeId: string): void {
-		const tree = state.fileTree.trees[worktreeId];
-		if (tree) for (const folder of shownFolders(tree)) void readFolder(worktreeId, folder);
-	}
-
-	/**
-	 * After every change: while the file explorer shows a worktree, keep its
-	 * tree, read its own folder the first time, read what shows again when it
-	 * comes back into view, and keep the engine watching the folders that
-	 * show. Otherwise nothing is watched. Trees of worktrees that left the
-	 * list are forgotten.
-	 */
-	function followFileTree(): void {
-		if (!attending || followingTree) return;
-		followingTree = true;
-		try {
-			forgetGoneTrees();
-			const found = filesPanelShown(state) ? selectedWorktree(state) : null;
-			const target = found && found.worktree.pathExists ? found : null;
-			const watch = target ? followTree(target) : null;
-			if (!target) {
-				watchedTree = null;
-				markedWorktree = null;
-			}
-			tellWatchedFolders(watch);
-		} finally {
-			followingTree = false;
-		}
-	}
-
-	/** Trees of worktrees that left the list are forgotten. */
-	function forgetGoneTrees(): void {
-		const known = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-		const gone = Object.keys(state.fileTree.trees).filter(id => !known.has(id));
-		if (gone.length > 0) update({ fileTree: { ...state.fileTree, trees: Object.fromEntries(Object.entries(state.fileTree.trees).filter(([id]) => known.has(id))) } });
-	}
-
-	/** Keep the tree of the worktree the file explorer shows, and say which of its folders to watch. */
-	function followTree(target: { repository: Repository; worktree: Worktree }): WorktreeFolderWatch {
-		const id = target.worktree.id;
-		const tree = state.fileTree.trees[id];
-		// Show ignored files changed in Settings, or the saved choice arrived after a first read.
-		const ignoredChanged = treeShowsIgnored !== state.preferences.showIgnoredFiles;
-		treeShowsIgnored = state.preferences.showIgnoredFiles;
-		if (!tree || tree.worktree !== target.worktree.path || tree.repository !== target.repository.path) {
-			changeTree(id, { repository: target.repository.path, worktree: target.worktree.path, expanded: [], listings: {} });
-			void readFolder(id, "");
-		} else if (watchedTree !== id || ignoredChanged) {
-			readShownFolders(id);
-		}
-		watchedTree = id;
-		const watch = { repository: target.repository.path, worktree: target.worktree.path, folders: shownFolders(state.fileTree.trees[id]!) };
-		if (markedWorktree !== target.worktree) {
-			markedWorktree = target.worktree;
-			readFileMarks(id);
-		}
-		return watch;
-	}
-
-	/** Keep the engine watching the folders that show, or nothing. */
-	function tellWatchedFolders(watch: WorktreeFolderWatch | null): void {
-		const key = watch === null ? null : JSON.stringify(watch);
-		if (key === watchedFolders) return;
-		try {
-			engine.watchWorktreeFolders(watch);
-			watchedFolders = key;
-		} catch {
-			// The bridge may not be up yet. The next change tells the engine again.
-			watchedFolders = null;
-		}
 	}
 
 	function dismissToast(id: number): void {
@@ -2987,6 +2838,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		visibleTabs: visiblePaneTabs,
 		closedDocs: ids => closedDocsIn(state, ids),
 		unheard,
+	});
+	/*
+	 * The Files panel's tree (see ./file-tree.ts): the latest read of each
+	 * folder wins, the marks are read again when the worktree is listed anew,
+	 * and the engine watches the folders that show. Declared before anything
+	 * can call `update`, which calls its `follow`.
+	 */
+	const fileTree = createFileTree({
+		engine,
+		state: () => state,
+		shown: () => (filesPanelShown(state) ? selectedWorktree(state) : null),
+		attending: () => attending,
+		update: patch => update(patch),
 	});
 	/*
 	 * The file tabs' reads, disk checks, and saves (see ./file-viewer.ts): the
@@ -5781,17 +5645,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function repositoryChanged(path: string): void {
 		// Only a repository on screen can be refreshed. Reload everything to pick up a new one.
 		if (state.repositories.some(repository => repository.path === path)) void reloadMerged(path);
-		// What Git ignores may have changed with it, in folders the watch does not see.
-		if (watchedTree !== null && state.fileTree.trees[watchedTree]?.repository === path) readShownFolders(watchedTree);
-	}
-
-	function worktreeFolderChanged(change: WorktreeFolderChange): void {
-		const id = watchedTree;
-		const tree = id === null ? undefined : state.fileTree.trees[id];
-		if (id === null || tree?.worktree !== change.worktree) return;
-		if (shownFolders(tree).includes(change.folder)) void readFolder(id, change.folder);
-		// A file made, removed, or saved there may change its mark before the repository is read again.
-		readFileMarks(id);
+		fileTree.repositoryChanged(path);
 	}
 
 	/** A session started, changed, or ended, once the first list of sessions answered. */
@@ -6172,7 +6026,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				}),
 				engine.onRepositoryChanged(repositoryChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
-				engine.onWorktreeFolderChanged(worktreeFolderChanged),
+				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed, or its watch started or ended: check the shown files (issue 923).
 				engine.onShownFileNews(news => fileViewer.heard(news)),
 				engine.onTerminalChanged(change => {
@@ -6436,21 +6290,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void saveLayout("layout");
 			return true;
 		},
-		setFolderOpen(worktreeId, folder, open) {
-			const tree = state.fileTree.trees[worktreeId];
-			if (!tree) return;
-			const next = withFolder(tree, folder, open);
-			if (next === tree) return;
-			changeTree(worktreeId, next);
-			if (open) void readFolder(worktreeId, folder);
-		},
-		closeAllFolders(worktreeId) {
-			const tree = state.fileTree.trees[worktreeId];
-			if (!tree) return;
-			const next = withAllClosed(tree);
-			if (next !== tree) changeTree(worktreeId, next);
-		},
-		readFoldersAgain: readShownFolders,
+		setFolderOpen: (worktreeId, folder, open) => fileTree.toggle(worktreeId, folder, open),
+		closeAllFolders: worktreeId => fileTree.closeAll(worktreeId),
+		readFoldersAgain: worktreeId => fileTree.readShownFolders(worktreeId),
 		createFile,
 		showSidePanel(view) {
 			if (!canToggleSidePanel(state, view)) return false;
