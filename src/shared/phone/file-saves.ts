@@ -1,5 +1,6 @@
 import nacl from "tweetnacl";
-import { MAX_FILE_BYTES, type WorktreeFileRequest, type WorktreeFileWriteResult } from "../worktree-files";
+import type { Engine } from "../engine";
+import { type FileContent, MAX_FILE_BYTES, NOT_SAVED, type WorktreeFileRequest, type WorktreeFileWriteResult } from "../worktree-files";
 import { isRecord, text } from "./changes-params";
 import { readFileParams } from "./files-params";
 import { b64 } from "./secure-channel";
@@ -60,3 +61,32 @@ export function readFileSaveStartParams(params: unknown): FileSaveStart {
 
 /** The next part of a save: the shape of an attached file's part. */
 export const readFileSavePartParams = readUploadPartParams;
+
+/**
+ * The save's own rule (issue 1080): the file must still hold the text the edit started from. Null when it does; the
+ * answer that refuses the save, with what the file holds now, when it does not. The desktop asks it with the file
+ * open, just before the write (src/bun/phone-file-saves.ts); the demo through `saveIfUnchanged`.
+ */
+export function changedSinceOpened(path: string, base: string, now: FileContent): WorktreeFileWriteResult | null {
+	if (now.kind === "text" && textDigest(now.text) === base) return null;
+	return { outcome: "changed", path, content: now, message: `${path} changed on the desktop since it was opened. ${NOT_SAVED}` };
+}
+
+/** A write's answer as a phone gets it: not the text it sent, nor the path outside the worktree a link leads to. */
+export function forPhone(answer: WorktreeFileWriteResult): PhoneSaveResult {
+	if (answer.outcome === "saved") return { outcome: "saved", path: answer.path };
+	if (answer.outcome === "outside") return { outcome: "outside", path: answer.path, message: `${answer.path} leads outside this worktree. ${NOT_SAVED}` };
+	return answer;
+}
+
+/**
+ * Save over a file read and written by an engine's own calls, as the demo does on the mock engine's pretend disk:
+ * refused by `changedSinceOpened`, then written only while the file still holds what was just read.
+ */
+export async function saveIfUnchanged(files: Pick<Engine, "readWorktreeFile" | "writeWorktreeFile">, { text, base, ...file }: PhoneSaveRequest): Promise<PhoneSaveResult> {
+	const now = await files.readWorktreeFile(file);
+	if (now.outcome !== "read") return now;
+	const changed = changedSinceOpened(file.path, base, now.content);
+	if (changed !== null || now.content.kind !== "text") return forPhone(changed ?? { outcome: "failed", message: NOT_SAVED });
+	return forPhone(await files.writeWorktreeFile({ ...file, text, expected: now.content.text }));
+}

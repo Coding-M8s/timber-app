@@ -3,6 +3,7 @@ import type { IssueDetailsRequest } from "../shared/issue-details";
 import type { OpenWorktreeRequest, RemoveRepositoryResult, WorktreeCommandResult } from "../shared/model";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
 import { type AsksAgain, PHONE_METHODS, type PhoneEngineMethod, methodAsksAgain } from "../shared/phone/methods";
+import { type SessionsToEnd, closeSessionsOf, removeWithSessions } from "../shared/phone/remove-with-sessions";
 import type { WorktreeFileRequest, WorktreeFileResult } from "../shared/worktree-files";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import type { CommitHistory } from "./commit-history";
@@ -57,18 +58,11 @@ export interface PhoneRuleParts {
 	changed(repository: string): void;
 }
 
-/** Close every session that runs in a repository that left the list, or in one worktree of it that was removed, one at a time. A close that fails does not stop the others. */
-async function closeSessionsOf(terminals: PhoneRuleParts["terminals"], repository: string, worktree?: string): Promise<void> {
-	const sessions = await terminals.list();
-	for (const session of sessions) {
-		if (session.repository !== repository || (worktree !== undefined && session.path !== worktree)) continue;
-		try {
-			await terminals.close(session.id);
-		} catch {
-			// The others still close.
-		}
-	}
-}
+/** The window's sessions, as the shared removal rules end them (src/shared/phone/remove-with-sessions.ts). */
+const sessionsOf = (terminals: PhoneRuleParts["terminals"]): SessionsToEnd => ({
+	listTerminals: async () => terminals.list(),
+	closeTerminal: id => terminals.close(id),
+});
 
 /** What a phone is told when it removes a repository while the desktop's window has text that is not saved, which would go with it. */
 export const UNSAVED_ON_DESKTOP = "The desktop has edits that are not saved. Save or discard them there first.";
@@ -79,10 +73,11 @@ export const UNSAVED_ON_DESKTOP = "The desktop has edits that are not saved. Sav
  */
 async function removeListed(parts: PhoneRuleParts, path: string, whyGone: WhyNot): Promise<RemoveRepositoryResult> {
 	if (!await parts.repositories.includes(path)) return { outcome: "removed" };
-	const result = await parts.removeRepository(path, () => whyGone() ?? (parts.unsavedOnDesktop() > 0 ? UNSAVED_ON_DESKTOP : null));
 	// Nothing runs in a repository that is no longer listed, whether or not the window is open.
-	if (result.outcome === "removed") await closeSessionsOf(parts.terminals, path);
-	return result;
+	return removeWithSessions({
+		...sessionsOf(parts.terminals),
+		removeRepository: listed => parts.removeRepository(listed, () => whyGone() ?? (parts.unsavedOnDesktop() > 0 ? UNSAVED_ON_DESKTOP : null)),
+	}, path);
 }
 
 const notListed = (path: string) => `${path} is not a repository in this app's list.`;
@@ -192,7 +187,7 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 			done: parts.done,
 			discard: (request, whyNot) => parts.fileChanges.discard(request, whyNot),
 			unsavedWorktrees: () => parts.unsavedWorktrees(),
-			closeSessions: (repository, worktree) => closeSessionsOf(parts.terminals, repository, worktree),
+			closeSessions: (repository, worktree) => closeSessionsOf(sessionsOf(parts.terminals), repository, worktree),
 			changed: repository => parts.changed(repository),
 		}),
 	};

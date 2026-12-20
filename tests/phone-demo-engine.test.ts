@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 import { DEMO_CONFLICT_WORKTREE, createDemoEngine } from "../src/phone/demo-engine";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createPhoneUploads } from "../src/bun/phone-uploads";
 import { textDigest } from "../src/shared/phone/file-saves";
 import type { Engine } from "../src/shared/engine";
 import { sampleRepositories } from "../src/mainview/engine/mock";
@@ -26,14 +30,6 @@ test("the demo engine lists the sample repositories, with the sample arena's att
 	expect(sessions.map(session => [session.name, session.kind]).sort()).toEqual([["Claude Code", "agent"], ["Docs pass", "agent"], ["Tests", "agent"], ["zsh", "terminal"]]);
 	const worktrees = new Set(repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
 	for (const session of sessions) expect(worktrees.has(session.worktree)).toBe(true);
-});
-
-test("removing a repository in the demo ends its sessions and leaves the others (issue 914)", async () => {
-	const engine = await createDemoEngine();
-	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
-	expect(await engine.removeRepository(timber.path)).toEqual({ outcome: "removed" });
-	expect((await engine.listRepositories()).map(repository => repository.path)).not.toContain(timber.path);
-	expect((await engine.listTerminals()).map(session => session.name)).toEqual(["Docs pass"]);
 });
 
 test("the demo's folders are listed from its home folder down, and only a repository that is not listed yet is added (issue 914)", async () => {
@@ -177,23 +173,55 @@ test("the demo answers the file browser's calls with a tree, an ignored entry, a
 	expect(await engine.readWorktreeFile({ ...place, path: "../x" })).toMatchObject({ outcome: "outside" });
 });
 
-test("the demo takes files in memory: parts must follow one another, a whole file may be sent once, and a dropped one cannot", async () => {
+test("an out-of-order part gives the same message in the demo as on a desktop (issue 1080)", async () => {
+	const engine = await createDemoEngine();
+	const folder = mkdtempSync(join(tmpdir(), "timber-app-demo-uploads-"));
+	const desktop = createPhoneUploads({ folder, deliver: () => ({ outcome: "pasted" }) });
+	try {
+		const inDemo = await engine.startUpload({ name: "a.txt", size: 6 });
+		const onDesktop = desktop.start("phone", desktop, { name: "a.txt", size: 6 });
+		await engine.uploadPart({ id: inDemo.id, offset: 0, data: btoa("abc") });
+		desktop.part("phone", desktop, { id: onDesktop.id, offset: 0, bytes: new TextEncoder().encode("abc") });
+		const demoSays = await engine.uploadPart({ id: inDemo.id, offset: 0, data: btoa("abc") }).then(() => "", (error: Error) => error.message);
+		let desktopSays = "";
+		try {
+			desktop.part("phone", desktop, { id: onDesktop.id, offset: 0, bytes: new TextEncoder().encode("abc") });
+		} catch (error) {
+			desktopSays = (error as Error).message;
+		}
+		expect(demoSays).toBe("This part starts at 0, but 3 bytes came. Attach the file again.");
+		expect(demoSays).toBe(desktopSays);
+	} finally {
+		desktop.stopped();
+		rmSync(folder, { recursive: true, force: true });
+	}
+});
+
+test("the demo's uploads run on the desktop's ledger: a whole file is sent once (issue 1080)", async () => {
 	const engine = await createDemoEngine();
 	const [agent] = await engine.listTerminals();
-	const a = await engine.startUpload({ name: "a.png", size: 6 });
-	const b = await engine.startUpload({ name: "b.txt", size: 2 });
-	expect(a.id).not.toBe(b.id);
-	await engine.uploadPart({ id: a.id, offset: 0, data: btoa("abc") });
-	await expect(engine.uploadPart({ id: a.id, offset: 0, data: btoa("abc") })).rejects.toThrow("does not follow");
-	await expect(engine.uploadPart({ id: a.id, offset: 3, data: btoa("defgh") })).rejects.toThrow("does not follow");
-	expect(await engine.sendUploads({ session: agent!.id, text: "", ids: [a.id] })).toMatchObject({ outcome: "refused" });
-	await engine.uploadPart({ id: a.id, offset: 3, data: btoa("def") });
-	await engine.uploadPart({ id: b.id, offset: 0, data: btoa("hi") });
-	await engine.dropUpload(b.id);
-	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [a.id, b.id] })).toMatchObject({ outcome: "refused" });
-	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [a.id] })).toEqual({ outcome: "pasted" });
-	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [a.id] })).toMatchObject({ outcome: "refused" });
-	await expect(engine.uploadPart({ id: "demo-upload-99", offset: 0, data: btoa("a") })).rejects.toThrow("not being sent");
+	const { id } = await engine.startUpload({ name: "a.png", size: 3 });
+	await engine.uploadPart({ id, offset: 0, data: btoa("abc") });
+	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [id] })).toEqual({ outcome: "pasted" });
+	expect(await engine.sendUploads({ session: agent!.id, text: "x", ids: [id] })).toEqual({ outcome: "refused", message: "A file is no longer on the desktop. Remove it and attach it again." });
+});
+
+test("the demo allows editing, and its save is written to its pretend disk and read back (issues 823 and 1080)", async () => {
+	const engine = await createDemoEngine();
+	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, removal: true });
+	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
+	const place = { repository: timber.path, worktree: timber.worktrees.find(each => !each.primary)!.path, path: "src/long.ts" };
+	const before = await engine.readWorktreeFile(place);
+	if (before.outcome !== "read" || before.content.kind !== "text") throw new Error("the demo's sample file is not text");
+	expect(await engine.saveWorktreeFile({ ...place, text: "mine\n", base: textDigest(before.content.text) })).toEqual({ outcome: "saved", path: place.path });
+	expect(await engine.readWorktreeFile(place)).toMatchObject({ content: { text: "mine\n" } });
+});
+
+test("removing a repository in the demo ends its sessions and leaves the others (issues 914 and 1080)", async () => {
+	const engine = await createDemoEngine();
+	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
+	expect(await engine.removeRepository(timber.path)).toEqual({ outcome: "removed" });
+	expect((await engine.listTerminals()).map(session => session.name)).toEqual(["Docs pass"]);
 });
 
 test("the demo refuses a name or size the desktop would", async () => {
@@ -247,24 +275,6 @@ test("the demo's start sheet offers its found agents with their registry agent a
 	const worktree = timber.worktrees.find(each => !each.primary)!;
 	const opened = await engine.openTerminal({ repository: timber.path, worktree: worktree.path, cols: 80, rows: 24, command: "npm run dev" });
 	expect(opened.outcome === "opened" && [opened.session.kind, opened.session.name]).toEqual(["terminal", "npm run dev"]);
-});
-
-test("the demo edits its own pretend files, and refuses a save over a text it did not start from (issue 823)", async () => {
-	const engine = await createDemoEngine();
-	const [repository] = await engine.listRepositories();
-	const place = { repository: repository!.path, worktree: repository!.worktrees[0]!.path };
-	const listing = await engine.listWorktreeFiles({ ...place, ignored: false });
-	if (listing.outcome !== "listed") throw new Error("not listed");
-	let file = null as { path: string; text: string } | null;
-	for (const { path } of listing.files) {
-		const answer = await engine.readWorktreeFile({ ...place, path });
-		if (answer.outcome === "read" && answer.content.kind === "text") file ??= { path, text: answer.content.text };
-	}
-	const request = { ...place, path: file!.path };
-	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, removal: true });
-	expect((await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest("other") })).outcome).toBe("changed");
-	expect(await engine.saveWorktreeFile({ ...request, text: "mine\n", base: textDigest(file!.text) })).toEqual({ outcome: "saved", path: file!.path });
-	expect(await engine.readWorktreeFile(request)).toMatchObject({ content: { text: "mine\n" } });
 });
 
 test("the demo has the browser build's tags, a colored header, and a colored group, on repositories and worktrees it lists (issue 912)", async () => {

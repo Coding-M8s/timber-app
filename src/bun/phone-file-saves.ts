@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { type FileSaveStart, type PhoneSaveResult, textDigest } from "../shared/phone/file-saves";
+import { type FileSaveStart, type PhoneSaveResult, changedSinceOpened, forPhone } from "../shared/phone/file-saves";
 import { PERMISSION_REFUSED } from "../shared/phone/settings";
 import { type FileContent, NOT_SAVED, type WorktreeFileRequest, type WorktreeFileWriteResult } from "../shared/worktree-files";
 import type { WorktreeFiles } from "./worktree-files";
@@ -60,13 +60,6 @@ const inGit = (path: string): boolean => path.split(/[/\\]/u).some(isGitName);
 
 const gitRefused = (path: string): string => `${path} is one of Git's own files, which a phone does not change. ${NOT_SAVED}`;
 
-/** An answer as a phone gets it: not the text it sent, nor the path outside the worktree a link leads to. */
-function forPhone(answer: WorktreeFileWriteResult): PhoneSaveResult {
-	if (answer.outcome === "saved") return { outcome: "saved", path: answer.path };
-	if (answer.outcome === "outside") return { outcome: "outside", path: answer.path, message: `${answer.path} leads outside this worktree. ${NOT_SAVED}` };
-	return answer;
-}
-
 export function createPhoneFileSaves({ allowed, files, onSaved }: PhoneFileSavesOptions): PhoneFileSaves {
 	const pending = new Map<object, Pending>();
 
@@ -111,8 +104,7 @@ export function createPhoneFileSaves({ allowed, files, onSaved }: PhoneFileSaves
 				if (!live()) return { outcome: "failed", message: `This phone is not connected. ${NOT_SAVED}` };
 				// As it really is: a link in the worktree that leads into `.git` is refused too.
 				if (inGit(relative(root, real))) return { outcome: "failed", message: gitRefused(path) };
-				if (now.kind === "text" && textDigest(now.text) === base) return null;
-				return { outcome: "changed", path, content: now, message: `${path} changed on the desktop since it was opened. ${NOT_SAVED}` };
+				return changedSinceOpened(path, base, now);
 			};
 			const answer = forPhone(await files.writeIf({ repository, worktree, path, text }, refusal));
 			if (answer.outcome === "saved") onSaved({ repository, worktree, path });
