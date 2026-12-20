@@ -32,6 +32,17 @@ const NESTED = `(() => {
 	return [...document.querySelectorAll(".groups > section.repository-group:not(.pending)")].map(draw).join(" | ");
 })()`;
 
+/** The marks a header drag leaves on the sidebar while it goes on. */
+const DRAG_MARKS = [".dragging", ".drop-before", ".drop-after", ".drop-into", ".drop-refused"].map(mark => `.groups ${mark}`).join(", ");
+/** The drop marks alone, a line or a ring where the dragged header would land. */
+const DROP_MARKS = DRAG_MARKS.replace(".groups .dragging, ", "");
+/** The browser taking the pointer back from a header mid-drag, as when the window loses focus: no pointerup reaches it. */
+const TAKE_POINTER_BACK = (selector: string) => `(() => {
+	const header = document.querySelector(${JSON.stringify(selector)});
+	const id = [1, 0, 2].find(pointer => header.hasPointerCapture(pointer));
+	if (id === undefined) throw new Error("the header does not hold the pointer");
+	header.releasePointerCapture(id);
+})()`;
 const MENU_OPEN = `document.querySelector('[role="menu"]') !== null`;
 const FIELD = `document.querySelector(".repository-group-name-input")`;
 const PROBLEM = `document.querySelector(".repository-group-name-problem")?.textContent ?? null`;
@@ -263,6 +274,44 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		expect(await page.evaluate<boolean>(`document.querySelector('section[aria-label="Group Work"]').classList.contains("dragging")`)).toBe(true);
 		await page.release();
 		await page.until(`${order} === "Work,Personal"`, "the drag moved Work back up");
+	}, 30_000);
+
+	test("a repository header drag that loses the pointer ends, drops nothing, and the next click still folds (issue 1099)", async () => {
+		const names = await page.evaluate<string[]>(`[...document.querySelectorAll(".groups > section.group")].map(section => section.getAttribute("aria-label"))`);
+		const [first, second] = names as [string, string];
+		const before = await tree();
+		const below = await page.middle(repositoryHeader(second));
+		await page.dragTo(await page.middle(repositoryHeader(first)), { x: below.x, y: below.bottom + 3 });
+		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(`section.group[aria-label="${first}"]`)}).classList.contains("dragging")`)).toBe(true);
+		expect(await page.evaluate<number>(`document.querySelectorAll(${JSON.stringify(DROP_MARKS)}).length`)).toBeGreaterThan(0);
+		await page.evaluate(TAKE_POINTER_BACK(repositoryHeader(first)));
+		// The browser tells of the lost capture with the next pointer event.
+		await page.moveTo({ x: below.x, y: below.bottom + 4 });
+		await page.until(`document.querySelectorAll(${JSON.stringify(DRAG_MARKS)}).length === 0`, "the drag ended with its marks");
+		await page.release();
+		await Bun.sleep(100);
+		expect(await tree()).toBe(before);
+		await page.click(repositoryHeader(first));
+		await page.until(`${expanded(repositoryHeader(first))} === "true"`, "the next click unfolded the repository");
+	}, 30_000);
+
+	test("a group header drag that loses the pointer ends, and the groups stay in their order (issue 1099)", async () => {
+		await makeGroup("Work");
+		await makeGroup("Personal");
+		const order = `[...document.querySelectorAll(".repository-group-name")].map(name => name.textContent).join(",")`;
+		const personal = await page.middle(groupHeader("Personal"));
+		await page.dragTo(await page.middle(groupHeader("Work")), { x: personal.x, y: personal.bottom - 2 });
+		expect(await page.evaluate<boolean>(`document.querySelector('section[aria-label="Group Work"]').classList.contains("dragging")`)).toBe(true);
+		expect(await page.evaluate<number>(`document.querySelectorAll(${JSON.stringify(DROP_MARKS)}).length`)).toBeGreaterThan(0);
+		await page.evaluate(TAKE_POINTER_BACK(groupHeader("Work")));
+		// The browser tells of the lost capture with the next pointer event.
+		await page.moveTo({ x: personal.x, y: personal.bottom - 1 });
+		await page.until(`document.querySelectorAll(${JSON.stringify(DRAG_MARKS)}).length === 0`, "the drag ended with its marks");
+		await page.release();
+		await Bun.sleep(100);
+		expect(await page.evaluate<string>(order)).toBe("Work,Personal");
+		await page.click(groupHeader("Work"));
+		await page.until(`${expanded(groupHeader("Work"))} === "false"`, "the next click folded the group");
 	}, 30_000);
 
 	test("Tab goes through the groups first, then the loose repositories (issue 759)", async () => {

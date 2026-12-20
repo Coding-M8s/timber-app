@@ -363,6 +363,8 @@ function repositoryHeader(view: SidebarView, path: string): RepositorySectionPro
 		onPointerMove: event => onHeaderPointerMove(view, event),
 		onPointerUp: event => onHeaderPointerUp(view, event),
 		onPointerCancel: () => onHeaderPointerCancel(view),
+		// The browser may take the pointer back with no pointerup, as when the window loses focus.
+		onLostPointerCapture: () => onHeaderPointerCancel(view),
 		onKeyDown: event => onRepositoryHeaderKeyDown(view, path, event),
 		onClick: () => clickUnlessDragged(view, () => view.store.toggleGroup(path)),
 	};
@@ -518,6 +520,8 @@ function groupHeaderButton(view: SidebarView, { group, open, paths }: ShownGroup
 			onPointerMove={event => onGroupPointerMove(view, event)}
 			onPointerUp={event => onGroupPointerUp(view, event)}
 			onPointerCancel={() => onGroupPointerCancel(view)}
+			// The browser may take the pointer back with no pointerup, as when the window loses focus.
+			onLostPointerCapture={() => onGroupPointerCancel(view)}
 			onKeyDown={event => onGroupHeaderKeyDown(view, group.id, event)}
 			onClick={() => clickUnlessDragged(view, () => view.store.toggleRepositoryGroup(group.id))}
 		>
