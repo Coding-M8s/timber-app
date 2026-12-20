@@ -61,7 +61,7 @@ export interface RepositorySectionProps {
 	/** Whether the header says it can be moved with the keys. */
 	movable: boolean;
 	/** The header button's own ref and handlers: dragging, keys, and the click that collapses it. */
-	header: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onKeyDown" | "onClick"> & { ref: Ref<HTMLButtonElement> };
+	header: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture" | "onKeyDown" | "onClick"> & { ref: Ref<HTMLButtonElement> };
 	/** Whether a fetch of it was asked for and has not answered yet. */
 	fetchAsked: boolean;
 	/** Whether it is being forgotten. */
