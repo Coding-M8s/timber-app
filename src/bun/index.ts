@@ -1011,10 +1011,8 @@ const engineParts: EngineCoreParts = {
 		applyZoom(after.zoom);
 		applyAlertPreferences(after);
 	},
-	// Issue 914: the permission is read again at each write. Issue 458: the permission and the window's unsaved text are asked again right before Timber or Git runs.
-	mayChangeRepositories: () => phonePairing.permissions().repositories,
+	// Issues 458 and 914: the window's unsaved text is asked again right before Timber or Git runs; the bridge asks the phone and its permission again.
 	unsavedOnDesktop: () => unsavedFiles,
-	mayRemove: () => phonePairing.permissions().removal,
 	unsavedWorktrees: () => unsavedWorktrees,
 	changed: heard,
 };

@@ -2,14 +2,13 @@ import type { Engine } from "../shared/engine";
 import type { IssueDetailsRequest } from "../shared/issue-details";
 import type { OpenWorktreeRequest, RemoveRepositoryResult, WorktreeCommandResult } from "../shared/model";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
-import { PHONE_METHODS, type PhoneEngineMethod } from "../shared/phone/methods";
-import { PERMISSION_REFUSED } from "../shared/phone/settings";
+import { type AsksAgain, PHONE_METHODS, type PhoneEngineMethod, methodAsksAgain } from "../shared/phone/methods";
 import type { WorktreeFileRequest, WorktreeFileResult } from "../shared/worktree-files";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
 import type { CommitHistory } from "./commit-history";
 import type { Done } from "./done";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
-import { type AsksAgain, type PhoneHandlers, asksAgain } from "./phone-bridge";
+import type { PhoneHandlers } from "./phone-bridge";
 import { createListedIssues } from "./phone-issues";
 import { removalHandlers } from "./phone-removal";
 import type { WhyNot } from "./repository-list";
@@ -50,12 +49,8 @@ export interface PhoneRuleParts {
 	removeRepository(path: string, whyNot?: WhyNot): ReturnType<Engine["removeRepository"]>;
 	done: Pick<Done, "preview" | "apply">;
 	fileChanges: { discard(request: Parameters<Engine["discardFiles"]>[0], whyNot?: WhyNot): ReturnType<Engine["discardFiles"]> };
-	/** Whether phones may add and remove repositories now (the `repositories` phone permission). The bridge asks at each request; a write asks again right before it. */
-	mayChangeRepositories(): boolean;
 	/** How many files and review texts in the desktop's window are not saved, in any repository, as the window last said. */
 	unsavedOnDesktop(): number;
-	/** Whether phones may run Done and Discard now (the `removal` phone permission). */
-	mayRemove(): boolean;
 	/** The folders of the worktrees with text in the desktop's window that is not saved, as it last said. */
 	unsavedWorktrees(): readonly string[];
 	/** A repository changed: what was read of it before is not used again, and the window and the phones hear it. */
@@ -78,16 +73,13 @@ async function closeSessionsOf(terminals: PhoneRuleParts["terminals"], repositor
 /** What a phone is told when it removes a repository while the desktop's window has text that is not saved, which would go with it. */
 export const UNSAVED_ON_DESKTOP = "The desktop has edits that are not saved. Save or discard them there first.";
 
-/** Why a phone may not change the list now: it is no longer connected, or the permission is off. Null when it may. */
-const whyNoChange = (parts: Pick<PhoneRuleParts, "mayChangeRepositories">, whyGone: WhyNot) => whyGone() ?? (parts.mayChangeRepositories() ? null : PERMISSION_REFUSED.repositories);
-
 /**
  * Forgets a listed repository and ends its sessions. One that is not listed is removed already, and nothing is done. The
  * window closes the file tabs of a repository that leaves the list, so it stays while any text there is not saved.
  */
 async function removeListed(parts: PhoneRuleParts, path: string, whyGone: WhyNot): Promise<RemoveRepositoryResult> {
 	if (!await parts.repositories.includes(path)) return { outcome: "removed" };
-	const result = await parts.removeRepository(path, () => whyNoChange(parts, whyGone) ?? (parts.unsavedOnDesktop() > 0 ? UNSAVED_ON_DESKTOP : null));
+	const result = await parts.removeRepository(path, () => whyGone() ?? (parts.unsavedOnDesktop() > 0 ? UNSAVED_ON_DESKTOP : null));
 	// Nothing runs in a repository that is no longer listed, whether or not the window is open.
 	if (result.outcome === "removed") await closeSessionsOf(parts.terminals, path);
 	return result;
@@ -192,14 +184,13 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		pickArena: (request, whyGone) => parts.windowPick.pick(request, whyGone),
 		// Issue 917. The switch turns on only a bot approved on the desktop (./bot-overviews.ts).
 		setBotEnabled: (repository, name, on, whyGone) => parts.botSwitch.byPhone(repository, name, on, whyGone),
-		// Issue 914. The bridge asked the permission; it is asked again right before the save.
-		addRepositoryFolder: (request, whyGone) => parts.addRepositoryFolder(request, () => whyNoChange(parts, whyGone)),
+		// Issue 914. The bridge checks the phone and the permission again right before the save.
+		addRepositoryFolder: (request, whyGone) => parts.addRepositoryFolder(request, whyGone),
 		removeRepository: (path, whyGone) => removeListed(parts, path, whyGone),
 		// Issue 458. The window's own Done and Discard decide what may go; what a phone's call adds is in ./phone-removal.ts.
 		...removalHandlers({
 			done: parts.done,
 			discard: (request, whyNot) => parts.fileChanges.discard(request, whyNot),
-			mayRemove: () => parts.mayRemove(),
 			unsavedWorktrees: () => parts.unsavedWorktrees(),
 			closeSessions: (repository, worktree) => closeSessionsOf(parts.terminals, repository, worktree),
 			changed: repository => parts.changed(repository),
@@ -232,6 +223,6 @@ function argumentsOf(method: PhoneEngineMethod, params: unknown): unknown[] {
 export function phoneHandlers(core: PhoneCore): PhoneHandlers {
 	return Object.fromEntries(PHONE_ENGINE_METHODS.map(method => {
 		const call = core[method] as (...args: unknown[]) => unknown;
-		return [method, async (params: unknown, whyGone?: WhyNot) => asksAgain(method) ? call(...argumentsOf(method, params), whyGone) : call(...argumentsOf(method, params))];
+		return [method, async (params: unknown, whyGone?: WhyNot) => methodAsksAgain(method) ? call(...argumentsOf(method, params), whyGone) : call(...argumentsOf(method, params))];
 	})) as PhoneHandlers;
 }

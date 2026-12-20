@@ -195,9 +195,7 @@ export function quietParts(): PartsOverrides {
 		addRepositoryFolder: asOther("addRepositoryFolder"),
 		removeRepository: asOther("removeRepository"),
 		done: noSyncSources.done,
-		mayChangeRepositories: () => false,
 		unsavedOnDesktop: () => 0,
-		mayRemove: noSyncSources.mayRemove,
 		unsavedWorktrees: noSyncSources.unsavedWorktrees,
 		changed: noSyncSources.changed,
 		reads: {

@@ -15,7 +15,6 @@ import type { FileChange, FileChangeTarget } from "../src/shared/file-changes";
 import { discardCommand } from "../src/shared/discard-files";
 import type { Repository } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/methods";
-import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import type { TerminalSession } from "../src/shared/terminal";
 import type { DoneApplyResult, DonePreviewResult } from "../src/shared/timber-done";
 import type { EngineCoreParts } from "../src/bun/engine-core";
@@ -31,8 +30,9 @@ const unsavedIn = (folder: string) => `The desktop has edits in ${folder} that a
 /*
  * The phone's Done and Discard (issue 458) against real temporary repositories. Each request goes through the
  * allowlist's own reader first, as the bridge does, then the handler table the app builds, over the window's own
- * Done and Discard. What the bridge refuses before a handler runs (the `removal` permission) is tested in phone-bridge.test.ts;
- * here the same permission, the phone, and the desktop's unsaved text are asked again right before Timber or Git runs.
+ * Done and Discard. What the bridge checks before a handler runs and again right before it writes (the phone and the
+ * `removal` permission) is tested in phone-bridge.test.ts; here `whyGone` and the desktop's unsaved text are asked
+ * right before Timber or Git runs.
  */
 
 const here = () => null;
@@ -57,7 +57,6 @@ const terminalsOver = (sessions: () => TerminalSession[], close: (id: string) =>
 
 /** Issue 458: what a phone's removal asks beside Done and Discard, with nothing unsaved and nothing told. */
 const removalParts = {
-	mayRemove: () => false,
 	unsavedWorktrees: (): readonly string[] => [],
 	changed: (_repository: string): void => undefined,
 } satisfies PartsOverrides;
@@ -65,16 +64,14 @@ const removalParts = {
 const session = (id: string, repository: string, path: string) => ({ id, kind: "shell", name: id, repository, worktree: path, path, shell: "/bin/sh" }) as unknown as TerminalSession;
 
 describe("what is asked right before a phone's removal runs", () => {
-	const held = { may: true, unsaved: [] as string[] };
-	const sources = { mayRemove: () => held.may, unsavedWorktrees: () => held.unsaved };
+	const held = { unsaved: [] as string[] };
+	const sources = { unsavedWorktrees: () => held.unsaved };
 
-	test("the phone first, then the permission, then the desktop's unsaved text in that worktree only", () => {
+	test("the bridge's whyGone first, then the desktop's unsaved text in that worktree only", () => {
 		held.unsaved = ["/r-worktrees/b"];
 		expect(whyNoRemoval(sources, "/r-worktrees/a", here)).toBeNull();
 		held.unsaved = ["/r-worktrees/b", "/r-worktrees/a"];
 		expect(whyNoRemoval(sources, "/r-worktrees/a", here)).toBe(unsavedIn("a"));
-		held.may = false;
-		expect(whyNoRemoval(sources, "/r-worktrees/a", here)).toBe(PERMISSION_REFUSED.removal);
 		expect(whyNoRemoval(sources, "/r-worktrees/a", () => "gone")).toBe("gone");
 	});
 });
@@ -94,7 +91,6 @@ describe("what happens after a phone's Done", () => {
 			...removalParts,
 			terminals: terminalsOver(() => sessions, async id => { if (id === stuck) throw new Error("stuck"); closed.push(id); }),
 			done: { preview: async () => ({ outcome: "failed", failure: { command: null, diagnostic: "none", output: null } }), apply: async () => result },
-			mayRemove: () => true,
 			changed: repository => void told.push(repository),
 		});
 		return { handlers, closed, told };
@@ -159,7 +155,7 @@ describe.skipIf(windows)("the phone discards as the window does", () => {
 		/** The repositories whose write was told of. */
 		told: string[];
 		/** What the last question before Git runs reads, and what happens as the write looks the repository up. */
-		held: { may: boolean; unsaved: string[]; onLookUp: () => void };
+		held: { unsaved: string[]; onLookUp: () => void };
 	}
 
 	/** A repository with a linked worktree in the state `setUp` leaves it, with the window's Changes side and the phone's table over it. */
@@ -181,7 +177,7 @@ describe.skipIf(windows)("the phone discards as the window does", () => {
 			})),
 		};
 		const told: string[] = [];
-		const held: Sample["held"] = { may: true, unsaved: [], onLookUp: () => {} };
+		const held: Sample["held"] = { unsaved: [], onLookUp: () => {} };
 		const findRepository = async (path: string) => {
 			held.onLookUp();
 			return path === primary ? listed : null;
@@ -193,7 +189,6 @@ describe.skipIf(windows)("the phone discards as the window does", () => {
 			shown: { list: async () => [listed], reload: async () => listed },
 			fileChanges: changes,
 			terminals: terminalsOver(() => []),
-			mayRemove: () => held.may,
 			unsavedWorktrees: () => held.unsaved,
 		});
 		return { primary, linked, changes, handlers, told, held };
@@ -248,13 +243,12 @@ describe.skipIf(windows)("the phone discards as the window does", () => {
 		expect(snapshot(phone.linked)).toBe(staged);
 	});
 
-	test("a discard that waits runs nothing once the phone is gone, the permission is off, or the desktop has unsaved text in that worktree", async () => {
+	test("a discard that waits runs nothing once the phone is gone or the desktop has unsaved text in that worktree", async () => {
 		const { files, setUp } = GROUPS[0]!;
 		const planned = discardCommand(files, true);
 		if (!planned.ok) throw new Error(planned.message);
 		const ends: [string, (held: Sample["held"], linked: string, leave: () => void) => void][] = [
 			["This phone is not connected.", (_held, _linked, leave) => leave()],
-			[PERMISSION_REFUSED.removal, held => void (held.may = false)],
 			[unsavedIn("feat x"), (held, linked) => void (held.unsaved = [linked])],
 		];
 		for (const [words, end] of ends) {
@@ -298,7 +292,7 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 	let count = 0;
 	const closed: string[] = [];
 	const told: string[] = [];
-	const held = { may: true, unsaved: [] as string[], onLookUp: () => {} };
+	const held = { unsaved: [] as string[], onLookUp: () => {} };
 	let sessions: TerminalSession[] = [];
 	let handlers: PhoneHandlers;
 
@@ -324,7 +318,6 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 			...removalParts,
 			terminals: terminalsOver(() => sessions, async id => void closed.push(id)),
 			done,
-			mayRemove: () => held.may,
 			unsavedWorktrees: () => held.unsaved,
 			changed: repository => void told.push(repository),
 		});
@@ -333,7 +326,7 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 	afterEach(() => {
 		closed.length = 0;
 		told.length = 0;
-		Object.assign(held, { may: true, unsaved: [], onLookUp: () => {} });
+		Object.assign(held, { unsaved: [], onLookUp: () => {} });
 		sessions = [];
 		expect(readdirSync(scratch)).toEqual([]);
 	});
@@ -422,14 +415,13 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 		expect(closed).toEqual([]);
 	});
 
-	test("a Done that waits runs nothing and closes nothing once the phone is gone, the permission is off, or the desktop has unsaved text there", async () => {
+	test("a Done that waits runs nothing and closes nothing once the phone is gone or the desktop has unsaved text there", async () => {
 		const kept = tree("waits");
 		const before = fingerprint(kept.path);
 		sessions = [session("t6", primary, kept.path)];
 		let gone: string | null = null;
 		const ends: [string, () => void][] = [
 			["This phone is not connected.", () => void (gone = "This phone is not connected.")],
-			[PERMISSION_REFUSED.removal, () => void (held.may = false)],
 			[unsavedIn(basename(kept.path)), () => void (held.unsaved = [kept.path])],
 		];
 		for (const [words, end] of ends) {
@@ -443,11 +435,11 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 			expect(answer.failure.diagnostic).toBe(`${words} Nothing was run, and this preview is used up.`);
 			expect([fingerprint(kept.path), closed, told]).toEqual([before, [], []]);
 			gone = null;
-			Object.assign(held, { may: true, unsaved: [], onLookUp: () => {} });
+			Object.assign(held, { unsaved: [], onLookUp: () => {} });
 		}
 	});
 
-	test("a permission turned off while Done makes its files ready still stops it: it is asked as Timber starts", async () => {
+	test("a whyGone refusal while Done makes its files ready still stops it: it is asked as Timber starts", async () => {
 		const kept = tree("last-moment");
 		const before = fingerprint(kept.path);
 		const previewed = await previewOf(kept.path);

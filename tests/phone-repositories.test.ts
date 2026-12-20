@@ -8,7 +8,6 @@ import { createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { MAX_HOST_FOLDERS } from "../src/shared/host-folders";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
-import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import type { TerminalSession } from "../src/shared/terminal";
 import { phoneTable } from "./support/engine-parts";
 import { noTerminals } from "./support/phone";
@@ -19,9 +18,9 @@ setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
 /*
  * A phone adds and removes repositories (issue 914) through its own handler table, over the real folder listing,
- * the real repository list, and a real temporary repository: a write asks the permission again right before it, only a
- * primary checkout inside the home folder is added, and removing changes no file or ref. That the bridge refuses all
- * three while the permission is off is in ./phone-bridge.test.ts.
+ * the real repository list, and a real temporary repository: a write forwards `whyGone` right before saving, only a
+ * primary checkout inside the home folder is added, and removing changes no file or ref. That the bridge checks the
+ * `repositories` permission before admission and again through `whyGone` is in ./phone-bridge.test.ts.
  */
 let root: string;
 let home: string;
@@ -31,7 +30,6 @@ let plain: string;
 let settingsFile: string;
 let cases = 0;
 
-let allow = true;
 let unsaved = 0;
 let gone: string | null = null;
 /** What each `timber ls` of an add waits for, inside the list's turn. */
@@ -43,7 +41,6 @@ let sessions: Pick<TerminalSession, "id" | "repository">[] = [];
 let closed: string[] = [];
 let failingClose: string | null = null;
 let afterLocate: (() => void) | null = null;
-let afterIncludes: (() => void) | null = null;
 
 beforeAll(() => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-repositories-")));
@@ -92,11 +89,8 @@ function build(environment: Record<string, string | undefined> = {}) {
 		},
 		repositories: { ...list, includes: async path => {
 			called.push("includes");
-			const listed = await list.includes(path);
-			afterIncludes?.();
-			return listed;
+			return list.includes(path);
 		} },
-		mayChangeRepositories: () => allow,
 		unsavedOnDesktop: () => unsaved,
 		reads: { listHostFolders: request => (called.push("listHostFolders"), hostFolders.list(request)) },
 		addRepositoryFolder: ({ folder }, whyNot) => (called.push("addRepositoryFolder"), addConfinedFolder(watched, list, folder, whyNot)),
@@ -121,7 +115,6 @@ async function asked(handlers: ReturnType<typeof build>["handlers"], method: Ask
 
 beforeEach(() => {
 	settingsFile = join(root, `config-${cases++}`, "settings.json");
-	allow = true;
 	unsaved = 0;
 	gone = null;
 	inAdd = null;
@@ -131,10 +124,7 @@ beforeEach(() => {
 	closed = [];
 	failingClose = null;
 	afterLocate = null;
-	afterIncludes = null;
 });
-
-const OFF = { outcome: "failed", message: PERMISSION_REFUSED.repositories };
 
 describe.skipIf(realTimber === null || windows)("a phone adds and removes repositories", () => {
 	test("a phone finds a repository, adds it, and removes it", async () => {
@@ -183,37 +173,14 @@ describe.skipIf(realTimber === null || windows)("a phone adds and removes reposi
 		expect(await list.list()).toEqual([]);
 	});
 
-	test("a permission turned off while the add runs saves nothing", async () => {
-		const { list, handlers } = build();
-		afterLocate = () => {
-			allow = false;
-		};
-		expect(await asked(handlers, "addRepositoryFolder", { folder: app })).toEqual(OFF);
-		expect(await list.list()).toEqual([]);
-		expect(existsSync(settingsFile)).toBe(false);
-	});
-
-	test("a permission turned off while a removal starts removes nothing and closes no session", async () => {
-		const { list, handlers } = build();
-		await asked(handlers, "addRepositoryFolder", { folder: app });
-		sessions = [{ id: "s1", repository: app }];
-		afterIncludes = () => {
-			allow = false;
-		};
-		expect(await asked(handlers, "removeRepository", app)).toEqual(OFF);
-		expect((await list.list()).map(repository => repository.path)).toEqual([app]);
-		expect(closed).toEqual([]);
-	});
-
-	test("a removal that waits behind an add is refused when the permission went off, the phone went, or text was typed on the desktop meanwhile, each in its own words", async () => {
+	test("a removal that waits behind an add is refused when the phone went or text was typed on the desktop meanwhile, each in its own words", async () => {
 		const reasons = [
-			[() => void (allow = false), PERMISSION_REFUSED.repositories],
 			[() => void (gone = "This phone is not connected. Connect again."), "This phone is not connected. Connect again."],
 			[() => void (unsaved = 1), UNSAVED_ON_DESKTOP],
 		] as const;
 		for (const [change, message] of reasons) {
 			settingsFile = join(root, `config-${cases++}`, "settings.json");
-			[allow, unsaved, gone, inAdd, sessions] = [true, 0, null, null, [{ id: "s1", repository: app }]];
+			[unsaved, gone, inAdd, sessions] = [0, null, null, [{ id: "s1", repository: app }]];
 			const { list, handlers } = build();
 			await asked(handlers, "addRepositoryFolder", { folder: app });
 			// Another add takes the turn and stays in it until the removal waits behind it.

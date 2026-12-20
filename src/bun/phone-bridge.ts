@@ -6,8 +6,8 @@ import nacl from "tweetnacl";
 import type { Engine } from "../shared/engine";
 import { messageOf } from "../shared/error-message";
 import {
-	MAX_SUBSCRIPTIONS, PHONE_METHODS, type PhoneBroadcast, type PhoneEngineMethod, type PhoneEvents, type PhoneMethod, type PhoneParams, type PhoneSocketMethod,
-	type TerminalSubscription, isPhoneMethod,
+	MAX_SUBSCRIPTIONS, PHONE_METHODS, type AsksAgain, type PhoneBroadcast, type PhoneEngineMethod, type PhoneEvents, type PhoneMethod, type PhoneParams, type PhoneSocketMethod,
+	type TerminalSubscription, isPhoneMethod, methodAsksAgain,
 } from "../shared/phone/methods";
 import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
 import { type AppCode, OFFER_PATH, offerLink, publicOffer, formatCode } from "../shared/phone/offer";
@@ -68,15 +68,11 @@ import type { PhoneUploadStore } from "./phone-uploads";
  */
 export const PHONE_IDLE_SECONDS = 60;
 
-/** The writes that wait for a turn behind other work (issues 458, 914, 917, and 920), so they ask right before they change anything whether the phone that asked is still there. */
-const ASKS_AGAIN = ["addRepositoryFolder", "removeRepository", "pickArena", "setBotEnabled", "applyDone", "discardFiles"] as const satisfies readonly PhoneEngineMethod[];
-export type AsksAgain = typeof ASKS_AGAIN[number];
-export const asksAgain = (method: PhoneMethod): method is AsksAgain => (ASKS_AGAIN as readonly string[]).includes(method);
-
 /**
  * The main process's handler for each phone method, called with the request's params, already checked
- * (src/shared/phone/methods.ts). One of `ASKS_AGAIN` is given `whyGone` too: why the phone may not go on, because it was
- * removed, its connection was replaced or closed, or the bridge stopped, or null while it may.
+ * (src/shared/phone/methods.ts). One marked `asksAgain: true` in `PHONE_METHODS` is given `whyGone` too: why the phone
+ * may not go on, because it was removed, its connection was replaced or closed, or the bridge stopped, or else because
+ * the entry's permission is now off (`PERMISSION_REFUSED`), or null while it may.
  */
 export type PhoneHandlers = {
 	[Method in PhoneEngineMethod]: (params: PhoneParams<Method>, ...more: Method extends AsksAgain ? [whyGone: () => string | null] : []) => Promise<Awaited<ReturnType<Engine[Method]>>>;
@@ -865,13 +861,22 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		changed();
 	}
 
+	/** Why a method's `permission` refuses the request now, or null when it is allowed or needs none. */
+	const permissionRefusal = (entry: (typeof PHONE_METHODS)[PhoneMethod]): string | null =>
+		"permission" in entry && !pairing.permissions()[entry.permission] ? PERMISSION_REFUSED[entry.permission] : null;
+
+	/** Why a waiting write may not go on right before it changes anything: the phone is gone first, then its entry's permission. */
+	const whyGone = (socket: Socket, method: AsksAgain): string | null =>
+		stopped || !stillConnected(socket) ? NOT_CONNECTED_AGAIN : permissionRefusal(PHONE_METHODS[method]);
+
 	/** A request the bridge may answer, with its params taken, or why it may not. */
 	function admitted(request: PhoneRequest): { method: Exclude<PhoneMethod, "hello">; params: unknown } | { error: string } {
 		const method = request.method;
 		if (!isPhoneMethod(method) || method === "hello") return { error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` };
 		const entry = PHONE_METHODS[method];
 		// Asked at each request, so turning it off stops a phone that is connected (issue 817).
-		if ("permission" in entry && !pairing.permissions()[entry.permission]) return { error: PERMISSION_REFUSED[entry.permission] };
+		const refused = permissionRefusal(entry);
+		if (refused !== null) return { error: refused };
 		const params = entry.params(request.params);
 		if (!params.ok) return { error: refusal(params, method) };
 		// No write needs a check of its own here: a request is read only from a frame the paired socket's channel
@@ -900,7 +905,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (entry.kind === "socket") return answerSocket(socket, method as AtOnce, params, reply, request.id);
 		// A request queued behind a removal reaches no handler, read or write (issue 813).
 		if (!stillConnected(socket)) return reply({ id: request.id, error: NOT_CONNECTED_AGAIN });
-		if (asksAgain(method)) return settle(reply, request.id, () => (handlers[method] as (params: unknown, whyGone: () => string | null) => Promise<unknown>)(params, () => !stopped && stillConnected(socket) ? null : NOT_CONNECTED_AGAIN));
+		if (methodAsksAgain(method)) return settle(reply, request.id, () => (handlers[method] as (params: unknown, whyGone: () => string | null) => Promise<unknown>)(params, () => whyGone(socket, method)));
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: READS_BUSY });

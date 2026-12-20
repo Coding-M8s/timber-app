@@ -120,8 +120,7 @@ export const noSyncSources = {
 	textSearch: { search: async (request: unknown) => otherReads.searchWorktreeText(request as never) },
 	commitHistory: { read: otherReads.readCommitHistory, files: otherReads.readCommitFiles, fileDiff: otherReads.readCommitFileDiff },
 	done: { preview: otherReads.previewDone, apply: otherReads.applyDone },
-	// Issue 458: phones may not, the window has no unsaved text, and nothing is told.
-	mayRemove: () => false,
+	// Issue 458: the window has no unsaved text, and nothing is told.
 	unsavedWorktrees: (): readonly string[] => [],
 	changed: (_repository: string): void => undefined,
 	runSyncAction: otherReads.runSyncAction,
@@ -158,8 +157,7 @@ export const noSyncSources = {
 	reorderWorktrees: async (_repository: string, _order: string[]) => ({ outcome: "failed" as const, message: "not used" }),
 	placeRepository: async (_path: string, _group: string | null, _order?: string[]) => ({ outcome: "failed" as const, message: "not used" }),
 	moveRepositoryGroup: async (_id: string, _parent: string | null, _before: string | null) => ({ outcome: "failed" as const, message: "not used" }),
-	// Issue 914: phones may not, and nothing else is used.
-	mayChangeRepositories: () => false,
+	// Issue 914: the window has no unsaved text.
 	unsavedOnDesktop: () => 0,
 	listHostFolders: otherReads.listHostFolders,
 	addRepositoryFolder: otherReads.addRepositoryFolder,

@@ -122,8 +122,6 @@ describe("the phone's handlers", () => {
 			listHostFolders: async () => ({ outcome: "failed", message: "not used" }),
 			listSleepingAgents: async () => (arenasAsked.push(["sleeping", null]), ["w1"]),
 		},
-		mayChangeRepositories: () => false,
-		mayRemove: () => true,
 		unsavedWorktrees: () => [],
 		changed: () => undefined,
 		unsavedOnDesktop: () => 0,
