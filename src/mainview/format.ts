@@ -2,14 +2,14 @@ import type { GitOperation } from "../shared/commit-staged";
 import { describeCommandLine } from "../shared/command-line";
 import { finishArguments } from "../shared/conflicts";
 import type { CapturedOutput, Repository, SyncState, TimberStatus, Worktree, WorktreeConflicts } from "../shared/model";
-import type { PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
+import type { PullRequest, PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
 import { MAX_GROUP_DEPTH } from "../shared/repository-groups";
 import { TIMBER_LS_COMMAND } from "../shared/timber-ls";
 import { notFromTimber } from "../shared/worktree-origin";
 import { TIMBER_OVERRIDE_VARIABLE } from "../shared/timber-version";
 import { SAVED_BASE_UNKNOWN, describeBaseCounts, describeInvalidBase } from "./base-format";
 import { NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE } from "./adopt-format";
-import { describePullRequestMarkers } from "./pull-request-format";
+import { conflictingPullRequest, describePullRequestConflict, describePullRequestMarkers } from "./pull-request-format";
 import type { GroupNameProblem, ListNotice, RemovalStatus } from "./store/state";
 import { describeNewReview } from "../shared/review-rounds";
 
@@ -315,7 +315,7 @@ export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestE
 	if (notFromTimber(worktree)) markers.push(stateMarker("not-from-timber", NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE));
 	markers.push(...removalMarkers(removal));
 	// Files in conflict (issue 839), after the removal and before every other flag, as nothing goes on until they are resolved.
-	markers.push(...conflictMarkers(worktree.conflicts));
+	markers.push(...conflictMarkers(worktree.conflicts, conflictingPullRequest(pullRequest), pullRequestHost));
 	// How far the worktree is from its saved base, in words, after anything about its removal.
 	const fromBase = describeBaseCounts(worktree.base, worktree.baseCounts, remotes);
 	if (fromBase !== null) markers.push(stateMarker("base-counts", fromBase.flag, fromBase.sentence));
@@ -355,9 +355,16 @@ function describeConflicts({ files, operation }: WorktreeConflicts): string {
 	return `A ${operation} stopped on conflicts in ${counted(files, "file")}. ${resolve}, then go on with ${finishCommand(operation, "continue")}, or undo the ${operation} with ${finishCommand(operation, "abort")}.`;
 }
 
-/** The red "merge conflicts" flag while a file is in conflict, or nothing. */
-function conflictMarkers(conflicts: WorktreeConflicts | undefined): RowMarker[] {
-	return conflicts === undefined || conflicts.files === 0 ? [] : [stateMarker("merge-conflicts", "merge conflicts", describeConflicts(conflicts))];
+/**
+ * The red "merge conflicts" flag while a file is in conflict, or while the
+ * host says the pull request conflicts with its base (issue 1027), or
+ * nothing. It shows once when both do, saying the worktree's first, as that
+ * is what to do next.
+ */
+function conflictMarkers(conflicts: WorktreeConflicts | undefined, pull: PullRequest | null, host: PullRequestHost | undefined): RowMarker[] {
+	const local = conflicts === undefined || conflicts.files === 0 ? null : describeConflicts(conflicts);
+	const sentences = [local, pull === null ? null : describePullRequestConflict(pull, host, local !== null)].filter(sentence => sentence !== null);
+	return sentences.length === 0 ? [] : [stateMarker("merge-conflicts", "merge conflicts", sentences.join(" "))];
 }
 
 /** The markers for the worktree's own state: a detached HEAD, its folder, a lock, a stale record, and a saved base it cannot use. */

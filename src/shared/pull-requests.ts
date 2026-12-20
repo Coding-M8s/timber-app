@@ -36,6 +36,12 @@ export type CheckRunStatus = "passing" | "failing" | "pending" | "skipped";
  * approved or asked for changes, and `none` means there are no reviewers.
  */
 export type ReviewDecision = "approved" | "changes-requested" | "review-required" | "none";
+/**
+ * Whether an open or draft pull request merges into its base branch without
+ * conflicts, as the host says: `unknown` while it cannot say yet, as GitHub
+ * does for a while after a push to either branch.
+ */
+export type PullRequestMergeable = "mergeable" | "conflicting" | "unknown";
 /** A person, a team (which can only be requested), or a bot such as Copilot. */
 export type ReviewerKind = "user" | "team" | "bot";
 /**
@@ -111,6 +117,13 @@ export interface PullRequest {
 	 * to delete the branch's review (issue 688).
 	 */
 	viewerIsAuthor: boolean | null;
+	/**
+	 * Whether it merges into `baseBranch` without conflicts, from the first
+	 * Timber after 0.5.4 (Coding-M8s/timber#336). Absent when it is not said:
+	 * from an older Timber, for a merged or closed pull request, and for any
+	 * value this app does not know, so an absent one is never read as either.
+	 */
+	mergeable?: PullRequestMergeable;
 }
 
 /** What Timber found for one worktree, named by its Git-registered path, as in `timber ls --json`. */
@@ -138,6 +151,7 @@ const REVIEWER_KINDS: readonly ReviewerKind[] = ["user", "team", "bot"];
 const REVIEWER_STATES: readonly ReviewerState[] = ["requested", "approved", "changes-requested", "commented", "dismissed"];
 const REASONS: readonly PullRequestFailureReason[] = ["offline", "sign-in-needed", "not-github", "failed"];
 const HOSTS: readonly PullRequestHost[] = ["github", "bitbucket"];
+const MERGEABLES: readonly PullRequestMergeable[] = ["mergeable", "conflicting", "unknown"];
 
 /** How much of a diagnostic is passed on. */
 const DIAGNOSTIC_LIMIT = 300;
@@ -202,6 +216,9 @@ function readReviewers(value: unknown): Reviewer[] | null {
 /** Whether the signed-in login opened it. Absent from a Timber before 0.5.0. Anything but a boolean is not known, never a yes. */
 const readViewerIsAuthor = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
 
+/** Whether it conflicts with its base, as a field to spread: none when Timber did not say, or said null or something unknown, which never makes the entry unreadable. */
+const readMergeable = (value: unknown): Pick<PullRequest, "mergeable"> => oneOf(MERGEABLES, value) ? { mergeable: value } : {};
+
 /** Null when the value is not one pull request. Fields this app does not use are ignored. */
 function readPullRequest(value: unknown): PullRequest | null {
 	if (!isFields(value)) return null;
@@ -213,7 +230,7 @@ function readPullRequest(value: unknown): PullRequest | null {
 	const checks = readChecks(value.checks);
 	const reviewers = readReviewers(value.reviewers);
 	if (checks === null || reviewers === null) return null;
-	return { number, url, title: displayText(title.trim()), state, baseBranch: displayText(baseBranch), checks, review, reviewers, reviewersComplete, description: descriptionText(description), viewerIsAuthor: readViewerIsAuthor(value.viewerIsAuthor) };
+	return { number, url, title: displayText(title.trim()), state, baseBranch: displayText(baseBranch), checks, review, reviewers, reviewersComplete, description: descriptionText(description), viewerIsAuthor: readViewerIsAuthor(value.viewerIsAuthor), ...readMergeable(value.mergeable) };
 }
 
 /** Null when the value is not one entry, or its fields do not agree with its outcome. */

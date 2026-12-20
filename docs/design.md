@@ -1291,9 +1291,23 @@ change them here first when they change.
   Resolve them in Changes." It goes on the next read of the repository once
   no file is in conflict: when every file is marked resolved, though the
   rebase may still wait to go on, or once it is aborted. A file fixed in an
-  editor but not marked resolved is still in conflict. A pull request that
-  conflicts with its base is not marked yet: Timber does not report it
-  (Coding-M8s/timber#334, then issue 1027).
+  editor but not marked resolved is still in conflict.
+- The same red "merge conflicts" flag shows, in the same place, when GitHub
+  or Bitbucket says an open or draft pull request conflicts with its base
+  (issue 1027), as `timber __app-pr` reports from the first Timber after
+  0.5.4. Its tooltip names the host and the pull request's own base, which
+  may not be the worktree's saved base, and says what to do next: "GitHub
+  says pull request #42 conflicts with main. Rebase this branch onto main,
+  then force-push it, which Push here never does." When the worktree's own
+  files are in conflict too, the flag shows once, and its tooltip says the
+  worktree's sentence first, as that is the next step, then only the fact:
+  "Bitbucket also says pull request #42 conflicts with main." An older
+  Timber, a merged or closed pull request, and a host that cannot say yet
+  (GitHub says unknown for a while after a push to either branch) show
+  nothing. The flag follows the last read of the pull requests, so it goes
+  after the next fetch once the host has worked it out again. The phone's
+  Workspace rows show it, as they come from the same helpers; the workspace
+  header and the pull request's own line keep to the pull request's words.
 - Pull requests that could not be read get a quiet grey word beside the
   repository's name, once, as one lookup answers for all its branches:
   "PRs offline", "PRs need sign-in" ("PRs need Bitbucket sign-in" for a

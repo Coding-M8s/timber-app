@@ -105,6 +105,8 @@ export const samplePullRequests: Readonly<Record<string, PullRequest>> = {
 		url: "https://bitbucket.org/example/billing/pull-requests/8",
 		viewerIsAuthor: true,
 		state: "draft",
+		// Bitbucket says it conflicts with main, as the first Timber after 0.5.4 reports (issue 1027).
+		mergeable: "conflicting",
 		summary: "pending",
 		reviewers: [bitbucketReviewer("Erin Example", "requested", "erin-example")],
 		reviewersComplete: false,

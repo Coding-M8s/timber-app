@@ -83,6 +83,29 @@ export function describePullRequestMarkers(entry: PullRequestEntry | null, host?
 	return markers;
 }
 
+/**
+ * The open or draft pull request that its host says conflicts with its base
+ * (issue 1027), or null: none was found, it is merged or closed, or the host
+ * did not say, said it merges, or could not say yet.
+ */
+export function conflictingPullRequest(entry: PullRequestEntry | null): PullRequest | null {
+	if (entry?.outcome !== "found") return null;
+	const pull = entry.pullRequest;
+	return (pull.state === "open" || pull.state === "draft") && pull.mergeable === "conflicting" ? pull : null;
+}
+
+/**
+ * What to say about a pull request that conflicts with its base, naming the
+ * host and the pull request's own base, which may not be the worktree's saved
+ * one. A published branch takes a force push after a rebase, which Push here
+ * never does, so the next step says so. With `also`, the worktree's own files
+ * in conflict were said first, and come first, so only the fact is added.
+ */
+export function describePullRequestConflict(pull: PullRequest, host: PullRequestHost | undefined, also = false): string {
+	const said = `${pullRequestHostName(host)}${also ? " also" : ""} says pull request #${pull.number} conflicts with ${pull.baseBranch}.`;
+	return also ? said : `${said} Rebase this branch onto ${pull.baseBranch}, then force-push it, which Push here never does.`;
+}
+
 /** What "Open pull request" does, for its tooltip. */
 export function describeOpenPullRequest(pull: PullRequest, host?: PullRequestHost): string {
 	return `Open pull request #${pull.number} on ${pullRequestHostName(host)} in the browser`;
