@@ -209,7 +209,8 @@ export function dialogFor(dialog: DialogRequest, repositories: readonly Reposito
  */
 export function Dialogs() {
 	const state = useAppState();
-	const { dialog } = state;
+	// A New worktree dialog put aside for a login (issue 348) stays drawn, closed, in the same place, so nothing typed in it is lost.
+	const dialog = state.dialog ?? state.signInWait?.dialog ?? null;
 	if (!dialog) return null;
 	// Settings opens without a usable Timber too, from the notice, so another Timber can be chosen there.
 	if (!timberReady(state) && dialog.kind !== "settings") return null;

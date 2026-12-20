@@ -1,22 +1,26 @@
-/* A saved agent's status line: how it reports, and its status hook's buttons. */
-.agent-status {
+/* A saved agent's status line: how it reports, and its status hook's buttons. Its Sign-in line with Sign in (issue 348) is laid out the same. */
+.agent-status,
+.agent-sign-in-row {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
 }
 
-.agent-status p {
+.agent-status p,
+.agent-sign-in-row p {
 	margin: 0;
 }
 
-.agent-status-inline {
+.agent-status-inline,
+.agent-sign-in-inline {
 	flex-direction: row;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 4px 10px;
 }
 
-.agent-status-inline .field-hint {
+.agent-status-inline .field-hint,
+.agent-sign-in-inline .field-hint {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }

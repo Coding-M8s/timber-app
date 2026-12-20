@@ -6,7 +6,7 @@ import { type RepositoryAgentChange, type RepositoryAgents, pickOf } from "../sh
 import { resumableAgent } from "../shared/agent-resume";
 import { agentWordsOf, startsWithEnv } from "../shared/env-command";
 import { type AgentLocation, describeAgentLookup, lookupOf } from "../shared/agent-lookup";
-import { type AgentSignIn, SIGN_IN_MILLISECONDS, type SignInState, signInOf } from "../shared/agent-sign-in";
+import { type AgentSignIn, SIGN_IN_MILLISECONDS, type SignInState, signInOf, signInOffer } from "../shared/agent-sign-in";
 import { generateOf } from "../shared/generate-text";
 import { describeCommandLine } from "../shared/command-line";
 import { cleanSessionName } from "../shared/terminal";
@@ -359,10 +359,11 @@ export function agentLookupLine(setting: AgentSetting, saved: readonly AgentSett
 	return { text: describeAgentLookup(command.ok ? command.executable : setting.command, lookup), missing: lookup.state !== "found" };
 }
 
-/** What a row of the Agents section says about its agent's sign-in, and whether it is signed out. */
+/** What a row of the Agents section says about its agent's sign-in, whether it is signed out, and the login Sign in offers (issue 348), or null. */
 export interface AgentSignInLine {
 	text: string;
 	signedOut: boolean;
+	login: string | null;
 }
 
 /**
@@ -375,7 +376,7 @@ export function agentSignInLine(setting: AgentSetting, saved: readonly AgentSett
 	if (lookupOf(locations, setting)?.state !== "found") return null;
 	const answer = signInOf(signIns, setting);
 	if (answer === null) return null;
-	return { text: describeSignIn(setting, answer), signedOut: answer.signIn.state === "signed-out" };
+	return { text: describeSignIn(setting, answer), signedOut: answer.signIn.state === "signed-out", login: signInOffer(answer) };
 }
 
 function describeSignIn(setting: AgentSetting, { agent, shown, signIn }: AgentSignIn): string {

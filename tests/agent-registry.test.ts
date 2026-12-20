@@ -202,7 +202,7 @@ describe("the agent registry", () => {
 		expect(agentById("pi").status).toEqual({ source: "osc-7501", app: "pi", reports: ["working", "done"] });
 		expect(agentById("amp").status).toEqual({ source: "osc-7501", app: "amp", reports: ["working", "blocked", "done"], silentUntilInput: true });
 		for (const agent of AGENTS) if (agent.id !== "amp") expect("silentUntilInput" in agent.status).toBe(false);
-		expect(agentById("amp").signIn).toEqual({ status: null, login: ["login"] });
+		expect(agentById("amp").signIn).toEqual({ status: null, login: null });
 	});
 
 	test("Antigravity CLI is its own row, apart from Gemini CLI: its mark in one color, a sign-in check, an arena tool, and nothing else known yet", () => {
@@ -214,7 +214,7 @@ describe("the agent registry", () => {
 		expect(antigravity.mark.source).toMatch(/taken on 2026-12-10\.$/);
 		expect(antigravity.signIn).toEqual({
 			status: { arguments: ["login", "--status"], answer: "antigravity-text", keysNotCounted: [], checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" },
-			login: null,
+			login: { arguments: ["login"], checked: "Antigravity CLI 1.6.1 on Linux on 2026-12-20" },
 		});
 		expect(antigravity.usage).toEqual({ source: "client", arguments: ["usage", "--json"], protocol: "agy-usage", checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" });
 		expect([antigravity.resume, antigravity.generate, antigravity.answer]).toEqual([null, null, null]);

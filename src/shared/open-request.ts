@@ -9,6 +9,8 @@
  * started. Nothing here starts, reads, or waits for anything.
  */
 import { type AgentSetting, findAgent } from "./agent";
+import { type AgentDefinition, executableName } from "./agent-registry";
+import { loginCommandLine } from "./agent-sign-in";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "./arenas";
 import { describeCommandLine } from "./command-line";
 import type { TimberStatus } from "./model";
@@ -127,7 +129,54 @@ export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput |
 	const typed = typedCommandChopOf(request, reviewed.chop, editor);
 	if (!typed.ok) return typed;
 	if (!workflowRequestReadable(request)) return failed("The request for a workflow's agent cannot be read. Nothing was started.");
+	const signIn = requestedSignInOf(request, typed.chop, editor);
+	if (!signIn.ok) return signIn;
 	return workflowPromptChopOf(request, typed.chop);
+}
+
+/** The saved agent a request signs in to and the login the person saw (issue 348). */
+export interface RequestedSignIn {
+	agent: string;
+	shown: string;
+}
+
+const SIGN_IN_UNREADABLE = "The request to sign in cannot be read. Nothing was started.";
+
+/**
+ * The agent a request asks to sign in to, and the login it showed, or null
+ * when it asks for none. Only the two texts are read, and only alone: no
+ * agent, multiplexer, Timber command, arena attempt, workflow, editor,
+ * chop, review, typed command, earlier conversation, name, or saved session
+ * goes with it. What runs comes from Settings and the registry, never from
+ * the request.
+ */
+export function requestedSignInOf(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): { ok: true; signIn: RequestedSignIn | null } | OpenRefusal {
+	const asked: unknown = request.signIn;
+	if (asked === undefined) return { ok: true, signIn: null };
+	const { agent, shown } = (typeof asked === "object" && asked !== null ? asked : {}) as { agent?: unknown; shown?: unknown };
+	if (typeof agent !== "string" || agent === "" || typeof shown !== "string" || shown === "") return failed(SIGN_IN_UNREADABLE);
+	const alone = chop === undefined && editor === undefined && request.agent === undefined && request.multiplexer === undefined && !startsOther(request) && request.command === undefined
+		&& request.review === undefined && request.resume === undefined && request.restore === undefined && request.name === undefined;
+	if (!alone) return failed("Sign in runs the agent's login in a session of its own, not with an agent, a multiplexer, setup, a workflow, an arena attempt, an editor, a chop, or an earlier session. Nothing was started.");
+	return { ok: true, signIn: { agent, shown } };
+}
+
+/**
+ * The login a saved row signs in with, from the registry only, as Sign in
+ * starts it: the executable found for the row, which must be named as the
+ * agent's own, and the registry's arguments. `row` is what the engine found
+ * for the row, or null when its command cannot be read, its executable was
+ * not found, or its agent is not known. Nothing starts when the login
+ * differs from the one the person saw.
+ */
+export function signInLaunchOf(name: string, row: { executable: string; agent: AgentDefinition; own: boolean } | null, shown: string): { ok: true; executable: string; arguments: string[] } | OpenRefusal {
+	const notConfigured = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "not-configured", message: `${message} Nothing was started.` } });
+	if (row === null) return notConfigured(`${name} in Settings, Agents is not an agent the app can sign in to, or its executable was not found.`);
+	const { login } = row.agent.signIn;
+	if (login === null) return notConfigured(`The app knows no login command of ${row.agent.name}.`);
+	if (!row.own) return notConfigured(`The app does not run ${executableName(row.executable)} to sign in, as it is not named ${row.agent.executables.join(" or ")}.`);
+	if (loginCommandLine(row.executable, login) !== shown) return notConfigured(`The login of ${name} changed after it was shown.`);
+	return { ok: true, executable: row.executable, arguments: [...login.arguments] };
 }
 
 /**

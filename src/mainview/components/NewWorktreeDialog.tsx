@@ -11,7 +11,9 @@ import { ModeSwitch, type PickedBy } from "./worktree-modes/ModeSwitch";
 import { useArenaMode } from "./worktree-modes/arena";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import { type AgentPick, type AgentPlan, type WorkflowDecision, agentOptionLabel, agentPickHint, followUps, offersWorkflowPrompt, startingAgent, workflowAgentHint } from "./worktree-modes/agent-choice";
+import { type AgentPick, type AgentPlan, type WorkflowDecision, agentOptionLabel, agentPickHint, followUps, offersWorkflowPrompt, signInChoice, startingAgent, workflowAgentHint } from "./worktree-modes/agent-choice";
+import { primaryPlace } from "../sign-in-format";
+import { SignInDialog } from "./SignInDialog";
 import { WORKFLOW_AGENT_OPTION, createWorktreeDialogController, pickOfOption } from "./worktree-modes/dialog-controller";
 import { useExistingBranchMode } from "./worktree-modes/existing-branch";
 import type { WorktreeDialogMode } from "./worktree-modes/mode";
@@ -34,6 +36,8 @@ interface AgentFieldProps {
 	onPick: (pick: AgentPick) => void;
 	/** Edit the workflow's prompt sent to an agent picked in its place. No Prompt field when left out. */
 	onPrompt?: ((text: string) => void) | undefined;
+	/** Open the Sign in dialog for the chosen agent when it says it is signed out (issue 348). No Sign in when left out. */
+	onSignIn?: ((asked: { agent: string; login: string }) => void) | undefined;
 }
 
 /**
@@ -44,8 +48,9 @@ interface AgentFieldProps {
  * None for a workflow that turns the agent off. Any other can still be
  * picked in its place (issue 769), and the hint says which starts.
  */
-export function AgentField({ agents, multiplexers = [], locations, signIns, plan, repositoryAgent, onPick, onPrompt }: AgentFieldProps) {
+export function AgentField({ agents, multiplexers = [], locations, signIns, plan, repositoryAgent, onPick, onPrompt, onSignIn }: AgentFieldProps) {
 	const { value, decided } = agentFieldValue(plan);
+	const signIn = onSignIn ? signInChoice(plan, locations, signIns) : null;
 	return (
 		<>
 			<label className="field">
@@ -58,6 +63,11 @@ export function AgentField({ agents, multiplexers = [], locations, signIns, plan
 				</select>
 				<span className="field-hint">{plan.source === "pick" ? agentPickHint(agents, locations, plan, repositoryAgent, signIns) : workflowAgentHint(plan, locations, signIns)}</span>
 			</label>
+			{signIn !== null && (
+				<div className="agent-field-sign-in">
+					<button type="button" className="button quiet" aria-label={`Sign in to ${signIn.agent}`} onClick={() => onSignIn!(signIn)}>Sign in…</button>
+				</div>
+			)}
 			{onPrompt && offersWorkflowPrompt(plan) && <WorkflowPromptField plan={plan} onPrompt={onPrompt} />}
 		</>
 	);
@@ -113,6 +123,10 @@ interface WorktreeDialogFrameProps {
 	onPickAgent: (pick: AgentPick, workflow: string | null) => void;
 	/** Edit the prompt sent to an agent picked in place of the workflow's (see `WorktreeDialogController.editPrompt`). */
 	onEditPrompt?: (text: string, workflow: string) => void;
+	/** Open the Sign in dialog for the chosen agent (issue 348). No Sign in when left out. */
+	onSignIn?: (asked: { agent: string; login: string }) => void;
+	/** Put aside while a login it started runs (`AppState.signInWait`): closed, with everything in it kept. */
+	parked?: boolean;
 	/** Run the mode on screen. */
 	onSubmit: (mode: WorktreeDialogMode) => void;
 	onClose: () => void;
@@ -161,10 +175,11 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 			canSubmit={mode.canSubmit}
 			onSubmit={() => onSubmit(mode)}
 			onClose={onClose}
+			parked={props.parked === true}
 		>
 			{/* Keyed by mode, so a switch mounts the new mode's fields afresh, with none of the last mode's field state. */}
 			<Fragment key={mode.label}>{mode.fields}</Fragment>
-			{!mode.ownFollowUps && <AgentField agents={agents} multiplexers={props.multiplexers ?? []} locations={agentLocations} signIns={agentSignIns} plan={plan} repositoryAgent={props.repositoryAgent} onPick={pick => onPickAgent(pick, mode.workflow)} onPrompt={props.onEditPrompt && mode.workflow !== null ? text => props.onEditPrompt!(text, mode.workflow!) : undefined} />}
+			{!mode.ownFollowUps && <AgentField agents={agents} multiplexers={props.multiplexers ?? []} locations={agentLocations} signIns={agentSignIns} plan={plan} repositoryAgent={props.repositoryAgent} onPick={pick => onPickAgent(pick, mode.workflow)} onPrompt={props.onEditPrompt && mode.workflow !== null ? text => props.onEditPrompt!(text, mode.workflow!) : undefined} onSignIn={props.onSignIn} />}
 		</OperationDialog>
 	);
 }
@@ -244,7 +259,23 @@ export function NewWorktreeDialog({ repository, initialMode = "new", selector = 
 	];
 	const app = useAppState();
 	const { preferences: { agents, multiplexers }, agentLocations, agentSignIns } = app;
+	// The agent whose Sign in dialog shows over this one, and the login it shows (issue 348).
+	const [signingIn, setSigningIn] = useState<{ agent: string; login: string } | null>(null);
+	const place = primaryPlace(repository);
 	return (
+		<>
+		{signingIn !== null && place !== null && (
+			<SignInDialog
+				agent={signingIn.agent}
+				login={signingIn.login}
+				place={place}
+				onClose={() => setSigningIn(null)}
+				onRun={() => {
+					setSigningIn(null);
+					void store.signInAgent({ agent: signingIn.agent, shown: signingIn.login, repository: place.repository, worktree: place.worktree }, "new-worktree");
+				}}
+			/>
+		)}
 		<WorktreeDialogFrame
 			repository={repository}
 			modes={modes}
@@ -260,8 +291,11 @@ export function NewWorktreeDialog({ repository, initialMode = "new", selector = 
 			onSelect={controller.select}
 			onPickAgent={controller.pickAgent}
 			onEditPrompt={controller.editPrompt}
+			{...(place === null ? {} : { onSignIn: setSigningIn })}
+			parked={app.dialog === null && app.signInWait !== null}
 			onSubmit={mode => void controller.submit(mode)}
 			onClose={() => store.closeDialog()}
 		/>
+		</>
 	);
 }

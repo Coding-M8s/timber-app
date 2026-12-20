@@ -19,6 +19,11 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 
 		const request = (worktree: string, repository = scene().primary): OpenTerminalRequest => ({ repository, worktree, cols: 80, rows: 24 });
 		const ids = async () => (await engine().listTerminals()).map(session => session.id);
+		/** Close a session, and wait until it is gone: the main process hangs up and kills later; the mock forgets at once. */
+		const closeAndWait = async (id: string) => {
+			await engine().closeTerminal(id);
+			expect(await until(async () => !(await ids()).includes(id))).toBe(true);
+		};
 
 		test("a shell opens in the worktree, is listed and read, takes a new name, and is gone once closed", async () => {
 			const opened = await engine().openTerminal(request(scene().linked));
@@ -50,8 +55,7 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			const opened = await engine().openTerminal({ ...request(scene().linked), command: "  echo contract  " });
 			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
 			expect(sessionPart(opened.session)).toEqual({ kind: "terminal", repository: scene().primary, path: scene().linked, name: "echo contract", state: "running" });
-			await engine().closeTerminal(opened.session.id);
-			expect(await until(async () => !(await ids()).includes(opened.session.id))).toBe(true);
+			await closeAndWait(opened.session.id);
 			const before = await ids();
 			for (const command of ["echo one\necho two", "   ", "echo\tx"]) {
 				expect(await engine().openTerminal({ ...request(scene().linked), command })).toMatchObject({ outcome: "failed" });
@@ -61,7 +65,27 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 		});
 
 		test("the session starts are the found agents with their registry agent, and every saved multiplexer, by name (issue 950)", async () => {
-			expect(await readOnly(() => engine().listSessionStarts())).toEqual({ agents: [{ name: "Plain", program: null }], multiplexers: ["tmux"] });
+			expect(await readOnly(() => engine().listSessionStarts())).toEqual({ agents: [{ name: "Plain", program: null }, { name: "Codex", program: "codex" }], multiplexers: ["tmux"] });
+		});
+
+		test("Sign in runs only the saved row's executable and the registry's login, as shown, in a session of its own (issue 348)", async () => {
+			const opened = await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Codex", shown: "codex login" } });
+			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
+			expect(sessionPart(opened.session)).toEqual({ kind: "sign-in", repository: scene().primary, path: scene().linked, name: "Sign in to Codex", state: "running" });
+			// The row's own words (`--full-auto`) never run, and nothing is added: no conversation, no resume.
+			expect(opened.session.command).toMatch(/\/codex login$/);
+			expect(opened.session.program).toBeUndefined();
+			await closeAndWait(opened.session.id);
+		});
+
+		test("Sign in starts nothing for a login that changed after it was shown, an agent the app cannot sign in to, or a request with more in it (issue 348)", async () => {
+			const before = await ids();
+			expect(await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Codex", shown: "codex login --other" } })).toMatchObject({ outcome: "not-configured" });
+			expect(await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Plain", shown: "/bin/sh" } })).toMatchObject({ outcome: "not-configured" });
+			expect(await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Nobody", shown: "codex login" } })).toMatchObject({ outcome: "not-configured" });
+			expect(await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Codex", shown: "codex login" }, agent: "Codex" })).toMatchObject({ outcome: "failed" });
+			expect(await engine().openTerminal({ ...request(scene().linked), signIn: { agent: "Codex", shown: "" } })).toMatchObject({ outcome: "failed" });
+			expect(await ids()).toEqual(before);
 		});
 
 		test("a workflow's own Claude Code with a prompt starts in a new conversation, its id first and shown in the command (issue 1043)", async () => {
@@ -70,8 +94,7 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect(opened.session).toMatchObject({ kind: "agent", name: "implement", program: "claude" });
 			// The mock's pretend PATH and the scene's own folder find it in different places.
 			expect(opened.session.command).toMatch(/\/claude --session-id [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} 'fix it'$/);
-			await engine().closeTerminal(opened.session.id);
-			expect(await until(async () => !(await ids()).includes(opened.session.id))).toBe(true);
+			await closeAndWait(opened.session.id);
 		});
 
 		test("reading or renaming a session that does not exist answers null", async () => {

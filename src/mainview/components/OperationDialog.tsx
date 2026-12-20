@@ -76,6 +76,12 @@ interface OperationDialogProps {
 	 * saying when. Not part of the command: never joined to it as one line.
 	 */
 	followUps?: readonly { note: string; command: string }[];
+	/**
+	 * Closed for now with everything in it kept, as the New worktree dialog
+	 * is while a login its Sign in started runs (issue 348), and shown again
+	 * as a modal once false.
+	 */
+	parked?: boolean;
 	/** The fields. They are disabled as a group while the command runs. */
 	children: ReactNode;
 }
@@ -183,6 +189,7 @@ export function OperationDialog(props: OperationDialogProps) {
 	const { running, failure } = submission;
 	const closable = !running;
 	const { dialog, cancel, fields, retry } = useOperationDialogFocus(destructive, running, failure);
+	useParked(dialog, fields, props.parked === true, destructive);
 	useFocusFieldsOn(props.focusFields, fields);
 	const titleId = useId();
 	const reserve = reservedLabels([submitLabel, RUNNING_LABEL, ...reserveLabels]);
@@ -242,6 +249,23 @@ export function OperationDialog(props: OperationDialogProps) {
  * to what opened it when it closes, and to the field to correct after a run
  * that failed. Returns the refs the dialog hangs on its elements.
  */
+/** Close the dialog while it is parked, and open it again as a modal once it is not. Nothing in it is lost: it stays in the page. */
+function useParked(dialog: RefObject<HTMLDialogElement | null>, fields: RefObject<HTMLFieldSetElement | null>, parked: boolean, destructive: boolean): void {
+	// Only a dialog that was parked opens again here: opening it the first time is `useOperationDialogFocus`'s.
+	const wasParked = useRef(false);
+	useEffect(() => {
+		const element = dialog.current;
+		if (!element) return;
+		if (parked) {
+			wasParked.current = true;
+			element.close();
+		} else if (wasParked.current) {
+			wasParked.current = false;
+			openModal(element, fields.current as { elements: Iterable<Focusable> } | null, destructive);
+		}
+	}, [parked]);
+}
+
 function useOperationDialogFocus(destructive: boolean, running: boolean, failure: SubmissionState["failure"]) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const cancel = useRef<HTMLButtonElement>(null);

@@ -11187,6 +11187,9 @@ after a restart, with letters for its mark. Each row has:
    keeps its login there), and with settings it cannot read, and add it
    to the table under [signed in or not](#signed-in-or-not). A new kind of
    answer needs a reader in `src/shared/agent-sign-in.ts`.
+   Give it a `signIn.login` only after running the installed version's
+   login `--help`, and add it to the table under
+   [signing in](#signing-in).
 7. Add it to the tests in `tests/agent-registry.test.ts`, which check that
    ids and executables are unique.
 
@@ -11267,6 +11270,68 @@ person as signed out, as an Antigravity CLI session started there would be.
   may then show a dialog of its own, which the app cannot keep from showing.
   Antigravity CLI reads the system keyring on Linux too, so a locked keyring
   may show its own unlock dialog.
+
+### Signing in
+
+Sign in (issue 348) runs an agent's own login in a session the person sees,
+so its own questions and browser flow work. The app holds no login and
+stores no token, key, or anything the login prints: what it prints is in
+that session's terminal only, as any session's is. API keys are out of
+scope.
+
+| Agent | Login | Checked |
+| --- | --- | --- |
+| Claude Code | `claude auth login` | 2.1.353 |
+| Codex CLI | `codex login` | 0.179.0 |
+| Cursor CLI | `cursor-agent login` | 2026.12.15-99da7c2 |
+| Antigravity CLI | `agy login` | 1.6.1 |
+| Grok Build | `grok login` | 1.0.92 |
+| OpenCode | `opencode auth login` | 2.4.1 |
+
+Each was checked with its `--help` on Linux on 2026-12-20 and is
+`signIn.login` in the registry. Gemini CLI has none: Antigravity CLI takes
+its place. GitHub Copilot CLI signs in inside its own prompt, but it was not
+installed where this was checked. Amp's docs give `amp login`, but it was
+not run. Qwen Code and Pi were not checked. All of these
+have `signIn.login` null, so they get no Sign in.
+
+- **Who gets it.** A saved row, found, whose agent has a login and whose
+  executable is named as the agent's own, while it is signed out or not
+  known for want of a status command, over its time, or with an answer the
+  app does not know (`offersSignIn` in `src/shared/agent-sign-in.ts`). Not
+  a wrapper, which is never run, a row with a key set, with which the agent
+  already works, or a status command that could not start. The main process
+  puts the login, as one line with the row's executable as typed, in
+  `AgentSignIn.login`.
+- **Where.** On the Sign-in line in Settings, Agents, and under the Agent
+  field of the New worktree dialog while the chosen agent says it is
+  signed out. Settings runs it in the selected worktree, else the first
+  listed repository's primary checkout, and offers it off with a reason
+  when there is no repository; the dialog runs it in its repository's
+  primary checkout (`src/mainview/sign-in-format.ts`). The app has no
+  session outside a worktree, and no login depends on the folder.
+- **Shown first.** Sign in… opens a dialog with the exact login and where it
+  runs, and Run. The request is `OpenTerminalRequest.signIn` with the
+  agent's name and the login shown; the main process runs only
+  `[found executable, ...signIn.login.arguments]` with the row's config
+  folder as the agent's folder variable, and nothing when the login it
+  would run differs from the one shown (`requestedSignInOf` and
+  `signInLaunchOf` in `src/shared/open-request.ts`, which the mock engine
+  uses too). The request is read alone: nothing else that starts in place
+  of the shell goes with it.
+- **The session.** Kind `sign-in`, named "Sign in to <agent>". No
+  conversation id, resume, or status hook argument is added (it still gets
+  the status variable every session gets), it is not saved at quit,
+  and when the login ends the session stays ended, as a Timber command's
+  does, rather than going on as a shell. From Settings, Settings closes and
+  the session is chosen. From the New worktree dialog, the dialog is put
+  aside with everything in it: its request leaves `AppState.dialog` for
+  `AppState.signInWait`, so shortcuts and focus work as with no dialog open,
+  while `Dialogs` keeps it drawn, closed, in the same place. It shows again
+  once the session ends or is closed, or at once when the login does not
+  start; a dialog opened meanwhile drops it.
+- **After.** When a `sign-in` session ends or is closed, the store asks
+  again at once whether each agent is signed in.
 
 ### Plan limits
 

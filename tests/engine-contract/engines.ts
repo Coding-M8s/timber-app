@@ -80,11 +80,13 @@ export function onScene(factory: EngineFactory, { merging = false } = {}): Scene
 
 /**
  * The agents and multiplexers both engines have saved, so `listSessionStarts` answers the same in each: an agent at a
- * full path that is there, one that is not, and one multiplexer, which is never looked for.
+ * full path that is there, one that is not, Codex CLI by its name, which Sign in can run the login of (issue 348), and
+ * one multiplexer, which is never looked for.
  */
 export const CONTRACT_AGENTS: AgentSetting[] = [
 	{ name: "Plain", command: "/bin/sh" },
 	{ name: "Gone", command: "/no/such/agent-executable" },
+	{ name: "Codex", command: "codex --full-auto" },
 ];
 export const CONTRACT_MULTIPLEXERS: MultiplexerSetting[] = [{ name: "tmux", command: "tmux new-session -A -s {session}" }];
 
@@ -96,13 +98,15 @@ export const CONTRACT_MULTIPLEXERS: MultiplexerSetting[] = [{ name: "tmux", comm
  */
 export const CONTRACT_WORKFLOWS: WorkflowList = { ok: true, workflows: [{ name: "implement", description: null, agent: { kind: "command", command: "claude", args: ["fix it"] } }] };
 
-/** Write the pretend Claude Code into the scene's app folder, and answer its folder, for the PATH. */
+/** Write the pretend Claude Code and Codex CLI into the scene's app folder, and answer its folder, for the PATH. Each prints its arguments and waits for a line. */
 function contractClaude(scene: Scene): string {
 	const bin = join(scene.app, "bin");
 	mkdirSync(bin, { recursive: true });
-	const claude = join(bin, "claude");
-	writeFileSync(claude, "#!/bin/sh\nprintf 'claude args'\nfor arg in \"$@\"; do printf ' [%s]' \"$arg\"; done\necho\nread line\n");
-	chmodSync(claude, 0o755);
+	for (const name of ["claude", "codex"]) {
+		const program = join(bin, name);
+		writeFileSync(program, `#!/bin/sh\nprintf '${name} args'\nfor arg in "$@"; do printf ' [%s]' "$arg"; done\necho\nread line\n`);
+		chmodSync(program, 0o755);
+	}
 	return bin;
 }
 

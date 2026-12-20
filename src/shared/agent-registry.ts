@@ -92,6 +92,18 @@ export interface AgentSignInStatus {
 }
 
 /**
+ * How an agent signs in with its own login (issue 348): these arguments
+ * after the executable found for the saved row, never the ones typed in
+ * Settings, run in a session the person sees, so its own prompts and browser
+ * flow work. The app reads none of what it prints and keeps nothing of it.
+ */
+export interface AgentLogin {
+	arguments: readonly string[];
+	/** The version and system its `--help` was run with, and when. */
+	checked: string;
+}
+
+/**
  * How an agent's own client is asked for its plan limits (issue 555), without
  * the app reading its credentials or calling a usage endpoint itself: only
  * these arguments after its executable, never the ones typed in Settings, in
@@ -211,11 +223,10 @@ export interface AgentDefinition {
 	resume: AgentResume | null;
 	/**
 	 * Its sign-in: how its executable is asked whether it is signed in
-	 * (./agent-sign-in.ts), given only after running it, and the arguments
-	 * after the executable that sign in, each null when not known. Nothing
-	 * reads `login` yet, though Amp's is known.
+	 * (./agent-sign-in.ts), and how it signs in (issue 348), each given only
+	 * after running it and null when not known.
 	 */
-	signIn: { status: AgentSignInStatus | null; login: readonly string[] | null };
+	signIn: { status: AgentSignInStatus | null; login: AgentLogin | null };
 	/**
 	 * How it runs once, without a session, to write text (./generate-text.ts),
 	 * or null when that is not known yet. Given only after running it.
@@ -350,7 +361,7 @@ const ROWS = [
 		 */
 		signIn: {
 			status: { arguments: ["auth", "status", "--json"], answer: "claude-json", keysNotCounted: [], checked: "Claude Code 2.1.332 on Linux on 2026-11-25" },
-			login: null,
+			login: { arguments: ["auth", "login"], checked: "Claude Code 2.1.353 on Linux on 2026-12-20" },
 		},
 		generate: {
 			// `--tools ""` leaves no tool; the rest leaves out settings, hooks, MCP servers, CLAUDE.md, and the saved conversation.
@@ -431,7 +442,7 @@ const ROWS = [
 		 */
 		signIn: {
 			status: { arguments: ["login", "status"], answer: "codex-text", keysNotCounted: [], checked: "Codex CLI 0.169.0 on Linux on 2026-11-25" },
-			login: null,
+			login: { arguments: ["login"], checked: "Codex CLI 0.179.0 on Linux on 2026-12-20" },
 		},
 		generate: {
 			// Codex has no switch for every tool: the read-only sandbox stays under the ones that remain.
@@ -510,7 +521,7 @@ const ROWS = [
 		 */
 		signIn: {
 			status: { arguments: ["status", "--format", "json"], answer: "cursor-json", keysNotCounted: ["CURSOR_API_KEY"], checked: "Cursor CLI 2026.11.22-e9042b2 on Linux on 2026-11-25" },
-			login: null,
+			login: { arguments: ["login"], checked: "Cursor CLI 2026.12.15-99da7c2 on Linux on 2026-12-20" },
 		},
 		generate: {
 			// Ask mode alone still reads files and runs commands, so a file in the folder denies every tool.
@@ -689,7 +700,7 @@ const ROWS = [
 		 */
 		signIn: {
 			status: { arguments: ["login", "--status"], answer: "antigravity-text", keysNotCounted: [], checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" },
-			login: null,
+			login: { arguments: ["login"], checked: "Antigravity CLI 1.6.1 on Linux on 2026-12-20" },
 		},
 		// It has a print mode (`-p`), but it was not run with its tools switched off.
 		generate: null,
@@ -750,7 +761,7 @@ const ROWS = [
 			subcommands: ["agent", "clone", "completions", "dashboard", "doctor", "du", "disk-usage", "export", "help", "inspect", "leader", "login", "logout", "mcp", "memory", "models", "plugin", "sessions", "setup", "trace", "update", "usage", "version", "v", "worker", "worktree", "wrap"],
 			conversations: { store: "grok-sessions", folderVariable: "GROK_HOME", folder: ".grok" },
 		},
-		signIn: { status: null, login: null },
+		signIn: { status: null, login: { arguments: ["login"], checked: "Grok Build 1.0.92 on Linux on 2026-12-20" } },
 		generate: {
 			// `--tools ""` means every tool to Grok, so one harmless tool is all it is left.
 			arguments: ["--no-memory", "--no-subagents", "--disable-web-search", "--no-plan", "--tools", "todo_write", "--permission-mode", "dontAsk", "--output-format", "plain", "-p"],
@@ -790,7 +801,7 @@ const ROWS = [
 			source: "OpenCode's mark, opencode-logo-transparent-light.svg in the brand kit at https://opencode.ai/brand, taken on 2026-11-22.",
 		},
 		resume: null,
-		signIn: { status: null, login: null },
+		signIn: { status: null, login: { arguments: ["auth", "login"], checked: "OpenCode 2.4.1 on Linux on 2026-12-20" } },
 		generate: null,
 		/*
 		 * OpenCode 1 writes no OSC 7501. Built from the source of OpenCode
@@ -945,8 +956,8 @@ const ROWS = [
 		 * app cannot know a session's conversation, and Amp starts as typed.
 		 */
 		resume: null,
-		// `amp login` signs in; nothing reads `login` yet, and no command says whether it is signed in.
-		signIn: { status: null, login: ["login"] },
+		// Its docs say `amp login` signs in, but it was not run, so Sign in is not offered; no command says whether it is signed in.
+		signIn: { status: null, login: null },
 		generate: null,
 		/*
 		 * Run with Amp 0.0.1795809628-g8ae72c on Linux x64 on 2026-11-27 (see

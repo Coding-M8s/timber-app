@@ -137,9 +137,9 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 		const s = sample("each", { claude: `${RECORD}\n${SIGNED_IN}`, codex: `${RECORD}\necho 'Not logged in' >&2\nexit 1`, gemini: RECORD, aider: RECORD }, [CODEX, OTHER, GEMINI, MISSING, CLAUDE, CURSOR]);
 		const answers = await s.reader.read();
 		expect(answers).toEqual([
-			{ setting: CODEX, agent: "codex", shown: "codex login status", signIn: { state: "signed-out" } },
-			{ setting: GEMINI, agent: "gemini", shown: null, signIn: { state: "not-known", reason: "no-command" } },
-			{ setting: CLAUDE, agent: "claude", shown: "claude auth status --json", signIn: { state: "signed-in" } },
+			{ setting: CODEX, agent: "codex", shown: "codex login status", signIn: { state: "signed-out" }, login: "codex login" },
+			{ setting: GEMINI, agent: "gemini", shown: null, signIn: { state: "not-known", reason: "no-command" }, login: null },
+			{ setting: CLAUDE, agent: "claude", shown: "claude auth status --json", signIn: { state: "signed-in" }, login: "claude auth login" },
 		]);
 		// What a command printed never leaves.
 		expect(JSON.stringify(answers)).not.toContain("sam@example.com");
@@ -156,7 +156,7 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 		const s = sample("plain", { claude: `${RECORD}\ncat > "$OUT/stdin"\nif [ -t 0 ] || [ -t 1 ]; then echo terminal > "$OUT/terminal"; fi\n${SIGNED_IN}` }, [setting], {
 			environment: { HOME: "/home/sam", [HANDOFF_VARIABLE]: "/handoff", [HANDOFF_SETUP_VARIABLE]: "1", [STATUS_VARIABLE]: "/status" },
 		});
-		expect(await s.reader.read()).toEqual([{ setting, agent: "claude", shown: "claude auth status --json", signIn: { state: "signed-in" } }]);
+		expect(await s.reader.read()).toEqual([{ setting, agent: "claude", shown: "claude auth status --json", signIn: { state: "signed-in" }, login: "claude auth login" }]);
 		expect(s.read("claude", "args")).toBe("auth\nstatus\n--json\n");
 		expect(s.read("claude", "stdin")).toBe("");
 		expect(existsSync(s.file("claude", "terminal"))).toBe(false);
@@ -172,6 +172,8 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 		const swapped: AgentSetting = { name: "Swapped", command: "claude", agent: "codex" };
 		const s = sample("wrapper", { "claude-work": `${RECORD}\n${SIGNED_IN}`, claude: `${RECORD}\n${SIGNED_IN}` }, [WORK, swapped]);
 		expect((await s.reader.read()).map(answer => answer.signIn)).toEqual([{ state: "not-known", reason: "not-asked" }, { state: "not-known", reason: "not-asked" }]);
+		// Nor are they offered a login to run (issue 348).
+		expect((await s.reader.read()).map(answer => answer.login)).toEqual([null, null]);
 		expect(s.ran("claude-work")).toBe(false);
 		expect(s.ran("claude")).toBe(false);
 	});
@@ -244,14 +246,14 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 });
 
 const located = (...agents: AgentSetting[]): AgentLocation[] => agents.map(agent => ({ name: agent.name, command: agent.command, lookup: { state: "found", path: `/usr/local/bin/${agent.command}` } }));
-const said = (setting: AgentSetting, signIn: SignInState, shown: string | null = "codex login status", agent: AgentSignIn["agent"] = "codex"): AgentSignIn => ({ setting, agent, shown, signIn });
+const said = (setting: AgentSetting, signIn: SignInState, shown: string | null = "codex login status", agent: AgentSignIn["agent"] = "codex", login: string | null = "codex login"): AgentSignIn => ({ setting, agent, shown, signIn, login });
 
 describe("the Sign-in line in Settings, Agents", () => {
 	const line = (setting: AgentSetting, answer: AgentSignIn, locations = located(setting)) => agentSignInLine(setting, [setting], locations, [answer]);
 
 	test("says each state with the command, and why it is not known", () => {
-		expect(line(CODEX, said(CODEX, { state: "signed-in" }))).toEqual({ text: "Signed in, says codex login status.", signedOut: false });
-		expect(line(CODEX, said(CODEX, { state: "signed-out" }))).toEqual({ text: "Signed out, says codex login status.", signedOut: true });
+		expect(line(CODEX, said(CODEX, { state: "signed-in" }))).toEqual({ text: "Signed in, says codex login status.", signedOut: false, login: null });
+		expect(line(CODEX, said(CODEX, { state: "signed-out" }))).toEqual({ text: "Signed out, says codex login status.", signedOut: true, login: "codex login" });
 		const unknown = (why: Extract<SignInState, { state: "not-known" }>) => line(CODEX, said(CODEX, why))!.text;
 		expect(unknown({ state: "not-known", reason: "too-long" })).toBe("Not known. codex login status took longer than 5 seconds.");
 		expect(unknown({ state: "not-known", reason: "unreadable" })).toBe("Not known. codex login status gave an answer the app does not know.");
