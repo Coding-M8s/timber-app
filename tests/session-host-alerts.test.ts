@@ -14,7 +14,9 @@ import type { NotificationRequest, NotificationServer } from "../src/bun/notific
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import { PROBE_INTERVAL_MILLISECONDS, type AwayOutputs, createAwayAlerts, createSessionTracker } from "../src/bun/session-host-alerts";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
+import { openStatusFolder } from "../src/bun/status-files";
 import { createTerminalSessions } from "../src/bun/terminals";
+import { type StatusFileLine, parseTaskLine } from "../src/shared/task-lines";
 import { until } from "./support/runtime";
 import { git } from "./support/timber";
 
@@ -95,6 +97,27 @@ describe("what the host reads out of a session's output", () => {
 		expect(tracker.hook({ agent: "cursor", event: "stop" }, null)).toBe(true);
 	});
 
+	test("a task line reports its task whatever the program, and never the root, nor makes the program native", () => {
+		const { tracker } = trackerFor();
+		const task = (line: string) => parseTaskLine(line)!;
+		tracker.take(report("state=working:app=claude"));
+		expect(tracker.status().native).toBe(true);
+		// Native, and another agent: a task line is taken all the same.
+		expect(tracker.hook(task("id=advisor-review:state=working"), "claude")).toBe(true);
+		expect(tracker.status().root).toMatchObject({ state: "working", app: "claude" });
+		expect(tracker.status().children).toMatchObject([{ id: "advisor-review", state: "working" }]);
+		expect(tracker.hook(task("id=advisor-review:state=done"), "antigravity")).toBe(true);
+		expect(tracker.hook(task("id=advisor-review:state=clear"), null)).toBe(true);
+		expect(tracker.status().children).toEqual([]);
+		expect(tracker.status().root).toMatchObject({ state: "working", app: "claude" });
+		// In a session that does not report natively, a task line leaves it so: a hook's line still lands after one.
+		tracker.take("\x1b]133;A\x07");
+		expect(tracker.hook(task("id=final-review:state=working"), null)).toBe(true);
+		expect(tracker.status().native).toBe(false);
+		expect(tracker.hook({ agent: "cursor", event: "beforeSubmitPrompt" }, null)).toBe(true);
+		expect(tracker.status().root).toMatchObject({ state: "working", app: "cursor" });
+	});
+
 	test("the end of the program ends working and blocked, and a new program starts the records afresh", () => {
 		const { tracker } = trackerFor();
 		tracker.take(`${report("state=working")}\x1b[?2004h`);
@@ -136,9 +159,15 @@ describe.skipIf(process.platform === "win32")("the host's reading is the app's",
 	});
 
 	/** One stream, printed by a real shell, goes through the app's session and the host's tracker, and each says the same of it. */
-	async function compare(script: string, hooks: Array<{ agent: string; event: string }> = []) {
+	async function compare(script: string, hooks: StatusFileLine[] = []) {
 		const { tracker } = trackerFor({ running: false });
+		// The session's own status file: what a program in it appends reaches both, as the host's folder passes a line on to the app.
+		const folder = await openStatusFolder({ parent: root, pollMilliseconds: 0, onLine: (session, line) => {
+			sessions.hookLine(session, line);
+			tracker.hook(line, null);
+		} });
 		const sessions = createTerminalSessions({
+			statusFolder: async () => folder,
 			findRepository: async path => path === repository ? listed() : null,
 			onOutput: () => {},
 			onChange: () => {},
@@ -156,6 +185,7 @@ describe.skipIf(process.platform === "win32")("the host's reading is the app's",
 			sessions.write(sessionId, `${script}; echo FIXTURE-$((1+1))\r`);
 			expect(await until(() => sessions.read(sessionId)?.data.includes("FIXTURE-2\r\n") === true)).toBe(true);
 			await Bun.sleep(80);
+			await folder.scan();
 			for (const line of hooks) {
 				sessions.hookLine(sessionId, line);
 				tracker.hook(line, null);
@@ -166,6 +196,7 @@ describe.skipIf(process.platform === "win32")("the host's reading is the app's",
 			return { app, host: tracker.status() };
 		} finally {
 			sessions.killAll();
+			folder.close();
 		}
 	}
 
@@ -188,6 +219,21 @@ describe.skipIf(process.platform === "win32")("the host's reading is the app's",
 		expect(prompted.host.root).toMatchObject({ state: "done", app: "cursor" });
 		const reset = await compare(`printf '\\033]7501;state=blocked\\007'; printf '\\033c'`, [{ agent: "cursor", event: "beforeSubmitPrompt" }]);
 		expect(reset.host.root).toMatchObject({ state: "working", app: "cursor" });
+	});
+
+	test("a wrapper with no terminal reports its tasks through the status file, beside a native root, and both read them alike", async () => {
+		// The wrapper runs in a session of its own, with no controlling terminal, its input and output taken from it, as a headless agent run is.
+		const wrapper = [
+			"setsid sh -c '",
+			"report() { if [ -n \"$TIMBER_APP_STATUS\" ]; then printf \"%s\\n\" \"$1\" >> \"$TIMBER_APP_STATUS\" 2>/dev/null || true; fi; };",
+			"report id=advisor-review:state=working; report id=final-review:state=working; report id=other:state=working;",
+			"report id=final-review:state=error; report id=other:state=clear",
+			"' </dev/null >/dev/null 2>&1",
+		].join(" ");
+		const { app, host } = await compare(`printf '\\033]7501;state=working:app=claude\\007'; ${wrapper}`);
+		expect(app.status).toMatchObject({ state: "working", app: "claude" });
+		expect(host.native).toBe(true);
+		expect(host.children.map(child => [child.id, child.state])).toEqual([["advisor-review", "working"], ["final-review", "error"]]);
 	});
 });
 

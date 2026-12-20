@@ -7,7 +7,8 @@
  */
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { recordsForWindow } from "../shared/session-status";
-import { type StatusLine, statusFromLine } from "../shared/status-hooks";
+import { statusFromLine } from "../shared/status-hooks";
+import { type StatusFileLine, applyTaskLine, isTaskLine } from "../shared/task-lines";
 import { type AlertRunner, type AlertSettings, createAlertRunner } from "../shared/status-notices";
 import { type PasteModeScanner, type TerminalSession, createPasteModeScanner } from "../shared/terminal";
 import type { HostStatus } from "../shared/host-protocol";
@@ -35,8 +36,11 @@ export interface SessionTrackerOptions {
 export interface SessionTracker {
 	/** Read the next part of the output. True when a status record changed. */
 	take(text: string): boolean;
-	/** Take a status hook's line as a report of the root record, unless the program reports natively or the line is another agent's. True when a record changed. */
-	hook(line: StatusLine, program: string | null): boolean;
+	/**
+	 * Take a status hook's line as a report of the root record, unless the program reports natively or the line is another agent's,
+	 * and a task line as a report of its task, whatever the program. True when a record changed.
+	 */
+	hook(line: StatusFileLine, program: string | null): boolean;
 	/** The program ended: working and blocked end with it. True when a record changed. */
 	exited(): boolean;
 	/** A new program takes the session over, as a shell takes over from an agent that ended. */
@@ -80,6 +84,8 @@ export function createSessionTracker(options: SessionTrackerOptions): SessionTra
 			return changed;
 		},
 		hook(line, program) {
+			// A task line is a wrapper's, never the root's, so the program's own reports and name do not stop it.
+			if (isTaskLine(line)) return applyTaskLine(records, line.task);
 			if (native) return false;
 			// Another agent's hook can run where that agent's settings are shared, as Grok Build runs Cursor's.
 			if (program !== null && program !== line.agent) return false;

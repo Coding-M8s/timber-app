@@ -18,6 +18,7 @@ import {
 import type { WorktreeHandoff } from "../shared/handoff";
 import { type Scrollback, type TerminalSession, SCROLLBACK_LIMIT, createScrollback } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
+import { isTaskLine } from "../shared/task-lines";
 import { type HandoffFolder, openHandoffFolder } from "./handoffs";
 import { membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
 import type { PseudoTerminal, StartPseudoTerminal } from "./pseudo-terminal";
@@ -618,7 +619,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 					const entry = entries.get(id);
 					if (!entry || entry.exit !== null) return;
 					if (entry.tracker.hook(line, entry.session.program ?? null)) changedWhileAway(entry);
-					send(client, { type: "hook", id, line });
+					send(client, isTaskLine(line) ? { type: "task", id, line: line.text } : { type: "hook", id, line });
 				},
 			});
 			handoffFolder = await openHandoffFolder({

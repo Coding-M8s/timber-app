@@ -314,7 +314,7 @@ its own folder for sessions it holds itself, so with no host nothing changes.
 
 The status folder works the same way: `TIMBER_APP_STATUS` for a kept session
 points into a host-owned folder (`src/bun/status-files.ts` reused), and the
-host forwards the hook lines to the app while it is attached.
+host forwards the hook lines, and task lines (issue 1088), to the app while it is attached.
 
 ### Reattaching and the saved layout
 
@@ -408,8 +408,10 @@ sessions that would end with the app (`liveCount` less the kept ones, in
   is malformed; the app ignores such a message from the host. Broken framing
   ends the connection on either side.
 
-Nothing has shipped yet, so version 1 was dropped and both `PROTOCOL_VERSION`
-and `MIN_HOST_VERSION` are 2; this path has run in tests only.
+Nothing has shipped yet, so version 1 was dropped and `MIN_HOST_VERSION`
+is 2; this path has run in tests only. Version 3 (issue 1088) added the
+host's `task` message, which passes on a task line from a session's status
+file; a version 2 host drops those lines.
 Uninstalling stops the host first, through the sessions' own
 stop path (`src/bun/uninstall.ts`, `terminals.stopKept`).
 

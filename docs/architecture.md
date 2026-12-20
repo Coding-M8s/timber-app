@@ -10492,7 +10492,8 @@ running when the app quits. The reasons and the options not chosen are in
 - **The handoff and status folders.** A kept session's `TIMBER_APP_HANDOFF`
   and `TIMBER_APP_STATUS` point into folders the host makes (mode 0700). The
   host queues `timber new` records for the next attach and forwards hook
-  lines while an app is attached (see [status hooks](#status-hooks)).
+  lines and task lines while an app is attached (see [status hooks](#status-hooks)
+  and [task lines](#task-lines-issue-1088)).
 - **The saved layout.** `sessions.json` stores, for a kept session, `kept`:
   its session id, written while the app runs too, so a kill leaves the ids. A saved session that a kept session stands for is not
   started again and counts as opened (`src/bun/session-layout.ts`,
@@ -12544,6 +12545,11 @@ What the agent prints on screen is still never read, parsed, or answered.
     told each time the root moves away and back.
     A task error after the root said Done is not told, so a stale error
     cannot swallow every later Done.
+  - *From a status file (issue 1088).* A program with no terminal of its
+    own, such as a wrapper around a headless agent run, reports a task with
+    a task line in the session's `TIMBER_APP_STATUS` file (see
+    [task lines](#task-lines-issue-1088)). Such a task is counted, listed,
+    and marked as one from the stream is.
 - **States as shown** (`issueStatusShown` in `src/shared/session-status.ts`).
   The process exit is the source of truth: an exited session is Stopped
   (code 0) or crashed (another code, or a signal, named), whatever its last
@@ -12763,7 +12769,7 @@ it (Claude Code's own ids are flat; the nested one shows the tree), and
 
 ### Status hooks
 
-(With kept sessions, the host forwards hook lines while the app is attached;
+(With kept sessions, the host forwards hook lines and task lines while the app is attached;
 see [kept sessions](#kept-sessions-issue-171).)
 
 For an agent that does not report through OSC 7501, the app can add entries
@@ -12916,10 +12922,12 @@ Off for every agent until the person turns it on.
   OpenCode's plugin, which appends several lines in a row). It is looked at
   every 2 seconds only when the watch could not be set up or stopped with
   an error (#605). A file is read from where it stopped, a whole line at a
-  time: a line over 128 bytes is dropped whole, a file past 64 KiB or one
+  time: a hook's line over 128 bytes, a [task line](#task-lines-issue-1088)
+  over 256, or any line over 256 is dropped whole, a file past 64 KiB or one
   that shrank is read no further, and a file the app does not know, or
   anything not a regular file, is deleted unread.
-- **A line** becomes a report of the session's root record, with the state
+- **A hook's line** (one with an `agent` key; any other is read as a
+  [task line](#task-lines-issue-1088)) becomes a report of the session's root record, with the state
   the registry gives the event and the agent's `app` (`statusFromLine`),
   and is dropped when the session ended, runs another agent of the
   registry (Grok Build may run Cursor's hooks), or reported through its own
@@ -12973,6 +12981,82 @@ Off for every agent until the person turns it on.
     and no mark. A saved row or session whose command is `gemini` is a
     custom command, with letters for its mark, and a saved row's `agent:
     "gemini"` is dropped on read.
+
+#### Task lines (issue 1088)
+
+A program that cannot write OSC 7501 into its session (its output is
+captured, or it runs with no controlling terminal, as a headless agent run
+inside an agent's shell tool does) reports a task through the session's
+status file instead: one line appended to the file named in
+`TIMBER_APP_STATUS`, the file status hooks write to
+(`src/shared/task-lines.ts`).
+
+- **The line.** The pairs of an OSC 7501 report, read by the same rules
+  (`parseStatusReport`), with `id` required: `id=advisor-review:state=working`.
+  `state` is `idle`, `working`, `done`, `blocked`, `error`, or `clear`;
+  `kind`, `progress`, and `app` are optional. A malformed pair is skipped
+  and a repeated key takes its last value, as in a report. A line with an
+  `agent` key is a status hook's line only, with its rules unchanged.
+- **Reports only state.** `title` and `msg` are dropped, so a task line
+  carries the path its wrapper's author chose and never text an agent or
+  the person typed (principle 6 of
+  [the status hooks decision](decision-agent-status-hooks.md)). A `title`
+  or `msg` that breaks the report rules still drops the line, and so does
+  a long one that takes the line past its 256 bytes. The list
+  names the task by its path, and a path with the word `review` or
+  `reviewer` in it gives the Reviewing mark (`reviewChildren`).
+- **Limits.** A task line is at most 256 bytes (`TASK_LINE_LIMIT`), with
+  the path limits of a report. The file's 64 KiB (`STATUS_FILE_LIMIT`) is
+  shared with hook lines; past it the file is read no further until the
+  session ends. A line that breaks a rule is dropped whole, and its text is
+  never logged.
+- **Where it lands.** Only on a task, never on the root record. It is taken
+  whatever program the session runs and whether or not that program reports
+  natively, and it never counts as the program reporting natively, so a
+  hook's line after it still lands. Once a session holds half the most
+  records (128 of 256, `TASK_RECORDS_LIMIT`), a task line for a new path is
+  dropped, so a flood of them never pushes out a record, and the program's
+  own reports keep the other half before the one updated longest ago, which
+  may be the root, goes; a known path still updates and `clear` makes room.
+  `applyTaskLine` does this for the app (`hookLine` in
+  `src/bun/terminals.ts`) and the session host (`createSessionTracker` in
+  `src/bun/session-host-alerts.ts`) alike.
+- **Lifetime.** As for any task: `working`, `blocked`, and `idle` end with
+  the process or a new prompt, `done` and `error` stay, and `clear` removes
+  the task and its descendants. In an agent session there is no prompt
+  until the agent quits, so a wrapper that is killed leaves its task
+  Working: write `done` or `clear` from a `trap`. What ends every record
+  ends task lines' tasks too: a root `clear` (OpenCode writes one as it
+  quits), a full reset, and, for `working`, `blocked`, and `idle`, a new
+  prompt.
+- **Kept sessions.** The host passes a task line on to the attached app as
+  it was written, in a `task` message (protocol version 3), and the app
+  reads it again by the same rules. A host of version 2, left running from
+  before, drops task lines, so its sessions show none until it holds no
+  session.
+- **A wrapper.** Inert outside the app, and quiet whatever happens, as the
+  `status-hook` script is:
+
+  ```sh
+  #!/bin/sh
+  report() {
+  	if [ -n "${TIMBER_APP_STATUS:-}" ]; then
+  		{ printf '%s\n' "$1" >> "$TIMBER_APP_STATUS"; } 2>/dev/null || true
+  	fi
+  }
+  report 'id=advisor-review:state=working'
+  trap "report 'id=advisor-review:state=clear'" EXIT
+  trap 'exit 130' HUP INT TERM
+  agy -p "$@"
+  status=$?
+  if [ "$status" -eq 0 ]; then report 'id=advisor-review:state=done'; else report 'id=advisor-review:state=error'; fi
+  trap - EXIT
+  exit "$status"
+  ```
+
+  It runs the agent unmodified, under the person's own sign-in, and reads
+  none of its files. Whether an agent's sandbox lets its shell tool write to
+  the status folder is not checked.
 
 ### Timber in sessions and the agent skill (issue 687)
 

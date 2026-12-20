@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClientMessage, MIN_HOST_VERSION, PROTOCOL_VERSION, createFrameReader, encodeProtocolMessage, parseClientMessage } from "../src/shared/host-protocol";
 import type { WorktreeHandoff } from "../src/shared/handoff";
-import type { StatusLine } from "../src/shared/status-hooks";
+import type { StatusFileLine } from "../src/shared/task-lines";
 import type { TerminalSession } from "../src/shared/terminal";
 import { loadToken } from "../src/bun/host-paths";
 import { type HostClient, type KeptTerminal, createHostClient, hostScope, hostScriptPath, scopeWords, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
@@ -360,9 +360,9 @@ describe.skipIf(!linux)("the app's client of the session host", () => {
 		expect([attached.sessions[0]!.cols, attached.sessions[0]!.rows]).toEqual([120, 33]);
 	});
 
-	test("a hook line and a handoff reach the app that is attached", async () => {
+	test("a hook line, a task line, and a handoff reach the app that is attached", async () => {
 		const client = makeClient();
-		const lines: Array<[string, StatusLine]> = [];
+		const lines: Array<[string, StatusFileLine]> = [];
 		const handoffs: WorktreeHandoff[] = [];
 		client.onHook((session, line) => void lines.push([session, line]));
 		client.onHandoff(handoff => void handoffs.push(handoff));
@@ -377,6 +377,10 @@ describe.skipIf(!linux)("the app's client of the session host", () => {
 		appendFileSync(join(attached.statusFolder!, id), "agent=cursor:event=stop\n");
 		expect(await until(() => lines.length === 1)).toBe(true);
 		expect(lines[0]).toEqual([id, { agent: "cursor", event: "stop" }]);
+		appendFileSync(join(attached.statusFolder!, id), "id=advisor-review:state=working\n");
+		expect(await until(() => lines.length === 2)).toBe(true);
+		const task = { id: "advisor-review", state: "working" as const, kind: null, progress: null, app: null, title: null, message: null };
+		expect(lines[1]).toEqual([id, { task, text: "id=advisor-review:state=working" }]);
 		const record = JSON.stringify({ schemaVersion: 1, command: "new", repository: { primaryWorktreeRoot: "/repo" }, worktree: { path: "/repo-w/x", branch: "x" }, agent: false });
 		writeFileSync(join(attached.handoffFolder!, "a.json"), record);
 		expect(await until(() => handoffs.length === 1)).toBe(true);

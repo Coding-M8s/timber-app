@@ -23,6 +23,7 @@ import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner,
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
+import { type StatusFileLine, applyTaskLine, isTaskLine } from "../shared/task-lines";
 import { asWin32KeyEvents } from "../shared/win32-input";
 import { type RestoreTag, type SavedTyped, isRestoreTag } from "../shared/saved-sessions";
 import type { Workflow, WorkflowList } from "../shared/workflows";
@@ -286,12 +287,14 @@ export interface TerminalSessions {
 	 */
 	sessionStarts(): Promise<SessionStarts>;
 	/**
-	 * A line a status hook left in a session's file (see ./status-files.ts).
-	 * Taken as a report of the session's root record, with the state the
-	 * registry gives the event, unless the session is gone or ended, runs
-	 * another agent of the registry, or reports through its own stream.
+	 * A line a status hook or a task's wrapper left in a session's file (see
+	 * ./status-files.ts), dropped when the session is gone or ended. A hook's
+	 * line is taken as a report of the session's root record, with the state
+	 * the registry gives the event, unless the session runs another agent of
+	 * the registry or reports through its own stream. A task line is taken as
+	 * a report of its task, whatever the session runs (../shared/task-lines.ts).
 	 */
-	hookLine(id: string, line: StatusLine): void;
+	hookLine(id: string, line: StatusFileLine): void;
 	/** Give a session another name. Null for a session that is gone, or a name with nothing in it. */
 	rename(id: string, name: string): TerminalSession | null;
 	/**
@@ -512,7 +515,8 @@ interface Live {
 	/**
 	 * The program in the session reported through its own stream since it
 	 * started, or since the last new prompt or full reset. A status hook's
-	 * line is dropped meanwhile: the agent reports natively.
+	 * line is dropped meanwhile: the agent reports natively. A task line is
+	 * still taken, and never sets this.
 	 */
 	native: boolean;
 	/** A chop's text still to type, and the timer that types it line by line if bracketed paste never comes. Null once typed, or for any other session. */
@@ -2209,23 +2213,28 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/**
-	 * Take a status hook's line as a report of a session's root record (see
-	 * `TerminalSessions.hookLine`). A line is read when the folder's watch
-	 * fires, or by the poll up to two seconds later where the watch misses
-	 * it, so a late `stop` can still set Done after a new prompt ended the
+	 * Take a status hook's line as a report of a session's root record, and a
+	 * task line as a report of its task (see `TerminalSessions.hookLine`). A
+	 * line is read when the folder's watch fires, or by the poll up to two
+	 * seconds later where the watch misses it, so a late `stop` can still set Done after a new prompt ended the
 	 * records; the next prompt or event sets it right.
 	 */
-	function hookLine(id: string, line: StatusLine): void {
+	function hookLine(id: string, line: StatusFileLine): void {
 		const live = sessions.get(id);
-		if (!live || live.session.state.kind !== "running" || live.native) return;
-		// Another agent's hook can run where that agent's settings are shared, as Grok Build runs Cursor's.
-		if (live.program !== null && live.program !== line.agent) return;
-		const report = statusFromLine(line);
-		if (report === null) return;
-		if (live.records.apply({ type: "report", report: { id: null, ...report } })) {
+		if (!live || live.session.state.kind !== "running") return;
+		if (isTaskLine(line) ? applyTaskLine(live.records, line.task) : hookReport(live, line)) {
 			live.statusChanged = true;
 			live.flushTimer ??= setTimeout(() => flush(live), flushMilliseconds);
 		}
+	}
+
+	/** A status hook's line as a report of the root record. True when a record changed. */
+	function hookReport(live: Live, line: StatusLine): boolean {
+		if (live.native) return false;
+		// Another agent's hook can run where that agent's settings are shared, as Grok Build runs Cursor's.
+		if (live.program !== null && live.program !== line.agent) return false;
+		const report = statusFromLine(line);
+		return report !== null && live.records.apply({ type: "report", report: { id: null, ...report } });
 	}
 
 	/** Kill the shell, if it still runs, and what is left in its session. */
