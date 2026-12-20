@@ -82,4 +82,61 @@ describe("the reads of one screen", () => {
 		await settle();
 		expect(ends).toHaveLength(2);
 	});
+
+	test("once alive is false, late answers, queued waiting reads, and new asks are dropped", async () => {
+		let live = true;
+		const asked: { answer: (value: string) => void }[] = [];
+		const ends: ReadOutcome<string>[] = [];
+		const ask = createReadQueue<string>({
+			run: () => new Promise<string>(resolve => asked.push({ answer: resolve })),
+			alive: () => live,
+			ended: outcome => void ends.push(outcome),
+		});
+		ask(false);
+		ask(true);
+		expect(asked).toHaveLength(1);
+		live = false;
+		asked[0]!.answer("late");
+		await settle();
+		expect(ends).toEqual([]);
+		expect(asked).toHaveLength(1);
+		ask(false);
+		expect(asked).toHaveLength(1);
+	});
+
+	test("starting a new ask synchronously inside ended keeps reads single-flight", async () => {
+		const asked: { answer: (value: string) => void }[] = [];
+		const ends: string[] = [];
+		let inFlight = 0;
+		let maxInFlight = 0;
+		const ask = createReadQueue<string>({
+			run: () => {
+				inFlight += 1;
+				maxInFlight = Math.max(maxInFlight, inFlight);
+				return new Promise<string>(resolve => asked.push({
+					answer: value => {
+						inFlight -= 1;
+						resolve(value);
+					},
+				}));
+			},
+			ended: outcome => {
+				if ("result" in outcome) ends.push(outcome.result);
+				if (asked.length === 1) ask(false);
+			},
+		});
+		ask(false);
+		ask(true);
+		asked[0]!.answer("one");
+		await settle();
+		expect(asked).toHaveLength(2);
+		expect(maxInFlight).toBe(1);
+		asked[1]!.answer("two");
+		await settle();
+		expect(asked).toHaveLength(3);
+		expect(maxInFlight).toBe(1);
+		asked[2]!.answer("three");
+		await settle();
+		expect(ends).toEqual(["one", "two", "three"]);
+	});
 });

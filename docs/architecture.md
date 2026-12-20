@@ -13289,14 +13289,17 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   the window uses, so the
   answers are the window's. The page asks for them through `SocketEngine`
   with a 60 second timeout (the window's), keeps the Changes list and the
-  open file in `WorktreeScreen`, reads the list again whenever the
+  open diff in `createWorktreeChanges` (`src/phone/worktree-changes.ts`), a
+  plain module with a snapshot and a change listener that `WorktreeScreen`'s
+  `useChanges` only adapts, so unit tests run its rules against a fake engine
+  (issue 1082). It reads the list again whenever the
   workspace's repositories are read again, by a pull or a live update
   (`reloadTick`), when `worktreeEdited` says a file of its worktree changed
   (issue 867, quietly), or on a pull of its own. A read asked while one runs
   waits for it, and of the asks that wait only the newest runs after it, so a
   burst of edits is one more read. A quiet ask shows no strip. This is
-  `createReadQueue` in `src/phone/use-read.ts`, which `useRead` and the diff
-  use, and the bridge shares an identical read in flight too. It draws diffs as plain lines (`DiffScreen`) without
+  `createReadQueue` in `src/phone/read-queue.ts`, which `useRead`, the Changes
+  module, and the diff use, and the bridge shares an identical read in flight too. It draws diffs as plain lines (`DiffScreen`) without
   CodeMirror. What each screen shows from a read (`changesView`, `diffView`)
   is worked out in `src/phone/phone-format.ts`, which unit tests run, since
   Fallow counts code that runs only in Chrome as untested.

@@ -1,5 +1,5 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Comparison, FileChangeTarget, FileChangesRequest, FileChangesResult } from "../../shared/file-changes";
+import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { FileChangeTarget } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PullRequestList } from "../../shared/pull-requests";
@@ -7,9 +7,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import { describeSessionState, describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
 import type { WaitingAgent } from "../action-plan";
-import type { ReadChanges } from "../commit-plan";
 import type { TerminalDevice } from "../platform";
-import { baseFellBack, compareView } from "../changes-compare";
 import { SESSION_CLOSED_NOTE, isRead, isUnread, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { TAB_LABELS } from "../../mainview/shell";
 import { closeTerminalLabel } from "../../mainview/terminal-format";
@@ -25,13 +23,13 @@ import { finishSheet, resolveSheet } from "../conflict-plan";
 import { useConflicts } from "../use-conflicts";
 import type { FileDrafts } from "../file-drafts";
 import { useFiles } from "../use-files";
-import { type PlaceKeeper, type Start, type WorktreePlace, openedPart, spotKeeper, unkeptPlace, worktreeStart } from "../places";
+import { type PlaceKeeper, type Start, type WorktreePlace, openedPart, spotKeeper, unkeptPlace, unkeptSpot, worktreeStart } from "../places";
 import { LIST_PLACES } from "../use-hold-place";
 import { useSpot } from "../use-spot";
 import { useKeepPlace } from "../use-keep-place";
 import { type PullTab, usePullTab } from "../use-pull-tab";
-import { useRead, useReadAgain } from "../use-read";
 import { type Workflows, useWorkflows } from "../use-workflows";
+import { createWorktreeChanges } from "../worktree-changes";
 import { type OpeningTab, type PhoneView, type WorktreeTab, moreButton } from "../worktree-views";
 import { ActionSheet } from "./ActionSheet";
 import { BotsPanel } from "./BotsPanel";
@@ -219,7 +217,7 @@ function tabPanels(view: {
 	conflicts: ReturnType<typeof useConflicts>;
 	files: ReturnType<typeof useFiles>;
 	icons: ReturnType<typeof useFileIcons>;
-	commit: ReturnType<typeof useCommit>;
+	commit: ChangesView["commit"];
 	started: (session: TerminalSession, fresh: boolean) => void;
 	/** For a session that opens without the focus on its field, such as a chop's or a workflow's. */
 	opened: (session: TerminalSession) => void;
@@ -303,7 +301,7 @@ function screenOver(view: {
 	changes: ReturnType<typeof useChanges>;
 	/** The Files tab's state, which holds a file open only while that tab is shown. */
 	files: ReturnType<typeof useFiles>;
-	commit: ReturnType<typeof useCommit>;
+	commit: ChangesView["commit"];
 	/** Whether the Changes tab is open, the only one the Commit screen shows over. */
 	onChanges: boolean;
 	/** Open the Branch sheet, from the Terminal screen's header. */
@@ -326,23 +324,23 @@ function screenOver(view: {
 		return <CommitScreen engine={engine} repository={repository} worktree={worktree} read={commit.shown} status={status} onBack={commit.cancel} onCommitted={commit.committed} onChanged={changed} />;
 	}
 	if (files.opened !== null) return fileOver({ engine, repository, worktree, status, reloadTick, device, drafts, files, fileChange, diffOf, setDiffOf, opened: files.opened });
-	return changesOver({ engine, repository, worktree, status, reloadTick, changes, place });
+	return changesOver({ engine, repository, worktree, status, reloadTick, changes });
 }
 
 /** What the Changes tab puts over itself: the commit history (issue 818), or the diff of the file open on its list. */
-function changesOver(view: { engine: PhoneEngine; repository: Repository; worktree: Worktree; status: Status; reloadTick: number; changes: ReturnType<typeof useChanges>; place: PlaceKeeper }): ReactNode {
+function changesOver(view: { engine: PhoneEngine; repository: Repository; worktree: Worktree; status: Status; reloadTick: number; changes: ChangesView }): ReactNode {
 	const { engine, repository, worktree, status, reloadTick, changes } = view;
 	if (!changes.history.shown) return diffOver(view);
 	return <CommitHistory engine={engine} repository={repository} worktree={worktree} status={status} reloadTick={reloadTick} onBack={changes.history.close} />;
 }
 
 /** The Diff screen of the file open on the Changes list, or null when none is. */
-function diffOver(view: { engine: PhoneEngine; status: Status; reloadTick: number; changes: ReturnType<typeof useChanges>; place: PlaceKeeper }): ReactNode {
-	const { engine, status, reloadTick, changes, place } = view;
+function diffOver(view: { engine: PhoneEngine; status: Status; reloadTick: number; changes: ChangesView }): ReactNode {
+	const { engine, status, reloadTick, changes } = view;
 	const { request, opened, setOpened } = changes;
 	if (opened === null) return null;
 	const listed = changes.read.result?.outcome === "read" ? changes.read.result.files : null;
-	return <DiffScreen key={`${opened.area}\0${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={request} target={opened} listed={listed} onBack={() => setOpened(null)} onStep={setOpened} onGone={changes.goneFromDiff} kept={{ restored: changes.restored, spot: spotKeeper(place, "diff", () => sameDiff(place.now().diff, opened)) }} status={status} reloadTick={reloadTick} />;
+	return <DiffScreen key={`${opened.area}\0${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={request} target={opened} listed={listed} onBack={() => setOpened(null)} onStep={setOpened} onGone={changes.goneFromDiff} kept={{ restored: changes.restored, spot: changes.diffSpot ?? unkeptSpot }} status={status} reloadTick={reloadTick} />;
 }
 
 /** The File screen, or the diff the Diff button opened over it (issue 915). */
@@ -372,135 +370,58 @@ function fileOver(view: {
 	return <FileScreen key={file.path} engine={engine} repository={repository.path} worktree={worktree.path} path={file.path} line={file.line} steps={fileSteps(file.order, file.path)} onStep={files.step} device={device} onDiff={offer === null ? undefined : () => setDiffOf(file.path)} changesRead={fileChange.settled} top={files.fileTop} onBack={files.close} onGone={files.onGone} status={status} reloadTick={reloadTick} drafts={drafts} onSaved={fileChange.again} />;
 }
 
-const sameDiff = (one: FileChangeTarget | null, other: FileChangeTarget): boolean => one !== null && one.area === other.area && one.path === other.path;
-
-/** What a list was compared with: what its answer says, since Base can fall back, or what was asked for while there is none. */
-const comparedIn = (answer: FileChangesResult | null, asked: Comparison): Comparison => answer?.outcome === "read" ? answer.compared : asked;
-
-const NOTHING = () => undefined;
+type ChangesView = ReturnType<typeof useChanges>;
 
 /**
- * The worktree's Changes: the list, read when the tab opens, and again, quietly, when the desktop says a file of the
- * worktree was edited and with every reload of the workspace while it is open, and the file whose diff is open, if
- * any. Base and Uncommitted are two reads, each keeping its own answer and problem, and only the one that is shown is
- * read (issue 816); the Commit screen, whose state is here too, always uses the Uncommitted one. While the tab is open
- * and the phone is connected the desktop is asked to watch the worktree (issue 867); that is asked again on a new
- * connection, since the desktop forgets with the socket, and a watch that could not start still reads.
+ * Thin React adapter over `createWorktreeChanges` (`../worktree-changes.ts`). Only the Commit screen's UI state
+ * (`committing`, `note`) and whether the commit history is open stay in React.
  */
 function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, status: Status, onChanges: boolean, reloadTick: number, place: PlaceKeeper, start: FileChangeTarget | null) {
-	const [spot] = useState(() => spotKeeper(place, "changes"));
-	/** The diff that is open, and whether the app came back to it by itself: then, if it is gone, the list shows and nothing is said. */
-	const [diff, setDiff] = useState(start === null ? null : { target: start, restored: true });
-	const setOpened = useCallback((target: FileChangeTarget | null) => {
-		if (target !== null) place.change(openedPart(place.now(), { diff: target }));
-		setDiff(target === null ? null : { target, restored: false });
-	}, [place]);
-	const [chosen, setChosen] = useState<Comparison>(place.now().compare);
-	const requestOf = useCallback(
-		(compare: Comparison): FileChangesRequest => ({ repository: repository.path, worktree: worktree.path, compare }),
-		[repository.path, worktree.path],
-	);
-	const { uncommitted, base, loadBase, view, load, loadQuiet } = useComparedReads(engine, requestOf, chosen);
-	const { shown } = view;
-	useLiveReads({ engine, repository: repository.path, worktree: worktree.path, status, onChanges, reloadTick, load, loadQuiet });
-	const choose = useCallback((comparison: Comparison) => {
-		if (comparison === shown && comparison === chosen) return;
-		// The list starts at its top, and a diff of the other list is not this one's.
-		spot.set(null);
-		place.change({ compare: comparison, diff: null });
-		setOpened(null);
-		// Only a Base answer that fell back is read again here, so it is never taken for the new one; otherwise the effect reads it.
-		if (comparison === "base" && baseFellBack(base.result)) loadBase();
-		setChosen(comparison);
-	}, [shown, chosen, base.result, loadBase, place, spot, setOpened]);
-	const goneFromDiff = useCallback(() => {
-		place.change({ diff: null });
-		setOpened(null);
-		load();
-	}, [load, place, setOpened]);
-	const compared = comparedIn(view.read.result, shown);
-	// The same request while the comparison is: an open diff is not read again because the list was.
-	const request = useMemo(() => requestOf(compared), [requestOf, compared]);
-	const { commit, history } = useOverChanges(uncommitted.result, onChanges);
-	// A diff shows only on the Changes tab.
-	return { request, read: view.read, uncommitted, load, opened: onChanges ? diff?.target ?? null : null, restored: diff?.restored ?? false, setOpened, spot, goneFromDiff, commit, history, compare: { shown, unavailable: view.unavailable, onChoose: choose } };
-}
-
-/**
- * What opens over the Changes tab besides a diff: the Commit screen, and the commit history (issue 818). Whether the
- * history is open is not part of the worktree's place: the app opens again on the Changes tab.
- */
-function useOverChanges(uncommitted: FileChangesResult | null, onChanges: boolean) {
-	const commit = useCommit(uncommitted);
-	const [open, setOpen] = useState(false);
-	return { commit, history: { shown: onChanges && open, open: () => setOpen(true), close: () => setOpen(false) } };
-}
-
-/** The two lists, Base and Uncommitted, which of them is shown, and its own reads: with the strip, and quiet. */
-function useComparedReads(engine: PhoneEngine, requestOf: (compare: Comparison) => FileChangesRequest, chosen: Comparison) {
-	const [uncommitted, loadUncommitted, uncommittedQuiet] = useRead(useCallback(() => engine.readFileChanges(requestOf("uncommitted")), [engine, requestOf]));
-	const [base, loadBase, baseQuiet] = useRead(useCallback(() => engine.readFileChanges(requestOf("base")), [engine, requestOf]));
-	const view = compareView(chosen, base, uncommitted);
-	const load = view.shown === "base" ? loadBase : loadUncommitted;
-	const loadQuiet = view.shown === "base" ? baseQuiet : uncommittedQuiet;
-	return { uncommitted, base, loadBase, view, load, loadQuiet };
-}
-
-/** When the list that is shown is read: as the tab opens, with the workspace, and at each edit while the desktop watches the worktree. */
-function useLiveReads(live: { engine: PhoneEngine; repository: string; worktree: string; status: Status; onChanges: boolean; reloadTick: number; load: () => void; loadQuiet: () => void }) {
-	const { engine, repository, worktree, status, onChanges, reloadTick, load, loadQuiet } = live;
-	// The first read: the tab opens, or the other comparison is chosen, which shows its strip. Every later one is quiet.
+	const [store] = useState(() => createWorktreeChanges({ engine, repository: repository.path, worktree: worktree.path, place, startDiff: start, active: onChanges, reloadTick }));
+	const snap = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+	const connected = status === "connected";
 	useEffect(() => {
-		if (onChanges) load();
-	}, [onChanges, load]);
-	useReadAgain(reloadTick, onChanges ? loadQuiet : NOTHING);
-	useWatchedWorktree(engine, repository, worktree, onChanges && status === "connected", loadQuiet);
-}
+		store.sync({ engine, active: onChanges, connected, reloadTick });
+	}, [store, engine, onChanges, connected, reloadTick]);
+	useEffect(() => () => store.dispose(), [store]);
 
-/** Asks the desktop to watch a worktree while `active`, reads once it does, and reads again at each edit it tells of. Stops when not active or gone. */
-function useWatchedWorktree(engine: PhoneEngine, repository: string, worktree: string, active: boolean, readAgain: () => void) {
-	// Kept apart from the watch, so choosing the other comparison does not end the watch and start it again.
-	const latest = useRef(readAgain);
-	latest.current = readAgain;
-	useEffect(() => {
-		if (!active) return;
-		let live = true;
-		const stop = engine.onWorktreeEdited(edited => {
-			if (edited.repository === repository && edited.worktree === worktree) latest.current();
-		});
-		// Read once the watch runs, so an edit before it is not missed; one that could not start still reads.
-		engine.watchWorktree({ repository, worktree }).catch(() => undefined).then(() => live && latest.current());
-		return () => {
-			live = false;
-			stop();
-			engine.watchWorktree(null).catch(() => undefined);
-		};
-	}, [engine, repository, worktree, active]);
-}
-
-/**
- * The Commit screen's state: whether it is open, the list it shows, and the note Changes shows after a commit. It
- * keeps the last list read, so a reload that fails or is still waiting does not close it and lose the message and
- * the boxes.
- */
-function useCommit(result: FileChangesResult | null) {
 	const [committing, setCommitting] = useState(false);
 	const [note, setNote] = useState<string | null>(null);
-	const listed: ReadChanges | null = result?.outcome === "read" ? result : null;
-	const lastListed = useRef(listed);
-	if (listed !== null) lastListed.current = listed;
-	const forCommit = listed ?? lastListed.current;
+	const [historyOpen, setHistoryOpen] = useState(false);
+	const setOpened = useCallback((target: FileChangeTarget | null) => {
+		if (target === null) store.closeDiff();
+		else store.openDiff(target);
+	}, [store]);
+
 	return {
-		shown: committing ? forCommit : null,
-		note,
-		start: () => {
-			setNote(null);
-			setCommitting(true);
+		request: snap.request,
+		read: snap.read,
+		load: store.load,
+		// A diff shows only on the Changes tab. The module keeps it while another tab is shown, so coming back draws it at once.
+		opened: onChanges ? snap.opened : null,
+		diffSpot: onChanges ? snap.diffSpot : null,
+		restored: snap.restored,
+		setOpened,
+		spot: snap.spot,
+		goneFromDiff: store.diffGone,
+		compare: { shown: snap.shown, unavailable: snap.unavailable, onChoose: store.choose },
+		commit: {
+			shown: committing ? snap.commitRead : null,
+			note,
+			start: () => {
+				setNote(null);
+				setCommitting(true);
+			},
+			cancel: () => setCommitting(false),
+			committed: (said: string) => {
+				setCommitting(false);
+				setNote(said);
+			},
 		},
-		cancel: () => setCommitting(false),
-		committed: (said: string) => {
-			setCommitting(false);
-			setNote(said);
+		history: {
+			shown: onChanges && historyOpen,
+			open: () => setHistoryOpen(true),
+			close: () => setHistoryOpen(false),
 		},
 	};
 }
