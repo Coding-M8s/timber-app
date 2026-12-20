@@ -346,6 +346,11 @@ describe("arrangeSidebar", () => {
 		const arranged = arrangeSidebar([row("/a"), row("/b", []), row("/c")], groups, ["home", "work"], "feat");
 		expect(arranged.grouped.map(({ group, open }) => ({ id: group.id, open }))).toEqual([{ id: "home", open: true }]);
 	});
+
+	test("while only a filter of the menu is on (issue 848), a group with no match is not shown, and the folds stay as they were", () => {
+		const arranged = arrangeSidebar([row("/a"), row("/b", []), row("/c")], groups, ["home"], "", true);
+		expect(arranged.grouped.map(({ group, open }) => ({ id: group.id, open }))).toEqual([{ id: "home", open: false }]);
+	});
 });
 
 describe("groupNeedsLook", () => {

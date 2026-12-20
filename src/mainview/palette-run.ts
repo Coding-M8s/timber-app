@@ -62,6 +62,9 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 		case "side-panel":
 			toggleSidePanel(store, action.view);
 			return;
+		case "hide-snoozed":
+			store.toggleSnoozedFilter();
+			return;
 		case "side-panel-side":
 			void store.savePreferences({ sidePanelSide: action.side });
 			return;

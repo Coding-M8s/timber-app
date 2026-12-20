@@ -70,7 +70,7 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 					<div key={item.id} className="worktree-menu-entry" role="none">
 						<button
 							type="button"
-							role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+							role={entryRole(item)}
 							id={worktreeMenuItemId(idBase, index)}
 							className={opens ? "session-menu-item worktree-menu-item opens" : "session-menu-item worktree-menu-item"}
 							tabIndex={-1}
@@ -96,6 +96,12 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 			})}
 		</div>
 	);
+}
+
+/** An entry's role: a plain entry, one of a choice of one such as a tag, or one that is on or off by itself such as a filter. */
+function entryRole(item: Pick<WorktreeMenuItem, "checked" | "checkbox">): "menuitem" | "menuitemradio" | "menuitemcheckbox" {
+	if (item.checked === undefined) return "menuitem";
+	return item.checkbox ? "menuitemcheckbox" : "menuitemradio";
 }
 
 /** The line after an entry that the menu sets apart, such as Set up with Timber. */

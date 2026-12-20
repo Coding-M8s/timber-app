@@ -108,11 +108,13 @@ describe("a changeable shortcut's chord", () => {
 	test("each defaults to the key it always had, and the new ones to theirs or none", () => {
 		expect(DEFAULT_SHORTCUTS).toEqual({
 			palette: "Ctrl+Shift+P", "quick-open": "Ctrl+P", "search-files": "Ctrl+Shift+F", "next-waiting": "Ctrl+Shift+J", "next-working": "Ctrl+Shift+M", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "bots-panel": "Ctrl+Shift+B", "workflows-panel": "Ctrl+Shift+O", "chops-panel": "Ctrl+Shift+K",
-			"run-chop": "Ctrl+Shift+T", "new-worktree": "Ctrl+N", "new-terminal": "Ctrl+T", "new-agent-session": null, settings: "Ctrl+,",
+			"run-chop": "Ctrl+Shift+T", "new-worktree": "Ctrl+N", "new-terminal": "Ctrl+T", "new-agent-session": null, "hide-snoozed": null, settings: "Ctrl+,",
 		});
 		// Settings lists the new ones last.
-		expect(SHORTCUT_IDS.slice(-4)).toEqual(["new-worktree", "new-terminal", "new-agent-session", "settings"]);
+		expect(SHORTCUT_IDS.slice(-5)).toEqual(["new-worktree", "new-terminal", "new-agent-session", "hide-snoozed", "settings"]);
 		expect(shortcutChord({}, "new-agent-session")).toBeNull();
+		// Hiding the snoozed worktrees has no key until one is set (issue 848).
+		expect(shortcutChord({}, "hide-snoozed")).toBeNull();
 		expect(shortcutChord({ "new-agent-session": "Ctrl+Shift+A" }, "new-agent-session")).toBe("Ctrl+Shift+A");
 		expect(shortcutKeys({}, "new-agent-session", false)).toBeUndefined();
 		expect(shortcutKeys({}, "settings", true)).toBe("Cmd+,");
@@ -157,9 +159,11 @@ describe("the keys a changeable shortcut cannot take", () => {
 		}
 	});
 
-	test("no default takes a kept key, and no two share one; one shortcut has none", () => {
+	test("no default takes a kept key, and no two share one; two shortcuts have none", () => {
 		const defaults = new Set<string | null>(Object.values(DEFAULT_SHORTCUTS));
-		expect(defaults.size).toBe(SHORTCUT_IDS.length);
+		// New agent session and Hide snoozed worktrees both have none, so they share null.
+		expect(defaults.size).toBe(SHORTCUT_IDS.length - 1);
+		expect(SHORTCUT_IDS.filter(id => DEFAULT_SHORTCUTS[id] === null)).toEqual(["new-agent-session", "hide-snoozed"]);
 		for (const id of SHORTCUT_IDS) {
 			const fallback = DEFAULT_SHORTCUTS[id];
 			if (fallback !== null) expect(shortcutProblem(id, fallback, {})).toBeNull();

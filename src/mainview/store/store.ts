@@ -55,7 +55,8 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShownViews } from "../../shared/side-panel-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, clampChopsWidth, clampSidebarWidth, choosePinned, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -64,7 +65,8 @@ import type { IssueLookup } from "../../shared/issues";
 import type { BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
 import type { NewArenaRequest, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
-import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
+import { applyOrder, moveBefore, moveInOrder, orderWithShown } from "../../shared/repository-order";
+import { beforeInOrder, stepInBlock } from "../sidebar-pins";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
 import { type PortAddressResult, withPortAddress } from "../../shared/port-addresses";
 import { type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIconResult, withIcon } from "../../shared/sidebar-icons";
@@ -349,6 +351,12 @@ export interface AppStore extends Pick<Engine, PassedReads | "setPhoneNotify" | 
 	toggleRepositoryGroup(id: string): void;
 	/** Open or collapse the list of agent worktrees under a worktree, named by its path, and remember it. */
 	toggleAgentList(worktree: string): void;
+	/** Pin a worktree of a repository, named by their paths, so it sits first there, or unpin it, and remember it (issue 848). */
+	setPinned(repository: string, worktree: string, pinned: boolean): void;
+	/** Set the sidebar's filter menu (issue 848), and remember it. */
+	setSidebarFilters(filters: SidebarFilters): void;
+	/** Hide snoozed worktrees in the sidebar, or show them again: the shortcut's and the palette's way (issue 848). */
+	toggleSnoozedFilter(): void;
 	/** Put away the note about a group name, as when the person types again. */
 	clearGroupNameProblem(): void;
 	/** Put away the note about the latest add or remove. */
@@ -2186,6 +2194,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// A refresh of everything is the person's: the reads of the changes that follow show it.
 			for (const repository of repositories) changesView.askedFor(repository.path);
 			const selectedBefore = selectedId();
+			// Against the rows shown: a newer read of one repository, or a pending order, wins over this answer.
+			dropGonePins(read);
 			update({
 				repositories,
 				// With the repositories, so one is never shown without its default agent.
@@ -2433,6 +2443,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.operations.some(operation => operation.kind === "reload-all" || (operation.kind === "reload-repository" && operation.repository === path))) changesView.askedFor(path);
 			const selectedBefore = selectedId();
 			const repositories = state.repositories.map(current => current.path === path ? arrangement.withPendingWorktrees(keepLastGood(current, repository)) : current);
+			dropGonePins([repository]);
 			update({
 				repositories,
 				selection: reconcileSelection(repositories, state.selection),
@@ -2480,6 +2491,26 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function changeLayout(layout: Layout): void {
 		layoutTouched = true;
 		update({ layout });
+	}
+
+	/** Show this layout and save it, unless it is the one shown. */
+	function showLayout(layout: Layout): void {
+		if (layout === state.layout) return;
+		changeLayout(layout);
+		void saveLayout("layout");
+	}
+
+	/**
+	 * Forget the pins of worktrees that are gone (issue 848): only from a read
+	 * of a repository that listed its worktrees, so one Timber could not read
+	 * keeps its pins.
+	 */
+	function dropGonePins(read: readonly Repository[]): void {
+		let layout = state.layout;
+		for (const repository of read) {
+			if (repository.available && repository.failure === null) layout = keepListedPins(layout, repository.path, repository.worktrees.map(worktree => worktree.path));
+		}
+		showLayout(layout);
 	}
 
 	// One save at a time. Saves asked for meanwhile share one follow-up save of whatever is on screen by then.
@@ -4222,20 +4253,27 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return arrangement.moveWorktrees(repository.path, order, () => engine.reorderWorktrees(repository.path, order));
 	}
 
-	function moveWorktree(repository: string, path: string, before: string | null): Promise<void> {
+	/**
+	 * Move a row of a repository to the place `placeOf` gives in the shown top-level order, as `moveBefore` takes it, or
+	 * nowhere when it gives undefined. A row stays in its block, pinned or not (issue 848), and the whole top-level order
+	 * is saved pinned first.
+	 */
+	function moveInBlock(repository: string, path: string, placeOf: (shown: string[], pins: readonly string[]) => string | null | undefined): Promise<void> {
 		const listed = state.repositories.find(candidate => candidate.path === repository);
 		if (!listed) return Promise.resolve();
 		const shown = movableWorktrees(listed);
-		if (!shown.includes(path) || before === path || (before !== null && !shown.includes(before))) return Promise.resolve();
-		return showWorktreeOrder(listed, moveBefore(shown, path, before));
+		if (!shown.includes(path)) return Promise.resolve();
+		const place = placeOf(shown, pinsOf(state.layout, repository));
+		return place === undefined ? Promise.resolve() : showWorktreeOrder(listed, moveBefore(shown, path, place));
+	}
+
+	/** Move a row before `before` in its block, or with null to the block's end. */
+	function moveWorktree(repository: string, path: string, before: string | null): Promise<void> {
+		return moveInBlock(repository, path, (shown, pins) => before === path ? undefined : beforeInOrder(shown, pins, path, before));
 	}
 
 	function stepWorktree(repository: string, path: string, step: -1 | 1): Promise<void> {
-		const listed = state.repositories.find(candidate => candidate.path === repository);
-		if (!listed) return Promise.resolve();
-		const shown = movableWorktrees(listed);
-		const before = stepBefore(shown, path, step);
-		return before === undefined ? Promise.resolve() : showWorktreeOrder(listed, moveBefore(shown, path, before));
+		return moveInBlock(repository, path, (shown, pins) => stepInBlock(shown, pins, path, step));
 	}
 
 	function stepRepository(path: string, step: -1 | 1): Promise<void> {
@@ -6051,6 +6089,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		toggleAgentList(worktree) {
 			changeLayout(toggleAgentList(state.layout, worktree));
 			void saveLayout("layout");
+		},
+		setPinned(repository, worktree, pinned) {
+			showLayout(choosePinned(state.layout, repository, worktree, pinned));
+		},
+		setSidebarFilters(filters) {
+			showLayout(chooseSidebarFilters(state.layout, filters));
+		},
+		toggleSnoozedFilter() {
+			showLayout(chooseSidebarFilters(state.layout, { ...state.layout.sidebarFilters, hideSnoozed: !state.layout.sidebarFilters.hideSnoozed }));
 		},
 		clearGroupNameProblem() {
 			if (state.groupNameProblem) update({ groupNameProblem: null });

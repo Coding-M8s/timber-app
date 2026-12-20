@@ -26,6 +26,12 @@
 	min-width: 0;
 }
 
+/* A pinned row's mark, before its name (issue 848): quiet, as the row's own words are. */
+.row-pin {
+	flex: none;
+	color: var(--text-2);
+}
+
 .row-name {
 	flex: 1 1 0;
 	/* Short of this, the markers beside it go to a line of their own instead of out of the row. */

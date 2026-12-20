@@ -6,10 +6,11 @@ import { type AppState, repositoryPick, selectedWorktree, timberReady } from "./
 /**
  * The keys that start something where the person works (issue 446): New
  * worktree for the selected worktree's repository, a new terminal or agent
- * session in the selected worktree, and Settings. Each does what its
- * palette row does, so the key, the row, and the button agree.
+ * session in the selected worktree, hiding or showing the snoozed worktrees
+ * in the sidebar (issue 848), and Settings. Each does what its palette row
+ * does, so the key, the row, and the button agree.
  */
-export const WORKSPACE_SHORTCUT_IDS = ["new-worktree", "new-terminal", "new-agent-session", "settings"] as const;
+export const WORKSPACE_SHORTCUT_IDS = ["new-worktree", "new-terminal", "new-agent-session", "hide-snoozed", "settings"] as const;
 export type WorkspaceShortcutId = typeof WORKSPACE_SHORTCUT_IDS[number];
 
 /** The dialog each key opens, which it stays the key of while that dialog is open. */
@@ -33,6 +34,8 @@ export function workspaceShortcutOf(event: ChordKeys, state: AppState, mac: bool
 /** The palette row's id that a key runs, or null when there is nothing for it to do. */
 function entryId(id: WorkspaceShortcutId, state: AppState): string | null {
 	if (id === "settings") return "action:settings";
+	// The sidebar's own: it needs nothing selected.
+	if (id === "hide-snoozed") return "action:hide-snoozed";
 	// The rest need Timber, as the palette does, and a selected worktree of a repository that is there.
 	const selection = selectedWorktree(state);
 	if (!timberReady(state) || !selection?.repository.available) return null;

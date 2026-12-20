@@ -3167,7 +3167,10 @@ cancels the event it used and is left alone.
   folded), the open lists of agent worktrees (`openAgentLists`, by the
   parent worktree's path, written only once one is opened; never pruned, as
   with `uncommittedChanges`, so a worktree made again at the same path
-  opens its list again), and whether the side panel shows, its width, and whether it shows
+  opens its list again), the pinned worktrees (`pinnedWorktrees`, by the
+  path of each repository's primary checkout, each worktree by its path,
+  written only once one is pinned; issue 848), the sidebar's Filters menu
+  (`sidebarFilters`, written only while one is on), and whether the side panel shows, its width, and whether it shows
   the chops or the files (`chopsOpen`, `chopsWidth`, and `sidePanel`, each
   written only once it differs from its default), are
   the `layout` part of the
@@ -8614,6 +8617,23 @@ is shown; the module keeps no copy of its own.
   repositories in it is read; such a read is asked for by `takeHeard`, which
   forgets the repositories that are gone once it answered. A heard state is
   saved, so a later failed change puts its groups back.
+
+Pinned worktrees (issue 848) are not part of the arrangement: they are the
+window's own, kept in the layout (`pinnedWorktrees`), and phones do not see
+them. `nestedRowsOf` (src/mainview/agent-worktree-rows.ts) puts the pinned
+top-level rows first (`pinnedFirst` in src/mainview/sidebar-pins.ts), and
+both the sidebar and the store's moves read it. A move or an Alt+Up or
+Alt+Down of a row stays in its block (`beforeInOrder`, `stepInBlock`) and
+still goes through `moveWorktrees`, which saves the whole top-level order,
+pinned rows first, so the saved order phones read keeps them near the top.
+The store drops the pins of worktrees a read of their repository no longer
+lists (`keepListedPins`), only from a read that listed its worktrees; a
+read that failed keeps them, as `keepLastGood` keeps its rows, and
+`forgetRepository` drops a removed repository's pins. The Filters menu
+(`passesSidebarFilters` in src/shared/sidebar-filters.ts) narrows the rows
+the sidebar draws beside the typed filter; it changes nothing the store
+holds but the layout, so sessions, alerts and the title bar's counts are
+read as before.
 
 Beside it, `src/mainview/store/saved-setting.ts` keeps the simpler rule of
 the settings the window reads and changes too, the icons, port addresses,

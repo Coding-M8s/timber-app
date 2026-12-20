@@ -32,20 +32,23 @@ export function shownGroupsOf<Group extends { children: readonly Group[] }>(grou
  * (issue 759), so a repository just added shows last. While a filter
  * is typed, a group opens exactly when anything inside it, at any depth, has
  * a match, and a group without one is left out. Otherwise a group is open
- * unless it is folded; each subgroup is folded on its own.
+ * unless it is folded; each subgroup is folded on its own. A filter of the
+ * menu (`filtering` without `query`, issue 848) leaves out a group without a
+ * match too, but opens none: the folds stay as the person left them.
  */
 export function arrangeSidebar<Row extends { repository: { path: string }; matches: readonly unknown[] }>(
 	rows: readonly Row[],
 	groups: RepositoryGroups,
 	collapsedGroups: readonly string[],
 	query: string,
+	filtering = query !== "",
 ): { loose: Row[]; grouped: ShownGroup<Row>[] } {
 	const { loose, grouped } = arrange(rows.map(row => ({ path: row.repository.path, row })), groups);
 	const show = (arranged: ArrangedGroup<{ path: string; row: Row }>): ShownGroup<Row> | null => {
 		const members = arranged.items.map(item => item.row);
 		const children = arranged.children.map(show).filter(child => child !== null);
 		const matching = members.some(row => row.matches.length > 0) || children.length > 0;
-		if (query !== "" && !matching) return null;
+		if (filtering && !matching) return null;
 		return { group: arranged.group, items: members, children, open: query !== "" || !collapsedGroups.includes(arranged.group.id), paths: itemsWithin(arranged).map(item => item.path) };
 	};
 	return { loose: loose.map(item => item.row), grouped: grouped.map(show).filter(group => group !== null) };

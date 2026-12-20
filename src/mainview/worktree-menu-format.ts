@@ -34,7 +34,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  * merged a repository header's; "insert-chop:" and a chop's name are of a
  * session chip's menu (see ./chop-format.ts).
  */
-export type WorktreeMenuItemId = FolderActionId | "adopt" | "rebase" | "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
+export type WorktreeMenuItemId = FolderActionId | "adopt" | "pin" | "unpin" | "rebase" | "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
 
 /** One entry of a row's menu. A disabled entry says why in `note`, shown under it. */
 export interface WorktreeMenuItem {
@@ -52,6 +52,8 @@ export interface WorktreeMenuItem {
 	swatch?: TagColor | "none";
 	/** Set for an entry of a choice of one, such as a tag: whether it is the one chosen now. */
 	checked?: boolean;
+	/** Set for an entry that is on or off by itself, as a filter of the sidebar's menu is (issue 848): `checked` says which. */
+	checkbox?: boolean;
 	/** The entries of the menu this entry opens beside it, such as the tags of Tag. Choosing the entry itself only opens it. */
 	submenu?: { label: string; items: readonly WorktreeMenuItem[] };
 	/** Set for an entry the menu draws a line after, setting it apart from the usual entries, as Set up with Timber. */
@@ -67,9 +69,11 @@ export interface WorktreeMenuItem {
  * there is no Rebase, and Pull is listed once, first. A sync action that
  * does not apply is not listed, and while Timber removes the worktree one
  * that does is off. As in the workspace header, Done is never offered for a
- * primary checkout, nor while Timber removes the worktree.
+ * primary checkout, nor while Timber removes the worktree. `pinned` says
+ * whether the row is pinned, for Pin or Unpin before Tag (issue 848); left
+ * out, as for an arena's attempt or an agent worktree, neither is offered.
  */
-export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }, snooze?: SnoozeEntry, pull: SyncMenuEntry | null = null): WorktreeMenuItem[] {
+export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }, snooze?: SnoozeEntry, pull: SyncMenuEntry | null = null, pinned?: boolean): WorktreeMenuItem[] {
 	const reason = worktree.primary ? DONE_PRIMARY_NOTE : removing ? BEING_REMOVED_REASON : null;
 	const listed = syncMenuEntries(worktree, options).filter(entry => pull === null || entry.action !== "pull");
 	const sync = listed.map(entry => syncMenuItem(entry, removing));
@@ -86,7 +90,7 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 	// Timber creates and sets up linked worktrees only, so a primary checkout has no Run setup.
 	const setup = worktree.primary ? [] : [runSetupMenuItem(worktree, removing)];
 	const folder = folderMenuEntries(worktree, removing, windowFileManager());
-	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...tag, ...setup, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...pinMenuItems(worktree, pinned), ...tag, ...setup, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
 }
 
 /** A sync action's entry, such as Pull: off while Timber removes the worktree or a pull runs there. */
@@ -110,6 +114,21 @@ function adoptMenuItems(worktree: Worktree, removing: boolean): WorktreeMenuItem
 	const off = removing ? BEING_REMOVED_REASON : null;
 	return [{ id: "adopt", label: ADOPT_LABEL, disabled: off !== null, note: off, description: off === null ? adoptHint(worktreeLabel(worktree)) : null, separatorAfter: true }];
 }
+
+/**
+ * Pin, or Unpin on a pinned row (issue 848). A worktree's own place in the
+ * list, so it is offered while Timber removes the worktree too.
+ */
+function pinMenuItems(worktree: Worktree, pinned: boolean | undefined): WorktreeMenuItem[] {
+	if (pinned === undefined) return [];
+	const name = worktreeLabel(worktree);
+	return pinned
+		? [{ id: "unpin", label: "Unpin", disabled: false, note: null, description: `Let ${name} go back to its place among the worktrees that are not pinned.` }]
+		: [{ id: "pin", label: "Pin", disabled: false, note: null, description: `Keep ${name} first in its repository, with the other pinned worktrees.` }];
+}
+
+/** What a pinned row's description starts with (issue 848). */
+export const PINNED_DESCRIPTION = "Pinned.";
 
 /** What a snoozed row says, and its description (issue 533). */
 export const SNOOZED_WORD = "snoozed";

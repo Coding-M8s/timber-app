@@ -221,3 +221,17 @@ describe("WorktreeMenu", () => {
 		expect(markup).not.toContain("worktree-submenu");
 	});
 });
+
+describe("Pin in a worktree row's menu (issue 848)", () => {
+	test("is offered before Tag only where the row can be pinned, as Pin or Unpin, and opens no dialog", () => {
+		expect(ids(worktreeMenuItems(linked))).not.toContain("pin");
+		const unpinned = worktreeMenuItems(linked, false, asking, undefined, undefined, null, false);
+		const pinned = worktreeMenuItems(linked, false, asking, undefined, undefined, null, true);
+		expect(unpinned.find(item => item.id === "pin")).toMatchObject({ label: "Pin", disabled: false });
+		expect(pinned.find(item => item.id === "unpin")).toMatchObject({ label: "Unpin", disabled: false });
+		expect(ids(pinned)).not.toContain("pin");
+		// Offered while Timber removes the worktree too: it is only the row's place.
+		expect(worktreeMenuItems(linked, true, asking, undefined, undefined, null, false).find(item => item.id === "pin")?.disabled).toBe(false);
+		expect(worktreeMenuChoice("/work/app", linked, "pin")).toBeNull();
+	});
+});

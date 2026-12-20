@@ -882,16 +882,65 @@ change them here first when they change.
   never in another place. The Issues row stays first, with the Orchestration
   row under it or beside it while Settings shows it, backups stay last, and
   an arena's attempts keep to their arena and do not move. While a filter is
-  typed nothing moves, the rows do not say they can, and with only one row
-  there is nothing to move. The order is saved per repository by worktree
+  typed, or one of the Filters menu is on, nothing moves, the rows do not
+  say they can, and with only one row there is nothing to move. The order is saved per repository by worktree
   path, next to the repository order, and survives a restart; a worktree
   made later shows at the end, and one removed drops out and leaves the rest
   in order. A worktree removed and made again at the same path returns to its
   old place until the next move.
-  The first worktree selected when the app opens is the top row, so with
-  `main` moved down it is no longer the primary checkout. That row may turn
+  The first worktree selected when the app opens is the first in the saved
+  order, so with `main` moved down it is no longer the primary checkout.
+  Pins do not change it: a pinned row drawn above it is not the one
+  selected. That row may turn
   out to be an agent worktree once the transcripts are read (issue 503);
   its list then opens, so it stays in sight.
+- A worktree row can be pinned (issue 848): Pin in its menu, Unpin once it
+  is pinned, both acting at once with no confirm, as Snooze does. Pinned
+  rows sit first in their repository, right under the Issues row, in their
+  saved drag order among themselves; the rest follow in theirs. A pinned
+  row shows a small pin before its name, and its description starts with
+  "Pinned.". A row moves only among the rows of its own block: dragged, its
+  places are the other pinned rows (or the others), the line for the end of
+  the pinned block shows under the last pinned row, and Alt+Up and Alt+Down
+  stop at the block's edges, so a drag never pins or unpins. A row alone in
+  its block does not say it can move. Unpinning puts the row back at its
+  place in the saved order; a move while it was pinned saved the order with
+  it near the top, so it returns there. Only a top-level row has Pin: an arena's
+  attempts and agent worktrees stay with their arena or parent. Pins are
+  kept per repository in the saved layout, so they survive a restart; a
+  worktree that a read of its repository no longer lists drops its pin,
+  while a repository Timber could not read keeps them. Pins are the
+  window's own: phones do not show them. A repository cannot be pinned:
+  repositories already move by drag and into groups, and pinning them is a
+  follow-up if it is missed.
+- A Filters button sits between the filter box and Refresh (issue 848). It
+  opens a menu of four filters, each a check box entry that turns on or off
+  on its own: Hide snoozed worktrees, Hide the primary checkout (which holds
+  the default branch), Only worktrees created with Timber (hiding those
+  marked as not, issue 324; the primary checkout and a worktree whose record
+  does not say stay), and Only detached HEAD. A line sets them apart from
+  Clear filters, which turns them all off and is off, saying "No filter is
+  on.", while none is. All are off by default. They are kept in the saved
+  layout and survive a restart, so while any is on the button is marked
+  and shows how many, and its name says "Filters, 2 on". They hold for
+  every repository and combine with the typed filter: a row shows only when
+  it matches what is typed and passes every filter on. A group with no row
+  that shows is hidden, as with a typed filter, but unlike typing, the
+  menu's filters open no folded group, repository, or list of agent
+  worktrees, and the Issues row and backups stay. A repository with no row
+  that shows keeps its header. An arena whose attempts are all hidden is
+  not drawn. A top-level row that is hidden still shows while an agent
+  worktree under it passes, with its list open on the rows that pass, as
+  with a typed filter. With no row left in
+  any repository, the sidebar says which filters hid them, "No worktree
+  passes the filters that are on. Clear them in Filters to see more.".
+  Snoozing a row while Hide snoozed worktrees is on hides it at once; Wake
+  is then reached by turning the filter off. A hidden row still counts
+  where sessions are counted: the title bar's working agents and Needs you,
+  and a folded repository's or group's summary. "Hide or show the snoozed
+  worktrees in the sidebar" is a shortcut in Settings, Shortcuts, Sidebar,
+  with no key until one is set, and a palette entry, "Hide snoozed
+  worktrees" or "Show snoozed worktrees", does the same.
 - Several rows of one repository can be picked and acted on at once (issue
   849). Ctrl-click a row (Cmd-click on macOS, where Ctrl-click is a
   right-click), or press Ctrl+Enter (Cmd+Enter) on it, to pick or unpick it;
@@ -901,8 +950,9 @@ change them here first when they change.
   attempts count in the order drawn. A row of another repository starts the
   picks afresh there. Picking never changes the worktree shown, and keeps
   the keyboard on the row. Escape in the sidebar, a plain click on a row, or
-  another worktree shown by any means clears the picks; a row hidden by the
-  filter or a folded list is not acted on. A picked row has a dashed border
+  another worktree shown by any means clears the picks; a row hidden by a
+  filter, typed or from the Filters menu, or by a folded list is not acted
+  on. A picked row has a dashed border
   inside it, so it is told by a shape and never mistaken for the selected
   row's solid one, and its description starts with "Picked.". A line above
   the repository's rows says how many are picked and what to do with them,
